@@ -23,7 +23,7 @@ from learning_os.derive.validation.plan_rigor import (
 )
 from learning_os.domain.failures import NotFound, WriteRefused
 from learning_os.domain.material_refs import MaterialReferenceError, expand_map
-from learning_os.domain.plan_import import apply_structural_edit
+from learning_os.domain.plan_import import apply_structural_edit, relative_order_changed
 from learning_os.domain.suggest import not_found
 from learning_os.store.codec import dump_study_map as _dump_study_map
 from learning_os.store.codec import dump_yaml as _dump_yaml
@@ -115,20 +115,6 @@ def _stage_id_list(map_data: dict) -> list[str]:
         for stage in (map_data.get("stages") or [])
         if isinstance(stage, dict) and stage.get("id")
     ]
-
-def _relative_order_changed(before: list[str], after: list[str]) -> bool:
-    """Whether records present in both sequences changed relative order.
-
-    Adding a stage is not a reorder; moving existing stages around the
-    insertion is. Same rule as the module-plan gateway — stated once there and
-    mirrored here deliberately, because the two import paths must not offer
-    different protections for the same canonical change.
-    """
-    shared = set(before) & set(after)
-    return (
-        [record_id for record_id in before if record_id in shared]
-        != [record_id for record_id in after if record_id in shared]
-    )
 
 def _resource_changes(before_stages: dict, effective: dict) -> list[dict]:
     """Name what changed in each stage's resources, ahead of the exact arrays.
@@ -236,7 +222,7 @@ def _plan_map_replacement(
     if retired and declared_retire and not (retire_reason or "").strip():
         problems.append("--retire-stage requires --retire-reason")
 
-    reordered = _relative_order_changed(before, after)
+    reordered = relative_order_changed(before, after)
     if reordered and not (reorder_reason or "").strip():
         problems.append(
             "this revision reorders existing stages; preserve their relative order "

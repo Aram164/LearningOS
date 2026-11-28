@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from argparse import Namespace
 from pathlib import Path
 
 import yaml
@@ -14,6 +15,7 @@ from jsonschema import Draft202012Validator
 
 from learning_os.domain.failures import WriteRefused
 from learning_os.store import observations
+from learning_os.store.contracts.capability_catalog import CapabilityDefinition
 from learning_os.store.contracts.gateway import (
     GatewayRequestContext,
     current_gateway_request,
@@ -209,18 +211,14 @@ def validate_payload(root: Path, name: str, payload: dict) -> None:
 
 def prepare_dispatch(
     root: Path,
-    definition,
+    definition: CapabilityDefinition,
     envelope: dict,
     payload: dict,
-    *,
-    parser_factory=None,
-):
+) -> Namespace:
     """Shared gateway admission (SPEC 11.2 K1).
 
     Refuses misplaced approval and content-bound file payloads, validates
     the payload, and builds the schema-derived namespace with envelope guards.
-    ``parser_factory`` is accepted for caller compatibility and unused.
-    Returns ``(None, namespace)``.
     """
     from learning_os.store.contracts.payloads import payload_to_namespace_from_schema
 
@@ -249,7 +247,7 @@ def prepare_dispatch(
     # Handlers that can report either prose or JSON must report JSON here.
     if hasattr(namespace, "json"):
         namespace.json = True
-    return None, namespace
+    return namespace
 
 
 def validate_capability_envelope(root: Path, envelope: dict, *, kind: str) -> None:

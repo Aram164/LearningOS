@@ -522,7 +522,6 @@ def test_structural_malformed_edits_fail_without_writes(mini_repo, tmp_path, edi
 
 
 def test_structural_apply_publication_failure_rolls_back_with_no_receipt(mini_repo, tmp_path, monkeypatch):
-    from learning_os.adapters.cli_parser import build_parser
     from learning_os.app import commit, pipeline
     from learning_os.store.contracts.capability_catalog import command_definitions
     from learning_os.store.diagnostics import tracer
@@ -545,7 +544,7 @@ def test_structural_apply_publication_failure_rolls_back_with_no_receipt(mini_re
     outcome = pipeline.run_gateway(mini_repo, envelope, requested='unit.map.import',
                                    definitions=command_definitions(mini_repo),
                                    attempt=tracer.begin_attempt({'capability': 'unit.map.import'}),
-                                   replay_only=False, parser_factory=build_parser)
+                                   replay_only=False)
     assert outcome.exit_code != 0
     assert canonical_fingerprint(mini_repo) == before
     assert not list((mini_repo / 'operations/transactions').glob('transaction-*.yaml'))

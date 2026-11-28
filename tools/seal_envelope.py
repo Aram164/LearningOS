@@ -341,9 +341,8 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
         with gateway_request_context(context), verified_gateway_snapshot(
                 root, live_snapshot):
             try:
-                _, namespace = prepare_dispatch(
-                    root, definitions[capability], envelope_stub, payload,
-                    parser_factory=None)
+                namespace = prepare_dispatch(
+                    root, definitions[capability], envelope_stub, payload)
             except WriteRefused as exc:
                 raise ValueError(
                     f"{exc}; fix the payload and seal again") from exc
@@ -565,7 +564,6 @@ def _submit(root: Path, args: argparse.Namespace, payload: dict,
     journey is two calls: ``--guards auto --check-out REC`` for the review,
     then this, which seals with the record's guards and submits.
     """
-    import los  # noqa: E402  (imports the parser, not a command)
     from learning_os.adapters.capability import cmd_capability
     from learning_os.app import commit as _commit
     from learning_os.domain.failures import TransactionFailure, WriteRefused
@@ -606,7 +604,7 @@ def _submit(root: Path, args: argparse.Namespace, payload: dict,
         code = cmd_capability(argparse.Namespace(
             root=str(root), name=args.capability,
             payload_file="-",
-            replay_only=False, _parser_factory=los.build_parser), ingress=ingress)
+            replay_only=False), ingress=ingress)
     finally:
         sys.stdin = old_stdin
         if fresh:

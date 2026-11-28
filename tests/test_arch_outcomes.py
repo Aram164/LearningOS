@@ -18,8 +18,7 @@ from learning_os.app.outcomes import TABLE, classify, error_object, exit_for, re
 from learning_os.app.outcomes import refusal_from_failure as _refusal_from_failure
 from learning_os.app.pipeline import (
     _classify_failure,
-    _post_commit_error,
-    _projection_error,
+    _resolved_dispatch_error,
 )
 from learning_os.derive.health import HealthReportError
 from learning_os.derive.masters_catalog import MastersPlanningError
@@ -443,10 +442,10 @@ def test_replaced_helpers_match_old_copies():
             exc = ProjectionFailure(
                 "p", rollback_complete=rollback_complete,
                 pre_existing_defect=pre_existing)
-            assert _projection_error(exc) == _old_projection_error(exc), exc
+            assert _resolved_dispatch_error(exc) == _old_projection_error(exc), exc
     exc = PostCommitFailure("p", transaction_id="t", receipt_path="r",
                             snapshot_after="s")
-    assert _post_commit_error(exc) == _old_post_commit_error(exc)
+    assert _resolved_dispatch_error(exc) == _old_post_commit_error(exc)
 
 
 def test_explicit_source_exit_overrides():

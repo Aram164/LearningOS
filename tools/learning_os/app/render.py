@@ -12,6 +12,8 @@ from __future__ import annotations
 import contextvars
 import copy
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 #: (operation, callback name) while a renderer runs, else None.
 _RENDER: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
@@ -28,7 +30,7 @@ class RenderPurityError(AssertionError):
 _JSON_SCALAR_TYPES = (type(None), bool, int, float, str)
 
 
-def _json_equal(first, second) -> bool:
+def _json_equal(first: object, second: object) -> bool:
     """Recursive JSON type-and-value equality (SPEC (az), S15 item 4).
 
     Dicts compare by key set then values, lists by length then items, and
@@ -55,6 +57,15 @@ def current_render() -> tuple[str, str] | None:
     return _RENDER.get()
 
 
+@contextmanager
+def _render_context(operation: str, callback: str) -> Iterator[None]:
+    token = _RENDER.set((operation, callback))
+    try:
+        yield
+    finally:
+        _RENDER.reset(token)
+
+
 def call_renderer(operation: str, callback: str, fn, *args):
     """Run renderer ``fn`` under the (operation, callback) marker.
 
@@ -67,26 +78,17 @@ def call_renderer(operation: str, callback: str, fn, *args):
     """
     check = os.environ.get(RENDER_CHECK_ENV) == "1"
     if not check:
-        token = _RENDER.set((operation, callback))
-        try:
+        with _render_context(operation, callback):
             return fn(*args)
-        finally:
-            _RENDER.reset(token)
     before = copy.deepcopy(args)
-    token = _RENDER.set((operation, callback))
-    try:
+    with _render_context(operation, callback):
         result = fn(*args)
-    finally:
-        _RENDER.reset(token)
     if len(args) != len(before) or any(
             not _json_equal(now, was)
             for now, was in zip(args, before, strict=True)):
         raise RenderPurityError(f"{operation}::{callback}::argument-mutated")
-    token = _RENDER.set((operation, callback))
-    try:
+    with _render_context(operation, callback):
         again = fn(*copy.deepcopy(before))
-    finally:
-        _RENDER.reset(token)
     if not _json_equal(again, result):
         raise RenderPurityError(f"{operation}::{callback}::not-deterministic")
     return result

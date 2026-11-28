@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from learning_os.domain.failures import Refusal, WriteRefused
 from learning_os.store.contracts.gateway import GatewayRequestContext
@@ -37,26 +37,25 @@ def commit_family(capability: str) -> CommitFamily:
     return CommitFamily.ORDINARY
 
 
+class CommitConfirmation(TypedDict, total=False):
+    """Receipt facts or an empty mapping when there is no receipt."""
+
+    transaction_id: str
+    receipt_path: str
+    artifact_revisions: dict[str, int]
+    snapshot_after: str
+    replayed: bool
+    delivery_receipt: dict[str, object]
+
+
 @dataclass(frozen=True)
 class CommitOutcome:
-    """The typed result of one ``commit_proposal`` call.
-
-    Replaces the bare ``(code, errors, confirmation)`` tuple: the refusal
-    classification travels as a typed :class:`Refusal` instead of through
-    ambient state, and post-commit/uncertain facts stay attached to the
-    outcome that produced them. Iterating yields the legacy three fields
-    so existing three-way call sites keep working unchanged.
-    """
+    """The exit status, issues, and receipt or refusal facts of a commit."""
 
     code: int
-    issues: list
-    confirmation: dict
+    issues: Sequence[object]
+    confirmation: CommitConfirmation
     refusal: Refusal | None = None
-
-    def __iter__(self) -> Iterator:
-        yield self.code
-        yield self.issues
-        yield self.confirmation
 
 
 class CommitIssues(list):

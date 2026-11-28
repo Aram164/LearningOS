@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -30,6 +31,7 @@ from learning_os.app.lock import operator_lock as _operator_lock
 from learning_os.app.outcomes import classify, error_object, resolve
 from learning_os.app.outcomes import take_gateway_refusal as _take_gateway_refusal
 from learning_os.app.proposal import (
+    CommitConfirmation,
     CommitOutcome,
     DeliveryCompletion,
     GatewayDispatch,
@@ -71,6 +73,7 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.failures import ReplayRecoveryError as _ReplayRecoveryError
 from learning_os.domain.transaction import TransactionResult
+from learning_os.store.contracts.capability_catalog import CapabilityDefinition
 from learning_os.store.contracts.gateway import (
     INGRESS_CLI,
     GatewayRequestContext,
@@ -162,7 +165,7 @@ def _check_payload(
     ))
 
 
-def _success_payload(data, confirmation: dict) -> dict | list:
+def _success_payload(data, confirmation: CommitConfirmation) -> dict | list:
     if not isinstance(data, ResponsePayload):
         # A read returns its payload as is, a list included; only a commit
         # confirmation is merged into a mapping.
@@ -181,7 +184,9 @@ def _success_payload(data, confirmation: dict) -> dict | list:
     return {**data.success, **confirmation}
 
 
-def _commit_with_gesture(ctx, operation: str, result):
+def _commit_with_gesture(
+    ctx: OpContext, proposal: TransactionProposal, gesture: GatewayRequestContext | None,
+) -> CommitOutcome:
     """Commit one handler result, entering a gesture context when set.
 
     SPEC (br) R7: a terminal direct-user-gesture write commits inside the
@@ -189,23 +194,19 @@ def _commit_with_gesture(ctx, operation: str, result):
     an ambient gateway request is a programming error: the handler must
     not be reached that way. Without a gesture this is commit_proposal.
     """
-    if result.gesture is None:
-        outcome = commit_proposal(ctx, result.proposal)
+    if gesture is None:
+        outcome = commit_proposal(ctx, proposal)
     else:
         if current_gateway_request() is not None:
             raise AssertionError(
-                f"{operation}: a gesture commit needs no ambient gateway request")
-        with gateway_request_context(result.gesture), verified_gateway_snapshot(
-                ctx.root, result.gesture.expected_snapshot):
-            outcome = commit_proposal(ctx, result.proposal)
-    if not isinstance(outcome, CommitOutcome):
-        # Test doubles and legacy adapters may still return the plain
-        # three-field shape; normalize it at this one boundary.
-        outcome = CommitOutcome(*outcome)
+                f"{ctx.operation}: a gesture commit needs no ambient gateway request")
+        with gateway_request_context(gesture), verified_gateway_snapshot(
+                ctx.root, gesture.expected_snapshot):
+            outcome = commit_proposal(ctx, proposal)
     code, errors, confirmation = outcome.code, outcome.issues, outcome.confirmation
     if code:
-        if result.proposal.refusal is not None:
-            gate_errors, refusal = result.proposal.refusal
+        if proposal.refusal is not None:
+            gate_errors, refusal = proposal.refusal
             if gate_errors:
                 lines = tuple(map(str, gate_errors[:12]))
                 refusal.extra_stderr = lines
@@ -218,7 +219,7 @@ def _commit_with_gesture(ctx, operation: str, result):
                 raise refusal
         return outcome
     try:
-        completion = result.proposal.completion
+        completion = proposal.completion
         if isinstance(completion, DeliveryCompletion):
             receipt = completion.service.apply_delivery_receipt(
                 confirmation, completion.touched_base)
@@ -327,12 +328,12 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
             attempt = diag_tracer.begin_attempt({"capability": envelope["capability"]})
             return run_gateway(root, envelope, requested=envelope["capability"],
                 definitions=command_definitions(root), attempt=attempt,
-                replay_only=False, parser_factory=args._parser_factory)
+                replay_only=False)
         _require_canonical_write_proposal(operation, entry, result, checking=checking)
         if checking and result.proposal is not None:
             payload = _check_payload(ctx, entry, result.proposal, result.payload)
         elif result.proposal is not None:
-            committed = _commit_with_gesture(ctx, operation, result)
+            committed = _commit_with_gesture(ctx, result.proposal, result.gesture)
             if committed.code:
                 refusal, complaint, details = _commit_refusal_facts(operation, committed)
                 error = _classify_failure(
@@ -507,16 +508,6 @@ def _resolved_dispatch_error(exc: BaseException) -> dict:
     return error_object(resolved["code"], str(exc),
                         retryable=resolved["retryable"],
                         details=resolved["details"])
-
-
-def _projection_error(exc: ProjectionFailure) -> dict:
-    """Typed projection outcome: subsystem proven, prose not consulted."""
-    return _resolved_dispatch_error(exc)
-
-
-def _post_commit_error(exc: PostCommitFailure) -> dict:
-    """Committed yet failed: never a definitive refusal."""
-    return _resolved_dispatch_error(exc)
 
 
 def _v2_response(
@@ -754,12 +745,7 @@ def _finish(attempt, code: int, status: str, attrs: dict | None, *,
             stdout: list[str], stderr: list[str],
             response: dict | None = None,
             commit: str | None = None) -> Outcome:
-    """Close the attempt exactly as before and build the Outcome.
-
-    Calls ``_close_attempt`` with the same arguments today's code passes;
-    ``exit_code`` is its return value. Every ordinary Outcome closes the
-    same attempt at the same stage and in the same order.
-    """
+    """Close the gateway attempt before building the returned outcome."""
     exit_code = close_attempt(attempt, code, status, attrs)
     if response is None:
         return Outcome(commit="none", ok=False, payload=None, error=None,
@@ -790,7 +776,7 @@ def _finish(attempt, code: int, status: str, attrs: dict | None, *,
 
 def _registered_compute(root: Path, operation: str, envelope: dict,
                         payload: dict, *, context: GatewayRequestContext,
-                        definitions) -> tuple[int, dict]:
+                        definitions: Mapping[str, CapabilityDefinition]) -> tuple[int, dict]:
     """Run a registered handler, checking or committing its proposal once.
 
     Shared schema-driven admission first (``prepare_dispatch``), then the
@@ -801,11 +787,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
     committed, and rendered with ``render_check``.
     """
     entry = REGISTRY[operation]
-    # Registered admission is schema-derived: the CLI parser the adapter
-    # may carry is never constructed on this path (S3).
-    _command_parser, namespace = prepare_dispatch(
-        root, definitions[operation], envelope, payload,
-        parser_factory=None)
+    namespace = prepare_dispatch(root, definitions[operation], envelope, payload)
     properties = request_schema(root, operation).get("properties", {})
     req = {key: value for key, value in vars(namespace).items()
            if key in properties}
@@ -838,7 +820,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
         final = _success_payload(res.payload, {})
         _take_gateway_refusal()
     else:
-        committed = _commit_with_gesture(ctx, operation, res)
+        committed = _commit_with_gesture(ctx, res.proposal, res.gesture)
         if committed.code != 0:
             refusal, complaint, details = _commit_refusal_facts(operation, committed)
             result: dict[str, object] = {"error": complaint, "error_details": details}
@@ -936,8 +918,9 @@ def _replay_failure_tag(exc: BaseException) -> str:
     return "lookup-failed"
 
 
-def run_gateway(root: Path, envelope: dict, *, requested: str, definitions,
-                attempt, replay_only: bool, parser_factory=None,
+def run_gateway(root: Path, envelope: dict, *, requested: str,
+                definitions: Mapping[str, CapabilityDefinition],
+                attempt, replay_only: bool,
                 ingress: str = INGRESS_CLI) -> Outcome:
     """Run one V2 envelope through admission at the supplied entry point."""
     stdout: list[str] = []

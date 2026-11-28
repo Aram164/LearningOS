@@ -21,7 +21,7 @@ import learning_os.store.fingerprint as fingerprint_module
 import learning_os.store.session_ledger as session_support
 import learning_os.store.transactions as transaction_module
 from learning_os.app.context import OpContext
-from learning_os.app.pipeline import _projection_error
+from learning_os.app.pipeline import _resolved_dispatch_error
 from learning_os.app.proposal import TransactionProposal
 from learning_os.domain.failures import (
     StaleSnapshot,
@@ -230,7 +230,7 @@ def test_transaction_walks_twice_but_reads_each_file_once(
         with gateway_request_context(context), verified_gateway_snapshot(
             mini_repo, expected
         ):
-            code, errors, confirmation = _write_transaction(
+            outcome = _write_transaction(
                 mini_repo,
                 {target: "two walks\n"},
                 capability="capture.create",
@@ -238,8 +238,8 @@ def test_transaction_walks_twice_but_reads_each_file_once(
                 artifact_ids=[artifact],
             )
 
-    assert (code, errors) == (0, [])
-    assert confirmation["snapshot_after"].startswith("sha256:")
+    assert (outcome.code, outcome.issues) == (0, [])
+    assert outcome.confirmation["snapshot_after"].startswith("sha256:")
     assert walks == ["pre", "post"]
     assert reads.get(target_rel) == 1
     assert len(reads) > 1, "no unchanged file was read — this proves nothing"
@@ -263,7 +263,7 @@ def test_a_transaction_refuses_an_already_invalid_repository(
     with gateway_request_context(
         _gateway_context("capture.create", "strict-validation")
     ):
-        code, errors, confirmation = _write_transaction(
+        outcome = _write_transaction(
             mini_repo,
             {target: "must roll back\n"},
             capability="capture.create",
@@ -271,9 +271,9 @@ def test_a_transaction_refuses_an_already_invalid_repository(
             artifact_ids=[artifact],
         )
 
-    assert code == 2
-    assert "PREEXISTING" in errors[0]
-    assert confirmation == {}
+    assert outcome.code == 2
+    assert "PREEXISTING" in outcome.issues[0]
+    assert outcome.confirmation == {}
     assert not target.exists()
 
 
@@ -298,7 +298,7 @@ def test_validation_and_publication_share_one_loaded_repository(
     monkeypatch.setattr(ai_projection, "load_repo", unexpected_projection_load)
     artifact = "capture-test:one-load"
     with gateway_request_context(_gateway_context("capture.create", "one-load")):
-        code, errors, confirmation = _write_transaction(
+        outcome = _write_transaction(
             mini_repo,
             {target: "one load\n"},
             capability="capture.create",
@@ -306,8 +306,8 @@ def test_validation_and_publication_share_one_loaded_repository(
             artifact_ids=[artifact],
         )
 
-    assert (code, errors) == (0, [])
-    assert confirmation["transaction_id"]
+    assert (outcome.code, outcome.issues) == (0, [])
+    assert outcome.confirmation["transaction_id"]
     assert loads == 1
 
 
@@ -359,7 +359,7 @@ def test_locked_v2_handler_skips_only_its_duplicate_fingerprint(
             # cmd_capability owns the locked entry comparison. This assertion
             # represents the named handler's former duplicate and must not scan.
             assert _snapshot_ok(mini_repo, expected) is True
-            code, errors, confirmation = _write_transaction(
+            outcome = _write_transaction(
                 mini_repo,
                 {target: "bounded\n"},
                 capability="capture.create",
@@ -367,8 +367,8 @@ def test_locked_v2_handler_skips_only_its_duplicate_fingerprint(
                 artifact_ids=[artifact],
             )
 
-    assert (code, errors) == (0, [])
-    assert confirmation["snapshot_after"].startswith("sha256:")
+    assert (outcome.code, outcome.issues) == (0, [])
+    assert outcome.confirmation["snapshot_after"].startswith("sha256:")
     assert calls == 2, (
         "one pre-write scan plus one combined post-commit scan "
         "(canonical, data-roots, and stat in a single walk)"
@@ -912,7 +912,7 @@ def test_seeded_publisher_type_error_fails_once_not_republished(tmp_path: Path):
     assert calls[0] is not None and calls[0].startswith("sha256:")
     assert not target.exists()
     assert caught.value.input_change is None
-    assert _projection_error(caught.value)["details"] == {
+    assert _resolved_dispatch_error(caught.value)["details"] == {
         "stage": "core.projection", "rollback_complete": True}
 
 
@@ -944,7 +944,7 @@ def test_projection_input_change_names_the_foreign_path_and_rolls_back(
             rollback_publish=lambda: None,
         )
 
-    error = _projection_error(caught.value)
+    error = _resolved_dispatch_error(caught.value)
     assert error["code"] == "PROJECTION_FAILED"
     assert error["details"] == {
         "stage": "core.projection", "rollback_complete": True,
@@ -985,7 +985,7 @@ def test_projection_input_change_bounds_paths_and_keeps_the_total(tmp_path: Path
             artifact_ids=["project-demo"], publish=publish,
             rollback_publish=lambda: None,
         )
-    details = _projection_error(caught.value)["details"]
+    details = _resolved_dispatch_error(caught.value)["details"]
     assert details["changed_paths"] == [
         f"knowledge/notes/changed-{i:02d}.md" for i in range(CHANGED_PATHS_SHOWN)]
     assert details["changed_paths_total"] == count
@@ -1007,7 +1007,7 @@ def test_projection_input_change_survives_incomplete_rollback(tmp_path: Path):
             artifact_ids=["project-demo"], publish=publish,
             rollback_publish=lambda: None,
         )
-    error = _projection_error(caught.value)
+    error = _resolved_dispatch_error(caught.value)
     assert error["code"] == "INTERNAL_FAILURE"
     assert error["details"] == {
         "stage": "core.projection", "rollback_complete": False,
@@ -1030,7 +1030,7 @@ def test_projection_stamp_mismatch_does_not_invent_changed_paths(tmp_path: Path)
             publish=lambda: "sha256:" + "0" * 64,
             rollback_publish=lambda: None,
         )
-    details = _projection_error(caught.value)["details"]
+    details = _resolved_dispatch_error(caught.value)["details"]
     assert details["reason"] == "CANONICAL_INPUTS_CHANGED"
     assert details["changed_paths"] == []
     assert details["changed_paths_total"] == 0
@@ -1053,7 +1053,7 @@ def test_projection_input_change_with_a_caller_supplied_fingerprint(tmp_path: Pa
             artifact_ids=["project-demo"], publish=publish,
             fingerprint=lambda: "a" * 64, rollback_publish=lambda: None,
         )
-    details = _projection_error(caught.value)["details"]
+    details = _resolved_dispatch_error(caught.value)["details"]
     assert details["changed_paths"] == ["knowledge/notes/foreign.md"]
     assert details["changed_paths_total"] == 1
     assert not target.exists()

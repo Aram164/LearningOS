@@ -437,8 +437,7 @@ def test_registered_journey_applies_with_exactly_two_validations(
 
     args = argparse.Namespace(
         root=str(mini_repo), name=TEST_OP,
-        payload_file=str(applied), replay_only=False,
-        _parser_factory=_check_parser_factory())
+        payload_file=str(applied), replay_only=False)
     assert cmd_capability(args) == 0, capsys.readouterr().err
     assert len(calls) == 2, "exactly one validate per apply"
     body = json.loads(capsys.readouterr().out)
@@ -446,12 +445,6 @@ def test_registered_journey_applies_with_exactly_two_validations(
     assert body["transaction_id"] is not None
     assert (mini_repo / "work/inbox/journey.md").read_text(
         encoding="utf-8") == "pipe\n"
-
-
-def _check_parser_factory():
-    import los
-
-    return los.build_parser
 
 
 def test_registered_seal_runs_without_commit_interception(
@@ -565,7 +558,7 @@ def test_registered_check_mode_renders_without_committing(
     payload_file.write_text(json.dumps(envelope), encoding="utf-8")
     args = argparse.Namespace(
         root=str(mini_repo), name=TEST_OP, payload_file=str(payload_file),
-        replay_only=False, _parser_factory=_check_parser_factory())
+        replay_only=False)
     assert cmd_capability(args) == 0
     body = json.loads(capsys.readouterr().out)
     assert body["ok"] is True

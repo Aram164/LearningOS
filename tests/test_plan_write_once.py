@@ -30,7 +30,6 @@ from repo_builders import (
 )
 from test_compact_module_plan_revision import _revision, _two_units
 
-import los
 from learning_os.adapters.capability import cmd_capability
 from learning_os.app import pipeline as ops_pipeline
 from learning_os.app.handlers.routes import route_patch_plan
@@ -93,7 +92,7 @@ def _count_validations(monkeypatch: pytest.MonkeyPatch) -> list:
 def _capability_args(root: Path, envelope_path: Path, capability: str):
     return argparse.Namespace(
         root=str(root), name=capability, payload_file=str(envelope_path),
-        replay_only=False, _parser_factory=los.build_parser)
+        replay_only=False)
 
 
 def _apply_in_process(root: Path, tmp_path: Path, *, capability: str,
@@ -113,8 +112,7 @@ def _compact_check_args(root: Path, draft: Path):
     return argparse.Namespace(
         root=str(root), module_id="module-demo", file=str(draft),
         file_sha256=None, promotion=None, check=True, staged_basis=None,
-        expected_snapshot=None, expected_revision=[],
-        _parser_factory=los.build_parser, apply_reviewed_sha256=None,
+        expected_snapshot=None, expected_revision=[], apply_reviewed_sha256=None,
         review_report=None, report_out=None)
 
 
@@ -191,7 +189,6 @@ def test_module_plan_import_apply_validates_once(mini_repo: Path, tmp_path: Path
         root=str(mini_repo), module_id="module-demo", file=str(draft),
         file_sha256=None, promotion=None, check=False, staged_basis=None,
         expected_snapshot=None, expected_revision=[],
-        _parser_factory=los.build_parser,
         apply_reviewed_sha256=report["reviewed_file_sha256"],
         review_report=str(review), report_out=None)
     assert cmd_module_plan_import(apply_args) == 0, capsys.readouterr().err

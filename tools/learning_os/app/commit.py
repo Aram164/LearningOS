@@ -1,8 +1,6 @@
 """Commit one transaction proposal through the canonical engine (PLAN D4).
 
-The body of ``commands/support.py:_write_transaction``, moved: same returns,
-same exception propagation, same printed lines. ``_write_transaction`` is now
-a thin call into :func:`commit_proposal`. Every proposal field forwards to
+The adapter forwards proposal effects and guards to
 ``TransactionService.commit`` (SPEC §11.1, amendment (i) K9): hooks resolve as
 STANDARD / None (omitted) / callable, ``clock=None`` and
 ``expected_snapshot=None`` omit their engine argument, and ``translate`` runs
@@ -20,6 +18,7 @@ from learning_os.app.outcomes import refusal_from_failure as _refusal_from_failu
 from learning_os.app.projection import prepare_repo
 from learning_os.app.projection import publish as _publish
 from learning_os.app.proposal import (
+    CommitConfirmation,
     CommitIssues,
     CommitOutcome,
     TransactionProposal,
@@ -32,7 +31,7 @@ from learning_os.domain.failures import (
     TransactionSnapshotConflict,
     WriteRefused,
 )
-from learning_os.domain.transaction import StagedPublication
+from learning_os.domain.transaction import StagedPublication, TransactionResult
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.fingerprint import canonical_fingerprint as _canonical_fingerprint
 from learning_os.store.fingerprint import seed_source_fingerprint
@@ -51,7 +50,7 @@ from learning_os.store.transactions import (
 from learning_os.store.warning_baseline import delta, load_baseline, signatures_from_issues
 
 
-def _confirmation_from(result) -> dict:
+def _confirmation_from(result: TransactionResult | None) -> CommitConfirmation:
     """Receipt facts a command reports after its own successful transaction."""
     if result is None:
         return {}
@@ -105,8 +104,7 @@ def _validation_summary(root: Path, issues) -> dict:
 def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutcome:
     """Commit one named, receipt-producing canonical transaction.
 
-    Returns ``(code, errors, confirmation)``. The confirmation travels back to
-    the caller explicitly rather than through module state: a command reports
+    The outcome carries the confirmation back to the caller explicitly: a command reports
     the receipt for *its own* transaction, and a module global could not
     express that — it outlived the operator lock and was read after release.
     On any failure the confirmation is empty, so a caller cannot accidentally
@@ -205,10 +203,9 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         canonical_before = None
         return staged
 
-    if proposal.validate_state == "STANDARD":
-        validate_state = validation_errors
-    else:
-        validate_state = proposal.validate_state
+    validate_state = (
+        validation_errors if proposal.validate_state == "STANDARD" else proposal.validate_state
+    )
     publish = publish_validated_state if proposal.publish == "STANDARD" else proposal.publish
 
     def standard_rollback_publish() -> None:
@@ -217,14 +214,12 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
     def standard_touched(paths) -> None:
         _record_touched(root, paths)
 
-    if proposal.rollback_publish == "STANDARD":
-        rollback_publish = standard_rollback_publish
-    else:
-        rollback_publish = proposal.rollback_publish
-    if proposal.touched == "STANDARD":
-        touched = standard_touched
-    else:
-        touched = proposal.touched
+    rollback_publish = (
+        standard_rollback_publish if proposal.rollback_publish == "STANDARD" else proposal.rollback_publish
+    )
+    touched = (
+        standard_touched if proposal.touched == "STANDARD" else proposal.touched
+    )
 
     kwargs: dict = {"capability": proposal.capability, "writes": proposal.writes}
     if proposal.deletes is not None:

@@ -495,7 +495,7 @@ def ack_shape_problems(acknowledgments: Any) -> list[str]:
     return problems
 
 
-def _relative_order_changed(before: list[str], after: list[str]) -> bool:
+def relative_order_changed(before: list[str], after: list[str]) -> bool:
     """Return whether records present in both sequences changed relative order.
 
     Adding a new unit or stage is not a reorder. Moving existing records around
@@ -532,7 +532,7 @@ def module_plan_ordering_problems(repo: Any, module_id: str,
         before_units = list(repo.modules[module_id].get("unit_order", []) or [])
         after_units = [str(record_id) for record_id in proposed_units]
         key = ("module-unit-order", module_id)
-        if _relative_order_changed(before_units, after_units):
+        if relative_order_changed(before_units, after_units):
             actual_changes.add(key)
             if key not in declared:
                 problems.append(
@@ -567,7 +567,7 @@ def module_plan_ordering_problems(repo: Any, module_id: str,
             if isinstance(stage, dict) and stage.get("id")
         ]
         key = ("study-map-stage-order", str(current_map.id))
-        if _relative_order_changed(before_stages, after_stages):
+        if relative_order_changed(before_stages, after_stages):
             actual_changes.add(key)
             if key not in declared:
                 problems.append(

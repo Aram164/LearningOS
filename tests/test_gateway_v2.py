@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 
 from learning_os.app.gateway import prepare_review_envelope
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
-from learning_os.app.pipeline import _classify_failure, _projection_error
+from learning_os.app.pipeline import _classify_failure, _resolved_dispatch_error
 from learning_os.domain.failures import ProjectionInputChanged, StaleSnapshot
 from learning_os.store.contracts.gateway import (
     GatewayRequestContext,
@@ -734,7 +734,7 @@ def test_projection_error_maps_rollback_outcome_not_prose(
     rollback_complete: bool, code: str
 ):
     """Errno text stays errno text; the flag decides the code."""
-    error = _projection_error(ProjectionFailure(
+    error = _resolved_dispatch_error(ProjectionFailure(
         "[Errno 13] Permission denied: 'generated/manifest.json'",
         rollback_complete=rollback_complete))
     assert error["code"] == code
@@ -756,7 +756,7 @@ def test_projection_input_details_preserve_the_rollback_classification(
     change = ProjectionInputChanged(
         "no classifier words", changed_paths=("sources/registry/demo.yaml",),
         changed_paths_total=5)
-    error = _projection_error(ProjectionFailure(
+    error = _resolved_dispatch_error(ProjectionFailure(
         "ordinary-looking failure", rollback_complete=complete,
         pre_existing_defect=pre_existing, input_change=change))
     assert error["code"] == code
@@ -770,7 +770,7 @@ def test_projection_input_details_preserve_the_rollback_classification(
 
 def test_projection_error_maps_pre_existing_defect_to_validation_failed():
     """A pre-state that cannot publish is a validation refusal (JF-11)."""
-    error = _projection_error(ProjectionFailure(
+    error = _resolved_dispatch_error(ProjectionFailure(
         "the published manifest no longer matches (drifted shape); rolled back "
         "completely but the restored pre-state cannot be re-published "
         "(TransactionFailure); the defect pre-exists this write",

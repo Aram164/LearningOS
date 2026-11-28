@@ -249,7 +249,6 @@ def test_gateway_serializes_publication_uncertainty_as_ambiguous(
     from gateway_helpers import approved_v2_envelope
 
     import learning_os.app.pipeline as pipeline_module
-    from learning_os.adapters.cli_parser import build_parser
     from learning_os.store.contracts.capability_catalog import command_definitions
     from learning_os.store.contracts.gateway import request_artifact_id
     from learning_os.store.diagnostics import tracer as diag_tracer
@@ -272,8 +271,7 @@ def test_gateway_serializes_publication_uncertainty_as_ambiguous(
         requested="capture.create",
         definitions=command_definitions(mini_repo),
         attempt=attempt,
-        replay_only=False,
-        parser_factory=build_parser,
+        replay_only=False
     )
     assert outcome is not None
     assert fired

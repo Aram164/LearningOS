@@ -25,6 +25,7 @@ from learning_os.adapters.cli_parser import _repository_root
 from learning_os.app import lock as plumbing
 from learning_os.app import pipeline as pipeline_module
 from learning_os.app.proposal import (
+    CommitOutcome,
     DeliveryCompletion,
     Presentation,
     ResponsePayload,
@@ -267,7 +268,7 @@ def test_operation_lock_across_gateway_dispatch_and_cmd_capability(
         return Result({"echo": req.get("alpha"), "n": req.get("beta")})
 
     pipe(kind, handler=handler, lock=lock_mode)
-    cli_args = argparse.Namespace(**vars(_ns(mini_repo)), _parser_factory=_test_parser_factory)
+    cli_args = argparse.Namespace(**vars(_ns(mini_repo)))
     cli_outcome = pipeline_module.run_cli(mini_repo, TEST_OP, cli_args)
     assert cli_outcome.exit_code == 0, cli_outcome.stdout + cli_outcome.stderr
     assert lock_calls == expected_cli_locks
@@ -284,7 +285,7 @@ def test_operation_lock_across_gateway_dispatch_and_cmd_capability(
     monkeypatch.setattr("sys.stderr", __import__("io").StringIO())
     code = capability_adapter.cmd_capability(argparse.Namespace(
         root=str(mini_repo), name=TEST_OP, payload_file=str(env_file),
-        replay_only=False, _parser_factory=_test_parser_factory,
+        replay_only=False,
     ))
     assert code == 0
     assert lock_calls == [False]
@@ -967,16 +968,6 @@ def _write_gateway_wiring(root: Path) -> None:
     return command_definitions(root)
 
 
-def _test_parser_factory():
-    parser = argparse.ArgumentParser()
-    subs = parser.add_subparsers()
-    sub = subs.add_parser(TEST_CLI_COMMAND)
-    sub.add_argument("--alpha", default="A")
-    sub.add_argument("--beta", type=int, default=3)
-    sub.set_defaults(func=lambda args: 0)
-    return parser
-
-
 def _run_test_gateway(mini_repo, envelope, *, key="k1-001"):
     from learning_os.store.contracts.capability_catalog import command_definitions
     from learning_os.store.diagnostics import tracer as diag_tracer
@@ -991,7 +982,7 @@ def _run_test_gateway(mini_repo, envelope, *, key="k1-001"):
     return pipeline_module.run_gateway(
         mini_repo, envelope, requested=TEST_OP,
         definitions=command_definitions(mini_repo), attempt=attempt,
-        replay_only=False, parser_factory=_test_parser_factory)
+        replay_only=False)
 
 
 def test_gateway_refuses_malformed_payload_with_todays_message(
@@ -1012,8 +1003,7 @@ def test_gateway_refuses_malformed_payload_with_todays_message(
     assert body["transaction_id"] is None
     with pytest.raises(WriteRefused) as direct:
         prepare_dispatch(
-            mini_repo, definitions[TEST_OP], envelope, {"alpha": 123},
-            parser_factory=_test_parser_factory)
+            mini_repo, definitions[TEST_OP], envelope, {"alpha": 123})
     assert "invalid payload for test-only.pipe" in str(direct.value)
     assert body["error"]["message"] == str(direct.value)
     assert not list(
@@ -1070,8 +1060,7 @@ def test_gateway_refuses_approve_in_v2_payload(pipe, mini_repo):
     assert body["ok"] is False
     with pytest.raises(WriteRefused) as direct:
         prepare_dispatch(
-            mini_repo, definitions[TEST_OP], envelope, {"approve": True},
-            parser_factory=_test_parser_factory)
+            mini_repo, definitions[TEST_OP], envelope, {"approve": True})
     assert body["error"]["message"] == str(direct.value)
     assert body["error"]["message"] == (
         "GatewayEnvelopeV2 approval belongs only in the envelope, "
@@ -1562,7 +1551,7 @@ def _refusing_commit(monkeypatch, issues):
     """A commit step returning code 2 with the given issues, verbatim."""
     monkeypatch.setattr(
         pipeline_module, "commit_proposal",
-        lambda ctx, proposal: (2, list(issues), {}))
+        lambda ctx, proposal: CommitOutcome(2, list(issues), {}))
 
 
 def test_cli_standard_after_commit_joins_first_twelve(

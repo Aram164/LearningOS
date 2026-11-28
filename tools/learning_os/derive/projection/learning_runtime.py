@@ -5,7 +5,7 @@ from learning_os.domain.snapshot import Repo
 
 
 def build_learning_requirements_json(repo: Repo, generated_at: str) -> str:
-    requirements = _collect_requirements(repo)
+    requirements = collect_requirements(repo)
     output = {
         "_generated": {
             "generated_at": generated_at,
@@ -16,7 +16,7 @@ def build_learning_requirements_json(repo: Repo, generated_at: str) -> str:
     return json.dumps(output, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
 
 def build_learning_requirements_md(repo: Repo) -> str:
-    requirements = _collect_requirements(repo)
+    requirements = collect_requirements(repo)
     lines = ["# Learning Requirements (Runtime Projection)\n", "> **WARNING:** This file is GENERATED. Do not edit directly.\n"]
     lines.append("Each requirement is compiled from its canonical study-map stage; stages without a runtime_target contribute none.")
     if not requirements:
@@ -33,6 +33,3 @@ def build_learning_requirements_md(repo: Repo) -> str:
         lines.append(f"- **Source**: {source.get('module_id')} > {source.get('unit_id')} > {source.get('stage_id')}")
         lines.append("\n---\n")
     return "\n".join(lines) + "\n"
-
-def _collect_requirements(repo: Repo) -> list[dict]:
-    return collect_requirements(repo)

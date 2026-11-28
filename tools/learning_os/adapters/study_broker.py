@@ -228,21 +228,6 @@ def _run_subprocess_bounded(
                     stream.close()
 
 
-def _default_runner(
-    cmd: list[str],
-    cwd: Path,
-    env: dict[str, str],
-    stdin_data: str | None,
-) -> tuple[int, str, str]:
-    return _run_subprocess_bounded(
-        cmd,
-        cwd,
-        env,
-        stdin_data,
-        timeout_s=DEFAULT_CORE_TIMEOUT_S,
-    )
-
-
 def _read_capped_text(path: Path) -> str | None:
     """Read a broker-produced JSON text file, refusing oversized output."""
     try:

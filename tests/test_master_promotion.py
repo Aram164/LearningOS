@@ -852,7 +852,6 @@ def test_gateway_promotes_one_bundle_and_manifest_contains_only_canonical_ids(
 
 def test_promotion_apply_validates_once(mini_repo, tmp_path, monkeypatch, capsys):
     """F4: a Master Planning promotion apply runs the full validator once."""
-    import los
     from learning_os.adapters.capability import cmd_capability
     from learning_os.derive.validation.core import Validator
 
@@ -873,8 +872,7 @@ def test_promotion_apply_validates_once(mini_repo, tmp_path, monkeypatch, capsys
     monkeypatch.setattr(Validator, "run", counted)
     args = argparse.Namespace(
         root=str(mini_repo), name="module.plan.import",
-        payload_file=str(envelope_path), replay_only=False,
-        _parser_factory=los.build_parser)
+        payload_file=str(envelope_path), replay_only=False)
     assert cmd_capability(args) == 0, capsys.readouterr().err
     assert json.loads(capsys.readouterr().out)["ok"] is True
     assert len(runs) == 1

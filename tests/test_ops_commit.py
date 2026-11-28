@@ -18,7 +18,7 @@ from test_ai_actions import apply_approved_delivery, make_delivery
 from learning_os.app import commit as ops_commit
 from learning_os.app import outcomes as plumbing
 from learning_os.app.context import OpContext
-from learning_os.app.proposal import TransactionProposal
+from learning_os.app.proposal import CommitOutcome, TransactionProposal
 from learning_os.domain.ai_errors import (
     DeliveryRevisionConflict,
     DeliveryValidationError,
@@ -110,16 +110,16 @@ def test_no_gateway_refusal_text_is_unchanged(mini_repo: Path):
     assert ops_commit.current_gateway_request() is None
     proposal = TransactionProposal(
         capability="capture.create", writes={}, artifact_ids=())
-    code, errors, confirmation = ops_commit.commit_proposal(
+    outcome = ops_commit.commit_proposal(
         _ctx(mini_repo, "capture.create"), proposal)
-    assert code == 2
-    assert errors == [
+    assert outcome.code == 2
+    assert outcome.issues == [
         "canonical writes must use GatewayEnvelopeV2; direct CLI application "
         "is disabled — apply it with `los capability capture.create "
         "--payload-file ENVELOPE.json` (payload schema: `los capabilities "
         "capture.create --json`; envelope: WORKFLOWS §25c)"
     ]
-    assert confirmation == {}
+    assert outcome.confirmation == {}
 
 
 def test_legacy_wrapper_forwards_context_and_proposal(mini_repo: Path, monkeypatch):
@@ -128,7 +128,7 @@ def test_legacy_wrapper_forwards_context_and_proposal(mini_repo: Path, monkeypat
     def capture(ctx, proposal):
         seen["ctx"] = ctx
         seen["proposal"] = proposal
-        return 0, [], {"ok": True}
+        return CommitOutcome(0, [], {"transaction_id": "test-transaction"})
 
     monkeypatch.setattr(ops_commit, "commit_proposal", capture)
     writes = {mini_repo / "work/inbox/x.md": "x\n"}
@@ -146,7 +146,7 @@ def test_legacy_wrapper_forwards_context_and_proposal(mini_repo: Path, monkeypat
             mini_repo, writes, capability="capture.create",
             expected_revisions=revisions, artifact_ids=artifacts,
             deletes=deletes, metadata=metadata,
-            validate_extra=extra) == (0, [], {"ok": True})
+            validate_extra=extra) == CommitOutcome(0, [], {"transaction_id": "test-transaction"})
     ctx = seen["ctx"]
     assert ctx.root == mini_repo
     assert ctx.operation == "capture.create"
@@ -176,13 +176,13 @@ def test_legacy_wrapper_without_gateway_names_operator_channel(
 
     def capture(ctx, proposal):
         seen["ctx"] = ctx
-        return 2, ["refused"], {}
+        return CommitOutcome(2, ["refused"], {})
 
     monkeypatch.setattr(ops_commit, "commit_proposal", capture)
     assert ops_commit.current_gateway_request() is None
-    code, errors, _ = _legacy_write_transaction(
+    outcome = _legacy_write_transaction(
         mini_repo, {}, capability="capture.create")
-    assert (code, errors) == (2, ["refused"])
+    assert (outcome.code, outcome.issues) == (2, ["refused"])
     assert seen["ctx"].channel == "operator"
     assert seen["ctx"].gateway is None
 
@@ -214,10 +214,10 @@ def test_standard_shape_kwargs_and_constructor(mini_repo: Path, monkeypatch):
         capability="capture.create", writes=writes, artifact_ids=artifacts,
         expected_revisions=revisions, metadata=metadata)
     with gateway_request_context(_gateway_context("capture.create", "std")):
-        code, errors, confirmation = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert (code, errors) == (0, [])
-    assert confirmation["transaction_id"] == "transaction-20260101-000000-001"
+    assert (outcome.code, outcome.issues) == (0, [])
+    assert outcome.confirmation["transaction_id"] == "transaction-20260101-000000-001"
     assert sorted(captured) == STANDARD_KEYS
     assert captured["writes"] is writes
     assert captured["artifact_ids"] is artifacts
@@ -282,9 +282,9 @@ def test_ai_shape_kwargs_constructor_and_omissions(mini_repo: Path, monkeypatch)
         translate=lambda exc: None)
     with gateway_request_context(
             _gateway_context("ai-action.delivery.apply", "ai")):
-        code, errors, _ = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "ai-action.delivery.apply"), proposal)
-    assert (code, errors) == (0, [])
+    assert (outcome.code, outcome.issues) == (0, [])
     assert sorted(captured) == AI_KEYS
     assert "deletes" not in captured
     assert captured["writes"] is writes
@@ -379,9 +379,9 @@ def test_ai_shape_matches_the_live_ai_call(mini_repo: Path, tmp_path: Path, monk
         translate=lambda exc: None)
     with gateway_request_context(
             _gateway_context("ai-action.delivery.apply", "ai-live")):
-        code, errors, _ = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "ai-action.delivery.apply"), proposal)
-    assert (code, errors) == (0, [])
+    assert (outcome.code, outcome.issues) == (0, [])
     assert sorted(seen_kwargs) == sorted(live_kwargs)
     assert list(seen_kwargs) == list(live_kwargs)
     for key, value in live_kwargs.items():
@@ -405,11 +405,11 @@ def test_conflict_returns_3_with_legacy_lines_and_refusal(
     proposal = TransactionProposal(
         capability="capture.create", writes={}, artifact_ids=())
     with gateway_request_context(_gateway_context("capture.create", "conflict")):
-        code, errors, confirmation = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert (code, errors, confirmation) == (3, [
+    assert (outcome.code, outcome.issues, outcome.confirmation) == (3, [
         "artifact revision conflict — reload the affected record before writing"], {})
-    assert errors.details == {
+    assert outcome.issues.details == {
         "conflicts": {"a:1": {"expected": 0, "actual": 1}}}
     assert capsys.readouterr().err == ""
     assert plumbing.take_gateway_refusal() == (REVISION_CONFLICT, True)
@@ -456,11 +456,11 @@ def test_transaction_failures_return_2_with_optional_refusal(
     proposal = TransactionProposal(
         capability="capture.create", writes={}, artifact_ids=())
     with gateway_request_context(_gateway_context("capture.create", "tfail")):
-        code, errors, confirmation = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert code == 2
-    assert errors == [str(failure)]
-    assert confirmation == {}
+    assert outcome.code == 2
+    assert outcome.issues == [str(failure)]
+    assert outcome.confirmation == {}
     assert plumbing.take_gateway_refusal() == recorded
 
 
@@ -505,11 +505,11 @@ def test_translate_none_re_raises_into_legacy_handling(
         translate=lambda exc: None)
     with gateway_request_context(
             _gateway_context("ai-action.delivery.apply", "translate-none")):
-        code, errors, confirmation = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "ai-action.delivery.apply"), proposal)
-    assert (code, errors, confirmation) == (3, [
+    assert (outcome.code, outcome.issues, outcome.confirmation) == (3, [
         "artifact revision conflict — reload the affected record before writing"], {})
-    assert errors.details == {
+    assert outcome.issues.details == {
         "conflicts": {"a:1": {"expected": 0, "actual": 1}}}
     assert capsys.readouterr().err == ""
     assert plumbing.take_gateway_refusal() == (REVISION_CONFLICT, True)
@@ -577,9 +577,9 @@ def test_standard_hooks_wire_validation_publish_and_touched(mini_repo: Path, mon
     proposal = TransactionProposal(
         capability="capture.create", writes={}, artifact_ids=())
     with gateway_request_context(_gateway_context("capture.create", "hooks")):
-        code, _, _ = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert code == 0
+    assert outcome.code == 0
     assert captured["validate_state"]() == []
     assert len(validate_calls) == 1
     assert validate_calls[0][1] is False
@@ -644,9 +644,9 @@ def test_none_hooks_are_omitted(mini_repo: Path, monkeypatch):
         validate_state=None, publish=None, rollback_publish=None,
         touched=None)
     with gateway_request_context(_gateway_context("capture.create", "none-hooks")):
-        code, errors, _ = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert (code, errors) == (0, [])
+    assert (outcome.code, outcome.issues) == (0, [])
     assert sorted(captured) == [
         "artifact_ids", "capability", "deletes",
         "expected_revisions", "metadata", "writes",
@@ -668,11 +668,11 @@ def test_non_regular_file_precheck_skips_commit(mini_repo: Path, monkeypatch):
     proposal = TransactionProposal(
         capability="capture.create", writes={target: "x"}, artifact_ids=())
     with gateway_request_context(_gateway_context("capture.create", "precheck")):
-        code, errors, confirmation = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert code == 2
-    assert errors == [f"cannot change {target}: target is not a regular file"]
-    assert confirmation == {}
+    assert outcome.code == 2
+    assert outcome.issues == [f"cannot change {target}: target is not a regular file"]
+    assert outcome.confirmation == {}
     assert calls == []
 
 
@@ -693,9 +693,9 @@ def test_deletes_normalize_to_paths(mini_repo: Path, monkeypatch):
         capability="capture.create", writes={mini_repo / "work/inbox/kept.md": "kept\n"},
         artifact_ids=(), deletes=[str(victim)])
     with gateway_request_context(_gateway_context("capture.create", "deletes")):
-        code, errors, _ = ops_commit.commit_proposal(
+        outcome = ops_commit.commit_proposal(
             _ctx(mini_repo, "capture.create"), proposal)
-    assert (code, errors) == (0, [])
+    assert (outcome.code, outcome.issues) == (0, [])
     assert captured["deletes"] == (victim,)
 
 

@@ -7,8 +7,9 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 from urllib.parse import urlsplit
 
 import yaml
@@ -64,6 +65,11 @@ class _SourceRevisionPlan(_SourceChangePlan):
     dossier_publications: list[tuple[str, dict[str, object], str]]
 
 
+def _diff_sha256(diff: list[dict[str, object]]) -> str:
+    canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
+
+
 def _source_change_check(plan: _SourceChangePlan) -> Result:
     return Result({
         "ok": True,
@@ -74,6 +80,35 @@ def _source_change_check(plan: _SourceChangePlan) -> Result:
         "expected_revisions": plan["expected_revisions"],
         "artifact_ids": plan["artifact_ids"],
     })
+
+
+def _source_apply_revisions(
+    ctx: OpContext, req: Mapping[str, object], plan: _SourceChangePlan, *, mismatch_message: str,
+) -> dict[str, int]:
+    expected_diff = req.get("expected_diff_sha256")
+    if not expected_diff:
+        message = "apply needs --expected-diff-sha256 from a check run"
+        raise WriteRefused(
+            message,
+            site=f"{ctx.operation}.needs-expected-diff",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        )
+    if expected_diff != plan["diff_sha256"]:
+        raise WriteRefused(
+            mismatch_message,
+            site=f"{ctx.operation}.diff-changed",
+            gateway_message=json.dumps({"ok": False, "error": mismatch_message}),
+            exit_code=2,
+        )
+    try:
+        # Both request adapters supply the schema's repeatable revision field.
+        revisions = cast(Sequence[str] | None, req.get("expected_revision"))
+        return parse_expected_revisions(revisions)
+    except ValueError as exc:
+        raise WriteRefused(
+            str(exc), site=f"{ctx.operation}.bad-expected-revision",
+        ) from exc
 
 
 def _splice_why(raw: str, stem: str, position: int, sid: str,
@@ -245,10 +280,9 @@ def _plan_collection_entry_revise(root: Path, repo, item: Any) -> _SourceChangeP
     diff = [{"collection": stem, "source": sid,
              "group": entries[position].get("group"),
              "before": old, "after": why}]
-    canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return {
         "diff": diff,
-        "diff_sha256": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+        "diff_sha256": _diff_sha256(diff),
         "writes": {origin: spliced},
         "artifact_ids": [artifact],
         "expected_revisions": {artifact: artifact_revision(root, artifact)},
@@ -292,29 +326,10 @@ def collection_entry_revise(ctx: OpContext, req: dict) -> Result:
             gateway_message=json.dumps({"ok": False, "error": message}),
             exit_code=2,
         ) from exc
-    expected_diff = req.get("expected_diff_sha256")
-    if not expected_diff:
-        message = "apply needs --expected-diff-sha256 from a check run"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.needs-expected-diff",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    if expected_diff != plan["diff_sha256"]:
-        message = "revision diff changed since check; re-run --check"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.diff-changed",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    try:
-        expected_revisions = parse_expected_revisions(req.get("expected_revision"))
-    except ValueError as exc:
-        raise WriteRefused(
-            str(exc), site=f"{ctx.operation}.bad-expected-revision",
-        ) from exc
+    expected_revisions = _source_apply_revisions(
+        ctx, req, plan,
+        mismatch_message="revision diff changed since check; re-run --check",
+    )
 
     return Result(
         {"ok": True},
@@ -823,11 +838,10 @@ def _plan_source_intake(root: Path, repo, items: Any) -> _SourceChangePlan:
         else:
             document = {"sources": [changed[sid] for sid in sorted(changed)]}
         writes[destination] = _dump_yaml(document)
-    canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
     artifact_ids = sorted(seen)
     return {
         "diff": diff,
-        "diff_sha256": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+        "diff_sha256": _diff_sha256(diff),
         "writes": writes,
         "artifact_ids": artifact_ids,
         "expected_revisions": {sid: artifact_revision(root, sid) for sid in artifact_ids},
@@ -871,29 +885,10 @@ def source_intake_record(ctx: OpContext, req: dict) -> Result:
             gateway_message=json.dumps({"ok": False, "error": message}),
             exit_code=2,
         ) from exc
-    expected_diff = req.get("expected_diff_sha256")
-    if not expected_diff:
-        message = "apply needs --expected-diff-sha256 from a check run"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.needs-expected-diff",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    if expected_diff != plan["diff_sha256"]:
-        message = "intake diff changed since check; re-run --check"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.diff-changed",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    try:
-        expected_revisions = parse_expected_revisions(req.get("expected_revision"))
-    except ValueError as exc:
-        raise WriteRefused(
-            str(exc), site=f"{ctx.operation}.bad-expected-revision",
-        ) from exc
+    expected_revisions = _source_apply_revisions(
+        ctx, req, plan,
+        mismatch_message="intake diff changed since check; re-run --check",
+    )
 
     return Result(
         {"ok": True},
@@ -1437,7 +1432,6 @@ def _plan_source_record_revise(root: Path, repo, item: Any) -> _SourceRevisionPl
         "refers": refers, "affected_units": affected,
         "replacements": replacements, "rebases": rebased,
     }]
-    canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
     writes = {destination: _dump_yaml({"sources": merged})}
     writes.update(dossier_writes)
     unit_ids = sorted(set(replacements) | set(rebased))
@@ -1445,7 +1439,7 @@ def _plan_source_record_revise(root: Path, repo, item: Any) -> _SourceRevisionPl
     revisions = {artifact: artifact_revision(root, artifact) for artifact in artifacts}
     return {
         "diff": diff,
-        "diff_sha256": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+        "diff_sha256": _diff_sha256(diff),
         "writes": writes,
         "dossier_publications": dossier_publications,
         "artifact_ids": artifacts,
@@ -1490,29 +1484,10 @@ def source_record_revise(ctx: OpContext, req: dict) -> Result:
             gateway_message=json.dumps({"ok": False, "error": message}),
             exit_code=2,
         ) from exc
-    expected_diff = req.get("expected_diff_sha256")
-    if not expected_diff:
-        message = "apply needs --expected-diff-sha256 from a check run"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.needs-expected-diff",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    if expected_diff != plan["diff_sha256"]:
-        message = "revision diff changed since check; re-run --check"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.diff-changed",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    try:
-        expected_revisions = parse_expected_revisions(req.get("expected_revision"))
-    except ValueError as exc:
-        raise WriteRefused(
-            str(exc), site=f"{ctx.operation}.bad-expected-revision",
-        ) from exc
+    expected_revisions = _source_apply_revisions(
+        ctx, req, plan,
+        mismatch_message="revision diff changed since check; re-run --check",
+    )
     if plan["dossier_publications"]:
         records = load_ledger(root)
         request = current_gateway_request()

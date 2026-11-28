@@ -917,14 +917,13 @@ def _prove_stage_unknown_status_guarded(mini_repo: Path, tmp_path: Path,
              "status": "active"}
     prepare_dispatch(mini_repo, definition,
                      {"schema_version": 2, "payload": dict(valid)},
-                     dict(valid), parser_factory=los.build_parser)
+                     dict(valid))
     bogus = dict(valid, status="bogus")
     envelope = approved_v2_envelope(
         mini_repo, capability="stage.progress.update", payload=bogus,
         artifact_ids=[], idempotency_key="a9-proof-unknown-status")
     with pytest.raises(WriteRefused):
-        prepare_dispatch(mini_repo, definition, envelope, dict(bogus),
-                         parser_factory=los.build_parser)
+        prepare_dispatch(mini_repo, definition, envelope, dict(bogus))
     log = tmp_path / "audit.jsonl"
     witness = tmp_path / "sites.jsonl"
     witness.touch()
@@ -936,8 +935,7 @@ def _prove_stage_unknown_status_guarded(mini_repo: Path, tmp_path: Path,
             {"capability": "stage.progress.update"})
         outcome = pipeline_module.run_gateway(
             mini_repo, envelope, requested="stage.progress.update",
-            definitions=definitions, attempt=attempt, replay_only=False,
-            parser_factory=los.build_parser)
+            definitions=definitions, attempt=attempt, replay_only=False)
     finally:
         arch_audit_hook.uninstall()
     assert outcome.ok is False
@@ -984,7 +982,6 @@ def _a9_run_gateway(root: Path, operation: str, payload: dict,
     import arch_audit_hook
     from gateway_helpers import approved_v2_envelope
 
-    import los
     from learning_os.app import pipeline as pipeline_module
     from learning_os.store.contracts.capability_catalog import (
         command_definitions,
@@ -1019,7 +1016,7 @@ def _a9_run_gateway(root: Path, operation: str, payload: dict,
         outcome = pipeline_module.run_gateway(
             root, envelope, requested=operation,
             definitions=command_definitions(root), attempt=attempt,
-            replay_only=False, parser_factory=los.build_parser,
+            replay_only=False,
             ingress=ingress)
     finally:
         arch_audit_hook.uninstall()
@@ -1050,14 +1047,13 @@ def _prove_guarded_enum(mini_repo: Path, tmp_path: Path, monkeypatch, *,
     definition = definitions[operation]
     prepare_dispatch(mini_repo, definition,
                      {"schema_version": 2, "payload": dict(valid)},
-                     dict(valid), parser_factory=los.build_parser)
+                     dict(valid))
     bogus = dict(valid, **{field: "bogus"})
     envelope = approved_v2_envelope(
         mini_repo, capability=operation, payload=bogus,
         artifact_ids=[], idempotency_key=key)
     with pytest.raises(WriteRefused):
-        prepare_dispatch(mini_repo, definition, envelope, dict(bogus),
-                         parser_factory=los.build_parser)
+        prepare_dispatch(mini_repo, definition, envelope, dict(bogus))
     outcome, lines = _a9_run_gateway(
         mini_repo, operation, bogus, [], key, tmp_path, monkeypatch)
     assert outcome.ok is False

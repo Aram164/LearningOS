@@ -461,15 +461,15 @@ def test_write_transaction_records_a_validation_refusal(
     target = mini_repo / "work/inbox/typed.md"
     with gateway_request_context(context):
         with _operator_lock(mini_repo):
-            code, errors, _confirmation = _write_transaction(
+            outcome = _write_transaction(
                 mini_repo,
                 {target: "new\n"},
                 capability="capture.create",
                 expected_revisions={request_artifact: 0},
                 artifact_ids=[request_artifact],
             )
-    assert code == 2
-    assert any("canonical validation" in issue for issue in errors)
+    assert outcome.code == 2
+    assert any("canonical validation" in issue for issue in outcome.issues)
     assert _take_gateway_refusal() == ("VALIDATION_FAILED", False)
     assert not target.exists()
 
@@ -489,15 +489,15 @@ def test_out_of_scope_write_records_a_scope_refusal(mini_repo: Path):
     escape = mini_repo / ".." / "typed-escape.md"
     with gateway_request_context(context):
         with _operator_lock(mini_repo):
-            code, errors, _confirmation = _write_transaction(
+            outcome = _write_transaction(
                 mini_repo,
                 {escape: "new\n"},
                 capability="capture.create",
                 expected_revisions={},
                 artifact_ids=[],
             )
-    assert code == 2
-    assert errors
+    assert outcome.code == 2
+    assert outcome.issues
     assert _take_gateway_refusal() == ("OUT_OF_SCOPE", False)
     assert not escape.exists()
 

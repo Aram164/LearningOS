@@ -24,7 +24,7 @@ from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
-from learning_os.domain.snapshot import Repo
+from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.suggest import expansion, not_found, suggest
 from learning_os.domain.vocabulary import EVIDENCE_SCHEMES, FRONTMATTER_RE
 from learning_os.store import observations
@@ -38,6 +38,19 @@ from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.loader import LoaderError, parse_frontmatter
 from learning_os.store.loading import load_garden, load_notes
 from learning_os.store.transactions import parse_expected_revisions
+
+
+def _require_note(ctx: OpContext, repo: Repo, req: dict) -> Note:
+    note = repo.notes.get(req["note_id"])
+    if note is None:
+        message = not_found("note", req["note_id"], repo.notes)
+        raise NotFound(
+            "note", req["note_id"], repo.notes,
+            site=f"{ctx.operation}.unknown-note",
+            gateway_message=f"los: {message}",
+            exit_code=2,
+        )
+    return note
 
 
 def _rewrite_frontmatter(meta: dict, original: bytes) -> bytes:
@@ -80,15 +93,7 @@ def note_evidence(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     repo = ctx.repo()
-    note = repo.notes.get(req["note_id"])
-    if note is None:
-        message = not_found("note", req["note_id"], repo.notes)
-        raise NotFound(
-            "note", req["note_id"], repo.notes,
-            site=f"{ctx.operation}.unknown-note",
-            gateway_message=f"los: {message}",
-            exit_code=2,
-        )
+    note = _require_note(ctx, repo, req)
     original_bytes = note.path.read_bytes()
     content = original_bytes.decode("utf-8")
     try:
@@ -165,15 +170,7 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
     repo = ctx.repo()
-    note = repo.notes.get(req["note_id"])
-    if note is None:
-        message = not_found("note", req["note_id"], repo.notes)
-        raise NotFound(
-            "note", req["note_id"], repo.notes,
-            site=f"{ctx.operation}.unknown-note",
-            gateway_message=f"los: {message}",
-            exit_code=2,
-        )
+    note = _require_note(ctx, repo, req)
     try:
         meta, _ = parse_frontmatter(content, source)
     except LoaderError as exc:

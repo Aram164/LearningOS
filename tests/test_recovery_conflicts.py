@@ -163,7 +163,6 @@ def _crash_stage_write(mini: Path, key: str) -> dict:
 
     import learning_os.app.commit as commit_module
     import learning_os.app.pipeline as pipeline_module
-    from learning_os.adapters.cli_parser import build_parser
     from learning_os.derive.projection import outputs as outputs_module
     from learning_os.store.contracts.capability_catalog import command_definitions
     from learning_os.store.diagnostics import tracer as diag_tracer
@@ -192,7 +191,7 @@ def _crash_stage_write(mini: Path, key: str) -> dict:
         outcome = pipeline_module.run_gateway(
             mini, envelope, requested="stage.progress.update",
             definitions=command_definitions(mini), attempt=attempt,
-            replay_only=False, parser_factory=build_parser)
+            replay_only=False)
     finally:
         outputs_module.build_manifest = real_build
         commit_module._publish = real_publish

@@ -199,9 +199,9 @@ def apply_approved_delivery(
         ctx = OpContext(root=app.root, operation="ai-action.delivery.apply",
                         channel="operator", invocation="command",
                         gateway=context)
-        code, errors, confirmation = commit_proposal(ctx, proposal)
-        assert code == 0, errors
-        return app.apply_delivery_receipt(confirmation, touched_base)
+        outcome = commit_proposal(ctx, proposal)
+        assert outcome.code == 0, outcome.issues
+        return app.apply_delivery_receipt(outcome.confirmation, touched_base)
 
 
 def test_registry_and_manifest_projection_are_additive(ai_repo: Path):

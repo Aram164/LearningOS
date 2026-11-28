@@ -135,7 +135,7 @@ class GatewayRequestContext:
 _CURRENT_REQUEST: contextvars.ContextVar[GatewayRequestContext | None] = (
     contextvars.ContextVar("learningos_gateway_request", default=None)
 )
-_VERIFIED_SNAPSHOT: contextvars.ContextVar[tuple[str, str] | None] = (
+_VERIFIED_SNAPSHOT: contextvars.ContextVar[tuple[str, str | None] | None] = (
     contextvars.ContextVar("learningos_verified_gateway_snapshot", default=None)
 )
 
@@ -150,7 +150,7 @@ def gateway_snapshot_is_verified(root: Path, snapshot: str) -> bool:
 
 
 @contextlib.contextmanager
-def verified_gateway_snapshot(root: Path, snapshot: str) -> Iterator[None]:
+def verified_gateway_snapshot(root: Path, snapshot: str | None) -> Iterator[None]:
     """Mark one locked V2 dispatch as already compared with canonical state."""
     token = _VERIFIED_SNAPSHOT.set((str(root.resolve()), snapshot))
     try:

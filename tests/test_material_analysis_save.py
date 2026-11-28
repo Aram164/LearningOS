@@ -452,7 +452,6 @@ def test_batch_fully_replayed_makes_no_write(mini_repo):
 
 
 def test_batch_failed_transaction_writes_nothing(mini_repo, monkeypatch):
-    import los
     from learning_os.app import pipeline as pipeline_module
     from learning_os.store.contracts.capability_catalog import command_definitions
     from learning_os.store.diagnostics import tracer as diag_tracer
@@ -472,11 +471,13 @@ def test_batch_failed_transaction_writes_nothing(mini_repo, monkeypatch):
         })
     calls = []
 
+    from learning_os.app.proposal import CommitOutcome
+
     def failing_commit(ctx, proposal):
         calls.append((dict(proposal.writes), {
             "capability": proposal.capability,
             "artifact_ids": list(proposal.artifact_ids)}))
-        return 2, ["simulated transaction failure"], {}
+        return CommitOutcome(2, ["simulated transaction failure"], {})
 
     monkeypatch.setattr(pipeline_module, "commit_proposal", failing_commit)
     envelope = approved_v2_envelope(
@@ -490,7 +491,7 @@ def test_batch_failed_transaction_writes_nothing(mini_repo, monkeypatch):
     outcome = pipeline_module.run_gateway(
         mini_repo, envelope, requested="note.analysis.save_batch",
         definitions=command_definitions(mini_repo), attempt=attempt,
-        replay_only=False, parser_factory=los.build_parser)
+        replay_only=False)
     body = json.loads(outcome.stdout)
     assert outcome.exit_code == 2
     assert body["ok"] is False

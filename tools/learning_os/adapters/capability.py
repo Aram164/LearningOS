@@ -53,8 +53,7 @@ def cmd_capability(args: argparse.Namespace, *, ingress: str = INGRESS_CLI) -> i
     envelope = _read_structured_file(args.payload_file)
     outcome = run_gateway(
         root, envelope, requested=args.name, definitions=definitions,
-        attempt=attempt, replay_only=args.replay_only,
-        parser_factory=args._parser_factory, ingress=ingress)
+        attempt=attempt, replay_only=args.replay_only, ingress=ingress)
     sys.stdout.write(outcome.stdout)
     sys.stderr.write(outcome.stderr)
     return outcome.exit_code
