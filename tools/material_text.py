@@ -84,7 +84,10 @@ from learning_os.store.derived.model import (  # noqa: E402
 )
 from learning_os.store.derived.store import invalidate, read_state  # noqa: E402
 from learning_os.store.derived.store import lookup as recorded_node  # noqa: E402
-from learning_os.store.fs import atomic_write_bytes_exclusive, atomic_write_text_exclusive  # noqa: E402
+from learning_os.store.fs import (  # noqa: E402
+    atomic_write_bytes_exclusive,
+    atomic_write_text_exclusive,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE_DIR = REPO / "generated" / TEXT_CACHE_TOP_DIR

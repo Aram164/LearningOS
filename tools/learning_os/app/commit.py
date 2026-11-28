@@ -11,14 +11,13 @@ before the standard legacy catches.
 
 from __future__ import annotations
 
-import inspect
 from contextvars import ContextVar
 from pathlib import Path
 
 from learning_os.app.context import OpContext
 from learning_os.app.outcomes import record_gateway_refusal as _record_gateway_refusal
 from learning_os.app.outcomes import refusal_from_failure as _refusal_from_failure
-from learning_os.app.projection import prepare_repo as _publish_repo
+from learning_os.app.projection import prepare_repo
 from learning_os.app.projection import publish as _publish
 from learning_os.app.proposal import (
     CommitIssues,
@@ -33,9 +32,10 @@ from learning_os.domain.failures import (
     TransactionSnapshotConflict,
     WriteRefused,
 )
+from learning_os.domain.transaction import StagedPublication
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.fingerprint import canonical_fingerprint as _canonical_fingerprint
-from learning_os.store.fingerprint import seed_source_fingerprint, source_fingerprint
+from learning_os.store.fingerprint import seed_source_fingerprint
 from learning_os.store.loader import load_repo
 from learning_os.store.manifest_identity import observe_inputs as _observe_inputs
 from learning_os.store.session_ledger import load_session_ledger as _load_session_ledger
@@ -186,7 +186,7 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
             return proposal.validate_extra(validated_repo, issues)
         return [issue for issue in issues if issue.severity == "E"]
 
-    def publish_validated_state(snapshot_after_id: str | None = None):
+    def publish_validated_state(snapshot_after_id: str | None = None) -> StagedPublication:
         nonlocal validated_repo, observed_before, canonical_before
         if validated_repo is None:
             observed_before = _safe_observe()
@@ -196,17 +196,10 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
             repo = validated_repo
         if snapshot_after_id is not None:
             seed_source_fingerprint(repo, snapshot_after_id)
-        parameters = inspect.signature(_publish_repo).parameters
-        if "inputs_before" in parameters:
-            staged = _publish_repo(
-                repo, inputs_before=observed_before,
-                canonical_before=canonical_before or snapshot_after_id)
-        else:
-            # A test double with the legacy one-argument shape: it has
-            # already exposed whatever it chose to expose.
-            staged = _publish_repo(repo)
-            if staged is None:
-                staged = f"sha256:{source_fingerprint(repo)}"
+        staged = prepare_repo(
+            repo, inputs_before=observed_before,
+            canonical_before=canonical_before or snapshot_after_id,
+        )
         validated_repo = None
         observed_before = None
         canonical_before = None
@@ -216,10 +209,8 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         validate_state = validation_errors
     else:
         validate_state = proposal.validate_state
-    if proposal.publish == "STANDARD":
-        publish = publish_validated_state
-    else:
-        publish = proposal.publish
+    publish = publish_validated_state if proposal.publish == "STANDARD" else proposal.publish
+
     def standard_rollback_publish() -> None:
         _publish(root)
 

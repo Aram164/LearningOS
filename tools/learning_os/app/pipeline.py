@@ -11,6 +11,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from learning_os.app import handlers  # noqa: F401  (registration side effect)
 from learning_os.app.admission import (
@@ -35,8 +36,10 @@ from learning_os.app.proposal import (
     InboxCompletion,
     Presentation,
     ResponsePayload,
+    Result,
+    TransactionProposal,
 )
-from learning_os.app.registry import REGISTRY, OperationEffects
+from learning_os.app.registry import REGISTRY, Operation, OperationEffects
 from learning_os.app.render import call_renderer
 from learning_os.app.session import (
     UNPROVABLE_AGGREGATE_LEDGERS,
@@ -70,6 +73,7 @@ from learning_os.domain.failures import ReplayRecoveryError as _ReplayRecoveryEr
 from learning_os.domain.transaction import TransactionResult
 from learning_os.store.contracts.gateway import (
     INGRESS_CLI,
+    GatewayRequestContext,
     current_gateway_request,
     gateway_request_context,
     verified_gateway_snapshot,
@@ -89,7 +93,7 @@ class Outcome:
 
     commit: str                        # "none" | "committed" | "unknown"
     ok: bool
-    payload: dict | None
+    payload: dict[str, object] | list[object] | None
     error: dict | None                 # error object §9.2
     exit_code: int
     receipt: dict | None               # transaction_id, receipt_path, snapshot_after
@@ -143,6 +147,19 @@ def _audit_command_failure(operation: str | None, code: int) -> None:
     """Witness a raw child-process failure's actual exit (SPEC (cx) D-9)."""
     sys.audit("learningos.refusal", operation, "command-failure",
               None, None, code)
+
+
+def _check_payload(
+    ctx: OpContext, entry: Operation, proposal: TransactionProposal, payload: dict[str, object],
+) -> dict[str, object]:
+    """Validate once and pass the prepared data to the check renderer."""
+    record = check_proposal(ctx, proposal)
+    if entry.render_check is None:
+        return record
+    prepared = payload.prepared if isinstance(payload, ResponsePayload) else payload
+    return cast(dict[str, object], call_renderer(
+        ctx.operation, "render_check", entry.render_check, record, prepared,
+    ))
 
 
 def _success_payload(data, confirmation: dict) -> dict | list:
@@ -224,6 +241,19 @@ def _commit_with_gesture(ctx, operation: str, result):
     return CommitOutcome(code, errors, confirmation, refusal=outcome.refusal)
 
 
+def _commit_refusal_facts(
+    operation: str, outcome: CommitOutcome,
+) -> tuple[Refusal | None, str, dict[str, object]]:
+    """Audit a commit refusal and consume its legacy context fallback once."""
+    _audit_commit_refused(operation, outcome.code)
+    ambient = _take_gateway_refusal()
+    return (
+        outcome.refusal or ambient,
+        "; ".join(map(str, outcome.issues[:12])),
+        getattr(outcome.issues, "details", {}),
+    )
+
+
 _CONTENT_ADDRESSED_REPLAY_OPERATIONS = frozenset({
     "ai-action.delivery.apply",
     "goal.decide",
@@ -232,7 +262,9 @@ _CONTENT_ADDRESSED_REPLAY_OPERATIONS = frozenset({
 })
 
 
-def _require_canonical_write_proposal(operation: str, entry, result, *, checking: bool) -> None:
+def _require_canonical_write_proposal(
+    operation: str, entry: Operation, result: Result, *, checking: bool,
+) -> None:
     """Fail closed when a CANONICAL_WRITE handler omits a commit proposal or dispatch."""
     if entry.effects != OperationEffects.CANONICAL_WRITE or checking or result.proposal is not None:
         return
@@ -276,7 +308,7 @@ def run_cli(root: Path, operation: str, args) -> Outcome:
         return _execute_cli(root, operation, entry, args)
 
 
-def _execute_cli(root: Path, operation: str, entry, args) -> Outcome:
+def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
     schema = request_schema(root, operation)
     properties = schema.get("properties", {})
     req = {key: value for key, value in vars(args).items() if key in properties}
@@ -285,6 +317,7 @@ def _execute_cli(root: Path, operation: str, entry, args) -> Outcome:
         invocation="check" if checking else _KIND_TO_INVOCATION.get(getattr(args, "_operation_kind", entry.kind), "command"),
         gateway=None)
     commit, receipt, replayed = "none", None, False
+    payload: dict[str, object] | list[object]
     _take_gateway_refusal()
     try:
         result = entry.handler(ctx, req)
@@ -297,25 +330,20 @@ def _execute_cli(root: Path, operation: str, entry, args) -> Outcome:
                 replay_only=False, parser_factory=args._parser_factory)
         _require_canonical_write_proposal(operation, entry, result, checking=checking)
         if checking and result.proposal is not None:
-            record = check_proposal(ctx, result.proposal)
-            payload = (call_renderer(operation, "render_check", entry.render_check,
-                                     record, result.payload.prepared if isinstance(result.payload, ResponsePayload) else result.payload)
-                       if entry.render_check is not None else record)
+            payload = _check_payload(ctx, entry, result.proposal, result.payload)
         elif result.proposal is not None:
             committed = _commit_with_gesture(ctx, operation, result)
-            code, commit_errors, confirmation = (
-                committed.code, committed.issues, committed.confirmation)
-            if code:
-                _audit_commit_refused(operation, code)
-                ambient = _take_gateway_refusal()
-                error = _classify_failure(code,
-                    "; ".join(map(str, commit_errors[:12])) or f"{operation} failed",
-                    refusal=committed.refusal or ambient)
-                error["details"].update(getattr(commit_errors, "details", {}))
+            if committed.code:
+                refusal, complaint, details = _commit_refusal_facts(operation, committed)
+                error = _classify_failure(
+                    committed.code, complaint or f"{operation} failed", refusal=refusal,
+                )
+                error["details"].update(details)
                 return Outcome(commit=commit, ok=False, payload=None, error=error,
-                    exit_code=code, receipt=receipt, replayed=replayed, stdout="",
+                    exit_code=committed.code, receipt=receipt, replayed=replayed, stdout="",
                     stderr=_render_cli_error(error, args))
             commit = "committed"
+            confirmation = committed.confirmation
             receipt = {key: confirmation.get(key) for key in
                        ("transaction_id", "receipt_path", "snapshot_after")}
             replayed = bool(confirmation.get("replayed", False))
@@ -761,7 +789,7 @@ def _finish(attempt, code: int, status: str, attrs: dict | None, *,
 
 
 def _registered_compute(root: Path, operation: str, envelope: dict,
-                        payload: dict, *, context,
+                        payload: dict, *, context: GatewayRequestContext,
                         definitions) -> tuple[int, dict]:
     """Run a registered handler, checking or committing its proposal once.
 
@@ -799,13 +827,7 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
         raise WriteRefused(f"{operation}: reviewed dispatch is CLI-only", exit_code=2)
     _require_canonical_write_proposal(operation, entry, res, checking=checking)
     if checking and res.proposal is not None:
-        record = check_proposal(ctx, res.proposal)
-        if entry.render_check is not None:
-            rendered = call_renderer(
-                operation, "render_check", entry.render_check,
-                record, res.payload.prepared if isinstance(res.payload, ResponsePayload) else res.payload)
-        else:
-            rendered = record
+        rendered = _check_payload(ctx, entry, res.proposal, res.payload)
         _take_gateway_refusal()
         return 0, rendered
     review_error = review_evidence_error(root, envelope)
@@ -815,26 +837,17 @@ def _registered_compute(root: Path, operation: str, envelope: dict,
     if res.proposal is None:
         final = _success_payload(res.payload, {})
         _take_gateway_refusal()
-        if res.diagnostic_failed:
-            error_text = json.dumps(final, separators=(",", ":"))
-            _audit_diagnostic_failed(operation)
-            return 1, {"error": error_text}
-        return 0, final
-    committed = _commit_with_gesture(ctx, operation, res)
-    code, commit_errors, confirmation = (
-        committed.code, committed.issues, committed.confirmation)
-    if code != 0:
-        _audit_commit_refused(operation, code)
-        ambient = _take_gateway_refusal()
-        refusal = committed.refusal or ambient
-        result = {"error": "; ".join(map(str, commit_errors[:12])),
-                  "error_details": getattr(commit_errors, "details", {})}
-        if refusal is not None:
-            result["error_code"] = refusal.code
-            result["error_retryable"] = refusal.retryable
-        return code, result
-    _take_gateway_refusal()
-    final = _success_payload(res.payload, confirmation)
+    else:
+        committed = _commit_with_gesture(ctx, operation, res)
+        if committed.code != 0:
+            refusal, complaint, details = _commit_refusal_facts(operation, committed)
+            result: dict[str, object] = {"error": complaint, "error_details": details}
+            if refusal is not None:
+                result["error_code"] = refusal.code
+                result["error_retryable"] = refusal.retryable
+            return committed.code, result
+        _take_gateway_refusal()
+        final = _success_payload(res.payload, committed.confirmation)
     if res.diagnostic_failed:
         error_text = json.dumps(final, separators=(",", ":"))
         _audit_diagnostic_failed(operation)
@@ -1118,24 +1131,20 @@ def run_gateway(root: Path, envelope: dict, *, requested: str, definitions,
         TransactionRecoveryConflict,
     ) as exc:
         _audit_failure(envelope.get("capability"), exc)
-        kwargs: dict[str, object] = {}
-        if isinstance(exc, TransactionPublicationUncertain):
-            kwargs = {
-                "transaction_id": exc.transaction_id,
-                "receipt_path": exc.receipt_path,
-                "commit": "unknown",
-            }
-        elif isinstance(exc, PostCommitFailure):
-            kwargs = {
-                "transaction_id": exc.transaction_id,
-                "receipt_path": exc.receipt_path,
-                "snapshot_after": exc.snapshot_after,
-            }
+        transaction_id = receipt_path = snapshot_after = commit = None
+        if isinstance(exc, (TransactionPublicationUncertain, PostCommitFailure)):
+            transaction_id = exc.transaction_id
+            receipt_path = exc.receipt_path
+            if isinstance(exc, TransactionPublicationUncertain):
+                commit = "unknown"
+            else:
+                snapshot_after = exc.snapshot_after
         return _outcome_from_table(
             root, envelope, attempt, exc,
             context="gateway.dispatch",
             stdout=stdout, stderr=stderr,
-            **kwargs,  # type: ignore[arg-type]
+            transaction_id=transaction_id, receipt_path=receipt_path,
+            snapshot_after=snapshot_after, commit=commit,
         )
     except (TransactionFailure, PracticeSidecarUnreadable, ValueError) as exc:
         _audit_failure(envelope.get("capability"), exc)

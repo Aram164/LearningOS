@@ -1381,16 +1381,16 @@ def test_reviewed_apply_rolls_back_all_writes_on_publish_failure(mini_repo, tmp_
 
     _, _, _, args = _reviewed_fixture(mini_repo, tmp_path)
     before = canonical_fingerprint(mini_repo)
-    publish = commit_module._publish_repo
+    prepare = commit_module.prepare_repo
     calls = []
 
-    def fail_once(repo):
+    def fail_once(repo, *, inputs_before, canonical_before):
         calls.append(repo)
         if len(calls) == 1:
             raise OSError("injected projection failure")
-        return publish(repo)
+        return prepare(repo, inputs_before=inputs_before, canonical_before=canonical_before)
 
-    monkeypatch.setattr(commit_module, "_publish_repo", fail_once)
+    monkeypatch.setattr(commit_module, "prepare_repo", fail_once)
     namespace = los.build_parser().parse_args(["--root", str(mini_repo), *args])
     assert namespace.func(namespace) != 0
     assert canonical_fingerprint(mini_repo) == before

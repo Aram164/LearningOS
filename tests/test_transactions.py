@@ -398,15 +398,15 @@ def test_projection_publication_refuses_a_changed_canonical_snapshot(
         mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
     target = mini_repo / "work/inbox/projection-race.md"
     external = mini_repo / "knowledge/notes/mathematics/external-race.md"
-    original_publish = ops_commit._publish_repo
+    original_prepare = ops_commit.prepare_repo
 
-    def publish_then_mutate(repo, **_kwargs):
-        staged = original_publish(
-            repo, inputs_before=None, canonical_before=None)
+    def prepare_then_mutate(repo, *, inputs_before, canonical_before):
+        staged = original_prepare(
+            repo, inputs_before=inputs_before, canonical_before=canonical_before)
         external.write_text("changed outside the transaction\n", encoding="utf-8")
         return staged
 
-    monkeypatch.setattr(ops_commit, "_publish_repo", publish_then_mutate)
+    monkeypatch.setattr(ops_commit, "prepare_repo", prepare_then_mutate)
     artifact = "capture-test:projection-race"
     with gateway_request_context(
         _gateway_context("capture.create", "projection-race")

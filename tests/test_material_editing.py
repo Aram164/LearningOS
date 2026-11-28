@@ -537,10 +537,10 @@ def test_structural_apply_publication_failure_rolls_back_with_no_receipt(mini_re
     }, artifact_ids=['unit-demo-l01', 'study-map-demo-l01'], idempotency_key='structural-rollback')
     before = canonical_fingerprint(mini_repo)
 
-    def fail_publication(_repo):
+    def fail_publication(_repo, *, inputs_before, canonical_before):
         raise OSError('fixture publication failure after canonical writes')
 
-    monkeypatch.setattr(commit, '_publish_repo', fail_publication)
+    monkeypatch.setattr(commit, 'prepare_repo', fail_publication)
     bind_store(mini_repo)
     outcome = pipeline.run_gateway(mini_repo, envelope, requested='unit.map.import',
                                    definitions=command_definitions(mini_repo),

@@ -8,7 +8,7 @@ import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
 import yaml
@@ -50,6 +50,30 @@ from learning_os.store.transactions import parse_expected_revisions
 SOURCE_ID = re.compile(r"^source-[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLLECTION_STEM = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLLECTION_REVISE_FIELDS = frozenset({"collection", "source", "why"})
+
+
+class _SourceChangePlan(TypedDict):
+    diff: list[dict[str, object]]
+    diff_sha256: str
+    writes: dict[Path, str]
+    artifact_ids: list[str]
+    expected_revisions: dict[str, int]
+
+
+class _SourceRevisionPlan(_SourceChangePlan):
+    dossier_publications: list[tuple[str, dict[str, object], str]]
+
+
+def _source_change_check(plan: _SourceChangePlan) -> Result:
+    return Result({
+        "ok": True,
+        "check": True,
+        "records": len(plan["diff"]),
+        "diff": plan["diff"],
+        "diff_sha256": plan["diff_sha256"],
+        "expected_revisions": plan["expected_revisions"],
+        "artifact_ids": plan["artifact_ids"],
+    })
 
 
 def _splice_why(raw: str, stem: str, position: int, sid: str,
@@ -136,7 +160,7 @@ def _splice_why(raw: str, stem: str, position: int, sid: str,
     return "".join(lines[:span_start] + replacement + lines[span_end + 1:])
 
 
-def _plan_collection_entry_revise(root: Path, repo, item: Any) -> dict:
+def _plan_collection_entry_revise(root: Path, repo, item: Any) -> _SourceChangePlan:
     """Validate one collection-entry revision; return diff, writes, guards.
 
     Moved from ``commands.collection_entry._plan_revise`` for its
@@ -248,15 +272,7 @@ def collection_entry_revise(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
     if req.get("check") is True:
-        return Result(
-            {
-                "ok": True, "check": True, "records": len(plan["diff"]),
-                "diff": plan["diff"], "diff_sha256": plan["diff_sha256"],
-                "expected_revisions": plan["expected_revisions"],
-                "artifact_ids": plan["artifact_ids"],
-            },
-
-        )
+        return _source_change_check(plan)
     if not req.get("approve"):
         message = "collection entry revision requires explicit approval"
         raise WriteRefused(
@@ -300,21 +316,14 @@ def collection_entry_revise(ctx: OpContext, req: dict) -> Result:
             str(exc), site=f"{ctx.operation}.bad-expected-revision",
         ) from exc
 
-    def finish_collection_entry_revise(confirmation):
-        return {"ok": True, **confirmation}
-
-
     return Result(
-        ResponsePayload({"ok": True}, finish_collection_entry_revise({}), confirmation='merge'),
+        {"ok": True},
         proposal=TransactionProposal(
             capability="collection.entry.revise",
             writes=plan["writes"],
             artifact_ids=tuple(plan["artifact_ids"]),
             expected_revisions=expected_revisions,
         ),
-
-
-
     )
 
 
@@ -432,13 +441,10 @@ def collection_create(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
 
-    def finish_collection_create(confirmation):
-        return {"ok": True, "mode": "apply", "collection": stem,
-                "files_written": 1, **confirmation}
-
     return Result(
-        ResponsePayload({"ok": True}, finish_collection_create({}),
-                        confirmation='merge'),
+        ResponsePayload({"ok": True}, {
+            "ok": True, "mode": "apply", "collection": stem, "files_written": 1,
+        }),
         proposal=TransactionProposal(
             capability="collection.create",
             writes=writes,
@@ -770,7 +776,7 @@ def _plan_one(root: Path, repo, item: Any, index: int,
     return record, diff_row, destination
 
 
-def _plan_source_intake(root: Path, repo, items: Any) -> dict:
+def _plan_source_intake(root: Path, repo, items: Any) -> _SourceChangePlan:
     """Validate a batch and render its diff, writes and guards.
 
     Moved from ``commands.source_catalog._plan_intake`` for its
@@ -845,15 +851,7 @@ def source_intake_record(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
     if req.get("check") is True:
-        return Result(
-            {
-                "ok": True, "check": True, "records": len(plan["diff"]),
-                "diff": plan["diff"], "diff_sha256": plan["diff_sha256"],
-                "expected_revisions": plan["expected_revisions"],
-                "artifact_ids": plan["artifact_ids"],
-            },
-
-        )
+        return _source_change_check(plan)
     if not req.get("approve"):
         message = "source intake requires explicit approval"
         raise WriteRefused(
@@ -897,21 +895,14 @@ def source_intake_record(ctx: OpContext, req: dict) -> Result:
             str(exc), site=f"{ctx.operation}.bad-expected-revision",
         ) from exc
 
-    def finish_source_intake_record(confirmation):
-        return {"ok": True, **confirmation}
-
-
     return Result(
-        ResponsePayload({"ok": True}, finish_source_intake_record({}), confirmation='merge'),
+        {"ok": True},
         proposal=TransactionProposal(
             capability="source.intake.record",
             writes=plan["writes"],
             artifact_ids=tuple(plan["artifact_ids"]),
             expected_revisions=expected_revisions,
         ),
-
-
-
     )
 
 
@@ -1130,7 +1121,7 @@ def _source_referrers(repo, sid: str) -> dict:
             "collections": collections}
 
 
-def _plan_source_record_revise(root: Path, repo, item: Any) -> dict:
+def _plan_source_record_revise(root: Path, repo, item: Any) -> _SourceRevisionPlan:
     """Validate one source-record revision; return its diff, writes, guards.
 
     Moved from ``commands.source_catalog._plan_revise`` for its
@@ -1238,7 +1229,7 @@ def _plan_source_record_revise(root: Path, repo, item: Any) -> dict:
     replacements: dict[str, dict] = {}
     rebased: dict[str, dict] = {}
     dossier_writes: dict[Path, str] = {}
-    dossier_publications: list[tuple[str, dict, str]] = []
+    dossier_publications: list[tuple[str, dict[str, object], str]] = []
     if "material" in fields:
         syntheses = item.get("material_syntheses", [])
         if not isinstance(syntheses, list):
@@ -1441,9 +1432,11 @@ def _plan_source_record_revise(root: Path, repo, item: Any) -> dict:
             (root / "sources").resolve()).as_posix()
     except ValueError:
         filename = destination.name
-    diff = [{"id": sid, "partition": filename, "fields": fields,
-             "refers": refers, "affected_units": affected,
-             "replacements": replacements, "rebases": rebased}]
+    diff: list[dict[str, object]] = [{
+        "id": sid, "partition": filename, "fields": fields,
+        "refers": refers, "affected_units": affected,
+        "replacements": replacements, "rebases": rebased,
+    }]
     canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
     writes = {destination: _dump_yaml({"sources": merged})}
     writes.update(dossier_writes)
@@ -1477,15 +1470,7 @@ def source_record_revise(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         ) from exc
     if req.get("check") is True:
-        return Result(
-            {
-                "ok": True, "check": True, "records": len(plan["diff"]),
-                "diff": plan["diff"], "diff_sha256": plan["diff_sha256"],
-                "expected_revisions": plan["expected_revisions"],
-                "artifact_ids": plan["artifact_ids"],
-            },
-
-        )
+        return _source_change_check(plan)
     if not req.get("approve"):
         message = "source revision requires explicit approval"
         raise WriteRefused(
@@ -1537,19 +1522,12 @@ def source_record_revise(ctx: OpContext, req: dict) -> Result:
                 root, uid, dossier, content, request, prior=records.get(claim_id))
         plan["writes"][root / LEDGER_RELATIVE] = dump_ledger(records)
 
-    def finish_source_record_revise(confirmation):
-        return {"ok": True, **confirmation}
-
-
     return Result(
-        ResponsePayload({"ok": True}, finish_source_record_revise({}), confirmation='merge'),
+        {"ok": True},
         proposal=TransactionProposal(
             capability="source.record.revise",
             writes=plan["writes"],
             artifact_ids=tuple(plan["artifact_ids"]),
             expected_revisions=expected_revisions,
         ),
-
-
-
     )

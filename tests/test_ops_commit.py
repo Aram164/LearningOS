@@ -38,6 +38,7 @@ from learning_os.domain.failures import (
     TransactionSnapshotConflict,
     TransactionValidationFailure,
 )
+from learning_os.domain.transaction import StagedPublication
 from learning_os.store import session_ledger as session_support
 from learning_os.store.contracts.gateway import (
     GatewayRequestContext,
@@ -592,18 +593,29 @@ def test_standard_hooks_wire_validation_publish_and_touched(mini_repo: Path, mon
     proposal = TransactionProposal(
         capability="capture.create", writes={}, artifact_ids=(),
         validate_extra=extra)
+    observed = {"fixture": "pinned-input"}
+    monkeypatch.setattr(ops_commit, "_observe_inputs", lambda root: observed)
     with gateway_request_context(_gateway_context("capture.create", "hooks-extra")):
         ops_commit.commit_proposal(_ctx(mini_repo, "capture.create"), proposal)
     assert captured["validate_state"]() == ["refused by gate"]
     assert len(extra_calls) == 1
     assert extra_calls[0][1] == []
 
-    published: list = []
-    monkeypatch.setattr(
-        ops_commit, "_publish_repo", lambda repo: published.append(repo))
-    snapshot = captured["publish"]("sha256:" + "e" * 64)
-    assert snapshot.startswith("sha256:")
-    assert len(published) == 1
+    snapshot = "sha256:" + "e" * 64
+    prepared = StagedPublication(snapshot=snapshot, expose=lambda: None)
+    prepare_calls: list = []
+
+    def fake_prepare(repo, *, inputs_before, canonical_before):
+        prepare_calls.append((repo, inputs_before, canonical_before))
+        return prepared
+
+    monkeypatch.setattr(ops_commit, "prepare_repo", fake_prepare)
+    assert captured["publish"](snapshot) is prepared
+    assert len(prepare_calls) == 1
+    repo, pinned_inputs, pinned_canonical = prepare_calls[0]
+    assert repo is extra_calls[0][0]
+    assert pinned_inputs is observed
+    assert pinned_canonical == "sha256:" + ops_commit._canonical_fingerprint(mini_repo)
     rollback_calls: list = []
     monkeypatch.setattr(
         ops_commit, "_publish", lambda root: rollback_calls.append(root))
