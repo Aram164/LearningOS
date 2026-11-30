@@ -454,7 +454,7 @@ jobs:
 
   # The UI's own complete check (build, typecheck, contract gate, fixture
   # suites, and the real cross-process Gateway recovery harness against
-  # this Core) — the same `npm run check` the local paired gate runs last.
+  # this Core), followed by the same strict rendered witness as UI CI.
   ui-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -534,6 +534,9 @@ jobs:
       - name: UI check (npm run check)
         working-directory: obsidian-ui
         run: npm run check
+      - name: Rendered layout witness (headless Chrome)
+        working-directory: obsidian-ui
+        run: npm run test:rendered -- --strict
 
   # macOS Seatbelt enforcement: tests/test_study_launch.py exercises
   # /usr/bin/sandbox-exec (macOS-only); Linux shards skip the live sandbox

@@ -306,6 +306,21 @@ def test_release_pair_workflow_is_manual_only_and_read_only():
     assert doc.get("permissions") == {"contents": "read"}
 
 
+def test_release_pair_requires_full_strict_rendered_ui_witness():
+    jobs = _load(RELEASE_PAIR)["jobs"]
+    ui_job = jobs["ui-check"]
+    steps = _job_steps(ui_job)
+    check_index = next(i for i, step in enumerate(steps) if step.get("run") == "npm run check")
+    rendered = {
+        "name": "Rendered layout witness (headless Chrome)",
+        "working-directory": "obsidian-ui",
+        "run": "npm run test:rendered -- --strict",
+    }
+    assert steps[check_index + 1] == rendered
+    assert not ui_job.get("continue-on-error", False)
+    assert "ui-check" in jobs["gate"]["needs"]
+
+
 #: The Linux Scrut archive CI installs, and its GitHub-published SHA-256.
 SCRUT_ARCHIVE = "scrut-v0.5.0-linux-x86_64.tar.gz"
 SCRUT_SHA256 = "5c373d077a73dc4a5d4b43f3474e0f443dc72fb42f89b312ef55f934e6e6ba15"
