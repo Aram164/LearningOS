@@ -114,7 +114,7 @@ class _CommitArguments(TypedDict, total=False):
 
     capability: Required[str]
     writes: Required[Mapping[Path, str | bytes]]
-    artifact_ids: Iterable[str]
+    artifact_ids: Required[Iterable[str]]
     deletes: Iterable[Path]
     expected_revisions: Mapping[str, int]
     validate_state: ValidationHook
@@ -247,10 +247,11 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         standard_touched if proposal.touched == "STANDARD" else proposal.touched
     )
 
-    kwargs: _CommitArguments = {"capability": proposal.capability, "writes": proposal.writes}
+    kwargs: _CommitArguments = {
+        "capability": proposal.capability, "writes": proposal.writes,
+        "artifact_ids": proposal.artifact_ids}
     if proposal.deletes is not None:
         kwargs["deletes"] = delete_paths
-    kwargs["artifact_ids"] = proposal.artifact_ids
     kwargs["expected_revisions"] = (
         {} if proposal.expected_revisions is None else proposal.expected_revisions)
     if validate_state is not None:

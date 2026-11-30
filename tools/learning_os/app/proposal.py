@@ -134,11 +134,33 @@ class GatewayDispatch:
     envelope: dict[str, object]
 
 
+type ConfirmationMode = Literal["merge", "prepend", "omit", "delivery"]
+
+
+def delivery_output(receipt: Mapping[str, object]) -> dict[str, object]:
+    """The AI-delivery success JSON from a delivery receipt.
+
+    Shared by the committed path (pipeline ``_success_payload``) and the
+    replayed path (the AI handler, which commits nothing): both report the
+    same receipt facts, so the field mapping lives exactly once, here at
+    the proposal boundary that defines the receipt's consumers.
+    """
+    return {
+        "ok": True,
+        "transaction_id": receipt["transaction_id"],
+        "receipt_path": receipt["receipt_path"],
+        "snapshot_after": receipt["snapshot_after"],
+        "artifact_revisions": receipt["revision_updates"],
+        "replayed": receipt.get("replayed", False),
+        "receipt": receipt,
+    }
+
+
 class ResponsePayload(dict[str, object]):
     """Prepared check data and a declarative success projection."""
 
     def __init__(self, prepared: dict[str, object], success: dict[str, object] | None = None,
-                 *, confirmation: str = "merge") -> None:
+                 *, confirmation: ConfirmationMode = "merge") -> None:
         super().__init__(prepared)
         self.prepared = prepared
         if confirmation not in ("merge", "prepend", "omit", "delivery"):

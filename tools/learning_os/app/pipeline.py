@@ -40,6 +40,7 @@ from learning_os.app.proposal import (
     ResponsePayload,
     Result,
     TransactionProposal,
+    delivery_output,
 )
 from learning_os.app.registry import REGISTRY, Operation, OperationEffects
 from learning_os.app.render import call_renderer
@@ -175,12 +176,7 @@ def _success_payload(data, confirmation: CommitConfirmation) -> dict | list:
     if data.confirmation == "prepend":
         return {**confirmation, **data.success}
     if data.confirmation == "delivery":
-        receipt = confirmation["delivery_receipt"]
-        return {"ok": True, "transaction_id": receipt["transaction_id"],
-                "receipt_path": receipt["receipt_path"],
-                "snapshot_after": receipt["snapshot_after"],
-                "artifact_revisions": receipt["revision_updates"],
-                "replayed": receipt.get("replayed", False), "receipt": receipt}
+        return delivery_output(confirmation["delivery_receipt"])
     return {**data.success, **confirmation}
 
 

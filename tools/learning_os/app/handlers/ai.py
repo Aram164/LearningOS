@@ -8,7 +8,7 @@ from pathlib import Path
 from learning_os.app.ai_actions import AIActionService
 from learning_os.app.context import OpContext
 from learning_os.app.projection import publish as _publish
-from learning_os.app.proposal import DeliveryCompletion, ResponsePayload, Result
+from learning_os.app.proposal import DeliveryCompletion, ResponsePayload, Result, delivery_output
 from learning_os.app.registry import OperationEffects, register
 from learning_os.domain.ai_errors import (
     AIActionError,
@@ -81,19 +81,6 @@ def _refusal(exc: AIActionError, operation: str) -> WriteRefused:
                  exit_code=2)
 
 
-def _delivery_output(receipt: dict) -> dict:
-    """The command's success JSON from the service's receipt."""
-    return {
-        "ok": True,
-        "transaction_id": receipt["transaction_id"],
-        "receipt_path": receipt["receipt_path"],
-        "snapshot_after": receipt["snapshot_after"],
-        "artifact_revisions": receipt["revision_updates"],
-        "replayed": receipt.get("replayed", False),
-        "receipt": receipt,
-    }
-
-
 @register("ai-action.delivery.apply", kind="command", effects=OperationEffects.CANONICAL_WRITE)
 def ai_action_apply_delivery(ctx: OpContext, req: dict) -> Result:
     """Apply an approved AI delivery in one receipted transaction."""
@@ -127,14 +114,11 @@ def ai_action_apply_delivery(ctx: OpContext, req: dict) -> Result:
     if proposal is None:
         # A replay: nothing commits and nothing was touched.
         replayed.pop("touched_paths", [])
-        return Result(_delivery_output(replayed))
+        return Result(delivery_output(replayed))
 
     def translate(exc: BaseException) -> BaseException | None:
         translated = AIActionService._translate_commit_failure(exc)
         return None if translated is None else _refusal(translated, ctx.operation)
-
-    def finish(confirmation):
-        return _delivery_output(confirmation['delivery_receipt'])
 
     return Result(
         ResponsePayload({"delivery_id": req["delivery_id"]}, None, confirmation='delivery'),

@@ -490,9 +490,6 @@ def _master_promotion_import(ctx: OpContext, req: dict) -> Result:
             **confirmation,
         }
 
-    def refused_promotion(errors):
-        return ["los: Master Planning promotion failed", *errors[:12]]
-
     return Result(
         ResponsePayload({"ok": True}, finish_promotion({}), confirmation='merge'),
         proposal=TransactionProposal(refusal=refusal,

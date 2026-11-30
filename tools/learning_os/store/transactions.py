@@ -1661,7 +1661,7 @@ class TransactionService:
         except WriteScopeError as exc:
             raise TransactionScopeError(str(exc)) from exc
 
-    def _normalize(self, run: _CommitRun, writes, deletes, write_authorities, artifact_ids) -> None:
+    def _normalize(self, run: _CommitRun, writes: Mapping[Path, str | bytes], deletes: Iterable[Path], write_authorities: Mapping[Path, str] | None, artifact_ids: Iterable[str]) -> None:
         run.delete_paths = []
         run.relative_paths = {}
         for raw_path in deletes:
@@ -2091,7 +2091,7 @@ class TransactionService:
                 path.unlink(missing_ok=True)
                 _sync_directory(path.parent)
 
-    def _validate(self, run: _CommitRun, validate_state, fingerprint) -> None:
+    def _validate(self, run: _CommitRun, validate_state: Callable[[], Sequence[object]] | None, fingerprint: Callable[[], str] | None) -> None:
         # Deduplicated post-commit fingerprint (#104 step 1): when the
         # guard digest is the canonical walk (the overwhelmingly common
         # path — no caller currently supplies a double), one traversal
@@ -2130,7 +2130,7 @@ class TransactionService:
                 )
         diag_tracer.emit_event(diag_conventions.EVENT_VALIDATION_PASSED)
 
-    def _publish_projection(self, run: _CommitRun, publish) -> None:
+    def _publish_projection(self, run: _CommitRun, publish: PublishHook | None) -> None:
         run.failed_stage = "core.projection"
         diag_tracer.emit_event(diag_conventions.EVENT_PROJECTION_STARTED)
         if run.use_combined:
@@ -2251,7 +2251,7 @@ class TransactionService:
             atomic_write_bytes(run.idempotency_path, idempotency_content)
             run.normalized_writes[run.idempotency_path] = idempotency_content
 
-    def _write_receipt(self, run: _CommitRun, metadata) -> None:
+    def _write_receipt(self, run: _CommitRun, metadata: Mapping[str, object] | None) -> None:
         run.failed_stage = "core.receipt"
         rows = []
         for path, after in run.normalized_writes.items():
@@ -2359,7 +2359,7 @@ class TransactionService:
             diag_conventions.EVENT_RECEIPT_PERSISTED,
             attrs={"receipt": _safe_relative(self.root, run.receipt_path)})
 
-    def _finish(self, run: _CommitRun, touched) -> TransactionResult:
+    def _finish(self, run: _CommitRun, touched: Callable[[Iterable[Path]], None] | None) -> TransactionResult:
         # The receipt above is already the commit boundary: it is
         # irrevocable, and no failure below undoes it. Bookkeeping
         # failure preserves canonical state and the receipt and raises
@@ -2382,7 +2382,7 @@ class TransactionService:
             snapshot_after=run.snapshot_after_id,
         )
 
-    def _failure(self, run: _CommitRun, exc: Exception, publish, rollback_publish) -> Exception | None:
+    def _failure(self, run: _CommitRun, exc: Exception, publish: PublishHook | None, rollback_publish: Callable[[], None] | None) -> Exception | None:
         if run.publication_state is PublicationState.PUBLICATION_UNCERTAIN:
             # The receipt may already be visible. Distinguish this
             # transaction's matching evidence from absence and from
