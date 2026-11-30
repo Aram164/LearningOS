@@ -38,12 +38,18 @@ def test_strict_gate_rejects_incorrect_boundary_alternatives(tmp_path):
         "from learning_os.domain.transaction import TransactionResult\n"
         "def boundary() -> TransactionResult:\n"
         "    return {'transaction_id': 'looks-similar'}\n"
-        "TransactionProposal('capability', {}, (), touched=lambda: None)\n")
+        "TransactionProposal('capability', {}, (), touched=lambda: None)\n"
+        "TransactionProposal('capability', {}, (), validate_state=lambda repo: [])\n"
+        "TransactionProposal('capability', {}, (), publish=lambda seed: None)\n"
+        "TransactionProposal('capability', {}, (), rollback_publish=lambda path: None)\n")
     proc = subprocess.run([sys.executable, "-m", "mypy", "--no-incremental", str(source)],
                           cwd=ROOT, text=True, capture_output=True)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "return-value" in proc.stdout, proc.stdout
     assert 'Argument "touched" to "TransactionProposal"' in proc.stdout, proc.stdout
+    assert 'Argument "validate_state" to "TransactionProposal"' in proc.stdout, proc.stdout
+    assert 'Argument "publish" to "TransactionProposal"' in proc.stdout, proc.stdout
+    assert 'Argument "rollback_publish" to "TransactionProposal"' in proc.stdout, proc.stdout
 
 
 def test_system_gate_runs_maintained_types():

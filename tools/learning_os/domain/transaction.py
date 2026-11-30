@@ -44,7 +44,12 @@ class StagedPublication:
 
 # A publisher can also accept an optional positional snapshot seed. The
 # engine supplies it when available and calls without it during rollback.
+# Both shapes are one protocol: the engine decides by signature inspection
+# (never by catching TypeError, so a publisher's own TypeError cannot cause
+# an unseeded re-run), and rollback always calls with no argument, so every
+# publisher must remain callable with none.
 type PublishHook = Callable[[], StagedPublication | str | None]
+type SeededPublishHook = Callable[[str], StagedPublication | str | None]
 
 
 @dataclass(frozen=True)

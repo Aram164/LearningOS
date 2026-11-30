@@ -51,6 +51,7 @@ from learning_os.domain.failures import (
 from learning_os.domain.transaction import (
     PublicationState,
     PublishHook,
+    SeededPublishHook,
     StagedPublication,
     TransactionResult,
 )
@@ -1462,7 +1463,7 @@ def _reconcile_one_journal(root: Path, tx_dir: Path) -> None:
             summary="its journal uses an unsupported schema version")
 
 
-def _accepts_snapshot_seed(publish: PublishHook) -> bool:
+def _accepts_snapshot_seed(publish: PublishHook | SeededPublishHook) -> bool:
     """Whether ``publish`` takes the post-commit snapshot seed (#104).
 
     Seeded publishers stamp the projection without a second canonical walk;

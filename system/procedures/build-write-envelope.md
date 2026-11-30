@@ -121,6 +121,16 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
    moved, `REVISION_CONFLICT` when a revision guard or the reviewed package
    hash mismatches). Re-read the named state and re-seal.
 
+   If the submit produced no reliable outcome at all — the response was
+   lost, the process died, or the exit status cannot say whether the write
+   committed — do not seal a fresh envelope and do not assume failure.
+   The single recovery entry is `los operations` for that exact request
+   (WORKFLOWS §28, procedure `read-an-operation.md`): it reports
+   `COMMITTED`, `NOT_COMMITTED` or `AMBIGUOUS` with its
+   `recovery_requirement`. Only resubmit the saved sealed envelope
+   unchanged, so a committed write replays its receipt instead of
+   writing twice.
+
 ```scrut
 $ los capabilities capture.create --json | $H/los-bind PAYLOAD_SCHEMA '$.payload_schema'
 export PAYLOAD_SCHEMA='{"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "capabilities/capture.create.schema.json", "title": "payload for capability capture.create", "description": "Derived from the los CLI parser for this capability'"'"'s named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.", "type": "object", "additionalProperties": false, "required": [], "properties": {"file": {"type": "string", "description": "copy this file into the inbox"}, "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$", "description": "SHA-256 of the exact file bytes approved for this capture"}, "text": {"type": "string", "description": "capture this text (else stdin)"}, "title": {"type": "string", "description": "optional title for text captures"}}, "oneOf": [{"required": ["file"], "not": {"required": ["text"]}}, {"required": ["text"], "not": {"required": ["file"]}}], "dependentRequired": {"file": ["file_sha256"], "file_sha256": ["file"]}}'
