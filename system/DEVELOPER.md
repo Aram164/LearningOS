@@ -36,6 +36,72 @@ historical page gains no authority by being useful to a developer.
 | Run development and release gates | `Makefile`, `tests/architecture/`, [changing contracts](developer/changing-contracts.md) | focused pytest file or `make test-group G=<area>`, `make commit-check` locally; upstream GitHub Actions `validate` (`.github/workflows/validate.yml`), `UI CI` (`../obsidian-ui/.github/workflows/ui-ci.yml`) and exact-SHA `release-pair` (`.github/workflows/release-pair.yml`) close the change |
 | Plan an architecture or contract change | `system/ARCHITECTURE.md`, the owning ADR in `system/adr/`, and `system/contracts/`. An open point in `system/CRITIQUE-POINTS.md` is acted on only on Aram's word. | a plan reviewed against the workspace `AGENTS.md` at the `semestercontext/` root, plus an ADR when a binding contract changes |
 
+## Local resource management (mandatory)
+
+A diagnostic on 29 November 2026 captured ~3.39 million filesystem events —
+~1.8 million referencing pytest directories, ~1.5 million referencing `.git/`
+internals and 787,630 `unlinkat` calls — caused predominantly by accumulated
+Phase 4/5 temporary test artifacts: pytest fixtures holding complete Git
+repositories (for example
+`pytest-of-aramaljanadi/pytest-25/test_…/case/fx/LearningOS/repository/.git/objects/…`).
+The suites had finished; macOS cleanup of what they left behind kept the
+machine under load long after. A green test run that leaves this behind is
+not a completed task. The rules below are a completion criterion, not an
+optimisation.
+
+1. **Upstream validation only for expensive work.** Full test suites,
+   integration tests, release-pair validation and regression campaigns run
+   in GitHub Actions, never locally. Do not repeat expensive local validation
+   to reproduce existing upstream evidence. Local work is static inspection
+   and lightweight, bounded, focused checks (one test file, one
+   `make test-group`, `make commit-check`). Any exception needs Aram's
+   explicit approval first.
+2. **Reuse worktrees; never copy whole repositories.** Reuse an existing
+   appropriate worktree instead of creating another clone or copy. Never
+   recursively copy a repository including its `.git` object database, and
+   never clone merely to collect evidence or review. Remove a disposable
+   worktree you created, with `git worktree remove`, only after verifying
+   its work and evidence are preserved.
+3. **Every temporary directory has a lifecycle.** Each scratch, fixture or
+   pytest temporary directory has a stated purpose, an owner (this session)
+   and a cleanup step. Use dedicated, clearly named scratch directories; do
+   not let pytest fixtures accumulate across runs. Where local testing is
+   authorised, isolate its temporary output and clean it up on completion.
+   Preserve required evidence, uncommitted changes and unpushed commits
+   before any cleanup. Never delete another agent's workspace or temporary
+   directory, and never indiscriminately clean `/tmp`, `/private/tmp`,
+   system directories or the home directory.
+4. **Minimal fixtures.** Prefer minimal fixtures over complete repository
+   copies; do not duplicate a large Git object database per test case when
+   equivalent isolation is cheaper, and do not duplicate virtualenvs,
+   dependency installs or build artifacts needlessly. Review fixture scope,
+   retention and teardown when touching test infrastructure. Never weaken
+   coverage or isolation for speed; a fixture redesign outside the current
+   task's scope is a separate task needing approval.
+5. **Bound concurrency.** Do not run concurrent builds, test suites,
+   indexing or repository copies without need, and coordinate with other
+   agents sharing this workstation. Launch no unbounded background
+   processes. If sustained CPU, filesystem or load contention appears, stop
+   and investigate rather than adding work.
+6. **Bound diagnostic output.** Never stream unrestricted high-volume
+   traces (filesystem, process or log firehoses) into a terminal. Time-limit
+   monitoring commands, write large output to a file, report aggregates and
+   targeted excerpts, and delete obsolete diagnostic artifacts once their
+   evidence is preserved. Terminal scrollback is not storage.
+7. **Session closure.** Before declaring a task complete: list the
+   worktrees, clones and temporary directories this session created; verify
+   required changes and evidence are preserved; remove the disposable ones
+   it is safe to remove; name any intentionally retained artifact and why
+   it remains; confirm no unnecessary background process is still running;
+   and report upstream validation status instead of launching redundant
+   local validation.
+8. **Safety boundaries.** Never disable macOS services, Spotlight, security
+   protections or system maintenance to work around an inefficient
+   workflow — fix the workflow. Do not modify unrelated repositories,
+   including Stratum, as part of LearningOS resource management. Resource
+   efficiency never overrides correctness, reproducibility, evidence
+   preservation, repository integrity or the execution plan.
+
 ## Before calling a change complete
 
 Validate with zero errors and no new warning signature (`make check && make warnings`).
