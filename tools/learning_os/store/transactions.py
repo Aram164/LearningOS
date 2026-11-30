@@ -50,6 +50,7 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.transaction import (
     PublicationState,
+    PublishHook,
     StagedPublication,
     TransactionResult,
 )
@@ -1461,7 +1462,7 @@ def _reconcile_one_journal(root: Path, tx_dir: Path) -> None:
             summary="its journal uses an unsupported schema version")
 
 
-def _accepts_snapshot_seed(publish: Callable[..., str | None]) -> bool:
+def _accepts_snapshot_seed(publish: PublishHook) -> bool:
     """Whether ``publish`` takes the post-commit snapshot seed (#104).
 
     Seeded publishers stamp the projection without a second canonical walk;
@@ -1569,11 +1570,11 @@ class TransactionService:
         artifact_ids: Iterable[str],
         deletes: Iterable[Path] = (),
         expected_revisions: Mapping[str, int] | None = None,
-        validate_state: Callable[[], Sequence] | None = None,
-        publish: Callable[[], str | None] | None = None,
+        validate_state: Callable[[], Sequence[object]] | None = None,
+        publish: PublishHook | None = None,
         rollback_publish: Callable[[], None] | None = None,
         touched: Callable[[Iterable[Path]], None] | None = None,
-        metadata: Mapping | None = None,
+        metadata: Mapping[str, object] | None = None,
         fingerprint: Callable[[], str] | None = None,
         expected_snapshot: str | None = None,
         transaction_writes: Callable[[str], Mapping[Path, str | bytes]] | None = None,

@@ -42,6 +42,11 @@ class StagedPublication:
     paths: tuple[str, ...] = ()
 
 
+# A publisher can also accept an optional positional snapshot seed. The
+# engine supplies it when available and calls without it during rollback.
+type PublishHook = Callable[[], StagedPublication | str | None]
+
+
 @dataclass(frozen=True)
 class TransactionResult:
     transaction_id: str

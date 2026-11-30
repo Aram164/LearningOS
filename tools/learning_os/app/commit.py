@@ -9,8 +9,10 @@ before the standard legacy catches.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
+from typing import Required, TypedDict
 
 from learning_os.app.context import OpContext
 from learning_os.app.outcomes import record_gateway_refusal as _record_gateway_refusal
@@ -21,17 +23,25 @@ from learning_os.app.proposal import (
     CommitConfirmation,
     CommitIssues,
     CommitOutcome,
+    RollbackHook,
+    TouchedHook,
     TransactionProposal,
+    TransactionWritesHook,
+    ValidationHook,
 )
 from learning_os.derive.validation import validate
 from learning_os.domain.codes import REVISION_CONFLICT
 from learning_os.domain.failures import (
+    PostCommitFailure,
+    ProjectionFailure,
     Refusal,
     TransactionConflict,
     TransactionSnapshotConflict,
     WriteRefused,
 )
-from learning_os.domain.transaction import StagedPublication, TransactionResult
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.transaction import PublishHook, StagedPublication, TransactionResult
+from learning_os.domain.validation import Issue
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.fingerprint import canonical_fingerprint as _canonical_fingerprint
 from learning_os.store.fingerprint import seed_source_fingerprint
@@ -40,8 +50,6 @@ from learning_os.store.manifest_identity import observe_inputs as _observe_input
 from learning_os.store.session_ledger import load_session_ledger as _load_session_ledger
 from learning_os.store.session_ledger import record_touched as _record_touched
 from learning_os.store.transactions import (
-    PostCommitFailure,
-    ProjectionFailure,
     TransactionFailure,
     TransactionPublicationUncertain,
     TransactionRollbackIncomplete,
@@ -76,10 +84,10 @@ def _confirmation_from(result: TransactionResult | None) -> CommitConfirmation:
 #: JSON that transcripts, recordings and the UI parse stays byte-identical.
 #: A context variable, not a module global: it belongs to the call that set
 #: it, and the caller resets it before the call it reports on.
-LAST_VALIDATION: ContextVar[dict | None] = ContextVar("last_validation", default=None)
+LAST_VALIDATION: ContextVar[dict[str, object] | None] = ContextVar("last_validation", default=None)
 
 
-def _validation_summary(root: Path, issues) -> dict:
+def _validation_summary(root: Path, issues: list[Issue]) -> dict[str, object]:
     """What this commit's own validation proved (agent-cost PLAN D4).
 
     The commit already validates the whole tree after its writes land, and
@@ -99,6 +107,24 @@ def _validation_summary(root: Path, issues) -> dict:
         "warnings": sum(1 for issue in issues if issue.severity == "W"),
         "new_warning_signatures": regressions,
     }
+
+
+class _CommitArguments(TypedDict, total=False):
+    """Engine keywords, including the hooks the proposal may omit entirely."""
+
+    capability: Required[str]
+    writes: Required[Mapping[Path, str | bytes]]
+    artifact_ids: Iterable[str]
+    deletes: Iterable[Path]
+    expected_revisions: Mapping[str, int]
+    validate_state: ValidationHook
+    publish: PublishHook
+    rollback_publish: RollbackHook
+    touched: TouchedHook
+    metadata: Mapping[str, object] | None
+    expected_snapshot: str
+    transaction_writes: TransactionWritesHook
+    write_authorities: Mapping[Path, str]
 
 
 def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutcome:
@@ -161,18 +187,18 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         if path.exists() and not path.is_file():
             return CommitOutcome(
                 2, [f"cannot change {path}: target is not a regular file"], {})
-    validated_repo = None
-    observed_before: dict | None = None
+    validated_repo: Repo | None = None
+    observed_before: dict[str, object] | None = None
     canonical_before: str | None = None
-    validation_summary: dict = {}
+    validation_summary: dict[str, object] = {}
 
-    def _safe_observe() -> dict | None:
+    def _safe_observe() -> dict[str, object] | None:
         try:
             return _observe_inputs(root)
         except Exception:
             return None
 
-    def validation_errors():
+    def validation_errors() -> Sequence[object]:
         nonlocal validated_repo, observed_before, canonical_before
         observed_before = _safe_observe()
         canonical_before = f"sha256:{_canonical_fingerprint(root)}"
@@ -211,7 +237,7 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
     def standard_rollback_publish() -> None:
         _publish(root)
 
-    def standard_touched(paths) -> None:
+    def standard_touched(paths: Iterable[Path]) -> None:
         _record_touched(root, paths)
 
     rollback_publish = (
@@ -221,7 +247,7 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         standard_touched if proposal.touched == "STANDARD" else proposal.touched
     )
 
-    kwargs: dict = {"capability": proposal.capability, "writes": proposal.writes}
+    kwargs: _CommitArguments = {"capability": proposal.capability, "writes": proposal.writes}
     if proposal.deletes is not None:
         kwargs["deletes"] = delete_paths
     kwargs["artifact_ids"] = proposal.artifact_ids

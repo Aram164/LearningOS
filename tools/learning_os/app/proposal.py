@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Literal, Protocol, TypedDict
 
+from learning_os.domain.ai_types import ApplyDeliveryResult
 from learning_os.domain.failures import Refusal, WriteRefused
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.transaction import PublishHook
+from learning_os.domain.validation import Issue
 from learning_os.store.contracts.gateway import GatewayRequestContext
+
+type ValidationHook = Callable[[], Sequence[object]]
+type ExtraValidationHook = Callable[[Repo, list[Issue]], Sequence[object]]
+type RollbackHook = Callable[[], None]
+type TouchedHook = Callable[[Iterable[Path]], None]
+type TransactionWritesHook = Callable[[str], Mapping[Path, str | bytes]]
 
 
 class CommitFamily(Enum):
@@ -45,7 +56,7 @@ class CommitConfirmation(TypedDict, total=False):
     artifact_revisions: dict[str, int]
     snapshot_after: str
     replayed: bool
-    delivery_receipt: dict[str, object]
+    delivery_receipt: ApplyDeliveryResult
 
 
 @dataclass(frozen=True)
@@ -58,17 +69,24 @@ class CommitOutcome:
     refusal: Refusal | None = None
 
 
-class CommitIssues(list):
+class CommitIssues(list[object]):
     """Human-readable validation issues plus structured refusal facts."""
-    def __init__(self, issues=(), *, details=None):
+    def __init__(self, issues: Iterable[object] = (), *,
+                 details: Mapping[str, object] | None = None) -> None:
         super().__init__(issues)
         self.details = dict(details or {})
 
 
+class DeliveryReceiptReader(Protocol):
+    def apply_delivery_receipt(
+        self, confirmation: CommitConfirmation, touched_base: list[Path],
+    ) -> ApplyDeliveryResult: ...
+
+
 @dataclass(frozen=True)
 class DeliveryCompletion:
-    service: Any
-    touched_base: Any
+    service: DeliveryReceiptReader
+    touched_base: list[Path]
 
 
 @dataclass(frozen=True)
@@ -83,24 +101,23 @@ class TransactionProposal:
 
     capability: str
     writes: Mapping[Path, str | bytes]
-    artifact_ids: tuple[str, ...]
+    artifact_ids: Collection[str]
     deletes: tuple[Path, ...] | None = ()
     expected_revisions: Mapping[str, int] = field(default_factory=dict)
-    metadata: Mapping | None = None
+    metadata: Mapping[str, object] | None = None
     write_authorities: Mapping[Path, str] | None = None
-    transaction_writes: Callable[[str], Mapping[Path, str | bytes]] | None = None
-    validate_extra: Callable | None = None        # the _write_transaction validate_extra contract
-    # Engine hooks (amendment (i), K9). STANDARD = the wiring
-    # _write_transaction passes today; None = not passed, exactly as a call
-    # site that omits it today; a callable = that call site's own hook.
-    validate_state: Callable | None | Literal["STANDARD"] = "STANDARD"
-    publish: Callable | None | Literal["STANDARD"] = "STANDARD"
-    rollback_publish: Callable | None | Literal["STANDARD"] = "STANDARD"
-    touched: Callable | None | Literal["STANDARD"] = "STANDARD"
-    clock: Callable | None = None                 # a call site's own TransactionService clock, else the default
+    transaction_writes: TransactionWritesHook | None = None
+    validate_extra: ExtraValidationHook | None = None
+    # STANDARD selects the application hook. None omits the engine keyword;
+    # an explicit callback supplies the handler's own hook.
+    validate_state: ValidationHook | None | Literal["STANDARD"] = "STANDARD"
+    publish: PublishHook | None | Literal["STANDARD"] = "STANDARD"
+    rollback_publish: RollbackHook | None | Literal["STANDARD"] = "STANDARD"
+    touched: TouchedHook | None | Literal["STANDARD"] = "STANDARD"
+    clock: Callable[[], datetime] | None = None
     expected_snapshot: str | None = None        # None omits the engine kwarg (standard shapes); AI carries its explicit token
     completion: DeliveryCompletion | InboxCompletion | None = None
-    refusal: tuple[list, WriteRefused] | None = None
+    refusal: tuple[Sequence[object], WriteRefused] | None = None
     translate: Callable[[BaseException], BaseException | None] | None = None
     # The call site's own except-chain around commit; the pipeline raises the
     # translation `from` the original, or re-raises the original when None.
@@ -114,14 +131,14 @@ class TransactionProposal:
 @dataclass(frozen=True)
 class GatewayDispatch:
     """An already reviewed, guard-bound envelope for the shared pipeline."""
-    envelope: dict
+    envelope: dict[str, object]
 
 
-class ResponsePayload(dict):
+class ResponsePayload(dict[str, object]):
     """Prepared check data and a declarative success projection."""
 
-    def __init__(self, prepared: dict, success: dict | None = None,
-                 *, confirmation: str = "merge"):
+    def __init__(self, prepared: dict[str, object], success: dict[str, object] | None = None,
+                 *, confirmation: str = "merge") -> None:
         super().__init__(prepared)
         self.prepared = prepared
         if confirmation not in ("merge", "prepend", "omit", "delivery"):
@@ -132,7 +149,7 @@ class ResponsePayload(dict):
 
 @dataclass(frozen=True)
 class Presentation:
-    view: dict | None = None
+    view: dict[str, object] | None = None
     notices: tuple[str, ...] = ()
 
 
@@ -140,8 +157,8 @@ class Presentation:
 class Result:
     """What a registered handler returns (SPEC §11.1)."""
 
-    payload: dict | GatewayDispatch
+    payload: dict[str, object] | GatewayDispatch
     proposal: TransactionProposal | None = None
     diagnostic_failed: bool = False                # exit 1, a result rather than a refusal
-    human_view: dict | Presentation | None = None  # SPEC (bu) 1: render-only data for the human renderer; --json ignores it
+    human_view: dict[str, object] | Presentation | None = None  # SPEC (bu) 1: render-only data for the human renderer; --json ignores it
     gesture: GatewayRequestContext | None = None  # SPEC (br) R7: a terminal direct-user-gesture write; the pipeline commits inside this context

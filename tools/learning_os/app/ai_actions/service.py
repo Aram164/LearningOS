@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import yaml
 
-from learning_os.app.proposal import TransactionProposal
+from learning_os.app.proposal import CommitConfirmation, TransactionProposal
 from learning_os.derive.garden import project_garden_entries
 from learning_os.derive.material_synthesis import (
     current_unit_material_basis,
@@ -1455,7 +1455,7 @@ class AIActionService:
         return None
 
     def apply_delivery_receipt(
-        self, confirmation: dict[str, Any], touched_base: list[Path],
+        self, confirmation: CommitConfirmation, touched_base: list[Path],
     ) -> ApplyDeliveryResult:
         """The committed receipt as the old ``apply_delivery`` returned it (SPEC (be)).
 

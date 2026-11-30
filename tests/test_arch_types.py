@@ -34,13 +34,16 @@ def test_new_production_modules_have_strict_coverage():
 def test_strict_gate_rejects_incorrect_boundary_alternatives(tmp_path):
     source = tmp_path / "bad_boundary.py"
     source.write_text(
+        "from learning_os.app.proposal import TransactionProposal\n"
         "from learning_os.domain.transaction import TransactionResult\n"
         "def boundary() -> TransactionResult:\n"
-        "    return {'transaction_id': 'looks-similar'}\n")
+        "    return {'transaction_id': 'looks-similar'}\n"
+        "TransactionProposal('capability', {}, (), touched=lambda: None)\n")
     proc = subprocess.run([sys.executable, "-m", "mypy", "--no-incremental", str(source)],
                           cwd=ROOT, text=True, capture_output=True)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "return-value" in proc.stdout, proc.stdout
+    assert 'Argument "touched" to "TransactionProposal"' in proc.stdout, proc.stdout
 
 
 def test_system_gate_runs_maintained_types():
