@@ -13,7 +13,11 @@ from jsonschema import Draft202012Validator
 
 from learning_os.app.gateway import prepare_review_envelope
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
-from learning_os.app.pipeline import _classify_failure, _resolved_dispatch_error
+from learning_os.app.pipeline import (
+    _classify_failure,
+    _commit_from_response,
+    _resolved_dispatch_error,
+)
 from learning_os.domain.failures import ProjectionInputChanged, StaleSnapshot
 from learning_os.store.contracts.gateway import (
     GatewayRequestContext,
@@ -638,6 +642,15 @@ def test_gateway_v2_never_classifies_an_incomplete_rollback_as_no_commit(
     # Without the type the same prose is just prose.
     untyped = _classify_failure(2, message)
     assert untyped["code"] == "INVALID_REQUEST"
+
+
+def test_gateway_v2_rollback_incomplete_dispatch_stays_unknown():
+    exc = TransactionRollbackIncomplete("x; rollback incomplete for: work/inbox/a.md")
+    error = _resolved_dispatch_error(exc)
+    assert error["code"] == "INTERNAL_FAILURE"
+    assert error["retryable"] is True
+    assert error["details"] == {"rollback_complete": False}
+    assert _commit_from_response({"ok": False, "error": error}) == "unknown"
 
 
 def test_gateway_v2_projection_failure_carries_typed_provenance(

@@ -1108,6 +1108,7 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
         TransactionPublicationUncertain,
         PostCommitFailure,
         TransactionRecoveryConflict,
+        TransactionRollbackIncomplete,
     ) as exc:
         _audit_failure(envelope.get("capability"), exc)
         transaction_id = receipt_path = snapshot_after = commit = None
@@ -1118,6 +1119,8 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                 commit = "unknown"
             else:
                 snapshot_after = exc.snapshot_after
+        elif isinstance(exc, TransactionRollbackIncomplete):
+            commit = "unknown"
         return _outcome_from_table(
             root, envelope, attempt, exc,
             context="gateway.dispatch",

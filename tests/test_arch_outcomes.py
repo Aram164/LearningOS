@@ -203,6 +203,13 @@ def _old_dispatch_outcome(exc):
         return {"code": error["code"], "retryable": error["retryable"],
                 "exit": 2, "details": error["details"],
                 "close": {"code": "INTERNAL_FAILURE"}}
+    if isinstance(exc, TransactionRollbackIncomplete):
+        error = _old_gateway_error(
+            "INTERNAL_FAILURE", str(exc), retryable=True,
+            details={"rollback_complete": False})
+        return {"code": error["code"], "retryable": error["retryable"],
+                "exit": 2, "details": error["details"],
+                "close": {}}
     if isinstance(exc, TransactionFailure):
         return _old_dispatch_defer(exc)
     if isinstance(exc, ValueError):
@@ -359,7 +366,7 @@ def _resolved_or_none(exc, context):
 def test_table_contexts_are_complete():
     assert [row.context for row in TABLE] == (
         ["gateway.refusal"] * 12 + ["gateway.replay"] * 4
-        + ["gateway.dispatch"] * 9 + ["cli"] * 7)
+        + ["gateway.dispatch"] * 10 + ["cli"] * 7)
 
 
 def test_refusal_rows_match_old_helper():

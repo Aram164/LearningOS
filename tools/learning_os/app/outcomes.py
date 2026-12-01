@@ -158,6 +158,11 @@ def _projection_incomplete_details(exc: BaseException) -> dict:
             **_changed_input_details(exc)}
 
 
+def _rollback_incomplete_details(exc: BaseException) -> dict:
+    """Non-projection incomplete rollback: outcome unknown, never none."""
+    return {"rollback_complete": False}
+
+
 def _commit_details(exc: BaseException) -> dict:
     return {"stage": "core.commit", "committed": True}
 
@@ -272,6 +277,9 @@ TABLE: tuple[Row, ...] = (
     Row("gateway.dispatch", (TransactionRecoveryConflict,),
         code=INTERNAL_FAILURE, retryable=False,
         details=_recovery_details, close={"code": INTERNAL_FAILURE}),
+    Row("gateway.dispatch", (TransactionRollbackIncomplete,),
+        code=INTERNAL_FAILURE, retryable=True,
+        details=_rollback_incomplete_details, close={}),
     Row("gateway.dispatch", (WriteRefused, TransactionFailure, PracticeSidecarUnreadable, ValueError),
         code=_deferred_code, retryable=_deferred_retryable,
         exit=_deferred_exit, details=_empty_details, close={}),
