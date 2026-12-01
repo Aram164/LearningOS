@@ -985,7 +985,8 @@ def test_acceptance_one_lecture_revision_end_to_end(mini_repo, tmp_path):
     assert unit_diff["triage_after"] == {"required-now": 2, "helpful-now": 1}
     assert unit_diff["learner_state_changes"] == {}
     assert unit_diff["learner_state_preserved"]["stage-demo-intro"] == [
-        "status", "working_note", "attachments", "source_feedback", "runtime_review", "completed"]
+        "status", "completed", "working_note", "progress", "attachments",
+        "source_feedback", "detour_id", "runtime_review"]
     assert report["synthesis"]["unit-demo-l01"]["after"]["fresh"] is True
     assert report["semantic_ack_required"] == []
 
@@ -2162,4 +2163,172 @@ def test_seal_envelope_accepts_a_report_out_check_report(mini_repo, tmp_path):
                      "--unit", "unit-demo-l01")
     assert verify.returncode == 0, verify.stdout + verify.stderr
     assert "state: committed-and-verified" in verify.stdout
+
+
+def _learner_stage(stage_id="stage-demo"):
+    return {
+        "id": stage_id,
+        "status": "active",
+        "completed": None,
+        "working_note": "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md",
+        "progress": {"updated": "2026-10-01", "summary": "did the reading", "next": "write notes"},
+        "attachments": [{"path": "a.pdf", "sha256": "sha256:" + "0" * 64}],
+        "source_feedback": [{"source_id": "source-demo-book", "feedback": "useful"}],
+        "detour_id": "detour-1",
+        "runtime_review": {"reviewed_by": "aram", "reviewed_on": "2026-10-01"},
+        "objective": "old objective",
+        "resources": [],
+    }
+
+
+def test_learner_field_policy_is_single_sourced():
+    from learning_os.app._plan_gate import _LEARNER_STAGE_FIELDS
+    from learning_os.app.handlers.maps import _PRESERVED_STAGE_STATE
+    from learning_os.domain.curriculum.learner_state import (
+        LEARNER_STAGE_FIELDS,
+        MAP_PRESERVED_STAGE_FIELDS,
+    )
+
+    assert tuple(_LEARNER_STAGE_FIELDS) == tuple(LEARNER_STAGE_FIELDS)
+    assert tuple(_PRESERVED_STAGE_STATE) == tuple(MAP_PRESERVED_STAGE_FIELDS)
+    assert "progress" in LEARNER_STAGE_FIELDS
+    assert "detour_id" in LEARNER_STAGE_FIELDS
+    # Runtime review is watched by plan import but never carried forward by
+    # map replacement, so a structural renewal wins over the old attestation.
+    assert "runtime_review" in LEARNER_STAGE_FIELDS
+    assert "runtime_review" not in MAP_PRESERVED_STAGE_FIELDS
+
+
+def test_map_replacement_lets_structural_renewal_win(tmp_path):
+    from learning_os.app.handlers.maps import _plan_map_replacement
+
+    current_stage = _learner_stage("stage-demo")
+    incoming_stage = _learner_stage("stage-demo")
+    incoming_stage["runtime_review"] = {"reviewed_by": "Aram", "reviewed_on": "2026-10-30"}
+    current = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [current_stage],
+    }
+    incoming = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [incoming_stage],
+    }
+    merged, _diff, problems, _decisions = _plan_map_replacement(
+        tmp_path, current, incoming,
+        reorder_reason=None, reset_reason=None,
+        retire_stage_ids=[], retire_reason=None,
+    )
+    assert problems == []
+    row = next(s for s in merged["stages"] if s["id"] == "stage-demo")
+    assert row["runtime_review"] == {"reviewed_by": "Aram", "reviewed_on": "2026-10-30"}
+    assert row["progress"]["summary"] == "did the reading"
+
+
+def test_map_replacement_preserves_progress_and_detour(tmp_path):
+    from learning_os.app.handlers.maps import _plan_map_replacement
+
+    current = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [_learner_stage()],
+    }
+    incoming_stage = dict(_learner_stage())
+    for field in ("status", "completed", "working_note", "progress",
+                  "attachments", "source_feedback", "detour_id", "runtime_review"):
+        incoming_stage.pop(field, None)
+    incoming_stage["objective"] = "new objective"
+    incoming = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [incoming_stage],
+    }
+    merged, _diff, problems, _decisions = _plan_map_replacement(
+        tmp_path, current, incoming,
+        reorder_reason=None, reset_reason=None,
+        retire_stage_ids=[], retire_reason=None,
+    )
+    assert problems == []
+    row = next(s for s in merged["stages"] if s["id"] == "stage-demo")
+    assert row["objective"] == "new objective"
+    assert row["progress"] == {"updated": "2026-10-01", "summary": "did the reading", "next": "write notes"}
+    assert row["detour_id"] == "detour-1"
+    assert row["working_note"].endswith("notes.md")
+
+
+def test_plan_import_diff_flags_progress_and_detour_changes():
+    from learning_os.app._plan_gate import _unit_semantic_diff
+
+    live_stage = _learner_stage()
+    staged_stage = dict(_learner_stage())
+    staged_stage["progress"] = {"updated": "2026-10-02", "summary": "changed"}
+    staged_stage.pop("detour_id", None)
+    live_study = {"unit_id": "unit-demo-l01", "stages": [live_stage]}
+    staged_study = {"unit_id": "unit-demo-l01", "stages": [staged_stage]}
+    diff = _unit_semantic_diff({}, {}, live_study, staged_study, "unit-demo-l01")
+    assert "progress" in diff["learner_state_changes"]["stage-demo"]
+    assert "detour_id" in diff["learner_state_changes"]["stage-demo"]
+    assert any("stage-demo.progress" in item for item in diff["destructive_learner_changes"])
+    assert any("stage-demo.detour_id" in item for item in diff["destructive_learner_changes"])
+
+
+def test_structural_resource_move_preserves_progress(tmp_path):
+    from learning_os.app.handlers.maps import _plan_map_replacement
+    from learning_os.domain.plan_import import apply_structural_edit
+
+    first = _learner_stage("stage-one")
+    first["resources"] = [{"id": "res-a"}, {"id": "res-b"}]
+    second = _learner_stage("stage-two")
+    current = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-one",
+        "stages": [first, second],
+    }
+    edited = apply_structural_edit(current, {
+        "reason": "reorder for study",
+        "resource_move": {"stage_id": "stage-one", "resource_id": "res-b", "before_id": "res-a"},
+    })
+    merged, _diff, problems, _decisions = _plan_map_replacement(
+        tmp_path, current, edited,
+        reorder_reason=None, reset_reason=None,
+        retire_stage_ids=[], retire_reason=None,
+    )
+    assert problems == []
+    row = next(s for s in merged["stages"] if s["id"] == "stage-one")
+    assert [r["id"] for r in row["resources"]] == ["res-b", "res-a"]
+    assert row["progress"]["summary"] == "did the reading"
+    assert row["detour_id"] == "detour-1"
+
+
+def test_retired_stage_evidence_names_learner_state(tmp_path):
+    from learning_os.app.handlers.maps import _plan_map_replacement
+
+    current = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [_learner_stage("stage-demo"), _learner_stage("stage-gone")],
+    }
+    incoming = {
+        "id": "study-map-demo-l01",
+        "status": "active",
+        "current_stage": "stage-demo",
+        "stages": [_learner_stage("stage-demo")],
+    }
+    _merged, diff, _problems, _decisions = _plan_map_replacement(
+        tmp_path, current, incoming,
+        reorder_reason=None, reset_reason=None,
+        retire_stage_ids=["stage-gone"], retire_reason="no longer taught",
+    )
+    assert [row["stage_id"] for row in diff["retired_stage_evidence"]] == ["stage-gone"]
+    row = diff["retired_stage_evidence"][0]
+    assert row["progress"] == {"updated": "2026-10-01", "summary": "did the reading", "next": "write notes"}
+    assert row["detour_id"] == "detour-1"
+    assert row["working_note"].endswith("notes.md")
 

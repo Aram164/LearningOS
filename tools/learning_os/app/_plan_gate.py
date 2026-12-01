@@ -30,6 +30,9 @@ from learning_os.derive.material_synthesis import (
 )
 from learning_os.derive.semantics.claim_status import claim_impacts, observe_claims
 from learning_os.derive.validation import validate
+from learning_os.domain.curriculum.learner_state import (
+    LEARNER_STAGE_FIELDS as _SHARED_LEARNER_STAGE_FIELDS,
+)
 from learning_os.domain.failures import WriteRefused
 from learning_os.domain.plan_import import INVENTORY_ROW_DISPOSITIONS as _INVENTORY_ROW_DISPOSITIONS
 from learning_os.domain.plan_import import ack_shape_problems as _ack_shape_problems
@@ -183,11 +186,12 @@ def staged_synthesis_errors(root: Path, module_id: str, live_repo,
     return errors
 
 
-#: Stage/resource fields that record learner state rather than plan content.
-#: A revision that touches them must say so explicitly; silence corrupts
-#: progress, notes, attachments, feedback and review attestations.
-_LEARNER_STAGE_FIELDS = ("status", "working_note", "attachments",
-                         "source_feedback", "runtime_review", "completed")
+#: Stage fields that record learner state rather than plan content.
+#: Single-sourced from the curriculum domain policy so plan import and
+#: map replacement cannot drift apart again. A revision that touches
+#: them must say so explicitly; silence corrupts progress, notes,
+#: attachments, feedback, detour membership and review attestations.
+_LEARNER_STAGE_FIELDS = _SHARED_LEARNER_STAGE_FIELDS
 
 
 def match_key(resource: dict) -> tuple:
@@ -296,6 +300,10 @@ def _unit_semantic_diff(live_map: dict, staged_map: dict,
             for field in ("completed", "working_note"):
                 if old_stage.get(field) and stage.get(field) != old_stage[field]:
                     destructive.append(f"{sid}.{field} changes recorded evidence")
+            if old_stage.get("progress") and stage.get("progress") != old_stage["progress"]:
+                destructive.append(f"{sid}.progress changes recorded progress")
+            if old_stage.get("detour_id") and stage.get("detour_id") != old_stage["detour_id"]:
+                destructive.append(f"{sid}.detour_id changes detour membership")
             if old_stage.get("status") not in {None, "pending"} \
                     and stage.get("status") != old_stage.get("status"):
                 destructive.append(f"{sid}.status changes recorded progress")

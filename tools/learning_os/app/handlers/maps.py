@@ -21,6 +21,9 @@ from learning_os.derive.validation.plan_rigor import bind_angle_reviews as _bind
 from learning_os.derive.validation.plan_rigor import (
     refresh_prose_only_angle_reviews as _refresh_angle_reviews,
 )
+from learning_os.domain.curriculum.learner_state import (
+    MAP_PRESERVED_STAGE_FIELDS as _MAP_PRESERVED_STAGE_FIELDS,
+)
 from learning_os.domain.failures import NotFound, WriteRefused
 from learning_os.domain.material_refs import MaterialReferenceError, expand_map
 from learning_os.domain.plan_import import apply_structural_edit, relative_order_changed
@@ -96,14 +99,11 @@ def plan_template(ctx: OpContext, req: dict) -> Result:
     return Result(response)
 
 
-_PRESERVED_STAGE_STATE = (
-    "status",
-    "completed",
-    "working_note",
-    "attachments",
-    "source_feedback",
-    "detour_id",
-)
+#: Learner-owned stage fields carried forward on map replacement.
+#: Single-sourced from the curriculum domain policy. ``runtime_review``
+#: is excluded on purpose: a structural edit may renew it, and the
+#: renewal must win over the previous attestation.
+_PRESERVED_STAGE_STATE = _MAP_PRESERVED_STAGE_FIELDS
 
 
 _PRESERVED_MAP_STATE = ("status", "current_stage", "detours", "shelving")
@@ -171,6 +171,9 @@ def _stage_evidence(root: Path, stage: dict) -> dict:
         "stage_id": stage.get("id"),
         "status": stage.get("status"),
         "note_characters": note_bytes,
+        "working_note": stage.get("working_note"),
+        "progress": stage.get("progress"),
+        "detour_id": stage.get("detour_id"),
         "attachments": len(stage.get("attachments") or []),
         "source_feedback": len(stage.get("source_feedback") or []),
         "completed": stage.get("completed"),
@@ -547,10 +550,16 @@ def _prepare_unit_map_import(
     additions = {change["stage_id"]: change["added"] for change in resource_changes
                  if structural and _additions_only(change)}
     content_changes = []
+    reset_active = bool((reset_reason or "").strip())
     for stage in effective.get("stages", []):
         before = before_stages.get(stage["id"], {})
         for field in sorted(set(before) | set(stage)):
-            if field in {"id", *_PRESERVED_STAGE_STATE}:
+            if field == "id":
+                continue
+            if field in _PRESERVED_STAGE_STATE and not reset_active:
+                # Preserved learner fields are carried forward, so they are
+                # not plan-content changes. On an authorized state reset
+                # they are intentionally replaced and must be disclosed.
                 continue
             if field == "resources" and stage["id"] in additions:
                 content_changes.append({
@@ -646,9 +655,11 @@ def unit_map_import(ctx: OpContext, req: dict) -> Result:
 
     A first import writes the reviewed draft as given. A ``--replace`` revision
     is a *merge*: the plan content comes from the draft, and the learner's
-    recorded work — stage lifecycle, notes, attachments, source feedback, open
-    detours, the resume pointer and the shelving packet — is carried forward
-    from the map being replaced. Reordering surviving stages, resetting that
+    recorded work — stage lifecycle, notes, recorded progress, attachments,
+    source feedback, detour membership, the resume pointer and the shelving
+    packet — is carried forward from the map being replaced. A structural
+    edit may separately renew the stage's runtime review, and that renewal
+    wins over the previous attestation. Reordering surviving stages, resetting that
     state, and dropping a stage each require their own reviewed declaration,
     so an authorized request can no longer discard operational intent by
     accident. ``--check`` prints the concrete diff and writes nothing.
