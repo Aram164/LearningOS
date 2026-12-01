@@ -29,6 +29,7 @@ from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.practice import (
     ARTIFACT_ID,
+    METHOD_FOR_STATUS,
     PracticeIndex,
     PracticeProof,
     PracticeRow,
@@ -42,14 +43,6 @@ from learning_os.store.practice import (
 )
 from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
-
-METHOD_FOR_STATUS = {
-    "source-matched": "official-source",
-    "cross-checked": "independent-solve",
-    "confirmed": "explicit-review",
-    "disputed": "explicit-review",
-    "unverified": "explicit-review",
-}
 
 
 class PracticeContextRequest(TypedDict):

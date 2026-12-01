@@ -39,10 +39,16 @@ from learning_os.store.materials.resolution import parse_material_uri
 SIDECAR_REL = "knowledge/practice-index.yaml"
 ARTIFACT_ID = "registry-practice-index"
 CHECKED_STATUSES = ("cross-checked", "source-matched", "confirmed")
+# Single source of truth for status->method pairing (K-1). "disputed" and
+# "unverified" require no stored proof (_proof_ok early-returns) but may be
+# recorded via explicit-review; the handler imports this table instead of
+# keeping a second literal.
 METHOD_FOR_STATUS = {
     "source-matched": "official-source",
     "cross-checked": "independent-solve",
     "confirmed": "explicit-review",
+    "disputed": "explicit-review",
+    "unverified": "explicit-review",
 }
 
 

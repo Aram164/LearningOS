@@ -150,8 +150,11 @@ def load(root: Path) -> Corpus:
         )
         for entry in raw.get("documents") or ()
     )
+    corpus_version = raw.get("corpus_version")
+    if isinstance(corpus_version, bool) or not isinstance(corpus_version, int):
+        raise NormativeCorpusError(f"{CORPUS_RELATIVE}: corpus_version must be an integer")
     corpus = Corpus(
-        corpus_version=int(raw["corpus_version"]),
+        corpus_version=corpus_version,
         entrypoint=str(raw["entrypoint"]),
         documents=documents,
         developer_entrypoint=str(raw["developer_entrypoint"]),

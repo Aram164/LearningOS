@@ -91,6 +91,12 @@ def _write_contract(data: dict, root: Path, path: Path) -> None:
     )
 
 
+def _int_version(value: object, *, label: str = "contract_version") -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+    return value
+
+
 def check(schema_dir: Path = SCHEMA_DIR, path: Path = CONTRACT) -> tuple[bool, str]:
     contract = load_contract(path)
     if contract is None:
@@ -98,16 +104,20 @@ def check(schema_dir: Path = SCHEMA_DIR, path: Path = CONTRACT) -> tuple[bool, s
             f"no {path.name} — declare the current format with "
             "`.venv/bin/python tools/schema_contract.py --bump --note 'baseline'`"
         )
+    try:
+        version = _int_version(contract.get("contract_version"), label="contract_version")
+    except ValueError as exc:
+        return False, f"{path.name}: {exc}"
     recorded = contract.get("schema_fingerprint")
     current = fingerprint(schema_dir)
     if recorded == current:
         return True, (
-            f"contract v{contract.get('contract_version')} matches "
+            f"contract v{version} matches "
             f"{len(record_schemas(schema_dir))} record schemas"
         )
     return False, (
         f"record schemas changed but the data contract still declares "
-        f"v{contract.get('contract_version')}.\n"
+        f"v{version}.\n"
         f"  recorded: {recorded}\n"
         f"  current:  {current}\n"
         "A schema edit redefines what 'valid' means for data already on disk.\n"
@@ -127,6 +137,25 @@ def _newest_frozen_fixture(repo_root: Path, version: int) -> str:
     return f"tests/fixtures/formats/v{frozen[0] if frozen else version}/"
 
 
+def _require_known_migration(migration: str | None, repo_root: Path) -> None:
+    # K-3: the history entry is documentary — nothing executes it — but a
+    # typo'd path silently records a migration that never existed. New bumps
+    # must name a real file under tools/migrations/ (the README procedure).
+    # Historical entries may dangle after a completed migration is removed,
+    # so this runs only at write time, never at load.
+    if migration is None:
+        return
+    candidate = (repo_root / migration).resolve()
+    try:
+        inside = candidate.is_relative_to(repo_root.resolve())
+    except (OSError, ValueError):
+        inside = False
+    if not inside or not candidate.is_file():
+        raise ValueError(
+            f"unknown migration {migration!r}: expected a file under tools/migrations/"
+        )
+
+
 def bump(
     note: str,
     migration: str | None = None,
@@ -134,7 +163,8 @@ def bump(
     path: Path = CONTRACT,
 ) -> dict:
     contract = load_contract(path) or {"contract_version": 0, "history": []}
-    version = int(contract.get("contract_version", 0)) + 1
+    _require_known_migration(migration, path.parent.parent.parent)
+    version = _int_version(contract.get("contract_version", 0), label="contract_version") + 1
     entry = {
         "version": version,
         "adopted": observations.today().isoformat(),
@@ -180,8 +210,10 @@ def base_contract_version(base: str, path: Path = CONTRACT) -> int | None:
     if shown.returncode != 0:
         return None
     loaded = yaml.safe_load(shown.stdout) or {}
-    version = loaded.get("contract_version")
-    return int(version) if version is not None else None
+    version = loaded.get("contract_version") if isinstance(loaded, dict) else None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        return None
+    return version
 
 
 def rebump(
@@ -206,8 +238,13 @@ def rebump(
     contract = load_contract(path)
     if not contract or not contract.get("history"):
         raise ValueError("no history entry to re-fingerprint; use --bump")
+    current_version = _int_version(
+        contract.get("contract_version"), label="contract_version",
+    )
     at_base = base_contract_version(base, path)
-    top_version = int(contract["history"][-1]["version"])
+    top_version = _int_version(
+        contract["history"][-1].get("version"), label="history[-1].version",
+    )
     if at_base is None:
         raise ValueError(
             f"cannot read the data contract at base {base!r}; refusing to fold "
@@ -218,16 +255,17 @@ def rebump(
             f"(v{at_base}): --rebump folds only an entry this branch added "
             "above the base's version; use --bump for a new version")
     history = list(contract["history"])
+    _require_known_migration(migration, path.parent.parent.parent)
     top = dict(history[-1])
     top["adopted"] = observations.today().isoformat()
     top["note"] = note
     if migration is not None:
         top["migration"] = migration
     top["fixture"] = _newest_frozen_fixture(
-        path.parent.parent.parent, int(top["version"]))
+        path.parent.parent.parent, top_version)
     history[-1] = top
     updated = {
-        "contract_version": int(contract["contract_version"]),
+        "contract_version": current_version,
         "schema_fingerprint": fingerprint(schema_dir),
         "record_schemas": len(record_schemas(schema_dir)),
         "history": history,

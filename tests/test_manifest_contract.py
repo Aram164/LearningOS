@@ -353,3 +353,14 @@ def test_changing_referenced_record_schema_fails_manifest_contract(mini_repo):
     assert not ok
     assert "schema closure" in message
     assert "manifest_contract.py --bump" in message
+
+
+@pytest.mark.parametrize("raw_version", [True, False])
+def test_bool_contract_version_is_refused(mini_repo, raw_version: bool):
+    """K-3: YAML booleans must never pass manifest contract_version checks."""
+    path = contract_path(mini_repo)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["contract_version"] = raw_version
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    with pytest.raises(ManifestContractError, match="contract_version"):
+        declared_version(mini_repo)

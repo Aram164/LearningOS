@@ -974,6 +974,28 @@ def test_legacy_inspector_refuses_intermediate_symlink_indirection(mini_repo, tm
         })
 
 
+def test_legacy_byte_preserved_requires_targets(mini_repo, tmp_path):
+    # H-1: a byte-preserved entry with no canonical targets is vacuous — it
+    # can never fail, so it must be refused instead of reporting verified.
+    archive = tmp_path / "legacy-empty-target-fixture"
+    safe = archive / "safe/note.md"
+    safe.parent.mkdir(parents=True)
+    safe.write_text("sealed", encoding="utf-8")
+
+    with pytest.raises(LegacyArchiveError, match="at least one canonical target"):
+        inspect_legacy_archive(mini_repo, archive, {
+            "schema_version": 1,
+            "type": "legacy-archive-allowlist",
+            "safe_entries": [{
+                "relative_path": "safe/note.md",
+                "category": "academic-note",
+                "disposition": "byte-preserved",
+                "canonical_targets": [],
+            }],
+            "excluded_count": 0,
+        })
+
+
 def _catalog() -> dict:
     return {
         "schema_version": 1,
@@ -2760,3 +2782,24 @@ def test_backup_refuses_a_ui_file_replaced_while_materials_are_hashed(
         build_backup_manifest(
             mini_repo, ui_root=ui, materials_root=roots["materials"])
     assert moved
+
+
+@pytest.mark.parametrize("kind", ["file", "dir-symlink", "broken-symlink"])
+def test_backup_manifest_refuses_non_directory_materials_flat(mini_repo, tmp_path, kind):
+    """H-2: materials/.flat must be a real directory when present."""
+    ui = tmp_path / "ui"
+    _ui_fixture(ui, mini_repo)
+    materials = tmp_path / "materials"
+    materials.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    flat = materials / ".flat"
+    if kind == "file":
+        flat.write_text("not a directory", encoding="utf-8")
+    elif kind == "dir-symlink":
+        flat.symlink_to(outside, target_is_directory=True)
+    else:
+        flat.symlink_to(outside / "missing", target_is_directory=True)
+
+    with pytest.raises(BackupManifestError, match=r"\.flat|alias"):
+        build_backup_manifest(mini_repo, ui_root=ui, materials_root=materials)

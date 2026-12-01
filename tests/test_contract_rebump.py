@@ -112,3 +112,43 @@ def test_rebump_refuses_when_there_is_no_entry_to_fold(tmp_path):
     with pytest.raises(ValueError, match="no history entry"):
         rebump("nothing to fold", schema_dir=SCHEMA_DIR,
                path=tmp_path / "absent.yaml")
+
+
+def test_bump_refuses_an_unknown_migration(contract_repo):
+    # K-3: the history entry is documentary, but a typo'd path must not be
+    # recorded. Write-time check only — historical entries may dangle after
+    # a completed migration is removed (v13 carries exactly such a claim).
+    schema_dir, path, repo = contract_repo
+    with pytest.raises(ValueError, match="unknown migration"):
+        bump("typo", migration="tools/migrations/does-not-exist.py",
+             schema_dir=schema_dir, path=path)
+    bump("branch shape", schema_dir=schema_dir, path=path)
+    with pytest.raises(ValueError, match="unknown migration"):
+        rebump("typo fold", migration="../outside-repo.py",
+               schema_dir=schema_dir, path=path, base=BASE_REF)
+    real = repo / "tools" / "migrations" / "branch_migration.py"
+    real.parent.mkdir(parents=True, exist_ok=True)
+    real.write_text('"""Branch migration."""\n', encoding="utf-8")
+    bumped = bump("branch shape", migration="tools/migrations/branch_migration.py",
+                  schema_dir=schema_dir, path=path)
+    assert bumped["history"][-1]["migration"] == "tools/migrations/branch_migration.py"
+
+
+@pytest.mark.parametrize("raw_version", [True, False])
+def test_bool_contract_version_is_refused(contract_repo, raw_version: bool):
+    """K-3: YAML booleans must never be coerced as integer contract_version."""
+    import yaml
+
+    schema_dir, path, repo = contract_repo
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["contract_version"] = raw_version
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="contract_version"):
+        bump("bool bump", schema_dir=schema_dir, path=path)
+    data["history"][-1]["version"] = raw_version
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="contract_version|version"):
+        rebump("bool rebump", schema_dir=schema_dir, path=path, base=BASE_REF)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "bool base")
+    assert base_contract_version("HEAD", path) is None

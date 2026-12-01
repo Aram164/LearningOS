@@ -59,7 +59,8 @@ def load_contract(root: Path) -> dict:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:  # pragma: no cover - malformed checked-in file
         raise ManifestContractError(f"invalid {CONTRACT_RELATIVE}: {exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("contract_version"), int):
+    version = data.get("contract_version") if isinstance(data, dict) else None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
         raise ManifestContractError(
             f"{CONTRACT_RELATIVE} must declare an integer contract_version")
     return data

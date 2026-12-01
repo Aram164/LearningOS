@@ -43,7 +43,7 @@ def declared_data_contract(root: Path) -> int | None:
     except (OSError, yaml.YAMLError) as exc:
         raise MigrationLifecycleError(f"cannot read data contract at {path}: {exc}") from exc
     value = data.get("contract_version") if isinstance(data, dict) else None
-    if not isinstance(value, int) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise MigrationLifecycleError(
             f"data contract at {path} has no non-negative integer contract_version"
         )

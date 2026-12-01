@@ -125,9 +125,9 @@ def load_capability_catalog(root: Path) -> dict:
         data = yaml.safe_load(raw) or {}
     except yaml.YAMLError as exc:
         raise CapabilityCatalogError(f"invalid capability catalogue: {exc}") from exc
-    if not isinstance(data, dict) or data.get("contract_version") != 2:
+    if not isinstance(data, dict) or type(data.get("contract_version")) is not int or data.get("contract_version") != 2:
         raise CapabilityCatalogError("capability catalogue contract_version must be 2")
-    if data.get("contract") != "learningos-capabilities" or data.get("schema_version") != 1:
+    if data.get("contract") != "learningos-capabilities" or type(data.get("schema_version")) is not int or data.get("schema_version") != 1:
         raise CapabilityCatalogError(
             "capability catalogue must declare contract learningos-capabilities schema_version 1"
         )

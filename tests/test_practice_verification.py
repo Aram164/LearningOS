@@ -169,6 +169,22 @@ def _base_record(binding=None, **overrides):
     return record
 
 
+def test_status_method_pairing_has_one_source():
+    # K-1: the handler admits exactly the store's pairing — no second literal
+    # to drift. disputed/unverified are recordable via explicit-review (they
+    # need no stored proof) and the store recompute honors the same table.
+    from learning_os.app.handlers import practice as practice_handler
+    from learning_os.store import practice as practice_store
+    assert practice_handler.METHOD_FOR_STATUS is practice_store.METHOD_FOR_STATUS
+    assert practice_store.METHOD_FOR_STATUS == {
+        "source-matched": "official-source",
+        "cross-checked": "independent-solve",
+        "confirmed": "explicit-review",
+        "disputed": "explicit-review",
+        "unverified": "explicit-review",
+    }
+
+
 def test_four_dialects_extract_deterministically(mini_repo):
     from learning_os.domain.practice import extract_items
 

@@ -164,7 +164,8 @@ def _load_contract(root: Path) -> dict[str, Any]:
         value = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise BackupManifestError(f"cannot read backup root contract: {exc}") from exc
-    if not isinstance(value, dict) or value.get("schema_version") != 1 \
+    if not isinstance(value, dict) or type(value.get("schema_version")) is not int \
+            or value.get("schema_version") != 1 \
             or value.get("contract") != "learningos-backup-roots":
         raise BackupManifestError("backup root contract has an unsupported shape")
     roots = value.get("roots")
@@ -305,13 +306,23 @@ def _materials_aliases(materials_root: Path, excluded: set[str]) -> dict[str, st
     captured rather than from a rule about names.
     """
     flat = materials_root / ".flat"
-    if _inspect_path(flat) is None:
+    st = _inspect_path(flat)
+    if st is None:
         return {}
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise BackupManifestError(f"materials alias path must be a directory: {flat}")
     aliases: dict[str, str] = {}
-    for link in sorted(flat.iterdir()):
+    try:
+        entries = sorted(flat.iterdir())
+    except OSError as exc:
+        raise BackupManifestError(f"backup path is unreadable: {flat}") from exc
+    for link in entries:
         if not link.is_symlink():
             continue
-        target = link.resolve()
+        try:
+            target = link.resolve()
+        except OSError as exc:
+            raise BackupManifestError(f"backup path is unreadable: {link}") from exc
         if _inspect_path(target) is None:
             continue
         try:
@@ -751,8 +762,9 @@ def _rebuild_materials_alias_layer(
     try:
         if not isinstance(aliases, dict):
             raise BackupManifestError("materials_aliases must be a mapping")
-        if (restored_materials / ".flat").is_symlink():
-            raise BackupManifestError("materials alias directory must not be a symlink")
+        flat_st = _inspect_path(restored_materials / ".flat")
+        if flat_st is not None and (stat.S_ISLNK(flat_st.st_mode) or not stat.S_ISDIR(flat_st.st_mode)):
+            raise BackupManifestError("materials alias directory must be a real directory")
         for name, relative in aliases.items():
             if not isinstance(name, str) or name in {"", ".", ".."} or any(
                     char in name for char in ("/", "\\", "\0")):

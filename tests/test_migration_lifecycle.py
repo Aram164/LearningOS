@@ -96,3 +96,13 @@ def test_retired_migration_capability_replay_is_refused_as_retired(
         repo_root, capability, supported_through=supported_through)
     assert retired is not None
     assert "retired" in retired.message()
+
+
+@pytest.mark.parametrize("raw_version", [True, False])
+def test_bool_contract_version_is_refused(tmp_path: Path, raw_version: bool):
+    """K-3: YAML booleans must never be admitted as integer contract_version."""
+    contract = tmp_path / "system/contracts/data-contract.yaml"
+    contract.parent.mkdir(parents=True)
+    contract.write_text(yaml.safe_dump({"contract_version": raw_version}), encoding="utf-8")
+    with pytest.raises(MigrationLifecycleError, match="contract_version"):
+        retired_migration(tmp_path, "anything", supported_through=0)

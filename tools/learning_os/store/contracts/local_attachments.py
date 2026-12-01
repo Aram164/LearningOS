@@ -72,7 +72,7 @@ def load(root: Path) -> dict[str, LocalAttachment]:
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise LocalAttachmentsError(f"cannot read {LOCAL_ATTACHMENTS_RELATIVE}: {exc}") from exc
     if not isinstance(data, dict) or data.get("contract") != CONTRACT_MARKER \
-            or data.get("schema_version") != 1:
+            or type(data.get("schema_version")) is not int or data.get("schema_version") != 1:
         raise LocalAttachmentsError(
             f"{LOCAL_ATTACHMENTS_RELATIVE} must be schema_version 1 with "
             f"contract: {CONTRACT_MARKER}")

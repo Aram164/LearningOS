@@ -61,6 +61,14 @@ def _exact_file(authority: Path, relative: str, *, must_exist: bool) -> Path:
     return resolved
 
 
+def _require_byte_preserved_targets(entry: dict[str, Any]) -> None:
+    if entry.get("disposition") == "byte-preserved" and not entry.get("canonical_targets"):
+        raise LegacyArchiveError(
+            "byte-preserved entry requires at least one canonical target: "
+            f"{entry.get('relative_path')}"
+        )
+
+
 def load_legacy_allowlist(root: Path, path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise LegacyArchiveError(f"allowlist is not a regular file: {path}")
@@ -77,6 +85,8 @@ def load_legacy_allowlist(root: Path, path: Path) -> dict[str, Any]:
     paths = [row["relative_path"] for row in value["safe_entries"]]
     if len(paths) != len(set(paths)):
         raise LegacyArchiveError("Legacy allowlist contains duplicate safe paths")
+    for row in value["safe_entries"]:
+        _require_byte_preserved_targets(row)
     return value
 
 
@@ -93,6 +103,7 @@ def inspect_legacy_archive(
     issues: list[str] = []
     entries = []
     for safe in allowlist["safe_entries"]:
+        _require_byte_preserved_targets(safe)
         relative = safe["relative_path"]
         source = _exact_file(archive_root, relative, must_exist=True)
         content = source.read_bytes()
