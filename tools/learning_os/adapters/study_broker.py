@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import io
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,6 +72,45 @@ DEFAULT_MAX_REQUEST_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_WORKERS = 32
 DEFAULT_CORE_TIMEOUT_S = 120.0
 DEFAULT_LOCK_WAIT_S = 30.0
+#: Client deadline for one broker round trip: lock acquisition plus Core
+#: execution plus send slack — derived from the server's own budgets, never
+#: an arbitrary socket timeout, so legitimate long executions still fit.
+DEFAULT_CLIENT_DEADLINE_S = DEFAULT_LOCK_WAIT_S + DEFAULT_CORE_TIMEOUT_S + 30.0
+#: Client response cap, symmetric with the server's maximum request size:
+#: no legitimate broker answer is larger than the largest request the
+#: server itself accepts.
+DEFAULT_MAX_RESPONSE_BYTES = DEFAULT_MAX_REQUEST_BYTES
+
+
+def _require_private_socket_dir(sock_path: Path) -> None:
+    """Refuse a broker socket outside a private directory.
+
+    The production launcher creates the socket directory with ``mkdtemp``
+    (owner-only ``0700``); the broker makes that assumption explicit before
+    binding: the parent must be a real directory (never a symlink or file),
+    owned by this user, granting nothing to group or others. The check is
+    deliberately not a umask change, which would leak into unrelated threads.
+    """
+    parent = sock_path.parent
+    try:
+        st = os.lstat(parent)
+    except OSError as exc:
+        raise ValueError(
+            f"study broker: socket directory is unusable: {parent}: {exc}"
+        ) from exc
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(
+            f"study broker: socket parent is not a directory: {parent}"
+        )
+    if st.st_uid != os.geteuid():
+        raise ValueError(
+            f"study broker: socket directory is not owned by this user: {parent}"
+        )
+    if st.st_mode & 0o077:
+        raise ValueError(
+            f"study broker: socket directory must not grant group/other "
+            f"access: {parent}"
+        )
 
 ALLOWED_LOS_READ_COMMANDS = STUDY_READ_COMMANDS
 ALLOWED_STUDY_COMMANDS = STUDY_COMMANDS
@@ -1089,6 +1130,7 @@ class BrokerServer:
             raise ValueError(f"max_workers must be >= 1, got {max_workers!r}")
         self.broker = broker
         self.sock_path = guard_tool_output_path(sock_path)
+        _require_private_socket_dir(self.sock_path)
         self.read_timeout_s = float(read_timeout_s)
         self.write_timeout_s = float(write_timeout_s)
         self.max_request_bytes = int(max_request_bytes)
@@ -1244,22 +1286,70 @@ class BrokerServer:
             worker.join(timeout=2.0)
 
 
-def send_broker_request(sock_path: str, payload: dict[str, object]) -> dict[str, object]:
-    """Send one newline-delimited JSON RPC request over LOS_GATE_SOCK."""
+def send_broker_request(
+    sock_path: str,
+    payload: dict[str, object],
+    *,
+    deadline_s: float = DEFAULT_CLIENT_DEADLINE_S,
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+) -> dict[str, object]:
+    """Send one newline-delimited JSON RPC request over LOS_GATE_SOCK.
+
+    Two independent bounds: a monotonic deadline covers connect, send
+    and receive (a timeout is an ``OSError`` every caller already fails
+    closed on — it proves nothing about the server side, so request
+    identity and recovery semantics are unchanged), and a maximum
+    response size caps accumulation before a complete newline-delimited
+    answer arrives.
+    """
     wire = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+    deadline = time.monotonic() + deadline_s
+    total = 0
+    chunks: list[bytes] = []
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.connect(sock_path)
-        sock.sendall(wire)
-        chunks: list[bytes] = []
-        while True:
-            data = sock.recv(65536)
-            if not data:
-                break
-            nl = data.find(b"\n")
-            if nl != -1:
-                chunks.append(data[:nl])
-                break
-            chunks.append(data)
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("deadline already exceeded")
+            sock.settimeout(remaining)
+            sock.connect(sock_path)
+            sock.sendall(wire)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"no complete response within {deadline_s:g}s"
+                    )
+                sock.settimeout(min(remaining, 0.25))
+                try:
+                    data = sock.recv(65536)
+                except TimeoutError:
+                    continue
+                if not data:
+                    break
+                nl = data.find(b"\n")
+                if nl != -1:
+                    part = data[:nl]
+                    if total + len(part) > max_response_bytes:
+                        raise ValueError(
+                            "study broker: response exceeds max size "
+                            f"({max_response_bytes} bytes)"
+                        )
+                    chunks.append(part)
+                    break
+                total += len(data)
+                if total > max_response_bytes:
+                    raise ValueError(
+                        "study broker: response exceeds max size "
+                        f"({max_response_bytes} bytes)"
+                    )
+                chunks.append(data)
+        except TimeoutError as exc:
+            raise OSError(
+                errno.ETIMEDOUT,
+                f"study broker: {exc} (the request may still have committed; "
+                "reconcile via request identity, never assume non-commit)",
+            ) from exc
     raw = b"".join(chunks).decode("utf-8", errors="strict")
     decoded = json.loads(raw)
     if not isinstance(decoded, dict):

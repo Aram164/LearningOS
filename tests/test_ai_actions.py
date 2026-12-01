@@ -15,12 +15,16 @@ from repo_builders import copy_real_contracts
 from learning_os.app.ai_actions import AIActionService
 from learning_os.app.commit import commit_proposal
 from learning_os.app.context import OpContext
+from learning_os.app.handlers.ai import _ai_refusal
 from learning_os.domain.ai_errors import (
     ActionPolicyError,
+    DeliveryIdempotencyConflict,
     DeliveryValidationError,
     RequestNotFound,
     StaleDeliveryError,
 )
+from learning_os.domain.codes import IDEMPOTENCY_CONFLICT
+from learning_os.domain.failures import TransactionIdempotencyConflict
 from learning_os.store.contracts import validate_contract
 from learning_os.store.contracts.gateway import (
     GatewayRequestContext,
@@ -532,6 +536,30 @@ def test_core_refuses_a_provider_with_no_available_adapter(ai_repo: Path):
                     request_id="ai-request-no-adapter")
 
 
+def test_prepare_defaults_absent_provider_to_manual_bundle(ai_repo: Path):
+    """The schema default survives entry paths that pass no provider."""
+    app = service(ai_repo)
+    request = app.prepare(
+        action_id="garden.shelve", target_kind="garden-note",
+        target_id=target_id(ai_repo), provider=None,
+        request_id="ai-request-default-provider")
+    assert request["provider"] == {
+        "preferred": "manual-bundle", "adapter": "manual-bundle"}
+    with pytest.raises(ActionPolicyError, match="not supported"):
+        app.prepare(
+            action_id="garden.shelve", target_kind="garden-note",
+            target_id=target_id(ai_repo), provider="",
+            request_id="ai-request-empty-provider")
+
+
+def test_commit_idempotency_conflict_stays_typed(ai_repo: Path):
+    """A commit-time idempotency conflict keeps its typed gateway refusal."""
+    translated = AIActionService._translate_commit_failure(
+        TransactionIdempotencyConflict("repeat commit under a new envelope"))
+    assert isinstance(translated, DeliveryIdempotencyConflict)
+    assert _ai_refusal(translated) == (IDEMPOTENCY_CONFLICT, False)
+
+
 def test_registry_drives_implementation_status(ai_repo: Path):
     """A registered but unbuilt action refuses from contract data, not a literal."""
     write_yaml(ai_repo / "system/contracts/ai-actions/resource.place.yaml", {
@@ -584,6 +612,29 @@ def test_reshelving_will_not_silently_replace_a_transcription(ai_repo: Path, tmp
     receipt = apply_approved_delivery(app, app.import_delivery(third)["id"])
     assert receipt["metadata"]["superseded_ids"] == [f"transcription-{tid}"]
     assert "A revised reading." in transcription.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("planted", ["fifo", "link"])
+def test_delivery_with_fifo_or_symlink_is_refused_before_staging(ai_repo: Path, tmp_path: Path, planted: str):
+    """Non-regular bundle entries are refused by the admission layer itself.
+
+    A rejected delivery leaves no published record, no request-state change
+    and no abandoned quarantine directory.
+    """
+    import os
+
+    app, request, source = make_delivery(ai_repo, tmp_path, capability="artifact.delete")
+    before = (ai_repo / "operations/ai-actions/requests/ai-request-test-001/request.yaml").read_bytes()
+    if planted == "fifo":
+        os.mkfifo(source / "artifacts/stalled.fifo")
+    else:
+        (source / "artifacts/shortcut.md").symlink_to(source / "artifacts/transcription.md")
+    with pytest.raises(DeliveryValidationError, match="regular file|symbolic links"):
+        app.import_delivery(source)
+    assert not app.repository.delivery_dir("ai-delivery-test-001").exists()
+    assert list(app.repository.deliveries.glob("*")) == []
+    assert not any(app.repository.quarantine.glob("*"))
+    assert (ai_repo / "operations/ai-actions/requests/ai-request-test-001/request.yaml").read_bytes() == before
 
 
 def test_rejected_delivery_never_lands_in_the_deliveries_directory(ai_repo: Path, tmp_path: Path):
@@ -1213,6 +1264,85 @@ def test_prepare_refuses_a_committed_id_bound_to_another_intent(
         _prepare_seed(app, ai_repo, "ai-request-retry-002", **override)
 
     assert _tree_bytes(ai_repo / "operations/ai-actions") == before
+
+
+def test_bound_artifact_primitive_accepts_files_and_refuses_the_rest(tmp_path: Path):
+    """The checked read primitive admits regular files and refuses the rest.
+
+    Ordinary files (with and without a matching digest) behave; symlinks,
+    intermediate directory symlinks, FIFOs and missing files refuse with
+    typed errors instead of blocking or reading through the link.
+    """
+    import os
+
+    from learning_os.domain.ai_errors import DeliveryBindingError
+    from learning_os.store.ai_actions.binding import read_bound_bytes
+
+    bundle = tmp_path / "bundle"
+    (bundle / "sub").mkdir(parents=True)
+    (bundle / "sub" / "note.md").write_bytes(b"readable bytes")
+    digest = "sha256:" + hashlib.sha256(b"readable bytes").hexdigest()
+    assert read_bound_bytes(bundle, "sub/note.md", expected_sha256=digest) == b"readable bytes"
+    with pytest.raises(DeliveryBindingError, match="does not match its checksum"):
+        read_bound_bytes(bundle, "sub/note.md", expected_sha256="sha256:" + "0" * 64)
+    with pytest.raises(DeliveryBindingError, match="not a regular file"):
+        read_bound_bytes(bundle, "sub")
+    with pytest.raises(DeliveryBindingError, match="cannot be opened safely"):
+        read_bound_bytes(bundle, "absent.md")
+    (bundle / "link.md").symlink_to(bundle / "sub" / "note.md")
+    with pytest.raises(DeliveryBindingError, match="symbolic link"):
+        read_bound_bytes(bundle, "link.md")
+    (bundle / "real-dir").mkdir()
+    (bundle / "real-dir" / "inner.md").write_bytes(b"inner")
+    (bundle / "alias-dir").symlink_to(bundle / "real-dir", target_is_directory=True)
+    with pytest.raises(DeliveryBindingError, match="symbolic link"):
+        read_bound_bytes(bundle, "alias-dir/inner.md")
+    os.mkfifo(bundle / "stalled.fifo")
+    with pytest.raises(DeliveryBindingError, match="not a regular file"):
+        read_bound_bytes(bundle, "stalled.fifo")
+    with pytest.raises(DeliveryValidationError, match="unsafe bundle path"):
+        read_bound_bytes(bundle, "../outside.md")
+    with pytest.raises(DeliveryValidationError, match="unsafe bundle path"):
+        read_bound_bytes(bundle, "/absolute.md")
+
+
+def test_fifo_contract_lock_refuses_without_blocking(ai_repo: Path):
+    """A FIFO in place of contract-lock.json refuses promptly, never hanging.
+
+    The read runs in a worker thread with a deadline: on the old
+    check-then-read path the open blocks for a reader until the deadline,
+    which unblocks it and fails the test.
+    """
+    import concurrent.futures as futures
+    import os
+
+    app = service(ai_repo)
+    request = _prepare_seed(app, ai_repo, "ai-request-fifo-lock")
+    directory = app.repository.request_dir(request["id"])
+    lock = directory / "contract-lock.json"
+    saved = lock.read_bytes()
+    lock.unlink()
+    os.mkfifo(lock)
+    try:
+        with futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(app._verify_request_bundle, request)
+            try:
+                pending.result(timeout=15)
+            except futures.TimeoutError:
+                with open(lock, "wb") as unblocker:
+                    unblocker.write(b"x")
+                try:
+                    pending.result(timeout=15)
+                except DeliveryValidationError:
+                    pass
+                pytest.fail("bundle verification blocked on a FIFO contract lock")
+            else:
+                pytest.fail("a FIFO contract lock must refuse verification")
+    except DeliveryValidationError as exc:
+        assert "cannot verify its contract lock" in str(exc)
+    finally:
+        lock.unlink(missing_ok=True)
+        lock.write_bytes(saved)
 
 
 def test_prepare_refuses_to_confirm_a_committed_id_whose_bundle_changed(ai_repo: Path):

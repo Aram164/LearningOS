@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -61,6 +62,7 @@ from learning_os.domain.failures import (
     TransactionSnapshotConflict,
 )
 from learning_os.store import observations
+from learning_os.store.ai_actions.binding import read_bound_bytes as _read_bound_bytes
 from learning_os.store.ai_actions.binding import (
     read_bound_delivery,
     read_delivery_for_preview,
@@ -107,7 +109,6 @@ from learning_os.store.materials.slices import (
     build_unit_slices,
     continuation_record_dict,
     plan_continuation,
-    read_bundle_slice_index,
     slice_index_entry,
 )
 from learning_os.store.revisions import artifact_revision
@@ -331,10 +332,15 @@ class AIActionService:
         action_id: str,
         target_kind: str,
         target_id: str,
-        provider: str = "manual-bundle",
+        provider: str | None = "manual-bundle",
         expected_snapshot: str | None = None,
         request_id: str | None = None,
     ) -> AIActionRequest:
+        # The request schema declares provider optional with default
+        # manual-bundle; entry paths that bypass CLI default-filling pass
+        # an explicit None, which means absent — not an unsupported value.
+        if provider is None:
+            provider = "manual-bundle"
         action = self.registry.get(action_id)
         if target_kind not in action.target_kinds:
             raise ActionPolicyError(f"action {action_id} does not support target kind {target_kind}")
@@ -609,14 +615,117 @@ class AIActionService:
         self._verify_request_bundle(request)
         return request
 
-    def _verify_request_bundle(self, request: AIActionRequest) -> None:
-        """Refuse a committed request whose prepared bundle is not intact."""
-        directory = self.repository.request_dir(str(request["id"]))
-        lock = directory / "contract-lock.json"
+    @staticmethod
+    def _canonical_json_bytes(value: Any) -> bytes:
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    @staticmethod
+    def _read_slice_index_strict(bundle_dir: Path) -> list[dict[str, Any]]:
+        index_path = bundle_dir / SLICE_BUNDLE_PREFIX / "index.json"
+        if not os.path.lexists(index_path):
+            return []
         try:
-            if lock.is_symlink():
-                raise ValueError("symbolic link")
-            lock_bytes = lock.read_bytes()
+            raw = _read_bound_bytes(bundle_dir, f"{SLICE_BUNDLE_PREFIX}/index.json")
+            parsed = json.loads(raw.decode("utf-8", errors="strict"))
+        except (DeliveryBindingError, UnicodeError, ValueError) as exc:
+            raise DeliveryValidationError(f"slice index is invalid: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise DeliveryValidationError("slice index must be a list")
+        return parsed
+
+    @classmethod
+    def _verify_continuations(
+        cls,
+        directory: Path,
+        request: AIActionRequest,
+        index: list[Any],
+    ) -> int:
+        """Verify recorded continuation passes against index.json, records, and slices."""
+        passes = request.get("reading_passes") or []
+        if not isinstance(passes, list):
+            raise ValueError("reading_passes must be a list")
+        if not passes:
+            if any(not isinstance(row, dict) or row.get("pass") != 1 for row in index):
+                raise ValueError("slice index contains unrecorded continuation pass")
+            return 0
+        if len(index) < len(passes):
+            raise ValueError("continuation missing from slice index")
+        if any(not isinstance(row, dict) or row.get("pass") != 1 for row in index[:-len(passes)]):
+            raise ValueError("slice index contains unrecorded continuation pass")
+        locks = request.get("continuation_locks")
+        if locks is not None and (not isinstance(locks, list) or len(locks) != len(passes)):
+            raise ValueError("continuation locks do not match reading_passes")
+        for idx, (row, reading_pass) in enumerate(zip(index[-len(passes):], passes, strict=True)):
+            if not isinstance(row, dict) or not isinstance(reading_pass, dict):
+                raise ValueError("continuation entry must be an object")
+            if type(row.get("pass")) is not int or int(row["pass"]) <= 1:
+                raise ValueError("continuation pass number must exceed 1")
+            if any(row.get(key) != reading_pass.get(key)
+                   for key in ("pass", "route_id", "bundle_path")):
+                raise ValueError("continuation does not match the request")
+            lock = locks[idx] if locks is not None else None
+            if lock is not None:
+                if not isinstance(lock, dict) or any(
+                    lock.get(key) != reading_pass.get(key)
+                    for key in ("route_id", "pass", "bundle_path", "continuation")
+                ):
+                    raise ValueError("continuation lock does not match reading_passes")
+                if _sha256_bytes(cls._canonical_json_bytes(row)) != lock.get("index_entry_sha256"):
+                    raise ValueError("continuation index entry does not match its checksum")
+            cont_bytes = _read_bound_bytes(
+                directory,
+                str(reading_pass.get("continuation", "")),
+                expected_sha256=lock.get("continuation_sha256") if lock is not None else None,
+            )
+            try:
+                cont_doc = yaml.safe_load(cont_bytes.decode("utf-8", errors="strict"))
+            except (UnicodeError, yaml.YAMLError) as exc:
+                raise ValueError(f"continuation record is unreadable: {exc}") from exc
+            if not isinstance(cont_doc, dict):
+                raise ValueError("continuation record must be a mapping")
+            if (cont_doc.get("route_id") != reading_pass["route_id"]
+                    or cont_doc.get("pass_number") != reading_pass["pass"]
+                    or cont_doc.get("bundle_path") != reading_pass["bundle_path"]
+                    or cont_doc.get("slice_sha256") != row.get("slice_sha256")
+                    or cont_doc.get("material_checksum") != row.get("material_checksum")):
+                raise ValueError("continuation record disagrees with slice index")
+            req_pages = cont_doc.get("requested_pages")
+            parts = row.get("parts")
+            if (not isinstance(req_pages, dict)
+                    or type(req_pages.get("start")) is not int
+                    or type(req_pages.get("end")) is not int
+                    or not isinstance(parts, list)
+                    or len(parts) != 1
+                    or not isinstance(parts[0], dict)
+                    or parts[0].get("material_uri") != cont_doc.get("material_uri")
+                    or parts[0].get("pages") != list(range(req_pages["start"], req_pages["end"] + 1))):
+                raise ValueError("continuation index pages disagree with continuation record")
+            slice_bytes = _read_bound_bytes(
+                directory,
+                str(reading_pass.get("bundle_path", "")),
+                expected_sha256=lock.get("bundle_sha256") if lock is not None else None,
+            )
+            try:
+                slice_text = slice_bytes.decode("utf-8", errors="strict")
+            except UnicodeError as exc:
+                raise ValueError(f"continuation slice is unreadable: {exc}") from exc
+            if (f"- material_checksum: {row.get('material_checksum')}\n" not in slice_text
+                    or f"- slice_sha256: {row.get('slice_sha256')}\n" not in slice_text):
+                raise ValueError("continuation slice header disagrees with slice index")
+        return len(passes)
+
+    def _verify_request_bundle(self, request: AIActionRequest) -> None:
+        """Refuse a committed request whose prepared bundle is not intact.
+
+        Every bundle-relative read goes through the checked
+        artifact-reading primitive: bundle syntax and containment keep
+        their distinct scope errors, while opens, file-type proofs and
+        digests stay typed binding errors that the wrappers below report
+        with the established request context.
+        """
+        directory = self.repository.request_dir(str(request["id"]))
+        try:
+            lock_bytes = _read_bound_bytes(directory, "contract-lock.json")
             if _sha256_bytes(lock_bytes) != request.get("prepared_bundle_lock_sha256"):
                 raise ValueError("missing or different prepare-time digest")
             inventory = json.loads(lock_bytes)["prepared_files_sha256"]
@@ -624,34 +733,26 @@ class AIActionService:
                 "instructions.md", "context.md", "artifact-index.json", "allowed-capabilities.json",
             }.issubset(inventory):
                 raise ValueError("incomplete prepare-time inventory")
-        except (KeyError, OSError, ValueError, TypeError) as exc:
+        except (KeyError, OSError, ValueError, TypeError, DeliveryBindingError) as exc:
             raise DeliveryValidationError(
                 f"request {request['id']} cannot verify its contract lock: {exc}"
             ) from None
 
         for name, expected in inventory.items():
-            entry = directory / name
             try:
-                if any(part.is_symlink() for part in (entry, *entry.parents)
-                       if part.is_relative_to(directory)):
-                    raise ValueError("symbolic link")
-                content = _inside(directory, name).read_bytes()
-                passes = request.get("reading_passes")
-                if name == f"{SLICE_BUNDLE_PREFIX}/index.json" and passes:
+                content = _read_bound_bytes(directory, name)
+                if name == f"{SLICE_BUNDLE_PREFIX}/index.json":
                     # Continuations append an indexed slice and its record.
-                    # Compare the ordered prefix emitted by prepare separately.
+                    # Verify continuations, then check the prepare-time prefix.
                     index = json.loads(content)
-                    for row, reading_pass in zip(index[-len(passes):], passes, strict=True):
-                        if any(row[key] != reading_pass[key]
-                               for key in ("pass", "route_id", "bundle_path")):
-                            raise ValueError("continuation does not match the request")
-                        for key in ("bundle_path", "continuation"):
-                            if not _inside(directory, reading_pass[key]).is_file():
-                                raise ValueError(f"missing {reading_pass[key]}")
-                    content = (json.dumps(index[:-len(passes)], indent=2) + "\n").encode("utf-8")
+                    if not isinstance(index, list):
+                        raise ValueError("slice index must be a list")
+                    verified_passes = self._verify_continuations(directory, request, index)
+                    if verified_passes:
+                        content = (json.dumps(index[:-verified_passes], indent=2) + "\n").encode("utf-8")
                 if _sha256_bytes(content) != expected:
                     raise ValueError("does not match its checksum")
-            except (KeyError, OSError, ValueError, TypeError) as exc:
+            except (KeyError, OSError, ValueError, TypeError, DeliveryBindingError) as exc:
                 raise DeliveryValidationError(
                     f"request {request['id']} bundle {name}: {exc}"
                 ) from None
@@ -662,12 +763,9 @@ class AIActionService:
             ("artifact-index.json", originals),
             ("allowed-capabilities.json", list(request.get("allowed_capabilities") or [])),
         ):
-            entry = directory / name
             try:
-                if entry.is_symlink():
-                    raise ValueError("symbolic link")
-                value = json.loads(entry.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
+                value = json.loads(_read_bound_bytes(directory, name).decode("utf-8"))
+            except (OSError, ValueError, DeliveryBindingError) as exc:
                 raise DeliveryValidationError(
                     f"request {request['id']} bundle has an unreadable {name}: {exc}"
                 ) from None
@@ -675,9 +773,14 @@ class AIActionService:
                 raise DeliveryValidationError(
                     f"request {request['id']} bundle {name} does not match request.yaml")
         for original in originals:
-            entry = _inside(directory, str(original.get("bundle_path", "")))
-            if entry.is_symlink() or not entry.is_file() \
-                    or _sha256_file(entry) != original.get("checksum"):
+            try:
+                content = _read_bound_bytes(directory, str(original.get("bundle_path", "")))
+            except DeliveryBindingError as exc:
+                raise DeliveryValidationError(
+                    f"request {request['id']} bundle attachment "
+                    f"{original.get('bundle_path')} does not match its checksum"
+                ) from exc
+            if _sha256_bytes(content) != original.get("checksum"):
                 raise DeliveryValidationError(
                     f"request {request['id']} bundle attachment "
                     f"{original.get('bundle_path')} does not match its checksum")
@@ -741,7 +844,13 @@ class AIActionService:
                 message=(f"route {route_id} is not part of this "
                          "request's unit"))
         bundle_dir = self.repository.request_dir(str(request["id"]))
-        index_records = read_bundle_slice_index(bundle_dir)
+        index_records = self._read_slice_index_strict(bundle_dir)
+        try:
+            self._verify_continuations(bundle_dir, request, index_records)
+        except (DeliveryBindingError, ValueError, TypeError, yaml.YAMLError) as exc:
+            raise DeliveryValidationError(
+                f"request {request['id']} continuation verification failed: {exc}"
+            ) from exc
         prior = [entry for entry in index_records
                  if isinstance(entry, dict) and entry.get("route_id") == route_id]
         if not prior:
@@ -779,21 +888,37 @@ class AIActionService:
                 f"route {route_id} continuation refused: its slice tips the bundle "
                 f"over the {MAX_SLICE_BYTES_TOTAL}-byte ceiling")
         index_records.append(index_entry)
-        record_path = self.repository.write_continuation(
-            str(request["id"]),
-            pass_number=int(record.pass_number),
-            route_id=route_id,
-            record_text=_dump_yaml(continuation_record_dict(record)),
-            slice_relative=index_entry["bundle_path"],
-            slice_body=body,
-            index_text=json.dumps(index_records, indent=2) + "\n",
+        record_text = _dump_yaml(continuation_record_dict(record))
+        record_path = self.repository.continuation_record_relative(
+            int(record.pass_number), route_id,
         )
         passes = list(request.get("reading_passes") or [])
         passes.append({"route_id": route_id, "pass": record.pass_number,
                        "bundle_path": index_entry["bundle_path"],
                        "continuation": record_path})
-        request["reading_passes"] = passes
-        self.repository.update_request(request)
+        locks = list(request.get("continuation_locks") or [])
+        locks.append({
+            "route_id": route_id,
+            "pass": record.pass_number,
+            "bundle_path": index_entry["bundle_path"],
+            "continuation": record_path,
+            "bundle_sha256": _sha256_bytes(body),
+            "continuation_sha256": _sha256_bytes(record_text.encode("utf-8")),
+            "index_entry_sha256": _sha256_bytes(self._canonical_json_bytes(index_entry)),
+        })
+        updated = dict(request)
+        updated["reading_passes"] = passes
+        updated["continuation_locks"] = locks
+        self.repository.commit_continuation(
+            cast(AIActionRequest, updated),
+            pass_number=int(record.pass_number),
+            route_id=route_id,
+            record_text=record_text,
+            slice_relative=index_entry["bundle_path"],
+            slice_body=body,
+            index_text=json.dumps(index_records, indent=2) + "\n",
+            record_relative=record_path,
+        )
         return {"request_id": str(request["id"]), "route_id": route_id,
                 "pass": record.pass_number, "bundle_path": index_entry["bundle_path"],
                 "pages": list(range(start, end + 1)), "page_total": record.page_total}
@@ -957,7 +1082,16 @@ class AIActionService:
         except ValueError as exc:
             raise DeliveryValidationError(str(exc)) from exc
         bundle_dir = self.repository.request_dir(str(request["id"]))
-        index_records = read_bundle_slice_index(bundle_dir)
+        index_records = self._read_slice_index_strict(bundle_dir)
+        if request.get("reading_passes") or any(
+            not isinstance(row, dict) or row.get("pass") != 1 for row in index_records
+        ):
+            try:
+                self._verify_continuations(bundle_dir, request, index_records)
+            except (DeliveryBindingError, ValueError, TypeError, yaml.YAMLError) as exc:
+                raise DeliveryValidationError(
+                    f"request {request['id']} continuation verification failed: {exc}"
+                ) from exc
         try:
             inspected = resolve_route_provenance(
                 repo,
@@ -1080,7 +1214,7 @@ class AIActionService:
                         raise DeliveryValidationError(
                             "unit.material-synthesis.publish requires artifact_ref"
                         )
-                    raw_bytes = _inside(directory, artifact_ref).read_bytes()
+                    raw_bytes = _read_bound_bytes(directory, artifact_ref)
                     self._validate_synthesis_publish_op(
                         target_id=target_id,
                         delivery_id=delivery_id,
@@ -1446,7 +1580,10 @@ class AIActionService:
         if isinstance(exc, TransactionSnapshotConflict):
             return StaleDeliveryError(str(exc))
         if isinstance(exc, TransactionIdempotencyConflict):
-            return DeliveryValidationError(f"delivery idempotency conflict: {exc}")
+            # Same typed refusal as the pre-commit replay path above:
+            # the gateway reports IDEMPOTENCY_CONFLICT (non-retryable),
+            # not an untyped validation failure.
+            return DeliveryIdempotencyConflict(f"delivery idempotency conflict: {exc}")
         if isinstance(exc, (PostCommitFailure, ProjectionFailure,
                             TransactionPublicationUncertain, TransactionRollbackIncomplete)):
             return None

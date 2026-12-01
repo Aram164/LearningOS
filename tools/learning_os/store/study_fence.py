@@ -692,6 +692,21 @@ def read_study_json_file(
         raise StudyFenceRefused(f"study broker: cannot decode {label} {anchored}: {exc}") from exc
 
 
+#: Cumulative staging budget for one request. Every admitted input file is
+#: already capped individually (``MAX_STUDY_FILE_BYTES``), but a request can
+#: reference many such files — ten maximum-size inputs would stage 0.63 GiB.
+#: The budget covers at most four maximum-size inputs: every supported
+#: multi-file shape fits with margin (intake batches are inline JSON,
+#: analysis batches carry at most 20 bounded note bodies, plan packages and
+#: review reports are single files), while anything larger exceeds all of
+#: them and is refused before more bytes are staged.
+MAX_STAGED_REQUEST_BYTES = 4 * MAX_STUDY_FILE_BYTES
+#: Cumulative staged-file count for one request: well above the largest
+#: batch cardinality any capability accepts (20 records/bodies) plus the
+#: single-file options a request may also carry.
+MAX_STAGED_REQUEST_FILES = 64
+
+
 class RequestInputStager:
     """Copy validated study input files into a host-only immutable request dir."""
 
@@ -708,9 +723,38 @@ class RequestInputStager:
         self.cwd = cwd
         self.stage_dir = guard_tool_output_path(stage_dir, repo_root=core_root, allow_existing_dir=True)
         self.entries: dict[str, str] = {}
+        self.staged_bytes = 0
 
     def stage_path(self, raw_path: str, *, label: str, allow_core: bool = True) -> Path:
-        anchored, data = read_optional_study_or_staged_file(
+        # Anchor first: a repeated reference resolves to its established
+        # staged identity without another read or copy, and the anchor and
+        # snapshot checks run exactly as they do for a first reference.
+        _real_root, anchored, _rel_parts = _match_study_anchor(
+            raw_path,
+            core_root=self.core_root,
+            scratch_dir=self.scratch_dir,
+            cwd=self.cwd,
+            label=label,
+            allow_core=allow_core,
+        )
+        key = str(anchored)
+        if key in self.entries:
+            return anchored
+        if len(self.entries) >= MAX_STAGED_REQUEST_FILES:
+            raise StudyFenceRefused(
+                f"study broker: request stages too many files "
+                f"({MAX_STAGED_REQUEST_FILES} max): {anchored}"
+            )
+        try:
+            hint = os.stat(anchored).st_size
+        except OSError:
+            hint = None
+        if hint is not None and self.staged_bytes + hint > MAX_STAGED_REQUEST_BYTES:
+            raise StudyFenceRefused(
+                f"study broker: request staging budget exceeded "
+                f"({MAX_STAGED_REQUEST_BYTES} bytes): {anchored}"
+            )
+        _anchored, data = read_optional_study_or_staged_file(
             raw_path,
             core_root=self.core_root,
             scratch_dir=self.scratch_dir,
@@ -720,9 +764,11 @@ class RequestInputStager:
         )
         if data is None:
             return anchored
-        key = str(anchored)
-        if key in self.entries:
-            return anchored
+        if self.staged_bytes + len(data) > MAX_STAGED_REQUEST_BYTES:
+            raise StudyFenceRefused(
+                f"study broker: request staging budget exceeded "
+                f"({MAX_STAGED_REQUEST_BYTES} bytes): {anchored}"
+            )
         idx = len(self.entries)
         subdir = self.stage_dir / f"f{idx}"
         subdir.mkdir(mode=0o700)
@@ -736,6 +782,7 @@ class RequestInputStager:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
         self.entries[key] = f"f{idx}/{leaf_name}"
+        self.staged_bytes += len(data)
         return anchored
 
     def stage_payload_paths(self, obj: object) -> None:
@@ -837,7 +884,10 @@ def write_local_output_file(
         mkdir_parents=mkdir_parents,
         scratch_dir=effective_scratch,
     )
-    file_flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+    # O_NONBLOCK so opening an existing FIFO for writing does not wait for
+    # a reader: the open succeeds at once and the regular-file check below
+    # refuses it promptly. Regular files ignore the flag.
+    file_flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     if exclusive:
         file_flags |= os.O_EXCL
     if hasattr(os, "O_CLOEXEC"):

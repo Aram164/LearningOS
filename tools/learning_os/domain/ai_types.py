@@ -62,6 +62,7 @@ class AIActionRequest(TypedDict):
     delivery_id: NotRequired[str]
     receipt_id: NotRequired[str]
     reading_passes: NotRequired[list[dict[str, Any]]]
+    continuation_locks: NotRequired[list[dict[str, Any]]]
     material_basis: NotRequired[dict[str, Any]]
     prepared_bundle_lock_sha256: NotRequired[str]
 

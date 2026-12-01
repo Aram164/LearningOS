@@ -43,6 +43,13 @@ def atomic_text(path: Path, content: str) -> None:
     )
 
 
+def _refuse_walk_error(exc: OSError) -> None:
+    """Turn an unreadable delivery directory into a named refusal."""
+    raise DeliveryValidationError(
+        f"delivery bundle cannot be enumerated: {exc}"
+    ) from exc
+
+
 class FilesystemAIActionRepository:
     def __init__(self, root: Path):
         self.root = root
@@ -130,9 +137,16 @@ class FilesystemAIActionRepository:
         atomic_text(self.request_path(str(request["id"])), _dump_yaml(request))
 
     def _scan_delivery_tree(self, root: Path) -> None:
+        # The admission layer rejects the bundle itself: every entry must be
+        # a traversable directory or a regular file, within the entry and
+        # byte budgets, before anything is staged. Non-regular entries
+        # (FIFOs, sockets, devices) are refused rather than skipped, so a
+        # downstream copy or read can never be the first to notice them.
         entries = 0
         total_bytes = 0
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for dirpath, dirnames, filenames in os.walk(
+            root, followlinks=False, onerror=_refuse_walk_error,
+        ):
             current = Path(dirpath)
             for name in sorted(dirnames):
                 entries += 1
@@ -155,12 +169,15 @@ class FilesystemAIActionRepository:
                     raise DeliveryValidationError(
                         "delivery bundles may not contain symbolic links"
                     )
-                if candidate.is_file():
-                    total_bytes += candidate.stat().st_size
-                    if total_bytes > MAX_DELIVERY_BYTES:
-                        raise DeliveryValidationError(
-                            f"delivery bundle exceeds {MAX_DELIVERY_BYTES} bytes"
-                        )
+                if not candidate.is_file():
+                    raise DeliveryValidationError(
+                        f"delivery entry is not a regular file: {name}"
+                    )
+                total_bytes += candidate.stat().st_size
+                if total_bytes > MAX_DELIVERY_BYTES:
+                    raise DeliveryValidationError(
+                        f"delivery bundle exceeds {MAX_DELIVERY_BYTES} bytes"
+                    )
 
     def stage_delivery_directory(self, source: Path) -> tuple[DeliveryRecord, Path]:
         """Copy untrusted provider output into a quarantine directory.
@@ -350,6 +367,10 @@ class FilesystemAIActionRepository:
             target, body, boundary=req_dir, error_factory=DeliveryValidationError
         )
 
+    @staticmethod
+    def continuation_record_relative(pass_number: int, route_id: str) -> str:
+        return f"{SLICE_BUNDLE_PREFIX}/continuations/pass-{int(pass_number)}-{path_segment(route_id)}.yaml"
+
     def write_continuation(
         self,
         request_id: str,
@@ -369,11 +390,11 @@ class FilesystemAIActionRepository:
         written atomically. Returns the record's bundle-relative path.
         """
         req_dir = self.request_dir(request_id)
-        continuations = req_dir / SLICE_BUNDLE_PREFIX / "continuations"
-        continuations.mkdir(parents=True, exist_ok=True)
-        name = f"pass-{int(pass_number)}-{path_segment(route_id)}.yaml"
+        record_relative = self.continuation_record_relative(pass_number, route_id)
+        record_target = _inside(req_dir, record_relative)
+        record_target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text_exclusive(
-            continuations / name, record_text, boundary=req_dir,
+            record_target, record_text, boundary=req_dir,
             error_factory=DeliveryValidationError,
         )
         self.write_bundle_slice(request_id, slice_relative, slice_body)
@@ -381,7 +402,51 @@ class FilesystemAIActionRepository:
             req_dir / SLICE_BUNDLE_PREFIX / "index.json", index_text, boundary=req_dir,
             error_factory=DeliveryValidationError,
         )
-        return f"{SLICE_BUNDLE_PREFIX}/continuations/{name}"
+        return record_relative
+
+    def commit_continuation(
+        self,
+        request: AIActionRequest,
+        *,
+        pass_number: int,
+        route_id: str,
+        record_text: str,
+        slice_relative: str,
+        slice_body: bytes,
+        index_text: str,
+        record_relative: str,
+    ) -> None:
+        """Persist continuation artifacts and request metadata atomically."""
+        request_id = str(request["id"])
+        req_dir = self.request_dir(request_id)
+        index_path = req_dir / SLICE_BUNDLE_PREFIX / "index.json"
+        had_index = os.path.lexists(index_path)
+        previous_index = index_path.read_bytes() if had_index else None
+        created_record = req_dir / record_relative
+        created_slice = _inside(req_dir, slice_relative)
+        written_path = self.write_continuation(
+            request_id,
+            pass_number=pass_number,
+            route_id=route_id,
+            record_text=record_text,
+            slice_relative=slice_relative,
+            slice_body=slice_body,
+            index_text=index_text,
+        )
+        assert written_path == record_relative
+        try:
+            self.update_request(request)
+        except Exception:
+            created_record.unlink(missing_ok=True)
+            created_slice.unlink(missing_ok=True)
+            if previous_index is not None:
+                atomic_write_bytes_exclusive(
+                    index_path, previous_index, boundary=req_dir,
+                    error_factory=DeliveryValidationError,
+                )
+            elif not had_index:
+                index_path.unlink(missing_ok=True)
+            raise
 
     def discard_staged_delivery(self, staged: Path) -> None:
         staged_bundle = self._checked_staged_delivery(staged)

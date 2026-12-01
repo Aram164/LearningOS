@@ -260,6 +260,46 @@ def test_pdf_slice_hashes_the_same_bytes_it_extracts(mini_repo, monkeypatch):
     assert part.file_sha256 != "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def test_text_slice_hashes_the_same_bytes_it_extracts(mini_repo, monkeypatch):
+    import hashlib
+
+    _add_sliced_unit(mini_repo, [_route("route-demo-note", "note.md")],
+                     {"note.md": b"Original text observed by the reader."})
+    path = mini_repo.parent / "materials/source-demo-book/note.md"
+    original = path.read_bytes()
+    real_hash = material_slices.sha256_file
+
+    def swapped_before_hash(path_arg):
+        path.write_bytes(b"Replacement after the immutable snapshot was captured.")
+        return real_hash(path_arg)
+
+    monkeypatch.setattr(material_slices, "sha256_file", swapped_before_hash)
+    part = material_slices._read_text_part(
+        "route-demo-note", "material://source-demo-book/note.md", path)
+    assert "Original text" in part.text
+    assert part.file_sha256 == "sha256:" + hashlib.sha256(original).hexdigest()
+
+
+def test_continuation_binds_observed_bytes_not_a_reread_digest(mini_repo, monkeypatch):
+    import hashlib
+
+    app, _ = _prepared_long_route(mini_repo)
+    path = mini_repo.parent / "materials/source-demo-book/long.pdf"
+    original = path.read_bytes()
+    real_reader = material_slices.pdf_reader
+
+    def swapped_after_open(content):
+        write_minimal_pdf(path, ["Replacement after the immutable snapshot was captured."])
+        return real_reader(content)
+
+    monkeypatch.setattr(material_slices, "pdf_reader", swapped_after_open)
+    _append(app)
+    record = yaml.safe_load(
+        (_bundle(mini_repo) / "attachments/slices/continuations/pass-2-route-demo-long.yaml"
+         ).read_text(encoding="utf-8"))
+    assert record["file_sha256"] == "sha256:" + hashlib.sha256(original).hexdigest()
+
+
 def test_resolver_is_centralized_single_multi_and_garbage(mini_repo):
     _add_sliced_unit(mini_repo, [_route("route-demo-a", "lecture-01.pdf")],
                      {"lecture-01.pdf": ["page one"]})
@@ -783,6 +823,16 @@ def test_continuation_without_first_pass_is_refused(mini_repo):
             request_id="ai-request-nofirst", route_id="route-demo-optional",
             start=1, end=2, kind="example", concept_ids=["concept-expected-value"],
             reason="optional route follow-up without a first pass")
+
+
+def test_continuation_refuses_requests_predating_slice_basis_binding(mini_repo):
+    """Old requests without a material basis get the re-prepare instruction."""
+    app, _ = _prepared_long_route(mini_repo)
+    request = app.repository.get_request(LONG_REQUEST)
+    del request["material_basis"]
+    app.repository.update_request(request)
+    with pytest.raises(ContinuationRefusedError, match="predates.*re-prepare"):
+        _append(app)
 
 
 def test_append_refuses_non_compare_requests_and_delivered_ones(mini_repo):
@@ -1726,4 +1776,123 @@ def test_cited_span_exceeding_max_refuses_explicitly(mini_repo, tmp_path):
     repo = load_repo(mini_repo)
     with pytest.raises(MaterialSynthesisError, match="exceeds maximum"):
         resolve_route_provenance(repo, repo, "unit-demo-l01", ["route-demo-oversized"])
+
+
+def test_continuation_tamper_and_interrupted_publication_are_refused(
+    mini_repo: Path, tmp_path: Path,
+):
+    """D-6: continuation digests, admission enforcement, and interrupted publication."""
+    from learning_os.domain.ai_errors import DeliveryValidationError
+
+    app, req = _prepared_long_route(mini_repo, request_id="ai-request-d6-tamper")
+    res = app.append_slices(
+        request_id=req["id"],
+        route_id="route-demo-long",
+        start=21,
+        end=25,
+        kind="example",
+        concept_ids=["concept-expected-value"],
+        reason="worked examples follow the definition section",
+    )
+    bundle = _bundle(mini_repo, req["id"])
+    loaded_req = app.repository.get_request(req["id"])
+
+    # 1. Tampering with continuation slice markdown must fail request bundle verification.
+    slice_path = bundle / res["bundle_path"]
+    saved_slice = slice_path.read_bytes()
+    slice_path.write_bytes(saved_slice + b"\nforged page text\n")
+    with pytest.raises(DeliveryValidationError, match="continuation|checksum|slice"):
+        app._verify_request_bundle(loaded_req)
+    slice_path.write_bytes(saved_slice)
+
+    # 2. Tampering with index.json continuation row (e.g. inflating inspected pages)
+    # must fail both bundle verification and synthesis delivery admission.
+    index_path = bundle / "attachments/slices/index.json"
+    saved_index = index_path.read_bytes()
+    tampered_index = json.loads(saved_index)
+    tampered_index[-1]["parts"][0]["pages"] = list(range(1, 31))
+    index_path.write_text(json.dumps(tampered_index, indent=2) + "\n", encoding="utf-8")
+    with pytest.raises(DeliveryValidationError, match="continuation|checksum|index"):
+        app._verify_request_bundle(loaded_req)
+
+    basis = _basis(mini_repo)
+    checksum = basis["material_checksums"]["route-demo-long"]
+    dossier = {
+        "schema_version": 1,
+        "id": "material-synthesis-demo-l01",
+        "type": "unit-material-synthesis",
+        "unit_id": "unit-demo-l01",
+        "status": "approved",
+        "basis": {
+            **basis,
+            "ai_provenance": {
+                "request_id": req["id"],
+                "delivery_id": "ai-delivery-d6",
+                "provider": "manual-bundle",
+            },
+        },
+        "route_assessments": [{
+            "route_id": "route-demo-long",
+            "source_id": "source-demo-book",
+            "locator": "long.pdf",
+            "review_status": "deep-reviewed",
+            "concept_ids": ["concept-expected-value"],
+            "contribution": "Derives expectation.",
+            "assumptions": "Discrete.",
+            "notation": "Standard.",
+            "exercise_value": "Worked example.",
+            "best_for": "Expectation.",
+            "limitations": "Intro only.",
+            "scope_of_absence": "long.pdf, PDF pp. 1-25",
+            "evidence": [{"locator": "long.pdf, PDF p. 22", "checksum": checksum}],
+        }],
+        "comparisons": [],
+        "concept_groups": [
+            {
+                "concept_id": "concept-variance",
+                "local_node_ids": ["knowledge-demo-outcomes"],
+                "related_unit_ids": [],
+                "bridge_note_ids": [],
+                "narrative": "Outcomes.",
+            },
+            {
+                "concept_id": "concept-expected-value",
+                "local_node_ids": ["knowledge-demo-expectation"],
+                "related_unit_ids": ["unit-demo-l01"],
+                "bridge_note_ids": ["note-demo"],
+                "narrative": "Expectation.",
+            },
+        ],
+    }
+    src = tmp_path / "d6-delivery"
+    (src / "artifacts").mkdir(parents=True)
+    write_yaml(src / "artifacts/material-synthesis.yaml", dossier)
+    write_yaml(src / "delivery.yaml", {
+        "schema_version": 1,
+        "id": "ai-delivery-d6",
+        "type": "ai-action-delivery",
+        "request_id": req["id"],
+        "action_id": "unit.compare-materials",
+        "status": "ready",
+        "producer": {"provider": "manual", "adapter": "manual-bundle"},
+        "approval": {"user_approved": True, "approved_at": "2026-10-01T09:05:00+00:00"},
+        "operations": [{
+            "capability": "unit.material-synthesis.publish",
+            "target_id": "unit-demo-l01",
+            "artifact_ref": "artifacts/material-synthesis.yaml",
+        }],
+        "preconditions": loaded_req["preconditions"],
+    })
+    with pytest.raises(DeliveryValidationError, match="continuation|checksum|index"):
+        app.import_delivery(src)
+
+    # 3. Interrupted continuation publication (pass 2 written to index.json,
+    # omitted from request.yaml reading_passes) must refuse admission at delivery import.
+    index_path.write_bytes(saved_index)
+    stale_req = copy.deepcopy(loaded_req)
+    stale_req.pop("reading_passes", None)
+    stale_req.pop("continuation_locks", None)
+    app.repository.update_request(stale_req)
+    with pytest.raises(DeliveryValidationError, match="continuation|unrecorded"):
+        app.import_delivery(src)
 

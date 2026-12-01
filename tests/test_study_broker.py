@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -42,6 +43,8 @@ from learning_os.domain.failures import WriteRefused
 from learning_os.store.study_fence import (
     STUDY_FENCE_CORE_ENV,
     STUDY_FENCE_SCRATCH_ENV,
+    RequestInputStager,
+    StudyFenceRefused,
     call_dir_fd_op,
     protected_reads,
 )
@@ -1024,6 +1027,213 @@ def test_broker_socket_incomplete_and_oversized_requests_never_stall_healthy_cli
         shutil.rmtree(sock_dir, ignore_errors=True)
 
 
+def _raw_broker_dir() -> Path:
+    """A short real socket dir: AF_UNIX paths cannot be pytest-tmp deep."""
+    return Path(os.path.realpath(tempfile.mkdtemp(prefix="loscli-", dir="/tmp")))
+
+
+def _raw_broker_server(sock_dir: Path, name: str, script: list, hold_open: bool = False):
+    """A raw AF_UNIX peer speaking scripted bytes, not the real broker.
+
+    Each script item is ("recv",) to drain one request frame, ("send", bytes)
+    to emit a chunk, or ("sleep", seconds). Returns (server thread, socket
+    path); the caller closes the socket to release a stalled peer.
+    """
+    sock_path = sock_dir / name
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(sock_path))
+    listener.listen(1)
+
+    def _serve() -> None:
+        try:
+            conn, _ = listener.accept()
+            with conn:
+                conn.settimeout(10.0)
+                for step in script:
+                    if step[0] == "recv":
+                        try:
+                            conn.recv(65536)
+                        except OSError:
+                            return
+                    elif step[0] == "send":
+                        try:
+                            conn.sendall(step[1])
+                        except OSError:
+                            return
+                    elif step[0] == "sleep":
+                        time.sleep(step[1])
+                if hold_open:
+                    time.sleep(30.0)
+        finally:
+            with contextlib.suppress(OSError):
+                listener.close()
+
+    worker = threading.Thread(target=_serve, daemon=True)
+    worker.start()
+    return worker, sock_path
+
+
+def test_broker_client_times_out_on_a_stalled_server(tmp_path: Path) -> None:
+    """A server that never answers must trip the client deadline promptly.
+
+    The timeout is an OSError every caller already fails closed on, and it
+    must not claim the server performed no write.
+    """
+    sock_dir = _raw_broker_dir()
+    try:
+        _, sock_path = _raw_broker_server(sock_dir, "stalled.sock", [("recv",)], hold_open=True)
+        with pytest.raises(OSError, match="may still have committed"):
+            send_broker_request(str(sock_path), {"tool": "ping"}, deadline_s=1.0)
+    finally:
+        shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+def test_broker_client_caps_an_unbounded_response(tmp_path: Path) -> None:
+    """A newline-free flood larger than the cap refuses instead of accumulating."""
+    sock_dir = _raw_broker_dir()
+    try:
+        _, sock_path = _raw_broker_server(
+            sock_dir, "flood.sock", [("recv",), ("send", b"z" * 300)], hold_open=True)
+        with pytest.raises(ValueError, match="exceeds max size"):
+            send_broker_request(str(sock_path), {"tool": "ping"}, max_response_bytes=100)
+    finally:
+        shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+def test_broker_client_accepts_slow_drip_and_maximum_size_answers(tmp_path: Path) -> None:
+    """Bounds must not refuse legitimate answers: dripped bytes and a
+    response of exactly the maximum size both complete."""
+    sock_dir = _raw_broker_dir()
+    try:
+        answer = json.dumps({"ok": True}).encode() + b"\n"
+        _, sock_path = _raw_broker_server(
+            sock_dir, "drip.sock",
+            [("recv",)] + [("send", answer[i:i + 1]) for i in range(len(answer))],
+        )
+        assert send_broker_request(str(sock_path), {"tool": "ping"}) == {"ok": True}
+
+        body = b'{"ok": true, "pad": "' + b"p" * 32 + b'"}'
+        _, sock_path2 = _raw_broker_server(
+            sock_dir, "exact.sock", [("recv",), ("send", body + b"\n")])
+        assert send_broker_request(
+            str(sock_path2), {"tool": "ping"}, max_response_bytes=len(body))["ok"] is True
+    finally:
+        shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+def test_broker_client_reports_truncated_and_malformed_answers(tmp_path: Path) -> None:
+    """Premature EOF and non-JSON answers stay typed ValueErrors."""
+    sock_dir = _raw_broker_dir()
+    try:
+        _, sock_path = _raw_broker_server(sock_dir, "eof.sock", [("recv",)])
+        with pytest.raises(ValueError):
+            send_broker_request(str(sock_path), {"tool": "ping"})
+        _, sock_path2 = _raw_broker_server(
+            sock_dir, "garbage.sock", [("recv",), ("send", b"not json\n")])
+        with pytest.raises(ValueError):
+            send_broker_request(str(sock_path2), {"tool": "ping"})
+        with pytest.raises(OSError):
+            send_broker_request(str(sock_dir / "absent.sock"), {"tool": "ping"})
+    finally:
+        shutil.rmtree(sock_dir, ignore_errors=True)
+
+
+def _stager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RequestInputStager:
+    core, scratch = _make_broker_world(tmp_path / "world")
+    stage_dir = tmp_path / "stage"
+    stage_dir.mkdir()
+    monkeypatch.setattr("learning_os.store.study_fence.MAX_STAGED_REQUEST_BYTES", 100)
+    monkeypatch.setattr("learning_os.store.study_fence.MAX_STAGED_REQUEST_FILES", 4)
+    return RequestInputStager(
+        core_root=core, scratch_dir=scratch, cwd=scratch, stage_dir=stage_dir)
+
+
+def _staged_file(scratch: Path, name: str, size: int) -> str:
+    path = scratch / name
+    path.write_bytes(b"x" * size)
+    return str(path)
+
+
+def test_request_staging_budget_accepts_exact_limit_and_refuses_one_byte_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stager = _stager(tmp_path, monkeypatch)
+    scratch = stager.scratch_dir
+    assert scratch is not None
+    stager.stage_path(_staged_file(scratch, "exact.bin", 100), label="file")
+    assert stager.staged_bytes == 100
+    with pytest.raises(StudyFenceRefused, match="budget exceeded"):
+        stager.stage_path(_staged_file(scratch, "over.bin", 1), label="file")
+    assert stager.staged_bytes == 100
+    assert sorted(stager.entries) == sorted([str(scratch / "exact.bin")])
+
+
+def test_request_staging_counts_repeated_references_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stager = _stager(tmp_path, monkeypatch)
+    scratch = stager.scratch_dir
+    assert scratch is not None
+    ref = _staged_file(scratch, "shared.bin", 60)
+    stager.stage_path(ref, label="file")
+    stager.stage_path(ref, label="file")
+    assert stager.staged_bytes == 60
+    assert len(stager.entries) == 1
+
+
+def test_request_staging_limits_total_files_and_leaves_missing_inputs_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stager = _stager(tmp_path, monkeypatch)
+    scratch = stager.scratch_dir
+    assert scratch is not None
+    missing = stager.stage_path(str(scratch / "absent.bin"), label="file")
+    assert missing == scratch / "absent.bin"
+    assert len(stager.entries) == 0
+    for index in range(4):
+        stager.stage_path(_staged_file(scratch, f"f{index}.bin", 10), label="file")
+    with pytest.raises(StudyFenceRefused, match="too many files"):
+        stager.stage_path(_staged_file(scratch, "extra.bin", 10), label="file")
+    assert len(stager.entries) == 4
+
+
+def test_broker_server_refuses_non_private_socket_parents(
+    tmp_path: Path, mini_repo: Path,
+) -> None:
+    """The private-directory guarantee is enforced before binding."""
+    from learning_os.adapters.study_broker import BrokerServer, StudyBroker
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+
+    group_visible = tmp_path / "wide"
+    group_visible.mkdir(mode=0o755)
+    with pytest.raises(ValueError, match="group/other access"):
+        BrokerServer(broker, group_visible / "gate.sock")
+    assert not (group_visible / "gate.sock").exists()
+
+    link = tmp_path / "linked-dir"
+    link.symlink_to(group_visible, target_is_directory=True)
+    with pytest.raises(ValueError, match="not a directory|symlink"):
+        BrokerServer(broker, link / "gate.sock")
+
+    regular = tmp_path / "file.txt"
+    regular.write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a directory"):
+        BrokerServer(broker, regular / "gate.sock")
+
+    with pytest.raises(ValueError, match="unusable"):
+        BrokerServer(broker, tmp_path / "absent" / "gate.sock")
+
+    private = Path(os.path.realpath(tempfile.mkdtemp(prefix="lospriv-", dir="/tmp")))
+    try:
+        server = BrokerServer(broker, private / "gate.sock")
+        server.close()
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
+
+
 def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1919,6 +2129,33 @@ def test_process_group_cleanup_kills_grandchild_after_leader_exits(
         if leader.poll() is None:
             leader.kill()
             leader.wait(timeout=5)
+
+
+def test_write_local_output_file_refuses_fifo_without_blocking(tmp_path: Path) -> None:
+    """An existing FIFO with no reader must refuse promptly, never hang.
+
+    The witness runs in a bounded child: on the defective baseline the
+    write-side open waits for a reader forever and the timeout fires.
+    """
+    fifo = tmp_path / "stalled.fifo"
+    os.mkfifo(fifo)
+    probe = subprocess.Popen(
+        [sys.executable, "-c",
+         "import sys; sys.path.insert(0, 'tools');"
+         "from learning_os.store.study_fence import write_local_output_file;"
+         f"write_local_output_file({str(fifo)!r}, 'x\\n', scratch_dir={str(tmp_path)!r})"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        _, stderr = probe.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        probe.kill()
+        probe.wait(timeout=5)
+        pytest.fail("write_local_output_file blocked on a readerless FIFO")
+    assert probe.returncode != 0, "FIFO open must be refused"
+    assert b"non-regular" in stderr or b"FIFO" in stderr or stderr, \
+        f"expected a refusal message, got: {stderr!r}"
 
 
 def test_write_local_output_file_exclusive_refuses_overwrite(tmp_path: Path) -> None:
