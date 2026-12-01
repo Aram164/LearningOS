@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 from gateway_helpers import approved_v2_call, approved_v2_cli
 from repo_builders import run_los, write_yaml
+
+from learning_os.domain.failures import WriteRefused
 
 
 def _discovery(**changes):
@@ -306,6 +309,100 @@ def test_cli_apply_shape_runs_through_the_gateway(mini_repo, tmp_path):
         artifact_ids=["source-new-course"], idempotency_key="intake-cli")
     assert lone.returncode == 0, lone.stderr + lone.stdout
     assert json.loads(lone.stdout)["ok"] is True
+
+
+def test_numeric_suffix_without_base_is_refused(mini_repo, tmp_path):
+    target = mini_repo / "sources" / "sources.yaml"
+    before = target.read_bytes()
+    _refuses(mini_repo, _package(tmp_path, [_create("source-new-course-2")]),
+             "collision-only")
+    assert target.read_bytes() == before
+
+
+def test_numeric_suffix_with_base_in_same_batch_is_accepted(mini_repo, tmp_path):
+    body = _check(mini_repo, _package(tmp_path, [
+        _create("source-new-course"),
+        _create("source-new-course-2"),
+    ]))
+    assert [row["id"] for row in body["diff"]] == [
+        "source-new-course", "source-new-course-2"]
+
+
+def test_registered_group_without_partition_mapping_is_refused(mini_repo, tmp_path):
+    write_yaml(mini_repo / "curriculum" / "thematic-groups.yaml", {
+        "thematic_groups": [
+            {"id": "thematic-group-machine-learning", "title": "ML",
+             "description": "ml", "order": 30},
+            {"id": "thematic-group-unmapped", "title": "Unmapped",
+             "description": "no authoritative partition", "order": 31},
+        ]
+    })
+    _refuses(mini_repo, _package(tmp_path, [_create(
+        partition="sources.yaml",
+        thematic_group_ids=["thematic-group-unmapped"])]),
+        "has no partition mapping")
+
+
+def test_revise_material_symlinked_mount_matches_physical_mount(tmp_path):
+    # E-1 witness: a symlinked materials tree must resolve exactly like a
+    # physical one (same manifest key and digest), .flat aliases must work
+    # through the link, and escapes or missing mounts must refuse.
+    from types import SimpleNamespace
+
+    from learning_os.app.handlers.sources import _resolve_revise_material
+
+    real = tmp_path / "real-materials"
+    (real / "source-demo" / "demo").mkdir(parents=True)
+    (real / "source-demo" / "demo" / "book.pdf").write_bytes(b"%PDF-fake-bytes")
+    los = tmp_path / "LearningOS"
+    physical = los / "materials"
+    (physical / "source-demo" / "demo").mkdir(parents=True)
+    (physical / "source-demo" / "demo" / "book.pdf").write_bytes(b"%PDF-fake-bytes")
+    uri = "material://source-demo/demo/book.pdf"
+
+    def repo_for(mount):
+        return SimpleNamespace(learningos_root=los, materials_root=mount)
+
+    key, digest, size = _resolve_revise_material(
+        los, repo_for(physical), uri, "source-demo")
+    linked = tmp_path / "linked-materials"
+    linked.symlink_to(real, target_is_directory=True)
+    try:
+        physical.rename(tmp_path / "stashed-materials")
+        linked.rename(physical)
+        twin = _resolve_revise_material(los, repo_for(physical), uri, "source-demo")
+    finally:
+        physical.rename(linked)
+        (tmp_path / "stashed-materials").rename(physical)
+    assert twin == (key, digest, size)
+
+    los2 = tmp_path / "LearningOS2"
+    real2 = tmp_path / "real-materials-2"
+    (real2 / "topic-tree" / "demo-files").mkdir(parents=True)
+    (real2 / "topic-tree" / "demo-files" / "book.pdf").write_bytes(b"%PDF-fake-bytes")
+    mats2 = los2 / "materials"
+    mats2.parent.mkdir(parents=True, exist_ok=True)
+    mats2.symlink_to(real2, target_is_directory=True)
+    flat = real2 / ".flat"
+    flat.mkdir()
+    (flat / "source-flat").symlink_to(Path("..") / "topic-tree" / "demo-files")
+    repo2 = SimpleNamespace(learningos_root=los2, materials_root=mats2 / ".flat")
+    flat_key, _, _ = _resolve_revise_material(
+        los2, repo2, "material://source-flat/book.pdf", "source-flat")
+    assert flat_key == "topic-tree/demo-files/book.pdf"
+
+    (flat / "source-evil").symlink_to(Path("/etc"))
+    with pytest.raises(WriteRefused, match="does not resolve"):
+        _resolve_revise_material(
+            los2, repo2, "material://source-evil/passwd", "source-evil")
+
+    los3 = tmp_path / "LearningOS3"
+    los3.mkdir()
+    with pytest.raises(WriteRefused, match="not mounted"):
+        _resolve_revise_material(
+            los3, SimpleNamespace(
+                learningos_root=los3, materials_root=los3 / "materials"),
+            uri, "source-demo")
 
 
 def test_overnight_batch_source_index_is_built_once(mini_repo, monkeypatch):

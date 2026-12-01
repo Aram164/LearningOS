@@ -210,7 +210,14 @@ def admit_evidence(root: Path, reader: AnchorReader, claim_id: str, route: Route
     proofs: list[AnchorProof] = []
     quotes: list[Quote] = []
     declared_reads: dict[str, int] = {}
-    material = reader.materials(route, previous)
+    # Repository-file refs this claim evidences, before any authority is
+    # inferred: an exact repository-owned vault path with matching evidence
+    # is repository authority, never a materials-mount binding (#99).
+    repo_files = frozenset(
+        ref for item in items
+        if isinstance(item, Mapping) and item.get("kind") == "repo-file"
+        and isinstance((ref := item.get("ref")), str))
+    material = reader.materials(route, previous, repo_files=repo_files)
     if positive and material.kind == "offline":
         raise AnchorError("local material is offline; a local claim cannot use existence-only evidence")
     for item in items:

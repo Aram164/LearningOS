@@ -15,6 +15,7 @@ from learning_os.domain.snapshot import Repo
 from learning_os.domain.verbatim import Quote, excerpt_digest, language, matches
 from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
 from learning_os.store.materials.resolution import (
+    MATERIAL_SCHEME,
     MATERIAL_SUFFIX_TOKEN,
     ResolvedMaterialFile,
     canonical_material_uri,
@@ -163,20 +164,55 @@ class AnchorReader:
         value: object = source.get("material") if isinstance(source, dict) else None
         return value if isinstance(value, str) else ""
 
-    def _explicit_file(self, route: RouteMaterial, *, previous: bool = False) -> bool:
+    def _repo_attachment(self, route: RouteMaterial) -> str | None:
+        """The route's ``vault_path`` when it names an exact repository-owned file.
+
+        A plain (non-``material://``) vault path contained in the repository
+        root that resolves to a regular file is repository authority, not a
+        materials-mount binding. Returns the vault path itself, else None.
+        Symlink escapes and missing files are not attachments.
+        """
+        vault_path = route.vault_path
+        if not isinstance(vault_path, str) or not vault_path \
+                or vault_path.startswith(MATERIAL_SCHEME):
+            return None
+        try:
+            candidate = (self.repo.root / vault_path).resolve()
+            candidate.relative_to(self.repo.root.resolve())
+        except (OSError, ValueError, RuntimeError):
+            return None
+        return vault_path if candidate.is_file() else None
+
+    def _explicit_file(self, route: RouteMaterial, *, previous: bool = False,
+                       repo_files: frozenset[str] = frozenset()) -> bool:
         # A remote documentation URL may name GUIDE.md or index.html. Its
         # filename is not a local-material binding. Explicit material URIs and
         # the source's current/previous material still prevent downgrades.
         local_filename = (MATERIAL_SUFFIX_TOKEN.search(route.locator)
                           and not route.url.startswith(("http://", "https://")))
+        attachment = self._repo_attachment(route)
+        if attachment is not None and attachment in repo_files:
+            # The locator filename is explained by the repository attachment
+            # the claim evidences — not by a materials-mount binding. Vault
+            # path alone (without matching evidence) is no exemption.
+            local_filename = None
         return bool(route.vault_path.startswith("material://") or local_filename
                     or single_file_material(self._source_material(route, previous=previous)))
 
-    def materials(self, route: RouteMaterial, previous: RouteMaterial | None = None) -> MaterialSet:
-        known_local = self._explicit_file(route) or bool(material_uri_authority(
-            self._source_material(route)))
+    def materials(self, route: RouteMaterial, previous: RouteMaterial | None = None,
+                  repo_files: frozenset[str] = frozenset()) -> MaterialSet:
+        attachment = self._repo_attachment(route)
+        backed = attachment is not None and attachment in repo_files
+        known_local = self._explicit_file(route, repo_files=repo_files)
+        if not backed:
+            known_local = known_local or bool(material_uri_authority(
+                self._source_material(route)))
+        # A bare source-material authority names no file for this route, so
+        # it does not make a repository-evidenced attachment mount-bound.
+        # Previous-route authority is never suppressed: removing a binding
+        # the previous route relied on still refuses as a downgrade.
         if previous is not None:
-            known_local |= self._explicit_file(previous, previous=True) or bool(material_uri_authority(
+            known_local |= self._explicit_file(previous, previous=True, repo_files=repo_files) or bool(material_uri_authority(
                 self._source_material(previous, previous=True)))
         tree, _ = materials_mount(self.repo)
         if tree is None:
@@ -359,6 +395,10 @@ class AnchorReader:
         if snapshot.path.suffix.casefold() == ".pdf":
             if quote.page is None:
                 raise AnchorError("PDF quotation requires an explicit page")
+            if type(quote.page) is not int or quote.page < 1:
+                raise AnchorError("PDF quotation requires a positive page number")
+            if quote.page_end is not None and quote.page_end != quote.page + 1:
+                raise AnchorError("invalid quotation page range")
             observed = self._pdf_text(route, file, snapshot, quote.page, quote.page_end)
             place = f"p{quote.page}" + (f"-{quote.page_end}" if quote.page_end else "")
         elif snapshot.path.suffix.casefold() in {".md", ".txt"} \

@@ -78,6 +78,16 @@ def test_quote_can_cross_one_page_break(material_world):
     assert reader(material_world).verify_quote(route(), quote).place == "p1-2"
 
 
+@pytest.mark.parametrize(("quote", "message"), [
+    (Quote(URI + "book.pdf", TEXT, page=2, page_end=1), "invalid quotation page range"),
+    (Quote(URI + "book.pdf", TEXT, page=1, page_end=3), "invalid quotation page range"),
+    (Quote(URI + "book.pdf", TEXT, page=0), "positive page number"),
+])
+def test_directly_constructed_bad_page_ranges_refuse(material_world, quote, message):
+    with pytest.raises(AnchorError, match=message):
+        reader(material_world).verify_quote(route(), quote)
+
+
 def test_manifest_digest_mismatch_refuses(material_world):
     material_world[2]["source-demo-book/book.pdf"]["sha256"] = "0" * 64
     with pytest.raises(AnchorError, match="digest differs"):
@@ -687,6 +697,56 @@ def test_non_utf8_text_candidate_and_quote_fail_with_typed_anchor_error(material
         observed.candidate_excerpt(file, selected.locator)
     with pytest.raises(AnchorError, match="not UTF-8"):
         observed.verify_quote(selected, Quote(file.material_uri, TEXT, line_start=1, line_end=1))
+
+
+def _repo_owned_exercise(root, name="exercise.md"):
+    rel = f"curriculum/modules/module-demo/units/unit-demo-l01/{name}"
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("Prove that expectation is linear.\n", encoding="utf-8")
+    return rel
+
+
+def test_repo_owned_vault_path_with_matching_evidence_is_not_a_mount_binding(material_world):
+    from learning_os.app.claim_admission import admit_evidence
+
+    root, _, _ = material_world
+    rel = _repo_owned_exercise(root)
+    observed = reader(material_world)
+    exercise = route(vault_path=rel, locator="exercise.md, section 1")
+    assert observed.materials(exercise).kind == "local-unresolved"
+    assert observed.materials(exercise, repo_files=frozenset({rel})).kind == "remote-unanchored"
+    admitted = admit_evidence(
+        root, observed, "covers:route-test", exercise, None,
+        [{"kind": "repo-file", "ref": rel}], {}, {}, positive=True)
+    assert admitted.classification == "remote-unanchored"
+    assert ("file:" + rel) in dict(admitted.source_hashes)
+    # An explicit materials-mount binding still refuses when unresolvable,
+    # even beside repository evidence for another path.
+    explicit = route(vault_path=URI + "missing.pdf", locator="missing.pdf")
+    assert observed.materials(explicit, repo_files=frozenset({rel})).kind == "local-unresolved"
+
+
+@pytest.mark.parametrize(("vault_path", "refs", "create"), [
+    ("curriculum/modules/module-demo/units/unit-demo-l01/exercise.md",
+     ["curriculum/modules/module-demo/units/unit-demo-l01/other.md"], True),
+    ("../outside.md", ["../outside.md"], False),
+    ("curriculum/modules/module-demo/units/unit-demo-l01/missing.md",
+     ["curriculum/modules/module-demo/units/unit-demo-l01/missing.md"], False),
+])
+def test_repo_owned_vault_path_without_matching_evidence_still_refuses(material_world, vault_path, refs, create):
+    from learning_os.app.claim_admission import admit_evidence
+
+    root, _, _ = material_world
+    if create:
+        _repo_owned_exercise(root, Path(vault_path).name)
+    observed = reader(material_world)
+    exercise = route(vault_path=vault_path, locator="exercise.md, section 1")
+    assert observed.materials(exercise, repo_files=frozenset(refs)).kind == "local-unresolved"
+    with pytest.raises(AnchorError, match="local claim requires|unreadable repo file"):
+        admit_evidence(
+            root, observed, "covers:route-test", exercise, None,
+            [{"kind": "repo-file", "ref": ref} for ref in refs], {}, {}, positive=True)
 
 
 @pytest.mark.parametrize("filename", ["GUIDE.md", "index.html"])

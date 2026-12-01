@@ -33,7 +33,7 @@ from learning_os.derive.material_synthesis import (
 from learning_os.derive.semantics.lineage import LEDGER_RELATIVE, dump_ledger, load_ledger
 from learning_os.domain.failures import WriteRefused
 from learning_os.domain.suggest import with_suggestions
-from learning_os.domain.validation import CANONICAL_TREES
+from learning_os.domain.validation import CANONICAL_TREES, SUFFIX_RE
 from learning_os.store.codec import dump_yaml as _dump_yaml
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
@@ -580,8 +580,15 @@ def _require_text(item: dict, field: str, sid: str) -> str:
     return value
 
 def _plan_one(root: Path, repo, item: Any, index: int,
-              planned: dict[str, tuple[str, str]], *, link_index=None) -> tuple[dict, dict, Path]:
-    """Validate one intake row; return (record, diff-row, destination)."""
+              planned: dict[str, tuple[str, str]], prospective: set[str],
+              *, link_index=None) -> tuple[dict, dict, Path]:
+    """Validate one intake row; return (record, diff-row, destination).
+
+    ``prospective`` is every source id the registry will hold once this
+    batch applies (existing ids plus every create id in the batch): a
+    numeric collision suffix is refused unless its base is in that set,
+    so a batch introducing both sides still validates as a whole.
+    """
     tag = f"records[{index}]"
     if not isinstance(item, dict):
         raise WriteRefused(f"{tag} must be an object")
@@ -598,6 +605,12 @@ def _plan_one(root: Path, repo, item: Any, index: int,
     if action == "create":
         if known is not None:
             raise WriteRefused(f"{sid}: already registered (existing)")
+        base = SUFFIX_RE.match(sid)
+        if base is not None and base.group("base") not in prospective:
+            raise WriteRefused(
+                f"{sid}: numeric suffix needs its base '{base.group('base')}' "
+                "in the registry (suffixes are collision-only)"
+            )
         _refuse_outside_allowlist(item, CREATE_FIELDS, sid)
         title = _require_text(item, "title", sid)
         kind = item.get("type")
@@ -613,6 +626,11 @@ def _plan_one(root: Path, repo, item: Any, index: int,
         for gid in groups:
             if gid not in repo.thematic_groups:
                 raise WriteRefused(f"{sid}: thematic group '{gid}' is not registered")
+            if gid not in PARTITION_FOR_GROUP:
+                raise WriteRefused(
+                    f"{sid}: thematic group '{gid}' has no partition mapping; "
+                    "no partition can be assigned without an authoritative rule"
+                )
         if groups:
             allowed = sorted({PARTITION_FOR_GROUP[g] for g in groups})
             if partition not in allowed:
@@ -811,8 +829,18 @@ def _plan_source_intake(root: Path, repo, items: Any) -> _SourceChangePlan:
     per_file: dict[Path, dict[str, dict]] = {}
     seen: set[str] = set()
     link_index = _registry_link_index(repo)
+    # The prospective registry: existing ids plus every id this batch
+    # creates. Numeric suffixes validate against the batch as a whole, so
+    # a batch introducing both a base and its collision counterpart is
+    # accepted while a lone suffix is refused.
+    prospective = set(repo.sources)
+    for item in items:
+        if isinstance(item, dict) and item.get("action") == "create" \
+                and isinstance(item.get("id"), str):
+            prospective.add(item["id"])
     for position, item in enumerate(items):
-        record, row, destination = _plan_one(root, repo, item, position, planned, link_index=link_index)
+        record, row, destination = _plan_one(root, repo, item, position, planned,
+                                             prospective, link_index=link_index)
         if record["id"] in seen:
             raise WriteRefused(f"{record['id']}: named twice in one batch")
         seen.add(record["id"])

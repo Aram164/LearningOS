@@ -534,16 +534,20 @@ def pdf_part_from_bytes(label: str, content: bytes,
 
 
 def _read_text_part(route_id: str, material_uri: str, path: Path) -> SlicePart:
+    # One immutable observation: the text, the truncation and the digest all
+    # describe the same bytes. Two independent reads could pair one version's
+    # text with another version's digest under concurrent modification.
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        content = path.read_bytes()
     except OSError as exc:
         raise SliceResolutionError(route_id, f"its file cannot be read: {exc}") from exc
+    text = content.decode("utf-8", errors="replace")
     status = "complete"
     if len(text.encode("utf-8")) > MAX_TEXT_SLICE_BYTES:
         text = text.encode("utf-8")[:MAX_TEXT_SLICE_BYTES].decode("utf-8", errors="ignore")
         status = "truncated"
     return SlicePart(material_uri=material_uri, kind="text", status=status, text=text,
-                     file_sha256=sha256_file(path))
+                     file_sha256=sha256_bytes(content))
 
 
 def read_part(route_id: str, resolved: ResolvedMaterialFile, locator: str,
@@ -907,6 +911,22 @@ def plan_continuation(
     except Exception as exc:
         raise ContinuationError(
             route_id, f"its file cannot be parsed as PDF: {exc}") from exc
+    # The observed bytes must still belong to the admitted basis: a
+    # modification between the basis check and this read must refuse,
+    # never yield text from one version with a digest attesting to another.
+    if len(files) == 1:
+        if sha256_bytes(observed_content) != checksum:
+            raise ContinuationError(
+                route_id,
+                "its material changed while being read; re-prepare the request "
+                "instead of continuing",
+            )
+    elif route_material_checksum(repo, route) != checksum:
+        raise ContinuationError(
+            route_id,
+            "its material changed while being read; re-prepare the request "
+            "instead of continuing",
+        )
     if start > total or end > total:
         raise ContinuationError(
             route_id, f"pages {start}-{end} are outside this {total}-page file")
@@ -943,7 +963,7 @@ def plan_continuation(
         prior_pages=tuple(sorted(set(prior_pages))),
         material_uri=resolved.material_uri,
         material_checksum=checksum,
-        file_sha256=sha256_file(resolved.path),
+        file_sha256=sha256_bytes(observed_content),
         slice_sha256=digest,
         bundle_path=f"{SLICE_BUNDLE_PREFIX}/{route_id}--pass{passes_used + 1}.md",
         page_total=total,
