@@ -31,6 +31,14 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, scope_matc
 #: Shared verdict vocabulary. ``defer`` is not ``deny``: a deferred critique
 #: point may come back with authorization, while a denied mutation must not
 #: be retried unchanged. ``needs-review`` routes to a human, never forward.
+#:
+#: Permission versus obligation: ``allow`` grants permission — the caller
+#: may proceed — and creates no obligation: it neither requires proceeding
+#: nor discharges any other obligation (an allowed hand edit is still a
+#: hand edit; an allowed write still needs its own snapshot guard).
+#: ``deny`` forbids, while ``defer`` and ``needs-review`` impose caller
+#: duties (come back authorized; route to a human). No verdict ever obliges
+#: the caller to act.
 VERDICTS = ("allow", "deny", "defer", "needs-review")
 
 

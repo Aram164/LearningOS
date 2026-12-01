@@ -109,6 +109,22 @@ def test_reviewed_equivalence_transfers_only_independent_current_work(ability_ro
     assert extension["preparation_routes"][0]["supported"] == ["ability-aml-ols"]
 
 
+def test_contradictory_condition_flags_are_refused_at_read(ability_root: Path):
+    """A row claiming a condition both held and failed never loads.
+
+    This read-time refusal is what makes the bridge transfer sound
+    without its own ``conditions_not_met`` check: a transfer candidate
+    must satisfy ``bridge_conditions ⊆ row["conditions"]``, and any row
+    also flagging a bridge condition as not-met contradicts its own
+    conditions and is rejected here, before derivation.
+    """
+    repo = load_repo(ability_root)
+    _append(ability_root, _work(
+        repo, "ability-sad-ols", 1, conditions_not_met=["intercept included"]))
+    with pytest.raises(RuntimeInputError, match="contradictory condition flags"):
+        _state(ability_root, "ability-sad-ols")
+
+
 def test_correct_label_without_criteria_is_not_support(ability_root: Path):
     repo = load_repo(ability_root)
     _append(ability_root, _work(repo, "ability-sad-ols", 1, evidence_tags=[]))

@@ -255,7 +255,8 @@ def _valid_dossier_value(value: object) -> bool:
         return False
     if not isinstance(value.get("content"), dict):
         return False
-    return isinstance(value.get("contract_version"), int)
+    version = value.get("contract_version")
+    return not isinstance(version, bool) and isinstance(version, int)
 
 
 def _producers_present(root: Path) -> bool:

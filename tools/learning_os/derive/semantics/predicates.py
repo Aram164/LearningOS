@@ -91,7 +91,8 @@ REVIEW_FREE_CHANGES = frozenset({
 #: Channels through which a plan may be created or revised (OPERATOR.md
 #: rule 16). Anything else is a hand edit, never a faster version of the path.
 CANONICAL_WRITE_CHANNELS = frozenset({
-    "module.plan.import", "unit.map.import", "route.patch", "migration",
+    "module.plan.import", "unit.map.import", "unit.plan.revise",
+    "route.patch", "migration",
 })
 
 #: What a workspace may coordinate (explicit id lists) versus what it never
@@ -530,9 +531,10 @@ def canonical_write_path(*, channel: str) -> bool:
     """Whether a plan change travels a declared gateway (rule 16).
 
     `module.plan.import` for source maps and units, `unit.map.import` for one
-    study map, `route.patch` for descriptive material fields — recorded
-    migrations are the one exception. A hand edit is never a faster version
-    of this path. Fallback: unknown channels are hand edits.
+    study map, `unit.plan.revise` for unit plan revisions, `route.patch`
+    for descriptive material fields — recorded migrations are the one
+    exception. A hand edit is never a faster version of this path.
+    Fallback: unknown channels are hand edits.
     """
     if not isinstance(channel, str):
         return False

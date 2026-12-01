@@ -440,7 +440,9 @@ def _keeper_delegation(root: Path) -> tuple[dict, str]:
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise inactive(f"{KEEPER_DELEGATION} is unreadable ({exc})") from exc
     if (not isinstance(data, dict) or set(data) != _DELEGATION_KEYS
-            or data["schema_version"] != 1
+            # Exact-int: a bool or float comparing equal to 1 (True, 1.0)
+            # is not the declared version — same bar as max_operations below.
+            or type(data["schema_version"]) is not int or data["schema_version"] != 1
             or data["capability"] != "concept.relations.change"
             or data["channel"] != KEEPER_CHANNEL
             or type(data["max_operations"]) is not int

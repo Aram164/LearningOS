@@ -256,6 +256,8 @@ def test_the_evaluator_answers_the_obligation(
          False, "empty snapshots are never fresh"),
         ("CanonicalWritePath", {"channel": "route.patch"},
          True, "a declared gateway"),
+        ("CanonicalWritePath", {"channel": "unit.plan.revise"},
+         True, "unit plan revisions travel the revise gateway"),
         ("CanonicalWritePath", {"channel": "hand-edit"},
          False, "a hand edit is never a faster version"),
         ("WorkspaceMayCoordinate", {"claim_kind": "unit_ids"},

@@ -69,6 +69,7 @@ def test_malformed_queries_deny_rather_than_raise():
         ("note_review", {"change_kind": "evidence-append"}, "allow"),
         ("note_review", {"change_kind": "deletion"}, "needs-review"),
         ("write_path", {"channel": "unit.map.import"}, "allow"),
+        ("write_path", {"channel": "unit.plan.revise"}, "allow"),
         ("write_path", {"channel": "hand-edit"}, "deny"),
         ("workspace_scope", {"claim_kind": "module_ids"}, "allow"),
         ("workspace_scope", {"claim_kind": "study_map"}, "deny"),

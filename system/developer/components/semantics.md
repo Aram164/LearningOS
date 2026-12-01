@@ -23,6 +23,7 @@ Used by: `ai-delivery`, `learner-derivations`, `operation-handlers`, `operation-
 ## Invariants
 
 - Interpretation must never become stored learner truth or write authority. Pinning: `tests/test_semantic_contract.py`.
+- Policy verdicts grant permission, never obligation: `allow` means the caller may proceed and discharges nothing else; `deny` forbids; `defer` and `needs-review` impose caller duties. Pinning: `tests/test_policy_query.py` (verdict vocabulary; the permission reading is documentary).
 
 The evaluator registry is in `derive/semantics/predicates.py`; `policy.py`
 returns normalized decisions, `lineage.py` owns claim freshness, `goals.py`

@@ -227,6 +227,19 @@ def test_keeper_writes_only_under_an_active_delegation(mini_repo):
     assert cited not in _relations(mini_repo)
 
 
+def test_keeper_refuses_non_integer_delegation_versions(mini_repo):
+    """A bool or float comparing equal to 1 is not schema version 1."""
+    cited = _cited(mini_repo)
+    for version, key in ((True, "bool"), (1.0, "float")):
+        _delegate(mini_repo, schema_version=version)
+        result = change_as(
+            mini_repo, "system-task", [{"action": "add", "new": cited}],
+            f"keeper-bad-version-{key}")
+        assert result.returncode != 0, key
+        assert "has no active delegation" in result.stdout + result.stderr, key
+    assert cited not in _relations(mini_repo)
+
+
 def test_keeper_adds_cited_relations_as_pilot_with_a_receipt(mini_repo):
     _delegate(mini_repo)
     cited = _cited(mini_repo)
