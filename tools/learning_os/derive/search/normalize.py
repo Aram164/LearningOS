@@ -14,7 +14,7 @@ from __future__ import annotations
 
 def is_ascii(data: bytes) -> bool:
     """True when every byte is ASCII (equivalently: the text has no non-ASCII)."""
-    return all(byte < 0x80 for byte in data)
+    return data.isascii()
 
 
 def note_grams(lowered: str) -> tuple[list[str], list[str], list[str]]:

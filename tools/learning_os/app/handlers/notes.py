@@ -957,17 +957,20 @@ def _indexed_content_search(root, ordered, terms, raw_terms, *, actual_bytes=Non
     Reads every note once with the same admitted reader (identical
     refusals), then verifies only candidates from those bytes. A query
     the prefilter cannot narrow (None) verifies every note instead. The
-    prefilter grams the full raw text — keys included — which stays a
-    sound superset now that verification narrows to values plus body:
-    every true match is still a candidate, and false positives verify out.
+    prefilter grams the shared values-plus-body haystack — the exact
+    text verification matches — so frontmatter key names match at no
+    stage: every true match is still a candidate, and false positives
+    verify out.
     """
     blobs = {}
     for note in ordered:
+        raw = _search_note_bytes(root, note, actual_bytes)
         blobs[note.id] = NoteBlob(
             note_id=note.id,
             relpath=note.path.relative_to(root).as_posix(),
             title=note.meta.get("title", note.id),
-            raw=_search_note_bytes(root, note, actual_bytes))
+            raw=raw,
+            haystack=_note_match_text(note.meta, raw.decode("utf-8")))
     registry, inputs = build_registry(list(blobs.values()))
     postings = evaluate(root, POSTINGS_NODE_ID, registry=registry, inputs=inputs).value
     shortlist = candidates(root, postings, raw_terms)

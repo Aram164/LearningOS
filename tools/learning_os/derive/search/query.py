@@ -8,7 +8,8 @@ implementation — so every uncertain case widens rather than narrows:
 * a non-ASCII query term bypasses the prefilter entirely (None);
 * a non-ASCII note is always a candidate;
 * an empty term list matches everything (callers refuse empty queries
-  before reaching here; this is the safe direction, not a code path).
+  before reaching here; this is the safe direction, not a code path);
+* an empty-string term constrains nothing and never narrows.
 
 The only IO is self-healing: a hash-verified but wrongly shaped postings
 value is invalidated before raising, so the next call rebuilds it.
@@ -35,6 +36,10 @@ def candidates(root: Path, postings: dict[str, Any], terms: list[str]) -> list[s
         invalidate(root, POSTINGS_NODE_ID)
         raise DerivedError("derived postings value has an invalid shape")
     notes = postings["notes"]
+    # An empty-string term constrains nothing (``"" in text`` is always
+    # true, and the exhaustive regex agrees), so only nonempty terms
+    # narrow. An all-empty term list matches everything, as does no list.
+    terms = [term for term in terms if term != ""]
     if not terms:
         return sorted(notes)
     if any(not term.isascii() for term in terms):

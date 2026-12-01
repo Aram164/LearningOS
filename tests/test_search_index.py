@@ -46,11 +46,13 @@ from learning_os.store.derived import DerivedError, Evaluation, NodeSpec
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _blob(note_id: str, text: str, title: str | None = None) -> NoteBlob:
+def _blob(note_id: str, text: str, title: str | None = None, *,
+         haystack: str | None = None) -> NoteBlob:
     raw = text.encode("utf-8")
     return NoteBlob(
         note_id=note_id, relpath=f"knowledge/notes/{note_id}.md",
-        title=title if title is not None else note_id, raw=raw)
+        title=title if title is not None else note_id, raw=raw,
+        haystack=text if haystack is None else haystack)
 
 
 # ---------------------------------------------------------------------------
@@ -105,7 +107,8 @@ def test_build_segment_non_ascii_has_no_grams():
 
 
 def test_build_segment_rejects_non_utf8_like_exhaustive():
-    blob = NoteBlob(note_id="n1", relpath="knowledge/notes/n1.md", title="n1", raw=b"\xff\xfe")
+    blob = NoteBlob(note_id="n1", relpath="knowledge/notes/n1.md", title="n1",
+                    raw=b"\xff\xfe", haystack="")
     with pytest.raises(UnicodeDecodeError):
         build_segment(blob)
 
@@ -198,7 +201,7 @@ def test_valid_postings_rejects_wrong_shapes():
     good = build_postings(_postings_ctx(build_segment(_blob("a", "alpha"))))
     assert valid_postings(good)
     for broken in (
-        {**good, "format": 2},
+        {**good, "format": INDEX_FORMAT_VERSION + 1},
         {**good, "uni": {"a": "not-a-list"}},
         {**good, "notes": {"a": {"path": 1}}},
         {**good, "notes": []},
@@ -276,6 +279,32 @@ def test_candidates_always_include_non_ascii_notes(tmp_path: Path):
 def test_candidates_reject_misshapen_postings(tmp_path: Path):
     with pytest.raises(DerivedError, match="invalid shape"):
         candidates(tmp_path, {"format": 999}, ["x"])
+
+
+def test_candidates_ignore_empty_string_terms(tmp_path: Path):
+    postings = _indexed("gradient descent converges", "nothing relevant here")
+    assert candidates(tmp_path, postings, [""]) == ["n0", "n1"]
+    assert candidates(tmp_path, postings, ["", "gradient"]) == candidates(
+        tmp_path, postings, ["gradient"])
+    assert candidates(tmp_path, postings, ["gradient", ""]) == ["n0"]
+
+
+def test_key_names_never_enter_the_index(tmp_path: Path):
+    blob = _blob(
+        "n1",
+        "---\nid: n1\ntitle: Plain\nzzkeynameonly: body\n---\nbody text here",
+        haystack="Plain\nbody\nbody text here")
+    postings = build_postings(_postings_ctx(build_segment(blob)))
+    assert candidates(tmp_path, postings, ["zzkeynameonly"]) == []
+    assert candidates(tmp_path, postings, ["body"]) == ["n1"]
+
+
+def test_frontmatter_key_name_matches_nothing_end_to_end(tmp_path: Path):
+    notes_dir = _write_corpus(tmp_path)
+    _stage_producers(tmp_path)
+    _write_note(notes_dir, "key.md", "key", "Key Title",
+                "ordinary body words", ("zzuniquefield: present",))
+    assert _assert_agree(tmp_path, "zzuniquefield") == []
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -611,10 +612,66 @@ def test_terminate_process_group_reaps_cleanly(tmp_path: Path) -> None:
         start_new_session=True,
     )
     pid = proc.pid
-    terminate_process_group(proc, grace_s=0.5)
+    assert terminate_process_group(proc, grace_s=0.5) is True
     proc.wait(timeout=5)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_terminate_process_group_never_signals_from_a_reaped_leader(tmp_path: Path) -> None:
+    """An already reaped pid may name an unrelated process: refuse to guess.
+
+    The owned pgid captured at spawn still settles the group afterwards.
+    Both fixtures use dedicated process groups, never foreign pids.
+    """
+    from learning_os.adapters.process_group import terminate_process_group
+
+    short = subprocess.Popen([sys.executable, "-c", "pass"])
+    short.wait(timeout=10)
+    assert short.returncode is not None
+    assert terminate_process_group(short) is False
+
+    pid_file = tmp_path / "grandchild.pid"
+    grandchild_code = (
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "time.sleep(60)\n"
+    )
+    leader_code = (
+        "import subprocess, sys, time\n"
+        f"gc = subprocess.Popen([sys.executable, '-c', {grandchild_code!r}])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(gc.pid))\n"
+    )
+    leader = subprocess.Popen(
+        [sys.executable, "-c", leader_code],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    pgid = leader.pid
+    try:
+        deadline = time.monotonic() + 10
+        while not pid_file.exists():
+            assert time.monotonic() < deadline, "grandchild never started"
+            time.sleep(0.05)
+        grandchild_pid = int(pid_file.read_text().strip())
+        leader.wait(timeout=10)
+        assert leader.returncode is not None
+        assert terminate_process_group(leader, pgid=pgid, grace_s=0.5) is True
+        assert leader.poll() is not None
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                os.kill(grandchild_pid, 0)
+            except ProcessLookupError:
+                break
+            assert time.monotonic() < deadline, (
+                "grandchild survived owned-group cleanup after leader reap"
+            )
+            time.sleep(0.05)
+    finally:
+        if leader.poll() is None:
+            leader.kill()
+            leader.wait(timeout=5)
 
 
 def test_backup_manifest_and_garden_refuse_symlinks(

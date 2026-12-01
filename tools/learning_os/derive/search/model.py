@@ -19,7 +19,9 @@ from learning_os.store.derived.model import DERIVED_SUBSTRATE_FILES
 
 #: Bumped whenever a segment or postings shape changes. Carried as the
 #: node version, so a format change invalidates every cached index node.
-INDEX_FORMAT_VERSION = 1
+#: v2 grams the shared values-plus-body haystack instead of the raw note
+#: text, so frontmatter key names never enter the index.
+INDEX_FORMAT_VERSION = 2
 
 POSTINGS_NODE_ID = "search.postings"
 

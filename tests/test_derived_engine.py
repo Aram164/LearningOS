@@ -309,6 +309,37 @@ def test_staging_defers_store_until_commit(tmp_path: Path):
     assert (second.status, second.value) == ("hit", {"v": 1})
 
 
+def test_commit_staging_publishes_one_shared_index(tmp_path: Path, monkeypatch):
+    import learning_os.store.derived.engine as engine_module
+
+    producer = _producer(tmp_path)
+    registry = {
+        f"node-{i}": (_spec(f"node-{i}", producer),
+                      lambda ctx: {"i": ctx.spec.id})
+        for i in range(5)
+    }
+    staging = Staging()
+    assert evaluate_many(
+        tmp_path, [f"node-{i}" for i in range(5)],
+        registry=registry, inputs={}, staging=staging)
+    assert len(staging.pending) == 5
+    published: list[dict] = []
+    real_publish = engine_module.publish_staged_states
+
+    def counted(root: Path, staged: dict):
+        published.append(dict(staged))
+        return real_publish(root, staged)
+
+    monkeypatch.setattr(engine_module, "publish_staged_states", counted)
+    commit_staging(tmp_path, staging)
+    assert len(published) == 1
+    assert sorted(published[0]) == [f"node-{i}" for i in range(5)]
+    assert staging.pending == {}
+    for i in range(5):
+        assert evaluate(
+            tmp_path, f"node-{i}", registry=registry, inputs={}).status == "hit"
+
+
 def test_discarded_staging_leaves_the_store_empty(tmp_path: Path):
     producer = _producer(tmp_path)
     registry = {"a": (_spec("a", producer), lambda ctx: {"v": 1})}

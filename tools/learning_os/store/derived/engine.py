@@ -118,14 +118,17 @@ class Staging:
 def commit_staging(root: Path, staging: Staging) -> None:
     """Publish every staged value to the store, then empty the staging.
 
-    Blobs-first/state-last per node, exactly as an immediate store;
-    committing twice publishes once (the second commit finds nothing).
-    After the state is durable, unreferenced blobs are collected: a crash
-    mid-sweep only leaves extra orphans.
+    Blobs-first/state-last with one shared index publication, exactly as
+    `evaluate_many` without a staging; committing twice publishes once
+    (the second commit finds nothing). After the state is durable,
+    unreferenced blobs are collected: a crash mid-sweep only leaves
+    extra orphans.
     """
+    staged: dict[str, NodeState] = {}
     for node_id in sorted(staging.pending):
         key, value = staging.pending[node_id]
-        store_node(root, node_id, node_key=key, value=value)
+        staged[node_id] = stage_node_blob(root, node_id, node_key=key, value=value)
+    publish_staged_states(root, staged)
     staging.pending.clear()
     try:
         sweep_unreferenced_blobs(root)

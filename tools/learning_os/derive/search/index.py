@@ -1,10 +1,11 @@
 """Segment/postings builders and registry construction.
 
-Pure over caller-supplied note bytes: admission (symlink refusal, owner
-containment) stays with the caller — commands/reads.py reads with its own
-``_note_bytes`` — so this layer can neither widen nor narrow what the
-reader admits. Builders close over the discovered bytes they hash; the
-before/after snapshot guard stays the race authority, not the cache.
+Pure over caller-supplied note bytes and haystacks: admission (symlink
+refusal, owner containment) stays with the caller — commands/reads.py
+reads with its own ``_note_bytes`` — so this layer can neither widen nor
+narrow what the reader admits. Builders close over the discovered bytes
+they hash; the before/after snapshot guard stays the race authority, not
+the cache.
 """
 
 from __future__ import annotations
@@ -30,12 +31,21 @@ from learning_os.store.derived.store import invalidate
 
 @dataclass(frozen=True)
 class NoteBlob:
-    """One note's admitted bytes plus the identity it was read under."""
+    """One note's admitted bytes plus the identity it was read under.
+
+    ``haystack`` is the shared searchable representation (frontmatter
+    values plus the verbatim body, exactly what verification matches),
+    computed by the caller from the same admitted bytes. The index grams
+    only the haystack, so a frontmatter key name can never match at any
+    stage; ``raw`` still carries the content identity and the UTF-8
+    parity check.
+    """
 
     note_id: str
     relpath: str
     title: str
     raw: bytes
+    haystack: str
 
 
 def content_digest(raw: bytes) -> str:
@@ -57,15 +67,15 @@ def identity_input_id(note_id: str) -> str:
 
 
 def build_segment(note: NoteBlob) -> dict[str, Any]:
-    """Deterministic searchable segment for one note's bytes.
+    """Deterministic searchable segment for one note's haystack.
 
     Raises UnicodeDecodeError on non-UTF-8 bytes — the same refusal the
     exhaustive path produces when it decodes the same bytes.
     """
-    text = note.raw.decode("utf-8")
-    ascii_safe = is_ascii(note.raw)
+    note.raw.decode("utf-8")
+    ascii_safe = is_ascii(note.haystack.encode("utf-8"))
     if ascii_safe:
-        unigrams, bigrams, trigrams = note_grams(text.lower())
+        unigrams, bigrams, trigrams = note_grams(note.haystack.lower())
     else:
         unigrams, bigrams, trigrams = [], [], []
     return {
