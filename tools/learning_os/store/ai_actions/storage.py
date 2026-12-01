@@ -27,6 +27,7 @@ from learning_os.store.ai_actions.support import sha256_file as _sha256_file
 from learning_os.store.contracts.write_scopes import (
     WriteScopeError,
     path_segment,
+    relative_path,
     scoped_write_target,
 )
 from learning_os.store.fs import (
@@ -392,7 +393,7 @@ class FilesystemAIActionRepository:
         req_dir = self.request_dir(request_id)
         record_relative = self.continuation_record_relative(pass_number, route_id)
         record_target = _inside(req_dir, record_relative)
-        record_target.parent.mkdir(parents=True, exist_ok=True)
+        (req_dir / SLICE_BUNDLE_PREFIX / "continuations").mkdir(parents=True, exist_ok=True)
         atomic_write_text_exclusive(
             record_target, record_text, boundary=req_dir,
             error_factory=DeliveryValidationError,
@@ -422,8 +423,10 @@ class FilesystemAIActionRepository:
         index_path = req_dir / SLICE_BUNDLE_PREFIX / "index.json"
         had_index = os.path.lexists(index_path)
         previous_index = index_path.read_bytes() if had_index else None
-        created_record = req_dir / record_relative
-        created_slice = _inside(req_dir, slice_relative)
+        _inside(req_dir, record_relative)
+        _inside(req_dir, slice_relative)
+        created_record = req_dir / relative_path(record_relative)
+        created_slice = req_dir / relative_path(slice_relative)
         written_path = self.write_continuation(
             request_id,
             pass_number=pass_number,

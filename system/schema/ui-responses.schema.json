@@ -1961,6 +1961,9 @@
               "stage_id": {"type": ["string", "null"]},
               "status": {"type": ["string", "null"]},
               "note_characters": {"type": "integer"},
+              "working_note": {"type": ["string", "null"]},
+              "progress": {"type": ["object", "null"]},
+              "detour_id": {"type": ["string", "null"]},
               "attachments": {"type": "integer", "minimum": 0},
               "source_feedback": {"type": "integer", "minimum": 0},
               "completed": {"type": ["string", "null"]}
