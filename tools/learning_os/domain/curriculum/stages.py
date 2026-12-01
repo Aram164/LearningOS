@@ -190,13 +190,28 @@ def apply_stage_action(data: dict, unit_data: dict, stage: dict, action: str,
         stage["status"] = action
         if action == "complete":
             stage["completed"] = today().isoformat()
-        following = next((row for row in stages[stages.index(stage) + 1:]
-                          if row.get("status") == "pending"), None)
-        if following:
-            following["status"] = "active"
-            data["current_stage"] = following["id"]
-            data["status"] = "active"
-            unit_data["status"] = "active"
+        elif action == "skipped":
+            stage.pop("completed", None)
+        pos = stages.index(stage)
+        following = next(
+            (row for row in stages[pos + 1:] if stage_is_open(row)), None)
+        if following is None:
+            following = next(
+                (row for row in stages[:pos] if stage_is_open(row)), None)
+        if following is not None:
+            if following.get("status") == "pending":
+                following["status"] = "active"
+                data["current_stage"] = following["id"]
+                data["status"] = "active"
+                unit_data["status"] = "active"
+            elif following.get("status") == "paused":
+                data["current_stage"] = following["id"]
+                data["status"] = "paused"
+                unit_data["status"] = "paused"
+            else:
+                data["current_stage"] = following["id"]
+                data["status"] = "active"
+                unit_data["status"] = "active"
         else:
             data["status"] = "ready-to-shelve"
             data.setdefault("shelving", {})["state"] = "draft"

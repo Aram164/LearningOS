@@ -136,6 +136,91 @@ def test_skipped_advances_without_stamping_or_clock():
     assert unit_data["status"] == "active"
 
 
+def test_complete_last_keeps_earlier_pending_available():
+    earlier = _stage("s1", "complete", completed="2026-09-01")
+    middle = _stage("s2", "pending")
+    target = _stage("s3", "active")
+    data, unit_data = _map(earlier, middle, target)
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "complete", clock)
+
+    assert target["status"] == "complete"
+    assert middle["status"] == "active"
+    assert data["current_stage"] == "s2"
+    assert data["status"] == "active"
+    assert unit_data["status"] == "active"
+
+
+def test_complete_last_preserves_paused_work():
+    paused = _stage("s1", "paused")
+    done = _stage("s2", "complete", completed="2026-09-01")
+    target = _stage("s3", "active")
+    data, unit_data = _map(paused, done, target)
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "complete", clock)
+
+    assert paused["status"] == "paused"
+    assert data["current_stage"] == "s1"
+    assert data["status"] == "paused"
+    assert unit_data["status"] == "paused"
+
+
+def test_complete_last_with_only_closed_remainder_shelves():
+    first = _stage("s1", "complete", completed="2026-09-01")
+    second = _stage("s2", "skipped")
+    target = _stage("s3", "active")
+    data, unit_data = _map(first, second, target)
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "complete", clock)
+
+    assert data["status"] == "ready-to-shelve"
+    assert unit_data["status"] == "ready-to-shelve"
+
+
+def test_complete_middle_progresses_forward():
+    first = _stage("s1", "pending")
+    target = _stage("s2", "active")
+    following = _stage("s3", "pending")
+    data, unit_data = _map(first, target, following)
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "complete", clock)
+
+    assert first["status"] == "pending"
+    assert following["status"] == "active"
+    assert data["current_stage"] == "s3"
+
+
+def test_skip_last_keeps_earlier_pending_available():
+    first = _stage("s1", "complete", completed="2026-09-01")
+    middle = _stage("s2", "pending")
+    target = _stage("s3", "active")
+    data, unit_data = _map(first, middle, target)
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "skipped", clock)
+
+    assert target["status"] == "skipped"
+    assert middle["status"] == "active"
+    assert data["status"] == "active"
+    assert data["current_stage"] == "s2"
+
+
+def test_skip_clears_stale_completion():
+    target = _stage("s1", "complete", completed="2026-09-01")
+    data, unit_data = _map(target, _stage("s2", "pending"))
+    clock = FakeClock()
+
+    apply_stage_action(data, unit_data, target, "skipped", clock)
+
+    assert target["status"] == "skipped"
+    assert "completed" not in target
+    assert clock.calls == 0
+
+
 def test_progress_entry_strips_and_includes_next_when_given():
     clock = FakeClock()
 
