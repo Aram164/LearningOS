@@ -3211,6 +3211,18 @@ entries:
       source-uv-docs: 1
     snapshot_before: sha256:293a2158dfe1dd09f736c3e7e1ee98b284252d405596f5637eb40cb718d8a046
     snapshot_after: sha256:0a37aa7152525d58f53a18b7b6dc297689499059d3d0790ab8b5b81f393ae321
+  remediation-e10-aml-l09-locator:
+    request_id: request-remediation-e10-aml-l09-locator-29628216
+    capability: unit.map.import
+    channel: operator
+    intent_sha256: sha256:e09be632bcc4edc6406540224350e7aabf5806da464d6d632c25961066def9a5
+    transaction_id: transaction-20261204-041354-001
+    receipt_path: operations/transactions/transaction-20261204-041354-001.yaml
+    revisions:
+      study-map-aml-l09: 5
+      unit-aml-l09: 7
+    snapshot_before: sha256:9542798447e3b3698f89011813bdf3addbcad39fdb58e91137e7803b4e3c9e9e
+    snapshot_after: sha256:0857c607da6bf55e3fff4591d2b9de3dfb1a4ce75848d721ea12ed4d7cdd0479
   repair-clt-652f4642affe40a5a3fe42e7238f7766:
     request_id: repair-clt-652f4642affe40a5a3fe42e7238f7766
     capability: module.plan.import

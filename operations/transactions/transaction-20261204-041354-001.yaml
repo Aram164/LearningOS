@@ -1,0 +1,45 @@
+schema_version: 2
+id: transaction-20261204-041354-001
+type: transaction-receipt
+status: committed
+capability: unit.map.import
+committed_at: '2026-12-04T04:13:54+01:00'
+snapshot_before: sha256:9542798447e3b3698f89011813bdf3addbcad39fdb58e91137e7803b4e3c9e9e
+snapshot_after: sha256:0857c607da6bf55e3fff4591d2b9de3dfb1a4ce75848d721ea12ed4d7cdd0479
+expected_revisions:
+  study-map-aml-l09: 4
+  unit-aml-l09: 6
+artifact_revisions:
+  study-map-aml-l09:
+    before: 4
+    after: 5
+  unit-aml-l09:
+    before: 6
+    after: 7
+writes:
+- path: curriculum/modules/module-hu-aml/units/unit-aml-l09/study-map.yaml
+  sha256_before: 2e2c1a8970ae5c9e5ec677c041645365d2157c2de6b3d669d52340bf914f8a38
+  sha256_after: 77609b6f1e3a04dd53cdb054dbc73e1a697718223c5f57e081d9e7fe667e7ad5
+  created: false
+- path: curriculum/modules/module-hu-aml/units/unit-aml-l09/unit.yaml
+  sha256_before: a1c9ca889370a952a27d92f61e2d072b5bf59f65a83322b11c4b8f579ae670cb
+  sha256_after: a1c9ca889370a952a27d92f61e2d072b5bf59f65a83322b11c4b8f579ae670cb
+  created: false
+metadata:
+  data_roots_sha256: sha256:7298c6d33a4b48aaf4faf0efa20f33d2061adbb7f00233aae88dcd2d359bf58d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: unit.map.import
+    declared_writes:
+    - curriculum/modules/**/units/**
+request:
+  channel: operator
+  request_id: request-remediation-e10-aml-l09-locator-29628216
+  idempotency_key: remediation-e10-aml-l09-locator
+  intent_sha256: sha256:e09be632bcc4edc6406540224350e7aabf5806da464d6d632c25961066def9a5
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:e09be632bcc4edc6406540224350e7aabf5806da464d6d632c25961066def9a5

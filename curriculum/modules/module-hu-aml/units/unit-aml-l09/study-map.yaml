@@ -337,10 +337,10 @@ stages:
       inherit:
       - label
       - source_id
-      - locator
       - angle
       - angle_detail
     kind: read
+    locator: lecture-slides/VL 09-neural-networks.pdf, PDF p. 39 (slide 41)
     vault_path: material://source-aml-ss26-lectures/lecture-slides/VL 09-neural-networks.pdf
     scope_triage: required-now
   - material_ref:
