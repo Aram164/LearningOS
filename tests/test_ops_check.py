@@ -410,9 +410,9 @@ def test_registered_journey_applies_with_exactly_two_validations(
     calls: list = []
     real_validate = rules_core.validate
 
-    def counted(repo, online=False):
+    def counted(repo, online=False, **kwargs):
         calls.append(repo)
-        return real_validate(repo, online=online)
+        return real_validate(repo, online=online, **kwargs)
 
     monkeypatch.setattr(rules_core, "validate", counted)
     monkeypatch.setattr(rules_module, "validate", counted)

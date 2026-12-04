@@ -272,6 +272,7 @@ def _verify_evidence_row(
     check_catalog_scopes: bool = True,
     scopes_by_capability: Mapping[str, tuple[str, ...]] | None = None,
     require_local_delivery: bool = True,
+    targets_root: Path | None = None,
 ) -> tuple[dict, dict, Path, bool]:
     if row["capability"] != request.capability \
             or row["intent_sha256"] != request.intent_sha256:
@@ -454,6 +455,7 @@ def _verify_evidence_row(
                 "request capability"
             )
 
+    write_root = targets_root or root
     for entry in writes:
         if not isinstance(entry, dict):
             raise ReplayEvidenceError("idempotent receipt write row is malformed")
@@ -461,7 +463,7 @@ def _verify_evidence_row(
         if not isinstance(relative, str) or not relative:
             raise ReplayEvidenceError("idempotent receipt write row names no path")
         try:
-            _write_path, normalized_write = write_target(root, root / relative)
+            _write_path, normalized_write = write_target(write_root, write_root / relative)
         except WriteScopeError as exc:
             raise ReplayEvidenceError(
                 f"idempotent receipt write path is unsafe: {exc}"
@@ -519,6 +521,7 @@ def verify_idempotency_ledger_rows(
     *,
     authority_root: Path | None = None,
     check_catalog_scopes: bool = False,
+    targets_root: Path | None = None,
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """Cross-check every idempotency ledger row against its committed receipt.
 
@@ -575,6 +578,7 @@ def verify_idempotency_ledger_rows(
                 check_catalog_scopes=check_catalog_scopes,
                 scopes_by_capability=scopes_by_capability,
                 require_local_delivery=False,
+                targets_root=targets_root,
             )
             if not delegation_verified:
                 unverified.append(key)

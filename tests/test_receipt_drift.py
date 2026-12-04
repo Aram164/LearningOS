@@ -830,3 +830,69 @@ def test_clean_clone_absent_delivery_rejects_forged_delegation_request_or_digest
     issues = validate(load_repo(mini_repo), online=False)
     assert all(i.code != "TRANSACTION-IDEMPOTENCY" for i in issues)
     assert sum(i.code == "TRANSACTION-DELIVERY-UNVERIFIED" for i in issues) == 1
+
+
+def test_proposal_check_uses_real_receipt_targets_without_staging_quarantine(mini_repo):
+    from learning_os.app.check import check_proposal
+    from learning_os.app.context import OpContext
+    from learning_os.app.proposal import TransactionProposal
+
+    private_file = mini_repo / "curriculum/quarantine/masters-planning/receipt-fixture.yaml"
+    private_file.parent.mkdir(parents=True, exist_ok=True)
+    private_file.write_text("version: 1\n", encoding="utf-8")
+    from learning_os.store.evidence import dump_idempotency_entries
+
+    attachment = mini_repo / "knowledge/attachments/note-demo/receipt-fixture.txt"
+    attachment.parent.mkdir(parents=True, exist_ok=True)
+    attachment.write_text("committed attachment\n", encoding="utf-8")
+    tx_id = "transaction-20261105-000001-001"
+    receipt_dir = mini_repo / "operations/transactions"
+    _receipt(mini_repo, tx_id, "b" * 64, "c" * 64, [
+        {"path": file.relative_to(mini_repo).as_posix(), "sha256_before": None,
+         "sha256_after": _sha(file), "created": True}
+        for file in (private_file, attachment)
+    ])
+    receipt_file = receipt_dir / f"{tx_id}.yaml"
+    receipt = yaml.safe_load(receipt_file.read_text())
+    request_record = {"channel": "operator", "request_id": "request-shadow-history",
+                      "idempotency_key": "shadow-history", "intent_sha256": "sha256:" + "a" * 64}
+    receipt.update(schema_version=2, capability="test.history",
+                   committed_at="2026-11-05T00:00:01+00:00", expected_revisions={},
+                   artifact_revisions={}, metadata={},
+                   authority={"capability_contract_version": 2, "enforced": True,
+                              "grants": [{"capability": "test.history", "declared_writes": [
+                                  "curriculum/quarantine/**", "knowledge/attachments/**"]}]},
+                   request={**request_record, "approval": {"kind": "operator-approval",
+                            "subject_sha256": request_record["intent_sha256"]}})
+    receipt_file.write_text(yaml.safe_dump(receipt), encoding="utf-8")
+    (receipt_dir / "idempotency.yaml").write_text(dump_idempotency_entries({
+        "shadow-history": {"capability": receipt["capability"],
+                           "request_id": request_record["request_id"],
+                           "channel": request_record["channel"],
+                           "intent_sha256": request_record["intent_sha256"],
+                           "transaction_id": tx_id, "revisions": {},
+                           "receipt_path": receipt_file.relative_to(mini_repo).as_posix(),
+                           "snapshot_before": receipt["snapshot_before"],
+                           "snapshot_after": receipt["snapshot_after"]},
+    }), encoding="utf-8")
+    receipts = {path.name: _sha(path) for path in receipt_dir.glob("*.yaml")}
+    target = mini_repo / "work/inbox/review-only.md"
+
+    def no_quarantine_in_candidate(repo, issues):
+        assert not (repo.root / "curriculum/quarantine").exists()
+        assert (repo.root / target.relative_to(mini_repo)).is_file()
+        return [issue for issue in issues if issue.severity == "E"]
+
+    request = OpContext(mini_repo, "capture.create", "operator", "check", None)
+    proposal = TransactionProposal("capture.create", {target: "# Preview\n"}, (),
+                                   validate_extra=no_quarantine_in_candidate)
+    valid = check_proposal(request, proposal)
+    assert valid["ok"], valid["errors"]
+
+    private_file.write_text("version: 2\n", encoding="utf-8")
+    drifted = check_proposal(request, proposal)
+    assert not drifted["ok"]
+    assert any("TRANSACTION-DRIFT" in error and private_file.name in error
+               for error in drifted["errors"])
+    assert not target.exists()
+    assert {path.name: _sha(path) for path in receipt_dir.glob("*.yaml")} == receipts

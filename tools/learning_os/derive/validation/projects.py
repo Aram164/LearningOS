@@ -115,7 +115,8 @@ class ChecksProjects:
             return len(self.issues) == before
 
         chain_analysis = analyze_receipt_chain(
-            self.repo.root, schema_check=_check_baseline_schema
+            self.repo.root, schema_check=_check_baseline_schema,
+            targets_root=self.receipt_targets_root,
         )
         for error in chain_analysis.baseline.errors:
             self.err("TRANSACTION-CHAIN-BASELINE", error, CHAIN_BASELINE_RELATIVE)
@@ -148,7 +149,8 @@ class ChecksProjects:
 
         try:
             idempotency_errors, unverified_delegations = verify_idempotency_ledger_rows(
-                self.repo.root, check_catalog_scopes=False
+                self.repo.root, check_catalog_scopes=False,
+                targets_root=self.receipt_targets_root,
             )
         except TransactionFailure:
             idempotency_errors, unverified_delegations = [], []

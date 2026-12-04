@@ -568,6 +568,7 @@ def analyze_receipt_chain(
     malformed: list[str] | None = None,
     record_globs: tuple[str, ...] = RECORD_GLOBS,
     schema_check: Callable[[dict[str, object]], bool] | None = None,
+    targets_root: Path | None = None,
 ) -> ReceiptChainAnalysis:
     """Analyze committed receipt chain breaks, live drift, and untracked records."""
     if receipts is None:
@@ -578,7 +579,7 @@ def analyze_receipt_chain(
     committed, skipped = committed_receipts(loaded)
     last, _ = last_writes(committed)
     records = record_files(root, globs=record_globs)
-    drift = compute_drift(root, last)
+    drift = compute_drift(targets_root or root, last)
     tracked = set(last)
     untracked = [path for path in records if path not in tracked]
 
