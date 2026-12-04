@@ -45,8 +45,10 @@ from learning_os.store.fs import iter_non_symlink_files
 
 class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene, ChecksMaterials, ChecksPlanRigor, ChecksProjects, ChecksReferences, ChecksRegistries, ChecksStructure):
 
-    def __init__(self, repo: Repo, online: bool = False):
+    def __init__(self, repo: Repo, online: bool = False, *,
+                 receipt_targets_root: Path | None = None):
         self.repo = repo
+        self.receipt_targets_root = receipt_targets_root
         self.online = online
         self.issues: list[Issue] = []
         self.schemas = self._load_schemas()
@@ -402,8 +404,15 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
                         where,
                     )
 
-def validate(repo: Repo, online: bool = False) -> list[Issue]:
-    return Validator(repo, online=online).run()
+def validate(repo: Repo, online: bool = False, *,
+             receipt_targets_root: Path | None = None) -> list[Issue]:
+    """Validate candidate content and the actual files named by committed receipts.
+
+    Proposal checks inspect committed write targets in the original repository.
+    A shadow may exclude quarantine, link attachments or change a pending file.
+    Receipt metadata, schemas and all candidate content still come from ``repo``.
+    """
+    return Validator(repo, online=online, receipt_targets_root=receipt_targets_root).run()
 
 
 def render_report(issues: list[Issue], generated_at: str) -> str:
