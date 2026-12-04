@@ -68,6 +68,7 @@ files = [
   "tools/learning_os/store/practice.py",
   "tools/learning_os/store/practice_export.py",
   "tools/learning_os/domain/curriculum/lifecycle.py",
+  "tools/learning_os/domain/curriculum/learner_state.py",
   "tools/learning_os/app/claim_admission.py",
   "tools/learning_os/derive/semesters.py",
   "tools/learning_os/derive/semantics/claim_status.py",
