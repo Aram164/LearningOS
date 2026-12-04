@@ -1079,9 +1079,9 @@ def test_cli_check_validates_once_with_prepared_render_data(
     seen, validations = [], []
     real_validate = check_module.validate
 
-    def counted(repo, *, online):
+    def counted(repo, *, online, **kwargs):
         validations.append(repo.root)
-        return real_validate(repo, online=online)
+        return real_validate(repo, online=online, **kwargs)
 
     def forbidden(*args, **kwargs):
         pytest.fail("check mode must not commit, finish or run after_commit")
