@@ -226,6 +226,62 @@ def test_duplicate_orphan_and_unsupported_stay_ineligible(mini_repo):
     assert opened.items == [] and opened.diagnostics == []
 
 
+def test_a_bold_label_inside_an_answer_is_not_a_question(mini_repo):
+    """A line-leading bold label inside a details answer stays answer text.
+
+    Shaped like the AML L09 bank's D6, whose answer opens with
+    `**L1 (Lasso)**`: the item survives with its whole answer and no `L1`
+    question is invented (UI audit PRA-01, 2026-12-05).
+    """
+    from learning_os.domain.practice import extract_items
+
+    bank = """\
+**D5.** Explain how high `λ` reduces variance.
+
+<details><summary>Solution</summary>
+
+High `λ` shrinks the weights.
+</details>
+
+**D6.** L1 vs L2: which zeroes weights, and why geometrically?
+
+<details><summary>Solution</summary>
+
+**L1 (Lasso)** zeroes them: its constraint region has corners on the axes.
+**L2 (Ridge)** has a round region, so weights become small but nonzero.
+</details>
+
+**D7.** Describe dropout.
+
+<details><summary>Solution</summary>
+
+Train: drop nodes. **Test: all nodes kept.**
+</details>
+"""
+    result = extract_items("note-bank", "exercise-bank", bank)
+    assert not result.diagnostics, result.diagnostics
+    assert [item.label for item in result.items] == ["D5", "D6", "D7"]
+    d6 = next(item for item in result.items if item.label == "D6")
+    assert d6.solution.startswith("**L1 (Lasso)** zeroes them")
+    assert "**L2 (Ridge)**" in d6.solution
+
+
+def test_a_mock_exam_may_head_its_key_solutions(mini_repo):
+    from learning_os.domain.practice import extract_items
+
+    aliased = MOCK.replace("# ANSWER KEY", "# Solutions")
+    result = extract_items("note-c", "mock-exam", aliased)
+    assert not result.diagnostics, result.diagnostics
+    assert [item.item_id for item in result.items] == ["note-c#A1", "note-c#A2"]
+    assert result.items[0].solution == "**A1. First keyed answer**"
+    both = extract_items("note-c", "mock-exam", MOCK + "\n# Solutions\n")
+    assert both.items == []
+    assert [d.reason for d in both.diagnostics] == ["multiple key formats"]
+    # The alias belongs to mock exams only; a bank keeps its own dialects.
+    bank = extract_items("note-a", "exercise-bank", BANK_SOLUTION + "\n# Solutions\n")
+    assert [item.label for item in bank.items] == ["A1", "A2"]
+
+
 def test_source_matched_record_and_context_round_trip(mini_repo):
     _note(mini_repo, "note-practice-bank", "exercise-bank", BANK_SOLUTION)
     binding = _binding(mini_repo)
@@ -378,6 +434,25 @@ def test_one_problem_item_does_not_block_its_siblings(mini_repo):
 
     checked = checked_practice_by_note(load_repo(mini_repo))
     assert [e.item.item_id for e in checked["note-practice-bank"]] == ["note-practice-bank#A1"]
+
+
+def test_practice_context_places_items_and_skipped_entries_on_note_lines(mini_repo):
+    """The app opens the note at an item's question without parsing Markdown.
+
+    Core reports each item's 1-based file line and each diagnostic as a
+    label, reason and line (UI audit PRA-04/PRA-05, 2026-12-05).
+    """
+    body = BANK_SOLUTION + "\n**A3. Unanswered and not marked open**\n"
+    path = _note(mini_repo, "note-practice-bank", "exercise-bank", body)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    data = json.loads(run_los(mini_repo, "practice-context", "note-practice-bank").stdout)
+    placed = {item["label"]: item["line"] for item in data["items"]}
+    assert lines[placed["A1"] - 1].startswith("**A1. What is 2+2?**")
+    assert lines[placed["A2"] - 1].startswith("**A2. What is 3+3?**")
+    [skipped] = data["skipped"]
+    assert skipped["label"] == "A3" and skipped["reason"] == "labeled item has no details answer"
+    assert lines[skipped["line"] - 1].startswith("**A3. Unanswered")
+    assert data["diagnostics"] == ["A3: labeled item has no details answer"]
 
 
 def test_cross_checked_and_unquoted_source_matched_are_refused(mini_repo):

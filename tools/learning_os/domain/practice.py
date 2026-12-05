@@ -11,6 +11,12 @@ exam keys. Item IDs are `<note-id>#<label>`; duplicate labels, ambiguous
 pairings, orphan answers and unsupported markup produce deterministic
 diagnostics and stay ineligible. There is no ordinal fallback and no
 wholesale note conversion.
+
+In the details dialects a question starts only at a bold label outside every
+`<details>` block: answer text such as a line-leading `**L1 (Lasso)**` is part
+of its answer, never another question. A mock exam may head its key
+`# Solutions` instead of `# ANSWER KEY`; the heading names the same keyed
+dialect and is recognised only in `mock-exam` notes.
 """
 
 from __future__ import annotations
@@ -27,6 +33,8 @@ _KEY_DIALECTS = {
     "# ANSWER KEY": "mock-keyed",
     "## Solutions and marking guide": "timed-exam",
 }
+#: Key headings a `mock-exam` note may use in place of `# ANSWER KEY`.
+_MOCK_KEY_ALIASES = {"# Solutions": "mock-keyed"}
 
 _BOLD = re.compile(rf"^\*\*({LABEL})(?=[.)\s])", re.MULTILINE)
 _AML_KEY = re.compile(rf"^(?:#{{2,4}}\s+|\*\*)({LABEL})(?=[.)\s])", re.MULTILINE)
@@ -37,6 +45,7 @@ _DETAILS = re.compile(
     r"<details>\s*<summary>(solution|answer)</summary>\s*(.*?)\s*</details>",
     re.IGNORECASE | re.DOTALL,
 )
+_DETAILS_SPAN = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -89,8 +98,20 @@ def _kind(prompt: str, solution: str) -> str:
         and collapsed_prompt and collapsed_solution else "worked"
 
 
-def _split_blocks(text: str, pattern: re.Pattern[str], prefix: str = "") -> dict[str, str]:
+def _label_matches(text: str, pattern: re.Pattern[str],
+                   outside_details: bool = False) -> list[re.Match[str]]:
+    """Label matches, optionally skipping those inside `<details>` blocks."""
     matches = list(pattern.finditer(text))
+    if not outside_details:
+        return matches
+    spans = [(span.start(), span.end()) for span in _DETAILS_SPAN.finditer(text)]
+    return [match for match in matches
+            if not any(start < match.start() < end for start, end in spans)]
+
+
+def _split_blocks(text: str, pattern: re.Pattern[str], prefix: str = "",
+                  outside_details: bool = False) -> dict[str, str]:
+    matches = _label_matches(text, pattern, outside_details)
     result: dict[str, str] = {}
     for i, match in enumerate(matches):
         label = prefix + match.group(1)
@@ -101,9 +122,10 @@ def _split_blocks(text: str, pattern: re.Pattern[str], prefix: str = "") -> dict
     return result
 
 
-def _label_counts(text: str, pattern: re.Pattern[str]) -> dict[str, int]:
+def _label_counts(text: str, pattern: re.Pattern[str],
+                  outside_details: bool = False) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for match in pattern.finditer(text):
+    for match in _label_matches(text, pattern, outside_details):
         counts[match.group(1)] = counts.get(match.group(1), 0) + 1
     return counts
 
@@ -132,8 +154,8 @@ def _join_pairs(note_id: str, dialect: str,
 
 
 def _details(note_id: str, text: str, out: Extraction) -> None:
-    counts = _label_counts(text, _BOLD)
-    blocks = _split_blocks(text, _BOLD)
+    counts = _label_counts(text, _BOLD, outside_details=True)
+    blocks = _split_blocks(text, _BOLD, outside_details=True)
     for label, count in sorted(counts.items()):
         if count > 1:
             out.diagnostics.append(PracticeDiagnostic(
@@ -175,8 +197,8 @@ def _unique_blocks(note_id: str, text: str, pattern: re.Pattern[str],
     return blocks
 
 
-def _aml(note_id: str, text: str, out: Extraction) -> None:
-    before, after = text.split("# ANSWER KEY", 1)
+def _aml(note_id: str, text: str, out: Extraction, heading: str) -> None:
+    before, after = text.split(heading, 1)
     _join_pairs(note_id, "mock-keyed",
                 _unique_blocks(note_id, before, _AML_KEY, out),
                 _unique_blocks(note_id, after, _AML_KEY, out), out)
@@ -196,18 +218,45 @@ def _icop(note_id: str, text: str, out: Extraction) -> None:
     _join_pairs(note_id, "timed-exam", questions, solutions, out)
 
 
+def item_offset(body: str, item: PracticeItem) -> int | None:
+    """Character offset of an extracted item's question in ``body``.
+
+    Every prompt is a slice of the body that starts at its own label, and a
+    label appears once among extracted items, so the first occurrence is the
+    item's own question.
+    """
+    index = body.find(item.prompt)
+    return index if index >= 0 else None
+
+
+def label_offset(body: str, label: str | None) -> int | None:
+    """Character offset of the first line that labels ``label``, if any."""
+    if not label:
+        return None
+    if label.startswith("F") and label[1:].isdigit():
+        candidates = [(m, "F" + m.group(1)) for m in _FOLLOWUP_Q.finditer(body)]
+    else:
+        candidates = [(m, m.group(1)) for pattern in (_AML_KEY, _TIMED)
+                      for m in pattern.finditer(body)]
+    starts = [match.start() for match, found in candidates if found == label]
+    return min(starts) if starts else None
+
+
 def extract_items(note_id: str, role: str | None, body: str) -> Extraction:
     """Extract one note's items; roles outside the practice set yield none."""
     out = Extraction()
     if role not in PRACTICE_ROLES:
         return out
     text = body or ""
-    key_dialects = {_KEY_DIALECTS[line] for line in text.splitlines()
-                    if line in _KEY_DIALECTS}
-    if len(key_dialects) > 1:
+    headings = dict(_KEY_DIALECTS)
+    if role == "mock-exam":
+        headings.update(_MOCK_KEY_ALIASES)
+    key_headings = [line for line in text.splitlines() if line in headings]
+    key_dialects = {headings[line] for line in key_headings}
+    if len(key_dialects) > 1 or len(set(key_headings)) > 1:
         out.diagnostics.append(PracticeDiagnostic(note_id, None, "multiple key formats"))
     elif key_dialects == {"mock-keyed"}:
-        _aml(note_id, text, out)
+        _aml(note_id, text, out, key_headings[0])
     elif key_dialects == {"timed-exam"}:
         _icop(note_id, text, out)
     elif _BOLD.search(text):

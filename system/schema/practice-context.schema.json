@@ -17,12 +17,27 @@
     "note_revision": { "type": "integer", "minimum": 0 },
     "practice_index_revision": { "type": "integer", "minimum": 0 },
     "diagnostics": { "type": "array", "items": { "type": "string" } },
+    "skipped": {
+      "type": "array",
+      "description": "each diagnostic as its label (null for the whole note), reason and the 1-based note line to open (null when unknown)",
+      "items": { "$ref": "#/$defs/skipped" }
+    },
     "items": {
       "type": "array",
       "items": { "$ref": "#/$defs/item" }
     }
   },
   "$defs": {
+    "skipped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "reason", "line"],
+      "properties": {
+        "label": { "type": ["string", "null"] },
+        "reason": { "type": "string" },
+        "line": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
     "item": {
       "type": "object",
       "additionalProperties": false,
@@ -35,6 +50,11 @@
         "label": { "type": "string" },
         "kind": { "type": "string", "enum": ["flashcard", "worked"] },
         "prompt": { "type": "string" },
+        "line": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "1-based line of the item's question in the note file, for opening the note at it; null when Core cannot place it"
+        },
         "status": {
           "type": "string",
           "enum": [

@@ -23,6 +23,7 @@ from learning_os.domain.practice import (
     PracticeItem,
     content_sha256,
     extract_items,
+    label_offset,
 )
 from learning_os.domain.relations import (
     EvidenceBinding,
@@ -304,6 +305,36 @@ def note_items(repo: Repo, note: Note) -> tuple[list[EffectiveItem], list[str]]:
     diagnostics = [f"{d.label or note.id}: {d.reason}" for d in extraction.diagnostics]
     data = load_sidecar(repo.root)
     return [_effective_item(repo, data, item) for item in extraction.items], diagnostics
+
+
+def note_line(repo: Repo, note: Note, offset: int | None) -> int | None:
+    """1-based line in the note's file for a character offset in its body.
+
+    The body is the file text after its frontmatter, so the file must end
+    with it; anything else (an unreadable file, a body that no longer
+    matches) yields no line rather than a wrong one.
+    """
+    if offset is None:
+        return None
+    path = note.path if note.path.is_absolute() else repo.root / note.path
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.endswith(note.body):
+        return None
+    head = len(text) - len(note.body)
+    return text[:head + offset].count("\n") + 1
+
+
+def skipped_entries(repo: Repo, note: Note) -> list[dict[str, object]]:
+    """Each diagnostic as label, reason and the line to open, for the app."""
+    extraction = extract_items(note.id, note.meta.get("role"), note.body)
+    return [{
+        "label": diagnostic.label,
+        "reason": diagnostic.reason,
+        "line": note_line(repo, note, label_offset(note.body, diagnostic.label)),
+    } for diagnostic in extraction.diagnostics]
 
 
 def checked_practice_by_note(repo: Repo) -> dict[str, list[EffectiveItem]]:

@@ -521,13 +521,24 @@ def build_health_report(root: Path, *, now: dt.datetime | None = None,
     issues = validate(repo, online=False)
     errors = [str(issue) for issue in issues if issue.severity == "E"]
     warnings = [str(issue) for issue in issues if issue.severity == "W"]
+    # The remedy follows the state: a warning-only result has passed and must
+    # not open with an instruction to clear errors it does not have.
+    if errors:
+        remedy = ("Clear every error before a live canonical transaction. Warnings "
+                  "stay visible and never block.")
+    elif warnings:
+        remedy = ("Validation passed: no errors. Warnings are advisories; they stay "
+                  "visible and never block. The first 20 are listed in this check's "
+                  "details, and `.venv/bin/python tools/warning_baseline.py --check` "
+                  "refuses only a NEW one.")
+    else:
+        remedy = "Validation passed with no errors or warnings."
+    summary = (f"Validation found {len(errors)} error(s) and {len(warnings)} warning(s)."
+               if errors else
+               f"Validation passed: no errors, {len(warnings)} warning(s).")
     checks.append(_check(
         "validation", "error" if errors else ("warning" if warnings else "ok"),
-        f"Validation found {len(errors)} error(s) and {len(warnings)} warning(s).",
-        "core",
-        "Clear every error before a live canonical transaction. Warnings stay "
-        "visible and never block; `.venv/bin/python tools/warning_baseline.py --check` "
-        "is what refuses a NEW one.",
+        summary, "core", remedy,
         errors=errors[:20], warnings=warnings[:20],
     ))
 

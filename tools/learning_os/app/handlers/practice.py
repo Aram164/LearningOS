@@ -21,7 +21,7 @@ from learning_os.domain.failures import (
     NotFound,
     WriteRefused,
 )
-from learning_os.domain.practice import content_sha256, extract_items
+from learning_os.domain.practice import content_sha256, extract_items, item_offset
 from learning_os.domain.relations import EvidenceBinding
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_gateway_request
@@ -37,8 +37,10 @@ from learning_os.store.practice import (
     dump_sidecar,
     load_sidecar,
     note_items,
+    note_line,
     row_for,
     sidecar_path,
+    skipped_entries,
     verified_binding,
 )
 from learning_os.store.revisions import artifact_revision
@@ -111,6 +113,7 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
             "label": entry.item.label,
             "kind": entry.item.kind,
             "prompt": entry.item.prompt,
+            "line": note_line(repo, note, item_offset(note.body, entry.item)),
             "status": entry.status,
             "checked": entry.checked,
             "ineligibility": list(entry.reasons),
@@ -130,6 +133,7 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
         "note_revision": artifact_revision(root, note.id),
         "practice_index_revision": artifact_revision(root, ARTIFACT_ID),
         "diagnostics": diagnostics,
+        "skipped": skipped_entries(repo, note),
         "items": items,
     }
     validate_contract(root, "practice-context.schema.json", result)
