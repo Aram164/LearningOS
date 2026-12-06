@@ -41,11 +41,22 @@ _AML_KEY = re.compile(rf"^(?:#{{2,4}}\s+|\*\*)({LABEL})(?=[.)\s])", re.MULTILINE
 _TIMED = re.compile(r"^### (Q[1-5])(?:\.| solution)", re.MULTILINE)
 _FOLLOWUP_Q = re.compile(r"^([1-7])\. \*\*", re.MULTILINE)
 _FOLLOWUP_A = re.compile(r"^([1-7])\. ", re.MULTILINE)
-_DETAILS = re.compile(
-    r"<details>\s*<summary>(solution|answer)</summary>\s*(.*?)\s*</details>",
+_DETAILS_OPEN = re.compile(r"<details(?:\s[^>]*)?>", re.IGNORECASE)
+_DETAILS_CLOSE = re.compile(r"</details\s*>", re.IGNORECASE)
+_DETAILS_SUMMARY = re.compile(
+    r"^\s*<summary>\s*(solution|answer)\s*</summary>\s*",
     re.IGNORECASE | re.DOTALL,
 )
-_DETAILS_SPAN = re.compile(r"<details\b.*?</details>", re.IGNORECASE | re.DOTALL)
+_DETAILS_ANY_TAG = re.compile(r"<details(?:\s[^>]*)?>|</details\s*>", re.IGNORECASE)
+_FENCE_OPEN = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+
+
+@dataclass(frozen=True)
+class _DetailsSpan:
+    outer_start: int
+    outer_end: int
+    inner_start: int
+    inner_end: int
 
 
 @dataclass(frozen=True)
@@ -57,6 +68,7 @@ class PracticeItem:
     solution: str
     kind: str  # 'flashcard' | 'worked'
     dialect: str
+    offset: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +76,7 @@ class PracticeDiagnostic:
     note_id: str
     label: str | None
     reason: str
+    offset: int | None = None
 
 
 @dataclass
@@ -98,148 +111,321 @@ def _kind(prompt: str, solution: str) -> str:
         and collapsed_prompt and collapsed_solution else "worked"
 
 
-def _label_matches(text: str, pattern: re.Pattern[str],
-                   outside_details: bool = False) -> list[re.Match[str]]:
-    """Label matches, optionally skipping those inside `<details>` blocks."""
-    matches = list(pattern.finditer(text))
+def _fenced_code_spans(text: str) -> list[tuple[int, int]]:
+    """Character ranges covered by fenced code blocks in ``text``."""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    fence_char: str | None = None
+    fence_len = 0
+    fence_start = 0
+    for line in text.splitlines(keepends=True):
+        line_end = pos + len(line)
+        stripped_eol = line.rstrip("\r\n")
+        if fence_char is None:
+            m = _FENCE_OPEN.match(stripped_eol)
+            if m and not (m.group(1).startswith("`") and "`" in m.group(2)):
+                fence_char = m.group(1)[0]
+                fence_len = len(m.group(1))
+                fence_start = pos
+        else:
+            close_m = re.match(
+                rf"^[ ]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$",
+                stripped_eol,
+            )
+            if close_m:
+                spans.append((fence_start, line_end))
+                fence_char = None
+                fence_len = 0
+        pos = line_end
+    if fence_char is not None:
+        spans.append((fence_start, len(text)))
+    return spans
+
+
+def _slice_spans(
+    spans: list[tuple[int, int]],
+    start: int,
+    length: int,
+) -> list[tuple[int, int]]:
+    end = start + length
+    return [
+        (max(0, s - start), min(length, e - start))
+        for s, e in spans
+        if e > start and s < end
+    ]
+
+
+def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start <= pos < end for start, end in spans)
+
+
+def _scan_details(
+    text: str,
+    code_spans: list[tuple[int, int]],
+) -> tuple[list[_DetailsSpan], list[int]]:
+    """Return balanced top-level `<details>` spans and unclosed opener offsets.
+
+    Uses a balanced stack outside fenced code blocks so nested `<details>`
+    blocks keep their full outer span for both label exclusion and solution
+    extraction, while an unclosed opener in an earlier block stays isolated
+    and never steals a valid `<details>` block later in the note.
+    """
+    stack: list[tuple[int, int]] = []
+    closed_pairs: list[_DetailsSpan] = []
+    for match in _DETAILS_ANY_TAG.finditer(text):
+        if _in_spans(match.start(), code_spans):
+            continue
+        if _DETAILS_OPEN.fullmatch(match.group(0)):
+            stack.append((match.start(), match.end()))
+        elif stack:
+            outer_start, inner_start = stack.pop()
+            closed_pairs.append(
+                _DetailsSpan(
+                    outer_start=outer_start,
+                    outer_end=match.end(),
+                    inner_start=inner_start,
+                    inner_end=match.start(),
+                )
+            )
+    unclosed_starts = [start for start, _end in stack]
+    closed_pairs.sort(key=lambda span: span.outer_start)
+    top_level: list[_DetailsSpan] = []
+    covered_end = -1
+    for span in closed_pairs:
+        if span.outer_start < covered_end:
+            continue
+        top_level.append(span)
+        covered_end = span.outer_end
+    return top_level, unclosed_starts
+
+
+def _label_matches(
+    text: str,
+    pattern: re.Pattern[str],
+    outside_details: bool = False,
+    *,
+    code_spans: list[tuple[int, int]] | None = None,
+    details_spans: list[_DetailsSpan] | None = None,
+) -> list[re.Match[str]]:
+    """Label matches, skipping fenced code and optionally balanced `<details>`."""
+    fences = _fenced_code_spans(text) if code_spans is None else code_spans
+    matches = [m for m in pattern.finditer(text) if not _in_spans(m.start(), fences)]
     if not outside_details:
         return matches
-    spans = [(span.start(), span.end()) for span in _DETAILS_SPAN.finditer(text)]
-    return [match for match in matches
-            if not any(start < match.start() < end for start, end in spans)]
+    if details_spans is None:
+        details_spans, _ = _scan_details(text, fences)
+    ranges = [(span.outer_start, span.outer_end) for span in details_spans]
+    return [m for m in matches if not any(start <= m.start() < end for start, end in ranges)]
 
 
-def _split_blocks(text: str, pattern: re.Pattern[str], prefix: str = "",
-                  outside_details: bool = False) -> dict[str, str]:
-    matches = _label_matches(text, pattern, outside_details)
-    result: dict[str, str] = {}
+def _split_blocks(
+    text: str,
+    pattern: re.Pattern[str],
+    prefix: str = "",
+    outside_details: bool = False,
+    base_offset: int = 0,
+    *,
+    code_spans: list[tuple[int, int]] | None = None,
+    details_spans: list[_DetailsSpan] | None = None,
+) -> dict[str, tuple[str, int, int]]:
+    matches = _label_matches(
+        text, pattern, outside_details, code_spans=code_spans, details_spans=details_spans,
+    )
+    result: dict[str, tuple[str, int, int]] = {}
     for i, match in enumerate(matches):
         label = prefix + match.group(1)
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        block = re.split(r"^#{1,2} |^---\s*$", text[match.start():end],
-                         maxsplit=1, flags=re.MULTILINE)[0]
-        result[label] = block.strip()
+        raw_block = re.split(
+            r"^#{1,2} |^---\s*$", text[match.start():end], maxsplit=1, flags=re.MULTILINE,
+        )[0]
+        block = raw_block.strip()
+        block_end = match.start() + len(raw_block)
+        result[label] = (block, base_offset + match.start(), block_end)
     return result
 
 
-def _label_counts(text: str, pattern: re.Pattern[str],
-                  outside_details: bool = False) -> dict[str, int]:
+def _label_counts(
+    text: str,
+    pattern: re.Pattern[str],
+    outside_details: bool = False,
+    base_offset: int = 0,
+    *,
+    code_spans: list[tuple[int, int]] | None = None,
+    details_spans: list[_DetailsSpan] | None = None,
+) -> tuple[dict[str, int], dict[str, int]]:
     counts: dict[str, int] = {}
-    for match in _label_matches(text, pattern, outside_details):
-        counts[match.group(1)] = counts.get(match.group(1), 0) + 1
-    return counts
+    first_offsets: dict[str, int] = {}
+    for match in _label_matches(
+        text, pattern, outside_details, code_spans=code_spans, details_spans=details_spans,
+    ):
+        label = match.group(1)
+        counts[label] = counts.get(label, 0) + 1
+        first_offsets.setdefault(label, base_offset + match.start())
+    return counts, first_offsets
 
 
-def _join_pairs(note_id: str, dialect: str,
-                questions: dict[str, str], solutions: dict[str, str],
-                out: Extraction) -> None:
+def _join_pairs(
+    note_id: str,
+    dialect: str,
+    questions: dict[str, tuple[str, int]],
+    solutions: dict[str, tuple[str, int]],
+    out: Extraction,
+) -> None:
     for label in sorted(set(questions) | set(solutions)):
         if label not in questions:
+            _sol_text, sol_off = solutions[label]
             out.diagnostics.append(PracticeDiagnostic(
-                note_id, label, "orphan answer with no question"))
+                note_id, label, "orphan answer with no question", offset=sol_off))
             continue
+        prompt, q_off = questions[label]
         if label not in solutions:
             out.diagnostics.append(PracticeDiagnostic(
-                note_id, label, "question with no keyed answer"))
+                note_id, label, "question with no keyed answer", offset=q_off))
             continue
-        prompt, solution = questions[label], solutions[label]
+        solution, _sol_off = solutions[label]
         if not prompt.strip() or not solution.strip():
             out.diagnostics.append(PracticeDiagnostic(
-                note_id, label, "empty prompt or solution"))
+                note_id, label, "empty prompt or solution", offset=q_off))
             continue
         out.items.append(PracticeItem(
             item_id=f"{note_id}#{label}", note_id=note_id, label=label,
             prompt=prompt.strip(), solution=solution.strip(),
-            kind=_kind(prompt, solution), dialect=dialect))
+            kind=_kind(prompt, solution), dialect=dialect, offset=q_off))
 
 
-def _details(note_id: str, text: str, out: Extraction) -> None:
-    counts = _label_counts(text, _BOLD, outside_details=True)
-    blocks = _split_blocks(text, _BOLD, outside_details=True)
+def _details(
+    note_id: str,
+    text: str,
+    out: Extraction,
+    *,
+    code_spans: list[tuple[int, int]],
+    details_spans: list[_DetailsSpan],
+    unclosed_starts: list[int],
+) -> None:
+    counts, first_offsets = _label_counts(
+        text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+    )
+    blocks = _split_blocks(
+        text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+    )
     for label, count in sorted(counts.items()):
         if count > 1:
             out.diagnostics.append(PracticeDiagnostic(
-                note_id, label, "duplicate label"))
-    for label, block in sorted(blocks.items()):
+                note_id, label, "duplicate label", offset=first_offsets[label]))
+    for label, (block, block_start, block_end) in sorted(blocks.items()):
         if counts.get(label, 0) > 1:
             continue
-        matches = list(_DETAILS.finditer(block))
-        if not matches:
+        if any(block_start <= opener < block_end for opener in unclosed_starts):
+            out.diagnostics.append(PracticeDiagnostic(
+                note_id, label, "malformed question or key", offset=block_start))
+            continue
+        block_spans = [
+            span for span in details_spans
+            if block_start <= span.outer_start and span.outer_end <= block_end
+        ]
+        answer_matches: list[tuple[_DetailsSpan, str, str]] = []
+        for span in block_spans:
+            inner = text[span.inner_start:span.inner_end]
+            summary_m = _DETAILS_SUMMARY.match(inner)
+            if summary_m:
+                answer_matches.append(
+                    (span, summary_m.group(1).lower(), inner[summary_m.end():].strip()),
+                )
+        if not answer_matches:
             if "[open]" not in block.splitlines()[0]:
                 out.diagnostics.append(PracticeDiagnostic(
-                    note_id, label, "labeled item has no details answer"))
+                    note_id, label, "labeled item has no details answer", offset=block_start))
             continue
-        if len(matches) != 1:
-            out.diagnostics.append(PracticeDiagnostic(note_id, label, "multiple details answers"))
-            continue
-        match = matches[0]
-        prompt = block[:match.start()].strip()
-        solution = match.group(2).strip()
-        if not prompt or not solution or "<details>" in prompt:
+        if len(answer_matches) != 1:
             out.diagnostics.append(PracticeDiagnostic(
-                note_id, label, "malformed question or key"))
+                note_id, label, "multiple details answers", offset=block_start))
             continue
-        dialect = ("details-solution" if match.group(1).lower() == "solution"
+        span, kind_header, solution = answer_matches[0]
+        prompt = text[block_start:span.outer_start].strip()
+        prior_details = any(other.outer_start < span.outer_start for other in block_spans)
+        if not prompt or not solution or prior_details:
+            out.diagnostics.append(PracticeDiagnostic(
+                note_id, label, "malformed question or key", offset=block_start))
+            continue
+        dialect = ("details-solution" if kind_header == "solution"
                    else "details-answer")
         out.items.append(PracticeItem(
             item_id=f"{note_id}#{label}", note_id=note_id, label=label,
             prompt=prompt, solution=solution,
-            kind=_kind(prompt, solution), dialect=dialect))
+            kind=_kind(prompt, solution), dialect=dialect, offset=block_start))
 
 
-def _unique_blocks(note_id: str, text: str, pattern: re.Pattern[str],
-                   out: Extraction, prefix: str = "") -> dict[str, str]:
-    blocks = _split_blocks(text, pattern, prefix)
-    for label, count in _label_counts(text, pattern).items():
+def _unique_blocks(
+    note_id: str,
+    text: str,
+    pattern: re.Pattern[str],
+    out: Extraction,
+    prefix: str = "",
+    base_offset: int = 0,
+    *,
+    code_spans: list[tuple[int, int]] | None = None,
+) -> dict[str, tuple[str, int]]:
+    raw_blocks = _split_blocks(
+        text, pattern, prefix, base_offset=base_offset,
+        code_spans=_slice_spans(code_spans, base_offset, len(text)) if code_spans is not None else None,
+    )
+    blocks: dict[str, tuple[str, int]] = {
+        label: (block, offset) for label, (block, offset, _end) in raw_blocks.items()
+    }
+    counts, first_offsets = _label_counts(
+        text, pattern, base_offset=base_offset,
+        code_spans=_slice_spans(code_spans, base_offset, len(text)) if code_spans is not None else None,
+    )
+    for label, count in counts.items():
         if count > 1:
-            out.diagnostics.append(PracticeDiagnostic(note_id, prefix + label, "duplicate label"))
-            blocks.pop(prefix + label)
+            out.diagnostics.append(PracticeDiagnostic(
+                note_id, prefix + label, "duplicate label", offset=first_offsets[label]))
+            blocks.pop(prefix + label, None)
     return blocks
 
 
-def _aml(note_id: str, text: str, out: Extraction, heading: str) -> None:
+def _aml(
+    note_id: str,
+    text: str,
+    out: Extraction,
+    heading: str,
+    *,
+    code_spans: list[tuple[int, int]],
+) -> None:
     before, after = text.split(heading, 1)
+    after_base = len(before) + len(heading)
     _join_pairs(note_id, "mock-keyed",
-                _unique_blocks(note_id, before, _AML_KEY, out),
-                _unique_blocks(note_id, after, _AML_KEY, out), out)
+                _unique_blocks(note_id, before, _AML_KEY, out, base_offset=0, code_spans=code_spans),
+                _unique_blocks(note_id, after, _AML_KEY, out, base_offset=after_base, code_spans=code_spans),
+                out)
 
 
-def _icop(note_id: str, text: str, out: Extraction) -> None:
-    before, after = text.split("## Solutions and marking guide", 1)
+def _icop(
+    note_id: str,
+    text: str,
+    out: Extraction,
+    *,
+    code_spans: list[tuple[int, int]],
+) -> None:
+    heading = "## Solutions and marking guide"
+    before, after = text.split(heading, 1)
+    after_base = len(before) + len(heading)
     timed, optional, follow = before.partition("## Optional examiner follow-ups")
+    follow_base = len(timed) + len(optional)
     scored, follow_key, sketches = after.partition("## Follow-up solution sketches")
+    sketches_base = after_base + len(scored) + len(follow_key)
     if bool(optional) != bool(follow_key):
         out.diagnostics.append(PracticeDiagnostic(note_id, None, "incomplete optional exam sections"))
         return
-    questions = {**_unique_blocks(note_id, timed, _TIMED, out),
-                 **_unique_blocks(note_id, follow, _FOLLOWUP_Q, out, "F")}
-    solutions = {**_unique_blocks(note_id, scored, _TIMED, out),
-                 **_unique_blocks(note_id, sketches, _FOLLOWUP_A, out, "F")}
+    questions = {
+        **_unique_blocks(note_id, timed, _TIMED, out, base_offset=0, code_spans=code_spans),
+        **_unique_blocks(note_id, follow, _FOLLOWUP_Q, out, "F", base_offset=follow_base, code_spans=code_spans),
+    }
+    solutions = {
+        **_unique_blocks(note_id, scored, _TIMED, out, base_offset=after_base, code_spans=code_spans),
+        **_unique_blocks(note_id, sketches, _FOLLOWUP_A, out, "F", base_offset=sketches_base, code_spans=code_spans),
+    }
     _join_pairs(note_id, "timed-exam", questions, solutions, out)
-
-
-def item_offset(body: str, item: PracticeItem) -> int | None:
-    """Character offset of an extracted item's question in ``body``.
-
-    Every prompt is a slice of the body that starts at its own label, and a
-    label appears once among extracted items, so the first occurrence is the
-    item's own question.
-    """
-    index = body.find(item.prompt)
-    return index if index >= 0 else None
-
-
-def label_offset(body: str, label: str | None) -> int | None:
-    """Character offset of the first line that labels ``label``, if any."""
-    if not label:
-        return None
-    if label.startswith("F") and label[1:].isdigit():
-        candidates = [(m, "F" + m.group(1)) for m in _FOLLOWUP_Q.finditer(body)]
-    else:
-        candidates = [(m, m.group(1)) for pattern in (_AML_KEY, _TIMED)
-                      for m in pattern.finditer(body)]
-    starts = [match.start() for match, found in candidates if found == label]
-    return min(starts) if starts else None
 
 
 def extract_items(note_id: str, role: str | None, body: str) -> Extraction:
@@ -248,22 +434,36 @@ def extract_items(note_id: str, role: str | None, body: str) -> Extraction:
     if role not in PRACTICE_ROLES:
         return out
     text = body or ""
+    code_spans = _fenced_code_spans(text)
     headings = dict(_KEY_DIALECTS)
     if role == "mock-exam":
         headings.update(_MOCK_KEY_ALIASES)
-    key_headings = [line for line in text.splitlines() if line in headings]
+    key_headings: list[str] = []
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        if not _in_spans(pos, code_spans) and stripped in headings:
+            key_headings.append(stripped)
+        pos += len(line)
     key_dialects = {headings[line] for line in key_headings}
     if len(key_dialects) > 1 or len(set(key_headings)) > 1:
         out.diagnostics.append(PracticeDiagnostic(note_id, None, "multiple key formats"))
     elif key_dialects == {"mock-keyed"}:
-        _aml(note_id, text, out, key_headings[0])
+        _aml(note_id, text, out, key_headings[0], code_spans=code_spans)
     elif key_dialects == {"timed-exam"}:
-        _icop(note_id, text, out)
-    elif _BOLD.search(text):
-        _details(note_id, text, out)
+        _icop(note_id, text, out, code_spans=code_spans)
     else:
-        out.diagnostics.append(PracticeDiagnostic(
-            note_id, None, "unsupported markup"))
+        details_spans, unclosed_starts = _scan_details(text, code_spans)
+        if _label_matches(
+            text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+        ):
+            _details(
+                note_id, text, out,
+                code_spans=code_spans, details_spans=details_spans, unclosed_starts=unclosed_starts,
+            )
+        else:
+            out.diagnostics.append(PracticeDiagnostic(
+                note_id, None, "unsupported markup"))
     out.items.sort(key=lambda item: item.item_id.encode("utf-8"))
     out.diagnostics.sort(key=lambda d: (d.label or "", d.reason))
     return out

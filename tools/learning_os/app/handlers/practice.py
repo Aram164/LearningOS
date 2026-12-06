@@ -21,7 +21,7 @@ from learning_os.domain.failures import (
     NotFound,
     WriteRefused,
 )
-from learning_os.domain.practice import content_sha256, extract_items, item_offset
+from learning_os.domain.practice import content_sha256, extract_items
 from learning_os.domain.relations import EvidenceBinding
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_gateway_request
@@ -36,11 +36,9 @@ from learning_os.store.practice import (
     current_material_digest,
     dump_sidecar,
     load_sidecar,
-    note_items,
-    note_line,
+    note_context_entries,
     row_for,
     sidecar_path,
-    skipped_entries,
     verified_binding,
 )
 from learning_os.store.revisions import artifact_revision
@@ -96,24 +94,24 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
         raise NotFound(
             "note", request["note_id"], repo.notes,
             site="practice.context.unknown-note")
-    effective, diagnostics = note_items(repo, note)
+    entries, diagnostics, skipped = note_context_entries(repo, note)
     if request.get("item_id"):
-        matched = [row for row in effective if row.item.item_id == request["item_id"]]
+        matched = [(row, line) for row, line in entries if row.item.item_id == request["item_id"]]
         if not matched:
             raise NotFound(
                 "practice item", request["item_id"],
-                [entry.item.item_id for entry in effective],
+                [entry.item.item_id for entry, _line in entries],
                 site="practice.context.unknown-item")
-        effective = matched
+        entries = matched
     items = []
-    for entry in effective:
+    for entry, line in entries:
         row = entry.row
         items.append({
             "item_id": entry.item.item_id,
             "label": entry.item.label,
             "kind": entry.item.kind,
             "prompt": entry.item.prompt,
-            "line": note_line(repo, note, item_offset(note.body, entry.item)),
+            "line": line,
             "status": entry.status,
             "checked": entry.checked,
             "ineligibility": list(entry.reasons),
@@ -133,7 +131,7 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
         "note_revision": artifact_revision(root, note.id),
         "practice_index_revision": artifact_revision(root, ARTIFACT_ID),
         "diagnostics": diagnostics,
-        "skipped": skipped_entries(repo, note),
+        "skipped": skipped,
         "items": items,
     }
     validate_contract(root, "practice-context.schema.json", result)

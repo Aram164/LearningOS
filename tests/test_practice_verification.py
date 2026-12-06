@@ -710,3 +710,142 @@ def test_verified_binding_handles_dotted_dir_and_mismatched_file(mini_repo):
     sources_data["sources"][0]["material"] = "material://source-demo-book.v2/other.pdf"
     sources_path.write_text(yaml.safe_dump(sources_data, sort_keys=False), encoding="utf-8")
     assert verified_binding(load_repo(mini_repo), binding) == "binding PDF does not match the registered source file"
+
+
+def test_extraction_balanced_details_fences_and_direct_offsets(mini_repo):
+    from learning_os.domain.practice import content_sha256, extract_items
+
+    # Bold-only-inside-<details> and bold-only-inside-fenced-code emit unsupported markup.
+    inside_only = """\
+Just narrative text.
+<details><summary>Solution</summary>
+
+**L1.** Hidden inside details only.
+</details>
+
+```markdown
+**A1. Inside fence only**
+<details><summary>Solution</summary>Fenced</details>
+```
+"""
+    diag_only = extract_items("note-inside-only", "exercise-bank", inside_only)
+    assert diag_only.items == []
+    assert [(d.label, d.reason) for d in diag_only.diagnostics] == [(None, "unsupported markup")]
+
+    # Inside-<details> bold labels neither duplicate nor shift outside skipped label lines.
+    inside_dup = """\
+**L1. Real outer unanswered**
+
+**D6. Real question?**
+<details><summary>Solution</summary>
+
+**L1.** Comparison inside solution
+**L1.** Repeated inside solution
+</details>
+"""
+    dup_res = extract_items("note-inside-dup", "exercise-bank", inside_dup)
+    assert [i.item_id for i in dup_res.items] == ["note-inside-dup#D6"]
+    assert [(d.label, d.reason) for d in dup_res.diagnostics] == [("L1", "labeled item has no details answer")]
+    assert dup_res.diagnostics[0].offset == inside_dup.index("**L1. Real outer unanswered**")
+
+    # Nested closed <details> preserves full answer & nested bold stays excluded;
+    # unclosed <details> in A1 stays malformed without hiding sibling A2;
+    # fenced <details> inside question prompt is ignored cleanly.
+    complex_bank = """\
+**A1. Broken question?**
+<details><summary>Solution</summary>
+Unclosed outer answer
+<details><summary>Inner</summary>**X1.** inner note</details>
+
+**A2. Valid nested answer?**
+```html
+<details><summary>Solution</summary>Fake in code fence</details>
+```
+<details><summary>Solution</summary>
+Outer start
+<details><summary>Hint</summary>**H1.** inner bold</details>
+Outer end
+</details>
+"""
+    complex_res = extract_items("note-complex", "exercise-bank", complex_bank)
+    assert [i.item_id for i in complex_res.items] == ["note-complex#A2"]
+    assert [(d.label, d.reason) for d in complex_res.diagnostics] == [("A1", "malformed question or key")]
+    assert complex_res.diagnostics[0].offset == complex_bank.index("**A1. Broken question?**")
+    a2 = complex_res.items[0]
+    assert "Outer start" in a2.solution and "Outer end" in a2.solution
+    assert "<details><summary>Hint</summary>**H1.** inner bold</details>" in a2.solution
+    assert "Fake in code fence" in a2.prompt
+    assert content_sha256(a2.item_id, a2.prompt, a2.solution) == content_sha256("note-complex#A2", a2.prompt, a2.solution)
+
+
+def test_practice_context_places_followup_f1_line_and_reads_note_once(mini_repo, monkeypatch):
+    from pathlib import Path
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.practice import practice_context
+    from learning_os.domain.practice import content_sha256
+    from learning_os.store.fingerprint import snapshot as _snapshot
+
+    exam_with_f1_collision = """\
+## Timed round
+
+Intro prose list before follow-ups:
+1. **Unrelated timed bullet one**
+
+### Q1. Timed question one?
+
+## Optional examiner follow-ups
+
+1. **First follow-up without answer**
+2. **Valid second follow-up?**
+
+## Solutions and marking guide
+
+### Q1. solution
+
+Timed answer one.
+
+## Follow-up solution sketches
+
+2. Second follow-up sketch.
+"""
+    note_path = _note(mini_repo, "note-timed-f1", "mock-exam", exam_with_f1_collision)
+    lines = note_path.read_text(encoding="utf-8").splitlines()
+    snap = _snapshot(mini_repo)
+
+    orig_read_text = Path.read_text
+    note_reads = 0
+
+    def counting_read_text(self, *args, **kwargs):
+        nonlocal note_reads
+        if self.resolve() == note_path.resolve():
+            note_reads += 1
+        return orig_read_text(self, *args, **kwargs)
+
+    ctx = OpContext(
+        root=mini_repo,
+        operation="practice.context",
+        channel="cli",
+        invocation="porcelain",
+        gateway=None,
+    )
+    ctx.repo()
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
+    result = practice_context(ctx, {"note_id": "note-timed-f1", "expected_snapshot": snap}).payload
+    # note.body already loaded by repo loader; note_context_entries reads note_path once total.
+    assert note_reads == 1
+
+    items_by_id = {item["item_id"]: item for item in result["items"]}
+    assert lines[items_by_id["note-timed-f1#Q1"]["line"] - 1] == "### Q1. Timed question one?"
+    assert lines[items_by_id["note-timed-f1#F2"]["line"] - 1] == "2. **Valid second follow-up?**"
+    [skipped_f1] = result["skipped"]
+    assert skipped_f1["label"] == "F1"
+    assert skipped_f1["reason"] == "question with no keyed answer"
+    assert lines[skipped_f1["line"] - 1] == "1. **First follow-up without answer**"
+
+    # Invariance: standard BANK_SOLUTION digests match historical recipe.
+    _note(mini_repo, "note-practice-bank", "exercise-bank", BANK_SOLUTION)
+    bank_res = json.loads(run_los(mini_repo, "practice-context", "note-practice-bank").stdout)
+    assert bank_res["items"][0]["content_sha256"] == content_sha256(
+        "note-practice-bank#A1", "**A1. What is 2+2?**", "4",
+    )

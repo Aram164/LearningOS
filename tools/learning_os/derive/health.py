@@ -548,11 +548,16 @@ def build_health_report(root: Path, *, now: dt.datetime | None = None,
     ]
     route_errors = [str(issue) for issue in route_issues if issue.severity == "E"]
     route_warnings = [str(issue) for issue in route_issues if issue.severity == "W"]
+    route_summary = (
+        f"Route validation found {len(route_errors)} error(s) and "
+        f"{len(route_warnings)} warning(s)."
+        if route_errors else
+        f"Route validation passed: no errors, {len(route_warnings)} warning(s)."
+    )
     checks.append(_check(
         "route-integrity",
         "error" if route_errors else ("warning" if route_warnings else "ok"),
-        f"Route validation found {len(route_errors)} error(s) and "
-        f"{len(route_warnings)} warning(s).",
+        route_summary,
         # The v13 route-identity migration was applied and recorded
         # (system/contracts/data-contract.yaml, generation 13). Sending a
         # reader back to it left the one remedy in this report that could not

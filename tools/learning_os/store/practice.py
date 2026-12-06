@@ -23,7 +23,6 @@ from learning_os.domain.practice import (
     PracticeItem,
     content_sha256,
     extract_items,
-    label_offset,
 )
 from learning_os.domain.relations import (
     EvidenceBinding,
@@ -307,6 +306,25 @@ def note_items(repo: Repo, note: Note) -> tuple[list[EffectiveItem], list[str]]:
     return [_effective_item(repo, data, item) for item in extraction.items], diagnostics
 
 
+def _file_body_layout(repo: Repo, note: Note) -> tuple[str, int] | None:
+    """Raw note file text and frontmatter prefix length when it still ends with ``note.body``."""
+    path = note.path if note.path.is_absolute() else repo.root / note.path
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.endswith(note.body):
+        return None
+    return text, len(text) - len(note.body)
+
+
+def _line_from_layout(layout: tuple[str, int] | None, offset: int | None) -> int | None:
+    if layout is None or offset is None:
+        return None
+    text, head = layout
+    return text[:head + offset].count("\n") + 1
+
+
 def note_line(repo: Repo, note: Note, offset: int | None) -> int | None:
     """1-based line in the note's file for a character offset in its body.
 
@@ -316,25 +334,44 @@ def note_line(repo: Repo, note: Note, offset: int | None) -> int | None:
     """
     if offset is None:
         return None
-    path = note.path if note.path.is_absolute() else repo.root / note.path
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if not text.endswith(note.body):
-        return None
-    head = len(text) - len(note.body)
-    return text[:head + offset].count("\n") + 1
+    return _line_from_layout(_file_body_layout(repo, note), offset)
 
 
 def skipped_entries(repo: Repo, note: Note) -> list[dict[str, object]]:
     """Each diagnostic as label, reason and the line to open, for the app."""
     extraction = extract_items(note.id, note.meta.get("role"), note.body)
+    layout = (
+        _file_body_layout(repo, note)
+        if any(d.offset is not None for d in extraction.diagnostics)
+        else None
+    )
     return [{
         "label": diagnostic.label,
         "reason": diagnostic.reason,
-        "line": note_line(repo, note, label_offset(note.body, diagnostic.label)),
+        "line": _line_from_layout(layout, diagnostic.offset),
     } for diagnostic in extraction.diagnostics]
+
+
+def note_context_entries(
+    repo: Repo,
+    note: Note,
+) -> tuple[list[tuple[EffectiveItem, int | None]], list[str], list[dict[str, object]]]:
+    """Extract items, effective verification rows, diagnostics and 1-based lines in one pass."""
+    extraction = extract_items(note.id, note.meta.get("role"), note.body)
+    data = load_sidecar(repo.root)
+    needs_lines = bool(extraction.items) or any(d.offset is not None for d in extraction.diagnostics)
+    layout = _file_body_layout(repo, note) if needs_lines else None
+    entries = [
+        (_effective_item(repo, data, item), _line_from_layout(layout, item.offset))
+        for item in extraction.items
+    ]
+    diagnostics = [f"{d.label or note.id}: {d.reason}" for d in extraction.diagnostics]
+    skipped: list[dict[str, object]] = [{
+        "label": diagnostic.label,
+        "reason": diagnostic.reason,
+        "line": _line_from_layout(layout, diagnostic.offset),
+    } for diagnostic in extraction.diagnostics]
+    return entries, diagnostics, skipped
 
 
 def checked_practice_by_note(repo: Repo) -> dict[str, list[EffectiveItem]]:
