@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090900-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:09:00+01:00'
+snapshot_before: sha256:b5201319689bc5436c31daa5108dfa53ef9ef07ee685cf675238763f9a2037d8
+snapshot_after: sha256:ad8f192677b375a9493453ec5028c6e9aa7ed8f44161feef457836cbffcd04d1
+expected_revisions:
+  source-simple-agents-biomed-paper: 1
+artifact_revisions:
+  source-simple-agents-biomed-paper:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 290d7e2ba1c08e5b2965b4809eb974a23d22b82b053404aa83044435730501d4
+  sha256_after: 73ac41f952de4a4754765dd906c5917ac37e706cdae023df45c317b48ef24a57
+  created: false
+metadata:
+  data_roots_sha256: sha256:ae7b40b0d954ed5ecdab771997e520734d2a29aa0d97e6f9d62a32d49a1787fd
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-simple-agents-biomed-paper-1796544538
+  idempotency_key: c3-attach-simple-agents-biomed-paper
+  intent_sha256: sha256:5cae3e6271ccc07c86cc7a478c9a73fb069e777dd24615949658ad99fdf3d588
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:5cae3e6271ccc07c86cc7a478c9a73fb069e777dd24615949658ad99fdf3d588

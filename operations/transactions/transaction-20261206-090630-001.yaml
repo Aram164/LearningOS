@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090630-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:06:30+01:00'
+snapshot_before: sha256:30ed6057e52fbfd7a4f45c59c121fda32c5a666c6e705a91b71f8b2c177eff38
+snapshot_after: sha256:2de455246d61d186284d05e94e5ce6efaa01983c87bbf3743fbe1b23b3dbe2d6
+expected_revisions:
+  source-mle-star-paper: 1
+artifact_revisions:
+  source-mle-star-paper:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: d304815aa399517715de8c73fcdc74cbb39c44e32da7dda28cbd7d84b02812c0
+  sha256_after: e4b7e9acc435ea5a20876cbf3e3a750f7ac95b1e8d6f839217b5c0235db2b838
+  created: false
+metadata:
+  data_roots_sha256: sha256:e504cf95776b37e0411de2c756c1ed249961c4b7905226ec0bb60f5fa84888d4
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-mle-star-paper-1796544389
+  idempotency_key: c3-attach-mle-star-paper
+  intent_sha256: sha256:c841de91e83aa12225b20e76fee448b1122ea1dab72aa36dddae3eb4f44866ae
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:c841de91e83aa12225b20e76fee448b1122ea1dab72aa36dddae3eb4f44866ae

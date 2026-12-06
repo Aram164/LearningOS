@@ -1,0 +1,44 @@
+title: MLE agents and medical machine learning
+collection_kind: catalogue
+thematic_group_ids:
+- thematic-group-machine-learning
+description: Primary readings for understanding AIDE, auditing benchmark tasks and planning medical MLE
+  experiments.
+entries:
+- source: source-aide-paper
+  group: Foundations
+  why: Algorithm 1 and the draft, debug and improve lifecycle, PDF p. 3.
+- source: source-mle-bench-paper
+  group: Foundations
+  why: Task construction on PDF p. 3 and adapter settings on PDF pp. 16 and 18.
+- source: source-mle-bench-repository
+  group: Foundations
+  why: Compare pinned task preparation and AIDE configuration with the paper.
+- source: source-aira-paper
+  group: Architecture
+  why: Scoped memory on PDF p. 6, candidate selection in section 5.3 and seed sensitivity in Appendix
+    I.
+- source: source-mle-star-paper
+  group: Architecture
+  why: Matched Gemini comparison and leakage or data-use checks on PDF pp. 8 and 11.
+- source: source-rd-agent-paper
+  group: Architecture
+  why: Sample debugging and retrieval ablations.
+- source: source-rex-mle-paper
+  group: Medical benchmarks
+  why: Medical tasks, local evaluation inputs and task-native outcomes on PDF pp. 5–7.
+- source: source-siim-isic-winning-solution
+  group: Medical benchmarks
+  why: Winner's design decisions and evidence on rank ensembling.
+- source: source-medmnist
+  group: Medical benchmarks
+  why: Standardized small medical image datasets and reduced-scope pilots.
+- source: source-simple-agents-biomed-paper
+  group: Medical benchmarks
+  why: Fixed-tool pre- and post-processing experiments on PDF pp. 4–7.
+- source: source-tripod-ai
+  group: Evaluation guidance
+  why: Reporting guidance with a staged XML capture.
+- source: source-probast-ai
+  group: Evaluation guidance
+  why: Bias appraisal, split integrity, calibration and performance measures.

@@ -810,3 +810,45 @@ relations:
   source: source-dekking-mips
   to: concept-hypothesis-testing
   type: applies-in
+- context: The MLE task comprises model and pipeline development, validation, and
+    submission. AIDE turns those lifecycle steps into executable candidate programs
+    (MLE-bench PDF p. 3; AIDE PDF p. 3).
+  from: concept-autonomous-mle-agent
+  source: source-mle-bench-paper
+  to: concept-ml-lifecycle
+  type: builds-on
+- context: An executable MLE agent uses environment actions and observations to edit,
+    execute and evaluate candidate code. MLGym describes the tool interface for an
+    ML research agent (PDF p. 9).
+  from: concept-autonomous-mle-agent
+  source: source-mlgym-paper
+  to: concept-agent-computer-interface
+  type: requires
+- context: Adaptive reuse of validation feedback motivates resampling and a separate
+    evaluation boundary. Cross-validation can improve estimates, while repeated use
+    of the same folds can still overfit them (AIRA §5.3).
+  from: concept-validation-search-overfitting
+  source: source-aira-paper
+  to: concept-cross-validation
+  type: motivates
+- context: Validation-guided agent search can leave good candidates in the trace and
+    select a worse one. AIRA contrasts Val/Val and Val/Test to quantify this issue
+    (§5.3).
+  from: concept-validation-search-overfitting
+  source: source-aira-paper
+  to: concept-autonomous-mle-agent
+  type: applies-in
+- context: Repeated candidate comparisons can favor chance validation gains, analogous
+    to selection after many tests. AIRA exhibits the selection gap; this edge describes
+    the statistical analogy (PDF p. 2, §5.3).
+  from: concept-multiple-testing
+  source: source-aira-paper
+  to: concept-validation-search-overfitting
+  type: motivates
+- context: AIRA shows sibling plans to draft and improve operators and ancestral attempts
+    to the debug operator. The overall operator ablation does not isolate memory’s
+    contribution (PDF p. 6).
+  from: concept-scoped-agent-memory
+  source: source-aira-paper
+  to: concept-autonomous-mle-agent
+  type: applies-in

@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090843-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:08:43+01:00'
+snapshot_before: sha256:6138750113307c91af4315a2f5bde5b7c0ae18543ae1a173fc008a42d0a742d2
+snapshot_after: sha256:b5201319689bc5436c31daa5108dfa53ef9ef07ee685cf675238763f9a2037d8
+expected_revisions:
+  source-rex-mle-paper: 2
+artifact_revisions:
+  source-rex-mle-paper:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 9b953a1fc39e5285d3051eb113e53db92ec7d5d4b4eddb11fba70c0589ecbe1b
+  sha256_after: 290d7e2ba1c08e5b2965b4809eb974a23d22b82b053404aa83044435730501d4
+  created: false
+metadata:
+  data_roots_sha256: sha256:1791b152457926b754c95b635e242907fc9a699d7c892e0e6797715c3bbfb61f
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-rex-mle-paper-1796544522
+  idempotency_key: c3-attach-rex-mle-paper
+  intent_sha256: sha256:d602134fe020561056077076185945a22931557ed5b78eef15fadf3b797b7ca0
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:d602134fe020561056077076185945a22931557ed5b78eef15fadf3b797b7ca0

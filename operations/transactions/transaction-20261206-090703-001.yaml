@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090703-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:07:03+01:00'
+snapshot_before: sha256:751bd51df99c1d1cc268003d21c252a9efeb1f7a24b9c62f2a5fb77b40b2ec9a
+snapshot_after: sha256:16f4f87295273a599ed8663266a9a2c4c48cef14067d690da9dd4d41ff5983ec
+expected_revisions:
+  source-mle-dojo-paper: 1
+artifact_revisions:
+  source-mle-dojo-paper:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 461e12dd22c024ea258369b31ac2041574a5079151b16124cb42f51ae46a0b2f
+  sha256_after: c244d6518628e556952f87edfc02b5a0391dd0da032a82fb63b6aa8658a19c74
+  created: false
+metadata:
+  data_roots_sha256: sha256:230ef7c1de232410256418bdcf7ff16c24f44a45cc5819a4d6e0aa043c45b57e
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-mle-dojo-paper-1796544422
+  idempotency_key: c3-attach-mle-dojo-paper
+  intent_sha256: sha256:27e12effa2c3f3af5c33f255184530864b994a35065da7053821b7132b63f670
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:27e12effa2c3f3af5c33f255184530864b994a35065da7053821b7132b63f670

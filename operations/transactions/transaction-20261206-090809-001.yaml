@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090809-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:08:09+01:00'
+snapshot_before: sha256:a70aa4e2b5055ba88300924ebf67b73e9ee872dbc323d679af3d1fb837178277
+snapshot_after: sha256:fc2ad1adcbd2910e3357b8a4657bc127998204e3191fd80e6f17552a4af544bb
+expected_revisions:
+  source-rd-agent-paper: 2
+artifact_revisions:
+  source-rd-agent-paper:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: ca61f7337d5d09be5560592c8312840876bfa03a93447e5e93d56c25a0a968ff
+  sha256_after: fc9d3a1dfaa47e472a50c1f7ca976efc10b00a3bf078a4597ba3d227bf3cbbed
+  created: false
+metadata:
+  data_roots_sha256: sha256:91a3e4f90b542920994d365bd4402e008160099c4bdb542aa41c1aaaafb46f25
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-rd-agent-paper-1796544488
+  idempotency_key: c3-attach-rd-agent-paper
+  intent_sha256: sha256:e698347234d4a2e20cec3bb24070a7cc4714fb84b99616f2c1bfb718bc463d1d
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:e698347234d4a2e20cec3bb24070a7cc4714fb84b99616f2c1bfb718bc463d1d

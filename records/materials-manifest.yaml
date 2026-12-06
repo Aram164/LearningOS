@@ -9,10 +9,10 @@
 # Excludes symlinks (.flat/), .DS_Store, the generated catalogue
 # (README.md, FILES.txt, INDEX.html) and the per-folder SOURCES.md indexes.
 schema_version: 1
-captured: '2026-10-26'
+captured: '2026-12-06'
 totals:
-  files: 1528
-  bytes: 2124146324
+  files: 1543
+  bytes: 2163096119
 files:
   ? _unsorted/Das gelbe Rechenbuch. Für Ingenieure, Naturwissenschaftler und Mathematiker. Rechenverfahren
     der Höheren Mathematik in... (Peter Furlan) (z-lib.org).pdf
@@ -401,6 +401,45 @@ files:
   data-systems/databases/kleppmann-ddia/Designing Data Intensive Applications - Martin Kleppmann.pdf:
     size: 24975901
     sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+  machine-learning/autonomous-mle/aide-paper/aide-2502.13138.pdf:
+    size: 648632
+    sha256: 5fc52573eab9c8cb568b0c5aab6ee75752d198504babf8278ad23fe3d542cb41
+  machine-learning/autonomous-mle/aira-paper/aira-2507.02554.pdf:
+    size: 2131456
+    sha256: 0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad
+  machine-learning/autonomous-mle/autokaggle-paper/autokaggle-2410.20424.pdf:
+    size: 1773972
+    sha256: 0ff0761eb2b1391f18ca66818e5c4320a8e4002a739dd15ba2f1c9649116ef75
+  machine-learning/autonomous-mle/ds-agent-paper/ds-agent-2402.17453.pdf:
+    size: 1077526
+    sha256: 6c25e6b04eecc3c9d055e6a2aa3a1dd50d1d36b943821f79be0cfbab5e4720db
+  machine-learning/autonomous-mle/ml-master-paper/ml-master-2506.16499.pdf:
+    size: 5945723
+    sha256: 19eab30f386418b9510220a524d982d31cc287aee30da0049698379eea759f12
+  machine-learning/autonomous-mle/mle-bench-paper/mle-bench-2410.07095.pdf:
+    size: 817725
+    sha256: 1dab9a33edeab25ea359c4d6857d03512ccd47ed5782631031cfe8dcbebe7988
+  machine-learning/autonomous-mle/mle-dojo-paper/mle-dojo-2505.07782.pdf:
+    size: 1594967
+    sha256: b1c02b3bdd076e5c9edfc80c429bc92d27b264b70fb8a738c18288a4a419a729
+  machine-learning/autonomous-mle/mle-star-paper/mle-star-2506.15692.pdf:
+    size: 2875763
+    sha256: 94fc141db230cad8acbd440601c89c997bef539df8350876243731ee040ca357
+  machine-learning/autonomous-mle/mlgym-paper/mlgym-2502.14499.pdf:
+    size: 1811246
+    sha256: c734f3727a85a8cb7c4c118eae946a253e93624f32c170b086d14caf1fe857bc
+  machine-learning/autonomous-mle/piml-paper/piml-pmlr-v293-chopde25a.pdf:
+    size: 3845754
+    sha256: 86448a26d90022584414abbd959d0c63263d4757cfedc5a9ca5124338eee64b9
+  machine-learning/autonomous-mle/rd-agent-paper/rd-agent-2505.14738.pdf:
+    size: 981201
+    sha256: 36256d4e8a676259f1091f6b530416615179de2551e347fba55f0f395a0cb140
+  machine-learning/autonomous-mle/rex-mle-paper/rex-mle-pmlr-v315-kenia26a.pdf:
+    size: 2112147
+    sha256: bdd1c279bd9c00b2817b9c9587eabffc072b21034767f2db8277f314b484f648
+  machine-learning/autonomous-mle/simple-agents-biomed-paper/simple-agents-biomed-2512.06006.pdf:
+    size: 10714185
+    sha256: 3e493d89849bfd9d846af17fc05c871fcaa44ef0345465d4a3b12794bcb6985a
   machine-learning/classical/3b1b-neural-networks/transcript/9-Jl0dxWQs8.md:
     size: 26124
     sha256: 191339d7107810d6811b512f6c0370e3dc5083a0ceff39df46e9923f1b4051f8
@@ -975,6 +1014,12 @@ files:
   machine-learning/classical/zacharski-data-mining/Zacharski_Programmers-Guide-to-Data-Mining.pdf:
     size: 145369716
     sha256: df00131839038aef70dac0891950f8741c3bf677a2fa7d841b2065987c412eb7
+  machine-learning/medical-imaging/medmnist/medmnist-v2-2110.14795.pdf:
+    size: 1069891
+    sha256: b5eef98f4108fe741e8bdce0f7ddb74bf88c76e75367276b2d1922ea0a945544
+  machine-learning/medical-imaging/siim-isic-winning-solution/siim-isic-1st-ha-2010.05351.pdf:
+    size: 1549607
+    sha256: 98dfe86635dc04d5df57a9af2dbf33a7f3d3e57fac3d8b5e256a74a77cd81b4e
   machine-learning/rl/sutton-barto-rl/Sutton-Barto_Reinforcement-Learning_2ed.pdf:
     size: 89436529
     sha256: 27315c19a012518bf483bcb1c00e0768bd9047bb61d36f79e036e202c1fca8dc

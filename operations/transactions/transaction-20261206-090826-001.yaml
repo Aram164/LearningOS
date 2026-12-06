@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090826-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:08:26+01:00'
+snapshot_before: sha256:fc2ad1adcbd2910e3357b8a4657bc127998204e3191fd80e6f17552a4af544bb
+snapshot_after: sha256:6138750113307c91af4315a2f5bde5b7c0ae18543ae1a173fc008a42d0a742d2
+expected_revisions:
+  source-piml-paper: 2
+artifact_revisions:
+  source-piml-paper:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: fc9d3a1dfaa47e472a50c1f7ca976efc10b00a3bf078a4597ba3d227bf3cbbed
+  sha256_after: 9b953a1fc39e5285d3051eb113e53db92ec7d5d4b4eddb11fba70c0589ecbe1b
+  created: false
+metadata:
+  data_roots_sha256: sha256:1990d3f80ecc72210b90f2567889bea5d46d858bfa7ee49209f9fecfead78467
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-piml-paper-1796544505
+  idempotency_key: c3-attach-piml-paper
+  intent_sha256: sha256:90a333706972f756b922aaba428833020865650ce4940a954eb7940bdda75270
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:90a333706972f756b922aaba428833020865650ce4940a954eb7940bdda75270

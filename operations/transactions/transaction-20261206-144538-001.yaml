@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-144538-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T14:45:38+01:00'
+snapshot_before: sha256:415d735052deb4900285fc78aab7c008f672c37addb73db4f936de88831c3723
+snapshot_after: sha256:5008975d624a886b59cde3999f5114b09da55e2341dc81143c8f57ed7988ee9f
+expected_revisions:
+  note-autonomous-mle-agent-architectures: 0
+artifact_revisions:
+  note-autonomous-mle-agent-architectures:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-autonomous-mle-agent-architectures.md
+  sha256_before: null
+  sha256_after: f4b06a8c79d21f32613a7d4e550e2067f4d6336497acad703e03876faebe9531
+  created: true
+metadata:
+  data_roots_sha256: sha256:40dd6ac7287c68d4a387649ca6aaf672a02307a8cb394dd1abff0b652b14bfdc
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c3-note-1-v2
+  idempotency_key: c3-note-1-v2
+  intent_sha256: sha256:10d547d221a9f9f0d4223c994eaf315473dff49ce1be6acd5bc9cb5fa7c30432
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:10d547d221a9f9f0d4223c994eaf315473dff49ce1be6acd5bc9cb5fa7c30432

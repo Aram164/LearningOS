@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090916-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:09:16+01:00'
+snapshot_before: sha256:ad8f192677b375a9493453ec5028c6e9aa7ed8f44161feef457836cbffcd04d1
+snapshot_after: sha256:ff5c18092e854a3cc2db1c292ea041970b4923be2f430f863b53afe64e2e12d5
+expected_revisions:
+  source-medmnist: 2
+artifact_revisions:
+  source-medmnist:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 73ac41f952de4a4754765dd906c5917ac37e706cdae023df45c317b48ef24a57
+  sha256_after: 5edc52db53b486760fc9b0c06a6c9d26b99009de1b7bcb32751da50bdae933ed
+  created: false
+metadata:
+  data_roots_sha256: sha256:02cdb0ee039b71a89cd6f777976accc1b5f572fc63254e0f6db8cba6cd29297e
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-medmnist-1796544555
+  idempotency_key: c3-attach-medmnist
+  intent_sha256: sha256:014e46250437062ad639c5af6cbc63a40bed63328b9fa489cfe1d71a6a1306d4
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:014e46250437062ad639c5af6cbc63a40bed63328b9fa489cfe1d71a6a1306d4

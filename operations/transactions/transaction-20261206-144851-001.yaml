@@ -1,0 +1,90 @@
+schema_version: 2
+id: transaction-20261206-144851-001
+type: transaction-receipt
+status: committed
+capability: source.topics.revise
+committed_at: '2026-12-06T14:48:51+01:00'
+snapshot_before: sha256:b8297c5f8c721c69e162a5dd5198a25006d2b5d052c309a2de629af5e702e1db
+snapshot_after: sha256:9314933881ceb4b61e92318160ce8c7708c03830bb4559eaff4d7d4062b5621a
+expected_revisions:
+  source-anthropic-building-effective-agents: 1
+  source-anthropic-scaling-managed-agents: 1
+  source-autokaggle-paper: 2
+  source-bioml-bench-paper: 1
+  source-claim-2024: 1
+  source-ds-agent-paper: 2
+  source-hf-agents-course: 1
+  source-ml-master-paper: 2
+  source-mle-dojo-paper: 2
+  source-mle-star-paper: 2
+  source-mlgym-paper: 2
+  source-probast-ai: 1
+  source-simple-agents-biomed-paper: 2
+artifact_revisions:
+  source-anthropic-building-effective-agents:
+    before: 1
+    after: 2
+  source-anthropic-scaling-managed-agents:
+    before: 1
+    after: 2
+  source-autokaggle-paper:
+    before: 2
+    after: 3
+  source-bioml-bench-paper:
+    before: 1
+    after: 2
+  source-claim-2024:
+    before: 1
+    after: 2
+  source-ds-agent-paper:
+    before: 2
+    after: 3
+  source-hf-agents-course:
+    before: 1
+    after: 2
+  source-ml-master-paper:
+    before: 2
+    after: 3
+  source-mle-dojo-paper:
+    before: 2
+    after: 3
+  source-mle-star-paper:
+    before: 2
+    after: 3
+  source-mlgym-paper:
+    before: 2
+    after: 3
+  source-probast-ai:
+    before: 1
+    after: 2
+  source-simple-agents-biomed-paper:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: ff8586ae29fcfb23cad9201a43b550db37aa317f195932d75fb1a87426c72296
+  sha256_after: b6e9dafa13a5343e235eaf5aac381e6e41ed9a805eb3767d9ee3544567d44860
+  created: false
+- path: sources/registry/ml-systems.yaml
+  sha256_before: 8beffaea1c257296d0a0dc2f110b4dd1fbb8608be86cf3363f9fa31cb4bf5e46
+  sha256_after: a34460534399166381e52339e38ed6c40ae7ae027657cb5672a25d05087fcac6
+  created: false
+metadata:
+  data_roots_sha256: sha256:7c78176b31eee3bab5d5fab74ddd9eea5c8156abd916b9e3f0f3b566108ce81f
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.topics.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+request:
+  channel: operator
+  request_id: request-c3-topics-2-v3
+  idempotency_key: c3-topics-2-v3
+  intent_sha256: sha256:00af070ed5ad7b298d38c3cff8837aafa6748b23aa8203f7809dce8e5f256ea2
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:00af070ed5ad7b298d38c3cff8837aafa6748b23aa8203f7809dce8e5f256ea2

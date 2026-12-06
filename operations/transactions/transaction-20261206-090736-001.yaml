@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090736-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:07:36+01:00'
+snapshot_before: sha256:40b118c6c27a6b5436ec85ab08ea7bb017c0b186922cf4d6f5df52d5b090f5ca
+snapshot_after: sha256:dd3230d6b96833328fd6ebdfeaede2a83b98768c2ae0e5bd394eca4ee6570da0
+expected_revisions:
+  source-autokaggle-paper: 1
+artifact_revisions:
+  source-autokaggle-paper:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: c4e32bc4d7764e49bdc355a8754f82f661fc7447c3b76ba834c110cb6c27c795
+  sha256_after: 9c4e55d5a91fdbf6ce252fcb14de3304b6692fc3269313ebbf15ca9a2142a7b4
+  created: false
+metadata:
+  data_roots_sha256: sha256:be399afd9cad4d9e757c1d34a33e391c46d10d424680eec3043fa191eeabea1d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-autokaggle-paper-1796544455
+  idempotency_key: c3-attach-autokaggle-paper
+  intent_sha256: sha256:c4554303063ad567afd90c9b6be2aa7800596ad81c3c05e845271fd6a6ff0be5
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:c4554303063ad567afd90c9b6be2aa7800596ad81c3c05e845271fd6a6ff0be5

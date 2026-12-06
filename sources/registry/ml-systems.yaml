@@ -444,3 +444,43 @@ sources:
   identifiers:
     mlsysbook-ai: https://mlsysbook.ai/book/
     mlsysbook-ai-harvard-cs249r-book: https://mlsysbook.ai
+- id: source-anthropic-building-effective-agents
+  title: Building effective agents
+  type: documentation
+  organization: Anthropic
+  year: 2024
+  url: https://www.anthropic.com/research/building-effective-agents
+  identifiers:
+    published: '2024-12-19'
+  discovery:
+    basis:
+    - kind: landing-page
+      ref: https://www.anthropic.com/research/building-effective-agents
+    observed: '2026-12-06'
+    possible_use: 'Priority A3 agent design foundations: workflows vs agents, evaluator-optimizer, simplicity.'
+  thematic_group_ids:
+  - thematic-group-ml-systems
+  topics:
+  - topic-language-models
+  - topic-ml-lifecycle
+  - topic-software-engineering
+- id: source-anthropic-scaling-managed-agents
+  title: 'Scaling Managed Agents: Decoupling the brain from the hands'
+  type: documentation
+  organization: Anthropic
+  year: 2026
+  url: https://www.anthropic.com/research/managed-agents
+  identifiers:
+    published: '2026-04-08'
+  discovery:
+    basis:
+    - kind: landing-page
+      ref: https://www.anthropic.com/research/managed-agents
+    observed: '2026-12-06'
+    possible_use: 'Agent harness engineering: session/harness/sandbox decoupling and stale harness assumptions.'
+  thematic_group_ids:
+  - thematic-group-ml-systems
+  topics:
+  - topic-distributed-systems
+  - topic-software-engineering
+  - topic-tooling-environments

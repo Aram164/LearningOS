@@ -730,6 +730,375 @@ entries:
       note-statistical-inference-experimental-reliability: 2
     snapshot_before: sha256:2b413dce4a4d8e14e3a7c13b98ccabc1bd7df0467c7d5056c335228e3d71b12e
     snapshot_after: sha256:427524f7fde5fe905f66f9e82c5a87cbcbc558c5cf4cc2745f5cfd8bcc59786f
+  c3-attach-aide-paper:
+    request_id: request-c3-attach-aide-paper-1796544355
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:ceb0f689546227e918fde838ff4647df54968dc3a3dc4ce06bd6ec8724d3b1e4
+    transaction_id: transaction-20261206-090557-001
+    receipt_path: operations/transactions/transaction-20261206-090557-001.yaml
+    revisions:
+      source-aide-paper: 3
+    snapshot_before: sha256:7e8b5ef5d17a5c7dfbe41029ff66348301ff1ce09c772a80614b219cc3a41c30
+    snapshot_after: sha256:15e18137307cb6dd7746498194c30001ea0c0a058c155327091aa0a521030be8
+  c3-attach-aira-paper:
+    request_id: request-c3-attach-aira-paper-1796544372
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:1aef125bcd445b4cab88a0181042e637a9b933240de1e0a075b6d3761defa08d
+    transaction_id: transaction-20261206-090613-001
+    receipt_path: operations/transactions/transaction-20261206-090613-001.yaml
+    revisions:
+      source-aira-paper: 3
+    snapshot_before: sha256:15e18137307cb6dd7746498194c30001ea0c0a058c155327091aa0a521030be8
+    snapshot_after: sha256:30ed6057e52fbfd7a4f45c59c121fda32c5a666c6e705a91b71f8b2c177eff38
+  c3-attach-autokaggle-paper:
+    request_id: request-c3-attach-autokaggle-paper-1796544455
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:c4554303063ad567afd90c9b6be2aa7800596ad81c3c05e845271fd6a6ff0be5
+    transaction_id: transaction-20261206-090736-001
+    receipt_path: operations/transactions/transaction-20261206-090736-001.yaml
+    revisions:
+      source-autokaggle-paper: 2
+    snapshot_before: sha256:40b118c6c27a6b5436ec85ab08ea7bb017c0b186922cf4d6f5df52d5b090f5ca
+    snapshot_after: sha256:dd3230d6b96833328fd6ebdfeaede2a83b98768c2ae0e5bd394eca4ee6570da0
+  c3-attach-ds-agent-paper:
+    request_id: request-c3-attach-ds-agent-paper-1796544438
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:3958055b9851246d48ac97db2e76c1089789fee5d0fefcf044022945c549258a
+    transaction_id: transaction-20261206-090720-001
+    receipt_path: operations/transactions/transaction-20261206-090720-001.yaml
+    revisions:
+      source-ds-agent-paper: 2
+    snapshot_before: sha256:16f4f87295273a599ed8663266a9a2c4c48cef14067d690da9dd4d41ff5983ec
+    snapshot_after: sha256:40b118c6c27a6b5436ec85ab08ea7bb017c0b186922cf4d6f5df52d5b090f5ca
+  c3-attach-medmnist:
+    request_id: request-c3-attach-medmnist-1796544555
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:014e46250437062ad639c5af6cbc63a40bed63328b9fa489cfe1d71a6a1306d4
+    transaction_id: transaction-20261206-090916-001
+    receipt_path: operations/transactions/transaction-20261206-090916-001.yaml
+    revisions:
+      source-medmnist: 3
+    snapshot_before: sha256:ad8f192677b375a9493453ec5028c6e9aa7ed8f44161feef457836cbffcd04d1
+    snapshot_after: sha256:ff5c18092e854a3cc2db1c292ea041970b4923be2f430f863b53afe64e2e12d5
+  c3-attach-ml-master-paper:
+    request_id: request-c3-attach-ml-master-paper-1796544405
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:3851c5e2b9e9a504781c72c87733ca66ef4fca22050ad09e0a448e9887152b84
+    transaction_id: transaction-20261206-090647-001
+    receipt_path: operations/transactions/transaction-20261206-090647-001.yaml
+    revisions:
+      source-ml-master-paper: 2
+    snapshot_before: sha256:2de455246d61d186284d05e94e5ce6efaa01983c87bbf3743fbe1b23b3dbe2d6
+    snapshot_after: sha256:751bd51df99c1d1cc268003d21c252a9efeb1f7a24b9c62f2a5fb77b40b2ec9a
+  c3-attach-mle-bench-paper:
+    request_id: request-c3-attach-mle-bench-paper-1796544339
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:b9e63d72fb62a953f6f751ad7cd4c9a95304c36b61125aaad4c1907b907b3755
+    transaction_id: transaction-20261206-090540-001
+    receipt_path: operations/transactions/transaction-20261206-090540-001.yaml
+    revisions:
+      source-mle-bench-paper: 3
+    snapshot_before: sha256:a26d5b4e1bf420c0cabd49161fba0df7e95afeb01334cb90402a202556255bb7
+    snapshot_after: sha256:7e8b5ef5d17a5c7dfbe41029ff66348301ff1ce09c772a80614b219cc3a41c30
+  c3-attach-mle-dojo-paper:
+    request_id: request-c3-attach-mle-dojo-paper-1796544422
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:27e12effa2c3f3af5c33f255184530864b994a35065da7053821b7132b63f670
+    transaction_id: transaction-20261206-090703-001
+    receipt_path: operations/transactions/transaction-20261206-090703-001.yaml
+    revisions:
+      source-mle-dojo-paper: 2
+    snapshot_before: sha256:751bd51df99c1d1cc268003d21c252a9efeb1f7a24b9c62f2a5fb77b40b2ec9a
+    snapshot_after: sha256:16f4f87295273a599ed8663266a9a2c4c48cef14067d690da9dd4d41ff5983ec
+  c3-attach-mle-star-paper:
+    request_id: request-c3-attach-mle-star-paper-1796544389
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:c841de91e83aa12225b20e76fee448b1122ea1dab72aa36dddae3eb4f44866ae
+    transaction_id: transaction-20261206-090630-001
+    receipt_path: operations/transactions/transaction-20261206-090630-001.yaml
+    revisions:
+      source-mle-star-paper: 2
+    snapshot_before: sha256:30ed6057e52fbfd7a4f45c59c121fda32c5a666c6e705a91b71f8b2c177eff38
+    snapshot_after: sha256:2de455246d61d186284d05e94e5ce6efaa01983c87bbf3743fbe1b23b3dbe2d6
+  c3-attach-mlgym-paper:
+    request_id: request-c3-attach-mlgym-paper-1796544471
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:54563e00e6ec7843527659b120209465c0917541b211522a12aa52a3237882f5
+    transaction_id: transaction-20261206-090753-001
+    receipt_path: operations/transactions/transaction-20261206-090753-001.yaml
+    revisions:
+      source-mlgym-paper: 2
+    snapshot_before: sha256:dd3230d6b96833328fd6ebdfeaede2a83b98768c2ae0e5bd394eca4ee6570da0
+    snapshot_after: sha256:a70aa4e2b5055ba88300924ebf67b73e9ee872dbc323d679af3d1fb837178277
+  c3-attach-piml-paper:
+    request_id: request-c3-attach-piml-paper-1796544505
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:90a333706972f756b922aaba428833020865650ce4940a954eb7940bdda75270
+    transaction_id: transaction-20261206-090826-001
+    receipt_path: operations/transactions/transaction-20261206-090826-001.yaml
+    revisions:
+      source-piml-paper: 3
+    snapshot_before: sha256:fc2ad1adcbd2910e3357b8a4657bc127998204e3191fd80e6f17552a4af544bb
+    snapshot_after: sha256:6138750113307c91af4315a2f5bde5b7c0ae18543ae1a173fc008a42d0a742d2
+  c3-attach-rd-agent-paper:
+    request_id: request-c3-attach-rd-agent-paper-1796544488
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:e698347234d4a2e20cec3bb24070a7cc4714fb84b99616f2c1bfb718bc463d1d
+    transaction_id: transaction-20261206-090809-001
+    receipt_path: operations/transactions/transaction-20261206-090809-001.yaml
+    revisions:
+      source-rd-agent-paper: 3
+    snapshot_before: sha256:a70aa4e2b5055ba88300924ebf67b73e9ee872dbc323d679af3d1fb837178277
+    snapshot_after: sha256:fc2ad1adcbd2910e3357b8a4657bc127998204e3191fd80e6f17552a4af544bb
+  c3-attach-rex-mle-paper:
+    request_id: request-c3-attach-rex-mle-paper-1796544522
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:d602134fe020561056077076185945a22931557ed5b78eef15fadf3b797b7ca0
+    transaction_id: transaction-20261206-090843-001
+    receipt_path: operations/transactions/transaction-20261206-090843-001.yaml
+    revisions:
+      source-rex-mle-paper: 3
+    snapshot_before: sha256:6138750113307c91af4315a2f5bde5b7c0ae18543ae1a173fc008a42d0a742d2
+    snapshot_after: sha256:b5201319689bc5436c31daa5108dfa53ef9ef07ee685cf675238763f9a2037d8
+  c3-attach-siim-isic-winning-solution:
+    request_id: request-c3-attach-siim-isic-winning-solution-1796544571
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:972b648888d4decb45dac5f66ebe50ec00d2450a97428b30f061bbb27e5df584
+    transaction_id: transaction-20261206-090932-001
+    receipt_path: operations/transactions/transaction-20261206-090932-001.yaml
+    revisions:
+      source-siim-isic-winning-solution: 3
+    snapshot_before: sha256:ff5c18092e854a3cc2db1c292ea041970b4923be2f430f863b53afe64e2e12d5
+    snapshot_after: sha256:09249caf99e6ed112180877515653a82ce38d497229757907d986ed8cb1fb24c
+  c3-attach-simple-agents-biomed-paper:
+    request_id: request-c3-attach-simple-agents-biomed-paper-1796544538
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:5cae3e6271ccc07c86cc7a478c9a73fb069e777dd24615949658ad99fdf3d588
+    transaction_id: transaction-20261206-090900-001
+    receipt_path: operations/transactions/transaction-20261206-090900-001.yaml
+    revisions:
+      source-simple-agents-biomed-paper: 2
+    snapshot_before: sha256:b5201319689bc5436c31daa5108dfa53ef9ef07ee685cf675238763f9a2037d8
+    snapshot_after: sha256:ad8f192677b375a9493453ec5028c6e9aa7ed8f44161feef457836cbffcd04d1
+  c3-collection-v2:
+    request_id: request-c3-collection-v2
+    capability: collection.create
+    channel: operator
+    intent_sha256: sha256:46a7c5f64dd94ca9f192bfdb485a8b543cd2f34d9322579bf6bb34367470c18c
+    transaction_id: transaction-20261206-144805-001
+    receipt_path: operations/transactions/transaction-20261206-144805-001.yaml
+    revisions:
+      collection:mle-agents-medical-ml: 1
+    snapshot_before: sha256:05d0117f84f3477818bcf63c19988f7b82e238a47e7974c381d5311526319681
+    snapshot_after: sha256:b8297c5f8c721c69e162a5dd5198a25006d2b5d052c309a2de629af5e702e1db
+  c3-concepts-v1:
+    request_id: request-c3-concepts-v1
+    capability: concept.create
+    channel: operator
+    intent_sha256: sha256:99eadb1a452ecedb280f0bb031b450f2e97e60a68b6ecd8c2e912abe39603a2f
+    transaction_id: transaction-20261206-144238-001
+    receipt_path: operations/transactions/transaction-20261206-144238-001.yaml
+    revisions:
+      registry-concepts: 2
+    snapshot_before: sha256:09249caf99e6ed112180877515653a82ce38d497229757907d986ed8cb1fb24c
+    snapshot_after: sha256:7d58c18d64361549d00128568ba5e9f31510653a0f97a2f0475eaecaea4326b5
+  c3-intake-correct:
+    request_id: request-c3-intake-correct-1796544187
+    capability: source.intake.record
+    channel: operator
+    intent_sha256: sha256:dab4896d78e59d590b19f523337c9b49eab86b489427511a2833b8e078e8a6f0
+    transaction_id: transaction-20261206-090308-001
+    receipt_path: operations/transactions/transaction-20261206-090308-001.yaml
+    revisions:
+      source-aide-paper: 2
+      source-aide-reference: 2
+      source-aira-paper: 2
+      source-google-ml-crash-course: 1
+      source-medmnist: 2
+      source-mle-bench-paper: 2
+      source-mle-bench-repository: 2
+      source-piml-paper: 2
+      source-ptb-xl: 2
+      source-rd-agent-paper: 2
+      source-rex-mle-paper: 2
+      source-siim-isic-winning-solution: 2
+      source-tripod-ai: 2
+    snapshot_before: sha256:0822390e1ac2a76f279d55811a17a970a91aac9711d46063bc02f597633b4813
+    snapshot_after: sha256:51eb882811600b750fde0a9a2895643715d7ceba9211fd8e4abb5c461a34dc4d
+  c3-intake-create2:
+    request_id: request-c3-intake-create2-1796544224
+    capability: source.intake.record
+    channel: operator
+    intent_sha256: sha256:5a40dc53787aa7607334b7f07388820a8165cdeff5afcea2081c4c746ada6490
+    transaction_id: transaction-20261206-090345-001
+    receipt_path: operations/transactions/transaction-20261206-090345-001.yaml
+    revisions:
+      source-anthropic-building-effective-agents: 1
+      source-anthropic-scaling-managed-agents: 1
+      source-autokaggle-paper: 1
+      source-bioml-bench-paper: 1
+      source-claim-2024: 1
+      source-ds-agent-paper: 1
+      source-hf-agents-course: 1
+      source-ml-master-paper: 1
+      source-mle-dojo-paper: 1
+      source-mle-star-paper: 1
+      source-mlgym-paper: 1
+      source-probast-ai: 1
+      source-simple-agents-biomed-paper: 1
+    snapshot_before: sha256:51eb882811600b750fde0a9a2895643715d7ceba9211fd8e4abb5c461a34dc4d
+    snapshot_after: sha256:5c0b30b7f60c3edde00d24464a318c162fedfb8058f24c9c3df3a0f0a9f08e70
+  c3-manifest:
+    request_id: request-c3-manifest-1796544274
+    capability: materials.manifest.sync
+    channel: operator
+    intent_sha256: sha256:b5e167ad5fb6a1ee6d1ab81fe2ae5a661617f602ebdce17a589dccc314aafc4c
+    transaction_id: transaction-20261206-090434-001
+    receipt_path: operations/transactions/transaction-20261206-090434-001.yaml
+    revisions:
+      file:records/materials-manifest.yaml: 1
+    snapshot_before: sha256:5c0b30b7f60c3edde00d24464a318c162fedfb8058f24c9c3df3a0f0a9f08e70
+    snapshot_after: sha256:a26d5b4e1bf420c0cabd49161fba0df7e95afeb01334cb90402a202556255bb7
+  c3-note-1-v2:
+    request_id: request-c3-note-1-v2
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:10d547d221a9f9f0d4223c994eaf315473dff49ce1be6acd5bc9cb5fa7c30432
+    transaction_id: transaction-20261206-144538-001
+    receipt_path: operations/transactions/transaction-20261206-144538-001.yaml
+    revisions:
+      note-autonomous-mle-agent-architectures: 1
+    snapshot_before: sha256:415d735052deb4900285fc78aab7c008f672c37addb73db4f936de88831c3723
+    snapshot_after: sha256:5008975d624a886b59cde3999f5114b09da55e2341dc81143c8f57ed7988ee9f
+  c3-note-2-v2:
+    request_id: request-c3-note-2-v2
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:10ae4b7d8d3c71f88ad3fe52ff4a42371d70e0a492c5ab2fe2c79e6b195f20fb
+    transaction_id: transaction-20261206-144556-001
+    receipt_path: operations/transactions/transaction-20261206-144556-001.yaml
+    revisions:
+      note-medical-mle-benchmarks-tasks-and-failure-modes: 1
+    snapshot_before: sha256:5008975d624a886b59cde3999f5114b09da55e2341dc81143c8f57ed7988ee9f
+    snapshot_after: sha256:83918fedaa7149c04d1435b2680123e02b1ff3cbd65b771d221ec37e8608400e
+  c3-note-3-v2:
+    request_id: request-c3-note-3-v2
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:110851e011d1a6784a9d255f6faadac7e9374820dda852fb5d9af0d11615ea98
+    transaction_id: transaction-20261206-144520-001
+    receipt_path: operations/transactions/transaction-20261206-144520-001.yaml
+    revisions:
+      note-medical-ai-validation-and-agent-experiment-design: 1
+    snapshot_before: sha256:7d58c18d64361549d00128568ba5e9f31510653a0f97a2f0475eaecaea4326b5
+    snapshot_after: sha256:415d735052deb4900285fc78aab7c008f672c37addb73db4f936de88831c3723
+  c3-note-4-v2:
+    request_id: request-c3-note-4-v2
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:bacba792631825d9d9ade6018f7f9f75cba13bdb68333026a777f652f1ab2c19
+    transaction_id: transaction-20261206-144613-001
+    receipt_path: operations/transactions/transaction-20261206-144613-001.yaml
+    revisions:
+      note-medical-mle-thesis-preparation-exercise-bank: 1
+    snapshot_before: sha256:83918fedaa7149c04d1435b2680123e02b1ff3cbd65b771d221ec37e8608400e
+    snapshot_after: sha256:953698e585850d9b6f3f0bbe95253b393f28147e8d338c5242ccc0ac1e134471
+  c3-relations-v2:
+    request_id: request-c3-relations-v2
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:e2e425f00371cb1f13bf95d7860c42c202b5fc218038e10314e8451a20eec55f
+    transaction_id: transaction-20261206-144707-001
+    receipt_path: operations/transactions/transaction-20261206-144707-001.yaml
+    revisions:
+      registry-concept-relations: 4
+    snapshot_before: sha256:aa3dededf3db5747dcf60cf40bedcde47ac90b46feef3c487a3be75ca93204ea
+    snapshot_after: sha256:dec2747cacf73f4b8af6676e5371fc20875f3264fba849f44cf91bfe347da1e0
+  c3-revise-playbook-v2:
+    request_id: request-c3-revise-playbook-v2
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:33d7753122c8a1fbda02e911e670a858d493381153f3f479b51c9c28364b1a7a
+    transaction_id: transaction-20261206-144649-001
+    receipt_path: operations/transactions/transaction-20261206-144649-001.yaml
+    revisions:
+      note-ml-engineering-experiment-evaluation-playbook: 4
+    snapshot_before: sha256:708d03af5220f13be3caba76a1db3bde57651bdaaf3226d6208791b4eccd4397
+    snapshot_after: sha256:aa3dededf3db5747dcf60cf40bedcde47ac90b46feef3c487a3be75ca93204ea
+  c3-revise-thesis-v2:
+    request_id: request-c3-revise-thesis-v2
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:00895f661ab575b7c739ec904fefd180705e302c9ce32fe9cf8455a96ff8da8a
+    transaction_id: transaction-20261206-144631-001
+    receipt_path: operations/transactions/transaction-20261206-144631-001.yaml
+    revisions:
+      note-bachelor-thesis-medical-mle-exploration: 2
+    snapshot_before: sha256:953698e585850d9b6f3f0bbe95253b393f28147e8d338c5242ccc0ac1e134471
+    snapshot_after: sha256:708d03af5220f13be3caba76a1db3bde57651bdaaf3226d6208791b4eccd4397
+  c3-topics-1-v2:
+    request_id: request-c3-topics-1-v2
+    capability: source.topics.revise
+    channel: operator
+    intent_sha256: sha256:3f503aca0b9a40c3b89a05fcb42fe51cc4d82ba93ec87c5754a2c29023db77a8
+    transaction_id: transaction-20261206-144727-001
+    receipt_path: operations/transactions/transaction-20261206-144727-001.yaml
+    revisions:
+      source-aide-paper: 4
+      source-aide-reference: 3
+      source-aira-paper: 4
+      source-aptos-winning-solution: 2
+      source-google-ml-crash-course: 2
+      source-medmnist: 4
+      source-mimic-iv: 2
+      source-mle-bench-paper: 4
+      source-mle-bench-repository: 3
+      source-piml-paper: 4
+      source-ptb-xl: 3
+      source-rd-agent-paper: 4
+      source-rex-mle-paper: 4
+      source-siim-isic-winning-solution: 4
+      source-tripod-ai: 3
+    snapshot_before: sha256:dec2747cacf73f4b8af6676e5371fc20875f3264fba849f44cf91bfe347da1e0
+    snapshot_after: sha256:05d0117f84f3477818bcf63c19988f7b82e238a47e7974c381d5311526319681
+  c3-topics-2-v3:
+    request_id: request-c3-topics-2-v3
+    capability: source.topics.revise
+    channel: operator
+    intent_sha256: sha256:00af070ed5ad7b298d38c3cff8837aafa6748b23aa8203f7809dce8e5f256ea2
+    transaction_id: transaction-20261206-144851-001
+    receipt_path: operations/transactions/transaction-20261206-144851-001.yaml
+    revisions:
+      source-anthropic-building-effective-agents: 2
+      source-anthropic-scaling-managed-agents: 2
+      source-autokaggle-paper: 3
+      source-bioml-bench-paper: 2
+      source-claim-2024: 2
+      source-ds-agent-paper: 3
+      source-hf-agents-course: 2
+      source-ml-master-paper: 3
+      source-mle-dojo-paper: 3
+      source-mle-star-paper: 3
+      source-mlgym-paper: 3
+      source-probast-ai: 2
+      source-simple-agents-biomed-paper: 3
+    snapshot_before: sha256:b8297c5f8c721c69e162a5dd5198a25006d2b5d052c309a2de629af5e702e1db
+    snapshot_after: sha256:9314933881ceb4b61e92318160ce8c7708c03830bb4559eaff4d7d4062b5621a
   campaign-20261025-git-locator:
     request_id: request-campaign-20261025-git-locator-f5221074
     capability: unit.map.import

@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-144613-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T14:46:13+01:00'
+snapshot_before: sha256:83918fedaa7149c04d1435b2680123e02b1ff3cbd65b771d221ec37e8608400e
+snapshot_after: sha256:953698e585850d9b6f3f0bbe95253b393f28147e8d338c5242ccc0ac1e134471
+expected_revisions:
+  note-medical-mle-thesis-preparation-exercise-bank: 0
+artifact_revisions:
+  note-medical-mle-thesis-preparation-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-medical-mle-thesis-preparation-exercise-bank.md
+  sha256_before: null
+  sha256_after: 9b7b1531e012a35132d0ba330fb24800edb6df836a702e8ded44ad7ed17831d3
+  created: true
+metadata:
+  data_roots_sha256: sha256:a0cedf7b0a2d177516b12f401ebe0a6bb894a42967ade044291e93c6c06ed4c9
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c3-note-4-v2
+  idempotency_key: c3-note-4-v2
+  intent_sha256: sha256:bacba792631825d9d9ade6018f7f9f75cba13bdb68333026a777f652f1ab2c19
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:bacba792631825d9d9ade6018f7f9f75cba13bdb68333026a777f652f1ab2c19

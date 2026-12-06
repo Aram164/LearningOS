@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090932-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:09:32+01:00'
+snapshot_before: sha256:ff5c18092e854a3cc2db1c292ea041970b4923be2f430f863b53afe64e2e12d5
+snapshot_after: sha256:09249caf99e6ed112180877515653a82ce38d497229757907d986ed8cb1fb24c
+expected_revisions:
+  source-siim-isic-winning-solution: 2
+artifact_revisions:
+  source-siim-isic-winning-solution:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 5edc52db53b486760fc9b0c06a6c9d26b99009de1b7bcb32751da50bdae933ed
+  sha256_after: 618e5c3918fc45cc4c050c24378e40c428f76c2e99dc13e2fee040a38d593f10
+  created: false
+metadata:
+  data_roots_sha256: sha256:3d7e829440dc67f04ea1bc320edb10379d155e09c58d937aef593c03c3903df1
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-siim-isic-winning-solution-1796544571
+  idempotency_key: c3-attach-siim-isic-winning-solution
+  intent_sha256: sha256:972b648888d4decb45dac5f66ebe50ec00d2450a97428b30f061bbb27e5df584
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:972b648888d4decb45dac5f66ebe50ec00d2450a97428b30f061bbb27e5df584

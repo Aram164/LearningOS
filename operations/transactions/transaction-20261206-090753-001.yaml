@@ -1,0 +1,40 @@
+schema_version: 2
+id: transaction-20261206-090753-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T09:07:53+01:00'
+snapshot_before: sha256:dd3230d6b96833328fd6ebdfeaede2a83b98768c2ae0e5bd394eca4ee6570da0
+snapshot_after: sha256:a70aa4e2b5055ba88300924ebf67b73e9ee872dbc323d679af3d1fb837178277
+expected_revisions:
+  source-mlgym-paper: 1
+artifact_revisions:
+  source-mlgym-paper:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 9c4e55d5a91fdbf6ce252fcb14de3304b6692fc3269313ebbf15ca9a2142a7b4
+  sha256_after: ca61f7337d5d09be5560592c8312840876bfa03a93447e5e93d56c25a0a968ff
+  created: false
+metadata:
+  data_roots_sha256: sha256:d9d209f2a490a2f2ca0b5fb7e1fb3ea8551f9e5330e4253d19d95767ccde4352
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-c3-attach-mlgym-paper-1796544471
+  idempotency_key: c3-attach-mlgym-paper
+  intent_sha256: sha256:54563e00e6ec7843527659b120209465c0917541b211522a12aa52a3237882f5
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:54563e00e6ec7843527659b120209465c0917541b211522a12aa52a3237882f5

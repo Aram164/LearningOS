@@ -1,0 +1,86 @@
+schema_version: 2
+id: transaction-20261206-090308-001
+type: transaction-receipt
+status: committed
+capability: source.intake.record
+committed_at: '2026-12-06T09:03:08+01:00'
+snapshot_before: sha256:0822390e1ac2a76f279d55811a17a970a91aac9711d46063bc02f597633b4813
+snapshot_after: sha256:51eb882811600b750fde0a9a2895643715d7ceba9211fd8e4abb5c461a34dc4d
+expected_revisions:
+  source-aide-paper: 1
+  source-aide-reference: 1
+  source-aira-paper: 1
+  source-google-ml-crash-course: 0
+  source-medmnist: 1
+  source-mle-bench-paper: 1
+  source-mle-bench-repository: 1
+  source-piml-paper: 1
+  source-ptb-xl: 1
+  source-rd-agent-paper: 1
+  source-rex-mle-paper: 1
+  source-siim-isic-winning-solution: 1
+  source-tripod-ai: 1
+artifact_revisions:
+  source-aide-paper:
+    before: 1
+    after: 2
+  source-aide-reference:
+    before: 1
+    after: 2
+  source-aira-paper:
+    before: 1
+    after: 2
+  source-google-ml-crash-course:
+    before: 0
+    after: 1
+  source-medmnist:
+    before: 1
+    after: 2
+  source-mle-bench-paper:
+    before: 1
+    after: 2
+  source-mle-bench-repository:
+    before: 1
+    after: 2
+  source-piml-paper:
+    before: 1
+    after: 2
+  source-ptb-xl:
+    before: 1
+    after: 2
+  source-rd-agent-paper:
+    before: 1
+    after: 2
+  source-rex-mle-paper:
+    before: 1
+    after: 2
+  source-siim-isic-winning-solution:
+    before: 1
+    after: 2
+  source-tripod-ai:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 33188d087e15f877bff5e01136d8a020989ca0c76dd559f6325cc0286865cff0
+  sha256_after: fa1d951560fa6e8d84e788a332e13991adf6ae7b518d58bafe49580ac7591778
+  created: false
+metadata:
+  data_roots_sha256: sha256:47b334113a3d3848f5f8fd2e6e802b5b902079e6f81cb9e6bb31f84103b78913
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.intake.record
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+request:
+  channel: operator
+  request_id: request-c3-intake-correct-1796544187
+  idempotency_key: c3-intake-correct
+  intent_sha256: sha256:dab4896d78e59d590b19f523337c9b49eab86b489427511a2833b8e078e8a6f0
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:dab4896d78e59d590b19f523337c9b49eab86b489427511a2833b8e078e8a6f0

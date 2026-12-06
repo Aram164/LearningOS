@@ -12,6 +12,7 @@ revisions:
   capture:work/inbox/20260807-053214-stage-3-smoke.md: 1
   collection:data-systems-bookshelf: 1
   collection:github-student-developer-pack: 1
+  collection:mle-agents-medical-ml: 1
   concept-aggregation: 1
   concept-aggregation-family: 1
   concept-dataframe-ops: 1
@@ -33,6 +34,7 @@ revisions:
   file:archive/inbox/2026/complaints/2026-09-29-useful-sections-shape.md: 1
   file:archive/inbox/2026/complaints/README.md: 1
   file:operations/transactions/lineage.yaml: 16
+  file:records/materials-manifest.yaml: 1
   file:work/inbox/complaints/2026-09-28-remote-video-examination.md: 1
   file:work/inbox/complaints/2026-09-28-sad-plan-import-friction.md: 1
   file:work/inbox/complaints/2026-09-29-collection-why-correction.md: 1
@@ -76,7 +78,8 @@ revisions:
   note-aml-l02-exercise-bank: 1
   note-aml-sad-master-wiring: 1
   note-an-source-crosswalk: 1
-  note-bachelor-thesis-medical-mle-exploration: 1
+  note-autonomous-mle-agent-architectures: 1
+  note-bachelor-thesis-medical-mle-exploration: 2
   note-bs-os-basics-exercise-bank: 1
   note-bs-os-basics-reference: 1
   note-bs-os-basics-self-test: 1
@@ -90,7 +93,10 @@ revisions:
   note-linear-algebra-geometry-svd-pca: 2
   note-math-foundations-consolidation-exercise-bank: 2
   note-matrix-calculus-autodiff-gradient-propagation: 2
-  note-ml-engineering-experiment-evaluation-playbook: 3
+  note-medical-ai-validation-and-agent-experiment-design: 1
+  note-medical-mle-benchmarks-tasks-and-failure-modes: 1
+  note-medical-mle-thesis-preparation-exercise-bank: 1
+  note-ml-engineering-experiment-evaluation-playbook: 4
   note-pandas-groupby-signatures: 1
   note-pandas-polars-aggregation-contentions: 3
   note-probabilistic-learning-map-kl-predictive-uncertainty: 2
@@ -131,25 +137,29 @@ revisions:
   program-job-boundary: 1
   program-thesis-projects: 1
   project-bachelor-thesis: 3
-  registry-concept-relations: 3
-  registry-concepts: 1
+  registry-concept-relations: 4
+  registry-concepts: 2
   source-3b1b-neural-networks: 1
   source-abbott-understanding-analysis: 1
-  source-aide-paper: 1
-  source-aide-reference: 1
-  source-aira-paper: 1
+  source-aide-paper: 4
+  source-aide-reference: 3
+  source-aira-paper: 4
   source-algo2-frankfurt-klausuren: 1
   source-algoexpert-catalogue: 1
   source-amls-prior-archives: 1
   source-analysis-klausuren-extern: 1
   source-analysis-skript: 1
+  source-anthropic-building-effective-agents: 2
+  source-anthropic-scaling-managed-agents: 2
   source-anyhow-documentation: 1
-  source-aptos-winning-solution: 1
+  source-aptos-winning-solution: 2
   source-arora-barak: 1
+  source-autokaggle-paper: 3
   source-beazley-generator-tricks: 1
   source-beazley-python-concurrency-live: 1
   source-bermbach-csb: 1
   source-beyond-basic-stuff-python: 1
+  source-bioml-bench-paper: 2
   source-blitzstein-hwang: 2
   source-blum-algorithmen-datenstrukturen: 2
   source-boot-dev-catalogue: 1
@@ -157,6 +167,7 @@ revisions:
   source-caltech-lfd: 1
   source-captum: 1
   source-cargo-reference: 1
+  source-claim-2024: 2
   source-cmu-10414: 1
   source-cmu-15445: 1
   source-cmu-15451-splay-notes: 1
@@ -176,6 +187,7 @@ revisions:
   source-diataxis: 1
   source-disser-skutella-simplex-np-mighty-2018: 1
   source-docker-documentation: 1
+  source-ds-agent-paper: 3
   source-educative-catalogue: 1
   source-eecs498: 2
   source-en-wikipedia-org-wiki-common-subexpression-elimination: 1
@@ -197,12 +209,14 @@ revisions:
   source-gnu-make-manual: 1
   source-gnu-sed-manual: 1
   source-gondzio-interior-point-2012: 1
+  source-google-ml-crash-course: 2
   source-google-shell-style-guide: 1
   source-gorails-catalogue: 1
   source-green-tree-snakes: 1
   source-grinstead-snell: 2
   source-guo-cpython-internals: 1
   source-hettinger-idiomatic-python: 1
+  source-hf-agents-course: 2
   source-hogan-knowledge-graphs: 1
   source-homebrew-docs: 1
   source-httpx-code: 1
@@ -231,8 +245,8 @@ revisions:
   source-map-job-python-engineering: 1
   source-map-job-rust-engineering: 1
   source-maturin-guide: 1
-  source-medmnist: 1
-  source-mimic-iv: 1
+  source-medmnist: 4
+  source-mimic-iv: 2
   source-mit-18100a: 1
   source-mit-18200-2024: 1
   source-mit-6034-quizzes: 1
@@ -240,9 +254,13 @@ revisions:
   source-mit-6172: 1
   source-mit-6s191: 1
   source-mit-missing-semester: 1
+  source-ml-master-paper: 3
   source-mlc-book: 1
-  source-mle-bench-paper: 1
-  source-mle-bench-repository: 1
+  source-mle-bench-paper: 4
+  source-mle-bench-repository: 3
+  source-mle-dojo-paper: 3
+  source-mle-star-paper: 3
+  source-mlgym-paper: 3
   source-mlsysbook-vol1: 1
   source-mlsysbook-vol2: 1
   source-mmds-book: 1
@@ -266,7 +284,7 @@ revisions:
   source-pep-342: 1
   source-pep-380: 1
   source-pep-562: 1
-  source-piml-paper: 1
+  source-piml-paper: 4
   source-pluggy-code: 1
   source-polars-authored-first-steps-exercises: 1
   source-polars-benchmark: 1
@@ -278,7 +296,8 @@ revisions:
   source-polars-expression-engine-talk: 1
   source-posix-specification: 1
   source-pre-commit-docs: 1
-  source-ptb-xl: 1
+  source-probast-ai: 2
+  source-ptb-xl: 3
   source-pydantic-code: 1
   source-pydata-handbook: 1
   source-pyo3-guide: 1
@@ -289,7 +308,7 @@ revisions:
   source-python-packaging-guide: 1
   source-pytorch-tutorials: 1
   source-rayon-documentation: 1
-  source-rd-agent-paper: 1
+  source-rd-agent-paper: 4
   source-realpython-async-io-python: 1
   source-realpython-build-python-c-extension-module: 1
   source-realpython-instance-class-and-static-methods-demystified: 1
@@ -314,7 +333,7 @@ revisions:
   source-realpython-python-type-checking: 1
   source-realpython-python-with-statement: 1
   source-restic-docs: 1
-  source-rex-mle-paper: 1
+  source-rex-mle-paper: 4
   source-ripgrep-guide: 1
   source-rohrer-e2eml: 1
   source-rsync-manual: 1
@@ -332,7 +351,8 @@ revisions:
   source-serde-documentation: 1
   source-shellcheck: 1
   source-sigstore-docs: 1
-  source-siim-isic-winning-solution: 1
+  source-siim-isic-winning-solution: 4
+  source-simple-agents-biomed-paper: 3
   source-sklearn-user-guide: 3
   source-skrub: 1
   source-slatkin-effective-python: 1
@@ -349,7 +369,7 @@ revisions:
   source-tmux-manual: 1
   source-tokio-tutorial: 1
   source-toussaint-optimization-script: 1
-  source-tripod-ai: 1
+  source-tripod-ai: 3
   source-tu-python-ml-course: 1
   source-twelve-factor-app: 1
   source-typing-docs: 1

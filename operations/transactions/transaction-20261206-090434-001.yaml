@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-090434-001
+type: transaction-receipt
+status: committed
+capability: materials.manifest.sync
+committed_at: '2026-12-06T09:04:34+01:00'
+snapshot_before: sha256:5c0b30b7f60c3edde00d24464a318c162fedfb8058f24c9c3df3a0f0a9f08e70
+snapshot_after: sha256:a26d5b4e1bf420c0cabd49161fba0df7e95afeb01334cb90402a202556255bb7
+expected_revisions:
+  file:records/materials-manifest.yaml: 0
+artifact_revisions:
+  file:records/materials-manifest.yaml:
+    before: 0
+    after: 1
+writes:
+- path: records/materials-manifest.yaml
+  sha256_before: 847adebcfa4cf64f5dbf4b2c613048b8040c4cb6517cc4d3ffb5d599d4e1be08
+  sha256_after: 64cf82410ee3c62971d1eb6c2fe4d2d6b4045cf7fdfea202d08e80f5b9375380
+  created: false
+metadata:
+  data_roots_sha256: sha256:db53503eec6ed1cd831b7fd19ce7e5cfe37b7faa82de667b9d947fca39e5c28a
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: materials.manifest.sync
+    declared_writes:
+    - records/materials-manifest.yaml
+request:
+  channel: operator
+  request_id: request-c3-manifest-1796544274
+  idempotency_key: c3-manifest
+  intent_sha256: sha256:b5e167ad5fb6a1ee6d1ab81fe2ae5a661617f602ebdce17a589dccc314aafc4c
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:b5e167ad5fb6a1ee6d1ab81fe2ae5a661617f602ebdce17a589dccc314aafc4c

@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-144805-001
+type: transaction-receipt
+status: committed
+capability: collection.create
+committed_at: '2026-12-06T14:48:05+01:00'
+snapshot_before: sha256:05d0117f84f3477818bcf63c19988f7b82e238a47e7974c381d5311526319681
+snapshot_after: sha256:b8297c5f8c721c69e162a5dd5198a25006d2b5d052c309a2de629af5e702e1db
+expected_revisions:
+  collection:mle-agents-medical-ml: 0
+artifact_revisions:
+  collection:mle-agents-medical-ml:
+    before: 0
+    after: 1
+writes:
+- path: sources/collections/mle-agents-medical-ml.yaml
+  sha256_before: null
+  sha256_after: a0e05e1936bb3f76922f1d1041436f4ee518fba294c6728c5aef583af72c715e
+  created: true
+metadata:
+  data_roots_sha256: sha256:3ca3fe0f8958297034ab1187409765e0c1a29982e47c7461cdc01c713698df81
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: collection.create
+    declared_writes:
+    - sources/collections/**
+request:
+  channel: operator
+  request_id: request-c3-collection-v2
+  idempotency_key: c3-collection-v2
+  intent_sha256: sha256:46a7c5f64dd94ca9f192bfdb485a8b543cd2f34d9322579bf6bb34367470c18c
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:46a7c5f64dd94ca9f192bfdb485a8b543cd2f34d9322579bf6bb34367470c18c

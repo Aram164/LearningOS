@@ -34,6 +34,8 @@ concepts:
 - concept-model-calibration
 - concept-class-imbalance
 - concept-online-experimentation
+- concept-autonomous-mle-agent
+- concept-validation-search-overfitting
 sources:
 - source-huyen-dmls
 - source-kleppmann-ddia
@@ -42,6 +44,10 @@ sources:
 - source-islp
 - source-dekking-mips
 - source-blitzstein-hwang
+- source-tripod-ai
+- source-probast-ai
+- source-claim-2024
+- source-aira-paper
 contexts:
 - workspace-thesis-mle-medical
 ---
@@ -241,3 +247,13 @@ Deep mathematical derivations, bounds, and textbook caveats for sections §§1�
 - **Large-$n$ skewness trap (`Dekking Table 23.3`, PDF p. 357):** Nominal 95% large-sample CLT intervals drop to **`0.774` coverage ($n=20$)** and **`0.849` coverage ($n=100$)** under skewed `Par(2.1)` errors—directly threatening benchmark comparisons on heavy-tailed latency, loss, or clinical error metrics. Note that empirical bootstrap itself is not an unconditional guarantee under severe skewness, outliers, or tiny sample counts.
 - **Correlated/duplicated rows vs. IID standard errors (`Blitzstein pp. 484–486`):** Identical copied runs ($X_i = Z$) yield $S_n = 0$ even as $\operatorname{Var}(\bar{X}_n) = \operatorname{Var}(Z) \not\to 0$, echoing cross-split duplicate leakage (§2) and correlated patient scans.
 - **Multi-evidence calibration & likelihood independence (`Blitzstein pp. 70–75, 84–85`):** Updating sequential diagnostic or judge signals requires the conditional ratio $\frac{P(E_2 \mid D, E_1)}{P(E_2 \mid D^c, E_1)}$ rather than multiplying marginal likelihood ratios blindly on correlated predictions.
+
+## 10. Clinical validation and agent selection · Consolidation III
+
+For an agent study, enumerate what is visible when candidates are drafted, tuned, selected and finally graded. Test for group overlap at the right level (patient, scan, slide or site), keep preprocessing and threshold fitting within development, and log the native metric definition and effective run budget alongside every result. Preserve unresampled evaluation cohorts. A thresholded medal count can obscure improvements or regressions on tasks where nearly every run lies on the same side of the threshold.
+
+TRIPOD+AI 12d/12e/27a address heterogeneity, reporting performance measures with rationale and handling poor-quality input. PROBAST+AI Development 4.4–4.5 and Evaluation 4.4–4.7 cover recalibration, overfitting, resampling, leakage, discrimination, calibration and utility. These are reporting and appraisal frameworks. The campaign has only the CLAIM 2024 abstract, so detailed CLAIM requirements still need primary-text verification.
+
+AIRA’s Val/Test oracle diagnoses loss from final candidate selection after validation-guided search. Reserve this type of analysis for separate development traces. Pair actual baseline and intervention runs on task, split and seed and bootstrap paired differences across seeds within task. AIRA prefers 10–20 seeds under its own Lite variance. Use [the statistical synthesis](../mathematics/note-statistical-inference-experimental-reliability.md) to choose precision for the stated contrast, and [the probabilistic synthesis](note-probabilistic-learning-map-kl-predictive-uncertainty.md) for calibrated probabilities and scoring rules.
+
+See [the AIDE adapter comparison](note-autonomous-mle-agent-architectures.md), [task-level audit](note-medical-mle-benchmarks-tasks-and-failure-modes.md) and [clinical experiment protocol](note-medical-ai-validation-and-agent-experiment-design.md) for provenance, worked examples and failure categories.

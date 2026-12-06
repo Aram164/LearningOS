@@ -869,3 +869,79 @@ concepts:
       page: 310
       quote: strongly convex with parameter m
       source_id: source-murphy-pml1
+  - id: concept-autonomous-mle-agent
+    label: Autonomous MLE agent
+    aliases:
+    - MLE agent
+    - code-space ML agent
+    - autonomer MLE-Agent
+    description: LLM-guided iterative search over executable ML programs. A scaffold runs candidate scripts,
+      collects metrics and errors, and uses that feedback to draft, debug, refine and select a pipeline
+      before held-out evaluation.
+    domain_hints:
+    - machine-learning
+    - ml-systems
+    - software
+    description_evidence:
+    - file_sha256: 5fc52573eab9c8cb568b0c5aab6ee75752d198504babf8278ad23fe3d542cb41
+      material_relpath: source-aide-paper/aide-2502.13138.pdf
+      page: 3
+      quote: fixing bugs, or refining a promising solution based on the summarized context.
+      source_id: source-aide-paper
+  - id: concept-agent-computer-interface
+    label: Agent-computer interface
+    aliases:
+    - ACI
+    - agent harness interface
+    description: Tools and observations through which an agent interacts with its execution environment,
+      including file navigation, editing, search, execution feedback and context management.
+    domain_hints:
+    - software
+    - machine-learning
+    description_evidence:
+    - file_sha256: c734f3727a85a8cb7c4c118eae946a253e93624f32c170b086d14caf1fe857bc
+      material_relpath: source-mlgym-paper/mlgym-2502.14499.pdf
+      page: 9
+      quote: we extend the commands for search, navigation, file viewer, file editor and context management
+      source_id: source-mlgym-paper
+  - id: concept-validation-search-overfitting
+    label: Validation search overfitting
+    aliases:
+    - search-loop overfitting
+    - Validierungs-Such-Überanpassung
+    description: Adaptive reuse of validation feedback during candidate search or final selection that favors
+      candidates with inflated validation scores relative to their performance on unseen data.
+    domain_hints:
+    - machine-learning
+    - mathematics
+    description_evidence:
+    - file_sha256: 0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad
+      material_relpath: source-aira-paper/aira-2507.02554.pdf
+      page: 2
+      quote: 'we find systematic overfitting: selecting the final solution in a search graph by its test—rather
+        than validation—score'
+      source_id: source-aira-paper
+  - id: concept-scoped-agent-memory
+    label: Scoped agent memory
+    aliases:
+    - sibling memory
+    - ancestral debug memory
+    - scoped memory
+    description: Operator-specific retrieval over execution history. AIRA shows sibling plans to draft and
+      improve operators to encourage diversity, and the ancestral debugging chain to the debug operator
+      so it can see prior repair attempts.
+    domain_hints:
+    - machine-learning
+    - software
+    description_evidence:
+    - file_sha256: 0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad
+      material_relpath: source-aira-paper/aira-2507.02554.pdf
+      page: 6
+      quote: for draft and improve, it retrieves only sibling memories
+      source_id: source-aira-paper
+    - file_sha256: 0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad
+      material_relpath: source-aira-paper/aira-2507.02554.pdf
+      page: 6
+      quote: for debug, it retrieves the entire ancestral memory of the artifact’s debug chain, enabling
+        review of prior fix attempts
+      source_id: source-aira-paper

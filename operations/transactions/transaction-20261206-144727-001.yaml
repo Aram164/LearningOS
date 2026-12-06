@@ -1,0 +1,94 @@
+schema_version: 2
+id: transaction-20261206-144727-001
+type: transaction-receipt
+status: committed
+capability: source.topics.revise
+committed_at: '2026-12-06T14:47:27+01:00'
+snapshot_before: sha256:dec2747cacf73f4b8af6676e5371fc20875f3264fba849f44cf91bfe347da1e0
+snapshot_after: sha256:05d0117f84f3477818bcf63c19988f7b82e238a47e7974c381d5311526319681
+expected_revisions:
+  source-aide-paper: 3
+  source-aide-reference: 2
+  source-aira-paper: 3
+  source-aptos-winning-solution: 1
+  source-google-ml-crash-course: 1
+  source-medmnist: 3
+  source-mimic-iv: 1
+  source-mle-bench-paper: 3
+  source-mle-bench-repository: 2
+  source-piml-paper: 3
+  source-ptb-xl: 2
+  source-rd-agent-paper: 3
+  source-rex-mle-paper: 3
+  source-siim-isic-winning-solution: 3
+  source-tripod-ai: 2
+artifact_revisions:
+  source-aide-paper:
+    before: 3
+    after: 4
+  source-aide-reference:
+    before: 2
+    after: 3
+  source-aira-paper:
+    before: 3
+    after: 4
+  source-aptos-winning-solution:
+    before: 1
+    after: 2
+  source-google-ml-crash-course:
+    before: 1
+    after: 2
+  source-medmnist:
+    before: 3
+    after: 4
+  source-mimic-iv:
+    before: 1
+    after: 2
+  source-mle-bench-paper:
+    before: 3
+    after: 4
+  source-mle-bench-repository:
+    before: 2
+    after: 3
+  source-piml-paper:
+    before: 3
+    after: 4
+  source-ptb-xl:
+    before: 2
+    after: 3
+  source-rd-agent-paper:
+    before: 3
+    after: 4
+  source-rex-mle-paper:
+    before: 3
+    after: 4
+  source-siim-isic-winning-solution:
+    before: 3
+    after: 4
+  source-tripod-ai:
+    before: 2
+    after: 3
+writes:
+- path: sources/registry/machine-learning.yaml
+  sha256_before: 618e5c3918fc45cc4c050c24378e40c428f76c2e99dc13e2fee040a38d593f10
+  sha256_after: ff8586ae29fcfb23cad9201a43b550db37aa317f195932d75fb1a87426c72296
+  created: false
+metadata:
+  data_roots_sha256: sha256:708eb6945116f285d0f9a4b92ca2a43668e4473ce17bd57cc4d1611ad7db0d8d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.topics.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+request:
+  channel: operator
+  request_id: request-c3-topics-1-v2
+  idempotency_key: c3-topics-1-v2
+  intent_sha256: sha256:3f503aca0b9a40c3b89a05fcb42fe51cc4d82ba93ec87c5754a2c29023db77a8
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:3f503aca0b9a40c3b89a05fcb42fe51cc4d82ba93ec87c5754a2c29023db77a8

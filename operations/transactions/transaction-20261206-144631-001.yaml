@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-144631-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T14:46:31+01:00'
+snapshot_before: sha256:953698e585850d9b6f3f0bbe95253b393f28147e8d338c5242ccc0ac1e134471
+snapshot_after: sha256:708d03af5220f13be3caba76a1db3bde57651bdaaf3226d6208791b4eccd4397
+expected_revisions:
+  note-bachelor-thesis-medical-mle-exploration: 1
+artifact_revisions:
+  note-bachelor-thesis-medical-mle-exploration:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-bachelor-thesis-medical-mle-exploration.md
+  sha256_before: d5a30a14c1284c69a5de05395748f8d978e911a4f47fe9f0d15f7a6eefcdc9d1
+  sha256_after: 42200b653efc4890671ea8370d6a08755af7cda43111bd1a0102b632219eaeba
+  created: false
+metadata:
+  data_roots_sha256: sha256:4d5ff9d686432d2bbe39d1d803af787de49ecba93a1df0ede189acda55622c38
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c3-revise-thesis-v2
+  idempotency_key: c3-revise-thesis-v2
+  intent_sha256: sha256:00895f661ab575b7c739ec904fefd180705e302c9ce32fe9cf8455a96ff8da8a
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:00895f661ab575b7c739ec904fefd180705e302c9ce32fe9cf8455a96ff8da8a

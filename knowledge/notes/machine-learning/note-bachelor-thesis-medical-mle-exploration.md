@@ -10,6 +10,9 @@ semantic_review: unreviewed
 concepts:
 - concept-classification-metrics
 - concept-bias-variance-tradeoff
+- concept-autonomous-mle-agent
+- concept-agent-computer-interface
+- concept-validation-search-overfitting
 sources:
 - source-mle-bench-paper
 - source-mle-bench-repository
@@ -28,6 +31,9 @@ sources:
 - source-kaggle-winning-solutions
 - source-sklearn-user-guide
 - source-pytorch-tutorials
+- source-probast-ai
+- source-mle-star-paper
+- source-simple-agents-biomed-paper
 contexts:
 - workspace-thesis-mle-medical
 ---
@@ -174,3 +180,15 @@ These are a suggested sequence, not dated commitments or completed work.
 Current baseline choice: **AIDE**, confirmed by Aram. Open product/research decisions: exact medical use case, final benchmark boundary, primary outcome, compute/API budget, and the exposé format/deadline. Broader biomedical datasets and additional agents are reference-only or deferred as listed above.
 
 Out of scope for this preparation save: conducting experiments, purchasing compute, accepting dataset agreements, contacting the supervisor, claiming clinical validity, declaring learning progress, or publishing the thesis materials. No result, completed reading, mastery or experiment outcome is implied by saving this guide.
+
+## 9. Campaign III evidence update · 6 December 2026
+
+Start with the [AIDE walkthrough and pinned adapter comparison](note-autonomous-mle-agent-architectures.md), then read the [medical benchmark audit](note-medical-mle-benchmarks-tasks-and-failure-modes.md) and [clinical validation and experiment design](note-medical-ai-validation-and-agent-experiment-design.md). The [T1–T6 exercise bank](note-medical-mle-thesis-preparation-exercise-bank.md) rehearses the decisions needed for an exposé.
+
+The adapter matters. MLE-bench's pinned AIDE uses a 500-step cap despite 2,000 in its paper table. ReX-MLE's pinned adapter enforces a 12-hour default while its paper states 24 hours, and its agent can see some local evaluator implementations. Record the effective budget, package, model and feedback model. The ReX-MLE evaluator exposure does not establish label exposure.
+
+For candidate tasks, stock RANZCR grades nine of the documented eleven targets and splits rows without PatientID grouping. Actual overlap has not been measured. SIIM-ISIC is shard-held-out in the pinned preparation and patient disjointness is unknown. HCD scores are near the ceiling in the cited report, with human and agent scores on different splits. APTOS uses ordinal quadratic weighted kappa; the winning solution details remain gated. See the audit for MedMNIST, PTB-XL and MIMIC-IV boundaries.
+
+Separate validation search from final selection. AIRA’s oracle analysis, R&D-Agent’s sample-debug ablation, MLE-STAR’s leakage check and the Simple Agents fixed-tool results motivate controlled hypotheses with different scopes. Use [statistical reliability](../mathematics/note-statistical-inference-experimental-reliability.md) for paired design, [probabilistic learning](note-probabilistic-learning-map-kl-predictive-uncertainty.md) for calibration, and [matrix calculus](note-matrix-calculus-autodiff-gradient-propagation.md) and [gradient-descent conditioning](../mathematics/note-convexity-conditioning-gradient-descent.md) when inspecting training-code interventions.
+
+AIDE is the confirmed starting point. The exact tasks, benchmark scope, LLM and API budget, GPU and time budget, intervention, and final research question are open.
