@@ -3,6 +3,12 @@
 Core publishes templates under ``generated/atlas/`` and the board catalog in
 the manifest. Core never writes the editable ``boards/`` namespace; the UI
 owns working copies there (P3).
+
+Semester, module and lecture boards also lay out the in-scope units' lecture
+knowledge maps (``unit.yaml`` ``knowledge_map``), one group per unit, so a
+board shows a lecture's structure before any Atlas concept is tagged. The
+catalog's ``concept_count`` and ``relation_count`` still count Atlas records
+only.
 """
 
 from __future__ import annotations
@@ -17,13 +23,16 @@ from urllib.parse import urlencode
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
 from learning_os.derive.projection.concepts import PREREQ_TYPES
 from learning_os.domain.relations import RelationRow, enriched_relation
-from learning_os.domain.snapshot import Repo
+from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.practice import (
     checked_practice_by_note,
     relation_evidence_state,
 )
 
 CARD_W, CARD_H, STEP_X, STEP_Y = 320, 160, 520, 200
+# Lecture knowledge maps sit in one labelled group per unit, to the right
+# of every concept, evidence and child-board node.
+GROUP_PAD, GROUP_GAP = 40, 100
 
 TEMPLATE_PREFIX = "generated/atlas/templates"
 CARD_PREFIX = "generated/atlas/cards"
@@ -185,6 +194,11 @@ def build_board_template(repo: Repo, scope: BoardScope, child_scopes: list[Board
             "width": CARD_W, "height": CARD_H,
         })
 
+    knowledge_x = max(cast(int, n["x"]) + cast(int, n["width"]) for n in nodes) + STEP_X - CARD_W
+    knowledge_nodes, knowledge_edges = _knowledge_band(
+        _scope_units(repo, scope), set(concepts), knowledge_x)
+    nodes += knowledge_nodes
+
     edges: list[dict[str, object]] = []
     for rel in relations:
         strict = rel["type"] in PREREQ_TYPES
@@ -198,9 +212,102 @@ def build_board_template(repo: Repo, scope: BoardScope, child_scopes: list[Board
                       else f"Semantic · {rel['type']}"),
             "color": CANVAS_EDGE_COLORS.get(rel["type"], "4"),
         })
+    edges += knowledge_edges
     edges.sort(key=lambda e: str(e["id"]))
-    nodes.sort(key=lambda n: str(n["id"]))
+    # JSON Canvas draws the array in z-order: groups first, under their cards.
+    nodes.sort(key=lambda n: (n["type"] != "group", str(n["id"])))
     return {"nodes": nodes, "edges": edges}
+
+
+def _scope_units(repo: Repo, scope: BoardScope) -> list[Unit]:
+    """Units whose lecture knowledge maps belong on this board, in study order."""
+    kind, sid = scope["kind"], scope["id"]
+    if kind == "lecture":
+        units = [repo.units[sid]] if sid in repo.units else []
+    elif kind == "module":
+        units = [u for u in repo.units.values() if u.module_id == sid]
+    elif kind == "semester":
+        units = [u for u in repo.units.values()
+                 if _semester_scope_id(repo.modules.get(u.module_id, {})) == sid]
+    else:
+        units = []
+
+    def order(unit: Unit) -> tuple[str, int, str]:
+        value = unit.data.get("order")
+        return (unit.module_id or "", value if isinstance(value, int) else 1_000_000, unit.id)
+    return sorted(units, key=order)
+
+
+def _str_list(value: object) -> list[str]:
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
+                    ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Each unit's knowledge map as a labelled group of cards with builds_on edges.
+
+    Node ids reuse the UI's reserved board prefixes (``los-group-``,
+    ``los-concept-``, ``los-rel-``); knowledge ids start ``knowledge-``, so they
+    never collide with concept ids. A node's reviewed ``concept_ids`` become
+    edges only to concept cards already on this board.
+    """
+    nodes: list[dict[str, object]] = []
+    edges: list[dict[str, object]] = []
+    placed: set[str] = set()
+    y = 0
+    for unit in units:
+        raw = (unit.data.get("knowledge_map") or {}).get("nodes") or []
+        items = [n for n in raw if isinstance(n, Mapping) and n.get("id")
+                 and str(n["id"]) not in placed]
+        if not items:
+            continue
+        ids = [str(n["id"]) for n in items]
+        placed.update(ids)
+        rows = [{"from": nid, "type": "builds-on", "to": base}
+                for nid, n in zip(ids, items, strict=True)
+                for base in _str_list(n.get("builds_on")) if base in ids]
+        depths = concept_depths(rows, set(ids))
+        layers: dict[int, list[tuple[str, Mapping[str, object]]]] = {}
+        for nid, n in zip(ids, items, strict=True):
+            layers.setdefault(depths.get(nid, 0), []).append((nid, n))
+        width = (max(layers) + 1) * STEP_X - (STEP_X - CARD_W) + 2 * GROUP_PAD
+        height = max(len(v) for v in layers.values()) * STEP_Y - (STEP_Y - CARD_H) + 2 * GROUP_PAD
+        nodes.append({
+            "id": f"los-group-{unit.id}", "type": "group",
+            "label": str(unit.data.get("title") or unit.id),
+            "x": x0, "y": y, "width": width, "height": height,
+        })
+        for depth, layer in layers.items():
+            for i, (nid, n) in enumerate(layer):
+                text = f"**{n.get('title') or nid}**"
+                if n.get("summary"):
+                    text += f"\n{n['summary']}"
+                linked = _str_list(n.get("concept_ids"))
+                if linked:
+                    text += "\nAtlas: " + ", ".join(f"`{c}`" for c in linked)
+                nodes.append({
+                    "id": f"los-concept-{nid}", "type": "text", "text": text,
+                    "x": x0 + GROUP_PAD + depth * STEP_X,
+                    "y": y + GROUP_PAD + i * STEP_Y,
+                    "width": CARD_W, "height": CARD_H,
+                })
+                for cid in linked:
+                    if cid in board_concepts:
+                        edges.append({
+                            "id": f"los-rel-{nid}--maps-to--{cid}",
+                            "fromNode": f"los-concept-{nid}",
+                            "toNode": f"los-concept-{cid}",
+                            "label": "Lecture map · Atlas concept",
+                        })
+        for row in rows:
+            edges.append({
+                "id": f"los-rel-{row['from']}--builds-on--{row['to']}",
+                "fromNode": f"los-concept-{row['to']}", "fromSide": "right",
+                "toNode": f"los-concept-{row['from']}", "toSide": "left",
+                "label": "Lecture map · prerequisite for",
+            })
+        y += height + GROUP_GAP
+    return nodes, edges
 
 
 def _relation_summary(cid: str, relations: list[RelationRow]) -> str:
