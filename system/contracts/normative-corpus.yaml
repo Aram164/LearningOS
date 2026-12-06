@@ -1386,6 +1386,19 @@ documents:
       export stays one-way and append-only into a separate vault.
     amends: []
 
+  - path: system/adr/ADR-025-global-and-domain-atlas-boards-2026-12-06.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Manifest 22 adds global and overlapping domain Atlas boards plus
+      deterministically ranked, capped 1-hop external neighbours and bounded
+      overflow links on semester, module, and domain boards.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []
