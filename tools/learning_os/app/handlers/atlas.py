@@ -968,13 +968,18 @@ def _plan_concept_create(root: Path, repo, data: object) -> dict[str, object]:
     writes: dict[Path, str] = {}
     record_paths: list[str] = []
     if consolidated.exists():
-        try:
-            raw = consolidated.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise WriteRefused(
-                f"cannot read {consolidated.relative_to(root)}: {exc}"
-            ) from exc
         rel = consolidated.relative_to(root).as_posix()
+        # Decode the bytes themselves: read_text() translates CRLF to LF, so
+        # the byte-preservation check would pass on text the file never held.
+        try:
+            raw = consolidated.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise WriteRefused(f"cannot read {rel}: {exc}") from exc
+        if "\r" in raw:
+            raise WriteRefused(
+                f"{rel}: CR or CRLF line endings are not supported; convert the "
+                "file to LF line endings before creating concepts"
+            )
         writes[consolidated] = _render_consolidated_concepts(root, consolidated, raw, records)
         record_paths = [rel] * len(records)
     else:

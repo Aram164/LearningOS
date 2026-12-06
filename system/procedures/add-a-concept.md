@@ -74,6 +74,15 @@ $ $H/los-seal --capability concept.create --payload "{\"record\": {\"concepts\":
 seal_envelope: guards auto: registry-concepts=0
 ```
 
+`--guards auto` seals a new request against the registry as it is at
+sealing time: it does not carry the preview's snapshot or
+`registry-concepts` revision forward. What does carry forward is
+`expected_diff_sha256`, which binds the exact records and their destination
+file, and apply re-checks every id, label and alias collision. To hold the
+guards of the preview you reviewed, seal from its check record instead
+(`--check-out` on the check, then `--guards-from`); that envelope is refused
+as a concurrency conflict once anything else has committed.
+
 ```scrut {interpolated: true}
 $ los capability concept.create --payload-file "$TMPDIR/s04-concept.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")

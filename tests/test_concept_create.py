@@ -28,6 +28,7 @@ from learning_os.store.transactions import artifact_revision
 
 BOOK_REL = "source-demo-book/book.pdf"
 BOOK_QUOTE = "Sample mean approximates expected value."
+SEAL_TOOL = Path(__file__).resolve().parent.parent / "tools" / "seal_envelope.py"
 
 
 def _attach_demo_book_evidence(root: Path, quote: str = BOOK_QUOTE) -> dict[str, object]:
@@ -397,6 +398,18 @@ def test_refuses_disallowed_fields_collisions_bad_evidence_and_guards(mini_repo:
     assert stale_diff.returncode != 0
 
 
+def test_crlf_registry_is_refused_not_normalized(mini_repo: Path) -> None:
+    # read_text() would turn CRLF into LF before the byte-preservation check,
+    # so a passing check would still rewrite every existing line ending.
+    concepts_path = mini_repo / "knowledge" / "concepts.yaml"
+    crlf = concepts_path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    concepts_path.write_bytes(crlf)
+    proc = _check_raw(mini_repo, {"concepts": [{"id": "concept-sample-mean", "label": "Sample mean"}]})
+    assert proc.returncode == 2, proc.stderr + proc.stdout
+    assert "line endings" in proc.stdout + proc.stderr
+    assert concepts_path.read_bytes() == crlf
+
+
 def test_numeric_suffix_needs_its_base_in_registry_or_batch(mini_repo: Path) -> None:
     orphan = _check_raw(mini_repo, {"concepts": [{"id": "concept-sample-mean-2", "label": "Weighted sample mean"}]})
     assert orphan.returncode == 2, orphan.stderr + orphan.stdout
@@ -475,7 +488,12 @@ def test_batch_atomicity_eight_valid_ninth_fails_and_max_batch_20_boundary(mini_
     assert len(yaml.safe_load((mini_repo / "knowledge" / "concepts.yaml").read_text())["concepts"]) == 22
 
 
-def test_stale_reviewed_intent_blocked_after_concurrent_transaction(mini_repo: Path) -> None:
+def test_envelope_sealed_before_a_concurrent_create_is_refused(mini_repo: Path) -> None:
+    """An envelope sealed earlier carries the old snapshot and revision.
+
+    This covers an already sealed envelope only; resealing with
+    ``--guards auto`` is a different journey, pinned by the next test.
+    """
     c1 = [{"id": "concept-first", "label": "First Concept", "aliases": ["Erstes"]}]
     c2 = [{"id": "concept-second", "label": "Second Concept", "aliases": ["Zweites"]}]
     c2_payload = {"concepts": c2}
@@ -497,6 +515,62 @@ def test_stale_reviewed_intent_blocked_after_concurrent_transaction(mini_repo: P
     assert r2.returncode != 0
     doc = yaml.safe_load((mini_repo / "knowledge" / "concepts.yaml").read_text(encoding="utf-8"))
     assert [c["id"] for c in doc["concepts"]] == ["concept-expected-value", "concept-variance", "concept-first"]
+
+
+def _seal(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SEAL_TOOL), *args],
+        capture_output=True, text=True, timeout=60,
+    )
+
+
+def test_preview_guards_go_stale_while_auto_guards_reseal_the_same_records(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """What the documented ``--guards auto`` seal does and does not hold.
+
+    A check record keeps the guards of the preview it reviewed, so its
+    envelope is refused (exit 3) once another create commits. ``--guards
+    auto`` instead seals a
+    new request against the registry at sealing time: only the exact records
+    and destination (``expected_diff_sha256``) carry over from the preview.
+    """
+    c2_payload = {"concepts": [{"id": "concept-second", "label": "Second Concept"}]}
+    preview = _check_concepts(mini_repo, c2_payload)
+    payload = json.dumps({"record": c2_payload, "expected_diff_sha256": preview["diff_sha256"]})
+    record = tmp_path / "c2-check.json"
+    checked = _seal(
+        "--root", str(mini_repo), "--capability", "concept.create", "--payload", payload,
+        "--key", "c2-reviewed", "--guards", "auto", "--check-out", str(record),
+    )
+    assert checked.returncode == 0, checked.stderr + checked.stdout
+
+    first = _apply_concepts(mini_repo, [{"id": "concept-first", "label": "First Concept"}], key="c1-between")
+    assert first.returncode == 0, first.stderr + first.stdout
+
+    # Sealing from the record copies the preview's snapshot and revision into
+    # the envelope; the gateway then refuses it as a concurrency conflict.
+    from_record = tmp_path / "c2-from-record.json"
+    sealed = _seal(
+        "--root", str(mini_repo), "--guards-from", str(record),
+        "--request-id", "req-c2-reviewed", "--out", str(from_record),
+    )
+    assert sealed.returncode == 0, sealed.stderr + sealed.stdout
+    stale = run_v2_capability(mini_repo, json.loads(from_record.read_text(encoding="utf-8")))
+    assert stale.returncode == 3, stale.stderr + stale.stdout
+    assert artifact_revision(mini_repo, "registry-concepts") == 1
+
+    resealed = tmp_path / "c2-auto.json"
+    fresh = _seal(
+        "--root", str(mini_repo), "--capability", "concept.create", "--payload", payload,
+        "--key", "c2-auto", "--request-id", "req-c2-auto", "--guards", "auto", "--out", str(resealed),
+    )
+    assert fresh.returncode == 0, fresh.stderr + fresh.stdout
+    applied = run_v2_capability(mini_repo, json.loads(resealed.read_text(encoding="utf-8")))
+    assert applied.returncode == 0, applied.stderr + applied.stdout
+    assert artifact_revision(mini_repo, "registry-concepts") == 2
+    doc = yaml.safe_load((mini_repo / "knowledge" / "concepts.yaml").read_text(encoding="utf-8"))
+    assert [c["id"] for c in doc["concepts"]][-2:] == ["concept-first", "concept-second"]
 
 
 def test_compositional_enrichment_workflow_e2e(mini_repo: Path, tmp_path: Path) -> None:

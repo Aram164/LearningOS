@@ -420,7 +420,7 @@ commands:
     - an id with a numeric -N suffix is refused unless its base id is already registered or created in the same batch (suffixes are collision-only)
     - payload records allow only id, label, aliases, description, domain_hints and description_evidence; deprecated and replaced_by are refused at create
     - any description_evidence entry must verify against a registered source artifact, sha256, page and verbatim quote
-    - preserves existing bytes and comments when appending to knowledge/concepts.yaml, inserts safely into empty consolidated registries, or writes partitioned concept files cleanly
+    - preserves existing bytes and comments when appending to knowledge/concepts.yaml, inserts safely into empty consolidated registries, or writes partitioned concept files cleanly; a consolidated registry with CR or CRLF line endings is refused rather than rewritten
     - a check run returns the proposed diff, destination path, snapshot and registry-concepts revision; apply is bound to diff_sha256, snapshot, revision and explicit approval
     payload_records:
       record:
@@ -1196,7 +1196,7 @@ commands:
     - topic additions and removals must reference known topic ids from sources/topics.yaml with strict delta semantics (no adding already-held topics, removing unheld topics, duplicates, overlaps or no-ops)
     - preserves existing topic ordering followed by lexicographically sorted additions; deletes the topics field when none remain
     - groups updates atomically by source partition and commits in one transaction with one receipt
-    - refuses to rewrite a partition whose bytes are not in canonical registry layout, rather than drop its comments or hand formatting
+    - refuses to rewrite a partition whose bytes are not in canonical registry layout, rather than change its comments, hand formatting or line endings
     - a check run returns the field-level diff, snapshot and touched source revisions; apply is bound to diff_sha256, snapshot, revisions and explicit approval
     payload_records:
       record:

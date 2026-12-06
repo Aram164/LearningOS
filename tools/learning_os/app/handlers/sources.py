@@ -1627,8 +1627,10 @@ def _plan_source_topics_revise(root: Path, repo, data: object) -> _SourceChangeP
 
     writes: dict[Path, str] = {}
     for destination, changed in per_file.items():
+        # Decode the bytes themselves: read_text() translates CRLF to LF, and
+        # the round-trip guard below must compare what is really on disk.
         try:
-            raw = destination.read_text(encoding="utf-8")
+            raw = destination.read_bytes().decode("utf-8")
             current = yaml.safe_load(raw)
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
             raise WriteRefused(f"cannot re-read {destination}: {exc}") from exc
@@ -1639,16 +1641,17 @@ def _plan_source_topics_revise(root: Path, repo, data: object) -> _SourceChangeP
         ):
             raise WriteRefused(f"{destination} is not a source registry file")
         # The rewrite below re-renders the whole file. Fail closed when that
-        # would not reproduce the current bytes, so comments and hand layout
-        # are never dropped silently by a topic change.
+        # would not reproduce the current bytes, so comments, hand layout and
+        # line endings are never changed silently by a topic change.
         if _dump_yaml(current) != raw:
             try:
                 rel = destination.relative_to(root).as_posix()
             except ValueError:
                 rel = destination.name
             raise WriteRefused(
-                f"{rel}: not in canonical registry layout (a rewrite would drop "
-                "comments or hand formatting); normalize the file before revising topics"
+                f"{rel}: not in canonical registry layout (a rewrite would change "
+                "comments, hand formatting or line endings); normalize the file "
+                "before revising topics"
             )
         matched: set[str] = set()
         merged: list[object] = []

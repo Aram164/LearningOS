@@ -279,6 +279,23 @@ def test_refuses_to_rewrite_a_non_canonical_partition(mini_repo: Path) -> None:
     assert cs_path.read_text(encoding="utf-8") == commented
 
 
+def test_crlf_partition_is_refused_not_normalized(mini_repo: Path) -> None:
+    # read_text() would turn CRLF into LF, so the round-trip guard would pass
+    # and the rewrite would silently change every line ending in the file.
+    _seed_topics_and_sources(mini_repo)
+    cs_path = mini_repo / "sources/registry/cs.yaml"
+    crlf = cs_path.read_bytes().replace(b"\n", b"\r\n")
+    cs_path.write_bytes(crlf)
+    refused = run_los(
+        mini_repo, "source-topics-revise",
+        "--record", json.dumps({"records": [{"id": "source-cs-systems", "add": ["topic-algorithms"]}]}),
+        "--check",
+    )
+    assert refused.returncode == 2, refused.stderr + refused.stdout
+    assert "sources/registry/cs.yaml: not in canonical registry layout" in refused.stdout + refused.stderr
+    assert cs_path.read_bytes() == crlf
+
+
 def test_reviewed_sealing_and_concurrency_protection(mini_repo: Path, tmp_path: Path) -> None:
     _seed_topics_and_sources(mini_repo)
     records = [{"id": "source-math-notes", "add": ["topic-probability"]}]
