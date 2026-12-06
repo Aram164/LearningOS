@@ -11,7 +11,12 @@ from learning_os.domain.validation import (
     JUDGMENT_HEADERS,
 )
 from learning_os.domain.validation import in_evidence as _in_evidence
-from learning_os.domain.vocabulary import PREREQUISITE_RELATIONS, RELATION_TYPES
+from learning_os.domain.vocabulary import (
+    DOMAIN_ID_RE,
+    PREREQUISITE_RELATIONS,
+    RELATION_TYPES,
+    RESERVED_DOMAIN_IDS,
+)
 from learning_os.store.contracts.tree_contract import generated_directories
 
 GENERATED_DIRECTORIES = generated_directories()
@@ -87,6 +92,16 @@ class ChecksRegistries:
         alias_map: dict[str, list[str]] = {}
         for concept in r.concepts.values():
             cid = str(concept.get("id"))
+            where = self._origin_for("concept", cid)
+            for hint in concept.get("domain_hints", []) or []:
+                h = str(hint)
+                if h in RESERVED_DOMAIN_IDS or not DOMAIN_ID_RE.fullmatch(h):
+                    self.err(
+                        "CONCEPT-DOMAIN-HINT",
+                        f"concept '{cid}' domain_hint '{h}' must be a lowercase kebab-case domain slug "
+                        f"and not reserved ({', '.join(sorted(RESERVED_DOMAIN_IDS))})",
+                        where,
+                    )
             for alias in concept.get("aliases", []) or []:
                 key = str(alias).strip().casefold()
                 if key:

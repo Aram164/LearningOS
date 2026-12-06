@@ -693,3 +693,58 @@ def test_validate_permission_error_on_report_gives_clean_hint(mini_repo, monkeyp
     assert "--no-report" in captured_study.err
     assert "seal_envelope.py --submit" in captured_study.err
     assert "materials/" in captured_study.err
+
+
+# ----------------------------------------------- domain slugs (Atlas v22 #2)
+_BAD_DOMAIN_SLUGS = ["Medical Imaging", "medicine/imaging", "Medical_AI", "../escape",
+                     "ungrouped", "-lead", "trail-", "double--dash", "medical.imaging"]
+
+
+@pytest.mark.parametrize("hint", _BAD_DOMAIN_SLUGS)
+def test_concept_domain_hint_must_be_a_kebab_slug(mini_repo, hint):
+    path = mini_repo / "knowledge" / "concepts.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["concepts"][0]["domain_hints"] = ["mathematics", hint]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    issues = [i for i in run(mini_repo) if i.code == "CONCEPT-DOMAIN-HINT"]
+    assert [i.severity for i in issues] == ["E"], [str(i) for i in issues]
+    assert hint in str(issues[0])
+
+
+def test_valid_domain_hints_and_aliases_pass(mini_repo):
+    path = mini_repo / "knowledge" / "concepts.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["concepts"][0]["domain_hints"] = [
+        "medical-imaging", "ml-systems", "statistics", "software", "mathematics", "a1-b2"]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    issues = run(mini_repo)
+    assert "CONCEPT-DOMAIN-HINT" not in codes(issues)
+    assert codes(issues, "E") == [], [str(i) for i in issues]
+
+
+@pytest.mark.parametrize("bucket", ["Medical Imaging", "Medical_AI", "ungrouped", "medical.imaging"])
+def test_note_bucket_folder_must_be_a_kebab_slug(mini_repo, bucket):
+    from learning_os.derive.projection.atlas import note_domain_bucket
+
+    notes = mini_repo / "knowledge" / "notes"
+    target = notes / bucket / "note-demo.md"
+    target.parent.mkdir(parents=True)
+    (notes / "mathematics" / "note-demo.md").rename(target)
+    issues = [i for i in run(mini_repo) if i.code == "NOTE-DOMAIN-BUCKET"]
+    assert [i.severity for i in issues] == ["E"], [str(i) for i in issues]
+    # The projection never publishes the invalid folder as a domain.
+    assert note_domain_bucket(target, notes) == "cross-domain"
+
+
+def test_valid_note_bucket_folders_pass_and_resolve(mini_repo):
+    from learning_os.derive.projection.atlas import note_domain_bucket
+
+    notes = mini_repo / "knowledge" / "notes"
+    target = notes / "medical-imaging" / "deeper" / "note-demo.md"
+    target.parent.mkdir(parents=True)
+    (notes / "mathematics" / "note-demo.md").rename(target)
+    assert "NOTE-DOMAIN-BUCKET" not in codes(run(mini_repo))
+    assert note_domain_bucket(target, notes) == "medical-imaging"
+    assert note_domain_bucket(notes / "ml-systems" / "x.md", notes) == "systems"
+    assert note_domain_bucket(notes / "x.md", notes) == "cross-domain"
+    assert note_domain_bucket(mini_repo / "elsewhere" / "x.md", notes) == "cross-domain"

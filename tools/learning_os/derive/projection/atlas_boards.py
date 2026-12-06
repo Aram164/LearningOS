@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,9 +30,11 @@ from learning_os.derive.projection.atlas import (
     ATLAS_COLLECTION_DOMAIN,
     ATLAS_DOMAINS,
     DOMAIN_LABELS,
+    THEMATIC_GROUP_DOMAINS,
     _fallback_domain_label,
     build_domain_catalog,
     note_domain_bucket,
+    resolve_domain_id,
 )
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
 from learning_os.derive.projection.concepts import PREREQ_TYPES
@@ -48,20 +51,11 @@ CARD_W, CARD_H, STEP_X, STEP_Y = 320, 160, 520, 200
 GROUP_PAD, GROUP_GAP = 40, 100
 MAX_EXTERNAL_NEIGHBORS = 12
 MAX_OVERFLOW_PREVIEW = 5
+MAX_CARD_RELATIONS = 8
+MAX_CARD_TEXT_BYTES = 2048
 MAX_LAYER_ROWS = 8
 GLOBAL_GROUP_COLS = 2
 EXTERNAL_NEIGHBOR_SCOPES = frozenset({"semester", "module", "domain"})
-
-THEMATIC_TO_DOMAIN: dict[str, str] = {
-    "thematic-group-mathematics": "mathematics",
-    "thematic-group-optimization": "mathematics",
-    "thematic-group-machine-learning": "machine-learning",
-    "thematic-group-ml-systems": "ml-systems",
-    "thematic-group-data-systems": "data-systems",
-    "thematic-group-algorithms": "algorithms",
-    "thematic-group-software": "software",
-    "thematic-group-method-admin": "cross-domain",
-}
 
 TEMPLATE_PREFIX = "generated/atlas/templates"
 CARD_PREFIX = "generated/atlas/cards"
@@ -107,6 +101,7 @@ class _BoardIndexContext:
     active_relations: list[RelationRow]
     rel_evidence: dict[tuple[str, str, str], str]
     rels_by_cid: dict[str, list[RelationRow]]
+    rels_indexed_by_cid: dict[str, list[tuple[int, RelationRow]]]
     notes_by_cid: dict[str, list[Note]]
     note_buckets_by_cid: dict[str, set[str]]
     module_domains_by_cid: dict[str, set[str]]
@@ -119,12 +114,15 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
     active_relations = _active_relations(repo)
     rel_evidence: dict[tuple[str, str, str], str] = {}
     rels_by_cid: dict[str, list[RelationRow]] = {}
-    for rel in active_relations:
+    rels_indexed_by_cid: dict[str, list[tuple[int, RelationRow]]] = {}
+    for rel_idx, rel in enumerate(active_relations):
         key = (rel["from"], rel["type"], rel["to"])
         rel_evidence[key] = relation_evidence_state(repo, rel)
         rels_by_cid.setdefault(rel["from"], []).append(rel)
+        rels_indexed_by_cid.setdefault(rel["from"], []).append((rel_idx, rel))
         if rel["to"] != rel["from"]:
             rels_by_cid.setdefault(rel["to"], []).append(rel)
+            rels_indexed_by_cid.setdefault(rel["to"], []).append((rel_idx, rel))
 
     notes_dir = repo.root / "knowledge/notes"
     notes_by_cid: dict[str, list[Note]] = {}
@@ -143,9 +141,9 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
     for mid, cids in module_to_concepts.items():
         mod = repo.modules.get(mid, {})
         mod_domains = {
-            THEMATIC_TO_DOMAIN[gid]
+            dom
             for gid in (mod.get("thematic_group_ids") or [])
-            if gid in THEMATIC_TO_DOMAIN
+            for dom in THEMATIC_GROUP_DOMAINS.get(str(gid), ())
         }
         if not mod_domains:
             continue
@@ -154,7 +152,7 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
                 module_domains_by_cid.setdefault(cid, set()).update(mod_domains)
 
     shelf_domains = {
-        str(col.get("domain") or ATLAS_COLLECTION_DOMAIN.get(col_id, "cross-domain"))
+        resolve_domain_id(col.get("domain")) or ATLAS_COLLECTION_DOMAIN.get(col_id, "cross-domain")
         for col_id, col in repo.collections.items()
     }
     return _BoardIndexContext(
@@ -162,6 +160,7 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
         active_relations=active_relations,
         rel_evidence=rel_evidence,
         rels_by_cid=rels_by_cid,
+        rels_indexed_by_cid=rels_indexed_by_cid,
         notes_by_cid=notes_by_cid,
         note_buckets_by_cid=note_buckets_by_cid,
         module_domains_by_cid=module_domains_by_cid,
@@ -176,10 +175,21 @@ def _domain_title(domain_id: str) -> str:
     return DOMAIN_LABELS.get(domain_id, _fallback_domain_label(domain_id))
 
 
+def _resolved_concept_hints(rec: Mapping[str, object]) -> list[str]:
+    raw_hints = cast(Sequence[object], rec.get("domain_hints") or ())
+    seen: set[str] = set()
+    resolved_list: list[str] = []
+    for raw in raw_hints:
+        dom = resolve_domain_id(raw)
+        if dom is not None and dom not in seen:
+            seen.add(dom)
+            resolved_list.append(dom)
+    return resolved_list
+
+
 def _concept_domains(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContext) -> set[str]:
     """Overlapping domain memberships without canonical taxonomy claims."""
-    raw_hints = cast(Sequence[object], rec.get("domain_hints") or ())
-    domains: set[str] = {str(d) for d in raw_hints if d}
+    domains: set[str] = set(_resolved_concept_hints(rec))
     domains |= ctx.note_buckets_by_cid.get(cid, set())
     domains |= ctx.module_domains_by_cid.get(cid, set())
     return domains if domains else {"ungrouped"}
@@ -187,8 +197,7 @@ def _concept_domains(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContex
 
 def _global_layout_domain(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContext) -> str:
     """Deterministic single group on Global board (strictly initial layout)."""
-    raw_hints = cast(Sequence[object], rec.get("domain_hints") or ())
-    hints = [str(d) for d in raw_hints if d]
+    hints = _resolved_concept_hints(rec)
     if hints:
         return hints[0]
     buckets = ctx.note_buckets_by_cid.get(cid, set())
@@ -232,7 +241,7 @@ def _scopes_from_context(
 
     published_domains = [
         entry["id"]
-        for entry in build_domain_catalog(ctx.all_note_buckets, ctx.shelf_domains | hint_domains)
+        for entry in build_domain_catalog(ctx.all_note_buckets, ctx.shelf_domains, hint_domains)
     ]
     if domain_to_concepts.get("ungrouped"):
         published_domains.append("ungrouped")
@@ -324,43 +333,104 @@ def _semester_scope_id(module: Mapping[str, object]) -> str | None:
     return None
 
 
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    clipped = encoded[: max(max_bytes - 4, 0)].decode("utf-8", errors="ignore").rstrip()
+    return clipped + " …"
+
+
 def _concept_card_text(
-    repo: Repo, cid: str, incident: Sequence[RelationRow],
+    repo: Repo, cid: str, shown_relations: Sequence[RelationRow],
     practice_count: int, rel_evidence: Mapping[tuple[str, str, str], str],
     *, external: bool = False,
+    evidence_relations: Sequence[RelationRow] | None = None,
+    total_global_relations: int | None = None,
 ) -> str:
     rec = repo.concepts[cid]
-    rel_summary = _relation_summary(cid, incident)
-    state = _concept_evidence_state(repo, cid, incident, rel_evidence=rel_evidence)
-    text = f"**{rec.get('label', cid)}**\n`{cid}`"
+    rel_summary = _relation_summary(
+        cid, shown_relations, limit=MAX_CARD_RELATIONS, total_global=total_global_relations,
+    )
+    ev_rels = evidence_relations if evidence_relations is not None else shown_relations
+    state = _concept_evidence_state(repo, cid, ev_rels, rel_evidence=rel_evidence)
+    header = f"**{rec.get('label', cid)}**\n`{cid}`"
     if external:
-        text += " · *External 1-hop*"
+        header += " · *External 1-hop*"
+    footer = (
+        f"\nEvidence: {state} · Verified practice: {practice_count}"
+        f"\n[[{CARD_PREFIX}/{cid}|Concept details]]"
+    )
+    body_parts: list[str] = []
     if rec.get("description"):
-        text += f"\n{rec['description']}"
+        body_parts.append(str(rec["description"]))
     if rel_summary:
-        text += "\n" + rel_summary
-    text += f"\nEvidence: {state} · Verified practice: {practice_count}"
-    text += f"\n[[{CARD_PREFIX}/{cid}|Concept details]]"
-    return text
+        body_parts.append(rel_summary)
+    body = ("\n" + "\n".join(body_parts)) if body_parts else ""
+    full = header + body + footer
+    if len(full.encode("utf-8")) <= MAX_CARD_TEXT_BYTES:
+        return full
+    # Over budget: the bounded relation summary is the card's board-specific
+    # content, so the free-text description yields first.
+    fixed_bytes = len((header + footer).encode("utf-8"))
+    summary_part = ("\n" + rel_summary) if rel_summary else ""
+    description = str(rec.get("description") or "")
+    desc_budget = MAX_CARD_TEXT_BYTES - fixed_bytes - len(summary_part.encode("utf-8")) - 1
+    if description and desc_budget > 8:
+        return header + "\n" + _truncate_utf8(description, desc_budget) + summary_part + footer
+    budget = MAX_CARD_TEXT_BYTES - fixed_bytes - 1
+    if budget <= 8:
+        return _truncate_utf8(header, MAX_CARD_TEXT_BYTES - len(footer.encode("utf-8"))) + footer
+    return header + "\n" + _truncate_utf8(rel_summary or description, budget) + footer
 
 
-def _external_neighbors_for(
-    concepts_set: set[str], ctx: _BoardIndexContext,
-) -> tuple[list[str], list[str], list[RelationRow]]:
-    """Deduplicated, deterministically ranked, capped 1-hop external neighbours."""
+def _scope_relation_slice(
+    concepts_set: set[str],
+    ctx: _BoardIndexContext,
+    *,
+    include_external: bool,
+) -> tuple[list[RelationRow], list[str], list[str], list[RelationRow], dict[str, list[RelationRow]]]:
+    """Single adjacency-indexed pass returning internal + ranked external relations.
+
+    Preserves exact ``ctx.active_relations`` index order so downstream evidence
+    card coordinates and boundary relation ordering stay byte-for-byte identical
+    to full-graph scans while avoiding O(B * E) work on scoped boards.
+    """
+    if not concepts_set:
+        return [], [], [], [], {}
+    if len(concepts_set) >= len(ctx.active_concepts) and concepts_set == ctx.active_concepts and not include_external:
+        internal = [
+            r for r in ctx.active_relations
+            if r["from"] in concepts_set and r["to"] in concepts_set
+        ]
+        return internal, [], [], [], {}
+
+    seen_indices: set[int] = set()
+    incident_indexed: list[tuple[int, RelationRow]] = []
+    for cid in concepts_set:
+        for rel_idx, rel in ctx.rels_indexed_by_cid.get(cid, ()):
+            if rel_idx not in seen_indices:
+                seen_indices.add(rel_idx)
+                incident_indexed.append((rel_idx, rel))
+    incident_indexed.sort(key=lambda item: item[0])
+
+    internal_rels: list[RelationRow] = []
     boundary_rels: dict[str, list[RelationRow]] = {}
     has_strict: dict[str, bool] = {}
-    for rel in ctx.active_relations:
+    for _idx, rel in incident_indexed:
         a, b = rel["from"], rel["to"]
         a_in, b_in = a in concepts_set, b in concepts_set
-        if a_in == b_in:
-            continue
-        ext_cid = b if a_in else a
-        if ext_cid not in ctx.active_concepts:
-            continue
-        boundary_rels.setdefault(ext_cid, []).append(rel)
-        if rel["type"] in PREREQ_TYPES:
-            has_strict[ext_cid] = True
+        if a_in and b_in:
+            internal_rels.append(rel)
+        elif include_external and (a_in != b_in):
+            ext_cid = b if a_in else a
+            if ext_cid in ctx.active_concepts:
+                boundary_rels.setdefault(ext_cid, []).append(rel)
+                if rel["type"] in PREREQ_TYPES:
+                    has_strict[ext_cid] = True
+
+    if not include_external or not boundary_rels:
+        return internal_rels, [], [], [], {}
 
     ranked = sorted(
         boundary_rels,
@@ -369,35 +439,40 @@ def _external_neighbors_for(
     included = ranked[:MAX_EXTERNAL_NEIGHBORS]
     omitted = ranked[MAX_EXTERNAL_NEIGHBORS:]
     included_set = set(included)
-    included_rels = [rel for ecid in included for rel in boundary_rels[ecid]
-                     if (rel["from"] in included_set or rel["to"] in included_set)]
-    return included, omitted, included_rels
+    included_rels = [
+        rel for ecid in included for rel in boundary_rels[ecid]
+        if (rel["from"] in included_set or rel["to"] in included_set)
+    ]
+    return internal_rels, included, omitted, included_rels, boundary_rels
 
 
 def _wrapped_layer_columns(
     cids: Sequence[str], depths: Mapping[str, int],
 ) -> list[list[str]]:
+    rows_per_col = max(MAX_LAYER_ROWS, math.isqrt(len(cids) * 2))
     by_layer: dict[int, list[str]] = {}
     for cid in cids:
         by_layer.setdefault(depths.get(cid, 0), []).append(cid)
     cols: list[list[str]] = []
     for layer in sorted(by_layer):
         layer_cids = sorted(by_layer[layer])
-        for start in range(0, len(layer_cids), MAX_LAYER_ROWS):
-            cols.append(layer_cids[start:start + MAX_LAYER_ROWS])
+        for start in range(0, len(layer_cids), rows_per_col):
+            cols.append(layer_cids[start:start + rows_per_col])
     return cols
 
 
-def build_board_template(
+def _build_board_template_with_count(
     repo: Repo, scope: BoardScope, child_scopes: list[BoardScope],
     practice_counts: Counter[str], *, ctx: _BoardIndexContext | None = None,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], int]:
     if ctx is None:
         ctx = _build_context(repo, {})
     concepts = [c for c in scope["concept_ids"] if c in repo.concepts]
     concepts_set = set(concepts)
-    relations = [r for r in ctx.active_relations
-                 if r["from"] in concepts_set and r["to"] in concepts_set]
+    include_ext = scope["kind"] in EXTERNAL_NEIGHBOR_SCOPES
+    relations, ext_included, ext_omitted, ext_rels, boundary_rels = _scope_relation_slice(
+        concepts_set, ctx, include_external=include_ext,
+    )
     board_rels_by_cid: dict[str, list[RelationRow]] = {}
     for rel in relations:
         board_rels_by_cid.setdefault(rel["from"], []).append(rel)
@@ -529,8 +604,7 @@ def build_board_template(
             })
 
     external_edges: list[dict[str, object]] = []
-    if scope["kind"] in EXTERNAL_NEIGHBOR_SCOPES:
-        ext_included, ext_omitted, ext_rels = _external_neighbors_for(concepts_set, ctx)
+    if include_ext:
         ext_cards_count = len(ext_included) + (1 if ext_omitted else 0)
         if ext_cards_count:
             left_bottom = max(
@@ -547,11 +621,16 @@ def build_board_template(
                 "width": CARD_W + 2 * GROUP_PAD, "height": ext_group_h,
             })
             for i, ecid in enumerate(ext_included):
+                all_ext_incident = ctx.rels_by_cid.get(ecid, ())
                 nodes.append({
                     "id": f"los-external-{ecid}", "type": "text",
                     "text": _concept_card_text(
-                        repo, ecid, ctx.rels_by_cid.get(ecid, ()),
-                        practice_counts[ecid], ctx.rel_evidence, external=True),
+                        repo, ecid, boundary_rels.get(ecid, ()),
+                        practice_counts[ecid], ctx.rel_evidence,
+                        external=True,
+                        evidence_relations=all_ext_incident,
+                        total_global_relations=len(all_ext_incident),
+                    ),
                     "x": GROUP_PAD, "y": ext_y + GROUP_PAD + i * STEP_Y,
                     "width": CARD_W, "height": CARD_H,
                 })
@@ -612,7 +691,17 @@ def build_board_template(
     edges.sort(key=lambda e: str(e["id"]))
     # JSON Canvas draws the array in z-order: groups first, under their cards.
     nodes.sort(key=lambda n: (n["type"] != "group", str(n["id"])))
-    return {"nodes": nodes, "edges": edges}
+    return {"nodes": nodes, "edges": edges}, len(relations)
+
+
+def build_board_template(
+    repo: Repo, scope: BoardScope, child_scopes: list[BoardScope],
+    practice_counts: Counter[str], *, ctx: _BoardIndexContext | None = None,
+) -> dict[str, object]:
+    template, _rel_count = _build_board_template_with_count(
+        repo, scope, child_scopes, practice_counts, ctx=ctx,
+    )
+    return template
 
 
 def _scope_units(repo: Repo, scope: BoardScope) -> list[Unit]:
@@ -706,14 +795,28 @@ def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
     return nodes, edges
 
 
-def _relation_summary(cid: str, relations: Sequence[RelationRow]) -> str:
+def _relation_summary(
+    cid: str,
+    relations: Sequence[RelationRow],
+    *,
+    limit: int | None = None,
+    total_global: int | None = None,
+) -> str:
     bits = []
     for rel in sorted(relations, key=lambda r: (r["from"], r["type"], r["to"])):
         if rel["from"] == cid:
             bits.append(f"{rel['type']} → {rel['to']}")
         if rel["to"] == cid:
             bits.append(f"← {rel['type']} from {rel['from']}")
-    return " · ".join(bits)
+    shown_count = len(bits)
+    if limit is not None and shown_count > limit:
+        omitted_count = shown_count - limit
+        bits = bits[:limit] + [f"… (+{omitted_count} more on board)"]
+    summary = " · ".join(bits)
+    if total_global is not None and total_global > shown_count:
+        extra = f"({total_global} total in Atlas)"
+        summary = f"{summary} · {extra}" if summary else extra
+    return summary
 
 
 def _concept_evidence_state(
@@ -792,14 +895,12 @@ def build_atlas_boards(
     files: dict[str, str] = {}
     for scope in scopes:
         children = by_parent.get((scope["kind"], scope["id"]), [])
-        template = build_board_template(repo, scope, children, practice_counts, ctx=ctx)
+        template, relation_count = _build_board_template_with_count(
+            repo, scope, children, practice_counts, ctx=ctx,
+        )
         path = f"{TEMPLATE_PREFIX}/{scope['kind']}/{scope['id']}.canvas"
         files[path] = _canvas_bytes(template).decode("utf-8")
         concept_ids = [c for c in scope["concept_ids"] if c in repo.concepts]
-        concept_set = set(concept_ids)
-        relation_count = sum(
-            1 for r in ctx.active_relations
-            if r["from"] in concept_set and r["to"] in concept_set)
         catalog.append({
             "kind": scope["kind"], "id": scope["id"], "title": scope["title"],
             "parent_kind": scope["parent_kind"], "parent_id": scope["parent_id"],

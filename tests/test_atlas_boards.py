@@ -1,6 +1,12 @@
 """P2 board templates: deterministic, scoped, active-only (synthetic repo)."""
 import hashlib
 import json
+import math
+import random
+import sys
+
+import pytest
+import yaml
 
 from learning_os.derive.projection.atlas_boards import build_atlas_boards
 from learning_os.store.loader import load_repo
@@ -319,3 +325,458 @@ def test_bounded_external_neighbors_ranking_and_bounded_overflow(mini_repo):
     assert len(ids) == len(set(ids))
     assert all(i.startswith(UI_RESERVED_PREFIXES) for i in ids)
     assert all({e["fromNode"], e["toNode"]} <= set(nodes) for e in canvas["edges"])
+
+
+# ---------------------------------------------------------------------------
+# v22 post-review remediation (REMEDIATION-AMENDMENT §3): adversarial checks.
+# ---------------------------------------------------------------------------
+def _write_concepts(mini_repo, concepts):
+    path = mini_repo / "knowledge/concepts.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in data["concepts"]}
+    for c in concepts:
+        by_id.setdefault(c["id"], {}).update(c)
+    data["concepts"] = list(by_id.values())
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def _bucket_note(mini_repo, bucket, note_id, concepts):
+    folder = mini_repo / "knowledge/notes" / bucket
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{note_id}.md").write_text(
+        "---\n"
+        f"id: {note_id}\ntype: note\ntitle: {note_id}\ncreated: 2026-12-06\n"
+        f"role: synthesis\nconcepts: [{', '.join(concepts)}]\n"
+        "---\n\n# Body\n", encoding="utf-8")
+
+
+def test_option_a_alias_folding_is_one_vocabulary_across_manifest_atlas_md_and_boards(mini_repo):
+    """#2/#5: literal aliases fold identically in manifest.domains,
+    domain-atlas.md and atlas_boards; distinct slugs survive; the authored
+    concept registry keeps its raw hints byte-for-byte."""
+    from learning_os.derive.projection import generate_all
+    from learning_os.derive.projection.atlas import ATLAS_DOMAINS
+
+    concepts_path = _write_concepts(mini_repo, [
+        {"id": "concept-expected-value", "domain_hints": ["statistics"]},
+        {"id": "concept-variance", "domain_hints": ["ml-systems", "systems"]},
+        {"id": "concept-ct-reconstruction", "label": "CT reconstruction",
+         "domain_hints": ["medical-imaging"]},
+        {"id": "concept-refactoring", "label": "Refactoring", "domain_hints": ["software"]},
+    ])
+    _bucket_note(mini_repo, "ml-systems", "note-serving", ["concept-variance"])
+    authored_before = concepts_path.read_bytes()
+
+    outputs = generate_all(load_repo(mini_repo), generated_at="alias-test")
+    assert concepts_path.read_bytes() == authored_before
+
+    manifest = json.loads(outputs["manifest.json"])
+    manifest_ids = [row["id"] for row in manifest["domains"]]
+    expected = [*ATLAS_DOMAINS, "medical-imaging"]
+    assert manifest_ids == expected
+    for alias in ("statistics", "ml-systems", "software"):
+        assert alias not in manifest_ids
+
+    atlas_md = outputs["domain-atlas.md"]
+    headings = [line[3:] for line in atlas_md.splitlines()
+                if line.startswith("## ") and line[3:] in {*expected, "statistics", "ml-systems", "software"}]
+    assert headings == expected
+
+    board_ids = [e["id"] for e in manifest["atlas_boards"] if e["kind"] == "domain"]
+    assert sorted(b for b in board_ids if b != "ungrouped") == sorted(expected)
+
+    note_rows = {r["id"]: r for r in manifest["records"] if r.get("type") == "note"}
+    assert note_rows["note-serving"]["domain_bucket"] == "systems"
+
+    def members(dom):
+        canvas = json.loads(outputs[f"atlas/templates/domain/{dom}.canvas"])
+        return {n["id"].removeprefix("los-concept-") for n in canvas["nodes"]
+                if n["id"].startswith("los-concept-concept-")}
+
+    assert "concept-expected-value" in members("mathematics")
+    assert "concept-variance" in members("systems")
+    assert "concept-ct-reconstruction" in members("medical-imaging")
+    assert "concept-refactoring" in members("programming")
+    global_canvas = json.loads(outputs["atlas/templates/global/atlas.canvas"])
+    group_ids = {n["id"] for n in global_canvas["nodes"] if n["type"] == "group"}
+    assert {"los-group-domain-mathematics", "los-group-domain-systems",
+            "los-group-domain-medical-imaging", "los-group-domain-programming"} <= group_ids
+    assert not any(g.endswith(("-statistics", "-ml-systems", "-software")) for g in group_ids)
+
+
+def test_thematic_group_affinity_is_not_a_literal_alias(mini_repo):
+    """#5: THEMATIC_GROUP_DOMAINS adds overlapping membership; it never
+    rewrites a hint, and an explicit hint still decides Global layout."""
+    from learning_os.derive.projection.atlas import (
+        ATLAS_DOMAINS,
+        DOMAIN_ALIASES,
+        THEMATIC_GROUP_DOMAINS,
+        resolve_domain_id,
+    )
+
+    assert not set(DOMAIN_ALIASES) & set(THEMATIC_GROUP_DOMAINS)
+    assert set(DOMAIN_ALIASES.values()) <= set(ATLAS_DOMAINS)
+    assert {d for doms in THEMATIC_GROUP_DOMAINS.values() for d in doms} <= set(ATLAS_DOMAINS)
+    # A hint spelled like a thematic group, or like a group's topic, stays itself.
+    assert resolve_domain_id("optimization") == "optimization"
+    assert resolve_domain_id("thematic-group-optimization") == "thematic-group-optimization"
+    assert resolve_domain_id("medical-imaging") == "medical-imaging"
+    for alias, target in DOMAIN_ALIASES.items():
+        assert resolve_domain_id(alias) == target
+    for bad in ("Medical Imaging", "medicine/imaging", "Medical_AI", "../escape", "ungrouped", "", None, 3):
+        assert resolve_domain_id(bad) is None
+
+    repo = load_repo(mini_repo)
+    repo.modules["module-demo"] = {"thematic_group_ids": ["thematic-group-optimization"]}
+    repo.concepts["concept-expected-value"]["domain_hints"] = ["algorithms"]
+    repo.concepts["concept-variance"]["domain_hints"] = ["optimization"]
+    catalog, files = build_atlas_boards(repo, {
+        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance"]},
+    })
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+    math_board = json.loads(files[entries[("domain", "mathematics")]["template_path"]])
+    math_ids = {n["id"] for n in math_board["nodes"]}
+    # Module affinity puts both on the mathematics lens ...
+    assert {"los-concept-concept-expected-value", "los-concept-concept-variance"} <= math_ids
+    # ... while each keeps its own hinted domain board.
+    assert entries[("domain", "algorithms")]["concept_count"] == 1
+    assert entries[("domain", "optimization")]["concept_count"] == 1
+    global_canvas = json.loads(files[entries[("global", "atlas")]["template_path"]])
+    nodes = {n["id"]: n for n in global_canvas["nodes"]}
+
+    def inside(card_id, group_id):
+        c, g = nodes[card_id], nodes[group_id]
+        return (g["x"] <= c["x"] and c["x"] + c["width"] <= g["x"] + g["width"]
+                and g["y"] <= c["y"] and c["y"] + c["height"] <= g["y"] + g["height"])
+
+    assert inside("los-concept-concept-expected-value", "los-group-domain-algorithms")
+    assert inside("los-concept-concept-variance", "los-group-domain-optimization")
+    assert "los-group-domain-mathematics" not in nodes
+
+
+def _naive_scope_relation_slice(concepts_set, ctx, *, include_external):
+    """Full-graph reference for _scope_relation_slice (the pre-#6 scans)."""
+    from learning_os.derive.projection.atlas_boards import MAX_EXTERNAL_NEIGHBORS
+    from learning_os.derive.projection.concepts import PREREQ_TYPES
+
+    if not concepts_set:
+        return [], [], [], [], {}
+    internal = [r for r in ctx.active_relations
+                if r["from"] in concepts_set and r["to"] in concepts_set]
+    if not include_external:
+        return internal, [], [], [], {}
+    boundary, strict = {}, {}
+    for rel in ctx.active_relations:
+        a, b = rel["from"], rel["to"]
+        a_in, b_in = a in concepts_set, b in concepts_set
+        if a_in == b_in:
+            continue
+        ext = b if a_in else a
+        if ext not in ctx.active_concepts:
+            continue
+        boundary.setdefault(ext, []).append(rel)
+        if rel["type"] in PREREQ_TYPES:
+            strict[ext] = True
+    if not boundary:
+        return internal, [], [], [], {}
+    ranked = sorted(boundary, key=lambda e: (0 if strict.get(e) else 1, -len(boundary[e]), e))
+    included = ranked[:MAX_EXTERNAL_NEIGHBORS]
+    omitted = ranked[MAX_EXTERNAL_NEIGHBORS:]
+    included_rels = [rel for e in included for rel in boundary[e]]
+    return internal, included, omitted, included_rels, boundary
+
+
+def _random_graph_repo(mini_repo, seed, *, n_concepts=120, n_relations=420):
+    rng = random.Random(seed)
+    repo = load_repo(mini_repo)
+    cids = [f"concept-g{seed}-{i:03d}" for i in range(n_concepts)]
+    doms = ["mathematics", "algorithms", "machine-learning", "medical-imaging", "statistics"]
+    for i, cid in enumerate(cids):
+        rec = {"id": cid, "label": f"G{i}"}
+        if rng.random() < 0.7:
+            rec["domain_hints"] = rng.sample(doms, rng.randint(1, 2))
+        if rng.random() < 0.05:
+            rec["deprecated"] = True
+        repo.concepts[cid] = rec
+    types = ["requires", "builds-on", "applies-in", "motivates", "contrasts-with"]
+    seen = set()
+    while len(seen) < n_relations:
+        a, b = rng.choice(cids), rng.choice(cids)
+        t = rng.choice(types)
+        if (a, t, b) in seen:
+            continue
+        seen.add((a, t, b))
+        rel = {"from": a, "type": t, "to": b}
+        if rng.random() < 0.05:
+            rel["status"] = "retracted"
+        repo.relations.append(rel)
+    modules = {f"module-g{m}": sorted(rng.sample(cids, rng.randint(5, 40))) for m in range(6)}
+    for m, mid in enumerate(modules):
+        repo.modules[mid] = {"area_id": "program-a", "semester": f"s{m % 2}"}
+    return repo, {"module_to_concepts": modules}
+
+
+def _assert_slice_parity(repo, indexes):
+    from learning_os.derive.projection import atlas_boards as ab
+
+    module_to_concepts = indexes.get("module_to_concepts", {})
+    ctx = ab._build_context(repo, module_to_concepts)
+    scopes = ab._scopes_from_context(
+        repo, module_to_concepts, indexes.get("unit_to_concepts", {}), {}, ctx)
+    assert scopes
+    for scope in scopes:
+        cset = {c for c in scope["concept_ids"] if c in repo.concepts}
+        for include in (False, True):
+            fast = ab._scope_relation_slice(cset, ctx, include_external=include)
+            slow = _naive_scope_relation_slice(cset, ctx, include_external=include)
+            ident = (scope["kind"], scope["id"], include)
+            # Same relation objects, same direction, same order.
+            assert [id(r) for r in fast[0]] == [id(r) for r in slow[0]], ident
+            assert fast[1] == slow[1] and fast[2] == slow[2], ident
+            assert [id(r) for r in fast[3]] == [id(r) for r in slow[3]], ident
+            assert {k: [id(r) for r in v] for k, v in fast[4].items()} == (
+                {k: [id(r) for r in v] for k, v in slow[4].items()}), ident
+
+
+def _assert_board_bytes_parity(repo, indexes, monkeypatch):
+    from learning_os.derive.projection import atlas_boards as ab
+
+    fast = build_atlas_boards(repo, indexes)
+    with monkeypatch.context() as patch:
+        patch.setattr(ab, "_scope_relation_slice", _naive_scope_relation_slice)
+        slow = build_atlas_boards(repo, indexes)
+    assert fast[0] == slow[0]  # catalog: counts, sha256, membership
+    assert fast[1] == slow[1]  # every template and card, byte for byte
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+def test_adjacency_slice_matches_full_scan_on_synthetic_graphs(mini_repo, seed, monkeypatch):
+    """#6: the indexed slice is a pure speed-up of the full-graph scans."""
+    repo, indexes = _random_graph_repo(mini_repo, seed)
+    _assert_slice_parity(repo, indexes)
+    _assert_board_bytes_parity(repo, indexes, monkeypatch)
+
+
+@pytest.mark.full_repo
+def test_adjacency_slice_matches_full_scan_on_the_real_repository(real_repo, real_manifest, monkeypatch):
+    _assert_slice_parity(real_repo, real_manifest["indexes"])
+    _assert_board_bytes_parity(real_repo, real_manifest["indexes"], monkeypatch)
+
+
+def _recursive_concept_depths(relations, involved):
+    """The pre-#7 recursive implementation, kept verbatim as the oracle."""
+    from learning_os.derive.projection.concepts import PREREQ_TYPES
+
+    prereqs = {c: set() for c in involved}
+    for r in relations:
+        if r.get("status", "active") != "active":
+            continue
+        if r.get("type") in PREREQ_TYPES:
+            a, b = str(r.get("from")), str(r.get("to"))
+            if a in involved and b in involved:
+                prereqs[a].add(b)
+    depths = {}
+
+    def depth(c, seen):
+        if c in depths:
+            return depths[c]
+        if c in seen:
+            return 0
+        d = 0
+        for p in sorted(prereqs.get(c, ())):
+            d = max(d, 1 + depth(p, seen | {c}))
+        depths[c] = d
+        return d
+
+    for c in sorted(involved):
+        depth(c, frozenset())
+    return depths
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_iterative_concept_depths_match_the_recursive_oracle(seed):
+    """#7: identical on DAGs, small cycles, self-loops, duplicates, stray
+    endpoints, inactive rows and non-prerequisite types."""
+    from learning_os.derive.projection.canvas import concept_depths
+
+    rng = random.Random(seed)
+    n = rng.randint(1, 24)
+    nodes = [f"c{i:02d}" for i in range(n)]
+    involved = set(rng.sample(nodes, max(1, n - rng.randint(0, 3))))
+    rels = []
+    dag = seed % 2 == 0
+    for _ in range(rng.randint(0, 3 * n)):
+        a, b = rng.choice(nodes), rng.choice(nodes + ["c-stray"])
+        if dag and b != "c-stray" and a <= b:
+            a, b = b, a  # a points only to smaller ids: acyclic
+            if a == b:
+                continue
+        rel = {"from": a, "type": rng.choice(["requires", "builds-on", "requires", "motivates"]), "to": b}
+        if rng.random() < 0.1:
+            rel["status"] = "retracted"
+        rels.append(rel)
+        if rng.random() < 0.1:
+            rels.append(dict(rel))  # duplicate edge
+    assert concept_depths(rels, involved) == _recursive_concept_depths(rels, involved)
+
+
+def test_concept_depths_survive_a_chain_deeper_than_the_recursion_limit():
+    from learning_os.derive.projection.canvas import concept_depths
+
+    n = max(2000, sys.getrecursionlimit() + 500)
+    assert n > sys.getrecursionlimit()
+    cids = [f"concept-chain-{i:05d}" for i in range(n)]
+    rels = [{"from": cids[i + 1], "type": "requires", "to": cids[i]} for i in range(n - 1)]
+    depths = concept_depths(rels, set(cids))
+    assert depths[cids[0]] == 0
+    assert depths[cids[-1]] == n - 1
+    assert all(depths[c] == i for i, c in enumerate(cids))
+    # The same chain closed into one malformed cycle still terminates.
+    cyclic = rels + [{"from": cids[0], "type": "builds-on", "to": cids[-1]}]
+    cyc = concept_depths(cyclic, set(cids))
+    assert set(cyc) == set(cids) and all(isinstance(v, int) and v >= 0 for v in cyc.values())
+
+
+def test_concept_depths_on_a_500_edge_hub_and_small_cycles():
+    from learning_os.derive.projection.canvas import concept_depths
+
+    leaves = [f"concept-leaf-{i:03d}" for i in range(250)]
+    users = [f"concept-user-{i:03d}" for i in range(250)]
+    rels = [{"from": "concept-hub", "type": "requires", "to": c} for c in leaves]
+    rels += [{"from": c, "type": "builds-on", "to": "concept-hub"} for c in users]
+    involved = {"concept-hub", *leaves, *users}
+    depths = concept_depths(rels, involved)
+    assert depths == _recursive_concept_depths(rels, involved)
+    assert depths["concept-hub"] == 1 and {depths[c] for c in users} == {2}
+    assert {depths[c] for c in leaves} == {0}
+
+    small = [
+        {"from": "a", "type": "requires", "to": "a"},  # self-loop
+        {"from": "b", "type": "requires", "to": "c"},  # 2-cycle
+        {"from": "c", "type": "requires", "to": "b"},
+        {"from": "d", "type": "builds-on", "to": "b"},  # tail into the cycle
+    ]
+    assert concept_depths(small, {"a", "b", "c", "d"}) == {"a": 1, "b": 2, "c": 1, "d": 3}
+    assert concept_depths(small, {"a", "b", "c", "d"}) == _recursive_concept_depths(small, {"a", "b", "c", "d"})
+
+
+def test_card_text_is_bounded_on_a_500_relation_hub(mini_repo):
+    """#8: internal and external cards list at most MAX_CARD_RELATIONS and
+    stay within MAX_CARD_TEXT_BYTES UTF-8 bytes, still linking the full card."""
+    from learning_os.derive.projection.atlas_boards import (
+        MAX_CARD_RELATIONS,
+        MAX_CARD_TEXT_BYTES,
+    )
+
+    repo = load_repo(mini_repo)
+    repo.concepts["concept-hub"] = {
+        "id": "concept-hub", "label": "Hub " + "ü" * 40,
+        "description": "Ω long description. " * 300, "domain_hints": ["mathematics"],
+    }
+    spokes = [f"concept-spoke-{i:03d}" for i in range(500)]
+    for i, cid in enumerate(spokes):
+        repo.concepts[cid] = {"id": cid, "label": f"Spoke {i}", "domain_hints": ["algorithms"]}
+        rtype = "requires" if i % 2 else "applies-in"
+        repo.relations.append({"from": cid, "type": rtype, "to": "concept-hub"})
+    catalog, files = build_atlas_boards(repo, {"module_to_concepts": {
+        "module-inside": ["concept-hub", *spokes],     # hub is internal, 500 board relations
+        "module-outside": spokes[:60],                 # hub is an external 1-hop neighbour
+    }})
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+    link = "[[generated/atlas/cards/concept-hub|Concept details]]"
+
+    def card(kind, sid, node_id):
+        canvas = json.loads(files[entries[(kind, sid)]["template_path"]])
+        return {n["id"]: n for n in canvas["nodes"]}[node_id]["text"]
+
+    internal = card("module", "module-inside", "los-concept-concept-hub")
+    external = card("module", "module-outside", "los-external-concept-hub")
+    global_card = card("global", "atlas", "los-concept-concept-hub")
+    for text in (internal, external, global_card):
+        assert len(text.encode("utf-8")) <= MAX_CARD_TEXT_BYTES
+        assert text.count("→") + text.count("←") <= MAX_CARD_RELATIONS
+        assert text.startswith("**Hub ") and "`concept-hub`" in text
+        assert text.endswith(link)
+        assert "Evidence: " in text
+        text.encode("utf-8").decode("utf-8")  # never splits a code point
+    assert "External 1-hop" in external
+    # A long description yields to the bounded relation summary, never the reverse.
+    for text in (internal, external, global_card):
+        assert "Ω long description" in text and "more on board)" in text
+    assert "(500 total in Atlas)" in external
+    assert f"(+{60 - MAX_CARD_RELATIONS} more on board)" in external
+    # The full detail lives on the linked concept card, unbounded.
+    full = files["generated/atlas/cards/concept-hub.md"]
+    assert full.count("concept-spoke-") >= 500
+
+    # Without the huge description the summary itself is still capped.
+    repo.concepts["concept-hub"]["description"] = "Short."
+    _catalog2, files2 = build_atlas_boards(repo, {"module_to_concepts": {
+        "module-inside": ["concept-hub", *spokes]}})
+    canvas = json.loads(files2["generated/atlas/templates/module/module-inside.canvas"])
+    hub = {n["id"]: n for n in canvas["nodes"]}["los-concept-concept-hub"]["text"]
+    assert hub.count("→") + hub.count("←") == MAX_CARD_RELATIONS
+    assert f"… (+{500 - MAX_CARD_RELATIONS} more on board)" in hub
+    assert len(hub.encode("utf-8")) <= MAX_CARD_TEXT_BYTES
+
+
+def _assert_no_overlap(nodes):
+    cards = sorted((n for n in nodes if n["type"] != "group"), key=lambda n: (n["x"], n["y"]))
+    active = []
+    for n in cards:
+        active = [m for m in active if m["x"] + m["width"] > n["x"]]
+        for m in active:
+            overlap_y = m["y"] < n["y"] + n["height"] and n["y"] < m["y"] + m["height"]
+            assert not overlap_y, (m["id"], n["id"])
+        active.append(n)
+
+
+def test_two_thousand_flat_concepts_in_one_domain_wrap_without_overlap(mini_repo):
+    """#10: adaptive rows keep a flat 2,000-concept domain readable: no card
+    overlaps, every card sits in its group, and the aspect ratio is bounded."""
+    from learning_os.derive.projection.atlas_boards import (
+        CARD_H,
+        CARD_W,
+        MAX_LAYER_ROWS,
+        STEP_Y,
+    )
+
+    repo = load_repo(mini_repo)
+    flat = [f"concept-flat-{i:04d}" for i in range(2000)]
+    for cid in flat:
+        repo.concepts[cid] = {"id": cid, "label": cid, "domain_hints": ["algorithms"]}
+    catalog, files = build_atlas_boards(repo, {})
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+    assert entries[("domain", "algorithms")]["concept_count"] == 2000
+
+    domain = json.loads(files[entries[("domain", "algorithms")]["template_path"]])
+    _assert_no_overlap(domain["nodes"])
+    cards = [n for n in domain["nodes"] if n["id"].startswith("los-concept-concept-flat-")]
+    assert len(cards) == 2000
+    width = max(n["x"] + n["width"] for n in cards) - min(n["x"] for n in cards)
+    height = max(n["y"] + n["height"] for n in cards) - min(n["y"] for n in cards)
+    assert max(width / height, height / width) <= 2.0
+    rows = len({n["y"] for n in cards})
+    assert rows == math.isqrt(2000 * 2)
+
+    global_canvas = json.loads(files[entries[("global", "atlas")]["template_path"]])
+    _assert_no_overlap(global_canvas["nodes"])
+    nodes = {n["id"]: n for n in global_canvas["nodes"]}
+    group = nodes["los-group-domain-algorithms"]
+    assert max(group["width"] / group["height"], group["height"] / group["width"]) <= 2.0
+    for cid in flat:
+        c = nodes[f"los-concept-{cid}"]
+        assert group["x"] <= c["x"] and c["x"] + CARD_W <= group["x"] + group["width"]
+        assert group["y"] <= c["y"] and c["y"] + CARD_H <= group["y"] + group["height"]
+
+    # Small domains keep the original eight-row columns.
+    small = load_repo(mini_repo)
+    for i in range(20):
+        small.concepts[f"concept-s-{i:02d}"] = {"id": f"concept-s-{i:02d}", "label": "s",
+                                                "domain_hints": ["algorithms"]}
+    cat_s, files_s = build_atlas_boards(small, {})
+    ent_s = {(e["kind"], e["id"]): e for e in cat_s}
+    small_canvas = json.loads(files_s[ent_s[("domain", "algorithms")]["template_path"]])
+    ys = {n["y"] for n in small_canvas["nodes"] if n["id"].startswith("los-concept-concept-s-")}
+    assert ys == {i * STEP_Y for i in range(MAX_LAYER_ROWS)}

@@ -6,12 +6,47 @@ from pathlib import Path
 
 from learning_os.derive.projection.common import md_header as _md_header
 from learning_os.domain.snapshot import Repo
+from learning_os.domain.vocabulary import DOMAIN_ID_RE, RESERVED_DOMAIN_IDS
 from learning_os.store.fs import iter_non_symlink_files
 
 ATLAS_DOMAINS = [
     "mathematics", "machine-learning", "systems", "data-systems",
     "algorithms", "programming", "cross-domain",
 ]
+
+#: Literal domain aliases (Option A unified vocabulary): synonymous or closely
+#: related domain hints / folder buckets fold into their canonical Atlas domain
+#: at the projection boundary while keeping authored records untouched and
+#: preserving genuinely distinct future slugs (e.g. ``medical-imaging``).
+DOMAIN_ALIASES: dict[str, str] = {
+    "ml-systems": "systems",
+    "software": "programming",
+    "statistics": "mathematics",
+}
+
+#: Curriculum thematic-group (ADR-007) -> Atlas domain affinities. Distinct from
+#: literal ``DOMAIN_ALIASES``: module ``thematic_group_ids`` contribute
+#: overlapping domain-board reachability without overriding explicit concept
+#: ``domain_hints`` or note ``domain_bucket``s.
+THEMATIC_GROUP_DOMAINS: dict[str, tuple[str, ...]] = {
+    "thematic-group-mathematics": ("mathematics",),
+    "thematic-group-optimization": ("mathematics",),
+    "thematic-group-machine-learning": ("machine-learning",),
+    "thematic-group-ml-systems": ("systems",),
+    "thematic-group-data-systems": ("data-systems",),
+    "thematic-group-algorithms": ("algorithms",),
+    "thematic-group-software": ("programming",),
+    "thematic-group-method-admin": ("cross-domain",),
+}
+
+
+def resolve_domain_id(raw: object) -> str | None:
+    """Validate a single-segment domain slug and apply literal alias folding."""
+    if not isinstance(raw, str) or not raw or raw in RESERVED_DOMAIN_IDS:
+        return None
+    if not DOMAIN_ID_RE.fullmatch(raw):
+        return None
+    return DOMAIN_ALIASES.get(raw, raw)
 
 
 # Display labels for the known buckets, resolved once here and published in
@@ -26,17 +61,18 @@ DOMAIN_LABELS = {
 
 
 def note_domain_bucket(path: Path, notes_dir: Path) -> str:
-    """The ONE bucket rule (D5): the first folder under knowledge/notes/, or
-    'cross-domain' for a note outside that tree or sitting directly under it.
+    """The ONE bucket rule (D5): the first folder under knowledge/notes/
+    resolved through ``resolve_domain_id``, or 'cross-domain' for a note outside
+    that tree, sitting directly under it, or carrying an invalid bucket name.
     The projection publishes each note's bucket, so consumers never re-derive
     placement from paths."""
     try:
-        bucket = path.relative_to(notes_dir).parts[0]
+        parts = path.relative_to(notes_dir).parts
     except ValueError:
         return "cross-domain"
-    if bucket.endswith(".md"):  # note directly under notes/ (unbucketed)
+    if len(parts) < 2:  # note directly under notes/ (unbucketed)
         return "cross-domain"
-    return bucket
+    return resolve_domain_id(parts[0]) or "cross-domain"
 
 
 def _fallback_domain_label(domain_id: str) -> str:
@@ -44,16 +80,20 @@ def _fallback_domain_label(domain_id: str) -> str:
     return " ".join(part[:1].upper() + part[1:] for part in domain_id.split("-"))
 
 
-def build_domain_catalog(note_buckets, shelf_domains) -> list[dict]:
+def build_domain_catalog(note_buckets, shelf_domains, concept_domains=()) -> list[dict]:
     """The ordered published domain catalog (D5): the known ATLAS_DOMAINS in
     their fixed order — empty domains included, so a consumer seeding rows
-    from this catalog never drops one — then every observed future bucket,
+    from this catalog never drops one — then every observed valid future slug,
     sorted. Rows carry unique ids, a one-based ``order`` and a label resolved
-    here once, and cover every domain id the published notes (buckets) and
-    shelves (domains) name. 'Not yet grouped' is a UI presentation concept
-    and deliberately not part of the catalog."""
+    here once, covering notes (buckets), shelves (domains), and active concept
+    domain hints. 'Not yet grouped' / 'ungrouped' stay presentation-only."""
     ids = list(ATLAS_DOMAINS)
-    for extra in sorted({*note_buckets, *shelf_domains}):
+    resolved_extras = {
+        resolved
+        for raw in (*note_buckets, *shelf_domains, *concept_domains)
+        if (resolved := resolve_domain_id(raw)) is not None
+    }
+    for extra in sorted(resolved_extras):
         if extra not in ids:  # future bucket: appears, never dropped
             ids.append(extra)
     return [{"id": dom, "label": DOMAIN_LABELS.get(dom, _fallback_domain_label(dom)),
@@ -146,13 +186,20 @@ def build_domain_atlas(repo: Repo, generated_at: str) -> str:
     for name in sorted(repo.collections):
         doc = repo.collections[name]
         entries = [e for e in (doc.get("entries") or []) if isinstance(e, dict)]
-        dom = ATLAS_COLLECTION_DOMAIN.get(name, "cross-domain")
+        dom = resolve_domain_id(doc.get("domain")) or ATLAS_COLLECTION_DOMAIN.get(name, "cross-domain")
         shelves_by_domain.setdefault(dom, []).append((name, doc, len(entries)))
 
-    domains = list(ATLAS_DOMAINS)
-    for extra in sorted(set(notes_by_domain) | set(shelves_by_domain)):
-        if extra not in domains:  # future bucket: appears, never dropped
-            domains.append(extra)
+    hint_domains = {
+        resolved
+        for rec in repo.concepts.values()
+        if not rec.get("deprecated")
+        for raw in (rec.get("domain_hints") or ())
+        if (resolved := resolve_domain_id(raw)) is not None
+    }
+    domains = [
+        entry["id"]
+        for entry in build_domain_catalog(set(notes_by_domain), set(shelves_by_domain), hint_domains)
+    ]
 
     def role_counts(notes: list) -> dict[str, int]:
         out: dict[str, int] = {}

@@ -306,6 +306,10 @@ def assemble_manifest_semantic_payload(
              for row in records if row.get("type") == "note"),
             (row.get("domain") or "cross-domain"
              for row in records if row.get("type") in {"collection", "topic-pack"}),
+            (hint
+             for rec in repo.concepts.values()
+             if not rec.get("deprecated")
+             for hint in (rec.get("domain_hints") or ())),
         ),
         "relations": relations,
         # Backlinks are part of the SAME atomic manifest snapshot. The legacy

@@ -5,8 +5,10 @@ from __future__ import annotations
 from learning_os.derive.validation.advisories import inbox_stale_issues
 from learning_os.domain.validation import KNOWLEDGE_TEXT_SUFFIXES, SUFFIX_RE
 from learning_os.domain.vocabulary import (
+    DOMAIN_ID_RE,
     ID_RE,
     PROGRAM_ID_RE,
+    RESERVED_DOMAIN_IDS,
     STUDY_MAP_ID_RE,
     UNIT_ID_RE,
 )
@@ -115,12 +117,26 @@ class ChecksStructure:
 
     def check_files(self):
         r = self.repo
-        # Note filename == <id>.md
+        # Note filename == <id>.md and top-level notes/<bucket>/ slug validity
+        notes_dir = r.root / "knowledge" / "notes"
         for note in r.notes.values():
             if note.path.name != f"{note.id}.md":
                 self.err("FILE-NAME",
                          f"note file '{note.path.name}' does not equal its frontmatter id '{note.id}.md'",
                          self._rel(note.path))
+            try:
+                note_parts = note.path.relative_to(notes_dir).parts
+            except ValueError:
+                note_parts = ()
+            if len(note_parts) >= 2:
+                bucket = note_parts[0]
+                if bucket in RESERVED_DOMAIN_IDS or not DOMAIN_ID_RE.fullmatch(bucket):
+                    self.err(
+                        "NOTE-DOMAIN-BUCKET",
+                        f"note '{note.id}' top-level folder '{bucket}' under knowledge/notes/ "
+                        "must be a lowercase kebab-case domain slug",
+                        self._rel(note.path),
+                    )
         # Attachments resolve; orphaned attachment folders
         attach_root = r.root / "knowledge" / "attachments"
         # Declared local-only attachments (system/contracts/local-attachments.yaml)
