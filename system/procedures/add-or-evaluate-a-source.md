@@ -20,7 +20,7 @@ and rebuild.
 ## Build the fixture
 
 ```scrut
-$ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H=$LOS_REPO/tests/procedure_helpers
+$ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world_topics)" && export H=$LOS_REPO/tests/procedure_helpers
 ```
 
 ## Search the registry by title: the paper is new
@@ -445,4 +445,36 @@ $ los capability materials.manifest.sync --payload-file "$TMPDIR/s06-inv.json"
 
 ```scrut
 $ $H/los-assert-receipt --last --capability materials.manifest.sync
+```
+
+## Classify the paper's topics through its gateway
+
+```scrut
+$ eval "$(los source-topics-revise --record '{"records": [{"id": "source-scenario-bare", "add": ["topic-probability"]}]}' --check | $H/los-bind TOPIC_DIFF '$.diff_sha256')" && echo "$TOPIC_DIFF"
+sha256:44cb413c7197303604d8f2240507328f38cff97f48c06b58b1a06bcee6c95b74
+```
+
+```scrut {output_stream: stderr}
+$ $H/los-seal --capability source.topics.revise --payload "{\"record\": {\"records\": [{\"id\": \"source-scenario-bare\", \"add\": [\"topic-probability\"]}]}, \"expected_diff_sha256\": \"$TOPIC_DIFF\"}" --key s07-topics --guards auto --check-out "$TMPDIR/s07-topics-check.json" > /dev/null
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+seal_envelope: guards auto: source-scenario-bare=3
+```
+
+```scrut
+$ $H/los-seal --guards-from "$TMPDIR/s07-topics-check.json" --request-id request-s07-topics --out "$TMPDIR/s07-topics.json"
+```
+
+```scrut {interpolated: true}
+$ los capability source.topics.revise --payload-file "$TMPDIR/s07-topics.json"
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+{"schema_version":2,"request_id":"request-s07-topics","idempotency_key":"s07-topics","capability":"source.topics.revise","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-007","receipt_path":"operations/transactions/transaction-20261001-090000-007.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_8","result":{"ok":true,"transaction_id":"transaction-20261001-090000-007","receipt_path":"operations/transactions/transaction-20261001-090000-007.yaml","artifact_revisions":{"source-scenario-bare":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_8","replayed":false},"error":null}
+```
+
+```scrut
+$ $H/los-assert-receipt --last --capability source.topics.revise
+```
+
+```scrut
+$ los inspect source-scenario-bare | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["id"], d["topics"])'
+source-scenario-bare ['topic-probability']
 ```

@@ -1,0 +1,66 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"concept.create\",\"ok\":true,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{\"ok\":true,\"check\":true,\"records\":1,\"diff\":[{\"id\":\"concept-sample-mean\",\"label\":\"Sample mean\",\"path\":\"knowledge/concepts.yaml\",\"record\":{\"id\":\"concept-sample-mean\",\"label\":\"Sample mean\",\"aliases\":[\"Stichprobenmittel\"],\"description\":\"Mean of a finite sample; not the population expectation.\",\"domain_hints\":[\"statistics\"],\"description_evidence\":[{\"file_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"material_relpath\":\"source-demo-book/book.pdf\",\"page\":1,\"quote\":\"Fixture book for source-demo-book\",\"source_id\":\"source-demo-book\"}]}}],\"diff_sha256\":\"sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75\",\"expected_revisions\":{\"registry-concepts\":0},\"artifact_ids\":[\"registry-concepts\"],\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"paths\":[\"knowledge/concepts.yaml\"]},\"error\":null}\n",
+  "stdout_json": {
+    "capability": "concept.create",
+    "error": null,
+    "idempotency_key": "KEY2",
+    "ok": true,
+    "receipt_path": null,
+    "replayed": false,
+    "request_id": "KEY1",
+    "result": {
+      "artifact_ids": [
+        "registry-concepts"
+      ],
+      "check": true,
+      "diff": [
+        {
+          "id": "concept-sample-mean",
+          "label": "Sample mean",
+          "path": "knowledge/concepts.yaml",
+          "record": {
+            "aliases": [
+              "Stichprobenmittel"
+            ],
+            "description": "Mean of a finite sample; not the population expectation.",
+            "description_evidence": [
+              {
+                "file_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+                "material_relpath": "source-demo-book/book.pdf",
+                "page": 1,
+                "quote": "Fixture book for source-demo-book",
+                "source_id": "source-demo-book"
+              }
+            ],
+            "domain_hints": [
+              "statistics"
+            ],
+            "id": "concept-sample-mean",
+            "label": "Sample mean"
+          }
+        }
+      ],
+      "diff_sha256": "sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75",
+      "expected_revisions": {
+        "registry-concepts": 0
+      },
+      "expected_snapshot": "<FIXTURE_SNAPSHOT>",
+      "ok": true,
+      "paths": [
+        "knowledge/concepts.yaml"
+      ],
+      "records": 1
+    },
+    "schema_version": 2,
+    "snapshot_after": null,
+    "transaction_id": null
+  }
+}

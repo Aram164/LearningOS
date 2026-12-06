@@ -1,0 +1,221 @@
+operation: concept.create
+fixture: rich_world
+observations: {now: "2026-10-01T09:00:00+02:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: create-concept
+    kind: success
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases:
+              - Stichprobenmittel
+            description: Mean of a finite sample; not the population expectation.
+            domain_hints:
+              - statistics
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                page: 1
+                quote: Fixture book for source-demo-book
+      expected_diff_sha256: "sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75"
+    artifact_ids: [registry-concepts]
+    a5_base: true
+    expect: {site: null}
+  - id: check-preview
+    kind: success
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases: [Stichprobenmittel]
+            description: Mean of a finite sample; not the population expectation.
+            domain_hints: [statistics]
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                page: 1
+                quote: Fixture book for source-demo-book
+      check: true
+    artifact_ids: []
+    expect: {site: null}
+  - id: check-cli
+    kind: success
+    transport: cli
+    argv: [concept-create, --record, '{"concepts": [{"id": "concept-sample-mean", "label": "Sample mean", "aliases": ["Stichprobenmittel"]}]}', --check]
+    expect: {site: null}
+  - id: empty-concepts
+    kind: refusal
+    transport: cli
+    argv: [concept-create, --record, '{"concepts": []}']
+    expect: {site: concept.create.bad-records}
+  - id: missing-file
+    kind: refusal
+    transport: cli
+    argv: [concept-create, --file, work/inbox/nope.yaml]
+    expect: {site: concept.create.bad-records}
+  - id: disallowed-deprecated
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            deprecated: true
+    artifact_ids: []
+    expect: {site: concept.create.bad-records}
+  - id: existing-id
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-expected-value
+            label: Duplicate ID
+    artifact_ids: []
+    expect: {site: concept.create.bad-records}
+  - id: duplicate-in-batch
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-alpha
+            label: Alpha
+          - id: concept-alpha
+            label: Alpha Two
+    artifact_ids: []
+    expect: {site: concept.create.bad-records}
+  - id: alias-collision
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases: [Erwartungswert]
+    artifact_ids: []
+    expect: {site: concept.create.bad-records}
+  - id: bad-evidence
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            description: Verified claim.
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+                page: 1
+                quote: Fixture book for source-demo-book
+    artifact_ids: []
+    expect: {site: concept.create.bad-records}
+  - id: needs-expected-diff
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+    artifact_ids: []
+    expect: {site: concept.create.needs-expected-diff}
+  - id: diff-changed
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases: [Stichprobenmittel]
+            description: Mean of a finite sample; not the population expectation.
+            domain_hints: [statistics]
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                page: 1
+                quote: Fixture book for source-demo-book
+      expected_diff_sha256: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    artifact_ids: []
+    expect: {site: concept.create.diff-changed}
+  - id: direct-cli-refused
+    kind: refusal
+    transport: cli
+    argv: [concept-create, --record, '{"concepts": [{"id": "concept-sample-mean", "label": "Sample mean"}]}']
+    expect: {site: concept.create.needs-approval}
+  - id: bad-expected-revision
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases: [Stichprobenmittel]
+            description: Mean of a finite sample; not the population expectation.
+            domain_hints: [statistics]
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                page: 1
+                quote: Fixture book for source-demo-book
+      expected_diff_sha256: "sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75"
+    artifact_ids: ['']
+    expect: {site: concept.create.bad-expected-revision}
+  - id: replay
+    kind: sequence
+    steps:
+      - transport: gateway
+        request:
+          record:
+            concepts:
+              - id: concept-sample-mean
+                label: Sample mean
+                aliases: [Stichprobenmittel]
+                description: Mean of a finite sample; not the population expectation.
+                domain_hints: [statistics]
+                description_evidence:
+                  - source_id: source-demo-book
+                    material_relpath: source-demo-book/book.pdf
+                    file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                    page: 1
+                    quote: Fixture book for source-demo-book
+          expected_diff_sha256: "sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75"
+        artifact_ids: [registry-concepts]
+      - transport: gateway
+        same_envelope_as: 0
+  - id: replay-only-miss
+    kind: refusal
+    transport: gateway
+    replay_only: true
+    request:
+      record:
+        concepts:
+          - id: concept-sample-mean
+            label: Sample mean
+            aliases: [Stichprobenmittel]
+            description: Mean of a finite sample; not the population expectation.
+            domain_hints: [statistics]
+            description_evidence:
+              - source_id: source-demo-book
+                material_relpath: source-demo-book/book.pdf
+                file_sha256: 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6
+                page: 1
+                quote: Fixture book for source-demo-book
+      expected_diff_sha256: "sha256:e53b59905e687cbe95ed370fd595eaca35ccf917db497e9d02e4edf6169d8b75"
+    artifact_ids: [registry-concepts]
+    expect: {site: null}

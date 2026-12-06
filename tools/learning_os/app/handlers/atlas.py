@@ -12,13 +12,21 @@ import yaml
 from jsonschema import ValidationError
 
 from learning_os.app.context import OpContext
+from learning_os.app.handlers._shared import apply_diff_revisions as _apply_diff_revisions
+from learning_os.app.handlers._shared import canonical_diff_sha256 as _canonical_diff_sha256
+from learning_os.app.handlers._shared import diff_check_result as _diff_check_result
+from learning_os.app.handlers._shared import input_record as _input_record
+from learning_os.app.handlers._shared import reject_symlinks as _reject_symlinks
+from learning_os.app.handlers._shared import require_gateway_v2 as _require_gateway_v2
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive import abilities
 from learning_os.derive.learning_runtime import runtime_path
 from learning_os.domain.failures import NotFound, WriteRefused
 from learning_os.domain.suggest import suggest, with_suggestions
+from learning_os.domain.validation import SUFFIX_RE
 from learning_os.store import observations
+from learning_os.store.codec import dump_yaml as _dump_yaml
 from learning_os.store.codec import render_frontmatter as _render_frontmatter
 from learning_os.store.contracts.atlas_question import (
     QUESTION_FIELDS,
@@ -42,13 +50,7 @@ from learning_os.store.transactions import parse_expected_revisions
 
 def _safe(root: Path, path: Path) -> Path:
     """Reject links before reading even when a link would resolve in-tree."""
-    relative = path.relative_to(root)
-    current = root
-    for part in relative.parts:
-        current /= part
-        if current.is_symlink():
-            raise WriteRefused(f"Atlas cannot use a symlink: {relative}")
-    return path
+    return _reject_symlinks(root, path, prefix="Atlas cannot use a symlink")
 
 def _schema(root: Path, name: str, data: object) -> None:
     validator = load_standalone_validator(
@@ -725,4 +727,331 @@ def atlas_context(ctx: OpContext, req: dict) -> Result:
          "relation_revision": artifact_revision(root, RELATION_ARTIFACT),
          "relations": rows, "questions": questions},
 
+    )
+
+
+CONCEPT_ARTIFACT = "registry-concepts"
+MAX_CONCEPT_BATCH = 20
+_CONCEPT_CREATE_FIELDS_ORDERED = (
+    "id",
+    "label",
+    "aliases",
+    "description",
+    "domain_hints",
+    "description_evidence",
+)
+_CONCEPT_CREATE_FIELDS = frozenset(_CONCEPT_CREATE_FIELDS_ORDERED)
+_CONCEPT_CREATE_DISALLOWED = frozenset({"deprecated", "replaced_by"})
+
+
+def _norm_term(value: str) -> str:
+    return value.strip().casefold()
+
+
+def _concept_identity_index(repo) -> dict[str, tuple[str, str]]:
+    """Map normalized existing labels and aliases to their owning concept id."""
+    terms: dict[str, tuple[str, str]] = {}
+    for cid in sorted(repo.concepts):
+        concept = repo.concepts[cid]
+        label = concept.get("label")
+        if isinstance(label, str) and label.strip():
+            terms.setdefault(_norm_term(label), (cid, label))
+        for alias in concept.get("aliases") or []:
+            if isinstance(alias, str) and alias.strip():
+                terms.setdefault(_norm_term(alias), (cid, alias))
+    return terms
+
+
+def _validate_concept_create_record(
+    root: Path,
+    repo,
+    item: object,
+    position: int,
+    seen_ids: set[str],
+    existing_terms: dict[str, tuple[str, str]],
+    batch_terms: dict[str, tuple[str, str]],
+    prospective_ids: set[str],
+) -> dict[str, object]:
+    """Validate one new concept row against schema, evidence and uniqueness."""
+    if not isinstance(item, dict):
+        raise WriteRefused(f"concept[{position}]: record must be an object")
+    disallowed = sorted(_CONCEPT_CREATE_DISALLOWED & set(item))
+    if disallowed:
+        raise WriteRefused(
+            f"concept[{position}]: disallowed field(s) at create: {', '.join(disallowed)}"
+        )
+    extra = sorted(set(item) - _CONCEPT_CREATE_FIELDS)
+    if extra:
+        raise WriteRefused(
+            f"concept[{position}]: unsupported field(s): {', '.join(extra)}"
+        )
+    cid = item.get("id")
+    if not isinstance(cid, str) or not cid.strip():
+        raise WriteRefused(f"concept[{position}]: 'id' must be a non-empty string")
+    label = item.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise WriteRefused(f"{cid}: 'label' must be a non-empty string")
+
+    record: dict[str, object] = {}
+    for field in _CONCEPT_CREATE_FIELDS_ORDERED:
+        if field in item and (field in {"id", "label"} or item[field] is not None):
+            record[field] = copy.deepcopy(item[field])
+
+    aliases = record.get("aliases")
+    if aliases is not None:
+        if not isinstance(aliases, list) or any(
+            not isinstance(a, str) or not a.strip() for a in aliases
+        ):
+            raise WriteRefused(f"{cid}: 'aliases' must be a list of non-empty strings")
+
+    _schema(root, "concepts", {"concepts": [record]})
+
+    if cid in repo.concepts:
+        raise WriteRefused(f"{cid}: concept id already exists")
+    if cid in seen_ids:
+        raise WriteRefused(f"{cid}: duplicate concept id in batch")
+    # The validator warns ID-SUFFIX on a suffixed id whose base is absent;
+    # refusing here keeps a create from adding a new warning signature.
+    suffix = SUFFIX_RE.match(cid)
+    if suffix is not None and suffix.group("base") not in prospective_ids:
+        raise WriteRefused(
+            f"{cid}: numeric suffix needs its base '{suffix.group('base')}' "
+            "in the registry or this batch (suffixes are collision-only)"
+        )
+
+    own_terms: dict[str, str] = {_norm_term(label): label}
+    for alias in (record.get("aliases") or []):  # type: ignore[union-attr]
+        own_terms.setdefault(_norm_term(alias), alias)
+    for norm_val, raw_term in own_terms.items():
+        if norm_val in existing_terms:
+            holder, holder_raw = existing_terms[norm_val]
+            raise WriteRefused(
+                f"{cid}: label or alias {raw_term!r} collides with existing "
+                f"concept '{holder}' ({holder_raw!r})"
+            )
+        if norm_val in batch_terms:
+            holder, holder_raw = batch_terms[norm_val]
+            raise WriteRefused(
+                f"{cid}: label or alias {raw_term!r} collides with "
+                f"'{holder}' in this batch ({holder_raw!r})"
+            )
+
+    from learning_os.store.practice import verified_binding
+
+    for binding in (record.get("description_evidence") or []):  # type: ignore[union-attr]
+        problem = verified_binding(repo, binding)
+        if problem:
+            raise WriteRefused(f"{cid}: {problem}")
+
+    seen_ids.add(cid)
+    for norm_val, raw_term in own_terms.items():
+        batch_terms[norm_val] = (cid, raw_term)
+    return record
+
+
+def _render_consolidated_concepts(
+    root: Path,
+    consolidated: Path,
+    raw: str,
+    records: list[dict[str, object]],
+) -> str:
+    """Append or insert concept records into consolidated YAML safely."""
+    rel = consolidated.relative_to(root).as_posix()
+    try:
+        doc = yaml.load(raw, Loader=UniqueKeySafeLoader)
+        tree = yaml.compose(raw)
+    except yaml.YAMLError as exc:
+        raise WriteRefused(f"cannot parse {rel}: {exc}") from exc
+    if (
+        not isinstance(doc, dict)
+        or set(doc) != {"concepts"}
+        or not isinstance(doc["concepts"], list)
+    ):
+        raise WriteRefused(f"{rel} must be a mapping with a single 'concepts' list")
+    if not isinstance(tree, yaml.MappingNode):
+        raise WriteRefused(f"{rel} must be a YAML mapping")
+    concepts_node = next(
+        (
+            val
+            for key, val in tree.value
+            if isinstance(key, yaml.ScalarNode) and key.value == "concepts"
+        ),
+        None,
+    )
+    if not isinstance(concepts_node, yaml.SequenceNode):
+        raise WriteRefused(f"{rel} 'concepts' value must be a YAML sequence")
+
+    rendered = _dump_yaml({"concepts": records})
+    if not rendered.startswith("concepts:\n"):
+        raise WriteRefused(f"unexpected rendered YAML header for {rel}")
+    block = rendered[len("concepts:\n"):]
+
+    existing = doc["concepts"]
+    if existing:
+        if concepts_node.flow_style:
+            raise WriteRefused(
+                f"{rel} uses inline flow sequence layout; block sequence required"
+            )
+        first_line_no = concepts_node.value[0].start_mark.line
+        raw_lines = raw.splitlines()
+        if first_line_no >= len(raw_lines):
+            raise WriteRefused(f"{rel}: unsupported concepts sequence layout")
+        first_line = raw_lines[first_line_no]
+        stripped_leading = first_line.lstrip(" ")
+        if not stripped_leading.startswith("-"):
+            raise WriteRefused(
+                f"{rel}: unsupported concepts sequence item layout (expected block '-' item)"
+            )
+        indent = len(first_line) - len(stripped_leading)
+        if indent > 0:
+            pad = " " * indent
+            block = "".join(
+                (pad + line if line.strip() else line)
+                for line in block.splitlines(keepends=True)
+            )
+        prefix = raw if raw.endswith("\n") else raw + "\n"
+        updated = prefix + block
+    else:
+        before_node = raw[:concepts_node.start_mark.index].rstrip(" \t")
+        after_node = raw[concepts_node.end_mark.index:]
+        if after_node.strip() == "":
+            updated = before_node + "\n" + block
+        else:
+            updated = before_node + "\n" + block + after_node.lstrip(" \t")
+
+    try:
+        parsed = yaml.load(updated, Loader=UniqueKeySafeLoader)
+    except yaml.YAMLError as exc:
+        raise WriteRefused(f"{rel}: updated YAML failed parse-back check: {exc}") from exc
+    if parsed != {"concepts": [*existing, *records]}:
+        raise WriteRefused(f"{rel}: updated YAML failed parse-back equality check")
+    if existing and not updated.startswith(raw):
+        raise WriteRefused(f"{rel}: byte-preservation check failed")
+    return updated
+
+
+def _plan_concept_create(root: Path, repo, data: object) -> dict[str, object]:
+    """Validate a concept creation batch and render diff, writes and guards."""
+    if not isinstance(data, dict) or set(data) != {"concepts"}:
+        raise WriteRefused(
+            "concept creation payload must be an object with only a 'concepts' list"
+        )
+    items = data.get("concepts")
+    if not isinstance(items, list) or not items:
+        raise WriteRefused("concept creation payload needs a non-empty 'concepts' list")
+    if len(items) > MAX_CONCEPT_BATCH:
+        raise WriteRefused(
+            f"batch of {len(items)} exceeds the {MAX_CONCEPT_BATCH}-record bound "
+            "(one transaction and one receipt stay reviewable)"
+        )
+
+    existing_terms = _concept_identity_index(repo)
+    seen_ids: set[str] = set()
+    batch_terms: dict[str, tuple[str, str]] = {}
+    prospective_ids = set(repo.concepts) | {
+        item["id"] for item in items
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    records = [
+        _validate_concept_create_record(
+            root, repo, item, position, seen_ids, existing_terms, batch_terms,
+            prospective_ids,
+        )
+        for position, item in enumerate(items)
+    ]
+
+    consolidated = _safe(root, root / "knowledge/concepts.yaml")
+    part_dir = root / "knowledge/concepts"
+    if part_dir.exists():
+        _safe(root, part_dir)
+
+    writes: dict[Path, str] = {}
+    record_paths: list[str] = []
+    if consolidated.exists():
+        try:
+            raw = consolidated.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise WriteRefused(
+                f"cannot read {consolidated.relative_to(root)}: {exc}"
+            ) from exc
+        rel = consolidated.relative_to(root).as_posix()
+        writes[consolidated] = _render_consolidated_concepts(root, consolidated, raw, records)
+        record_paths = [rel] * len(records)
+    else:
+        for rec in records:
+            cid = str(rec["id"])
+            dest = _safe(root, part_dir / f"{cid}.yaml")
+            if dest.exists():
+                raise WriteRefused(
+                    f"{cid}: partition file already exists at {dest.relative_to(root)}"
+                )
+            content = _dump_yaml({"concepts": [rec]})
+            if yaml.load(content, Loader=UniqueKeySafeLoader) != {"concepts": [rec]}:
+                raise WriteRefused(f"{cid}: partitioned YAML failed parse-back equality check")
+            writes[dest] = content
+            record_paths.append(dest.relative_to(root).as_posix())
+
+    diff: list[dict[str, object]] = [
+        {
+            "id": rec["id"],
+            "label": rec["label"],
+            "path": rel,
+            "record": rec,
+        }
+        for rec, rel in zip(records, record_paths, strict=True)
+    ]
+    return {
+        "diff": diff,
+        "diff_sha256": _canonical_diff_sha256(diff),
+        "writes": writes,
+        "paths": sorted(set(record_paths)),
+        "artifact_ids": [CONCEPT_ARTIFACT],
+        "expected_revisions": {CONCEPT_ARTIFACT: artifact_revision(root, CONCEPT_ARTIFACT)},
+        "created": [str(rec["id"]) for rec in records],
+    }
+
+
+@register("concept.create", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+def concept_create(ctx: OpContext, req: dict) -> Result:
+    """Create 1 to 20 new concept definitions in the concept registry, atomically."""
+    root = ctx.root
+    repo = ctx.repo()
+    try:
+        data = _input_record(req, "concept records")
+        plan = _plan_concept_create(root, repo, data)
+    except WriteRefused as exc:
+        message = str(exc)
+        raise WriteRefused(
+            message,
+            site="concept.create.bad-records",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        ) from exc
+    if req.get("check") is True:
+        return _diff_check_result(
+            plan,
+            expected_snapshot=ctx.snapshot_id(),
+            extra={"paths": plan["paths"]},
+        )
+    if not req.get("approve"):
+        message = "concept creation requires explicit approval"
+        raise WriteRefused(
+            message,
+            site="concept.create.needs-approval",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        )
+    _require_gateway_v2()
+    expected_revisions = _apply_diff_revisions(
+        ctx, req, plan,
+        mismatch_message="concept creation diff changed since check; re-run --check",
+    )
+    return Result(
+        {"ok": True, "created": plan["created"]},
+        proposal=TransactionProposal(
+            capability="concept.create",
+            writes=plan["writes"],  # type: ignore[arg-type]
+            artifact_ids=(CONCEPT_ARTIFACT,),
+            expected_revisions=expected_revisions,
+        ),
     )

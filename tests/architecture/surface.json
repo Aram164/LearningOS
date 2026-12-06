@@ -49,6 +49,15 @@
      "sources/collections/**"
     ]
    },
+   "concept.create": {
+    "admission": null,
+    "cli_command": "concept-create",
+    "handler": "concept_create",
+    "writes": [
+     "knowledge/concepts.yaml",
+     "knowledge/concepts/**"
+    ]
+   },
    "concept.relations.change": {
     "admission": "direct-user-gesture",
     "cli_command": "concept-relations-change",
@@ -329,6 +338,15 @@
      "sources/registry/**",
      "curriculum/modules/**/units/**/material-synthesis.yaml",
      "operations/transactions/lineage.yaml"
+    ]
+   },
+   "source.topics.revise": {
+    "admission": null,
+    "cli_command": "source-topics-revise",
+    "handler": "source_topics_revise",
+    "writes": [
+     "sources/sources.yaml",
+     "sources/registry/**"
     ]
    },
    "stage.attachment.add": {
@@ -2282,6 +2300,126 @@
    }
   ],
   "collection-entry-revise": [
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "approve",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--approve"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "check",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--check"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_diff_sha256",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-diff-sha256"
+    ],
+    "required": false,
+    "type": "sha256_value"
+   },
+   {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "expected_revision",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-revision"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "file",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--file"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "record",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--record"
+    ],
+    "required": false,
+    "type": "json_object"
+   }
+  ],
+  "concept-create": [
    {
     "action": "store_true",
     "choices": null,
@@ -8350,6 +8488,126 @@
     "type": "json_object"
    }
   ],
+  "source-topics-revise": [
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "approve",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--approve"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "check",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--check"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_diff_sha256",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-diff-sha256"
+    ],
+    "required": false,
+    "type": "sha256_value"
+   },
+   {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "expected_revision",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-revision"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "file",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--file"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "record",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--record"
+    ],
+    "required": false,
+    "type": "json_object"
+   }
+  ],
   "stage-attach": [
    {
     "action": "store",
@@ -10214,6 +10472,7 @@
   "cli.ui-capability.schema.json": "7fe3e751c3c2bcc6036338da4500db4cf844d313818ec6fbf42c20c9740ac2e5",
   "collection.create.schema.json": "e99fac17baaa64f1e29622dc58f6ba9c36b9061cd9b5fb7be48de84da027c1a6",
   "collection.entry.revise.schema.json": "e0fe8fdd6fbf6b21e798ba764165535779d86660523d6b8d345e447061a0c846",
+  "concept.create.schema.json": "dacee20b71e696ab475a9bdec44aa0cfa9b6ffa95225d668eadafb47ca4e9267",
   "concept.relations.change.schema.json": "00397570f92919dafd35d69f3201edb6352b323a91fb40249648eb4b2023ff13",
   "coordination.section.revise.schema.json": "30f747a4b6f117f2c189d3bdfa45860a7377b0272512781165d448b6ac6e3acd",
   "detour.create.schema.json": "ec048f6b22268fe62202f33bfe2cfdedd40f87b6941a9da23c595a630ecc8138",
@@ -10282,6 +10541,7 @@
   "source.feedback.record.schema.json": "112347c021903070830dc1f78bc723ce4ddc643d2dc14acd2817fee98837eb08",
   "source.intake.record.schema.json": "0c68bc91ab2efee8a4e3fbe1faf4b64c42fa927d1e4cea5f35fd25f687e03fc0",
   "source.record.revise.schema.json": "7132ed2287f0289eaa7d5ad956e60db1ac255f08460fa4cd42477a3ee330877b",
+  "source.topics.revise.schema.json": "8af1c34cb61f1a4a9bc8fd9a328f888808caafa7ef219c7daa63cb60ed362850",
   "stage.attachment.add.schema.json": "28246abedd3841ddc70899cc1742e698f95a5318a9cbbf39245f4b218eec3419",
   "stage.note.write.schema.json": "83f18cb5fb35af4a4674021a33f343d013b0252f00deaad8874415ae9beeb0fc",
   "stage.progress.update.schema.json": "50f7d840666f6c5db501fe23c239bf7ce20d7883e0b9d2888bbb44b954c61c2f",

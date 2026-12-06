@@ -142,6 +142,8 @@ _SUBCOMMAND_ORDER = (
     "workspace-complete",
     "materials-manifest-sync",
     "operations",
+    "concept-create",
+    "source-topics-revise",
 )
 
 _PLACEHOLDER_MARK = "(no description in the parser yet)"

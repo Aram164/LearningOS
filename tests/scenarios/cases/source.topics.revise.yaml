@@ -1,0 +1,204 @@
+operation: source.topics.revise
+fixture: rich_world_topics
+observations: {now: "2026-10-01T09:00:00+02:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: assign-topic
+    kind: success
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+      expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+    artifact_ids: [source-demo-book]
+    a5_base: true
+    expect: {site: null}
+  - id: add-then-remove-topic
+    kind: sequence
+    steps:
+      - transport: gateway
+        request:
+          record:
+            records:
+              - id: source-demo-book
+                add: [topic-probability]
+          expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+        artifact_ids: [source-demo-book]
+      - transport: gateway
+        request:
+          record:
+            records:
+              - id: source-demo-book
+                remove: [topic-probability]
+          expected_diff_sha256: "sha256:812db1c3307d32cb88006e73e799f84c5841c61f0c4783784acb72b5a04abf64"
+        artifact_ids: [source-demo-book]
+    expect: {site: null}
+  - id: check-preview
+    kind: success
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+      check: true
+    artifact_ids: []
+    expect: {site: null}
+  - id: check-cli
+    kind: success
+    transport: cli
+    argv: [source-topics-revise, --record, '{"records": [{"id": "source-demo-book", "add": ["topic-probability"]}]}', --check]
+    expect: {site: null}
+  - id: empty-records
+    kind: refusal
+    transport: cli
+    argv: [source-topics-revise, --record, '{"records": []}']
+    expect: {site: source.topics.revise.bad-records}
+  - id: missing-file
+    kind: refusal
+    transport: cli
+    argv: [source-topics-revise, --file, work/inbox/nope.yaml]
+    expect: {site: source.topics.revise.bad-records}
+  - id: unknown-source
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-does-not-exist
+            add: [topic-probability]
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: unknown-topic
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-nonexistent]
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: empty-delta
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: overlap-add-remove
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+            remove: [topic-probability]
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: duplicate-in-add
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability, topic-probability]
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: remove-unassigned
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            remove: [topic-probability]
+    artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: add-already-assigned
+    kind: sequence
+    steps:
+      - transport: gateway
+        request:
+          record:
+            records:
+              - id: source-demo-book
+                add: [topic-probability]
+          expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+        artifact_ids: [source-demo-book]
+      - transport: gateway
+        request:
+          record:
+            records:
+              - id: source-demo-book
+                add: [topic-probability]
+          expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+        artifact_ids: []
+    expect: {site: source.topics.revise.bad-records}
+  - id: needs-expected-diff
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+    artifact_ids: []
+    expect: {site: source.topics.revise.needs-expected-diff}
+  - id: diff-changed
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+      expected_diff_sha256: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    artifact_ids: []
+    expect: {site: source.topics.revise.diff-changed}
+  - id: direct-cli-refused
+    kind: refusal
+    transport: cli
+    argv: [source-topics-revise, --record, '{"records": [{"id": "source-demo-book", "add": ["topic-probability"]}]}']
+    expect: {site: source.topics.revise.needs-approval}
+  - id: bad-expected-revision
+    kind: refusal
+    transport: gateway
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+      expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+    artifact_ids: ['']
+    expect: {site: source.topics.revise.bad-expected-revision}
+  - id: replay
+    kind: sequence
+    steps:
+      - transport: gateway
+        request:
+          record:
+            records:
+              - id: source-demo-book
+                add: [topic-probability]
+          expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+        artifact_ids: [source-demo-book]
+      - transport: gateway
+        same_envelope_as: 0
+  - id: replay-only-miss
+    kind: refusal
+    transport: gateway
+    replay_only: true
+    request:
+      record:
+        records:
+          - id: source-demo-book
+            add: [topic-probability]
+      expected_diff_sha256: "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112"
+    artifact_ids: [source-demo-book]
+    expect: {site: null}

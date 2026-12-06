@@ -135,6 +135,8 @@ def _make_broker_world(tmp_path: Path) -> tuple[Path, Path]:
     "lineage-restamp",
     "stage-note",
     "note-create",
+    "concept-create",
+    "source-topics-revise",
     "future-unlisted-command",
 ])
 def test_unlisted_and_future_los_commands_fail_closed(tmp_path: Path, command: str) -> None:
@@ -227,6 +229,8 @@ def test_preflight_commands_require_check_and_reject_apply(tmp_path: Path) -> No
     "review.prepare",
     "program.semester.update",
     "collection.create",
+    "concept.create",
+    "source.topics.revise",
     "future.unlisted.capability",
 ])
 def test_unlisted_and_future_capabilities_fail_closed(tmp_path: Path, capability: str) -> None:

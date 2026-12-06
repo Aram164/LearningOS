@@ -1,0 +1,38 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"ok\":true,\"check\":true,\"records\":1,\"diff\":[{\"id\":\"source-demo-book\",\"partition\":\"sources.yaml\",\"before\":[],\"after\":[\"topic-probability\"],\"added\":[\"topic-probability\"],\"removed\":[]}],\"diff_sha256\":\"sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112\",\"expected_revisions\":{\"source-demo-book\":0},\"artifact_ids\":[\"source-demo-book\"],\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\"}\n",
+  "stdout_json": {
+    "artifact_ids": [
+      "source-demo-book"
+    ],
+    "check": true,
+    "diff": [
+      {
+        "added": [
+          "topic-probability"
+        ],
+        "after": [
+          "topic-probability"
+        ],
+        "before": [],
+        "id": "source-demo-book",
+        "partition": "sources.yaml",
+        "removed": []
+      }
+    ],
+    "diff_sha256": "sha256:e19983befd12ce69a0973741f3607b297afc5740eae2ec7b2ced97390b562112",
+    "expected_revisions": {
+      "source-demo-book": 0
+    },
+    "expected_snapshot": "<FIXTURE_SNAPSHOT>",
+    "ok": true,
+    "records": 1
+  }
+}

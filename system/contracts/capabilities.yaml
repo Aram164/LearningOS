@@ -408,6 +408,60 @@ commands:
               - action
               types:
                 action: string
+  concept.create:
+    handler: concept_create
+    cli_command: concept-create
+    kind: command
+    writes:
+    - knowledge/concepts.yaml
+    - knowledge/concepts/**
+    invariants:
+    - creates 1 to 20 new concepts with unique ids and collision-free labels and aliases across all concepts; never updates or deletes existing concepts
+    - an id with a numeric -N suffix is refused unless its base id is already registered or created in the same batch (suffixes are collision-only)
+    - payload records allow only id, label, aliases, description, domain_hints and description_evidence; deprecated and replaced_by are refused at create
+    - any description_evidence entry must verify against a registered source artifact, sha256, page and verbatim quote
+    - preserves existing bytes and comments when appending to knowledge/concepts.yaml, inserts safely into empty consolidated registries, or writes partitioned concept files cleanly
+    - a check run returns the proposed diff, destination path, snapshot and registry-concepts revision; apply is bound to diff_sha256, snapshot, revision and explicit approval
+    payload_records:
+      record:
+        description: >-
+          Batch of 1 to 20 new concept records carrying id, label and optional
+          aliases, description, domain_hints and description_evidence.
+        accepted:
+        - concepts
+        required:
+        - concepts
+        fields:
+          concepts:
+            type: array
+            min_items: 1
+            max_items: 20
+            items:
+              accepted:
+              - id
+              - label
+              - aliases
+              - description
+              - domain_hints
+              - description_evidence
+              required:
+              - id
+              - label
+              types:
+                id: string
+                label: string
+                aliases:
+                - array
+                - "null"
+                description:
+                - string
+                - "null"
+                domain_hints:
+                - array
+                - "null"
+                description_evidence:
+                - array
+                - "null"
   atlas.question.save:
     handler: atlas_question_save
     cli_command: atlas-question-save
@@ -1130,6 +1184,49 @@ commands:
           material_sha256:
           - string
           - "null"
+  source.topics.revise:
+    handler: source_topics_revise
+    cli_command: source-topics-revise
+    kind: command
+    writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    invariants:
+    - revises topics only on 1 to 20 existing sources; intake metadata, evaluations, material and unit dossiers are unchanged
+    - topic additions and removals must reference known topic ids from sources/topics.yaml with strict delta semantics (no adding already-held topics, removing unheld topics, duplicates, overlaps or no-ops)
+    - preserves existing topic ordering followed by lexicographically sorted additions; deletes the topics field when none remain
+    - groups updates atomically by source partition and commits in one transaction with one receipt
+    - refuses to rewrite a partition whose bytes are not in canonical registry layout, rather than drop its comments or hand formatting
+    - a check run returns the field-level diff, snapshot and touched source revisions; apply is bound to diff_sha256, snapshot, revisions and explicit approval
+    payload_records:
+      record:
+        description: >-
+          Batch of 1 to 20 per-source topic delta rows naming an existing source
+          id and explicit add and/or remove lists from sources/topics.yaml.
+        accepted:
+        - records
+        required:
+        - records
+        fields:
+          records:
+            type: array
+            min_items: 1
+            max_items: 20
+            items:
+              accepted:
+              - id
+              - add
+              - remove
+              required:
+              - id
+              types:
+                id: string
+                add:
+                - array
+                - "null"
+                remove:
+                - array
+                - "null"
   detour.create:
     handler: detour_create
     cli_command: detour-create

@@ -1,0 +1,41 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"ok\":true,\"check\":true,\"records\":1,\"diff\":[{\"id\":\"concept-sample-mean\",\"label\":\"Sample mean\",\"path\":\"knowledge/concepts.yaml\",\"record\":{\"id\":\"concept-sample-mean\",\"label\":\"Sample mean\",\"aliases\":[\"Stichprobenmittel\"]}}],\"diff_sha256\":\"sha256:ada1025ed92100f3ec01e043a10bc9bf21571e3325c27c3f58c798fe41bea4a0\",\"expected_revisions\":{\"registry-concepts\":0},\"artifact_ids\":[\"registry-concepts\"],\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"paths\":[\"knowledge/concepts.yaml\"]}\n",
+  "stdout_json": {
+    "artifact_ids": [
+      "registry-concepts"
+    ],
+    "check": true,
+    "diff": [
+      {
+        "id": "concept-sample-mean",
+        "label": "Sample mean",
+        "path": "knowledge/concepts.yaml",
+        "record": {
+          "aliases": [
+            "Stichprobenmittel"
+          ],
+          "id": "concept-sample-mean",
+          "label": "Sample mean"
+        }
+      }
+    ],
+    "diff_sha256": "sha256:ada1025ed92100f3ec01e043a10bc9bf21571e3325c27c3f58c798fe41bea4a0",
+    "expected_revisions": {
+      "registry-concepts": 0
+    },
+    "expected_snapshot": "<FIXTURE_SNAPSHOT>",
+    "ok": true,
+    "paths": [
+      "knowledge/concepts.yaml"
+    ],
+    "records": 1
+  }
+}

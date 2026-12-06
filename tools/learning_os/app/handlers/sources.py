@@ -7,9 +7,8 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
@@ -18,7 +17,14 @@ from learning_os.app.claim_admission import lineage_artifacts
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import prepare_review_envelope
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
+from learning_os.app.handlers._shared import (
+    ChangePlan as _SourceChangePlan,
+)
+from learning_os.app.handlers._shared import apply_diff_revisions as _source_apply_revisions
+from learning_os.app.handlers._shared import canonical_diff_sha256 as _diff_sha256
+from learning_os.app.handlers._shared import diff_check_result as _diff_check_result
 from learning_os.app.handlers._shared import input_record as _input_record
+from learning_os.app.handlers._shared import reject_symlinks as _reject_symlinks
 from learning_os.app.handlers._shared import render_creation_check as _render_creation_check
 from learning_os.app.handlers._shared import require_gateway_v2 as _require_gateway_v2
 from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
@@ -51,64 +57,15 @@ from learning_os.store.transactions import parse_expected_revisions
 SOURCE_ID = re.compile(r"^source-[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLLECTION_STEM = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 COLLECTION_REVISE_FIELDS = frozenset({"collection", "source", "why"})
-
-
-class _SourceChangePlan(TypedDict):
-    diff: list[dict[str, object]]
-    diff_sha256: str
-    writes: dict[Path, str]
-    artifact_ids: list[str]
-    expected_revisions: dict[str, int]
+TOPIC_REVISE_FIELDS = frozenset({"id", "add", "remove"})
 
 
 class _SourceRevisionPlan(_SourceChangePlan):
     dossier_publications: list[tuple[str, dict[str, object], str]]
 
 
-def _diff_sha256(diff: list[dict[str, object]]) -> str:
-    canonical = json.dumps(diff, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return "sha256:" + hashlib.sha256(canonical).hexdigest()
-
-
 def _source_change_check(plan: _SourceChangePlan) -> Result:
-    return Result({
-        "ok": True,
-        "check": True,
-        "records": len(plan["diff"]),
-        "diff": plan["diff"],
-        "diff_sha256": plan["diff_sha256"],
-        "expected_revisions": plan["expected_revisions"],
-        "artifact_ids": plan["artifact_ids"],
-    })
-
-
-def _source_apply_revisions(
-    ctx: OpContext, req: Mapping[str, object], plan: _SourceChangePlan, *, mismatch_message: str,
-) -> dict[str, int]:
-    expected_diff = req.get("expected_diff_sha256")
-    if not expected_diff:
-        message = "apply needs --expected-diff-sha256 from a check run"
-        raise WriteRefused(
-            message,
-            site=f"{ctx.operation}.needs-expected-diff",
-            gateway_message=json.dumps({"ok": False, "error": message}),
-            exit_code=2,
-        )
-    if expected_diff != plan["diff_sha256"]:
-        raise WriteRefused(
-            mismatch_message,
-            site=f"{ctx.operation}.diff-changed",
-            gateway_message=json.dumps({"ok": False, "error": mismatch_message}),
-            exit_code=2,
-        )
-    try:
-        # Both request adapters supply the schema's repeatable revision field.
-        revisions = cast(Sequence[str] | None, req.get("expected_revision"))
-        return parse_expected_revisions(revisions)
-    except ValueError as exc:
-        raise WriteRefused(
-            str(exc), site=f"{ctx.operation}.bad-expected-revision",
-        ) from exc
+    return _diff_check_result(plan)
 
 
 def _splice_why(raw: str, stem: str, position: int, sid: str,
@@ -1529,6 +1486,235 @@ def source_record_revise(ctx: OpContext, req: dict) -> Result:
         {"ok": True},
         proposal=TransactionProposal(
             capability="source.record.revise",
+            writes=plan["writes"],
+            artifact_ids=tuple(plan["artifact_ids"]),
+            expected_revisions=expected_revisions,
+        ),
+    )
+
+
+def _plan_source_topic_one(
+    root: Path,
+    repo,
+    item: object,
+    position: int,
+) -> tuple[dict[str, object], dict[str, object], Path]:
+    """Validate one source's topic delta row and compute its updated record."""
+    if not isinstance(item, dict):
+        raise WriteRefused(f"record {position}: must be an object")
+    sid = item.get("id")
+    if not isinstance(sid, str) or not sid or not SOURCE_ID.match(sid):
+        raise WriteRefused(f"record {position}: 'id' must match source-<slug>")
+    extra = sorted(set(item) - TOPIC_REVISE_FIELDS)
+    if extra:
+        raise WriteRefused(f"{sid}: unsupported field(s): {', '.join(extra)}")
+    known = repo.sources.get(sid)
+    if known is None:
+        raise WriteRefused(f"{sid}: unknown source id")
+
+    raw_add = item.get("add")
+    raw_remove = item.get("remove")
+    add_list = [] if raw_add is None else raw_add
+    remove_list = [] if raw_remove is None else raw_remove
+    if not isinstance(add_list, list) or any(
+        not isinstance(tid, str) or not tid for tid in add_list
+    ):
+        raise WriteRefused(f"{sid}: 'add' must be a list of topic ids")
+    if not isinstance(remove_list, list) or any(
+        not isinstance(tid, str) or not tid for tid in remove_list
+    ):
+        raise WriteRefused(f"{sid}: 'remove' must be a list of topic ids")
+    if not add_list and not remove_list:
+        raise WriteRefused(f"{sid}: at least one topic in 'add' or 'remove' is required")
+    if len(set(add_list)) != len(add_list):
+        raise WriteRefused(f"{sid}: 'add' contains duplicate topic ids")
+    if len(set(remove_list)) != len(remove_list):
+        raise WriteRefused(f"{sid}: 'remove' contains duplicate topic ids")
+
+    overlap = sorted(set(add_list) & set(remove_list))
+    if overlap:
+        raise WriteRefused(
+            f"{sid}: topic(s) cannot be both added and removed: {', '.join(overlap)}"
+        )
+    unknown_topics = sorted({tid for tid in (*add_list, *remove_list) if tid not in repo.topics})
+    if unknown_topics:
+        raise WriteRefused(
+            f"{sid}: unknown topic id(s): {', '.join(unknown_topics)}"
+        )
+
+    raw_existing = known.get("topics")
+    if raw_existing is not None and (
+        not isinstance(raw_existing, list)
+        or any(not isinstance(tid, str) for tid in raw_existing)
+    ):
+        raise WriteRefused(f"{sid}: existing 'topics' is not a list of topic ids")
+    before = list(raw_existing or [])
+    before_set = set(before)
+
+    already = [tid for tid in add_list if tid in before_set]
+    if already:
+        raise WriteRefused(
+            f"{sid}: topic(s) already assigned: {', '.join(already)}"
+        )
+    missing = [tid for tid in remove_list if tid not in before_set]
+    if missing:
+        raise WriteRefused(
+            f"{sid}: topic(s) not currently assigned: {', '.join(missing)}"
+        )
+
+    remove_set = set(remove_list)
+    after = [tid for tid in before if tid not in remove_set] + sorted(add_list)
+
+    record = copy.deepcopy(known)
+    if after:
+        record["topics"] = after
+    else:
+        record.pop("topics", None)
+    try:
+        validate_contract(root, "sources.schema.json", {"sources": [record]})
+    except (ValueError, ContractValidationError) as exc:
+        raise WriteRefused(f"{sid}: {exc}") from exc
+
+    origin = repo.source_origins.get(sid)
+    destination = _reject_symlinks(
+        root,
+        Path(origin) if origin else root / "sources" / "sources.yaml",
+        prefix="source registry cannot use a symlink",
+    )
+    try:
+        filename = destination.resolve().relative_to(
+            (root / "sources").resolve()
+        ).as_posix()
+    except ValueError:
+        filename = destination.name
+    diff_row: dict[str, object] = {
+        "id": sid,
+        "partition": filename,
+        "before": before,
+        "after": after,
+        "added": sorted(add_list),
+        "removed": sorted(remove_list),
+    }
+    return record, diff_row, destination
+
+
+def _plan_source_topics_revise(root: Path, repo, data: object) -> _SourceChangePlan:
+    """Validate a source topic revision batch and group writes by partition."""
+    if not isinstance(data, dict) or set(data) != {"records"}:
+        raise WriteRefused(
+            "topic revision payload must be an object with only a 'records' list"
+        )
+    items = data.get("records")
+    if not isinstance(items, list) or not items:
+        raise WriteRefused("topic revision payload needs a non-empty 'records' list")
+    if len(items) > MAX_BATCH:
+        raise WriteRefused(
+            f"batch of {len(items)} exceeds the {MAX_BATCH}-record bound "
+            "(one transaction and one receipt stay reviewable)"
+        )
+
+    diff: list[dict[str, object]] = []
+    per_file: dict[Path, dict[str, dict[str, object]]] = {}
+    seen: set[str] = set()
+    for position, item in enumerate(items):
+        record, row, destination = _plan_source_topic_one(root, repo, item, position)
+        sid = str(record["id"])
+        if sid in seen:
+            raise WriteRefused(f"{sid}: named twice in one batch")
+        seen.add(sid)
+        diff.append(row)
+        per_file.setdefault(destination, {})[sid] = record
+
+    writes: dict[Path, str] = {}
+    for destination, changed in per_file.items():
+        try:
+            raw = destination.read_text(encoding="utf-8")
+            current = yaml.safe_load(raw)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            raise WriteRefused(f"cannot re-read {destination}: {exc}") from exc
+        if (
+            not isinstance(current, dict)
+            or set(current) != {"sources"}
+            or not isinstance(current.get("sources"), list)
+        ):
+            raise WriteRefused(f"{destination} is not a source registry file")
+        # The rewrite below re-renders the whole file. Fail closed when that
+        # would not reproduce the current bytes, so comments and hand layout
+        # are never dropped silently by a topic change.
+        if _dump_yaml(current) != raw:
+            try:
+                rel = destination.relative_to(root).as_posix()
+            except ValueError:
+                rel = destination.name
+            raise WriteRefused(
+                f"{rel}: not in canonical registry layout (a rewrite would drop "
+                "comments or hand formatting); normalize the file before revising topics"
+            )
+        matched: set[str] = set()
+        merged: list[object] = []
+        for entry in current["sources"]:
+            if (
+                isinstance(entry, dict)
+                and isinstance(entry.get("id"), str)
+                and entry["id"] in changed
+            ):
+                entry_id = entry["id"]
+                matched.add(entry_id)
+                merged.append(changed[entry_id])
+            else:
+                merged.append(entry)
+        absent = sorted(set(changed) - matched)
+        if absent:
+            raise WriteRefused(
+                f"{destination}: target source(s) missing on disk: {', '.join(absent)}"
+            )
+        writes[destination] = _dump_yaml({"sources": merged})
+
+    artifact_ids = sorted(seen)
+    return {
+        "diff": diff,
+        "diff_sha256": _diff_sha256(diff),
+        "writes": writes,
+        "artifact_ids": artifact_ids,
+        "expected_revisions": {sid: artifact_revision(root, sid) for sid in artifact_ids},
+    }
+
+
+@register("source.topics.revise", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+def source_topics_revise(ctx: OpContext, req: dict) -> Result:
+    """Add or remove topics on 1 to 20 existing sources, atomically."""
+    root = ctx.root
+    repo = ctx.repo()
+    try:
+        data = _input_record(req, "topic revision records")
+        plan = _plan_source_topics_revise(root, repo, data)
+    except WriteRefused as exc:
+        message = str(exc)
+        raise WriteRefused(
+            message,
+            site="source.topics.revise.bad-records",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        ) from exc
+    if req.get("check") is True:
+        return _diff_check_result(plan, expected_snapshot=ctx.snapshot_id())
+    if not req.get("approve"):
+        message = "source topic revision requires explicit approval"
+        raise WriteRefused(
+            message,
+            site="source.topics.revise.needs-approval",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        )
+    _require_gateway_v2()
+    expected_revisions = _source_apply_revisions(
+        ctx, req, plan,
+        mismatch_message="topic revision diff changed since check; re-run --check",
+    )
+    return Result(
+        {"ok": True},
+        proposal=TransactionProposal(
+            capability="source.topics.revise",
             writes=plan["writes"],
             artifact_ids=tuple(plan["artifact_ids"]),
             expected_revisions=expected_revisions,

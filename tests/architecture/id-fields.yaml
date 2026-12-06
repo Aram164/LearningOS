@@ -404,6 +404,12 @@ fields:
   pointer: /properties/resource_id
   kind: resource
   lookup: true
+- operation: concept.create
+  pointer: /properties/expected_diff_sha256
+  kind: digest
+  lookup: false
+  decision: 'Aram 2026-12-06: handlers/atlas.py binds the requested concept creation
+    diff'
 - operation: source.feedback.record
   pointer: /properties/source_id
   kind: source
@@ -428,6 +434,12 @@ fields:
   lookup: false
   decision: 'Codex conductor 2026-10-08: commands/source_catalog.py:1087 binds the
     requested revision diff'
+- operation: source.topics.revise
+  pointer: /properties/expected_diff_sha256
+  kind: digest
+  lookup: false
+  decision: 'Aram 2026-12-06: handlers/sources.py binds the requested source topic
+    revision diff'
 - operation: stage.attachment.add
   pointer: /properties/file_sha256
   kind: digest

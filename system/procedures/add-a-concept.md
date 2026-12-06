@@ -9,11 +9,11 @@ defaults:
 Executable transcript of registering one concept: search both languages
 for an existing equivalent, confirm the nearest neighbor is not one,
 add the readable stable ID with its German alias and a short
-disambiguation, and rebuild the generated outputs. No approved
-capability writes the concept registry, so the registry edit below runs
-only in this disposable transcript fixture. `tests/test_procedures.py`
-runs it with Scrut; `<REPO>` comes from the `LOS_REPO` environment
-variable the test sets.
+disambiguation through `concept.create`, and rebuild the generated outputs.
+Creating concepts in an initialized repository runs through `concept.create`
+(`TransactionService`), emitting a receipt and bumping `registry-concepts`.
+`tests/test_procedures.py` runs this transcript with Scrut; `<REPO>` comes
+from the `LOS_REPO` environment variable the test sets.
 
 ## Build the fixture
 
@@ -64,15 +64,31 @@ is reused.
 ## Add the readable stable ID with a short disambiguation
 
 ```scrut
-$ $LOS_REPO/.venv/bin/python -c 'import yaml; p = "knowledge/concepts.yaml"; d = yaml.safe_load(open(p)); d["concepts"].append({"id": "concept-sample-mean", "label": "Sample mean", "aliases": ["Stichprobenmittel"], "description": "Mean of a finite sample; not the population expectation."}); open(p, "w").write(yaml.safe_dump(d, sort_keys=False)); print("added", d["concepts"][-1]["id"])'
-added concept-sample-mean
+$ eval "$(los concept-create --record '{"concepts": [{"id": "concept-sample-mean", "label": "Sample mean", "aliases": ["Stichprobenmittel"], "description": "Mean of a finite sample; not the population expectation."}]}' --check | $H/los-bind CONCEPT_DIFF '$.diff_sha256')" && echo "$CONCEPT_DIFF"
+sha256:e750135f7f8fd643f10086a0325c5e68a6dfcaf963582a99c7e0ff511a21e984
+```
+
+```scrut {output_stream: stderr}
+$ $H/los-seal --capability concept.create --payload "{\"record\": {\"concepts\": [{\"id\": \"concept-sample-mean\", \"label\": \"Sample mean\", \"aliases\": [\"Stichprobenmittel\"], \"description\": \"Mean of a finite sample; not the population expectation.\"}]}, \"expected_diff_sha256\": \"$CONCEPT_DIFF\"}" --key s04-concept --request-id request-s04-concept --guards auto --out "$TMPDIR/s04-concept.json"
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+seal_envelope: guards auto: registry-concepts=0
+```
+
+```scrut {interpolated: true}
+$ los capability concept.create --payload-file "$TMPDIR/s04-concept.json"
+> los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
+{"schema_version":2,"request_id":"request-s04-concept","idempotency_key":"s04-concept","capability":"concept.create","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"created":["concept-sample-mean"],"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"registry-concepts":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+```
+
+```scrut
+$ $H/los-assert-receipt --last --capability concept.create
 ```
 
 ## The addition validates clean
 
 ```scrut
 $ (set -o pipefail; los validate | tail -n 1)
-0 error(s), 13 warning(s) — OK
+0 error(s), 12 warning(s) — OK
 ```
 
 ## Rebuild the generated outputs

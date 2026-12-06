@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any, TypedDict
 
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import context_from_v2 as _context_from_v2
 from learning_os.app.gateway import read_structured_file as _read_structured_file
 from learning_os.app.gateway import validate_capability_envelope as _validate_capability_envelope
-from learning_os.app.proposal import GatewayDispatch
+from learning_os.app.proposal import GatewayDispatch, Result
 from learning_os.domain.failures import NotFound, ValidationFailed, WriteRefused
 from learning_os.domain.suggest import not_found
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.revisions import artifact_revision
+from learning_os.store.transactions import parse_expected_revisions
 
 NOTES_PREFIX = Path("knowledge/notes")
 
@@ -238,3 +241,91 @@ def apply_reviewed_envelope(ctx: OpContext, *, capability_name: str,
             exit_code=2,
         ) from exc
     return GatewayDispatch(envelope)
+
+
+class ChangePlan(TypedDict):
+    diff: list[dict[str, object]]
+    diff_sha256: str
+    writes: dict[Path, str]
+    artifact_ids: list[str]
+    expected_revisions: dict[str, int]
+
+
+def reject_symlinks(
+    root: Path, path: Path, *, prefix: str = "cannot use a symlink",
+) -> Path:
+    """Reject symlink segments anywhere between *root* and *path*."""
+    relative = path.relative_to(root)
+    current = root
+    for part in relative.parts:
+        current /= part
+        if current.is_symlink():
+            raise WriteRefused(f"{prefix}: {relative}")
+    return path
+
+
+def canonical_diff_sha256(diff: Sequence[Mapping[str, object]]) -> str:
+    """Digest a canonical diff list deterministically across platforms."""
+    canonical = json.dumps(list(diff), sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(canonical).hexdigest()
+
+
+def diff_check_result(
+    plan: Mapping[str, Any],
+    *,
+    expected_snapshot: str | None = None,
+    extra: Mapping[str, object] | None = None,
+) -> Result:
+    """Build the standard `--check` payload from a staged change plan."""
+    body: dict[str, object] = {
+        "ok": True,
+        "check": True,
+        "records": len(plan["diff"]),
+        "diff": plan["diff"],
+        "diff_sha256": plan["diff_sha256"],
+        "expected_revisions": plan["expected_revisions"],
+        "artifact_ids": plan["artifact_ids"],
+    }
+    if expected_snapshot is not None:
+        body["expected_snapshot"] = expected_snapshot
+    if extra:
+        body.update(extra)
+    return Result(body)
+
+
+def apply_diff_revisions(
+    ctx: OpContext,
+    req: Mapping[str, object],
+    plan: Mapping[str, Any],
+    *,
+    mismatch_message: str,
+) -> dict[str, int]:
+    """Verify `--expected-diff-sha256` against *plan* and parse revisions."""
+    expected_diff = req.get("expected_diff_sha256")
+    if not expected_diff:
+        message = "apply needs --expected-diff-sha256 from a check run"
+        raise WriteRefused(
+            message,
+            site=f"{ctx.operation}.needs-expected-diff",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        )
+    if expected_diff != plan["diff_sha256"]:
+        raise WriteRefused(
+            mismatch_message,
+            site=f"{ctx.operation}.diff-changed",
+            gateway_message=json.dumps({"ok": False, "error": mismatch_message}),
+            exit_code=2,
+        )
+    try:
+        raw_revisions = req.get("expected_revision")
+        if raw_revisions is not None and (
+            isinstance(raw_revisions, str | bytes)
+            or not isinstance(raw_revisions, Sequence)
+        ):
+            raise ValueError("expected_revision must be a list of <artifact-id>=<revision> tokens")
+        return parse_expected_revisions(raw_revisions)
+    except ValueError as exc:
+        raise WriteRefused(
+            str(exc), site=f"{ctx.operation}.bad-expected-revision",
+        ) from exc

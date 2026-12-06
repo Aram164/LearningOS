@@ -179,6 +179,8 @@ _CONTENT_BOUND_V2 = frozenset({
     "collection.entry.revise",
     "source.intake.record",
     "source.record.revise",
+    "source.topics.revise",
+    "concept.create",
     "unit.material-synthesis.publish",
     "unit.plan.revise",
 })

@@ -155,6 +155,7 @@ def _build_fixture(name: str, container: Path) -> Path:
     if name not in {
         "rich_world", "rich_world_warning_debt", "rich_world_structural",
         "rich_world_duplicate_shelving", "rich_world_practice",
+        "rich_world_topics",
     }:
         raise ValueError(f"unknown scenario fixture: {name}")
     # The world spans the repository root and its sibling materials tree
@@ -200,6 +201,24 @@ def _build_fixture(name: str, container: Path) -> Path:
         items = json.loads(source.read_text(encoding="utf-8"))["items"]
         study_map["shelving"] = {"state": "proposed", "items": items}
         target.write_text(yaml.safe_dump(study_map, sort_keys=False), encoding="utf-8")
+    if name == "rich_world_topics":
+        (root / "curriculum" / "thematic-groups.yaml").write_text(
+            yaml.safe_dump({
+                "thematic_groups": [
+                    {"id": "thematic-group-mathematics", "title": "Mathematics", "order": 1},
+                ]
+            }, sort_keys=False),
+            encoding="utf-8",
+        )
+        (root / "sources" / "topics.yaml").write_text(
+            yaml.safe_dump({
+                "topics": [
+                    {"id": "topic-probability", "title": "Probability", "domain": "thematic-group-mathematics"},
+                    {"id": "topic-statistics", "title": "Statistics", "domain": "thematic-group-mathematics"},
+                ]
+            }, sort_keys=False),
+            encoding="utf-8",
+        )
     return root
 
 
