@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083950-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:39:50+01:00'
+snapshot_before: sha256:427524f7fde5fe905f66f9e82c5a87cbcbc558c5cf4cc2745f5cfd8bcc59786f
+snapshot_after: sha256:607659563b23c6a5c26d8fe763d7c698486408c6e410963cd0c51dba201c2c15
+expected_revisions:
+  note-math-foundations-consolidation-exercise-bank: 1
+artifact_revisions:
+  note-math-foundations-consolidation-exercise-bank:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/mathematics/note-math-foundations-consolidation-exercise-bank.md
+  sha256_before: e485ef75baedefb1da0c0aa42dc373de07cd83fdc0d0cbf6c16db10764811f09
+  sha256_after: 79fd1d59744c85f45a45dd3cf9e0ab44b8602ec8d4f3b19a5d464baeb71f641c
+  created: false
+metadata:
+  data_roots_sha256: sha256:0672b053fc2059a24914b66fbaa790090920531bf0f5bf6243b17a201e9cfd97
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-math-foundations-consolidation-exercise-bank-001
+  idempotency_key: c2-w3-revise-note-math-foundations-consolidation-exercise-bank
+  intent_sha256: sha256:20df87b05de0d99e43e06f570f602b09c466f2eaeed14e9c2136d0f1a3ade338
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:20df87b05de0d99e43e06f570f602b09c466f2eaeed14e9c2136d0f1a3ade338

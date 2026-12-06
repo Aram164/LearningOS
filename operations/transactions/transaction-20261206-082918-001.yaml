@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-082918-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T08:29:18+01:00'
+snapshot_before: sha256:b6269f12cc3d8294057bb79d6b0c6de0011ab856cd549126d67c58260bc38053
+snapshot_after: sha256:d0cc38918171de2ef5623dc81a1fe590fcad4f5000411eabfc46fd93eb097264
+expected_revisions:
+  note-convexity-conditioning-gradient-descent: 0
+artifact_revisions:
+  note-convexity-conditioning-gradient-descent:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/mathematics/note-convexity-conditioning-gradient-descent.md
+  sha256_before: null
+  sha256_after: 0d99e36cb356b1c20a5408116940113d0449fb39d47a7b12e9406eb55cb5f307
+  created: true
+metadata:
+  data_roots_sha256: sha256:fb601f41b0a78512400bae194db16bd665a16ca4a4e96fa93cddbba0c27b88bc
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-create-note-convexity-conditioning-gradient-descent-001
+  idempotency_key: c2-create-note-convexity-conditioning-gradient-descent
+  intent_sha256: sha256:154b46151a05d971b9fa2ba3ebfe3e3dd3ea2a6cb9004f221bf52c5040cf78d2
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:154b46151a05d971b9fa2ba3ebfe3e3dd3ea2a6cb9004f221bf52c5040cf78d2

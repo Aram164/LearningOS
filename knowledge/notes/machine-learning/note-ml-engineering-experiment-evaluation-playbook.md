@@ -24,12 +24,24 @@ concepts:
 - concept-model-serving
 - concept-regularization
 - concept-cross-entropy
+- concept-variance
+- concept-bootstrap
+- concept-central-limit-theorem
+- concept-normal-distribution
+- concept-bayes-theorem
+- concept-data-leakage
+- concept-distribution-shift
+- concept-model-calibration
+- concept-class-imbalance
+- concept-online-experimentation
 sources:
 - source-huyen-dmls
 - source-kleppmann-ddia
 - source-mlsysbook-vol2
 - source-sad-ss26-lectures
 - source-islp
+- source-dekking-mips
+- source-blitzstein-hwang
 contexts:
 - workspace-thesis-mle-medical
 ---
@@ -217,3 +229,15 @@ For `workspace-thesis-mle-medical` (`AIDE` / `MLE-bench` / `ReX-MLE`, grounded i
 3. **Equalize agent/baseline compute and tuning budgets:** Ensure compared pipelines receive equivalent hyperparameter/iteration budgets (`p. 182`) and log exact dataset/code digests (`p. 191`).
 4. **Evaluate beyond aggregate AUROC/Accuracy:** Report Precision-Recall under clinical rarity (`p. 145`), reliability calibration (`calibration_curve` / Platt scaling, `p. 207`), subgroup slices against Simpson's paradox (`pp. 208–211`), and explicit FN vs FP clinical cost weighting (`p. 147`).
 5. **Enforce frequentist statistical discipline in automated model selection/A-B checks:** Control FWER/FDR (`note-sad-l10-islp-fwer-fdr-pp571-581`) across repeated candidate evaluations on validation sets so search-loop overfitting does not silently leak validation noise into final claims.
+
+
+---
+
+## 9. Statistical Reliability, Dependent Samples, and Skewness Controls (Consolidation II Bridge)
+
+Deep mathematical derivations, bounds, and textbook caveats for sections §§1–6 live in `note-statistical-inference-experimental-reliability`, `note-probabilistic-learning-map-kl-predictive-uncertainty`, and `note-convexity-conditioning-gradient-descent`:
+
+- **Paired vs. independent agent comparisons (`Blitzstein p. 346`; `Dekking pp. 360, 416–428`):** Evaluating competing MLE pipelines across identical benchmark tasks induces positive within-pair covariance $\operatorname{Cov}(X, Y) > 0$, tightening $\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y)$ (`note-statistical-inference-experimental-reliability` §2, §4). When variances across independent groups differ (`§28.3`), pooled $S_p^2$ is biased unless $n = m$; Dekking notes nonpooled $T_d$ does not follow a $t$-distribution even for normal data and substitutes nonpooled empirical bootstrap $t_d^*$ (explicitly omitting Welch–Satterthwaite).
+- **Large-$n$ skewness trap (`Dekking Table 23.3`, PDF p. 357):** Nominal 95% large-sample CLT intervals drop to **`0.774` coverage ($n=20$)** and **`0.849` coverage ($n=100$)** under skewed `Par(2.1)` errors—directly threatening benchmark comparisons on heavy-tailed latency, loss, or clinical error metrics. Note that empirical bootstrap itself is not an unconditional guarantee under severe skewness, outliers, or tiny sample counts.
+- **Correlated/duplicated rows vs. IID standard errors (`Blitzstein pp. 484–486`):** Identical copied runs ($X_i = Z$) yield $S_n = 0$ even as $\operatorname{Var}(\bar{X}_n) = \operatorname{Var}(Z) \not\to 0$, echoing cross-split duplicate leakage (§2) and correlated patient scans.
+- **Multi-evidence calibration & likelihood independence (`Blitzstein pp. 70–75, 84–85`):** Updating sequential diagnostic or judge signals requires the conditional ratio $\frac{P(E_2 \mid D, E_1)}{P(E_2 \mid D^c, E_1)}$ rather than multiplying marginal likelihood ratios blindly on correlated predictions.

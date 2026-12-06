@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083703-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:37:03+01:00'
+snapshot_before: sha256:1720acd4daa0649c9658709d3e0d088e3802ac414a2ad77297542955f85ac636
+snapshot_after: sha256:71d3b7965a94bec2290302a73eb0c233dc7966d9e636e38865533e0a28c9587c
+expected_revisions:
+  note-distributed-data-ml-pipeline-infrastructure: 2
+artifact_revisions:
+  note-distributed-data-ml-pipeline-infrastructure:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/data-systems/note-distributed-data-ml-pipeline-infrastructure.md
+  sha256_before: 518a11c024b117633bfd3068779743fa71ef67b97aaf2b83fafde7eb1c882652
+  sha256_after: 0571414894cda4e0cfb7663fcedb66319e48c17420264f39d7e490c13b5c35ae
+  created: false
+metadata:
+  data_roots_sha256: sha256:e58b94b0ef021c3f40756dcdf9fd980f68d5b8af8d928850f29c80bf6a089355
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-distributed-data-ml-pipeline-infrastructure-001
+  idempotency_key: c2-w3-revise-note-distributed-data-ml-pipeline-infrastructure
+  intent_sha256: sha256:340c957b5867782df1e2f19e2b528bbecf7645e9e201f4942bcd18aaa0da8d89
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:340c957b5867782df1e2f19e2b528bbecf7645e9e201f4942bcd18aaa0da8d89

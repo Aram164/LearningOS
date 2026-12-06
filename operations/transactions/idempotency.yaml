@@ -447,6 +447,289 @@ entries:
       unit-m2-sad-l05: 12
     snapshot_before: sha256:6aa8942881dc442c2b4d87985ea7ec82c75628fecc8c7aca80e159305b07bbea
     snapshot_after: sha256:c621fa79edd7944973cbb71c3db7a2b4c964060b2dade1cbbbc7fa97d7022d54
+  c2-concepts-batch-01:
+    request_id: request-c2-concepts-batch-01-001
+    capability: concept.create
+    channel: operator
+    intent_sha256: sha256:91fb4ead514c9bf93ea50d1bbe8448cff596a48bd765cec3caa98208ceba6db0
+    transaction_id: transaction-20261206-083404-001
+    receipt_path: operations/transactions/transaction-20261206-083404-001.yaml
+    revisions:
+      registry-concepts: 1
+    snapshot_before: sha256:09a500d81394338611c50f936be94401e32968bd16662c5f7c5564591bfc4e67
+    snapshot_after: sha256:9d9a271d2803846f358b9034e7a36d3208268b67911da53e3b7532b7b63298e0
+  c2-create-note-convexity-conditioning-gradient-descent:
+    request_id: request-c2-create-note-convexity-conditioning-gradient-descent-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:154b46151a05d971b9fa2ba3ebfe3e3dd3ea2a6cb9004f221bf52c5040cf78d2
+    transaction_id: transaction-20261206-082918-001
+    receipt_path: operations/transactions/transaction-20261206-082918-001.yaml
+    revisions:
+      note-convexity-conditioning-gradient-descent: 1
+    snapshot_before: sha256:b6269f12cc3d8294057bb79d6b0c6de0011ab856cd549126d67c58260bc38053
+    snapshot_after: sha256:d0cc38918171de2ef5623dc81a1fe590fcad4f5000411eabfc46fd93eb097264
+  c2-create-note-hu-analysis-theorem-proof-spine:
+    request_id: request-c2-create-note-hu-analysis-theorem-proof-spine-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:be0d6ab682d19b5591fb7f76d5827fcbe7bd673d3b8c6bca53a67a2886d1435b
+    transaction_id: transaction-20261206-080155-001
+    receipt_path: operations/transactions/transaction-20261206-080155-001.yaml
+    revisions:
+      note-hu-analysis-theorem-proof-spine: 1
+    snapshot_before: sha256:495722e50141329de6a54207ffaf7c4c6ff475ff8cb6dd87d2cb3fbacc84add5
+    snapshot_after: sha256:5d7e09311c298953968c29281cb87fe469d8149a4fa3de6209fc7fadb600ec96
+  c2-create-note-linear-algebra-geometry-svd-pca:
+    request_id: request-c2-create-note-linear-algebra-geometry-svd-pca-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:57741497ff0cde82d24eb56243c314c95d3cea285178e3c949e658ceab270f72
+    transaction_id: transaction-20261206-080226-001
+    receipt_path: operations/transactions/transaction-20261206-080226-001.yaml
+    revisions:
+      note-linear-algebra-geometry-svd-pca: 1
+    snapshot_before: sha256:5d7e09311c298953968c29281cb87fe469d8149a4fa3de6209fc7fadb600ec96
+    snapshot_after: sha256:5e29b27bbb8bfd291d75b3bf1e0e08c935d98501d0933e8e32263f2a0313a6ba
+  c2-create-note-math-foundations-consolidation-exercise-bank:
+    request_id: request-c2-create-note-math-foundations-consolidation-exercise-bank-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:f7ba6ec6e90a5940aab68458ee2438fe83842b2261f9d70c3dbfe7ef101dffdc
+    transaction_id: transaction-20261206-083009-001
+    receipt_path: operations/transactions/transaction-20261206-083009-001.yaml
+    revisions:
+      note-math-foundations-consolidation-exercise-bank: 1
+    snapshot_before: sha256:e602dca478c0eaf5b9939518c854ff30bff262191bb67db5d8f94cfcf9a7285f
+    snapshot_after: sha256:c748f85a5fa18e25361a8b88bb64c22fb82e99b37c19b67f9fb7c2e425b2b341
+  c2-create-note-matrix-calculus-autodiff-gradient-propagation:
+    request_id: request-c2-create-note-matrix-calculus-autodiff-gradient-propagation-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:aeba906a54cc0b09432274479086192c3c444cada6d8e4edbb1ac9ec8d0a386d
+    transaction_id: transaction-20261206-082824-001
+    receipt_path: operations/transactions/transaction-20261206-082824-001.yaml
+    revisions:
+      note-matrix-calculus-autodiff-gradient-propagation: 1
+    snapshot_before: sha256:e95ec8be1b314cc9211923f3120924f6d23aae23756e12e46db1c9919792f9fb
+    snapshot_after: sha256:4fc855c116abb970b93fa380deb2be439694f7b9ec55cbfb1daacdf4a2a31300
+  c2-create-note-probabilistic-learning-map-kl-predictive-uncertainty:
+    request_id: request-c2-create-note-probabilistic-learning-map-kl-predictive-uncertainty-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:364971f80a061bb087d93877fb1ac13251d3ed78435f43046886db354ab94657
+    transaction_id: transaction-20261206-082853-001
+    receipt_path: operations/transactions/transaction-20261206-082853-001.yaml
+    revisions:
+      note-probabilistic-learning-map-kl-predictive-uncertainty: 1
+    snapshot_before: sha256:4fc855c116abb970b93fa380deb2be439694f7b9ec55cbfb1daacdf4a2a31300
+    snapshot_after: sha256:b6269f12cc3d8294057bb79d6b0c6de0011ab856cd549126d67c58260bc38053
+  c2-create-note-statistical-inference-experimental-reliability:
+    request_id: request-c2-create-note-statistical-inference-experimental-reliability-001
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:fe0d1e8df840608ebb20ceab1b287a12f568399aaba51ec59bce8ed432b124ce
+    transaction_id: transaction-20261206-082944-001
+    receipt_path: operations/transactions/transaction-20261206-082944-001.yaml
+    revisions:
+      note-statistical-inference-experimental-reliability: 1
+    snapshot_before: sha256:d0cc38918171de2ef5623dc81a1fe590fcad4f5000411eabfc46fd93eb097264
+    snapshot_after: sha256:e602dca478c0eaf5b9939518c854ff30bff262191bb67db5d8f94cfcf9a7285f
+  c2-relations-post-01:
+    request_id: request-c2-relations-post-01-001
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:f3aab6191623e172be25e15fe7b7f807fb8331ad970eb8bca451fdd32cf4edbb
+    transaction_id: transaction-20261206-083527-001
+    receipt_path: operations/transactions/transaction-20261206-083527-001.yaml
+    revisions:
+      registry-concept-relations: 3
+    snapshot_before: sha256:f725d362588ae1bb3bd4eb66799733dbd96053c6e0d3014a57010e8cf1cbb88e
+    snapshot_after: sha256:6a126414e02610b6f51be79d4e2c09f4a8199b56e5a346713e7c3eaccfff9cfc
+  c2-relations-ready-01:
+    request_id: request-c2-relations-ready-01-001
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:406fba43442d3de2065c5802aef7d67defa66be0700f999dd2097243957f082f
+    transaction_id: transaction-20261206-083304-001
+    receipt_path: operations/transactions/transaction-20261206-083304-001.yaml
+    revisions:
+      registry-concept-relations: 2
+    snapshot_before: sha256:8f7be7bf9576c2ac574cd39ba103d68bdcb4ebcfbfac1d439575c091dc9f41d5
+    snapshot_after: sha256:09a500d81394338611c50f936be94401e32968bd16662c5f7c5564591bfc4e67
+  c2-revise-note-aml-sad-master-wiring:
+    request_id: request-c2-revise-note-aml-sad-master-wiring-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:2262fbfffd63f9767daa5be9a60e654045e299e364cb7c897dfdd46f274a04aa
+    transaction_id: transaction-20261206-083231-001
+    receipt_path: operations/transactions/transaction-20261206-083231-001.yaml
+    revisions:
+      note-aml-sad-master-wiring: 1
+    snapshot_before: sha256:f226de1200e90af685f6fe14b693fe8d403af1c9fe0b4530e1520ee218b2369e
+    snapshot_after: sha256:8f7be7bf9576c2ac574cd39ba103d68bdcb4ebcfbfac1d439575c091dc9f41d5
+  c2-revise-note-an-source-crosswalk:
+    request_id: request-c2-revise-note-an-source-crosswalk-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:d0b16112692122c69e73ac360d5b1003f81fef1b89482dda6f3bb48982c30337
+    transaction_id: transaction-20261206-083040-001
+    receipt_path: operations/transactions/transaction-20261206-083040-001.yaml
+    revisions:
+      note-an-source-crosswalk: 1
+    snapshot_before: sha256:c748f85a5fa18e25361a8b88bb64c22fb82e99b37c19b67f9fb7c2e425b2b341
+    snapshot_after: sha256:357f8c6b656eba014b229943ba53ad533152a4bc19de61ab272c4f49e09a245a
+  c2-revise-note-distributed-data-ml-pipeline-infrastructure:
+    request_id: request-c2-revise-note-distributed-data-ml-pipeline-infrastructure-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:8ea91e290ccb5ca6f742c56167a4eefe26efdf2ed5acd48ae2dc70481c4f0942
+    transaction_id: transaction-20261206-083202-001
+    receipt_path: operations/transactions/transaction-20261206-083202-001.yaml
+    revisions:
+      note-distributed-data-ml-pipeline-infrastructure: 2
+    snapshot_before: sha256:edbe47da3bb18c3a2cb372307bd47fd3ab760960deba404acc2fd76984d30abc
+    snapshot_after: sha256:f226de1200e90af685f6fe14b693fe8d403af1c9fe0b4530e1520ee218b2369e
+  c2-revise-note-large-scale-ml-systems-mechanisms-calculations:
+    request_id: request-c2-revise-note-large-scale-ml-systems-mechanisms-calculations-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:4d81f07af64e2e2793729f3de0d826764f0a46b07f60e4d3165767bd9d2eb97d
+    transaction_id: transaction-20261206-083136-001
+    receipt_path: operations/transactions/transaction-20261206-083136-001.yaml
+    revisions:
+      note-large-scale-ml-systems-mechanisms-calculations: 2
+    snapshot_before: sha256:3efad2f6b81c1f995b8addff7acebd3862755990579f62298124dabbd0716e44
+    snapshot_after: sha256:edbe47da3bb18c3a2cb372307bd47fd3ab760960deba404acc2fd76984d30abc
+  c2-revise-note-ml-engineering-experiment-evaluation-playbook:
+    request_id: request-c2-revise-note-ml-engineering-experiment-evaluation-playbook-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:c47a4b319e4d116ac412a8ac1513ae30736aee03311f2d48afcec9bd270ef5aa
+    transaction_id: transaction-20261206-083106-001
+    receipt_path: operations/transactions/transaction-20261206-083106-001.yaml
+    revisions:
+      note-ml-engineering-experiment-evaluation-playbook: 2
+    snapshot_before: sha256:357f8c6b656eba014b229943ba53ad533152a4bc19de61ab272c4f49e09a245a
+    snapshot_after: sha256:3efad2f6b81c1f995b8addff7acebd3862755990579f62298124dabbd0716e44
+  c2-source-topics-batch-01:
+    request_id: request-c2-source-topics-batch-01-001
+    capability: source.topics.revise
+    channel: operator
+    intent_sha256: sha256:0f58e6400d76a5a85932c9845e31aec55b0c0383772b348e2346cb6131e08173
+    transaction_id: transaction-20261206-083443-001
+    receipt_path: operations/transactions/transaction-20261206-083443-001.yaml
+    revisions:
+      source-abbott-understanding-analysis: 1
+      source-analysis-skript: 1
+      source-blitzstein-hwang: 2
+      source-dekking-mips: 1
+      source-huyen-dmls: 1
+      source-kleppmann-ddia: 1
+      source-mlsysbook-vol2: 1
+      source-mml: 3
+      source-murphy-pml1: 2
+    snapshot_before: sha256:9d9a271d2803846f358b9034e7a36d3208268b67911da53e3b7532b7b63298e0
+    snapshot_after: sha256:f725d362588ae1bb3bd4eb66799733dbd96053c6e0d3014a57010e8cf1cbb88e
+  c2-w3-revise-note-convexity-conditioning-gradient-descent:
+    request_id: request-c2-w3-revise-note-convexity-conditioning-gradient-descent-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:ac5599940b0ed9a854e40a57c834658ed5773eadf77ace82756e16b34ef86713
+    transaction_id: transaction-20261206-083857-001
+    receipt_path: operations/transactions/transaction-20261206-083857-001.yaml
+    revisions:
+      note-convexity-conditioning-gradient-descent: 2
+    snapshot_before: sha256:8b6082ee0684646c122348ab552c7331cd5a5124e2f1e32370db26f8e6d1fcbb
+    snapshot_after: sha256:2b413dce4a4d8e14e3a7c13b98ccabc1bd7df0467c7d5056c335228e3d71b12e
+  c2-w3-revise-note-distributed-data-ml-pipeline-infrastructure:
+    request_id: request-c2-w3-revise-note-distributed-data-ml-pipeline-infrastructure-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:340c957b5867782df1e2f19e2b528bbecf7645e9e201f4942bcd18aaa0da8d89
+    transaction_id: transaction-20261206-083703-001
+    receipt_path: operations/transactions/transaction-20261206-083703-001.yaml
+    revisions:
+      note-distributed-data-ml-pipeline-infrastructure: 3
+    snapshot_before: sha256:1720acd4daa0649c9658709d3e0d088e3802ac414a2ad77297542955f85ac636
+    snapshot_after: sha256:71d3b7965a94bec2290302a73eb0c233dc7966d9e636e38865533e0a28c9587c
+  c2-w3-revise-note-large-scale-ml-systems-mechanisms-calculations:
+    request_id: request-c2-w3-revise-note-large-scale-ml-systems-mechanisms-calculations-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:5efd05b68f6366c1b65ce3ec3ce5d3311014c03ea14345d671aa336606c36f7e
+    transaction_id: transaction-20261206-083635-001
+    receipt_path: operations/transactions/transaction-20261206-083635-001.yaml
+    revisions:
+      note-large-scale-ml-systems-mechanisms-calculations: 3
+    snapshot_before: sha256:7b704443bef9c4bebfba7aa4a10c8e9228263f645c058d64b094b82f919c06ba
+    snapshot_after: sha256:1720acd4daa0649c9658709d3e0d088e3802ac414a2ad77297542955f85ac636
+  c2-w3-revise-note-linear-algebra-geometry-svd-pca:
+    request_id: request-c2-w3-revise-note-linear-algebra-geometry-svd-pca-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:70721c14fe111613cca1db90fbfd71bc7c79d588e347f17fc4c8ed5f8835f90d
+    transaction_id: transaction-20261206-083737-001
+    receipt_path: operations/transactions/transaction-20261206-083737-001.yaml
+    revisions:
+      note-linear-algebra-geometry-svd-pca: 2
+    snapshot_before: sha256:71d3b7965a94bec2290302a73eb0c233dc7966d9e636e38865533e0a28c9587c
+    snapshot_after: sha256:d9bdeb8b6551738f06270b93957735ee0dff6a6de2f556126dc84081d8198bcc
+  c2-w3-revise-note-math-foundations-consolidation-exercise-bank:
+    request_id: request-c2-w3-revise-note-math-foundations-consolidation-exercise-bank-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:20df87b05de0d99e43e06f570f602b09c466f2eaeed14e9c2136d0f1a3ade338
+    transaction_id: transaction-20261206-083950-001
+    receipt_path: operations/transactions/transaction-20261206-083950-001.yaml
+    revisions:
+      note-math-foundations-consolidation-exercise-bank: 2
+    snapshot_before: sha256:427524f7fde5fe905f66f9e82c5a87cbcbc558c5cf4cc2745f5cfd8bcc59786f
+    snapshot_after: sha256:607659563b23c6a5c26d8fe763d7c698486408c6e410963cd0c51dba201c2c15
+  c2-w3-revise-note-matrix-calculus-autodiff-gradient-propagation:
+    request_id: request-c2-w3-revise-note-matrix-calculus-autodiff-gradient-propagation-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:ea3ad606f6dc03920575e4642a11e81bd979cf9d5dc5315b675d4d0650c49762
+    transaction_id: transaction-20261206-083803-001
+    receipt_path: operations/transactions/transaction-20261206-083803-001.yaml
+    revisions:
+      note-matrix-calculus-autodiff-gradient-propagation: 2
+    snapshot_before: sha256:d9bdeb8b6551738f06270b93957735ee0dff6a6de2f556126dc84081d8198bcc
+    snapshot_after: sha256:bf3a68d575eca776e6bb6840eb2048373dafc1fb77151ad5f1093bfacaec3008
+  c2-w3-revise-note-ml-engineering-experiment-evaluation-playbook:
+    request_id: request-c2-w3-revise-note-ml-engineering-experiment-evaluation-playbook-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:4765d09427f01eff18de2efcb045159a070fba928ba2094ffa582c920e311d9e
+    transaction_id: transaction-20261206-083608-001
+    receipt_path: operations/transactions/transaction-20261206-083608-001.yaml
+    revisions:
+      note-ml-engineering-experiment-evaluation-playbook: 3
+    snapshot_before: sha256:6a126414e02610b6f51be79d4e2c09f4a8199b56e5a346713e7c3eaccfff9cfc
+    snapshot_after: sha256:7b704443bef9c4bebfba7aa4a10c8e9228263f645c058d64b094b82f919c06ba
+  c2-w3-revise-note-probabilistic-learning-map-kl-predictive-uncertainty:
+    request_id: request-c2-w3-revise-note-probabilistic-learning-map-kl-predictive-uncertainty-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:8b56be0148ba56e82a5fc31d295938d8a2bff74912debe9a4dcafba837417d73
+    transaction_id: transaction-20261206-083830-001
+    receipt_path: operations/transactions/transaction-20261206-083830-001.yaml
+    revisions:
+      note-probabilistic-learning-map-kl-predictive-uncertainty: 2
+    snapshot_before: sha256:bf3a68d575eca776e6bb6840eb2048373dafc1fb77151ad5f1093bfacaec3008
+    snapshot_after: sha256:8b6082ee0684646c122348ab552c7331cd5a5124e2f1e32370db26f8e6d1fcbb
+  c2-w3-revise-note-statistical-inference-experimental-reliability:
+    request_id: request-c2-w3-revise-note-statistical-inference-experimental-reliability-001
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:b82be229299d42992110324314661974f190c9c7a4c1446ce181d46f16954c9c
+    transaction_id: transaction-20261206-083923-001
+    receipt_path: operations/transactions/transaction-20261206-083923-001.yaml
+    revisions:
+      note-statistical-inference-experimental-reliability: 2
+    snapshot_before: sha256:2b413dce4a4d8e14e3a7c13b98ccabc1bd7df0467c7d5056c335228e3d71b12e
+    snapshot_after: sha256:427524f7fde5fe905f66f9e82c5a87cbcbc558c5cf4cc2745f5cfd8bcc59786f
   campaign-20261025-git-locator:
     request_id: request-campaign-20261025-git-locator-f5221074
     capability: unit.map.import

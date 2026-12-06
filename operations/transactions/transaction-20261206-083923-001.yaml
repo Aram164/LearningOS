@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083923-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:39:23+01:00'
+snapshot_before: sha256:2b413dce4a4d8e14e3a7c13b98ccabc1bd7df0467c7d5056c335228e3d71b12e
+snapshot_after: sha256:427524f7fde5fe905f66f9e82c5a87cbcbc558c5cf4cc2745f5cfd8bcc59786f
+expected_revisions:
+  note-statistical-inference-experimental-reliability: 1
+artifact_revisions:
+  note-statistical-inference-experimental-reliability:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/mathematics/note-statistical-inference-experimental-reliability.md
+  sha256_before: 90617333faf4e2f21674612d51834399df39a1ccd44f15cebf223b668393ce46
+  sha256_after: 66c5e6f07626f342a8ddefac9a0b7134750f88ce50afa1dce80d779445393c21
+  created: false
+metadata:
+  data_roots_sha256: sha256:d778721c03275c7ab4df4fbe627a12665d8e98845eb4590848537c50460e0a5c
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-statistical-inference-experimental-reliability-001
+  idempotency_key: c2-w3-revise-note-statistical-inference-experimental-reliability
+  intent_sha256: sha256:b82be229299d42992110324314661974f190c9c7a4c1446ce181d46f16954c9c
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:b82be229299d42992110324314661974f190c9c7a4c1446ce181d46f16954c9c

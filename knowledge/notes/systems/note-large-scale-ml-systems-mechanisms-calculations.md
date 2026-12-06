@@ -24,6 +24,10 @@ concepts:
 - concept-data-access-optimization
 - concept-linear-algebra
 - concept-neural-network
+- concept-regularization
+- concept-differentiation
+- concept-model-compression
+- concept-fault-tolerance-recovery
 sources:
 - source-mlsysbook-vol2
 - source-huyen-dmls
@@ -220,3 +224,12 @@ LLM inference spans two opposite computational regimes (`Def 10.4`, `p. 564`):
      $$\tilde{p}(x) = \frac{\max\bigl(0,\; p_\theta(x \mid x_{<i^*}) - q_\phi(x \mid x_{<i^*})\bigr)}{\sum_{x'} \max\bigl(0,\; p_\theta(x' \mid x_{<i^*}) - q_\phi(x' \mid x_{<i^*})\bigr)}$$
   3. If all $K$ tokens are accepted, emit all $K$ plus a **$(K+1)$-th bonus token** directly from the target's final verify distribution.
 - **Boundary limits (`p. 500`):** Degrades below baseline if acceptance rate is low (draft diverges from target), draft execution latency exceeds saved target passes, or **large batch sizes already saturate GPU Tensor Core FLOPs** (leaving decode compute-bound rather than memory-bound). *(Mathematically contrasts with Importance Sampling in `Huyen p. 118`: importance sampling reweights expectations under $P/Q$ without rejecting, whereas speculative decoding enforces bounded acceptance $\min(1, p_\theta/q_\phi)$ plus residual resampling to emit exact unbiased discrete draws from $p_\theta$.)*
+
+
+---
+
+## 7. Mathematical Foundations Cross-References (Consolidation II)
+
+- **Low-rank factorization & perturbation (`§6`):** `note-linear-algebra-geometry-svd-pca` derives Eckart–Young rank-$k$ optimality (`MML Thm. 4.25`), the `diag(2, -1)` symmetric-PSD caveat (`MML p. 133`), and the single-layer perturbation bound $\|(W - \hat{W}_k)x\|_2 \le \sigma_{k+1}\|x\|_2$.
+- **Autodiff `B/W` split, nilpotent Jacobians, & shard averaging (`§3`):** `note-matrix-calculus-autodiff-gradient-propagation` formalizes numerator-layout JVP ($n \le m$) vs. VJP ($n \gg m$) complexity (`Murphy Algs. 13.1–13.2`), reverse-mode tape memory, weighted gradient averaging $\frac{n_1 g_1 + n_2 g_2}{n_1 + n_2}$ (`Murphy p. 484`), and the Reader nilpotent counterexample ($\rho(J_1)=\rho(J_2)=0$, $J_1J_2 = \operatorname{diag}(4,0)$).
+- **Conditioning, Hessian curvature, & ridge step-size limits (`§2`, `§6`):** `note-convexity-conditioning-gradient-descent` connects GPTQ second-order Hessian curvature and large-batch step stability to $\kappa = \lambda_{\max}/\lambda_{\min}$, Murphy `Eq. (8.20)` stability $\eta < 2/\lambda_{\max}(A)$, and the ridge eigenvalue shift $\sigma_i^2 + \lambda$ (improving $\kappa$ while tightening $\eta_{\max}$).

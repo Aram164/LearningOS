@@ -548,3 +548,265 @@ relations:
   source: source-kleppmann-ddia
   to: concept-data-access-optimization
   type: applies-in
+- context: 'HU Skript Satz 5.43 / Abbott Thm. 6.2.6: uniform convergence (domain-wide
+    epsilon/3 tube) preserves continuity of the limit function, whereas pointwise
+    convergence (e.g., x^n on [0,1]) need not.'
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 140
+    quote: Dann ist auch f stetig in x0.
+    source_id: source-analysis-skript
+  from: concept-uniform-convergence
+  source: source-analysis-skript
+  to: concept-limits-continuity
+  type: applies-in
+- context: FTC (HU Satz 7.15 for continuous f; Abbott Thm. 7.5.1(i) for any Riemann-integrable
+    f with F'=f) evaluates Darboux integrals via antiderivatives and turns the product
+    rule into integration by parts (Satz 7.20).
+  evidence:
+  - file_sha256: 2f615ab26601ef8642bb5d91c8f9fcc68130d4a0bd7a4bc490beb2c8da1a2a70
+    material_relpath: source-abbott-understanding-analysis/abbott.pdf
+    page: 244
+    quote: apply the Mean Value Theorem to F on a typical subinterval
+    source_id: source-abbott-understanding-analysis
+  from: concept-differentiation
+  source: source-abbott-understanding-analysis
+  to: concept-riemann-integral
+  type: applies-in
+- context: Var(X-Y) = Var(X)+Var(Y)-2Cov(X,Y) governs paired precision gains (Dekking
+    Ex. 23.5), while unequal independent group variances bias pooled S_p^2 (Ch. 28,
+    Ex. 28.6), requiring nonpooled S_d^2 (Dekking omits Welch-Satterthwaite and uses
+    bootstrap t*_d).
+  evidence:
+  - file_sha256: b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8
+    material_relpath: source-dekking-mips/dekking.pdf
+    page: 421
+    quote: Unfortunately, its distribution is not a t-distribution, not even in the
+      case of normal samples.
+    source_id: source-dekking-mips
+  from: concept-variance
+  source: source-dekking-mips
+  to: concept-hypothesis-testing
+  type: applies-in
+- context: First-order steepest descent scales poorly with Hessian condition number
+    kappa (Murphy Eq. 8.29; MML Ex. 7.2) and requires step size eta < 2/lambda_max(A)
+    (Eq. 8.20), whereas damped Newton -(H+lambda I)^-1 g (Eq. 8.52) incorporates second-order
+    curvature.
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 322
+    quote: the resulting matrix is always positive definite.
+    source_id: source-murphy-pml1
+  from: concept-newton-method
+  source: source-murphy-pml1
+  to: concept-gradient-descent
+  type: contrasts-with
+- context: 'Huyen DMLS p. 273: applying the two product-rule factorizations P(X,Y)
+    = P(Y|X)P(X) = P(X|Y)P(Y) derives covariate shift (P(X)), label shift (P(Y)),
+    and concept drift (P(Y|X)).'
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 273
+    quote: Mathematically, covariate shift is when P(X) changes, but P(Y|X) remains
+      the same
+    source_id: source-huyen-dmls
+  from: concept-conditional-probability
+  source: source-huyen-dmls
+  to: concept-distribution-shift
+  type: derives
+- context: 'DDIA pp. 104–105: mutable fixed-page B-trees paired with WAL/CoW and latches
+    form the read-optimized storage engine family contrasted against append-only LSM-trees.'
+  evidence:
+  - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+    material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications
+      - Martin Kleppmann.pdf
+    page: 104
+    quote: The basic underlying write operation of a B-tree is to overwrite a page
+      on disk with new data.
+    source_id: source-kleppmann-ddia
+  from: concept-b-trees
+  source: source-kleppmann-ddia
+  to: concept-storage-engines
+  type: applies-in
+- context: 'MLSysBook Vol 2 p. 491: GPTQ uses approximate inverse-Hessian curvature
+    from calibration activations to perform layer-wise INT4 weight error compensation.'
+  evidence:
+  - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
+    material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
+    page: 491
+    quote: GPTQ (Frantar et al. 2023) moves the cost into calibration
+    source_id: source-mlsysbook-vol2
+  from: concept-newton-method
+  source: source-mlsysbook-vol2
+  to: concept-model-compression
+  type: applies-in
+- context: 'Huyen DMLS pp. 206–207: ranking discrimination metrics (AUROC, F1 order)
+    leave predicted probabilities uncalibrated, whereas empirical frequency calibration
+    aligns predicted probability X with true event frequency Y.'
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 207
+    quote: a perfectly calibrated model will have X equal Y at all data points.
+    source_id: source-huyen-dmls
+  from: concept-model-calibration
+  source: source-huyen-dmls
+  to: concept-classification-metrics
+  type: contrasts-with
+- context: 'Huyen DMLS pp. 315–316 (with SaD L10 correction): randomized A/B experiments
+    rely on frequentist two-sample hypothesis testing, statistical power (1-beta),
+    and proper p-value interpretation under H0.'
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 316
+    quote: Statistical significance, while useful, isn’t foolproof.
+    source_id: source-huyen-dmls
+  from: concept-online-experimentation
+  source: source-huyen-dmls
+  to: concept-hypothesis-testing
+  type: requires
+- context: 'Huyen DMLS p. 317 paired with SaD L10 / ISLP Ch 13: multi-variant A/B/C/D
+    comparisons and sequential canary dashboard peeking inflate Type I false discovery
+    unless controlled via FWER/FDR and fixed stopping rules.'
+  from: concept-online-experimentation
+  source: note-sad-l10-testing-discipline-pp056-065
+  to: concept-multiple-testing
+  type: requires
+- context: 'Huyen p. 174, Vol 2 p. 210, DDIA p. 498: preventing scanner/hospital metadata
+    leakage and point-in-time feature leakage requires immutable versioned DAG lineage
+    and version-ID slowly changing dimensions.'
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 174
+    quote: Detecting this type of data leakage requires a deep understanding of the
+      way data is collected.
+    source_id: source-huyen-dmls
+  from: concept-data-leakage
+  source: source-huyen-dmls
+  to: concept-data-provenance
+  type: motivates
+- context: 'DDIA pp. 498–501: Spark microbatching, Flink barrier checkpoints, compacted
+    changelog topics, and Kafka-offset idempotence with fencing tokens preserve effectively-once
+    semantics across infinite streams.'
+  evidence:
+  - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+    material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications
+      - Martin Kleppmann.pdf
+    page: 500
+    quote: An idempotent operation is one that you can perform multiple times
+    source_id: source-kleppmann-ddia
+  from: concept-fault-tolerance-recovery
+  source: source-kleppmann-ddia
+  to: concept-stream-processing
+  type: applies-in
+- context: 'MLSysBook Vol 2 pp. 217–218: ZeRO-3 checkpoint sharding and two-tier NVMe
+    + async PFS staging mitigate T_write checkpoint storms in large-scale distributed
+    training.'
+  evidence:
+  - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
+    material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
+    page: 217
+    quote: A 175B parameter model with Adam optimizer generates checkpoints of approximately
+      1,750 GB.
+    source_id: source-mlsysbook-vol2
+  from: concept-fault-tolerance-recovery
+  source: source-mlsysbook-vol2
+  to: concept-data-parallelism
+  type: applies-in
+- context: 'MML PDF pp. 130–131, 337–338: right-singular vectors of centered data
+    matrix X equal covariance eigenvectors and lambda_i = sigma_i(X)^2 / N.'
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 131
+    quote: The SVD requires us to compute the right-singular vectors vj , the singular
+      values σk, and the left-singular vectors ui.
+    source_id: source-mml
+  from: concept-singular-value-decomposition
+  source: source-mml
+  to: concept-principal-component-analysis
+  type: applies-in
+- context: 'Murphy PDF pp. 247–249: finite discrete mutual information I(Y;X) = D_KL(p_{X,Y}
+    || p_X p_Y) = H(Y) - H(Y|X).'
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 249
+    quote: The marginal entropy, joint entropy, conditional entropy and mutual information
+    source_id: source-murphy-pml1
+  from: concept-kullback-leibler-divergence
+  source: source-murphy-pml1
+  to: concept-information-gain
+  type: applies-in
+- context: 'MML §5.6 & Murphy §13.3: reverse-mode autodiff contracts upstream adjoint
+    rows against local layer Jacobians via VJPs when inputs exceed outputs (scalar
+    loss m=1).'
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 469
+    quote: Note that, in our notation, when m = 1,
+    source_id: source-murphy-pml1
+  from: concept-jacobian
+  source: source-murphy-pml1
+  to: concept-backpropagation
+  type: applies-in
+- context: 'MML pp. 312–315: Bayes updates prior N(m0, S0) to parameter posterior
+    N(mN, SN), over which the likelihood of a new query x* is averaged (separating
+    latent vs +sigma^2 noisy variance).'
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 315
+    quote: The key difference between the marginal likelihood and the posterior predictive
+      distribution
+    source_id: source-mml
+  from: concept-bayes-theorem
+  source: source-mml
+  to: concept-posterior-predictive-distribution
+  type: applies-in
+- context: 'Murphy Eq. (8.20, 8.29) & MML Ex. 7.2: condition number kappa = lambda_max/lambda_min
+    determines exact-line-search contraction ((kappa-1)/(kappa+1))^2; ridge lambda
+    > 0 improves kappa while tightening max step 2/(sigma_max^2 + lambda).'
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 316
+    quote: Intuitively, the condition number measures how
+    source_id: source-murphy-pml1
+  from: concept-condition-number
+  source: source-murphy-pml1
+  to: concept-gradient-descent
+  type: applies-in
+- context: 'Murphy §8.1.3.4 Eq. (8.10): adds uniform quadratic curvature lower bound
+    nabla^2 f(x) >= mI (m > 0) to general convexity, guaranteeing a unique global
+    minimizer.'
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 310
+    quote: strongly convex with parameter m
+    source_id: source-murphy-pml1
+  from: concept-strong-convexity
+  source: source-murphy-pml1
+  to: concept-convexity
+  type: builds-on
+- context: 'Dekking §26.3 pp. 393–396: statistical power 1 - beta depends on true
+    alternative mu1 relative to null mu0, sample size, and noise, limiting equivalence
+    claims from non-rejection.'
+  evidence:
+  - file_sha256: b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8
+    material_relpath: source-dekking-mips/dekking.pdf
+    page: 394
+    quote: The previous example illustrates that the probability of committing a type
+      II error depends on
+    source_id: source-dekking-mips
+  from: concept-statistical-power
+  source: source-dekking-mips
+  to: concept-hypothesis-testing
+  type: applies-in

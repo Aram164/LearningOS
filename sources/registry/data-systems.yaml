@@ -87,6 +87,11 @@ sources:
     strengths:
     - THE one book for distributed data systems (replication, partitioning, consistency, batch, streams)
       — named as the shared knowledge base for LDE, MDS, CSB, Scalability Engineering and Cloud Native
+  topics:
+  - topic-data-management-for-ml
+  - topic-databases
+  - topic-distributed-systems
+  - topic-provenance-lineage
 - id: source-mit-6824
   thematic_group_ids:
   - thematic-group-data-systems

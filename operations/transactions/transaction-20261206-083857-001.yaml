@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083857-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:38:57+01:00'
+snapshot_before: sha256:8b6082ee0684646c122348ab552c7331cd5a5124e2f1e32370db26f8e6d1fcbb
+snapshot_after: sha256:2b413dce4a4d8e14e3a7c13b98ccabc1bd7df0467c7d5056c335228e3d71b12e
+expected_revisions:
+  note-convexity-conditioning-gradient-descent: 1
+artifact_revisions:
+  note-convexity-conditioning-gradient-descent:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/mathematics/note-convexity-conditioning-gradient-descent.md
+  sha256_before: 0d99e36cb356b1c20a5408116940113d0449fb39d47a7b12e9406eb55cb5f307
+  sha256_after: 9537721d2fbb19948aa77badee35274efbf34a84850ca60cc970bd1abad56e2d
+  created: false
+metadata:
+  data_roots_sha256: sha256:3196abc0b00f958d246dcb1f6ff53371fe7c3e3324c8f2671270b2c9f79c692d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-convexity-conditioning-gradient-descent-001
+  idempotency_key: c2-w3-revise-note-convexity-conditioning-gradient-descent
+  intent_sha256: sha256:ac5599940b0ed9a854e40a57c834658ed5773eadf77ace82756e16b34ef86713
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:ac5599940b0ed9a854e40a57c834658ed5773eadf77ace82756e16b34ef86713

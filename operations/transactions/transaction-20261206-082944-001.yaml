@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-082944-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T08:29:44+01:00'
+snapshot_before: sha256:d0cc38918171de2ef5623dc81a1fe590fcad4f5000411eabfc46fd93eb097264
+snapshot_after: sha256:e602dca478c0eaf5b9939518c854ff30bff262191bb67db5d8f94cfcf9a7285f
+expected_revisions:
+  note-statistical-inference-experimental-reliability: 0
+artifact_revisions:
+  note-statistical-inference-experimental-reliability:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/mathematics/note-statistical-inference-experimental-reliability.md
+  sha256_before: null
+  sha256_after: 90617333faf4e2f21674612d51834399df39a1ccd44f15cebf223b668393ce46
+  created: true
+metadata:
+  data_roots_sha256: sha256:f1284560b27ea27d698d92dce20784e361550eaa5e4a62bd1b76dd887abf8643
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-create-note-statistical-inference-experimental-reliability-001
+  idempotency_key: c2-create-note-statistical-inference-experimental-reliability
+  intent_sha256: sha256:fe0d1e8df840608ebb20ceab1b287a12f568399aaba51ec59bce8ed432b124ce
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:fe0d1e8df840608ebb20ceab1b287a12f568399aaba51ec59bce8ed432b124ce

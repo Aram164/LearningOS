@@ -510,3 +510,362 @@ concepts:
     label: Projection family
   - id: concept-selection-family
     label: Selection family
+  - id: concept-data-leakage
+    label: Data Leakage
+    aliases:
+    - train-test leakage
+    - group leakage
+    - temporal leakage
+    - data-generation leakage
+    - Datenleck
+    description: Information from held-out evaluation splits or acquisition artifacts unavailable at inference
+      time that enters training, preprocessing, or selection.
+    domain_hints:
+    - machine-learning
+    - data-systems
+    - ml-systems
+    description_evidence:
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 173
+      quote: To avoid this type of leakage, always split your data first before scaling, then use the statistics
+        from the train split to scale all the splits.
+      source_id: source-huyen-dmls
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 174
+      quote: A group of examples have strongly correlated labels but are divided into different splits.
+      source_id: source-huyen-dmls
+  - id: concept-distribution-shift
+    label: Distribution Shift
+    aliases:
+    - data distribution shift
+    - dataset shift
+    - covariate shift
+    - label shift
+    - concept drift
+    - training-serving skew
+    - Verteilungswechsel
+    description: Mismatch between training and production joint distributions P(X,Y), decomposed into covariate
+      shift P(X), label shift P(Y), concept drift P(Y|X), and schema changes.
+    domain_hints:
+    - machine-learning
+    - mathematics
+    - ml-systems
+    description_evidence:
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 273
+      quote: Mathematically, covariate shift is when P(X) changes, but P(Y|X) remains the same
+      source_id: source-huyen-dmls
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 275
+      quote: Concept drift, also known as posterior shift, is when the input distribution remains the same
+        but the conditional distribution of the output given an input changes.
+      source_id: source-huyen-dmls
+  - id: concept-model-calibration
+    label: Model Calibration
+    aliases:
+    - probability calibration
+    - calibration curve
+    - reliability diagram
+    - Platt scaling
+    - Kalibrierung
+    description: Agreement between a model's predicted probabilities and observed empirical event frequencies,
+      distinct from pairwise ranking discrimination metrics (AUROC).
+    domain_hints:
+    - machine-learning
+    - mathematics
+    description_evidence:
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 207
+      quote: a perfectly calibrated model will have X equal Y at all data points.
+      source_id: source-huyen-dmls
+  - id: concept-class-imbalance
+    label: Class Imbalance
+    aliases:
+    - imbalanced classification
+    - cost-sensitive learning
+    - focal loss
+    - SMOTE
+    - Klassenungleichgewicht
+    description: Skewed label prevalence or asymmetric error costs creating minority-signal scarcity and
+      majority-heuristic optimization traps; addressed via PR metrics, resampling, or weighted/focal losses.
+    domain_hints:
+    - machine-learning
+    - mathematics
+    description_evidence:
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 133
+      quote: The second reason is that class imbalance makes it easier for your model to get stuck in a
+        nonoptimal solution
+      source_id: source-huyen-dmls
+  - id: concept-storage-engines
+    label: Storage Engines
+    aliases:
+    - storage engine
+    - LSM-tree
+    - SSTable
+    - write-ahead log
+    - WAL
+    - columnar storage
+    - bitmap encoding
+    - Speicher-Engine
+    description: Physical index and file layouts for durable reads/writes, contrasting in-place page stores
+      (B-trees + WAL/latches), append-only LSM-trees/SSTables, and compressed columnar storage.
+    domain_hints:
+    - data-systems
+    - algorithms
+    - systems
+    description_evidence:
+    - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+      material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications - Martin Kleppmann.pdf
+      page: 104
+      quote: The basic underlying write operation of a B-tree is to overwrite a page on disk with new data.
+      source_id: source-kleppmann-ddia
+    - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+      material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications - Martin Kleppmann.pdf
+      page: 104
+      quote: This is in stark contrast to log-structured indexes such as LSM-trees, which only append to
+        files
+      source_id: source-kleppmann-ddia
+  - id: concept-stream-processing
+    label: Stream Processing
+    aliases:
+    - event time
+    - processing time
+    - watermark
+    - change data capture
+    - CDC
+    - Datenstromverarbeitung
+    description: Continuous stateful processing over unbounded event logs using event-time vs processing-time
+      windows, watermarks, straggler policies, and CDC stream-table joins.
+    domain_hints:
+    - data-systems
+    - ml-systems
+    description_evidence:
+    - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+      material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications - Martin Kleppmann.pdf
+      page: 498
+      quote: In data warehouses, this issue is known as a slowly changing dimension (SCD)
+      source_id: source-kleppmann-ddia
+  - id: concept-model-compression
+    label: Model Compression
+    aliases:
+    - quantization
+    - PTQ
+    - QAT
+    - GPTQ
+    - AWQ
+    - SmoothQuant
+    - weight pruning
+    - knowledge distillation
+    - Modellkompression
+    description: Techniques shrinking parameter footprint and inference cost—quantization (PTQ/QAT, GPTQ/AWQ/SmoothQuant),
+      pruning, knowledge distillation, and low-rank factorization.
+    domain_hints:
+    - ml-systems
+    - machine-learning
+    description_evidence:
+    - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
+      material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
+      page: 491
+      quote: GPTQ (Frantar et al. 2023) moves the cost into calibration
+      source_id: source-mlsysbook-vol2
+  - id: concept-online-experimentation
+    label: Online Experimentation
+    aliases:
+    - shadow deployment
+    - A/B testing
+    - canary release
+    - interleaving experiments
+    - switchback test
+    description: Live production validation protocols—shadow deployment, randomized A/B tests, interference
+      switchbacks, progressive canary rollouts, and interleaved ranking experiments.
+    domain_hints:
+    - machine-learning
+    - ml-systems
+    - mathematics
+    description_evidence:
+    - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+      material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+      page: 316
+      quote: Statistical significance, while useful, isn’t foolproof.
+      source_id: source-huyen-dmls
+  - id: concept-fault-tolerance-recovery
+    label: Fault Tolerance and Recovery
+    aliases:
+    - fault tolerance
+    - checkpointing
+    - checkpoint storm
+    - lineage recomputation
+    - idempotence
+    - fencing token
+    - Fehlertoleranz
+    description: Mechanisms preserving progress under node failure—distributed training checkpoints, Spark
+      RDD deterministic lineage, Flink barrier snapshots, and idempotent offset-fenced writes.
+    domain_hints:
+    - data-systems
+    - ml-systems
+    - systems
+    description_evidence:
+    - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
+      material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
+      page: 217
+      quote: A 175B parameter model with Adam optimizer generates checkpoints of approximately 1,750 GB.
+      source_id: source-mlsysbook-vol2
+    - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
+      material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications - Martin Kleppmann.pdf
+      page: 500
+      quote: An idempotent operation is one that you can perform multiple times
+      source_id: source-kleppmann-ddia
+  - id: concept-singular-value-decomposition
+    label: Singular value decomposition
+    aliases:
+    - SVD
+    - Singulärwertzerlegung
+    description: Factor a real rectangular matrix A = U Sigma V^T into orthogonal bases connected by nonnegative
+      singular values.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+      material_relpath: source-mml/mml-book.pdf
+      page: 131
+      quote: The SVD requires us to compute the right-singular vectors
+      source_id: source-mml
+  - id: concept-principal-component-analysis
+    label: Principal component analysis
+    aliases:
+    - PCA
+    - Hauptkomponentenanalyse
+    description: Fit an orthogonal low-dimensional subspace to centered data by maximizing retained variance
+      or minimizing reconstruction error.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+      material_relpath: source-mml/mml-book.pdf
+      page: 333
+      quote: We are interested in finding the best linear projection of X
+      source_id: source-mml
+  - id: concept-kullback-leibler-divergence
+    label: Kullback–Leibler divergence
+    aliases:
+    - KL divergence
+    - relative entropy
+    - relative Entropie
+    description: Directed expected log-density ratio measuring extra code length or distributional divergence
+      from P to Q.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+      material_relpath: source-murphy-pml1/pml1.pdf
+      page: 244
+      quote: We recognize the first term as the negative entropy, and the second term as the cross entropy.
+      source_id: source-murphy-pml1
+  - id: concept-maximum-a-posteriori-estimation
+    label: Maximum a posteriori estimation
+    aliases:
+    - MAP estimation
+    - MAP-Schätzung
+    description: Point estimation maximizing the posterior distribution under a prior and likelihood; Gaussian
+      prior yields ridge penalty.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+      material_relpath: source-mml/mml-book.pdf
+      page: 307
+      quote: so that the MAP estimate will be a
+      source_id: source-mml
+  - id: concept-jacobian
+    label: Jacobian matrix
+    aliases:
+    - Jacobian
+    - Jacobi-Matrix
+    description: Coordinate matrix of first partial derivatives of a vector-valued map acting linearly on
+      input tangent perturbations.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+      material_relpath: source-murphy-pml1/pml1.pdf
+      page: 301
+      quote: Consider a function that maps a vector to another vector
+      source_id: source-murphy-pml1
+  - id: concept-posterior-predictive-distribution
+    label: Posterior predictive distribution
+    aliases:
+    - Posterior predictive
+    - Posterior-prädiktive Verteilung
+    description: Distribution of a future observation obtained by integrating its likelihood over the full
+      parameter posterior.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+      material_relpath: source-mml/mml-book.pdf
+      page: 315
+      quote: The key difference between the marginal likelihood and the posterior predictive distribution
+      source_id: source-mml
+  - id: concept-statistical-power
+    label: Statistical power
+    aliases:
+    - Teststärke
+    - Power function
+    description: Probability 1 - beta of rejecting H0 as a function of the generating parameter under an
+      alternative hypothesis.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8
+      material_relpath: source-dekking-mips/dekking.pdf
+      page: 394
+      quote: The previous example illustrates that the probability of committing a type II error depends
+        on
+      source_id: source-dekking-mips
+  - id: concept-condition-number
+    label: Condition number
+    aliases:
+    - conditioning
+    - Konditionszahl
+    description: Spectral ratio kappa = sigma_max / sigma_min governing linear-system sensitivity and steepest-descent
+      valley zig-zagging.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+      material_relpath: source-mml/mml-book.pdf
+      page: 236
+      quote: The condition number essentially measures the ratio of the most curved direction versus the
+        least curved direction
+      source_id: source-mml
+  - id: concept-strong-convexity
+    label: Strong convexity
+    aliases:
+    - m-strong convexity
+    - starke Konvexität
+    description: Uniform curvature lower bound nabla^2 f(x) >= mI (m > 0), equivalently f(x) - (m/2)||x||^2
+      convex, ensuring a unique minimum.
+    domain_hints:
+    - mathematics
+    - machine-learning
+    description_evidence:
+    - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+      material_relpath: source-murphy-pml1/pml1.pdf
+      page: 310
+      quote: strongly convex with parameter m
+      source_id: source-murphy-pml1

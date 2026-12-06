@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083830-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:38:30+01:00'
+snapshot_before: sha256:bf3a68d575eca776e6bb6840eb2048373dafc1fb77151ad5f1093bfacaec3008
+snapshot_after: sha256:8b6082ee0684646c122348ab552c7331cd5a5124e2f1e32370db26f8e6d1fcbb
+expected_revisions:
+  note-probabilistic-learning-map-kl-predictive-uncertainty: 1
+artifact_revisions:
+  note-probabilistic-learning-map-kl-predictive-uncertainty:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-probabilistic-learning-map-kl-predictive-uncertainty.md
+  sha256_before: f8b4855860b1ae44acb347981815fe25518b311bd9ad4ffd2e646a7f7158d371
+  sha256_after: 5c33697949ea338763d204235e00f48048af1a4ff35736a5c84b39f885afd6d1
+  created: false
+metadata:
+  data_roots_sha256: sha256:ba8a6bb7462940bb7733b723afa3878d0780afd1ded7c31c8209a10c9de77a83
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-probabilistic-learning-map-kl-predictive-uncertainty-001
+  idempotency_key: c2-w3-revise-note-probabilistic-learning-map-kl-predictive-uncertainty
+  intent_sha256: sha256:8b56be0148ba56e82a5fc31d295938d8a2bff74912debe9a4dcafba837417d73
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:8b56be0148ba56e82a5fc31d295938d8a2bff74912debe9a4dcafba837417d73

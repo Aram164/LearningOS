@@ -20,6 +20,12 @@ concepts:
 - concept-ml-lifecycle
 - concept-model-serving
 - concept-embedding
+- concept-variance
+- concept-sampling-bias
+- concept-storage-engines
+- concept-stream-processing
+- concept-fault-tolerance-recovery
+- concept-data-leakage
 sources:
 - source-kleppmann-ddia
 - source-huyen-dmls
@@ -162,3 +168,10 @@ Bridging `Huyen p. 191`, `Vol 2 p. 210`, `DDIA pp. 445, 498`, `note-skrub-dataop
 1. **Why code Git != dataset versioning (`Huyen p. 191`):** Large binary datasets defeat line diffs and developer-local clones (`DVC` falls back to whole-directory checksums and file manifests); two branches of data $(X, Y)$ do not merge into valid state $Z$ for an already-trained model; `GDPR` erasure legally invalidates immutable historical snapshots; and GPU/framework nondeterminism breaks reproducibility even under fixed code + data digests.
 2. **Immutable Artifact DAG Contract (`Vol 2 p. 210`; `note-skrub-dataop-dag`):** Every pipeline stage emits an immutable versioned artifact pinning input checksum, transform code commit, schema, and validation summary—forcing cluster managers to reject training launches whose shard hashes drift from declared manifests.
 3. **Combined Provenance Architecture:** Immutable raw logs + deterministic dataflow operators (`DDIA pp. 445, 491`) + versioned SCD point-in-time joins (`DDIA p. 498`) + immutable training shard manifests (`Vol 2 p. 210`) + pipeline/model/environment tracking (`Huyen p. 191`) close the end-to-end lineage chain from production event ingestion back to auditable training and evaluation runs.
+
+
+### Cross-Reference: Skewed Distributions and Correlated Pipeline Rows (`§8` Extension)
+
+Pipeline replay bugs and unversioned feature joins degrade statistical inference downstream (`note-statistical-inference-experimental-reliability`):
+- **Duplicate/correlated telemetry (`Blitzstein pp. 484–486`):** Retry-induced duplicate records ($X_i = Z$) violate IID assumptions and collapse naive sample standard errors ($S_n \to 0$ when identical copies dominate), complementing offset-tagged idempotence (`DDIA p. 500`) as a correctness requirement for ML telemetry logs.
+- **Skewed operational latency/cost metrics (`Dekking Table 23.3`, p. 357):** Heavy-tailed distributions (`Par(2.1)`) cause nominal 95% large-sample CLT confidence intervals to under-cover (`0.849` at $n=100$), linking directly to observability quantile/skew auditing in `note-ml-engineering-experiment-evaluation-playbook` §9.

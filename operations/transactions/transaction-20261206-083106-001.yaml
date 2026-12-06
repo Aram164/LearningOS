@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083106-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:31:06+01:00'
+snapshot_before: sha256:357f8c6b656eba014b229943ba53ad533152a4bc19de61ab272c4f49e09a245a
+snapshot_after: sha256:3efad2f6b81c1f995b8addff7acebd3862755990579f62298124dabbd0716e44
+expected_revisions:
+  note-ml-engineering-experiment-evaluation-playbook: 1
+artifact_revisions:
+  note-ml-engineering-experiment-evaluation-playbook:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-ml-engineering-experiment-evaluation-playbook.md
+  sha256_before: 7f697878e1977f8d15c52be123fbbe8eb1e49379647320402524846d8fe6d15f
+  sha256_after: 52c238e5fa397c93ff10a2b6d3db6f6fb0131bea070185b4d882f6a134094d1c
+  created: false
+metadata:
+  data_roots_sha256: sha256:4889cba1844668ee341dee8875fc248b97b91648dc477c5774c697ae9bc44c27
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-revise-note-ml-engineering-experiment-evaluation-playbook-001
+  idempotency_key: c2-revise-note-ml-engineering-experiment-evaluation-playbook
+  intent_sha256: sha256:c47a4b319e4d116ac412a8ac1513ae30736aee03311f2d48afcec9bd270ef5aa
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:c47a4b319e4d116ac412a8ac1513ae30736aee03311f2d48afcec9bd270ef5aa

@@ -1,24 +1,58 @@
 ---
 id: note-aml-sad-master-wiring
 type: note
-title: "AML × SaD — Master Wiring"
-created: "2026-06-10"
+title: AML × SaD — Master Wiring
+created: '2026-06-10'
 role: crosswalk
 state: evolving
 authorship: mixed
-concepts: [concept-maximum-likelihood, concept-cross-entropy, concept-mean-squared-error,
-  concept-logistic-regression, concept-sigmoid, concept-decision-boundary,
-  concept-naive-bayes, concept-laplace-smoothing, concept-gaussian-naive-bayes,
-  concept-conditional-probability, concept-bayes-theorem, concept-gradient-descent,
-  concept-adam-optimizer, concept-convexity, concept-feature-scaling,
-  concept-perceptron, concept-kernel-trick, concept-xor-problem, concept-neural-network,
-  concept-softmax, concept-backpropagation, concept-chain-rule, concept-weight-decay,
-  concept-dropout, concept-early-stopping, concept-bias-variance-tradeoff,
-  concept-k-nearest-neighbors, concept-classification-metrics, concept-hypothesis-testing,
-  concept-entropy, concept-information-gain, concept-decision-trees, concept-random-forest,
-  concept-bootstrap, concept-linear-regression, concept-normal-equation, concept-regularization]
-sources: [source-aml-ss26-lectures, source-sad-ss26-lectures, source-islp,
-  source-statquest, source-3b1b-neural-networks]
+concepts:
+- concept-maximum-likelihood
+- concept-cross-entropy
+- concept-mean-squared-error
+- concept-logistic-regression
+- concept-sigmoid
+- concept-decision-boundary
+- concept-naive-bayes
+- concept-laplace-smoothing
+- concept-gaussian-naive-bayes
+- concept-conditional-probability
+- concept-bayes-theorem
+- concept-gradient-descent
+- concept-adam-optimizer
+- concept-convexity
+- concept-feature-scaling
+- concept-perceptron
+- concept-kernel-trick
+- concept-xor-problem
+- concept-neural-network
+- concept-softmax
+- concept-backpropagation
+- concept-chain-rule
+- concept-weight-decay
+- concept-dropout
+- concept-early-stopping
+- concept-bias-variance-tradeoff
+- concept-k-nearest-neighbors
+- concept-classification-metrics
+- concept-hypothesis-testing
+- concept-entropy
+- concept-information-gain
+- concept-decision-trees
+- concept-random-forest
+- concept-bootstrap
+- concept-linear-regression
+- concept-normal-equation
+- concept-regularization
+- concept-linear-algebra
+- concept-differentiation
+- concept-variance
+sources:
+- source-aml-ss26-lectures
+- source-sad-ss26-lectures
+- source-islp
+- source-statquest
+- source-3b1b-neural-networks
 ---
 
 > **Migration note (2026-07-17, Stage-1 pilot):** body preserved verbatim from
@@ -305,3 +339,19 @@ AML L06: GD → SGD → mini-batch → feature scaling (cross-wire #10) → Adam
 ```
 
 *Everything in this doc verified against: AML L01–L11 decks (Schäfer, SoSe 2025/26), SaD 01–15 decks (Leser/Akbik), ISLP 2nd ed. Maps to Foundations Blocks B–N. Slide numbers from the PDF decks in `AML/` and `SaD/`; pdftotext extractions can shift ±1 slide — trust the content anchor over the number.*
+
+
+---
+
+## 7. Mathematical Foundations Bridges (Consolidation II)
+
+The historical wiring in `§§0–6` connects directly to five mathematical syntheses and a Consolidation II practice exercise bank:
+
+| Pipeline / Module Anchor | Mathematical Companion Note | Key Conceptual Addition |
+|---|---|---|
+| Pipeline A (`L03–L04`, `SaD 03`) | `note-linear-algebra-geometry-svd-pca` | Affine subspace projections, Gram-eigenpair SVD construction, Eckart–Young theorem, PCA trace equivalence, and PSD caveat on symmetric matrices |
+| Pipeline A/C (`L04–L05`, `SaD 08`) | `note-probabilistic-learning-map-kl-predictive-uncertainty` | Gaussian MAP $\leftrightarrow$ ridge scaling $\lambda=\sigma^2/b^2$, predictive covariance separation ($+\sigma^2$ noise vs latent), separable logistic non-existence, and atomic-KL caveat |
+| Pipeline C (`L06`, `SaD 03`) | `note-convexity-conditioning-gradient-descent` | $C^2$ PSD/PD vs $m$-strong convexity, function vs gradient Lipschitz distinction, `Eq. (8.19)` nonconvex Rosenbrock check, and ridge $\kappa$ vs tightening $\eta_{\max}$ |
+| Pipeline D (`L08–L09`) | `note-matrix-calculus-autodiff-gradient-propagation` | Numerator-layout order-4 Gram tensors, forward JVP vs reverse VJP (`Algs. 13.1–13.2`), HVP absence, and nilpotent-Jacobian counterexample |
+| Pipeline B (`SaD 06–10`) | `note-statistical-inference-experimental-reliability` | Chernoff/IID copy trap, conditional Bayes odds, paired difference variance reduction, skewed `Par(2.1)` coverage collapse, pooled $T_p$ vs nonpooled $T_d$ |
+| Cross-cutting drill | `note-math-foundations-consolidation-exercise-bank` | 15 worked exercises (practice status unverified/unreviewed) across HU Analysis (`note-hu-analysis-theorem-proof-spine`), SVD/PCA, matrix calculus, optimization, and testing |

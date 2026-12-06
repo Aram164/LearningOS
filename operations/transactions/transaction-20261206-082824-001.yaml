@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-082824-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T08:28:24+01:00'
+snapshot_before: sha256:e95ec8be1b314cc9211923f3120924f6d23aae23756e12e46db1c9919792f9fb
+snapshot_after: sha256:4fc855c116abb970b93fa380deb2be439694f7b9ec55cbfb1daacdf4a2a31300
+expected_revisions:
+  note-matrix-calculus-autodiff-gradient-propagation: 0
+artifact_revisions:
+  note-matrix-calculus-autodiff-gradient-propagation:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-matrix-calculus-autodiff-gradient-propagation.md
+  sha256_before: null
+  sha256_after: 5d9d6a49cff55be6ebc006630480642cc038df4548e01791dfcf96e7e5e8bc99
+  created: true
+metadata:
+  data_roots_sha256: sha256:9e3c153fb19660f9c403dd5fbb54ebe29f9c9a337d9dbca42235ea6c5ee9c147
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-create-note-matrix-calculus-autodiff-gradient-propagation-001
+  idempotency_key: c2-create-note-matrix-calculus-autodiff-gradient-propagation
+  intent_sha256: sha256:aeba906a54cc0b09432274479086192c3c444cada6d8e4edbb1ac9ec8d0a386d
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:aeba906a54cc0b09432274479086192c3c444cada6d8e4edbb1ac9ec8d0a386d

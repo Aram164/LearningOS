@@ -1,21 +1,37 @@
 ---
 id: note-an-source-crosswalk
 type: note
-title: "Analysis (AN) — Source Crosswalk (narrative & layer model)"
-created: "2026-07-02"
+title: Analysis (AN) — Source Crosswalk (narrative & layer model)
+created: '2026-07-02'
 role: crosswalk
 state: evolving
 authorship: mixed
-concepts: [concept-real-numbers, concept-sequences-convergence, concept-series,
-  concept-limits-continuity, concept-uniform-convergence, concept-differentiation,
-  concept-taylor-series, concept-riemann-integral, concept-proof-technique]
-sources: [source-analysis-skript, source-abbott-understanding-analysis,
-  source-grieser-analysis1, source-lebl-basic-analysis, source-forster-wessoly,
-  source-fritzsche-trainingsbuch, source-deitmar-uebungsbuch,
-  source-ableitinger-musterloesungen, source-mit-18100a, source-professor-leonard,
-  source-3b1b-essence-of-calculus, source-analysis-klausuren-extern,
-  source-strang-calculus]
-contexts: [workspace-m2-exam-prep]
+concepts:
+- concept-real-numbers
+- concept-sequences-convergence
+- concept-series
+- concept-limits-continuity
+- concept-uniform-convergence
+- concept-differentiation
+- concept-taylor-series
+- concept-riemann-integral
+- concept-proof-technique
+sources:
+- source-analysis-skript
+- source-abbott-understanding-analysis
+- source-grieser-analysis1
+- source-lebl-basic-analysis
+- source-forster-wessoly
+- source-fritzsche-trainingsbuch
+- source-deitmar-uebungsbuch
+- source-ableitinger-musterloesungen
+- source-mit-18100a
+- source-professor-leonard
+- source-3b1b-essence-of-calculus
+- source-analysis-klausuren-extern
+- source-strang-calculus
+contexts:
+- workspace-m2-exam-prep
 ---
 
 > **Migration note (2026-07-17, Stage 2):** decomposed from
@@ -47,8 +63,7 @@ for fresh problems, the Drill-Lösungen folder): the exam points live here.
 ## Rules that made this work
 
 The gentle→rigorous ladder means: when a proof stalls, drop a layer, don't
-grind. `kleine_beweise.pdf` (the HU tutors' own exam-prep proof list) is the
-single most exam-shaped artifact — EVERY proof in it is AN.X material, and
+grind. `kleine_beweise.pdf` (the HU tutors' short-proof practice shortlist) mirrors exam style (per its own p. 1 disclaimer, student tutors have no knowledge of actual exam contents — treat it as practice guidance, not a syllabus guarantee), and
 Ableitinger/Herrmann teaches exactly the skill of reading and reproducing such
 Musterlösungen. Rodriguez's xⁿ-on-[0,1] counterexample (18.100A L23–L24) is the
 exam's favorite uniform-convergence trap. The external Klausur bank went fully
@@ -63,3 +78,10 @@ Analysis` = **Deitmar**; `AnalysisAufgabenMItLösungen` = **Ableitinger/
 Herrmann**; `Analysis Kapitel 2` = a 49-pp excerpt of the course skript
 (Stand Okt 2024) — redundant with the full skript pp. 11–50, kept only as a
 lightweight AN.0 phone copy. Their per-block slots are on the source records.
+
+
+## Update (2026-12-06): HU Proof Dependency Spine & Scope Boundaries
+
+- **Canonical theorem/proof spine:** See `note-hu-analysis-theorem-proof-spine` for the full bottom-up Ch. 2–7 derivation chain (`unser skript.pdf` `PDF = printed + 10`) paired with Abbott (`abbott.pdf`).
+- **Official MVT $\to$ Rolle dependency order:** In `unser skript.pdf` (PDF pp. 155–156), `Satz 6.12` (Mean Value Theorem) is proved first via secant deviation + EVT (`Satz 5.28`) + interior extremum (`Lemma 6.11`), and `Korollar 6.13` (Rolle) follows as its corollary (`kleine_beweise.pdf` p. 2 explicitly prescribes proving `6.13` from `6.12`). Abbott §5.3 proves Rolle before MVT.
+- **`ana_inf_serieWV.pdf` scope boundary:** Exam-paced practice tasks (`WV1.1–WV1.4`) cover Chapters 1 through §5.5 only.

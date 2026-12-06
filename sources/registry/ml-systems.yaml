@@ -195,6 +195,12 @@ sources:
       service, Ch 8 shifts/monitoring — lectures 10–13'
     weaknesses:
     - MLOps framing is job-relevant, not exam-critical
+  topics:
+  - topic-data-management-for-ml
+  - topic-feature-engineering
+  - topic-ml-lifecycle
+  - topic-model-evaluation
+  - topic-model-serving
 - id: source-kirk-hwu-pmpp
   thematic_group_ids:
   - thematic-group-ml-systems
@@ -247,6 +253,13 @@ sources:
     - 'The written twin for the parallelism/LLM half (1170 pp, TOC verified Jul 4): Distributed Training,
       Collective Communication, Compute Infrastructure, Data Storage, Inference at Scale = the previously
       bookless lectures 05–08 + 13'
+  topics:
+  - topic-data-management-for-ml
+  - topic-distributed-training
+  - topic-hardware-accelerators
+  - topic-ml-compilation
+  - topic-model-serving
+  - topic-performance-scaling
 - id: source-stanford-cs149
   thematic_group_ids:
   - thematic-group-ml-systems

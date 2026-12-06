@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-080155-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T08:01:55+01:00'
+snapshot_before: sha256:495722e50141329de6a54207ffaf7c4c6ff475ff8cb6dd87d2cb3fbacc84add5
+snapshot_after: sha256:5d7e09311c298953968c29281cb87fe469d8149a4fa3de6209fc7fadb600ec96
+expected_revisions:
+  note-hu-analysis-theorem-proof-spine: 0
+artifact_revisions:
+  note-hu-analysis-theorem-proof-spine:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/mathematics/note-hu-analysis-theorem-proof-spine.md
+  sha256_before: null
+  sha256_after: a816b3b404778a1f8848806793328b21bf25af238175169f1aba0145dd486d18
+  created: true
+metadata:
+  data_roots_sha256: sha256:cebd1ad383dda0afb912aa61a51f980cfa32a73f92b7faccbc0eefce820a0c03
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-create-note-hu-analysis-theorem-proof-spine-001
+  idempotency_key: c2-create-note-hu-analysis-theorem-proof-spine
+  intent_sha256: sha256:be0d6ab682d19b5591fb7f76d5827fcbe7bd673d3b8c6bca53a67a2886d1435b
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:be0d6ab682d19b5591fb7f76d5827fcbe7bd673d3b8c6bca53a67a2886d1435b

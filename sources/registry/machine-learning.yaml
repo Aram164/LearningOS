@@ -1485,6 +1485,12 @@ sources:
   identifiers:
     github-com-mml-book-mml-book-github: https://github.com/mml-book/mml-book.github.io
   material: material://source-mml/mml-book.pdf
+  topics:
+  - topic-analysis-calculus
+  - topic-convex-optimization
+  - topic-linear-algebra
+  - topic-numerical-optimization
+  - topic-probability
 - id: source-murphy-pml1
   thematic_group_ids:
   - thematic-group-machine-learning
@@ -1591,6 +1597,12 @@ sources:
   identifiers:
     solutions-source: https://probml.github.io/pml-book/solns-public.pdf
     probml-github-io-pml-book: https://probml.github.io/pml-book/
+  topics:
+  - topic-convex-optimization
+  - topic-deep-learning
+  - topic-numerical-optimization
+  - topic-probabilistic-ml
+  - topic-statistical-learning
 - id: source-ng-coursera
   thematic_group_ids:
   - thematic-group-machine-learning

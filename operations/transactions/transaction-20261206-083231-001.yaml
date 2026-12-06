@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083231-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:32:31+01:00'
+snapshot_before: sha256:f226de1200e90af685f6fe14b693fe8d403af1c9fe0b4530e1520ee218b2369e
+snapshot_after: sha256:8f7be7bf9576c2ac574cd39ba103d68bdcb4ebcfbfac1d439575c091dc9f41d5
+expected_revisions:
+  note-aml-sad-master-wiring: 0
+artifact_revisions:
+  note-aml-sad-master-wiring:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/cross-domain/note-aml-sad-master-wiring.md
+  sha256_before: 0600bb48b0bbf14312044811442615b20a6e1bc9924c2fc86b7a5f9ff90fe245
+  sha256_after: 2e10e08d1f26f112057c006347aaf2b94caddceb37772a693afcdc2d99dd341f
+  created: false
+metadata:
+  data_roots_sha256: sha256:69822d75db9d706d692a4ef6da1bf1fd4253392b18db434f1f99f808e42c2089
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-revise-note-aml-sad-master-wiring-001
+  idempotency_key: c2-revise-note-aml-sad-master-wiring
+  intent_sha256: sha256:2262fbfffd63f9767daa5be9a60e654045e299e364cb7c897dfdd46f274a04aa
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:2262fbfffd63f9767daa5be9a60e654045e299e364cb7c897dfdd46f274a04aa

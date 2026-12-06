@@ -66,6 +66,9 @@ sources:
     strengths:
     - 'The most readable EN rigor text: Ch 2 → Folgen/Reihen, Ch 4 → Stetigkeit, Ch 5 → Ableitung, Ch
       6 → glm. Konvergenz, Ch 7 → Integral; pick ONE book per stuck proof'
+  topics:
+  - topic-analysis-calculus
+  - topic-discrete-math-proofs
 - id: source-ableitinger-musterloesungen
   thematic_group_ids:
   - thematic-group-mathematics
@@ -130,6 +133,9 @@ sources:
     - mock-exam
     strengths:
     - 'kleine_beweise + ana_inf_serieWV: state-and-prove drill in exactly the exam''s format'
+  topics:
+  - topic-analysis-calculus
+  - topic-discrete-math-proofs
 - id: source-baertl-statistik-buch
   thematic_group_ids:
   - thematic-group-mathematics
@@ -221,6 +227,9 @@ sources:
     strengths:
     - ONE book = the whole SaD stats arc (probability → RVs → LLN/CLT → estimation → testing → regression)
       + ~300 exercises WITH short answers — book AND testing source in one
+  topics:
+  - topic-probability
+  - topic-statistics-inference
 - id: source-fahrmeir-arbeitsbuch
   thematic_group_ids:
   - thematic-group-mathematics
@@ -1529,6 +1538,9 @@ sources:
     - Ch 5 + Ch 10: continuous/Normal; Chebyshev, LLN, CLT
   identifiers:
     official-source: https://projects.iq.harvard.edu/stat110/home
+  topics:
+  - topic-probability
+  - topic-statistics-inference
 - id: source-mit-18100a
   thematic_group_ids:
   - thematic-group-mathematics

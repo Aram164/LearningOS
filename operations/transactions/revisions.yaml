@@ -74,18 +74,26 @@ revisions:
   note-11-datascience-intro-pp039-046: 1
   note-11-datascience-intro-pp047-049: 1
   note-aml-l02-exercise-bank: 1
+  note-aml-sad-master-wiring: 1
+  note-an-source-crosswalk: 1
   note-bachelor-thesis-medical-mle-exploration: 1
   note-bs-os-basics-exercise-bank: 1
   note-bs-os-basics-reference: 1
   note-bs-os-basics-self-test: 1
-  note-distributed-data-ml-pipeline-infrastructure: 1
+  note-convexity-conditioning-gradient-descent: 2
+  note-distributed-data-ml-pipeline-infrastructure: 3
+  note-hu-analysis-theorem-proof-spine: 1
   note-icop-l01-exercise-bank: 1
   note-icop-l01-mock-exam: 1
   note-icop-l01-reference: 1
-  note-large-scale-ml-systems-mechanisms-calculations: 1
-  note-ml-engineering-experiment-evaluation-playbook: 1
+  note-large-scale-ml-systems-mechanisms-calculations: 3
+  note-linear-algebra-geometry-svd-pca: 2
+  note-math-foundations-consolidation-exercise-bank: 2
+  note-matrix-calculus-autodiff-gradient-propagation: 2
+  note-ml-engineering-experiment-evaluation-playbook: 3
   note-pandas-groupby-signatures: 1
   note-pandas-polars-aggregation-contentions: 3
+  note-probabilistic-learning-map-kl-predictive-uncertainty: 2
   note-python-intermediate-roadmap: 1
   note-sad-l05-counting-probability-pp028-030: 1
   note-sad-l07-2025-geometric-pp038-044: 1
@@ -103,6 +111,7 @@ revisions:
   note-sad-ue7-historical-exam-prompts-pp077-084: 1
   note-skrub-dataop-dag: 1
   note-skrub-evaluation-engine: 1
+  note-statistical-inference-experimental-reliability: 2
   note-stratum-extract-dataframe-op: 1
   note-stratum-op-aggregateop: 1
   note-stratum-op-applyudfop: 1
@@ -122,8 +131,10 @@ revisions:
   program-job-boundary: 1
   program-thesis-projects: 1
   project-bachelor-thesis: 3
-  registry-concept-relations: 1
+  registry-concept-relations: 3
+  registry-concepts: 1
   source-3b1b-neural-networks: 1
+  source-abbott-understanding-analysis: 1
   source-aide-paper: 1
   source-aide-reference: 1
   source-aira-paper: 1
@@ -131,6 +142,7 @@ revisions:
   source-algoexpert-catalogue: 1
   source-amls-prior-archives: 1
   source-analysis-klausuren-extern: 1
+  source-analysis-skript: 1
   source-anyhow-documentation: 1
   source-aptos-winning-solution: 1
   source-arora-barak: 1
@@ -138,7 +150,7 @@ revisions:
   source-beazley-python-concurrency-live: 1
   source-bermbach-csb: 1
   source-beyond-basic-stuff-python: 1
-  source-blitzstein-hwang: 1
+  source-blitzstein-hwang: 2
   source-blum-algorithmen-datenstrukturen: 2
   source-boot-dev-catalogue: 1
   source-bs-hu-prior-slides: 2
@@ -160,6 +172,7 @@ revisions:
   source-cython-docs: 1
   source-dantzig-orden-wolfe-generalized-simplex-1955: 1
   source-datacamp-catalogue: 1
+  source-dekking-mips: 1
   source-diataxis: 1
   source-disser-skutella-simplex-np-mighty-2018: 1
   source-docker-documentation: 1
@@ -193,6 +206,7 @@ revisions:
   source-hogan-knowledge-graphs: 1
   source-homebrew-docs: 1
   source-httpx-code: 1
+  source-huyen-dmls: 1
   source-hypothesis-code: 1
   source-icop-hu-ws2627: 2
   source-interviewcake-catalogue: 1
@@ -204,6 +218,7 @@ revisions:
   source-karpathy-micrograd: 1
   source-keep-a-changelog: 1
   source-kit-algorithmen2: 1
+  source-kleppmann-ddia: 1
   source-korte-vygen: 2
   source-language-server-protocol: 1
   source-learn-git-branching: 1
@@ -229,11 +244,12 @@ revisions:
   source-mle-bench-paper: 1
   source-mle-bench-repository: 1
   source-mlsysbook-vol1: 1
+  source-mlsysbook-vol2: 1
   source-mmds-book: 1
-  source-mml: 2
+  source-mml: 3
   source-modern-polars: 1
   source-mongodb-university: 1
-  source-murphy-pml1: 1
+  source-murphy-pml1: 2
   source-mypy-docs: 1
   source-narwhals-concepts: 1
   source-ndarray-documentation: 1

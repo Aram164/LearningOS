@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-083803-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-06T08:38:03+01:00'
+snapshot_before: sha256:d9bdeb8b6551738f06270b93957735ee0dff6a6de2f556126dc84081d8198bcc
+snapshot_after: sha256:bf3a68d575eca776e6bb6840eb2048373dafc1fb77151ad5f1093bfacaec3008
+expected_revisions:
+  note-matrix-calculus-autodiff-gradient-propagation: 1
+artifact_revisions:
+  note-matrix-calculus-autodiff-gradient-propagation:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-matrix-calculus-autodiff-gradient-propagation.md
+  sha256_before: 5d9d6a49cff55be6ebc006630480642cc038df4548e01791dfcf96e7e5e8bc99
+  sha256_after: ed7af0bd94a36c2038afd4f5acf1a99ac01303bf571cb8af5e7d71bb08c8c5c8
+  created: false
+metadata:
+  data_roots_sha256: sha256:7d625478aa4ad08b9ac0eddca4405814718876e8137578c68bff5b2433e202d9
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-c2-w3-revise-note-matrix-calculus-autodiff-gradient-propagation-001
+  idempotency_key: c2-w3-revise-note-matrix-calculus-autodiff-gradient-propagation
+  intent_sha256: sha256:ea3ad606f6dc03920575e4642a11e81bd979cf9d5dc5315b675d4d0650c49762
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:ea3ad606f6dc03920575e4642a11e81bd979cf9d5dc5315b675d4d0650c49762

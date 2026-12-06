@@ -1,0 +1,82 @@
+schema_version: 2
+id: transaction-20261206-083443-001
+type: transaction-receipt
+status: committed
+capability: source.topics.revise
+committed_at: '2026-12-06T08:34:43+01:00'
+snapshot_before: sha256:9d9a271d2803846f358b9034e7a36d3208268b67911da53e3b7532b7b63298e0
+snapshot_after: sha256:f725d362588ae1bb3bd4eb66799733dbd96053c6e0d3014a57010e8cf1cbb88e
+expected_revisions:
+  source-abbott-understanding-analysis: 0
+  source-analysis-skript: 0
+  source-blitzstein-hwang: 1
+  source-dekking-mips: 0
+  source-huyen-dmls: 0
+  source-kleppmann-ddia: 0
+  source-mlsysbook-vol2: 0
+  source-mml: 2
+  source-murphy-pml1: 1
+artifact_revisions:
+  source-abbott-understanding-analysis:
+    before: 0
+    after: 1
+  source-analysis-skript:
+    before: 0
+    after: 1
+  source-blitzstein-hwang:
+    before: 1
+    after: 2
+  source-dekking-mips:
+    before: 0
+    after: 1
+  source-huyen-dmls:
+    before: 0
+    after: 1
+  source-kleppmann-ddia:
+    before: 0
+    after: 1
+  source-mlsysbook-vol2:
+    before: 0
+    after: 1
+  source-mml:
+    before: 2
+    after: 3
+  source-murphy-pml1:
+    before: 1
+    after: 2
+writes:
+- path: sources/registry/data-systems.yaml
+  sha256_before: 8d30d92fa12fa9f803f59df4eeaf1a6c796a6cfdb5e9b451e2ef93685b0a14a9
+  sha256_after: 323b9ba3522f1c2a0c76d50c2fdae987386e9cb4d6fc4b1ad019007a41cbce02
+  created: false
+- path: sources/registry/machine-learning.yaml
+  sha256_before: eebc6e9d6b9aa9e816f83c6cdb6b32203ad76f30613d242ec2af45c38a2cd4f6
+  sha256_after: 33188d087e15f877bff5e01136d8a020989ca0c76dd559f6325cc0286865cff0
+  created: false
+- path: sources/registry/mathematics.yaml
+  sha256_before: 2785a7f8d4f80f6e9a01f3830293d09fd239d633bf06ed0c1cd56bb23d0f4ce5
+  sha256_after: 995a47b22e2475d7205e4a78617e88d3b0825423baf8ba825f370138c849ddf9
+  created: false
+- path: sources/registry/ml-systems.yaml
+  sha256_before: bac2283885b4fb6d6acd92c90aee7b2f66483560313c33591c966e7d17cc50c9
+  sha256_after: 9e160d5839ef25b7ab9d98ea00620ea5386afe333b41afe756e8ed8dd71f766b
+  created: false
+metadata:
+  data_roots_sha256: sha256:b5bcc4ad8536b8b2f5b87684bb05c682744a02ba8dc30e5ae91ef7e93401ff9b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.topics.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+request:
+  channel: operator
+  request_id: request-c2-source-topics-batch-01-001
+  idempotency_key: c2-source-topics-batch-01
+  intent_sha256: sha256:0f58e6400d76a5a85932c9845e31aec55b0c0383772b348e2346cb6131e08173
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:0f58e6400d76a5a85932c9845e31aec55b0c0383772b348e2346cb6131e08173
