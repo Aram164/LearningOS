@@ -1,0 +1,56 @@
+schema_version: 2
+id: transaction-20261206-045425-001
+type: transaction-receipt
+status: committed
+capability: source.record.revise
+committed_at: '2026-12-06T04:54:25+01:00'
+snapshot_before: sha256:6515e3ae6dd23db72548b6d274254e45f2e5f0b61b2aeea99066c9e682ae4892
+snapshot_after: sha256:10a30124824db32c3900d3f664bb68b9cd891c3845a2b6ca742a8a8c10c46f11
+expected_revisions:
+  file:operations/transactions/lineage.yaml: 15
+  source-mml: 1
+  unit-m2-sad-l03: 24
+artifact_revisions:
+  file:operations/transactions/lineage.yaml:
+    before: 15
+    after: 16
+  source-mml:
+    before: 1
+    after: 2
+  unit-m2-sad-l03:
+    before: 24
+    after: 25
+writes:
+- path: curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-l03/material-synthesis.yaml
+  sha256_before: b7cca149c222db0bab8efd0255d7cc0026048b6ea80bfdf03d1ec42f7d956332
+  sha256_after: 1e7cad9493b974361c0dab229240dee8b92e3fb4283956c79650b9271dae266c
+  created: false
+- path: operations/transactions/lineage.yaml
+  sha256_before: 9f455a11f1a0f99af0c449b23986863b093acbbe39c1dbfe4e869fe68ccbd14b
+  sha256_after: f0830ebbb16fbaa544f9a79a5751384238966d148c9dd6f03a4f1c5cfca7f9d3
+  created: false
+- path: sources/registry/machine-learning.yaml
+  sha256_before: b6624ed38204f98a0761f99cc9195dbc54effbc57fd73d7d74a785aefa905153
+  sha256_after: eebc6e9d6b9aa9e816f83c6cdb6b32203ad76f30613d242ec2af45c38a2cd4f6
+  created: false
+metadata:
+  data_roots_sha256: sha256:f023957b1c86b8d6ae4b8e9ece7f93a8078d787ee41d64d22f78c5f155ed1d2b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: source.record.revise
+    declared_writes:
+    - sources/sources.yaml
+    - sources/registry/**
+    - curriculum/modules/**/units/**/material-synthesis.yaml
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-consolidation-i-mml-a4a67c51
+  idempotency_key: consolidation-i-mml
+  intent_sha256: sha256:768cf08dde94b7f120715cf5d134d8f620df111bd7dd14efa2d5b680eab674ba
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:768cf08dde94b7f120715cf5d134d8f620df111bd7dd14efa2d5b680eab674ba

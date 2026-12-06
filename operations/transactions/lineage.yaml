@@ -26560,3 +26560,21 @@ records:
       idempotency_key: reviewed-8b303ff1e102427da1f372752e2deef0
     reviewed_by: ''
     status: supported
+  dossier:material-synthesis-m2-sad-l03:
+    claim_id: dossier:material-synthesis-m2-sad-l03
+    claim_kind: dossier-freshness
+    statement: material-synthesis-m2-sad-l03 is fresh
+    derived_from:
+      contract_version: 3
+      revisions: {}
+      source_hashes:
+        file:curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-l03/material-synthesis.yaml: sha256:1e7cad9493b974361c0dab229240dee8b92e3fb4283956c79650b9271dae266c
+        material-synthesis-basis:unit-m2-sad-l03: sha256:1960414b7f115f753b2d63f0b9a05a17ebaa3433785fd2eac8303b019e2b10fb
+      evidence: []
+      assumes: []
+    judged_by: operator
+    admitted_by:
+      request_id: request-consolidation-i-mml-a4a67c51
+      idempotency_key: consolidation-i-mml
+    reviewed_by: ''
+    status: supported

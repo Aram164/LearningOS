@@ -4,8 +4,8 @@ type: unit-material-synthesis
 unit_id: unit-m2-sad-l03
 status: approved
 basis:
-  unit_revision: 21
-  source_map_revision: 53
+  unit_revision: 24
+  source_map_revision: 62
   source_map_checksum: sha256:ec0bd2178199886be2e2502bb68eca2da191c285050d523c280180708a0e192d
   route_set_checksum: sha256:3de554d2dc64fdb7b356b37c36e9e169808d8f33e75bb0c037afc4f271717319
   material_checksums:
@@ -15,7 +15,7 @@ basis:
     route-3331bd0f1465151518d0d323: sha256:9aa6adca18a855ff8b3154c5d3e91a27ceb22ee6c475ca8cc38f0f5baeb2b165
     route-340dd98b7e8f177fce11b9f5: sha256:278d3bdd49a8a480c2ff8e03245822caad8a3a48e81afd6d039c52c8fc13ad60
     route-3d874eb98ed79f75cbf88ef7: sha256:451d01b45672dac2fa5180ba02c65d28b46379e976516efb3e724084ad9a5d9c
-    route-43b3f03133fe9a8c6bc71a8a: sha256:c710cd0ba5605d92b7aa4d5f4c3d974f4530705eeb6e202334e1d5c44db2b1ab
+    route-43b3f03133fe9a8c6bc71a8a: sha256:3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
     route-62f0ce97ea80883abf322143: sha256:f63e0c8a76517fef8df937e1bc3cd8f6df77af124af398f011117c83464fab60
     route-6b78db21b974a13178ff0860: sha256:3caf7ec49aabb049ba36bc58bac7224e454a30fa36c709a1c098d73c9a30c7e8
     route-8535a338657698b9de4791a8: sha256:ef03dc392e000d1dc27d92ac668014b069017214debd61ca8dcbb350f4b30de0
@@ -45,9 +45,9 @@ basis:
     route-sad-l03-statquest-ols: sha256:5f8b9c9015b3cc123a1f90faa36d21dc696fd45b19fb2cf3cb51efeed9edd350
   policy: tiered-v2
   ai_provenance:
-    request_id: ai-request-sad-l03-pilot3
-    delivery_id: ai-delivery-sad-l03-pilot3
-    provider: manual-bundle
+    delivery_id: delivery-mml-local-pdf-verify-v1
+    provider: local
+    request_id: request-consolidation-1-mml-attach
 route_assessments:
 - route_id: route-915c0c30301715706f857321
   source_id: source-sad-ss26-lectures

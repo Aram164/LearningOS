@@ -10,6 +10,7 @@ revisions:
   attachment:knowledge/attachments/note-pandas-polars-aggregation-contentions/semantics2.py: 1
   attachment:knowledge/attachments/note-pandas-polars-aggregation-contentions/verify.py: 1
   capture:work/inbox/20260807-053214-stage-3-smoke.md: 1
+  collection:data-systems-bookshelf: 1
   collection:github-student-developer-pack: 1
   concept-aggregation: 1
   concept-aggregation-family: 1
@@ -31,7 +32,7 @@ revisions:
   file:archive/inbox/2026/complaints/2026-09-29-source-attach-dossier-payload.md: 1
   file:archive/inbox/2026/complaints/2026-09-29-useful-sections-shape.md: 1
   file:archive/inbox/2026/complaints/README.md: 1
-  file:operations/transactions/lineage.yaml: 15
+  file:operations/transactions/lineage.yaml: 16
   file:work/inbox/complaints/2026-09-28-remote-video-examination.md: 1
   file:work/inbox/complaints/2026-09-28-sad-plan-import-friction.md: 1
   file:work/inbox/complaints/2026-09-29-collection-why-correction.md: 1
@@ -77,9 +78,12 @@ revisions:
   note-bs-os-basics-exercise-bank: 1
   note-bs-os-basics-reference: 1
   note-bs-os-basics-self-test: 1
+  note-distributed-data-ml-pipeline-infrastructure: 1
   note-icop-l01-exercise-bank: 1
   note-icop-l01-mock-exam: 1
   note-icop-l01-reference: 1
+  note-large-scale-ml-systems-mechanisms-calculations: 1
+  note-ml-engineering-experiment-evaluation-playbook: 1
   note-pandas-groupby-signatures: 1
   note-pandas-polars-aggregation-contentions: 3
   note-python-intermediate-roadmap: 1
@@ -118,6 +122,7 @@ revisions:
   program-job-boundary: 1
   program-thesis-projects: 1
   project-bachelor-thesis: 3
+  registry-concept-relations: 1
   source-3b1b-neural-networks: 1
   source-aide-paper: 1
   source-aide-reference: 1
@@ -225,7 +230,7 @@ revisions:
   source-mle-bench-repository: 1
   source-mlsysbook-vol1: 1
   source-mmds-book: 1
-  source-mml: 1
+  source-mml: 2
   source-modern-polars: 1
   source-mongodb-university: 1
   source-murphy-pml1: 1
@@ -592,7 +597,7 @@ revisions:
   unit-m2-sad-exam-prep: 12
   unit-m2-sad-l01: 10
   unit-m2-sad-l02: 14
-  unit-m2-sad-l03: 24
+  unit-m2-sad-l03: 25
   unit-m2-sad-l04: 29
   unit-m2-sad-l05: 17
   unit-m2-sad-l06: 24

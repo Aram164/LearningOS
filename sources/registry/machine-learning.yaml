@@ -1484,6 +1484,7 @@ sources:
       rules but don't see why they're true'
   identifiers:
     github-com-mml-book-mml-book-github: https://github.com/mml-book/mml-book.github.io
+  material: material://source-mml/mml-book.pdf
 - id: source-murphy-pml1
   thematic_group_ids:
   - thematic-group-machine-learning

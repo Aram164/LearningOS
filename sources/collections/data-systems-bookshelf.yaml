@@ -1,0 +1,43 @@
+title: Data systems & infrastructure — bookshelf (DDIA + DB/Distributed core)
+collection_kind: catalogue
+thematic_group_ids:
+- thematic-group-data-systems
+- thematic-group-ml-systems
+description: Curated reading order across distributed data storage, consensus/replication, partitioning,
+  dataflow execution, provenance, and benchmarking—unifying data-systems sources that previously lacked
+  a dedicated shelf in LearningOS.
+entries:
+- source: source-kleppmann-ddia
+  group: spine
+  why: Primary narrative spine connecting storage engines (B-tree/LSM/columnar), replication, partitioning,
+    dataflow, event-time streams, and idempotent exactly-once processing.
+- source: source-cmu-15445
+  group: storage-and-query-engines
+  why: Deep-dive database internals on buffer pools, B+ trees, hash indexes, query execution, and concurrency
+    control beneath DDIA Ch 3 and Ch 7.
+- source: source-redbook
+  group: storage-and-query-engines
+  why: Classic primary papers behind relational storage engines, query optimization, and transaction recovery.
+- source: source-mit-6824
+  group: distributed-systems-and-reliability
+  why: Rigorous distributed-systems labs and consensus/Raft/linearizability proofs complementing DDIA
+    Ch 5, 8, and 9.
+- source: source-google-sre-book
+  group: distributed-systems-and-reliability
+  why: Operational SLOs/error budgets, monitoring vs observability, and production incident discipline
+    complementing Huyen Ch 8 and distributed fault recovery.
+- source: source-buneman-why-where
+  group: profiling-and-provenance
+  why: Foundational why- and where-provenance definitions underlying lineage-preserving ML feature joins
+    and immutable pipelines.
+- source: source-abedjan-data-profiling
+  group: profiling-and-provenance
+  why: Automated schema/constraint/dependency discovery for catching upstream data drift and leakage risks
+    before modeling.
+- source: source-jain-performance-analysis
+  group: benchmarking-and-measurement
+  why: Experimental methodology, bottleneck isolation, and queueing-model rigor complementing systems
+    capacity math and A/B test statistics.
+- source: source-bermbach-csb
+  group: benchmarking-and-measurement
+  why: Benchmark pitfalls and SLA measurement methodology for distributed cloud and storage services.

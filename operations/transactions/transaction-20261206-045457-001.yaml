@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-045457-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T04:54:57+01:00'
+snapshot_before: sha256:db2744b5089928dcfcb362f8c809605677b9509067fd032515d8bbbcb7e58dd9
+snapshot_after: sha256:d838ac734c6baa36ec4b437d218bb2a9b797b7d6f412ec77cef49f1b2bb53c6b
+expected_revisions:
+  note-large-scale-ml-systems-mechanisms-calculations: 0
+artifact_revisions:
+  note-large-scale-ml-systems-mechanisms-calculations:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/systems/note-large-scale-ml-systems-mechanisms-calculations.md
+  sha256_before: null
+  sha256_after: 98c46d4a02240a0028aeaefe700bed5931997df5159a2538ff0d30798fab90e6
+  created: true
+metadata:
+  data_roots_sha256: sha256:55eba9ce03e249ee862d537e85ad898aa1b19b0f58998ab9bc6a0e4a47d124e5
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-consolidation-i-note-2-fd7ce432
+  idempotency_key: consolidation-i-note-2
+  intent_sha256: sha256:318bebb176ba8e1c58af42248cf8525a189a0600c75970cc0ee58fa76b36f602
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:318bebb176ba8e1c58af42248cf8525a189a0600c75970cc0ee58fa76b36f602

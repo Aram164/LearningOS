@@ -563,6 +563,74 @@ entries:
       unit-m2-sad-l10: 12
     snapshot_before: sha256:05e3799be58b908125832aae70e1776ae0e804430810ed9df730421b0ade270d
     snapshot_after: sha256:7b7ca7b2b4ef6e1c0270c9828742fb7547615cba07f3c84d9b34094f5e9b8721
+  consolidation-i-bookshelf:
+    request_id: request-consolidation-i-bookshelf-397c10c5
+    capability: collection.create
+    channel: operator
+    intent_sha256: sha256:52caded16edf6dbc343291a60271306100e7390c7dd0705fa38a247cb808bf0e
+    transaction_id: transaction-20261206-045529-001
+    receipt_path: operations/transactions/transaction-20261206-045529-001.yaml
+    revisions:
+      collection:data-systems-bookshelf: 1
+    snapshot_before: sha256:62ae1b470b64e5e764f9322b70cd4cd740ed4d95a3e73dba697910a8eaf6dd92
+    snapshot_after: sha256:2fb6aa2a89569d9b8fbc58f2b545680ec9e6f6514fdfc979568ecae73cf3d8aa
+  consolidation-i-mml:
+    request_id: request-consolidation-i-mml-a4a67c51
+    capability: source.record.revise
+    channel: operator
+    intent_sha256: sha256:768cf08dde94b7f120715cf5d134d8f620df111bd7dd14efa2d5b680eab674ba
+    transaction_id: transaction-20261206-045425-001
+    receipt_path: operations/transactions/transaction-20261206-045425-001.yaml
+    revisions:
+      file:operations/transactions/lineage.yaml: 16
+      source-mml: 2
+      unit-m2-sad-l03: 25
+    snapshot_before: sha256:6515e3ae6dd23db72548b6d274254e45f2e5f0b61b2aeea99066c9e682ae4892
+    snapshot_after: sha256:10a30124824db32c3900d3f664bb68b9cd891c3845a2b6ca742a8a8c10c46f11
+  consolidation-i-note-1:
+    request_id: request-consolidation-i-note-1-b6213a56
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:3ef314243cdbf39bcd06adb09e656ad906c1f44527393861faa10405e97a2570
+    transaction_id: transaction-20261206-045441-001
+    receipt_path: operations/transactions/transaction-20261206-045441-001.yaml
+    revisions:
+      note-ml-engineering-experiment-evaluation-playbook: 1
+    snapshot_before: sha256:10a30124824db32c3900d3f664bb68b9cd891c3845a2b6ca742a8a8c10c46f11
+    snapshot_after: sha256:db2744b5089928dcfcb362f8c809605677b9509067fd032515d8bbbcb7e58dd9
+  consolidation-i-note-2:
+    request_id: request-consolidation-i-note-2-fd7ce432
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:318bebb176ba8e1c58af42248cf8525a189a0600c75970cc0ee58fa76b36f602
+    transaction_id: transaction-20261206-045457-001
+    receipt_path: operations/transactions/transaction-20261206-045457-001.yaml
+    revisions:
+      note-large-scale-ml-systems-mechanisms-calculations: 1
+    snapshot_before: sha256:db2744b5089928dcfcb362f8c809605677b9509067fd032515d8bbbcb7e58dd9
+    snapshot_after: sha256:d838ac734c6baa36ec4b437d218bb2a9b797b7d6f412ec77cef49f1b2bb53c6b
+  consolidation-i-note-3:
+    request_id: request-consolidation-i-note-3-dc13fd8b
+    capability: note.create
+    channel: operator
+    intent_sha256: sha256:416e30ed37dc52111b144412d007fba863c445b65517afc6ab06d90ac74aa30a
+    transaction_id: transaction-20261206-045513-001
+    receipt_path: operations/transactions/transaction-20261206-045513-001.yaml
+    revisions:
+      note-distributed-data-ml-pipeline-infrastructure: 1
+    snapshot_before: sha256:d838ac734c6baa36ec4b437d218bb2a9b797b7d6f412ec77cef49f1b2bb53c6b
+    snapshot_after: sha256:62ae1b470b64e5e764f9322b70cd4cd740ed4d95a3e73dba697910a8eaf6dd92
+  consolidation-i-relations-registered-aliases:
+    request_id: request-consolidation-i-relations-registered-aliases-60996656
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:3843aaa1a113e962dd5c811a48078e70c8648a56b5eb213e53c7f98a99008a17
+    transaction_id: transaction-20261206-045655-001
+    receipt_path: operations/transactions/transaction-20261206-045655-001.yaml
+    revisions:
+      registry-concept-relations: 1
+    snapshot_before: sha256:2fb6aa2a89569d9b8fbc58f2b545680ec9e6f6514fdfc979568ecae73cf3d8aa
+    snapshot_after: sha256:185af515ce2b21007280ae6f5a612b4f6928e8203d9b012a525f5a5dc4687fc8
   course-intake-20261021-attach-source-blum-algorithmen-datenstrukturen:
     request_id: request-course-intake-20261021-attach-source-blum-algorithmen-datenstrukturen-a90c7f38
     capability: source.record.revise

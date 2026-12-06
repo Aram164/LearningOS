@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-045441-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-06T04:54:41+01:00'
+snapshot_before: sha256:10a30124824db32c3900d3f664bb68b9cd891c3845a2b6ca742a8a8c10c46f11
+snapshot_after: sha256:db2744b5089928dcfcb362f8c809605677b9509067fd032515d8bbbcb7e58dd9
+expected_revisions:
+  note-ml-engineering-experiment-evaluation-playbook: 0
+artifact_revisions:
+  note-ml-engineering-experiment-evaluation-playbook:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-ml-engineering-experiment-evaluation-playbook.md
+  sha256_before: null
+  sha256_after: 7f697878e1977f8d15c52be123fbbe8eb1e49379647320402524846d8fe6d15f
+  created: true
+metadata:
+  data_roots_sha256: sha256:d47907a6f53f337e591efcbe056dd69eeb0c84474438d51c325d238bdede9099
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-consolidation-i-note-1-b6213a56
+  idempotency_key: consolidation-i-note-1
+  intent_sha256: sha256:3ef314243cdbf39bcd06adb09e656ad906c1f44527393861faa10405e97a2570
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:3ef314243cdbf39bcd06adb09e656ad906c1f44527393861faa10405e97a2570
