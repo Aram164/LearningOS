@@ -33,4 +33,36 @@ cases:
   - nope-id
   expect:
     site: related.read.unknown-id
-untriggered: []
+- id: bad-limit
+  kind: refusal
+  transport: cli
+  argv:
+  - related
+  - note-demo
+  - --limit
+  - "51"
+  expect:
+    site: related.read.bad-window
+- id: offset-needs-snapshot
+  kind: refusal
+  transport: cli
+  argv:
+  - related
+  - note-demo
+  - --offset
+  - "1"
+  expect:
+    site: related.read.bad-window
+- id: stale-snapshot
+  kind: refusal
+  transport: cli
+  argv:
+  - related
+  - note-demo
+  - --expected-snapshot
+  - sha256:0000000000000000000000000000000000000000000000000000000000000000
+  expect:
+    site: related.read.stale-snapshot
+untriggered:
+- site: related.read.read-failed
+  reason: os-error-only

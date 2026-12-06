@@ -96,9 +96,15 @@ class ChecksProjects:
                 "operations/transactions/idempotency.yaml",
             )
         # Committed history against the live ledger: the receipt pass hands
-        # back each receipt's cached revision claims, so this re-parses
-        # nothing (system/VALIDATION.md, TRANSACTION-REVISION-*).
-        revision_ledger_issues(self, receipt_file_issues(self))
+        # back each receipt's cached revision claims (and parsed body when
+        # schema-clean), so neither this nor the ledger pass re-parses it.
+        claims = receipt_file_issues(self)
+        revision_ledger_issues(self, claims)
+        parsed_receipts = {
+            claim.rel: claim.parsed
+            for claim in claims
+            if claim.parsed is not None
+        }
 
         # Per-path SHA-256 chain continuity across plan/module/program/source-map
         # records, sharing core analysis with tools/receipt_drift.py.
@@ -151,6 +157,7 @@ class ChecksProjects:
             idempotency_errors, unverified_delegations = verify_idempotency_ledger_rows(
                 self.repo.root, check_catalog_scopes=False,
                 targets_root=self.receipt_targets_root,
+                parsed_receipts=parsed_receipts,
             )
         except TransactionFailure:
             idempotency_errors, unverified_delegations = [], []

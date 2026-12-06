@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -74,9 +74,10 @@ RECEIPT_CACHE_FORMAT = 2
 
 #: Per-receipt derived nodes (SPEC §14, D-12): one node per artifact, so an
 #: expensive receipt never invalidates an unrelated one. Version 2 adds the
-#: receipt's revision claims to the verdict; a version-1 blob lacks them and
-#: is rebuilt rather than served.
-RECEIPT_NODE_VERSION = 2
+#: receipt's revision claims to the verdict; version 3 adds the parsed receipt
+#: dict for clean receipts so the idempotency-ledger pass skips re-parsing and
+#: re-checking them while still running every live cross-check.
+RECEIPT_NODE_VERSION = 3
 RECEIPT_PRODUCER_FILES = (
     "tools/learning_os/derive/validation/receipt_cache.py",
     *DERIVED_SUBSTRATE_FILES,
@@ -104,6 +105,7 @@ class ReceiptClaims:
     rel: str
     transaction_id: Any
     revisions: dict[str, int]
+    parsed: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
 
 def _revision_claims(data: Any) -> dict[str, int]:
@@ -213,6 +215,13 @@ def _valid_verdict(value: Any) -> bool:
                 or not isinstance(issue.get("message"), str) \
                 or not isinstance(issue.get("path"), str):
             return False
+    if "parsed" not in value:
+        return False
+    parsed = value["parsed"]
+    if parsed is not None and (not isinstance(parsed, dict) or not _json_safe(parsed)):
+        return False
+    if (value["parse_failed"] or issues) and parsed is not None:
+        return False
     return "id" in value and "idempotency_key" in value \
         and _json_safe(value["id"]) and _json_safe(value["idempotency_key"]) \
         and _valid_claims(value.get("revisions"))
@@ -220,7 +229,7 @@ def _valid_verdict(value: Any) -> bool:
 
 def _validate_fresh(
     validator: ReceiptValidator, path: Path, rel: str,
-) -> tuple[list[Issue], Any, Any, bool, str | None, dict[str, int]]:
+) -> tuple[list[Issue], Any, Any, bool, str | None, dict[str, int], dict[str, Any] | None]:
     """Today's per-receipt body: parse, schema-check, extract id, key and claims.
 
     Schema issues append to the validator as they always have; the
@@ -246,13 +255,14 @@ def _validate_fresh(
         data = yaml.load(content.decode("utf-8"), Loader=UniqueKeySafeLoader) or {}
     except Exception as exc:  # noqa: BLE001 - report as validation issue
         validator.err("TRANSACTION-RECEIPT", f"cannot parse receipt: {exc}", rel)
-        return list(validator.issues[mark:]), None, None, True, content_hash, {}
+        return list(validator.issues[mark:]), None, None, True, content_hash, {}, None
     validator._schema_check("transaction-receipt", data, rel)
     fresh = list(validator.issues[mark:])
     transaction_id = data.get("id") if isinstance(data, dict) else None
     request = data.get("request") if isinstance(data, dict) else None
     key = request.get("idempotency_key") if isinstance(request, dict) else None
-    return fresh, transaction_id, key, False, content_hash, _revision_claims(data)
+    clean_parsed = data if (not fresh and isinstance(data, dict)) else None
+    return fresh, transaction_id, key, False, content_hash, _revision_claims(data), clean_parsed
 
 
 def _restore(issues: list[dict]) -> list[Issue]:
@@ -293,7 +303,7 @@ def _make_pure_build(validator: ReceiptValidator, path: Path, rel: str):
     def build(_ctx: BuildContext) -> Any:
         mark = len(validator.issues)
         try:
-            issues, transaction_id, key, parse_failed, content_hash, claims = _validate_fresh(
+            issues, transaction_id, key, parse_failed, content_hash, claims, parsed = _validate_fresh(
                 validator, path, rel)
         finally:
             del validator.issues[mark:]
@@ -304,6 +314,7 @@ def _make_pure_build(validator: ReceiptValidator, path: Path, rel: str):
             "idempotency_key": key,
             "revisions": claims,
             "issues": _freeze(issues),
+            "parsed": parsed,
         }
     return build
 
@@ -401,14 +412,15 @@ def receipt_file_issues(validator: ReceiptValidator) -> list[ReceiptClaims]:
             key = verdict["idempotency_key"]
             parse_failed = verdict["parse_failed"]
             claims = dict(verdict["revisions"])
+            parsed = verdict["parsed"] if not parse_failed and not issues else None
             validator.issues.extend(issues)
         else:
-            _issues, transaction_id, key, parse_failed, _content, claims = _validate_fresh(
+            _issues, transaction_id, key, parse_failed, _content, claims, parsed = _validate_fresh(
                 validator, path, rel)
         if parse_failed:
             continue
         claimed.append(ReceiptClaims(rel=rel, transaction_id=transaction_id,
-                                     revisions=claims))
+                                     revisions=claims, parsed=parsed))
         # Two committed receipts sharing one idempotency key is genuinely
         # ambiguous: replay can prove at most one of them. Ledger loss
         # followed by key reuse produces exactly this (JF-13/L4).

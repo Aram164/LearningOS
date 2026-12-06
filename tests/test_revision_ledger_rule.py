@@ -245,12 +245,15 @@ def test_warm_runs_reuse_cached_claims_and_match_cold(rolled_back, monkeypatch):
 
 
 def test_a_verdict_without_claims_is_never_served():
-    """A version-1 blob (no ``revisions``) is rebuilt, not trusted."""
+    """A stale blob (missing ``revisions`` or ``parsed``) is rebuilt, not trusted."""
     verdict = {"sha256": "0" * 64, "parse_failed": False, "id": "transaction-x",
-               "idempotency_key": "k", "issues": []}
+               "idempotency_key": "k", "issues": [], "parsed": None}
     assert not rc._valid_verdict(verdict)
     assert rc._valid_verdict(dict(verdict, revisions={"capture:x": 1}))
     assert not rc._valid_verdict(dict(verdict, revisions={"capture:x": True}))
+    without_parsed = {k: v for k, v in verdict.items() if k != "parsed"}
+    assert not rc._valid_verdict(dict(without_parsed, revisions={"capture:x": 1}))
+    assert not rc._valid_verdict(dict(verdict, revisions={"capture:x": 1}, parsed="bad"))
 
 
 def test_orphan_entity_ledger_key_warns_without_failing(mini_repo: Path):

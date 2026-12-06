@@ -716,6 +716,180 @@ def test_receipt_sidecar_hash_settles_mtime_only_changes(
     assert warm == cold
 
 
+def test_ledger_pass_reuses_cached_parsed_receipts_and_catches_disk_mutation(
+        mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
+    import yaml
+
+    import learning_os.store.evidence as evidence_mod
+    from learning_os.derive.validation import validate
+    from learning_os.store.loader import load_repo
+
+    _stage_receipt_producers(mini_repo)
+    result = _commit_capture(mini_repo, "ledger-a", "request-ledger-a")
+    _commit_capture(mini_repo, "ledger-b", "request-ledger-b")
+
+    cold = _frozen(validate(load_repo(mini_repo), online=False))
+    assert not [i for i in cold if i[1] == "TRANSACTION-IDEMPOTENCY"]
+
+    schema_calls: list[str] = []
+    original_errors = evidence_mod.transaction_receipt_errors
+
+    def counted_errors(schema_root, receipt, **kwargs):
+        schema_calls.append(str(receipt.get("id")))
+        return original_errors(schema_root, receipt, **kwargs)
+
+    monkeypatch.setattr(evidence_mod, "transaction_receipt_errors", counted_errors)
+    warm = _frozen(validate(load_repo(mini_repo), online=False))
+    assert warm == cold
+    assert schema_calls == []
+
+    # Mutate one receipt's intent_sha256 on disk (still schema-valid): the hash
+    # misses, the receipt is re-parsed, and the live ledger check reports it.
+    receipt_path = mini_repo / result.receipt_path
+    receipt = yaml.safe_load(receipt_path.read_text(encoding="utf-8"))
+    receipt["request"]["intent_sha256"] = "sha256:" + "9" * 64
+    receipt_path.write_text(
+        yaml.safe_dump(receipt, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    digests.clear()
+    mutated = _frozen(validate(load_repo(mini_repo), online=False))
+    assert any(code == "TRANSACTION-IDEMPOTENCY" for _, code, _, _ in mutated)
+    assert schema_calls == []
+
+    # Emptying derived-state (cold run) produces byte-identical issues.
+    import shutil
+    shutil.rmtree(mini_repo / "generated" / "derived-state", ignore_errors=True)
+    digests.clear()
+    cold_mutated = _frozen(validate(load_repo(mini_repo), online=False))
+    assert cold_mutated == mutated
+    assert schema_calls == []
+
+
+def test_ledger_pass_keeps_live_replay_uncached(
+        mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
+    """D3: verify_committed_evidence / replay_for_request stay uncached."""
+    import learning_os.store.evidence as evidence_mod
+    from learning_os.store.contracts.gateway import GatewayRequestContext
+
+    _stage_receipt_producers(mini_repo)
+    _commit_capture(mini_repo, "replay-a", "request-replay-a")
+    schema_calls: list[str] = []
+    original_errors = evidence_mod.transaction_receipt_errors
+
+    def counted_errors(schema_root, receipt, **kwargs):
+        schema_calls.append(str(receipt.get("id")))
+        return original_errors(schema_root, receipt, **kwargs)
+
+    monkeypatch.setattr(evidence_mod, "transaction_receipt_errors", counted_errors)
+    ctx = GatewayRequestContext(
+        request_id="request-replay-a", idempotency_key="replay-a",
+        capability="capture.create", channel="codex",
+        intent_sha256="sha256:" + "1" * 64,
+        approval_kind="operator-approval",
+        approval_subject_sha256="sha256:" + "1" * 64,
+    )
+    assert evidence_mod.replay_for_request(mini_repo, ctx) is not None
+    assert len(schema_calls) == 1
+
+
+# ------------------------------------------------- schema check cache (F3)
+def _stage_schema_producers(root: Path) -> None:
+    """Copy the real schema-node producer bytes under a mini root."""
+    import learning_os.derive.validation.schema_cache as sc
+
+    repo_root = Path(__file__).resolve().parent.parent
+    for rel in dict.fromkeys(sc.SCHEMA_PRODUCER_FILES):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((repo_root / rel).read_bytes())
+
+
+def _schema_node_count(root: Path) -> int:
+    from learning_os.store.derived.store import read_state
+
+    return sum(1 for node_id in read_state(root) if node_id.startswith("cache.schema:"))
+
+
+def test_schema_cache_warm_matches_cold_and_catches_mutation(
+        mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
+    from learning_os.derive.validation import validate
+    from learning_os.derive.validation.core import Validator
+    from learning_os.store.loader import load_repo
+
+    _stage_schema_producers(mini_repo)
+    assert _schema_node_count(mini_repo) == 0
+    cold = _frozen(validate(load_repo(mini_repo), online=False))
+    assert _schema_node_count(mini_repo) > 0
+
+    calls: list[tuple[str, str]] = []
+    original = Validator._schema_check_fresh
+
+    def counted(self, name: str, instance, where: str):
+        calls.append((name, where))
+        return original(self, name, instance, where)
+
+    monkeypatch.setattr(Validator, "_schema_check_fresh", counted)
+    warm = _frozen(validate(load_repo(mini_repo), online=False))
+    assert warm == cold
+    assert calls == []
+
+    # Mutate one note on disk so its schema check fails: only that note runs fresh.
+    note = mini_repo / "knowledge" / "notes" / "mathematics" / "note-demo.md"
+    note.write_text(
+        note.read_text(encoding="utf-8").replace(
+            "role: synthesis", "role: synthesis\nx_tampered: true"),
+        encoding="utf-8",
+    )
+    digests.clear()
+    mutated = _frozen(validate(load_repo(mini_repo), online=False))
+    assert any(code == "SCHEMA" and "note-demo.md" in path for _, code, _, path in mutated)
+    assert calls == [("note", "knowledge/notes/mathematics/note-demo.md")]
+
+    # Cold run on the mutated tree produces byte-identical issues.
+    import shutil
+    shutil.rmtree(mini_repo / "generated" / "derived-state", ignore_errors=True)
+    calls.clear()
+    digests.clear()
+    cold_mutated = _frozen(validate(load_repo(mini_repo), online=False))
+    assert cold_mutated == mutated
+    assert len(calls) == _schema_node_count(mini_repo)
+
+
+def test_corrupt_schema_cache_blob_falls_back_to_fresh(mini_repo: Path):
+    from learning_os.derive.validation import validate
+    from learning_os.store.derived.store import read_state
+    from learning_os.store.loader import load_repo
+
+    _stage_schema_producers(mini_repo)
+    cold = _frozen(validate(load_repo(mini_repo), online=False))
+    state = read_state(mini_repo)
+    schema_id = next(node_id for node_id in state if node_id.startswith("cache.schema:"))
+    blob = mini_repo / "generated" / "derived-state" / state[schema_id].blob
+    blob.write_bytes(b"\x00\xff corrupt json {{{")
+    recovered = _frozen(validate(load_repo(mini_repo), online=False))
+    assert recovered == cold
+    assert not [i for i in recovered if i[1] == "GEN-JSON"]
+
+
+def test_non_json_schema_instance_stays_uncached_and_validated(mini_repo: Path):
+    import datetime as dt
+
+    from learning_os.derive.validation.core import Validator
+    from learning_os.store.loader import load_repo
+
+    _stage_schema_producers(mini_repo)
+    repo = load_repo(mini_repo)
+    note = next(iter(repo.notes.values()))
+    # A YAML-parsed date object is not JSON-safe and must fall back to fresh.
+    note.meta["x_date"] = dt.date(2026, 9, 7)
+
+    v1 = Validator(repo, online=False)
+    v1.check_schemas()
+    v2 = Validator(repo, online=False)
+    v2.check_schemas()
+    assert _frozen(v1.issues) == _frozen(v2.issues)
+    assert any(i.code == "SCHEMA" and "x_date" in i.message for i in v2.issues)
+
+
 # Regex compilations in one full validation of this repository's own data. A
 # rule that builds a pattern per data item is the regression this catches: the
 # GEN-INPUT check did it (#112), and plan_rigor._filename_present compiled

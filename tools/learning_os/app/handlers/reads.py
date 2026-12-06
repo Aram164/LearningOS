@@ -1168,22 +1168,64 @@ def related_records(manifest: dict, raw_id: str, repo=None, *, tallies=None) -> 
 def related(ctx: OpContext, req: dict) -> Result:
     """Ranked one-hop connections for one record id."""
     root = ctx.root
-    manifest = _fresh_manifest(root)
-    by_id = {r.get("id"): r for r in manifest["records"]}
-    resolved_id = (manifest.get("project_aliases") or {}).get(req["id"], req["id"])
-    if resolved_id not in by_id:
-        message = not_found("record", req["id"], by_id)
-        raise NotFound(
-            "record", req["id"], by_id,
-            site=f"{ctx.operation}.unknown-id",
-            gateway_message=f"los: {message}",
-            exit_code=2,
+    try:
+        offset, limit = _window_values(
+            req.get("offset", 0),
+            req.get("limit", _COMPACT_LIMIT_DEFAULT),
+            req.get("expected_snapshot"),
+            50,
         )
-    # Tallies come from the manifest itself (identical to the repo tally),
-    # so related skips the repo load on the reuse fast path (#83).
-    out = related_records(manifest, resolved_id, None,
-                          tallies=_use_evidence_from_manifest(manifest))
-    return Result(out)
+    except WriteRefused as exc:
+        exc.site = f"{ctx.operation}.bad-window"
+        exc.gateway_message = f"los: {exc}"
+        exc.exit_code = 2
+        raise
+    try:
+        snapshot = _snapshot(root, req.get("expected_snapshot"))
+        manifest = _fresh_manifest(root, snapshot_id=snapshot)
+        by_id = {r.get("id"): r for r in manifest["records"]}
+        resolved_id = (manifest.get("project_aliases") or {}).get(req["id"], req["id"])
+        if resolved_id not in by_id:
+            message = not_found("record", req["id"], by_id)
+            raise NotFound(
+                "record", req["id"], by_id,
+                site=f"{ctx.operation}.unknown-id",
+                gateway_message=f"los: {message}",
+                exit_code=2,
+            )
+        # Tallies come from the manifest itself (identical to the repo tally),
+        # so related skips the repo load on the reuse fast path (#83).
+        rows = related_records(manifest, resolved_id, None,
+                               tallies=_use_evidence_from_manifest(manifest))
+        total = len(rows)
+        items = rows[offset:offset + limit]
+        _snapshot(root, snapshot)
+        return Result(
+            {
+                "schema_version": 1,
+                "snapshot_id": snapshot,
+                "contract": "related-records",
+                "id": resolved_id,
+                "items": items,
+                "total": total,
+                "offset": offset,
+                "next_offset": offset + limit if offset + limit < total else None,
+            }
+        )
+    except StaleSnapshot as exc:
+        raise StaleSnapshot(
+            str(exc),
+            site=f"{ctx.operation}.stale-snapshot",
+            prefixed=True,
+            exit_code=3,
+        ) from exc
+    except OSError as exc:
+        raise WriteRefused(
+            str(exc),
+            site=f"{ctx.operation}.read-failed",
+            prefixed=True,
+            exit_code=2,
+        ) from exc
 
 
 @register("runtime.session", kind="porcelain", effects=OperationEffects.READ)

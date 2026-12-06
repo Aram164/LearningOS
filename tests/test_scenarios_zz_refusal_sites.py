@@ -2773,6 +2773,30 @@ def _prove_unit_list_read_failed(mini_repo: Path, tmp_path: Path,
                       "class": "WriteRefused", "exit_code": 2}]
     assert exit_for(WriteRefused("a9-proof", exit_code=2), "cli") == 2
 
+
+def _prove_related_read_failed(mini_repo: Path, tmp_path: Path,
+                               monkeypatch) -> None:
+    """An OSError mid-read fires the site (os-error-only)."""
+    import learning_os.app.handlers.reads as reads
+    from learning_os.app.outcomes import exit_for
+    from learning_os.domain.failures import WriteRefused
+
+    ctx = _a9_world("related.read", "related-note", tmp_path)
+    root = ctx.root
+
+    def boom(root, expected=None):
+        raise OSError("a9-proof: the read failed")
+
+    monkeypatch.setattr(reads, "_snapshot", boom)
+    outcome, lines = _a9_run_cli(
+        root, "related.read", ["related", "note-demo"], tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "related.read", "kind": "failure",
+                      "site": "related.read.read-failed",
+                      "class": "WriteRefused", "exit_code": 2}]
+    assert exit_for(WriteRefused("a9-proof", exit_code=2), "cli") == 2
+
 def _prove_ability_unreadable_records(mini_repo: Path, tmp_path: Path,
                                       monkeypatch) -> None:
     """Unreadable canonical records fire the site (R-A9-2).
@@ -3110,6 +3134,7 @@ _PROOF_FNS.update({
     'capabilities.read.unreadable-payload-schema': _prove_capabilities_unreadable_schema,
     'capabilities.read.unjoined-catalogue': _prove_capabilities_unjoined_catalogue,
     'unit.list.read-failed': _prove_unit_list_read_failed,
+    'related.read.read-failed': _prove_related_read_failed,
     'ability.context.unreadable-records': _prove_ability_unreadable_records,
     'ability.context.reasons-not-parallel': _prove_ability_reasons_not_parallel,
     'atlas.context.snapshot-changed': _prove_atlas_snapshot_changed,

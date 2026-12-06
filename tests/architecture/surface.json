@@ -7323,6 +7323,19 @@
     "type": null
    },
    {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "help",
     "choices": null,
     "default_repr": "'==SUPPRESS=='",
@@ -7348,6 +7361,32 @@
     ],
     "required": false,
     "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "20",
+    "dest": "limit",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--limit"
+    ],
+    "required": false,
+    "type": "int"
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "0",
+    "dest": "offset",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--offset"
+    ],
+    "required": false,
+    "type": "int"
    }
   ],
   "resume": [
@@ -10529,7 +10568,7 @@
   "program.semester.update.schema.json": "fc100aa9cbfce8c13ac5a4f288d22e4bdff17ee1237bfbd382b14db832857526",
   "projection.generate.schema.json": "b2fc48a34025bf4306eca85ccafe93e81692a9b865b354d150c5c8cb776d08ce",
   "projection.observe.schema.json": "6c846a118a81d9bbb7f8153007542f3587b50ef90ee23b80cd0d59e837c8abe6",
-  "related.read.schema.json": "bed0d80d693eaa35143226b0da7849f1c0e2620fdb17216e86842b06c0ce994e",
+  "related.read.schema.json": "f2cc3a2dfb29d5259e3e92e61bd3138de7bd78395d765bf61a417312508bb10c",
   "repository.validate.schema.json": "ae2e47618d9bd5229f6bedeb2a6b45db14b15fb8e71fe117e7ac8f94278f03bd",
   "resume.read.schema.json": "c98347af052f60fa31c6ce2b86c2784427c24b81952b7c2cc386b54060425f73",
   "review.apply.schema.json": "756fa765f842b035c3818fe32f0132d7a1a7bf7708ed48459576046188cd61b1",

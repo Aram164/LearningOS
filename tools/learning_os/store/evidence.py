@@ -19,8 +19,12 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
 
 from learning_os.domain.failures import (
     ReplayEvidenceError,
@@ -273,6 +277,8 @@ def _verify_evidence_row(
     scopes_by_capability: Mapping[str, tuple[str, ...]] | None = None,
     require_local_delivery: bool = True,
     targets_root: Path | None = None,
+    receipt_validator: Draft202012Validator | None = None,
+    parsed_receipt: Mapping[str, object] | None = None,
 ) -> tuple[dict, dict, Path, bool]:
     if row["capability"] != request.capability \
             or row["intent_sha256"] != request.intent_sha256:
@@ -304,27 +310,36 @@ def _verify_evidence_row(
             "idempotency ledger names a missing or non-canonical receipt"
         )
 
-    from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+    if parsed_receipt is not None:
+        if not isinstance(parsed_receipt, dict):
+            raise ReplayEvidenceError("idempotent receipt is not a mapping")
+        receipt = parsed_receipt
+    else:
+        from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 
-    try:
-        receipt = yaml.load(read_text_inside(root, receipt_path), Loader=UniqueKeySafeLoader)
-    except (OSError, PathBoundaryError, yaml.YAMLError) as exc:
-        raise ReplayEvidenceError(f"idempotent receipt is unreadable: {exc}") from exc
-    if not isinstance(receipt, dict):
-        raise ReplayEvidenceError("idempotent receipt is not a mapping")
+        try:
+            receipt = yaml.load(read_text_inside(root, receipt_path), Loader=UniqueKeySafeLoader)
+        except (OSError, PathBoundaryError, yaml.YAMLError) as exc:
+            raise ReplayEvidenceError(f"idempotent receipt is unreadable: {exc}") from exc
+        if not isinstance(receipt, dict):
+            raise ReplayEvidenceError("idempotent receipt is not a mapping")
 
-    schema_root = authority_root or default_authority_root(root) or root
-    present, schema_errors = transaction_receipt_errors(schema_root, receipt)
-    if not present:
-        raise ReplayEvidenceError(
-            "no transaction receipt schema available to verify replay evidence"
+        schema_root = authority_root or default_authority_root(root) or root
+        present, schema_errors = transaction_receipt_errors(
+            schema_root,
+            receipt,
+            validator=receipt_validator,
         )
-    if schema_errors:
-        detail = "; ".join(
-            f"{'/'.join(str(part) for part in error.path) or '<receipt>'}: {error.message}"
-            for error in schema_errors[:4]
-        )
-        raise ReplayEvidenceError(f"idempotent receipt fails schema validation: {detail}")
+        if not present:
+            raise ReplayEvidenceError(
+                "no transaction receipt schema available to verify replay evidence"
+            )
+        if schema_errors:
+            detail = "; ".join(
+                f"{'/'.join(str(part) for part in error.path) or '<receipt>'}: {error.message}"
+                for error in schema_errors[:4]
+            )
+            raise ReplayEvidenceError(f"idempotent receipt fails schema validation: {detail}")
 
     if receipt.get("schema_version") != 2:
         raise ReplayEvidenceError("idempotent receipt is not a GatewayEnvelopeV2 receipt")
@@ -522,6 +537,7 @@ def verify_idempotency_ledger_rows(
     authority_root: Path | None = None,
     check_catalog_scopes: bool = False,
     targets_root: Path | None = None,
+    parsed_receipts: Mapping[str, Mapping[str, object]] | None = None,
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """Cross-check every idempotency ledger row against its committed receipt.
 
@@ -530,6 +546,10 @@ def verify_idempotency_ledger_rows(
     ``check_catalog_scopes=False`` so retired or tightened capability write
     globs do not fail historical committed rows, while still verifying receipt
     presence, schema, hashes, request bindings, revision floors, and writes.
+    When ``parsed_receipts`` supplies clean receipts already parsed and
+    schema-checked against ``root`` in the same validation pass (and
+    ``authority_root`` does not redirect the schema root), those rows skip
+    re-parsing and re-checking the receipt schema while keeping every live check.
     Return errors and the keys whose delegated authority remains unverified.
     Bundles present on disk are hash-verified. When a bundle is absent,
     the digest formats, request write and claimed action policy are still
@@ -555,6 +575,16 @@ def verify_idempotency_ledger_rows(
             }.items()
         }
 
+    schema_root = resolved_authority_root or root
+    usable_parsed = (
+        parsed_receipts
+        if parsed_receipts is not None and (authority_root is None or authority_root == root)
+        else None
+    )
+    schema_path = schema_root / "system" / "schema" / "transaction-receipt.schema.json"
+    receipt_validator: Draft202012Validator | None = None
+    validator_built = False
+
     failures: list[tuple[str, str]] = []
     unverified: list[str] = []
     for key in sorted(entries):
@@ -569,6 +599,17 @@ def verify_idempotency_ledger_rows(
                 approval_kind="operator-approval",
                 approval_subject_sha256=str(row["intent_sha256"]),
             )
+            rel = str(row["receipt_path"])
+            pre_parsed = usable_parsed.get(rel) if usable_parsed is not None else None
+            if pre_parsed is None and not validator_built:
+                validator_built = True
+                if schema_path.is_file():
+                    try:
+                        receipt_validator = load_standalone_validator(
+                            schema_path, format_checker=True
+                        )
+                    except (OSError, ValueError):
+                        receipt_validator = None
             _, _, _, delegation_verified = _verify_evidence_row(
                 root,
                 ctx,
@@ -579,6 +620,8 @@ def verify_idempotency_ledger_rows(
                 scopes_by_capability=scopes_by_capability,
                 require_local_delivery=False,
                 targets_root=targets_root,
+                receipt_validator=receipt_validator,
+                parsed_receipt=pre_parsed,
             )
             if not delegation_verified:
                 unverified.append(key)

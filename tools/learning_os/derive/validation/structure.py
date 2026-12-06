@@ -25,57 +25,58 @@ class ChecksStructure:
 
     def check_schemas(self):
         r = self.repo
-        self._schema_check("concepts", {"concepts": list(r.concepts.values())},
-                           "knowledge/concepts.yaml")
-        self._schema_check("abilities", {"abilities": list(r.abilities.values()),
-                                          "bridges": r.ability_bridges},
-                           "knowledge/abilities.yaml")
-        self._schema_check("concept-relations", {"relations": r.relations},
-                           "knowledge/concept-relations.yaml")
-        self._schema_check("sources", {"sources": list(r.sources.values())},
-                           "sources/sources.yaml")
-        for program in r.programs.values():
-            self._schema_check("program", program.data, self._rel(program.path))
-        for mid, module in r.modules.items():
-            origin = r.module_origins.get(mid)
-            if origin and origin.name == "module.yaml":
-                self._schema_check("module", module, self._rel(origin))
-        for unit in r.units.values():
-            self._schema_check("unit", unit.data, self._rel(unit.path))
-        for mid, source_map in r.module_source_maps.items():
-            self._schema_check("module-source-map", source_map,
-                               self._rel(r.module_source_map_origins[mid]))
-        for study_map in r.study_maps.values():
-            if study_map.authored_data is not None and study_map.authored_data != study_map.data:
-                self._schema_check("study-map", study_map.authored_data, self._rel(study_map.path))
-            self._schema_check("study-map", study_map.data, self._rel(study_map.path))
-        for synthesis_id, synthesis in r.unit_material_syntheses.items():
-            self._schema_check(
-                "unit-material-synthesis",
-                synthesis,
-                self._rel(r.unit_material_synthesis_origins[synthesis_id]),
-            )
-        if r.resume_pointer is not None and r.resume_pointer_path is not None:
-            self._schema_check("resume", r.resume_pointer, self._rel(r.resume_pointer_path))
-        for note in r.notes.values():
-            self._schema_check("note", note.meta, self._rel(note.path))
-        for ws in r.workspaces.values():
-            self._schema_check("workspace", ws.meta, self._rel(ws.path))
-        if r.coordination is not None:
-            self._schema_check("coordination", r.coordination.meta, "work/COORDINATION.md")
-        for name, doc in r.collections.items():
-            self._schema_check("collections", doc, f"sources/collections/{name}.yaml")
-        if r.thematic_groups_path is not None:
-            self._schema_check(
-                "thematic-groups",
-                {"thematic_groups": list(r.thematic_groups.values())},
-                self._rel(r.thematic_groups_path),
-            )
-        if r.project_aliases_path is not None:
-            self._schema_check(
-                "project-aliases", {"aliases": dict(r.project_aliases)},
-                self._rel(r.project_aliases_path),
-            )
+        with self._batched_schema_checks():
+            self._schema_check("concepts", {"concepts": list(r.concepts.values())},
+                               "knowledge/concepts.yaml")
+            self._schema_check("abilities", {"abilities": list(r.abilities.values()),
+                                              "bridges": r.ability_bridges},
+                               "knowledge/abilities.yaml")
+            self._schema_check("concept-relations", {"relations": r.relations},
+                               "knowledge/concept-relations.yaml")
+            self._schema_check("sources", {"sources": list(r.sources.values())},
+                               "sources/sources.yaml")
+            for program in r.programs.values():
+                self._schema_check("program", program.data, self._rel(program.path))
+            for mid, module in r.modules.items():
+                origin = r.module_origins.get(mid)
+                if origin and origin.name == "module.yaml":
+                    self._schema_check("module", module, self._rel(origin))
+            for unit in r.units.values():
+                self._schema_check("unit", unit.data, self._rel(unit.path))
+            for mid, source_map in r.module_source_maps.items():
+                self._schema_check("module-source-map", source_map,
+                                   self._rel(r.module_source_map_origins[mid]))
+            for study_map in r.study_maps.values():
+                if study_map.authored_data is not None and study_map.authored_data != study_map.data:
+                    self._schema_check("study-map", study_map.authored_data, self._rel(study_map.path))
+                self._schema_check("study-map", study_map.data, self._rel(study_map.path))
+            for synthesis_id, synthesis in r.unit_material_syntheses.items():
+                self._schema_check(
+                    "unit-material-synthesis",
+                    synthesis,
+                    self._rel(r.unit_material_synthesis_origins[synthesis_id]),
+                )
+            if r.resume_pointer is not None and r.resume_pointer_path is not None:
+                self._schema_check("resume", r.resume_pointer, self._rel(r.resume_pointer_path))
+            for note in r.notes.values():
+                self._schema_check("note", note.meta, self._rel(note.path))
+            for ws in r.workspaces.values():
+                self._schema_check("workspace", ws.meta, self._rel(ws.path))
+            if r.coordination is not None:
+                self._schema_check("coordination", r.coordination.meta, "work/COORDINATION.md")
+            for name, doc in r.collections.items():
+                self._schema_check("collections", doc, f"sources/collections/{name}.yaml")
+            if r.thematic_groups_path is not None:
+                self._schema_check(
+                    "thematic-groups",
+                    {"thematic_groups": list(r.thematic_groups.values())},
+                    self._rel(r.thematic_groups_path),
+                )
+            if r.project_aliases_path is not None:
+                self._schema_check(
+                    "project-aliases", {"aliases": dict(r.project_aliases)},
+                    self._rel(r.project_aliases_path),
+                )
 
     def check_identity(self):
         families = {

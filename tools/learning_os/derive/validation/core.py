@@ -6,6 +6,7 @@ inspect. `run` below is the whole order of validation, on one screen.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from pathlib import Path
@@ -64,6 +65,7 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
         # in the repository — exam dates. One checker serves every validator.
         self._format_checker = core_format_checker()
         self._canonical_text_cache: list[tuple[Path, str]] | None = None
+        self._schema_batch: list[tuple[str, object, str]] | None = None
         self.timings: dict[str, float] = {}
         try:
             self.schema_registry = schema_registry(
@@ -108,7 +110,31 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
     # to the consolidated default passed as ``where``.
     _MERGED_REGISTRY_FAMILIES = {"concepts": "concept", "sources": "source"}
 
+    def _schema_registry_contents(self) -> dict[str, object]:
+        return {uri: resource.contents for uri, resource in self.schema_registry.items()}
+
+    @contextlib.contextmanager
+    def _batched_schema_checks(self):
+        if self._schema_batch is not None:
+            yield
+            return
+        batch: list[tuple[str, object, str]] = []
+        self._schema_batch = batch
+        try:
+            yield
+        finally:
+            self._schema_batch = None
+        from learning_os.derive.validation.schema_cache import evaluate_schema_checks
+
+        evaluate_schema_checks(self, batch)
+
     def _schema_check(self, name: str, instance, where: str):
+        if self._schema_batch is not None:
+            self._schema_batch.append((name, instance, where))
+            return
+        self._schema_check_fresh(name, instance, where)
+
+    def _schema_check_fresh(self, name: str, instance, where: str):
         family = self._MERGED_REGISTRY_FAMILIES.get(name)
         validator = self._validators.get(name)
         if validator is None:

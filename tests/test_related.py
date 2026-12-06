@@ -59,7 +59,12 @@ def _repo_with_feedback(entries):
 def test_cli_related_is_symmetric_between_note_and_workspace(mini_repo):
     note_side = run_los(mini_repo, "related", "note-demo")
     assert note_side.returncode == 0, note_side.stderr
-    from_note = {row["id"]: row for row in json.loads(note_side.stdout)}
+    note_payload = json.loads(note_side.stdout)
+    assert note_payload["contract"] == "related-records"
+    assert note_payload["id"] == "note-demo"
+    assert note_payload["offset"] == 0
+    assert note_payload["next_offset"] is None
+    from_note = {row["id"]: row for row in note_payload["items"]}
     assert "workspace-demo" in from_note
     assert "inverse:workspace_to_notes" in from_note["workspace-demo"]["via"]
     assert "concept-expected-value" in from_note
@@ -67,7 +72,7 @@ def test_cli_related_is_symmetric_between_note_and_workspace(mini_repo):
 
     ws_side = run_los(mini_repo, "related", "workspace-demo")
     assert ws_side.returncode == 0, ws_side.stderr
-    from_ws = {row["id"]: row for row in json.loads(ws_side.stdout)}
+    from_ws = {row["id"]: row for row in json.loads(ws_side.stdout)["items"]}
     assert "note-demo" in from_ws
 
 
@@ -249,7 +254,7 @@ def test_cli_related_surfaces_saved_analyses_of_a_source(mini_repo):
 
     source_side = run_los(mini_repo, "related", "source-demo-book")
     assert source_side.returncode == 0, source_side.stderr
-    from_source = {row["id"]: row for row in json.loads(source_side.stdout)}
+    from_source = {row["id"]: row for row in json.loads(source_side.stdout)["items"]}
     assert "note-planted" in from_source
     assert from_source["note-planted"]["via"] == ["analyses", "backlink:source_to_notes"]
     # Existing citation edges keep their reasons: no new token leaks onto them.
@@ -257,7 +262,7 @@ def test_cli_related_surfaces_saved_analyses_of_a_source(mini_repo):
 
     note_side = run_los(mini_repo, "related", "note-planted")
     assert note_side.returncode == 0, note_side.stderr
-    from_note = {row["id"]: row for row in json.loads(note_side.stdout)}
+    from_note = {row["id"]: row for row in json.loads(note_side.stdout)["items"]}
     assert "source-demo-book" in from_note
     assert from_note["source-demo-book"]["via"] == ["analyses", "inverse:source_to_notes"]
 
@@ -265,3 +270,43 @@ def test_cli_related_surfaces_saved_analyses_of_a_source(mini_repo):
     inspected = run_los(mini_repo, "inspect", "note-planted")
     assert inspected.returncode == 0, inspected.stderr
     assert json.loads(inspected.stdout)["sources"] == []
+
+
+def test_cli_related_pages_with_snapshot_and_validates_window(mini_repo):
+    first = run_los(mini_repo, "related", "note-demo", "--limit", "2")
+    assert first.returncode == 0, first.stderr
+    page1 = json.loads(first.stdout)
+    assert page1["total"] == 3
+    assert page1["offset"] == 0
+    assert page1["next_offset"] == 2
+    assert len(page1["items"]) == 2
+
+    second = run_los(
+        mini_repo, "related", "note-demo",
+        "--limit", "2", "--offset", str(page1["next_offset"]),
+        "--expected-snapshot", page1["snapshot_id"],
+    )
+    assert second.returncode == 0, second.stderr
+    page2 = json.loads(second.stdout)
+    assert page2["offset"] == 2
+    assert page2["next_offset"] is None
+    assert len(page2["items"]) == 1
+
+    # Full unpaged items match the concatenated pages in order.
+    full = json.loads(run_los(mini_repo, "related", "note-demo").stdout)
+    assert page1["items"] + page2["items"] == full["items"]
+
+    # Continuation without --expected-snapshot and out-of-range limits refuse (exit 2).
+    missing_snap = run_los(mini_repo, "related", "note-demo", "--offset", "2")
+    assert missing_snap.returncode == 2
+    assert "expected-snapshot" in missing_snap.stderr
+
+    bad_limit = run_los(mini_repo, "related", "note-demo", "--limit", "51")
+    assert bad_limit.returncode == 2
+
+    # Stale snapshot refuses with exit 3.
+    stale = run_los(
+        mini_repo, "related", "note-demo",
+        "--offset", "2", "--expected-snapshot", "sha256:" + "0" * 64,
+    )
+    assert stale.returncode == 3

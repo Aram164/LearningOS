@@ -9,10 +9,12 @@ per-node timers wrap the projector functions from this script only.
 Usage:
     .venv/bin/python tests/benchmark_projection.py [--samples 3] [--out PATH]
     .venv/bin/python tests/benchmark_projection.py --skip-mutations
+    .venv/bin/python tests/benchmark_projection.py --write-path [--samples 3] [--out PATH]
 
-Writes a JSON report (default: /tmp/projection-benchmark-<stamp>.json, kept
-out of the repository so benchmark runs never dirty the working tree) and
-prints a human-readable summary with Phase-0 GO/NO-GO signals.
+Writes a JSON report (default: /tmp/projection-benchmark-<stamp>.json or
+/tmp/write-path-benchmark-<stamp>.json, kept out of the repository so
+benchmark runs never dirty the working tree) and prints a human-readable
+summary with Phase-0 GO/NO-GO signals.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -403,22 +407,281 @@ def _median_nodes(samples: list[dict], key: str) -> dict[str, dict]:
     return medians
 
 
+def _format_disagreement(samples: list[dict], *, issue_keys: tuple[str, ...],
+                         check_outputs: bool) -> str | None:
+    """Describe exact differences between benchmark samples, or None if identical."""
+    first = samples[0]
+    details: list[str] = []
+    for idx, row in enumerate(samples[1:], start=1):
+        for key in issue_keys:
+            if row.get(key) != first.get(key):
+                base_counts = Counter(first.get(key, []))
+                curr_counts = Counter(row.get(key, []))
+                added = sorted((curr_counts - base_counts).elements())
+                removed = sorted((base_counts - curr_counts).elements())
+                parts = []
+                if added:
+                    parts.append(f"+{len(added)} added (first: {added[0]!r})")
+                if removed:
+                    parts.append(f"-{len(removed)} removed (first: {removed[0]!r})")
+                if not parts:
+                    parts.append("reordered")
+                details.append(f"sample {idx} {key}: " + "; ".join(parts))
+        if check_outputs and row.get("output_sha256") != first.get("output_sha256"):
+            base_shas = first["output_sha256"]
+            curr_shas = row["output_sha256"]
+            added_paths = sorted(set(curr_shas) - set(base_shas))
+            removed_paths = sorted(set(base_shas) - set(curr_shas))
+            changed_paths = sorted(
+                path for path in set(base_shas) & set(curr_shas)
+                if base_shas[path] != curr_shas[path]
+            )
+            parts = []
+            if added_paths:
+                parts.append(f"added={added_paths[:8]}")
+            if removed_paths:
+                parts.append(f"removed={removed_paths[:8]}")
+            if changed_paths:
+                parts.append(f"changed={changed_paths[:8]}")
+            details.append(f"sample {idx} outputs: " + ", ".join(parts))
+    if not details:
+        return None
+    return "repository or output changed between samples:\n  " + "\n  ".join(details)
+
+
+def _wrap_receipt_passes() -> tuple[dict[str, dict[str, float | int]], Callable[[], None]]:
+    """Instrument the four passes inside check_transaction_receipts."""
+    import learning_os.derive.validation.projects as projects_mod
+    import learning_os.store.contracts.json_schema as json_schema_mod
+    import learning_os.store.evidence as evidence_mod
+    import learning_os.store.receipt_chain as receipt_chain_mod
+
+    acc: dict[str, dict[str, float | int]] = {}
+    restores: list[tuple[object, str, object]] = []
+
+    def wrap(target_mods: tuple[object, ...], attr: str, label: str) -> None:
+        orig = getattr(target_mods[0], attr)
+
+        def inner(*args, **kwargs):
+            entry = acc.setdefault(label, {"calls": 0, "seconds": 0.0})
+            started = time.perf_counter()
+            try:
+                return orig(*args, **kwargs)
+            finally:
+                entry["calls"] = int(entry["calls"]) + 1
+                entry["seconds"] = float(entry["seconds"]) + (time.perf_counter() - started)
+
+        inner.__name__ = getattr(orig, "__name__", attr)
+        for mod in target_mods:
+            restores.append((mod, attr, getattr(mod, attr)))
+            setattr(mod, attr, inner)
+
+    wrap((projects_mod,), "receipt_file_issues", "receipt_file_issues")
+    wrap((projects_mod,), "revision_ledger_issues", "revision_ledger_issues")
+    wrap((receipt_chain_mod,), "analyze_receipt_chain", "analyze_receipt_chain")
+    wrap((evidence_mod,), "verify_idempotency_ledger_rows", "verify_idempotency_ledger_rows")
+    wrap((evidence_mod,), "transaction_receipt_errors", "transaction_receipt_errors")
+    wrap((json_schema_mod, evidence_mod), "load_standalone_validator",
+         "load_standalone_validator")
+    wrap((json_schema_mod,), "_registry_snapshot", "_registry_snapshot")
+
+    def restore() -> None:
+        for mod, attr, orig in reversed(restores):
+            setattr(mod, attr, orig)
+
+    return acc, restore
+
+
+def write_path_sample(target_root: Path) -> dict:
+    """One fresh-process write-path measurement against target_root (read-only on canon)."""
+    from learning_os.app.check import real_perimeter_errors, real_tree_errors, staged_shadow
+    from learning_os.derive.validation.core import Validator
+    from learning_os.store import digests
+    from learning_os.store.fingerprint import canonical_fingerprint
+    from learning_os.store.loader import load_repo
+    from learning_os.store.manifest_identity import observe_inputs
+
+    digests.clear()
+    t0 = time.perf_counter()
+    canonical_fingerprint(target_root)
+    fp_seconds = time.perf_counter() - t0
+
+    digests.clear()
+    t0 = time.perf_counter()
+    observe_inputs(target_root)
+    observe_seconds = time.perf_counter() - t0
+
+    digests.clear()
+    t0 = time.perf_counter()
+    with staged_shadow(target_root, {}) as sh:
+        shadow_entries = sum(1 for _ in sh.rglob("*"))
+    shadow_copy_seconds = time.perf_counter() - t0
+
+    digests.clear()
+    t0 = time.perf_counter()
+    with staged_shadow(target_root, {}) as sh:
+        shadow_repo = load_repo(sh)
+        t_val = time.perf_counter()
+        shadow_validator = Validator(
+            shadow_repo, online=False, receipt_targets_root=target_root)
+        shadow_issues = shadow_validator.run()
+        shadow_validate_seconds = time.perf_counter() - t_val
+    shadow_total_seconds = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    perimeter_issues = real_perimeter_errors(target_root)
+    perimeter_seconds = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    tree_issues = real_tree_errors(target_root)
+    tree_seconds = time.perf_counter() - t0
+
+    digests.clear()
+    t0 = time.perf_counter()
+    repo = load_repo(target_root)
+    load_seconds = time.perf_counter() - t0
+
+    receipt_passes, restore_wrappers = _wrap_receipt_passes()
+    try:
+        t0 = time.perf_counter()
+        validator = Validator(repo, online=False)
+        issues = validator.run()
+        validate_seconds = time.perf_counter() - t0
+    finally:
+        restore_wrappers()
+
+    receipt_count = len(list((target_root / "operations" / "transactions").glob("transaction-*.yaml")))
+    return {
+        "seconds": {
+            "canonical_fingerprint": fp_seconds,
+            "observe_inputs": observe_seconds,
+            "staged_shadow_copy": shadow_copy_seconds,
+            "shadow_total": shadow_total_seconds,
+            "shadow_validate": shadow_validate_seconds,
+            "real_perimeter_errors": perimeter_seconds,
+            "real_tree_errors": tree_seconds,
+            "load_repo": load_seconds,
+            "validate": validate_seconds,
+        },
+        "shadow_entries": shadow_entries,
+        "receipt_count": receipt_count,
+        "validator_timings": dict(validator.timings),
+        "receipt_passes": receipt_passes,
+        "issues": [str(issue) for issue in issues],
+        "shadow_issues": [str(issue) for issue in shadow_issues],
+        "perimeter_errors": len(perimeter_issues),
+        "tree_errors": len(tree_issues),
+    }
+
+
+def _reading_memory_triggers(target_root: Path) -> dict:
+    """Measure F6 reading-memory thresholds read-only against the sibling store."""
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    store = ReadingStore(target_root)
+    if not store.root.is_dir():
+        return {"present": False, "store_root": str(store.root), "triggers": []}
+
+    scan_times: list[float] = []
+    settled_rows: list[dict] = []
+    for _ in range(5):
+        started = time.perf_counter()
+        settled_rows = store.entries(settled=True)
+        scan_times.append((time.perf_counter() - started) * 1000.0)
+    settled_scan_ms = statistics.median(scan_times)
+    settled_count = len(settled_rows)
+
+    cards_dir = store.root / "cards"
+    cards_per_material: dict[str, int] = {}
+    if cards_dir.is_dir():
+        for digest_dir in sorted(cards_dir.iterdir()):
+            if digest_dir.is_dir() and not digest_dir.is_symlink():
+                cards_per_material[digest_dir.name] = len(store.cards(digest_dir.name))
+    total_cards = sum(cards_per_material.values())
+    max_cards_per_material = max(cards_per_material.values(), default=0)
+
+    log_dir = store.root / "log"
+    max_log_lines = 0
+    if log_dir.is_dir():
+        for log_file in sorted(log_dir.glob("*.jsonl")):
+            if log_file.is_file() and not log_file.is_symlink():
+                lines = len(log_file.read_text(encoding="utf-8").splitlines())
+                max_log_lines = max(max_log_lines, lines)
+
+    triggers: list[str] = []
+    if settled_count > 5000:
+        triggers.append(f"settled_count={settled_count} > 5000 (admit settled scan)")
+    if settled_scan_ms > 100.0:
+        triggers.append(f"settled_scan_ms={settled_scan_ms:.1f} > 100 ms (admit settled scan)")
+    return {
+        "present": True,
+        "store_root": str(store.root),
+        "settled_count": settled_count,
+        "settled_scan_ms": settled_scan_ms,
+        "total_cards": total_cards,
+        "material_count": len(cards_per_material),
+        "max_cards_per_material": max_cards_per_material,
+        "max_log_lines": max_log_lines,
+        "triggers": triggers,
+    }
+
+
+def _median_nested_dict(samples: list[dict], outer_key: str) -> dict[str, float]:
+    keys: set[str] = set()
+    for row in samples:
+        keys.update(row.get(outer_key, {}))
+    return {
+        key: statistics.median(row[outer_key].get(key, 0.0) for row in samples)
+        for key in sorted(keys)
+    }
+
+
+def _median_receipt_passes(samples: list[dict]) -> dict[str, dict[str, float | int]]:
+    order: list[str] = []
+    for row in samples:
+        for key in row.get("receipt_passes", {}):
+            if key not in order:
+                order.append(key)
+    medians: dict[str, dict[str, float | int]] = {}
+    for key in order:
+        calls = [int(row["receipt_passes"].get(key, {}).get("calls", 0)) for row in samples]
+        secs = [float(row["receipt_passes"].get(key, {}).get("seconds", 0.0)) for row in samples]
+        medians[key] = {
+            "calls": int(statistics.median(calls)),
+            "seconds": statistics.median(secs),
+        }
+    return medians
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--skip-mutations", action="store_true")
+    parser.add_argument("--write-path", action="store_true",
+                        help="benchmark the write-path validation and shadow steps")
+    parser.add_argument("--root", default=None,
+                        help="repository root to benchmark (default: repo owning this script)")
     parser.add_argument("--out", default=None)
     parser.add_argument("--sample", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--mutate", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--write-path-sample", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    target_root = Path(args.root).resolve() if args.root else ROOT
     if args.sample:
         print(json.dumps(cold_sample()))
         return
     if args.mutate:
         print(json.dumps(mutation_worker()))
         return
+    if args.write_path_sample:
+        print(json.dumps(write_path_sample(target_root)))
+        return
     if args.samples < 1:
         parser.error("--samples must be positive")
+
+    if args.write_path:
+        _run_write_path(target_root, args)
+        return
 
     samples = [
         json.loads(subprocess.check_output(
@@ -426,11 +689,10 @@ def main() -> None:
         for _ in range(args.samples)
     ]
     first = samples[0]
-    if any(row["issues"] != first["issues"]
-           or row["output_sha256"] != first["output_sha256"]
-           for row in samples):
-        raise SystemExit(
-            "repository or output changed between samples; repeat the benchmark")
+    disagreement = _format_disagreement(
+        samples, issue_keys=("issues",), check_outputs=True)
+    if disagreement is not None:
+        raise SystemExit(disagreement)
     if not all(row["warm_identical"] for row in samples):
         raise SystemExit("warm regeneration disagreed with cold; investigate")
 
@@ -458,6 +720,77 @@ def main() -> None:
 
     _print_summary(report)
     print(f"\nJSON report: {out}")
+
+
+def _run_write_path(target_root: Path, args: argparse.Namespace) -> None:
+    samples = [
+        json.loads(subprocess.check_output(
+            [sys.executable, __file__, "--write-path-sample", "--root", str(target_root)],
+            cwd=ROOT, text=True))
+        for _ in range(args.samples)
+    ]
+    disagreement = _format_disagreement(
+        samples, issue_keys=("issues", "shadow_issues"), check_outputs=False)
+    if disagreement is not None:
+        raise SystemExit(disagreement)
+    first = samples[0]
+    report = {
+        "mode": "write-path",
+        "root": str(target_root),
+        "samples": args.samples,
+        "shadow_entries": first["shadow_entries"],
+        "receipt_count": first["receipt_count"],
+        "issue_count": len(first["issues"]),
+        "median_seconds": _median_nested_dict(samples, "seconds"),
+        "median_validator_timings": _median_nested_dict(samples, "validator_timings"),
+        "median_receipt_passes": _median_receipt_passes(samples),
+        "reading_memory": _reading_memory_triggers(target_root),
+    }
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    out = Path(args.out) if args.out else Path(f"/tmp/write-path-benchmark-{stamp}.json")
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    _print_write_path_summary(report)
+    print(f"\nJSON report: {out}")
+
+
+def _print_write_path_summary(report: dict) -> None:
+    med = report["median_seconds"]
+    print("== Write-path benchmark ==")
+    print(f"root:     {report['root']}")
+    print(f"samples:  {report['samples']}  receipts: {report['receipt_count']}  issues: {report['issue_count']}")
+    print(f"canonical_fingerprint: {med['canonical_fingerprint']:.2f} s")
+    print(f"observe_inputs:        {med['observe_inputs']:.2f} s")
+    print(f"staged_shadow copy:    {med['staged_shadow_copy']:.2f} s ({report['shadow_entries']} entries)")
+    print(f"shadow total:          {med['shadow_total']:.2f} s (validate {med['shadow_validate']:.2f} s)")
+    print(f"perimeter + tree:      {med['real_perimeter_errors'] + med['real_tree_errors']:.2f} s")
+    print(f"load_repo:             {med['load_repo']:.2f} s")
+    print(f"validate (real):       {med['validate']:.2f} s")
+
+    print("\nValidator.timings (median s):")
+    timings = sorted(report["median_validator_timings"].items(), key=lambda item: -item[1])
+    total_v = sum(v for _, v in timings) or 1.0
+    for name, sec in timings[:10]:
+        print(f"  {sec:6.2f} s  {100.0 * sec / total_v:5.1f}%  {name}")
+
+    print("\ncheck_transaction_receipts passes (median s):")
+    for name, stats in report["median_receipt_passes"].items():
+        print(f"  {stats['seconds']:6.2f} s  x{stats['calls']:>4}  {name}")
+
+    rm = report["reading_memory"]
+    print("\nReading-memory triggers (F6):")
+    if not rm["present"]:
+        print(f"  reading-memory absent ({rm['store_root']})")
+    else:
+        print(
+            f"  settled: {rm['settled_count']} rows ({rm['settled_scan_ms']:.1f} ms)  "
+            f"cards: {rm['total_cards']} across {rm['material_count']} materials "
+            f"(max {rm['max_cards_per_material']})  max_log_lines: {rm['max_log_lines']}"
+        )
+        if rm["triggers"]:
+            for trigger in rm["triggers"]:
+                print(f"  TRIGGER FIRED: {trigger}")
+        else:
+            print("  triggers: OK (below thresholds: >5000 settled or >100 ms)")
 
 
 def _print_summary(report: dict) -> None:

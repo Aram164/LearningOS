@@ -589,6 +589,15 @@ def test_generated_parser_matches_baseline_structure():
     json_action = next(action for action in baseline["subparsers"]["health-report"]["actions"] if action["dest"] == "json")
     for command in ("validate", "generate"):
         expected["subparsers"][command]["actions"].append(copy.deepcopy(json_action))
+    # F5a adds bounded paging options to `related` (same shape as `unit-list`).
+    related_schema = json.loads(
+        (BASELINE_PATH.parents[2] / "system" / "schema" / "requests" / "related.read.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    unit_window_actions = copy.deepcopy(baseline["subparsers"]["unit-list"]["actions"][-3:])
+    for window_action in unit_window_actions:
+        window_action["help"] = related_schema["properties"][window_action["dest"]]["description"]
+    expected["subparsers"]["related"]["actions"].extend(unit_window_actions)
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -723,6 +732,22 @@ def test_corpus_parity():
             recorded = {"namespace": _normalize_namespace(recorded["namespace"])}
         if added_json:
             recorded["namespace"]["json"] = True
+        if argv and argv[0] == "related":
+            if "namespace" in recorded:
+                recorded["namespace"].setdefault("offset", 0)
+                recorded["namespace"].setdefault("limit", 20)
+                recorded["namespace"].setdefault("expected_snapshot", None)
+            elif "error" in recorded:
+                recorded = copy.deepcopy(recorded)
+                prefix, separator, body = recorded["error"]["stderr"].partition(
+                    "los related: error:")
+                assert separator and prefix.startswith("usage: los related")
+                subparsers_action = next(
+                    action for action in parser._actions
+                    if isinstance(action, argparse._SubParsersAction))
+                usage = subparsers_action.choices["related"].format_usage()
+                recorded["error"]["stderr"] = usage + separator + body
+                recorded["error"]["first_line"] = usage.strip().splitlines()[0]
         if "namespace" in recorded and "namespace" in actual:
             if recorded["namespace"] != actual["namespace"]:
                 failures.append(f"case {index} argv={argv}: namespace differs")

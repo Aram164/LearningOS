@@ -1,5 +1,13 @@
 schema: 1
 approvals:
+  - key: cli.related
+    change: changed
+    plan_ref: "outputs/2026-12-06-scalability-assessment-review/FIX-PLAN.md"
+    pre_approved_by: "Aram 2026-12-06: execute the plan (F5a paging on related.read)"
+  - key: request_schemas.related.read.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-06-scalability-assessment-review/FIX-PLAN.md"
+    pre_approved_by: "Aram 2026-12-06: execute the plan (F5a paging on related.read)"
   - key: request_schemas.resume.read.schema.json
     change: changed
     plan_ref: "outputs/2026-11-18-streamlining-plan/PLAN.md"
