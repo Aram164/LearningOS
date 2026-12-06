@@ -90,8 +90,8 @@ bridges:
   changes: AML continues to a full layerwise dz/dW/db/da derivation; SaD emphasizes an overview and focused ReLU task. Neither extension follows from this bridge.
   conditions: [specified differentiable graph and loss, no worked solution shown]
   source: knowledge/notes/cross-domain/note-aml-sad-master-wiring.md
-  source_sha256: sha256:0600bb48b0bbf14312044811442615b20a6e1bc9924c2fc86b7a5f9ff90fe245
-  review: {state: reviewed, reviewed_by: codex-ability-review-agent, reviewed_on: '2026-09-23'}
+  source_sha256: sha256:2e10e08d1f26f112057c006347aaf2b94caddceb37772a693afcdc2d99dd341f
+  review: {state: reviewed, reviewed_by: 'claude-ability-review-agent, approved by Aram', reviewed_on: '2026-12-06'}
 - from: ability-sad-backprop-local
   to: ability-aml-backprop-layerwise
   kind: extension
@@ -99,8 +99,8 @@ bridges:
   changes: The AML target requires every layer's dz, dW, db, and da plus a parameter update, demonstrated separately.
   conditions: [specified network activation loss parameters and input]
   source: knowledge/notes/cross-domain/note-aml-sad-master-wiring.md
-  source_sha256: sha256:0600bb48b0bbf14312044811442615b20a6e1bc9924c2fc86b7a5f9ff90fe245
-  review: {state: reviewed, reviewed_by: codex-ability-review-agent, reviewed_on: '2026-09-23'}
+  source_sha256: sha256:2e10e08d1f26f112057c006347aaf2b94caddceb37772a693afcdc2d99dd341f
+  review: {state: reviewed, reviewed_by: 'claude-ability-review-agent, approved by Aram', reviewed_on: '2026-12-06'}
 - from: ability-sad-ols-simple
   to: ability-aml-ols-simple
   kind: equivalence
