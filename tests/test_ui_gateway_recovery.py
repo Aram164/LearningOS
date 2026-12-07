@@ -314,3 +314,87 @@ def test_system_check_refuses_when_required_harness_is_missing(
         timeout=60,
     )
     assert ok_proc.returncode == 0, ok_proc.stdout + ok_proc.stderr
+
+
+def test_replay_only_distinguishes_committed_current_stale_and_conflict_without_writes(
+    repo_root: Path, tmp_path: Path,
+):
+    """R01 Core boundary: --replay-only classifies current/stale miss vs IDEMPOTENCY_CONFLICT
+    without creating receipts, idempotency entries, session ledger entries, or inbox files.
+    """
+    from conftest import build_mini_repo
+
+    from learning_os.app.gateway import intent_sha256
+
+    mini = build_mini_repo(tmp_path / "r01-core-boundary")
+
+    def generate() -> str:
+        gen = subprocess.run(
+            [sys.executable, str(repo_root / "tools/los.py"), "--root", str(mini), "generate"],
+            cwd=repo_root, text=True, capture_output=True, timeout=60,
+        )
+        assert gen.returncode == 0, gen.stderr or gen.stdout
+        return json.loads((mini / "generated/manifest.json").read_text(encoding="utf-8"))["_generated"]["snapshot_id"]
+
+    def envelope(snapshot_id: str, key: str, text: str) -> dict:
+        payload = {"text": text}
+        revisions = {f"capture-request:{key}": 0}
+        env = {
+            "schema_version": 2,
+            "request_id": f"req-{key}",
+            "idempotency_key": key,
+            "capability": "capture.create",
+            "channel": "ui",
+            "expected_snapshot": snapshot_id,
+            "expected_revisions": revisions,
+            "payload": payload,
+            "approval": {"kind": "direct-user-gesture", "subject_sha256": ""},
+        }
+        env["approval"]["subject_sha256"] = intent_sha256(env)
+        return env
+
+    def dispatch(env: dict, replay_only: bool) -> subprocess.CompletedProcess[str]:
+        cmd = [
+            sys.executable, str(repo_root / "tools/los.py"), "--root", str(mini),
+            "ui-capability", "capture.create", "--payload-file", "-",
+        ]
+        if replay_only:
+            cmd.append("--replay-only")
+        return subprocess.run(cmd, cwd=repo_root, input=json.dumps(env), text=True, capture_output=True, timeout=60)
+
+    snap0 = generate()
+
+    # 1. Absent + current guards -> UNCONFIRMED with receipt_absent=True, guards_current=True, 0 writes.
+    e_miss = envelope(snap0, "r01-miss-001", "never sent")
+    res_miss = dispatch(e_miss, replay_only=True)
+    assert res_miss.returncode == 2
+    body_miss = json.loads(res_miss.stdout)
+    assert body_miss["error"]["code"] == "UNCONFIRMED"
+    assert body_miss["error"]["details"]["receipt_absent"] is True
+    assert body_miss["error"]["details"]["guards_current"] is True
+    assert not list((mini / "work/inbox").glob("*.md"))
+    assert not list((mini / "operations/transactions").glob("transaction-*.yaml"))
+
+    # 2. Commit one real write, advancing snapshot -> stale envelope returns guards_current=False.
+    e_commit = envelope(snap0, "r01-commit-001", "committed first")
+    res_commit = dispatch(e_commit, replay_only=False)
+    assert res_commit.returncode == 0, res_commit.stderr or res_commit.stdout
+    inbox_before = sorted(p.name for p in (mini / "work/inbox").iterdir())
+    tx_before = sorted(p.name for p in (mini / "operations/transactions").glob("transaction-*.yaml"))
+
+    res_stale = dispatch(e_miss, replay_only=True)
+    assert res_stale.returncode == 2
+    body_stale = json.loads(res_stale.stdout)
+    assert body_stale["error"]["code"] == "UNCONFIRMED"
+    assert body_stale["error"]["details"]["receipt_absent"] is True
+    assert body_stale["error"]["details"]["guards_current"] is False
+
+    # 3. IDEMPOTENCY_CONFLICT on --replay-only when same key carries different payload -> typed conflict, 0 mutations.
+    e_conflict = envelope(snap0, "r01-commit-001", "tampered second text")
+    res_conflict = dispatch(e_conflict, replay_only=True)
+    assert res_conflict.returncode == 2
+    body_conflict = json.loads(res_conflict.stdout)
+    assert body_conflict["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+    assert sorted(p.name for p in (mini / "work/inbox").iterdir()) == inbox_before
+    assert sorted(p.name for p in (mini / "operations/transactions").glob("transaction-*.yaml")) == tx_before
