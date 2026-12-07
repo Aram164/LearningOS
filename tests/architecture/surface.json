@@ -1781,6 +1781,19 @@
     "action": "store_true",
     "choices": null,
     "default_repr": "False",
+    "dest": "skip_plugin_state",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--skip-plugin-state"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
     "dest": "stdout",
     "metavar": null,
     "nargs": 0,
@@ -10503,7 +10516,7 @@
   "ai-action.status.schema.json": "d565688b9d17bb9edae8ccbd33b2ed861888b11d58620e50714fcdecf4badc7a",
   "atlas.context.schema.json": "42b246c8802a6b368c2f85227a9e421429bcc3baaac8163dea8f4d32b5d42c0a",
   "atlas.question.save.schema.json": "745f0ed33c7e8750bfdd11b81546ecf584138b4f9ba5b7ff3411d03f581d6239",
-  "backup.manifest.schema.json": "b87b6cc870dd902051b08848ca5fdefcf4a6a3cbf9fd1f34546ec8d52b2746f6",
+  "backup.manifest.schema.json": "b92ee82beeaf46761c6926c7a92f686bc8a7979106e8f6b7226dfd0e86d43532",
   "backup.verify.schema.json": "15e2ded47137de8145490c2999a68a7419d0f980942972685b848fde6d718a72",
   "capabilities.read.schema.json": "2f5954b260d02f93171aec8dbddfdb0521a352a0cea7519e06050048a0c78bde",
   "capture.create.schema.json": "4d9e18d7a336c8d50d25d2a531c6906fe4bb5ba3706bcc04473b2a000e0f41db",

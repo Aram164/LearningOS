@@ -30,14 +30,33 @@
     },
     "plugin_state": {
       "type": "object",
-      "description": "Vault plugin-state coverage (P2b). Optional so pre-coverage manifests stay valid; when present, declared is true and present records whether the vault state file was inventoried.",
+      "description": "Vault plugin-state coverage (P2b / R07). Optional so pre-coverage manifests stay valid; when present, declared is true and present records whether the vault state file was inventoried. coverage='excluded-by-operator' records an explicit --skip-plugin-state canonical-only degraded backup.",
       "additionalProperties": false,
       "required": ["path", "declared", "present"],
       "properties": {
         "path": {"const": ".obsidian/plugins/learningos-ui/data.json"},
         "declared": {"const": true},
-        "present": {"type": "boolean"}
-      }
+        "present": {"type": "boolean"},
+        "coverage": {"const": "excluded-by-operator"},
+        "reason": {
+          "type": "string",
+          "enum": [
+            "operator-skipped",
+            "operator-skipped-credential-bearing",
+            "operator-skipped-malformed"
+          ]
+        }
+      },
+      "dependentRequired": {
+        "coverage": ["reason"],
+        "reason": ["coverage"]
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"coverage": {"const": "excluded-by-operator"}}, "required": ["coverage"]},
+          "then": {"properties": {"present": {"const": false}}}
+        }
+      ]
     },
     "materials_aliases": {
       "type": "object",

@@ -90,6 +90,27 @@
         "envelope_owned": false
       }
     },
+    "skip_plugin_state": {
+      "type": "boolean",
+      "description": "exclude vault plugin data.json and record a canonical-only degraded backup",
+      "x-los-cli": {
+        "flags": [
+          "--skip-plugin-state"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "json": {
       "type": "boolean",
       "description": "==SUPPRESS==",

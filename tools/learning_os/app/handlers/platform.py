@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from learning_os.app.admin import masters_planning
 from learning_os.app.backup_manifest import (
@@ -312,8 +313,13 @@ def backup_manifest(ctx: OpContext, req: dict) -> Result:
         materials_root=(Path(req.get("materials_root")).expanduser()
                         if req.get("materials_root") else None),
     )
+    skip_plugin_state = bool(req.get("skip_plugin_state"))
     manifest = build_backup_manifest(
-        root, ui_root=authorities["ui"], materials_root=authorities["materials"])
+        root,
+        ui_root=authorities["ui"],
+        materials_root=authorities["materials"],
+        skip_plugin_state=skip_plugin_state,
+    )
     if req.get("out"):
         target = Path(req.get("out")).expanduser()
         resolved = target.resolve()
@@ -329,13 +335,16 @@ def backup_manifest(ctx: OpContext, req: dict) -> Result:
         _atomic_text(guarded_target, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
         if req.get("stdout"):
             return Result(manifest)
-        return Result({
+        summary: dict[str, Any] = {
             "ok": True,
             "out": str(resolved),
             "roots": manifest["roots"],
             "entries": len(manifest["entries"]),
             "aggregate_sha256": manifest["aggregate_sha256"],
-        })
+        }
+        if skip_plugin_state:
+            summary["plugin_state"] = manifest["plugin_state"]
+        return Result(summary)
     if req.get("stdout"):
         return Result(manifest)
     size_kb = len(json.dumps(manifest, ensure_ascii=False).encode("utf-8")) / 1024

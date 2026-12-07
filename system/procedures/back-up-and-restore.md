@@ -40,7 +40,11 @@ Take the backup:
    command refuses a path inside any backed-up root, writes atomically,
    and prints a short summary (roots, entry count, aggregate digest,
    path) instead of the megabyte of JSON — the full manifest stays
-   available behind the explicit `--stdout` flag;
+   available behind the explicit `--stdout` flag. If plugin `data.json`
+   holds credentials or malformed JSON and you intentionally want a
+   canonical-only degraded backup without plugin state, pass
+   `--skip-plugin-state` (`plugin_state.coverage: "excluded-by-operator"`,
+   excluded from inventory and restore);
 2. copy the three roots beside the manifest (`cp -a` each authority);
    recovery pairs the restored data with a Core checkout at the commit
    the manifest's `provenance` records;

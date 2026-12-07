@@ -598,6 +598,18 @@ def test_generated_parser_matches_baseline_structure():
     for window_action in unit_window_actions:
         window_action["help"] = related_schema["properties"][window_action["dest"]]["description"]
     expected["subparsers"]["related"]["actions"].extend(unit_window_actions)
+    # R07 adds explicit degraded-backup opt-out `--skip-plugin-state` to `backup-manifest`.
+    backup_schema = json.loads(
+        (BASELINE_PATH.parents[2] / "system" / "schema" / "requests" / "backup.manifest.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    backup_actions = expected["subparsers"]["backup-manifest"]["actions"]
+    skip_action = copy.deepcopy(next(a for a in backup_actions if a["dest"] == "stdout"))
+    skip_action["option_strings"] = ["--skip-plugin-state"]
+    skip_action["dest"] = "skip_plugin_state"
+    skip_action["help"] = backup_schema["properties"]["skip_plugin_state"]["description"]
+    json_idx = next(i for i, a in enumerate(backup_actions) if a["dest"] == "json")
+    backup_actions.insert(json_idx, skip_action)
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -732,22 +744,16 @@ def test_corpus_parity():
             recorded = {"namespace": _normalize_namespace(recorded["namespace"])}
         if added_json:
             recorded["namespace"]["json"] = True
-        if argv and argv[0] == "related":
+        if argv and argv[0] in ("related", "backup-manifest"):
             if "namespace" in recorded:
-                recorded["namespace"].setdefault("offset", 0)
-                recorded["namespace"].setdefault("limit", 20)
-                recorded["namespace"].setdefault("expected_snapshot", None)
+                if argv[0] == "related":
+                    recorded["namespace"].setdefault("offset", 0)
+                    recorded["namespace"].setdefault("limit", 20)
+                    recorded["namespace"].setdefault("expected_snapshot", None)
+                else:
+                    recorded["namespace"].setdefault("skip_plugin_state", False)
             elif "error" in recorded:
-                recorded = copy.deepcopy(recorded)
-                prefix, separator, body = recorded["error"]["stderr"].partition(
-                    "los related: error:")
-                assert separator and prefix.startswith("usage: los related")
-                subparsers_action = next(
-                    action for action in parser._actions
-                    if isinstance(action, argparse._SubParsersAction))
-                usage = subparsers_action.choices["related"].format_usage()
-                recorded["error"]["stderr"] = usage + separator + body
-                recorded["error"]["first_line"] = usage.strip().splitlines()[0]
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
             if recorded["namespace"] != actual["namespace"]:
                 failures.append(f"case {index} argv={argv}: namespace differs")
@@ -777,8 +783,21 @@ def test_capability_schema_check_passes():
     assert generate_capability_schemas.main(["--check"]) == 0, FIX
 
 
+def _normalize_error_usage(parser, recorded, command: str):
+    """Rewrite only the generated subcommand usage prefix after adding declared flags."""
+    prefix, separator, body = recorded["error"]["stderr"].partition(f"los {command}: error:")
+    assert separator and prefix.startswith(f"usage: los {command}")
+    subparsers_action = next(
+        action for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction))
+    usage = subparsers_action.choices[command].format_usage()
+    recorded["error"]["stderr"] = usage + separator + body
+    recorded["error"]["first_line"] = usage.strip().splitlines()[0]
+    return recorded
+
+
 def _normalize_claim_surface_observation(parser, argv, recorded):
-    """Keep old-source observations; account only for the five added fields.
+    """Keep old-source observations; account only for declared option additions.
 
     Changed command declarations own their usage prefix. Error bodies, exits,
     stdout and all historical argument values remain exact.
@@ -789,35 +808,25 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
                  "route-patch": {"claim_evidence": None},
                  "material-span": {"material": None, "file_sha256": None},
                  # Plan C: the hook-injected study scope.
-                 "material-context": {"session": None}}
+                 "material-context": {"session": None},
+                 # R07: canonical-only degraded backup flag.
+                 "backup-manifest": {"skip_plugin_state": False}}
     if command not in additions:
         return result
     if "namespace" in result:
         for name, default in additions[command].items():
             assert name not in result["namespace"], (command, name)
             result["namespace"][name] = default
-    elif command in ("material-span", "material-context"):
-        # Plan A step 2 and Plan C changed the usage line; the error body stays exact.
-        prefix, separator, body = result["error"]["stderr"].partition(
-            f"los {command}: error:")
-        assert separator and prefix.startswith(f"usage: los {command}")
-        action = next(action for action in parser._actions
-                      if isinstance(action, argparse._SubParsersAction))
-        usage = action.choices[command].format_usage()
-        result["error"]["stderr"] = usage + separator + body
-        result["error"]["first_line"] = usage.strip().splitlines()[0]
+    elif command in ("material-span", "material-context", "backup-manifest"):
+        # Added options changed the usage line; the error body stays exact.
+        _normalize_error_usage(parser, result, command)
     elif command == "goal":
         frozen_error_cases = {
             ("goal", "X", "--reject", "--reject", "--defer"),
             ("goal", "X", "--reject", "--reviewed-sha256", "ab" * 32),
         }
         assert tuple(argv) in frozen_error_cases
-        prefix, separator, body = result["error"]["stderr"].partition("los goal: error:")
-        assert separator and prefix.startswith("usage: los goal")
-        action = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
-        usage = action.choices[command].format_usage()
-        result["error"]["stderr"] = usage + separator + body
-        result["error"]["first_line"] = usage.strip().splitlines()[0]
+        _normalize_error_usage(parser, result, command)
     return result
 
 

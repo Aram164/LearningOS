@@ -2884,3 +2884,198 @@ def test_backup_manifest_refuses_non_directory_materials_flat(mini_repo, tmp_pat
 
     with pytest.raises(BackupManifestError, match=r"\.flat|alias"):
         build_backup_manifest(mini_repo, ui_root=ui, materials_root=materials)
+
+
+@pytest.mark.parametrize(("raw_bytes", "reason"), [
+    (b'{"API-Key":"synthetic"}', "credential-bearing"),
+    (b'{"uiDrafts":{"nested":[{"bearer_token":"synthetic"}]}}', "credential-bearing"),
+    (json.dumps({"gatewayRecoveryArchive": [{"envelope_json": json.dumps({
+        "payload": {"items": [{"clientSecret": "synthetic"}]},
+    })}]}).encode("utf-8"), "credential-bearing"),
+    (b'{"uiDrafts":{"count":NaN}}', "malformed"),
+    (b'{"uiDrafts":{"count":Infinity}}', "malformed"),
+    (b'{"uiDrafts":{}}{}', "malformed"),
+    (b'\xff\xfe{"uiDrafts":{}}', "malformed"),
+    (b'{"gatewayRecovery":{"envelope_json":"{\\"x\\":1,\\"x\\":2}"}}', "malformed"),
+    (("{" + '"a":' * 1500 + "1" + "}" * 1500).encode("utf-8"), "malformed"),
+])
+def test_backup_refuses_adversarial_plugin_state_variants(mini_repo, tmp_path, raw_bytes, reason):
+    """R07: separator/case variants, archive envelopes, NaN, invalid UTF-8, deep nesting."""
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+    state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_bytes(raw_bytes)
+    with pytest.raises(BackupManifestError, match=reason):
+        build_backup_manifest(mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
+
+
+def test_backup_allows_benign_domain_keys_and_secret_prose(mini_repo, tmp_path):
+    """R07: benign domain tokens and draft prose words must not false-positive."""
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+    state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "uiDrafts": {
+            "inbox": {"title": "Note about apiKey in HTTP", "text": "bearer_token tutorial prose"},
+            "doneWhen": {"unit-tokenization": {"criterion-1-key": True}},
+        },
+        "primaryKey": "ok",
+    }
+    state_path.write_text(json.dumps(payload), encoding="utf-8")
+    manifest = build_backup_manifest(mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
+    assert manifest["plugin_state"]["present"] is True
+    assert ("core", ".obsidian/plugins/learningos-ui/data.json") in {
+        (row["root"], row["path"]) for row in manifest["entries"]
+    }
+
+
+@pytest.mark.parametrize(("setup_kind", "expected_reason"), [
+    ("absent", "operator-skipped"),
+    ("clean", "operator-skipped"),
+    ("credential", "operator-skipped-credential-bearing"),
+    ("malformed", "operator-skipped-malformed"),
+    ("symlink", "operator-skipped-malformed"),
+])
+def test_backup_manifest_skip_plugin_state_produces_verifiable_degraded_backup(
+    mini_repo, tmp_path, setup_kind, expected_reason
+):
+    """R07: --skip-plugin-state explicitly excludes plugin state across core+materials+ui+reading-memory."""
+    from learning_os.store.materials.reading_cards import store_root
+
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+    rm_root = store_root(mini_repo)
+    (rm_root / "cards").mkdir(parents=True, exist_ok=True)
+    (rm_root / "cards/card-1.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
+    try:
+        if setup_kind == "clean":
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(json.dumps({"uiDrafts": {"inbox": {"title": "ok"}}}), encoding="utf-8")
+        elif setup_kind == "credential":
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text('{"apiKey":"SYNTHETIC_SECRET_VALUE_999"}', encoding="utf-8")
+        elif setup_kind == "malformed":
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text('{"uiDrafts":', encoding="utf-8")
+        elif setup_kind == "symlink":
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            outside = tmp_path / "outside.json"
+            outside.write_text('{"uiDrafts":{}}', encoding="utf-8")
+            state_path.symlink_to(outside)
+
+        manifest_out = tmp_path / "degraded-manifest.json"
+        cli = run_los(
+            mini_repo, "backup-manifest",
+            "--ui-root", str(roots["ui"]),
+            "--materials-root", str(roots["materials"]),
+            "--skip-plugin-state",
+            "--out", str(manifest_out),
+        )
+        assert cli.returncode == 0, cli.stderr
+        assert "SYNTHETIC_SECRET_VALUE_999" not in cli.stdout
+        summary = json.loads(cli.stdout)
+        assert summary["ok"] is True
+        assert summary["plugin_state"] == {
+            "path": ".obsidian/plugins/learningos-ui/data.json",
+            "declared": True,
+            "present": False,
+            "coverage": "excluded-by-operator",
+            "reason": expected_reason,
+        }
+
+        manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
+        assert "SYNTHETIC_SECRET_VALUE_999" not in manifest_out.read_text(encoding="utf-8")
+        assert manifest["plugin_state"] == summary["plugin_state"]
+        assert set(manifest["roots"]) == {"core", "materials", "reading-memory", "ui"}
+        assert ("core", ".obsidian/plugins/learningos-ui/data.json") not in {
+            (row["root"], row["path"]) for row in manifest["entries"]
+        }
+
+        restore = tmp_path / "restore"
+        _restore_from_inventory(manifest, {
+            "core": (mini_repo, restore / "core"),
+            "ui": (roots["ui"], restore / "ui"),
+            "materials": (roots["materials"], restore / "materials"),
+            "reading-memory": (rm_root, store_root(restore / "core")),
+        })
+        assured = verify_restored_system(
+            mini_repo, manifest, restored_core=restore / "core",
+            restored_ui=restore / "ui", restored_materials=restore / "materials",
+        )
+        assert assured["ok"], assured["checks"]
+        cov = {c["id"]: c for c in assured["checks"]}["plugin-state-coverage"]
+        assert cov["ok"] is True
+        assert cov["detail"]["state"] == "excluded-by-operator"
+        assert cov["detail"]["reason"] == expected_reason
+        assert cov["detail"]["degraded"] is True
+
+        # Tamper 1: planting data.json in restored tree fails both verifiers.
+        sneaked = restore / "core/.obsidian/plugins/learningos-ui/data.json"
+        sneaked.parent.mkdir(parents=True, exist_ok=True)
+        sneaked.write_text('{"uiDrafts":{}}', encoding="utf-8")
+        sneaked_checksum = verify_backup_manifest(
+            mini_repo, manifest, restored_core=restore / "core",
+            restored_ui=restore / "ui", restored_materials=restore / "materials",
+        )
+        assert not sneaked_checksum["ok"]
+        assert any(
+            i["issue"] == "unaccounted" and i["path"] == ".obsidian/plugins/learningos-ui/data.json"
+            for i in sneaked_checksum["issues"]
+        )
+        sneaked_full = verify_restored_system(
+            mini_repo, manifest, restored_core=restore / "core",
+            restored_ui=restore / "ui", restored_materials=restore / "materials",
+        )
+        assert not sneaked_full["ok"]
+        from learning_os.app.backup_manifest import _plugin_state_coverage
+        sneaked_cov = _plugin_state_coverage(manifest, restore / "core")
+        assert not sneaked_cov["ok"] and sneaked_cov["detail"]["state"] == "present-while-excluded"
+
+        # Tamper 2: planting a symlinked data.json fails both checksums (symlink traversal) and coverage.
+        sneaked.unlink()
+        sneaked.symlink_to(tmp_path / "target.json")
+        with pytest.raises(BackupManifestError, match="traverses a symlink"):
+            verify_backup_manifest(
+                mini_repo, manifest, restored_core=restore / "core",
+                restored_ui=restore / "ui", restored_materials=restore / "materials",
+            )
+        symlink_cov = _plugin_state_coverage(manifest, restore / "core")
+        assert not symlink_cov["ok"] and symlink_cov["detail"]["state"] == "present-while-excluded"
+
+        # Tamper 2b: planting a directory at data.json still fails checksums and coverage.
+        sneaked.unlink()
+        sneaked.mkdir()
+        dir_check = verify_backup_manifest(
+            mini_repo, manifest, restored_core=restore / "core",
+            restored_ui=restore / "ui", restored_materials=restore / "materials",
+        )
+        assert not dir_check["ok"]
+        assert any(i["issue"] == "excluded-plugin-state-present" for i in dir_check["issues"])
+        dir_cov = _plugin_state_coverage(manifest, restore / "core")
+        assert not dir_cov["ok"] and dir_cov["detail"]["state"] == "present-while-excluded"
+        sneaked.rmdir()
+
+        # Tamper 3: claiming excluded-by-operator while keeping data.json in entries fails both.
+        listed_tamper = {
+            **manifest,
+            "entries": [*manifest["entries"], {
+                "root": "core",
+                "path": ".obsidian/plugins/learningos-ui/data.json",
+                "size": 2,
+                "sha256": "sha256:" + hashlib.sha256(b"{}").hexdigest(),
+            }],
+        }
+        listed_tamper["aggregate_sha256"] = "sha256:" + hashlib.sha256(json.dumps(
+            listed_tamper["entries"], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        assert any(
+            i["issue"] == "excluded-plugin-state-listed"
+            for i in verify_backup_manifest(
+                mini_repo, listed_tamper, restored_core=restore / "core",
+                restored_ui=restore / "ui", restored_materials=restore / "materials",
+            )["issues"]
+        )
+        listed_cov = _plugin_state_coverage(listed_tamper, restore / "core")
+        assert not listed_cov["ok"] and listed_cov["detail"]["state"] == "declaration-inventory-mismatch"
+    finally:
+        shutil.rmtree(rm_root, ignore_errors=True)

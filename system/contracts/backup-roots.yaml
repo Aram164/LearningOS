@@ -64,12 +64,15 @@ roots:
       # missing from this list until #30, and a backup silently shipped without
       # it while reporting success.
       - curriculum/thematic-groups.yaml
-      # Vault plugin state (P2a/P2b): the vault is this checkout, so its
+      # Vault plugin state (P2a/P2b / R07): the vault is this checkout, so its
       # `.obsidian` plugin settings/drafts file belongs to the Core authority.
       # Inventoried as bytes for tamper evidence; restored semantically by
       # the UI restore projection, never as implicit authorization. Any
-      # credential-bearing field is refused at inventory by name
-      # (backup_manifest.py), never silently backed up.
+      # credential-bearing or malformed file is refused at inventory
+      # (backup_manifest.py), never silently backed up. Only when the operator
+      # passes `--skip-plugin-state` is this path excluded for an explicit
+      # canonical-only degraded backup (`plugin_state.coverage:
+      # "excluded-by-operator"`).
       - .obsidian/plugins/learningos-ui/data.json
       - curriculum/quarantine/index.yaml
       - curriculum/quarantine/masters-planning/catalog.yaml

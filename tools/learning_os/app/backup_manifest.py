@@ -43,12 +43,14 @@ SENSITIVE_PLUGIN_STATE_KEYS = {
 
 
 def _plugin_state_coverage(manifest: dict[str, Any], restored_core: Path) -> dict[str, Any]:
-    """Coverage verdict for vault plugin state (P2b).
+    """Coverage verdict for vault plugin state (P2b / R07).
 
     Historical (pre-coverage) manifests stay verifiable and report their
     absence by name; a coverage-era manifest that claims presence must have
     the inventoried entry and the restored bytes (checksums already proved
     their content); presence claimed without an entry is a tampered manifest.
+    An ``excluded-by-operator`` manifest proves the operator omitted plugin
+    state explicitly and rejects a restored tree that still carries it.
     """
     row = next((row for row in manifest["entries"]
                 if row["root"] == "core" and row["path"] == PLUGIN_STATE_PATH), None)
@@ -57,6 +59,38 @@ def _plugin_state_coverage(manifest: dict[str, Any], restored_core: Path) -> dic
         return {"id": "plugin-state-coverage", "ok": row is None,
                 "detail": {"state": "absent-pre-coverage", "path": PLUGIN_STATE_PATH}}
     present = declared.get("present") is True
+    coverage = declared.get("coverage")
+    if coverage == "excluded-by-operator":
+        reason = declared.get("reason") or "operator-skipped"
+        if present or row is not None:
+            return {"id": "plugin-state-coverage", "ok": False,
+                    "detail": {"state": "declaration-inventory-mismatch", "path": PLUGIN_STATE_PATH}}
+        restored = restored_core / PLUGIN_STATE_PATH
+        try:
+            present_at_restore = _inspect_path(restored) is not None
+        except BackupManifestError:
+            present_at_restore = True
+        if present_at_restore:
+            return {"id": "plugin-state-coverage", "ok": False,
+                    "detail": {
+                        "state": "present-while-excluded",
+                        "reason": reason,
+                        "path": PLUGIN_STATE_PATH,
+                        "declared": True,
+                        "present_at_backup": False,
+                        "present_at_restore": True,
+                        "degraded": True,
+                    }}
+        return {"id": "plugin-state-coverage", "ok": True,
+                "detail": {
+                    "state": "excluded-by-operator",
+                    "reason": reason,
+                    "path": PLUGIN_STATE_PATH,
+                    "declared": True,
+                    "present_at_backup": False,
+                    "present_at_restore": False,
+                    "degraded": True,
+                }}
     if present != (row is not None):
         return {"id": "plugin-state-coverage", "ok": False,
                 "detail": {"state": "declaration-inventory-mismatch", "path": PLUGIN_STATE_PATH}}
@@ -92,34 +126,92 @@ def _reject_plugin_json_constant(_value: str) -> Any:
     raise ValueError("non-JSON plugin-state constant")
 
 
+def _read_regular_bytes_nofollow(path: Path) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise BackupManifestError("plugin state is unreadable or malformed") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise BackupManifestError("plugin state is unreadable or malformed")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read()
+    except OSError as exc:
+        raise BackupManifestError("plugin state is unreadable or malformed") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _validate_plugin_state_bytes(raw: bytes) -> None:
+    parse_options = {"object_pairs_hook": _plugin_json_object,
+                     "parse_constant": _reject_plugin_json_constant}
+    parsed = json.loads(raw.decode("utf-8"), **parse_options)
+    if not isinstance(parsed, dict):
+        raise ValueError("plugin state is not an object")
+    pending = [parsed]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "envelope_json":
+                    child = json.loads(child, **parse_options)
+                    if not isinstance(child, dict):
+                        raise ValueError("Gateway envelope is not an object")
+                pending.append(child)
+        elif isinstance(value, list):
+            pending.extend(value)
+
+
 def _check_plugin_state(path: Path, expected_digest: str) -> None:
     # Inspect the exact bytes covered by the inventory, including recovery's
     # serialized Gateway envelope. Draft prose is intentionally opaque text.
     try:
-        raw = path.read_bytes()
+        raw = _read_regular_bytes_nofollow(path)
         if "sha256:" + hashlib.sha256(raw).hexdigest() != expected_digest:
             raise BackupManifestError("plugin state differs from its inventory digest")
-        parse_options = {"object_pairs_hook": _plugin_json_object,
-                         "parse_constant": _reject_plugin_json_constant}
-        parsed = json.loads(raw.decode("utf-8"), **parse_options)
-        if not isinstance(parsed, dict):
-            raise ValueError("plugin state is not an object")
-        pending = [parsed]
-        while pending:
-            value = pending.pop()
-            if isinstance(value, dict):
-                for key, child in value.items():
-                    if key == "envelope_json":
-                        child = json.loads(child, **parse_options)
-                        if not isinstance(child, dict):
-                            raise ValueError("Gateway envelope is not an object")
-                    pending.append(child)
-            elif isinstance(value, list):
-                pending.extend(value)
+        _validate_plugin_state_bytes(raw)
     except BackupManifestError:
         raise
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         raise BackupManifestError("plugin state is unreadable or malformed") from exc
+
+
+def _classify_skipped_plugin_state(root: Path) -> str:
+    """Classify an operator-skipped vault plugin state without leaking values or failing."""
+    cursor = root
+    for segment in PurePosixPath(PLUGIN_STATE_PATH).parts[:-1]:
+        cursor = cursor / segment
+        try:
+            st = cursor.lstat()
+        except FileNotFoundError:
+            return "operator-skipped"
+        except OSError:
+            return "operator-skipped-malformed"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return "operator-skipped-malformed"
+    target = cursor / PurePosixPath(PLUGIN_STATE_PATH).name
+    try:
+        st = target.lstat()
+    except FileNotFoundError:
+        return "operator-skipped"
+    except OSError:
+        return "operator-skipped-malformed"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return "operator-skipped-malformed"
+    try:
+        raw = _read_regular_bytes_nofollow(target)
+        _validate_plugin_state_bytes(raw)
+    except BackupManifestError as exc:
+        if "credential-bearing" in str(exc):
+            return "operator-skipped-credential-bearing"
+        return "operator-skipped-malformed"
+    except (OSError, ValueError, TypeError, RecursionError):
+        return "operator-skipped-malformed"
+    return "operator-skipped"
 
 
 class BackupManifestError(ValueError):
@@ -477,7 +569,9 @@ def _declared_contract_version(root: Path) -> int | None:
 
 
 def _admitted_paths(authority: Path, declared: dict[str, Any],
-                    excluded: set[str]) -> set[str]:
+                    excluded: set[str],
+                    *,
+                    skip_paths: set[str] | None = None) -> set[str]:
     """Every file the backup contract admits under one authority.
 
     Shared by the inventory and by restore verification, because the two must
@@ -485,11 +579,16 @@ def _admitted_paths(authority: Path, declared: dict[str, Any],
     of these rules for the verifier would be the `curriculum/thematic-groups`
     defect again — two lists that must match, discovered when they do not.
     """
+    skipped = skip_paths or set()
     found: set[str] = set()
     for relative in declared["files"]:
+        if _safe_relative(relative).as_posix() in skipped:
+            continue
         path = _inside(authority, relative)
         if _admit_file(authority, path, excluded):
-            found.add(path.relative_to(authority).as_posix())
+            rel = path.relative_to(authority).as_posix()
+            if rel not in skipped:
+                found.add(rel)
     for relative in declared["trees"]:
         # A declaration admits its own path even where a component is an
         # excluded name; the walk below still prunes excluded names, and
@@ -548,6 +647,7 @@ def build_backup_manifest(
     ui_root: Path | None = None,
     materials_root: Path | None = None,
     now: dt.datetime | None = None,
+    skip_plugin_state: bool = False,
 ) -> dict[str, Any]:
     authorities = backup_authorities(
         root, ui_root=ui_root, materials_root=materials_root)
@@ -593,7 +693,9 @@ def build_backup_manifest(
                 if label == READING_MEMORY
                 else contextlib.nullcontext(True)
             ):
-                admitted_before = _admitted_paths(authority, declared, excluded)
+                core_skip = {PLUGIN_STATE_PATH} if (skip_plugin_state and label == "core") else None
+                admitted_before = _admitted_paths(
+                    authority, declared, excluded, skip_paths=core_skip)
                 if label == "ui":
                     shipped_before = read_shipped_assets(authority)
                 if label == "materials":
@@ -617,7 +719,9 @@ def build_backup_manifest(
                 # serialize external writers, so prove the inventoried
                 # set and every hashed file's identity still hold before
                 # any success result can be built from these digests.
-                if _admitted_paths(authority, declared, excluded) != admitted_before:
+                if _admitted_paths(
+                    authority, declared, excluded, skip_paths=core_skip
+                ) != admitted_before:
                     raise _changed_during_inventory(label, "file set changed")
                 if label == "ui" and read_shipped_assets(authority) != shipped_before:
                     raise _changed_during_inventory(label, "plugin assets changed")
@@ -652,8 +756,22 @@ def build_backup_manifest(
         if current != identity:
             raise _changed_during_inventory(label, f"{rel} changed")
     plugin_row = entries.get(("core", PLUGIN_STATE_PATH))
-    if plugin_row is not None:
-        _check_plugin_state(root / PLUGIN_STATE_PATH, plugin_row["sha256"])
+    if skip_plugin_state:
+        plugin_state_meta: dict[str, Any] = {
+            "path": PLUGIN_STATE_PATH,
+            "declared": True,
+            "present": False,
+            "coverage": "excluded-by-operator",
+            "reason": _classify_skipped_plugin_state(root),
+        }
+    else:
+        if plugin_row is not None:
+            _check_plugin_state(root / PLUGIN_STATE_PATH, plugin_row["sha256"])
+        plugin_state_meta = {
+            "path": PLUGIN_STATE_PATH,
+            "declared": True,
+            "present": ("core", PLUGIN_STATE_PATH) in entries,
+        }
     rows = [entries[key] for key in sorted(entries)]
     aggregate = "sha256:" + hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -666,11 +784,7 @@ def build_backup_manifest(
         "roots": sorted(authorities),
         "entries": rows,
         "materials_aliases": verified_aliases,
-        "plugin_state": {
-            "path": PLUGIN_STATE_PATH,
-            "declared": True,
-            "present": ("core", PLUGIN_STATE_PATH) in entries,
-        },
+        "plugin_state": plugin_state_meta,
         "provenance": {
             "core": _git_provenance(root),
             "ui": _git_provenance(ui_root),
@@ -833,6 +947,20 @@ def verify_backup_manifest(
         listed = {row["path"] for row in rows if row["root"] == label}
         for relative in sorted(_admitted_paths(authority, declared, excluded) - listed):
             issues.append({"root": label, "path": relative, "issue": "unaccounted"})
+    plugin_declared = manifest.get("plugin_state")
+    if isinstance(plugin_declared, dict) and plugin_declared.get("coverage") == "excluded-by-operator":
+        if ("core", PLUGIN_STATE_PATH) in set(identities):
+            issues.append({"root": "core", "path": PLUGIN_STATE_PATH,
+                           "issue": "excluded-plugin-state-listed"})
+        try:
+            excluded_restored = _inspect_path(restored_core / PLUGIN_STATE_PATH)
+        except BackupManifestError:
+            excluded_restored = None
+        if excluded_restored is not None and (
+            stat.S_ISLNK(excluded_restored.st_mode) or not stat.S_ISREG(excluded_restored.st_mode)
+        ):
+            issues.append({"root": "core", "path": PLUGIN_STATE_PATH,
+                           "issue": "excluded-plugin-state-present"})
     return {"ok": not issues, "checked": len(manifest["entries"]), "issues": issues}
 
 
