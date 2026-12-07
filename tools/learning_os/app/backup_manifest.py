@@ -36,7 +36,9 @@ READING_MEMORY = "reading-memory"
 #: implicit authorization.
 PLUGIN_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json"
 SENSITIVE_PLUGIN_STATE_KEYS = {
-    "apikey", "api_key", "api-key", "token", "secret", "password", "credentials",
+    "apikey", "token", "accesstoken", "refreshtoken", "authtoken", "bearertoken",
+    "apitoken", "secret", "clientsecret", "apisecret", "password", "passphrase",
+    "credential", "credentials", "authorization", "privatekey", "cookie",
 }
 
 
@@ -48,40 +50,76 @@ def _plugin_state_coverage(manifest: dict[str, Any], restored_core: Path) -> dic
     the inventoried entry and the restored bytes (checksums already proved
     their content); presence claimed without an entry is a tampered manifest.
     """
+    row = next((row for row in manifest["entries"]
+                if row["root"] == "core" and row["path"] == PLUGIN_STATE_PATH), None)
     declared = manifest.get("plugin_state")
     if not isinstance(declared, dict):
-        return {"id": "plugin-state-coverage", "ok": True,
+        return {"id": "plugin-state-coverage", "ok": row is None,
                 "detail": {"state": "absent-pre-coverage", "path": PLUGIN_STATE_PATH}}
-    rows = {(row.get("root"), row.get("path")) for row in manifest.get("entries", [])}
     present = declared.get("present") is True
-    if present and ("core", PLUGIN_STATE_PATH) not in rows:
+    if present != (row is not None):
         return {"id": "plugin-state-coverage", "ok": False,
-                "detail": {"state": "declared-present-but-not-inventoried", "path": PLUGIN_STATE_PATH}}
-    if present:
+                "detail": {"state": "declaration-inventory-mismatch", "path": PLUGIN_STATE_PATH}}
+    if row is not None:
         restored = restored_core / PLUGIN_STATE_PATH
         if not restored.is_file() or restored.is_symlink():
             return {"id": "plugin-state-coverage", "ok": False,
                     "detail": {"state": "missing-in-restore", "path": PLUGIN_STATE_PATH}}
+        try:
+            _check_plugin_state(restored, row["sha256"])
+        except BackupManifestError as exc:
+            return {"id": "plugin-state-coverage", "ok": False,
+                    "detail": {"state": "unsafe-plugin-state", "error": str(exc)}}
         return {"id": "plugin-state-coverage", "ok": True,
                 "detail": {"state": "present", "path": PLUGIN_STATE_PATH}}
     return {"id": "plugin-state-coverage", "ok": True,
             "detail": {"state": "absent-at-backup", "path": PLUGIN_STATE_PATH}}
 
 
-def _refuse_sensitive_plugin_state(root: Path) -> None:
-    path = root / PLUGIN_STATE_PATH
+def _plugin_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        normalized = "".join(char for char in key.lower() if char.isalnum())
+        if normalized in SENSITIVE_PLUGIN_STATE_KEYS:
+            raise BackupManifestError("plugin state carries a credential-bearing field")
+        if key in result:
+            raise ValueError("duplicate plugin-state field")
+        result[key] = value
+    return result
+
+
+def _reject_plugin_json_constant(_value: str) -> Any:
+    raise ValueError("non-JSON plugin-state constant")
+
+
+def _check_plugin_state(path: Path, expected_digest: str) -> None:
+    # Inspect the exact bytes covered by the inventory, including recovery's
+    # serialized Gateway envelope. Draft prose is intentionally opaque text.
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return  # unreadable/malformed state is reported by restore, not hidden here
-    if isinstance(parsed, dict):
-        bad = sorted(key for key in parsed if key.lower() in SENSITIVE_PLUGIN_STATE_KEYS)
-        if bad:
-            raise BackupManifestError(
-                "plugin state carries credential-bearing field(s) "
-                + ", ".join(bad)
-                + "; refusing to back it up under an explicit security policy is required"
-            )
+        raw = path.read_bytes()
+        if "sha256:" + hashlib.sha256(raw).hexdigest() != expected_digest:
+            raise BackupManifestError("plugin state differs from its inventory digest")
+        parse_options = {"object_pairs_hook": _plugin_json_object,
+                         "parse_constant": _reject_plugin_json_constant}
+        parsed = json.loads(raw.decode("utf-8"), **parse_options)
+        if not isinstance(parsed, dict):
+            raise ValueError("plugin state is not an object")
+        pending = [parsed]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if key == "envelope_json":
+                        child = json.loads(child, **parse_options)
+                        if not isinstance(child, dict):
+                            raise ValueError("Gateway envelope is not an object")
+                    pending.append(child)
+            elif isinstance(value, list):
+                pending.extend(value)
+    except BackupManifestError:
+        raise
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        raise BackupManifestError("plugin state is unreadable or malformed") from exc
 
 
 class BackupManifestError(ValueError):
@@ -613,7 +651,9 @@ def build_backup_manifest(
                 label, f"{rel} became unreadable") from exc
         if current != identity:
             raise _changed_during_inventory(label, f"{rel} changed")
-    _refuse_sensitive_plugin_state(root)
+    plugin_row = entries.get(("core", PLUGIN_STATE_PATH))
+    if plugin_row is not None:
+        _check_plugin_state(root / PLUGIN_STATE_PATH, plugin_row["sha256"])
     rows = [entries[key] for key in sorted(entries)]
     aggregate = "sha256:" + hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

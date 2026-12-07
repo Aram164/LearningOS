@@ -192,3 +192,23 @@ exit=1
 $ los validate | tail -n 1
 0 error(s), 13 warning(s) — OK
 ```
+
+## Stage verified plugin state before enabling the UI
+
+Keep Obsidian closed on the restored vault until the copy passes full verification.
+If the manifest reports plugin state present, create the private staging directory
+`.obsidian/plugins/learningos-ui/restore-plugin-state/` inside the restored vault.
+Copy the verified backup manifest there as `manifest.json` and move the restored
+copy of `data.json` from the plugin directory into that staging directory. Leave
+the backup source untouched. Enable the plugin with no active `data.json` in its
+directory. The plugin checks the staged state's inventory digest, verifies the
+restored projection with Core, reconciles the recorded intent, and saves the
+projected settings through its normal settings queue. A subsequent launch with
+an active `data.json` follows ordinary startup.
+
+Use the restore notice and Diagnostics to review the resulting state. Core-proven
+commits become history. A receipt miss with current guards allows an explicit
+retry from Diagnostics. Stale or unverifiable intents remain attached as evidence
+and have no retry action. The staging directory retains the verified input for
+the operator's evidence review. A manifest that predates plugin-state coverage
+provides no plugin state to stage.

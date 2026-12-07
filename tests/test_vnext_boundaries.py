@@ -1361,12 +1361,23 @@ def test_backup_covers_plugin_state_and_reports_coverage(mini_repo, tmp_path):
     assert verdict["ok"] and verdict["detail"]["state"] == "absent-pre-coverage"
 
 
-def test_backup_refuses_credential_bearing_plugin_state(mini_repo, tmp_path):
+@pytest.mark.parametrize(("raw", "reason"), [
+    ('{"apiKey":"synthetic"}', "credential-bearing"),
+    ('{"uiDrafts":{"abilityDrafts":[{"access_token":"synthetic"}]}}', "credential-bearing"),
+    (json.dumps({"gatewayRecovery": {"envelope_json": json.dumps({
+        "payload": {"items": [{"client-secret": "synthetic"}]},
+    })}}), "credential-bearing"),
+    ('{"gatewayRecovery":{"envelope_json":"{incomplete"}}', "malformed"),
+    ('{"uiDrafts":', "malformed"),
+    ('{"uiDrafts":{},"uiDrafts":{}}', "malformed"),
+    ('["unsupported payload"]', "malformed"),
+])
+def test_backup_refuses_credential_bearing_plugin_state(mini_repo, tmp_path, raw, reason):
     roots = _backup_cli_fixture(mini_repo, tmp_path)
     state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
     state_path.parent.mkdir(parents=True)
-    state_path.write_text(json.dumps({"apiKey": "never-back-this-up"}), encoding="utf-8")
-    with pytest.raises(BackupManifestError, match="credential-bearing"):
+    state_path.write_text(raw, encoding="utf-8")
+    with pytest.raises(BackupManifestError, match=reason):
         build_backup_manifest(
             mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
 

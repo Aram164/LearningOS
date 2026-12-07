@@ -89,6 +89,7 @@ from learning_os.store.evidence import (
     replay_for_request,
 )
 from learning_os.store.fingerprint import canonical_fingerprint
+from learning_os.store.revisions import load_revisions
 
 
 @dataclass(frozen=True)
@@ -1017,6 +1018,7 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
     failure: BaseException | None = None
     try:
         with _operator_lock(root):
+            restore_guards_current = False
             try:
                 replay = replay_for_request(root, context)
                 if replay is not None:
@@ -1025,6 +1027,15 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                     _repair_replayed_session_ownership(
                         root, replay,
                         session_id=envelope.get("session_id"))
+                elif replay_only:
+                    # Check the capability payload without invoking its handler.
+                    prepare_dispatch(root, definitions[requested], envelope, payload)
+                    revisions = load_revisions(root)
+                    restore_guards_current = (
+                        envelope["expected_snapshot"] == f"sha256:{canonical_fingerprint(root)}"
+                        and all(revisions.get(artifact, 0) == wanted
+                                for artifact, wanted in envelope["expected_revisions"].items())
+                    )
             except (
                 TransactionIdempotencyConflict,
                 ReplayEvidenceError,
@@ -1058,6 +1069,7 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
                         UNCONFIRMED,
                         "no committed receipt exists for this exact request",
                         retryable=False,
+                        details={"receipt_absent": True, "guards_current": restore_guards_current},
                     ),
                     stage_attrs={"stage": "core.replay"},
                     stdout=stdout, stderr=stderr,
