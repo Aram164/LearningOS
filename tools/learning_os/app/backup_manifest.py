@@ -115,7 +115,7 @@ def _plugin_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     for key, value in pairs:
         normalized = "".join(char for char in key.lower() if char.isalnum())
         if normalized in SENSITIVE_PLUGIN_STATE_KEYS:
-            raise BackupManifestError("plugin state carries a credential-bearing field")
+            raise CredentialBearingPluginStateError("plugin state carries a credential-bearing field")
         if key in result:
             raise ValueError("duplicate plugin-state field")
         result[key] = value
@@ -205,9 +205,9 @@ def _classify_skipped_plugin_state(root: Path) -> str:
     try:
         raw = _read_regular_bytes_nofollow(target)
         _validate_plugin_state_bytes(raw)
-    except BackupManifestError as exc:
-        if "credential-bearing" in str(exc):
-            return "operator-skipped-credential-bearing"
+    except CredentialBearingPluginStateError:
+        return "operator-skipped-credential-bearing"
+    except BackupManifestError:
         return "operator-skipped-malformed"
     except (OSError, ValueError, TypeError, RecursionError):
         return "operator-skipped-malformed"
@@ -216,6 +216,10 @@ def _classify_skipped_plugin_state(root: Path) -> str:
 
 class BackupManifestError(ValueError):
     pass
+
+
+class CredentialBearingPluginStateError(BackupManifestError):
+    """Typed failure for plugin state carrying a sensitive credential-bearing field."""
 
 
 def _stat_identity(path: Path) -> tuple[int, int, int, int, int]:

@@ -24,6 +24,7 @@ from learning_os.app.admin.masters_planning import (
 from learning_os.app.ai_actions import AIActionService
 from learning_os.app.backup_manifest import (
     BackupManifestError,
+    CredentialBearingPluginStateError,
     build_backup_manifest,
     undeclared_canonical_inputs,
     verify_backup_manifest,
@@ -3079,3 +3080,26 @@ def test_backup_manifest_skip_plugin_state_produces_verifiable_degraded_backup(
         assert not listed_cov["ok"] and listed_cov["detail"]["state"] == "declaration-inventory-mismatch"
     finally:
         shutil.rmtree(rm_root, ignore_errors=True)
+
+
+def test_skip_plugin_state_classification_uses_typed_exception_not_message_text(mini_repo, monkeypatch):
+    """C01: _classify_skipped_plugin_state classifies by exception type, never prose."""
+    import learning_os.app.backup_manifest as bm
+
+    state_path = mini_repo / bm.PLUGIN_STATE_PATH
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text('{"uiDrafts":{}}', encoding="utf-8")
+
+    # (a) Typed CredentialBearingPluginStateError with arbitrary non-matching wording.
+    def _raise_typed(_raw: bytes) -> None:
+        raise CredentialBearingPluginStateError("nonmatching diagnostic wording")
+
+    monkeypatch.setattr(bm, "_validate_plugin_state_bytes", _raise_typed)
+    assert bm._classify_skipped_plugin_state(mini_repo) == "operator-skipped-credential-bearing"
+
+    # (b) Base BackupManifestError whose message happens to say "credential-bearing" stays malformed.
+    def _raise_prose(_raw: bytes) -> None:
+        raise BackupManifestError("contains credential-bearing text only")
+
+    monkeypatch.setattr(bm, "_validate_plugin_state_bytes", _raise_prose)
+    assert bm._classify_skipped_plugin_state(mini_repo) == "operator-skipped-malformed"
