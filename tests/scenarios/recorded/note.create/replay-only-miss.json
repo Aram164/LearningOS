@@ -7,12 +7,15 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.create\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"UNCONFIRMED\",\"message\":\"no committed receipt exists for this exact request\",\"retryable\":false,\"details\":{}}}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.create\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"UNCONFIRMED\",\"message\":\"no committed receipt exists for this exact request\",\"retryable\":false,\"details\":{\"receipt_absent\":true,\"guards_current\":true}}}\n",
   "stdout_json": {
     "capability": "note.create",
     "error": {
       "code": "UNCONFIRMED",
-      "details": {},
+      "details": {
+        "guards_current": true,
+        "receipt_absent": true
+      },
       "message": "no committed receipt exists for this exact request",
       "retryable": false
     },
