@@ -66,30 +66,55 @@ def canvas_edge(a: str, b: str, t: str) -> dict:
 
 def concept_depths(relations: Sequence[Mapping[str, object]], involved: set[str]) -> dict[str, int]:
     """Longest-prerequisite-path depth over requires/builds-on edges (the same
-    edge set as the Mermaid concept map). Cycles fall back to depth 0."""
-    prereqs: dict[str, set[str]] = {c: set() for c in involved}
+    edge set as the Mermaid concept map). Cycles fall back to depth 0.
+
+    Iterative explicit-stack traversal: identical results and cycle fallback to
+    recursive post-order DFS without Python recursion limits or O(D^2) frozenset
+    allocations on deep prerequisite chains.
+    """
+    prereqs: dict[str, list[str]] = {c: [] for c in involved}
+    seen_edges: set[tuple[str, str]] = set()
     for r in relations:
         if r.get("status", "active") != "active":
             continue
         if r.get("type") in PREREQ_TYPES:
             a, b = str(r.get("from")), str(r.get("to"))
-            if a in involved and b in involved:
-                prereqs[a].add(b)
+            if a in involved and b in involved and (a, b) not in seen_edges:
+                seen_edges.add((a, b))
+                prereqs[a].append(b)
+    for adj in prereqs.values():
+        adj.sort()
+
     depths: dict[str, int] = {}
-
-    def depth(c: str, seen: frozenset[str]) -> int:
-        if c in depths:
-            return depths[c]
-        if c in seen:
-            return 0  # cycle guard
-        d = 0
-        for p in sorted(prereqs.get(c, ())):
-            d = max(d, 1 + depth(p, seen | {c}))
-        depths[c] = d
-        return d
-
-    for c in sorted(involved):
-        depth(c, frozenset())
+    for start in sorted(involved):
+        if start in depths:
+            continue
+        active: set[str] = {start}
+        stack: list[tuple[str, int, int]] = [(start, 0, 0)]
+        while stack:
+            node, idx, best = stack[-1]
+            children = prereqs[node]
+            if idx < len(children):
+                child = children[idx]
+                if child in depths:
+                    cand = 1 + depths[child]
+                    stack[-1] = (node, idx + 1, cand if cand > best else best)
+                elif child in active:
+                    # Cycle back-edge: child contributes 0, so edge contributes 1.
+                    stack[-1] = (node, idx + 1, 1 if 1 > best else best)
+                else:
+                    stack[-1] = (node, idx + 1, best)
+                    active.add(child)
+                    stack.append((child, 0, 0))
+            else:
+                depths[node] = best
+                active.discard(node)
+                stack.pop()
+                if stack:
+                    p_node, p_idx, p_best = stack[-1]
+                    cand = 1 + best
+                    if cand > p_best:
+                        stack[-1] = (p_node, p_idx, cand)
     return depths
 
 

@@ -102,6 +102,7 @@ rule as current, which is indistinguishable from the rule being wrong.
 - **W** Alias collision: one alias maps to multiple concepts.
 - **W** Two source records share title+author or identical URL/identifier (duplicate candidates).
 - **E** Concept records contain no body/explanation fields beyond short description.
+- **E** `CONCEPT-DOMAIN-HINT` / `NOTE-DOMAIN-BUCKET` — every `domain_hints` entry on a concept and every top-level bucket folder under `knowledge/notes/` is a single-segment lowercase kebab-case slug (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, excluding presentation-reserved `ungrouped`).
 - **E** Every `sources/collections/*.yaml` file validates against `collections.schema.json`; filename is kebab-case; every entry's `source` resolves to a registered source.
 - **E** Every thematic-group reference on a module, source or collection resolves in `curriculum/thematic-groups.yaml`.
 - **E** Every `topic-pack` collection has one explicit non-empty `purpose`; file order remains its manual item order.
