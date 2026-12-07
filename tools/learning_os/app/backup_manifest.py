@@ -31,6 +31,58 @@ from learning_os.store.materials.reading_cards import ReadingStore, ReadingStore
 #: The private reading store (ADR-021): a backup root only while it exists.
 READING_MEMORY = "reading-memory"
 
+#: Vault plugin state (P2a/P2b): inventoried under the Core authority because
+#: the vault is the Core checkout. Restored semantically by the UI, never as
+#: implicit authorization.
+PLUGIN_STATE_PATH = ".obsidian/plugins/learningos-ui/data.json"
+SENSITIVE_PLUGIN_STATE_KEYS = {
+    "apikey", "api_key", "api-key", "token", "secret", "password", "credentials",
+}
+
+
+def _plugin_state_coverage(manifest: dict[str, Any], restored_core: Path) -> dict[str, Any]:
+    """Coverage verdict for vault plugin state (P2b).
+
+    Historical (pre-coverage) manifests stay verifiable and report their
+    absence by name; a coverage-era manifest that claims presence must have
+    the inventoried entry and the restored bytes (checksums already proved
+    their content); presence claimed without an entry is a tampered manifest.
+    """
+    declared = manifest.get("plugin_state")
+    if not isinstance(declared, dict):
+        return {"id": "plugin-state-coverage", "ok": True,
+                "detail": {"state": "absent-pre-coverage", "path": PLUGIN_STATE_PATH}}
+    rows = {(row.get("root"), row.get("path")) for row in manifest.get("entries", [])}
+    present = declared.get("present") is True
+    if present and ("core", PLUGIN_STATE_PATH) not in rows:
+        return {"id": "plugin-state-coverage", "ok": False,
+                "detail": {"state": "declared-present-but-not-inventoried", "path": PLUGIN_STATE_PATH}}
+    if present:
+        restored = restored_core / PLUGIN_STATE_PATH
+        if not restored.is_file() or restored.is_symlink():
+            return {"id": "plugin-state-coverage", "ok": False,
+                    "detail": {"state": "missing-in-restore", "path": PLUGIN_STATE_PATH}}
+        return {"id": "plugin-state-coverage", "ok": True,
+                "detail": {"state": "present", "path": PLUGIN_STATE_PATH}}
+    return {"id": "plugin-state-coverage", "ok": True,
+            "detail": {"state": "absent-at-backup", "path": PLUGIN_STATE_PATH}}
+
+
+def _refuse_sensitive_plugin_state(root: Path) -> None:
+    path = root / PLUGIN_STATE_PATH
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return  # unreadable/malformed state is reported by restore, not hidden here
+    if isinstance(parsed, dict):
+        bad = sorted(key for key in parsed if key.lower() in SENSITIVE_PLUGIN_STATE_KEYS)
+        if bad:
+            raise BackupManifestError(
+                "plugin state carries credential-bearing field(s) "
+                + ", ".join(bad)
+                + "; refusing to back it up under an explicit security policy is required"
+            )
+
 
 class BackupManifestError(ValueError):
     pass
@@ -561,6 +613,7 @@ def build_backup_manifest(
                 label, f"{rel} became unreadable") from exc
         if current != identity:
             raise _changed_during_inventory(label, f"{rel} changed")
+    _refuse_sensitive_plugin_state(root)
     rows = [entries[key] for key in sorted(entries)]
     aggregate = "sha256:" + hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -573,6 +626,11 @@ def build_backup_manifest(
         "roots": sorted(authorities),
         "entries": rows,
         "materials_aliases": verified_aliases,
+        "plugin_state": {
+            "path": PLUGIN_STATE_PATH,
+            "declared": True,
+            "present": ("core", PLUGIN_STATE_PATH) in entries,
+        },
         "provenance": {
             "core": _git_provenance(root),
             "ui": _git_provenance(ui_root),
@@ -909,6 +967,7 @@ def verify_restored_system(
         return {"ok": False, "checks": checks, "manual_ui_open_required": True}
 
     checks.append(_restore_provenance(manifest, restored_core, root))
+    checks.append(_plugin_state_coverage(manifest, restored_core))
 
     # Before loading: the alias layer is what makes material:// URIs resolvable,
     # and rebuilding it is not a loading concern — so its own failures are

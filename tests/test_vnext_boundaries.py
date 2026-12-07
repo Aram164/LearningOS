@@ -1301,6 +1301,76 @@ def test_backup_manifest_is_allowlisted_and_verifies_new_roots(mini_repo, tmp_pa
     )["ok"], "the clean restore must not trip the unaccounted check"
 
 
+def test_backup_covers_plugin_state_and_reports_coverage(mini_repo, tmp_path):
+    """P2b: durable plugin state is inventoried, tamper-evident and reported."""
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+    state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
+    state_path.parent.mkdir(parents=True)
+    draft = {"uiDrafts": {"inbox": {"title": "t", "text": "unfinished work"}},
+             "learnArea": "program-bachelors"}
+    state_path.write_text(json.dumps(draft), encoding="utf-8")
+    manifest = build_backup_manifest(
+        mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
+    rows = {(row["root"], row["path"]) for row in manifest["entries"]}
+    assert ("core", ".obsidian/plugins/learningos-ui/data.json") in rows
+    assert manifest["plugin_state"] == {
+        "path": ".obsidian/plugins/learningos-ui/data.json",
+        "declared": True, "present": True}
+
+    restore = tmp_path / "restore"
+    restored = {"core": restore / "core", "ui": restore / "ui",
+                "materials": restore / "materials"}
+    sources = {"core": mini_repo, "ui": roots["ui"], "materials": roots["materials"]}
+    for row in manifest["entries"]:
+        dest = restored[row["root"]] / row["path"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(sources[row["root"]] / row["path"], dest)
+    assured = verify_restored_system(
+        mini_repo, manifest, restored_core=restored["core"],
+        restored_ui=restored["ui"], restored_materials=restored["materials"])
+    coverage = {c["id"]: c for c in assured["checks"]}["plugin-state-coverage"]
+    assert coverage["ok"] and coverage["detail"]["state"] == "present", assured
+    restored_state = json.loads(
+        (restored["core"] / ".obsidian/plugins/learningos-ui/data.json")
+        .read_text(encoding="utf-8"))
+    assert restored_state["uiDrafts"]["inbox"]["text"] == "unfinished work"
+
+    # Tampered restored plugin state fails checksum verification.
+    (restored["core"] / ".obsidian/plugins/learningos-ui/data.json") \
+        .write_text(json.dumps({"uiDrafts": {}}), encoding="utf-8")
+    tampered = verify_backup_manifest(
+        mini_repo, manifest, restored_core=restored["core"],
+        restored_ui=restored["ui"], restored_materials=restored["materials"])
+    assert not tampered["ok"]
+    assert any(row["issue"] == "checksum-mismatch"
+               and row["path"].endswith("data.json") for row in tampered["issues"])
+
+    # A pre-coverage manifest stays verifiable and reports absence by name.
+    legacy = {key: value for key, value in manifest.items() if key != "plugin_state"}
+    legacy["entries"] = [row for row in manifest["entries"]
+                          if row["path"] != ".obsidian/plugins/learningos-ui/data.json"]
+    legacy["aggregate_sha256"] = "sha256:" + hashlib.sha256(json.dumps(
+        legacy["entries"], ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")).hexdigest()
+    shutil.copy2(sources["core"] / ".obsidian/plugins/learningos-ui/data.json",
+                 restored["core"] / ".obsidian/plugins/learningos-ui/data.json")
+    # The legacy manifest no longer accounts for the restored state file.
+    (restored["core"] / ".obsidian/plugins/learningos-ui/data.json").unlink()
+    from learning_os.app.backup_manifest import _plugin_state_coverage
+    verdict = _plugin_state_coverage(legacy, restored["core"])
+    assert verdict["ok"] and verdict["detail"]["state"] == "absent-pre-coverage"
+
+
+def test_backup_refuses_credential_bearing_plugin_state(mini_repo, tmp_path):
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+    state_path = mini_repo / ".obsidian/plugins/learningos-ui/data.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(json.dumps({"apiKey": "never-back-this-up"}), encoding="utf-8")
+    with pytest.raises(BackupManifestError, match="credential-bearing"):
+        build_backup_manifest(
+            mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
+
+
 def _backup_cli_fixture(mini_repo: Path, tmp_path: Path) -> dict[str, Path]:
     """Synthetic UI + materials authorities for the backup CLI tests."""
     ui = tmp_path / "ui"

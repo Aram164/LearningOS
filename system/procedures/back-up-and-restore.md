@@ -167,6 +167,7 @@ $ los backup-verify --manifest "$TMPDIR/backup/manifest.json" --restored-core "$
 True
 checksums True
 restore-provenance True
+plugin-state-coverage True
 materials-alias-layer True
 canonical-validation True
 projection-regeneration True

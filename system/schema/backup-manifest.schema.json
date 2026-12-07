@@ -28,6 +28,17 @@
         }
       }
     },
+    "plugin_state": {
+      "type": "object",
+      "description": "Vault plugin-state coverage (P2b). Optional so pre-coverage manifests stay valid; when present, declared is true and present records whether the vault state file was inventoried.",
+      "additionalProperties": false,
+      "required": ["path", "declared", "present"],
+      "properties": {
+        "path": {"const": ".obsidian/plugins/learningos-ui/data.json"},
+        "declared": {"const": true},
+        "present": {"type": "boolean"}
+      }
+    },
     "materials_aliases": {
       "type": "object",
       "description": "materials/.flat alias name -> its source folder, relative to the materials root. Derived state no backup can hold as files; recorded so a restore rebuilds it exactly.",
