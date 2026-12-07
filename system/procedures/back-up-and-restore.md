@@ -200,14 +200,22 @@ $ los validate | tail -n 1
 ## Stage verified plugin state before enabling the UI
 
 Keep Obsidian closed on the restored vault until the copy passes full verification.
-If the manifest reports plugin state present, create the private staging directory
-`.obsidian/plugins/learningos-ui/restore-plugin-state/` inside the restored vault.
-Copy the verified backup manifest there as `manifest.json` and move the restored
-copy of `data.json` from the plugin directory into that staging directory. Leave
+Before staging, run `backup-verify` on the restored tree and do not stage from
+a backup that fails verification. If the manifest reports plugin state present,
+create the private staging directory `.obsidian/learningos-ui-restore/` inside
+the restored vault (outside the installed plugin directory, so `install:status`
+stays strict about the plugin directory's own contents). Copy the verified
+backup manifest there as `manifest.json` and move the restored copy of
+`data.json` from the plugin directory into that staging directory. Leave
 the backup source untouched. Enable the plugin with no active `data.json` in its
-directory. The plugin checks the staged state's inventory digest, verifies the
-restored projection with Core, reconciles the recorded intent, and saves the
-projected settings through its normal settings queue. A subsequent launch with
+directory. The plugin strictly validates the staged manifest and state
+(inventory and aggregate digests, provenance and data-contract binding,
+no credential-bearing or malformed plugin state, and no
+`excluded-by-operator` coverage), verifies the restored projection with Core,
+reconciles the recorded intent, and saves the projected settings through its
+normal settings queue. This verification trusts the local filesystem: an
+attacker who can rewrite both the staged manifest and state can forge a
+self-consistent pair, so stage only from media you trust. A subsequent launch with
 an active `data.json` follows ordinary startup.
 
 Use the restore notice and Diagnostics to review the resulting state. Core-proven
