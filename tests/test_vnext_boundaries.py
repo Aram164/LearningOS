@@ -3103,3 +3103,254 @@ def test_skip_plugin_state_classification_uses_typed_exception_not_message_text(
 
     monkeypatch.setattr(bm, "_validate_plugin_state_bytes", _raise_prose)
     assert bm._classify_skipped_plugin_state(mini_repo) == "operator-skipped-malformed"
+
+
+def test_backup_manifest_inventories_atlas_recovery_state_b01(mini_repo, tmp_path):
+    """B01: Core backup inventory & restore verify active Atlas journals, evidence, and archives."""
+    ui = tmp_path / "ui"
+    _ui_fixture(ui, mini_repo)
+    materials = tmp_path / "materials"
+    materials.mkdir()
+
+    board_rel = "boards/atlas/module/module-demo.canvas"
+    sidecar_rel = "boards/atlas/.state/module/module-demo.json"
+    journal_rel = "boards/atlas/.state/module/module-demo.settlement.json"
+    evidence_digest = "a" * 64
+    evidence_rel = f"boards/atlas/.state/module/module-demo.evidence-{evidence_digest}.json"
+    for rel, body in [
+        (board_rel, '{"nodes":[],"edges":[]}\n'),
+        (sidecar_rel, '{"schema_version":1,"template_sha256":"' + "b" * 64 + '","managed_ids":[]}\n'),
+        (journal_rel, '{"schema_version":1,"phase":"prepared","settlement_id":"' + evidence_digest + '"}\n'),
+        (evidence_rel, '{"schema_version":1,"kind":"atlas-settlement-evidence"}\n'),
+    ]:
+        p = mini_repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+
+    manifest = build_backup_manifest(mini_repo, ui_root=ui, materials_root=materials)
+    core_paths = {row["path"] for row in manifest["entries"] if row["root"] == "core"}
+    assert {board_rel, sidecar_rel, journal_rel, evidence_rel}.issubset(core_paths)
+
+    restore = tmp_path / "restore"
+    _restore_from_inventory(manifest, {
+        "core": (mini_repo, restore / "core"),
+        "ui": (ui, restore / "ui"),
+        "materials": (materials, restore / "materials"),
+    })
+    assured = verify_restored_system(
+        mini_repo, manifest, restored_core=restore / "core",
+        restored_ui=restore / "ui", restored_materials=restore / "materials",
+    )
+    assert assured["ok"], assured["checks"]
+
+    # Tampering restored settlement journal or evidence fails verification immediately.
+    (restore / "core" / journal_rel).write_text('{"corrupt":true}\n', encoding="utf-8")
+    tampered = verify_backup_manifest(
+        mini_repo, manifest, restored_core=restore / "core",
+        restored_ui=restore / "ui", restored_materials=restore / "materials",
+    )
+    assert not tampered["ok"]
+
+
+@pytest.mark.paired
+def test_restored_active_atlas_settlement_discovered_by_ui_paired(mini_repo, tmp_path, repo_root):
+    """B01+B02: Backup/restore preserves active Atlas .settlement.json + .evidence and UI discovers recovery."""
+    ui_root_env = os.environ.get("LOS_PAIRED_UI_ROOT")
+    ui_root = Path(ui_root_env).resolve() if ui_root_env else (repo_root.parent / "obsidian-ui").resolve()
+    loader_js = ui_root / "tests/source-module-loader.js"
+    if not loader_js.is_file():
+        if os.environ.get("CI"):
+            pytest.fail("CI requires sibling obsidian-ui checkout for B01/B02 paired test")
+        pytest.skip("paired obsidian-ui checkout unavailable")
+
+    ui = tmp_path / "ui"
+    _ui_fixture(ui, mini_repo)
+    materials = tmp_path / "materials"
+    materials.mkdir()
+
+    # Step 1: Drive real UI AtlasBoardVault + BoardController on `mini_repo` to publish an active
+    # `'prepared'` settlement journal + immutable `.evidence-<sha256>.json` + crash mid-settlement.
+    setup_script = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const uiRoot = process.argv[1];
+const vaultRoot = process.argv[2];
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot, { obsidian: { Notice: class Notice {} } });
+const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
+const { BoardController, sidecarPath, settlementJournalPath } = load('src/features/atlas/board-controller.ts');
+const { serializeBoard, sidecarFor, extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+
+function diskApp(rootDir, failNextSidecarWrite) {
+  const disk = (rel) => path.join(rootDir, rel);
+  const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
+  const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
+  let failPending = failNextSidecarWrite;
+  return {
+    vault: {
+      getAbstractFileByPath: (rel) => {
+        if (hidden(rel) || !fs.existsSync(disk(rel))) return null;
+        return fs.statSync(disk(rel)).isDirectory() ? { path: rel, children: [] } : tfile(rel);
+      },
+      read: async (f) => fs.readFileSync(disk(f.path), 'utf8'),
+      create: async (rel, txt) => {
+        fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+        fs.writeFileSync(disk(rel), txt, 'utf8');
+        return hidden(rel) ? null : tfile(rel);
+      },
+      createFolder: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      process: async (f, fn) => {
+        const next = fn(fs.readFileSync(disk(f.path), 'utf8'));
+        fs.writeFileSync(disk(f.path), next, 'utf8');
+        return next;
+      },
+      adapter: {
+        getBasePath: () => rootDir,
+        exists: async (rel) => fs.existsSync(disk(rel)),
+        read: async (rel) => fs.readFileSync(disk(rel), 'utf8'),
+        write: async (rel, txt) => {
+          fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+          fs.writeFileSync(disk(rel), txt, 'utf8');
+        },
+        mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+        process: async (rel, fn) => {
+          if (failPending && rel.endsWith('.json') && !rel.endsWith('.settlement.json')) {
+            failPending = false;
+            throw new Error('simulated crash after prepared journal write');
+          }
+          const next = fn(fs.readFileSync(disk(rel), 'utf8'));
+          fs.writeFileSync(disk(rel), next, 'utf8');
+          return next;
+        },
+      },
+    },
+    workspace: { iterateAllLeaves: () => {}, revealLeaf: async () => {}, getLeaf: () => ({ openFile: async () => {} }) },
+  };
+}
+
+(async () => {
+  const t1 = { nodes: [{ id: 'los-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 }], edges: [] };
+  const t2 = { nodes: [
+    { id: 'los-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 },
+    { id: 'los-concept-b', type: 'text', text: '**B**', x: 400, y: 0, width: 320, height: 160 },
+  ], edges: [] };
+  const t1Text = serializeBoard(t1);
+  const t2Text = serializeBoard(t2);
+  const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const entry = {
+    kind: 'module', id: 'module-b02', sha256: sha(t2Text),
+    template_path: 'generated/atlas/templates/module/module-b02.canvas',
+    working_path: 'boards/atlas/module/module-b02.canvas',
+  };
+  fs.mkdirSync(path.dirname(path.join(vaultRoot, entry.template_path)), { recursive: true });
+  fs.mkdirSync(path.dirname(path.join(vaultRoot, entry.working_path)), { recursive: true });
+  fs.writeFileSync(path.join(vaultRoot, entry.template_path), t2Text, 'utf8');
+  fs.writeFileSync(path.join(vaultRoot, entry.working_path), t2Text, 'utf8');
+  const pendingSidecar = sidecarFor(sha(t1Text), ['los-concept-a'], extractTemplateGeometry(t1), {
+    before_working_sha256: sha(t1Text),
+    after_working_sha256: sha(t2Text),
+    target_template_sha256: entry.sha256,
+    after_managed_ids: ['los-concept-a', 'los-concept-b'],
+    after_template_geometry: extractTemplateGeometry(t2),
+  });
+  const scPath = sidecarPath(entry);
+  fs.mkdirSync(path.dirname(path.join(vaultRoot, scPath)), { recursive: true });
+  fs.writeFileSync(path.join(vaultRoot, scPath), JSON.stringify(pendingSidecar) + '\\n', 'utf8');
+
+  const controller = new BoardController(new AtlasBoardVault(diskApp(vaultRoot, true)));
+  let threw = false;
+  try { await controller.openBoard(entry, null); } catch { threw = true; }
+  assert.equal(threw, true);
+  const jObj = JSON.parse(fs.readFileSync(path.join(vaultRoot, settlementJournalPath(entry)), 'utf8'));
+  assert.equal(jObj.phase, 'prepared');
+  assert.equal(fs.existsSync(path.join(vaultRoot, jObj.evidence_path)), true);
+  console.log(JSON.stringify({ entry, journalPath: settlementJournalPath(entry), evidencePath: jObj.evidence_path }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", setup_script, str(ui_root), str(mini_repo)],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
+    info = json.loads(res.stdout.strip().splitlines()[-1])
+
+    # Step 2: Inventory and restore through Core backup_manifest (B01)
+    manifest = build_backup_manifest(mini_repo, ui_root=ui, materials_root=materials)
+    core_paths = {row["path"] for row in manifest["entries"] if row["root"] == "core"}
+    assert info["journalPath"] in core_paths
+    assert info["evidencePath"] in core_paths
+
+    restore = tmp_path / "restore"
+    _restore_from_inventory(manifest, {
+        "core": (mini_repo, restore / "core"),
+        "ui": (ui, restore / "ui"),
+        "materials": (materials, restore / "materials"),
+    })
+    assured = verify_restored_system(
+        mini_repo, manifest, restored_core=restore / "core",
+        restored_ui=restore / "ui", restored_materials=restore / "materials",
+    )
+    assert assured["ok"], assured["checks"]
+
+    # Step 3: Boot fresh UI controller on RESTORED vault and verify active journal discovery & recovery (B02)
+    verify_script = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const uiRoot = process.argv[1];
+const restoredCore = process.argv[2];
+const info = JSON.parse(process.argv[3]);
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot, { obsidian: { Notice: class Notice {} } });
+const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
+const { BoardController, sidecarPath } = load('src/features/atlas/board-controller.ts');
+
+const disk = (rel) => path.join(restoredCore, rel);
+const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
+const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
+const app = {
+  vault: {
+    getAbstractFileByPath: (rel) => (hidden(rel) || !fs.existsSync(disk(rel)) ? null : tfile(rel)),
+    read: async (f) => fs.readFileSync(disk(f.path), 'utf8'),
+    create: async () => {},
+    createFolder: async () => {},
+    process: async () => false,
+    adapter: {
+      getBasePath: () => restoredCore,
+      exists: async (rel) => fs.existsSync(disk(rel)),
+      read: async (rel) => fs.readFileSync(disk(rel), 'utf8'),
+      write: async (rel, txt) => fs.writeFileSync(disk(rel), txt, 'utf8'),
+      mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      process: async (rel, fn) => {
+        const next = fn(fs.readFileSync(disk(rel), 'utf8'));
+        fs.writeFileSync(disk(rel), next, 'utf8');
+        return next;
+      },
+    },
+  },
+  workspace: { iterateAllLeaves: () => {}, revealLeaf: async () => {}, getLeaf: () => ({ openFile: async () => {} }) },
+};
+
+(async () => {
+  const controller = new BoardController(new AtlasBoardVault(app));
+  const insp = await controller.inspectBoardRecovery(info.entry);
+  assert.equal(insp.kind, 'needs-recovery');
+  assert.equal(insp.action, 'complete-prepared');
+  const refusedPreview = await controller.previewRefresh(info.entry);
+  assert.equal(refusedPreview.ok, false);
+  assert.equal(refusedPreview.reasonCode, 'active-settlement-journal');
+  const opened = await controller.openBoard(info.entry, null);
+  assert.equal(opened.ok, true);
+  assert.equal(opened.action, 'opened');
+  const jAfter = JSON.parse(fs.readFileSync(disk(info.journalPath), 'utf8'));
+  assert.equal(jAfter.phase, 'verified');
+  const scAfter = JSON.parse(fs.readFileSync(disk(sidecarPath(info.entry)), 'utf8'));
+  assert.equal(scAfter.pending_refresh, undefined);
+  assert.deepEqual(scAfter.managed_ids, ['los-concept-a', 'los-concept-b']);
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    subprocess.run(
+        ["node", "-e", verify_script, str(ui_root), str(restore / "core"), json.dumps(info)],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
