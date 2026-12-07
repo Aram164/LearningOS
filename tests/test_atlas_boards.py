@@ -2,11 +2,14 @@
 import hashlib
 import json
 import math
+import os
 import random
+import subprocess
 import sys
 
 import pytest
 import yaml
+from repo_builders import add_curriculum
 
 from learning_os.derive.projection.atlas_boards import build_atlas_boards
 from learning_os.store.loader import load_repo
@@ -827,3 +830,380 @@ def test_two_thousand_flat_concepts_in_one_domain_wrap_without_overlap(mini_repo
     small_canvas = json.loads(files_s[ent_s[("domain", "algorithms")]["template_path"]])
     ys = {n["y"] for n in small_canvas["nodes"] if n["id"].startswith("los-concept-concept-s-")}
     assert ys == {i * STEP_Y for i in range(MAX_LAYER_ROWS)}
+
+
+# ----------------------------------------------- C02.2 collisions, grammar & positive controls
+
+
+def _add_second_unit(mini_repo, knowledge_map: dict) -> None:
+    module_dir = mini_repo / "curriculum/modules/module-demo"
+    mod = yaml.safe_load((module_dir / "module.yaml").read_text(encoding="utf-8"))
+    if "unit-demo-l02" not in mod["unit_order"]:
+        mod["unit_order"].append("unit-demo-l02")
+        (module_dir / "module.yaml").write_text(yaml.safe_dump(mod), encoding="utf-8")
+    unit_dir = module_dir / "units/unit-demo-l02"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "unit.yaml").write_text(yaml.safe_dump({
+        "id": "unit-demo-l02", "type": "unit", "module_id": "module-demo",
+        "kind": "lecture", "title": "Variance", "order": 2,
+        "scope": "Second lecture.", "status": "active",
+        "artifacts": {}, "workspace_ids": ["workspace-demo"],
+        "knowledge_map": knowledge_map,
+    }), encoding="utf-8")
+
+
+def test_knowledge_map_distinct_units_succeed_and_intra_unit_duplicate_refuses(mini_repo):
+    from learning_os.derive.validation import validate
+
+    add_curriculum(mini_repo)
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    data = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    data["knowledge_map"] = {
+        "summary": "s",
+        "nodes": [
+            {"id": "knowledge-l01-a", "title": "A", "summary": "First"},
+            {"id": "knowledge-l01-b", "title": "B", "summary": "Second", "builds_on": ["knowledge-l01-a"]},
+        ],
+    }
+    unit_l01.write_text(yaml.safe_dump(data), encoding="utf-8")
+    _add_second_unit(mini_repo, {
+        "summary": "s2",
+        "nodes": [{"id": "knowledge-l02-a", "title": "C", "summary": "Third"}],
+    })
+
+    repo = load_repo(mini_repo)
+    assert not [i for i in validate(repo, online=False) if i.code == "KNOWLEDGE-NODE-DUP"]
+    catalog, files = build_atlas_boards(repo, {"module_to_concepts": {"module-demo": ["concept-variance"]}})
+    mod_entry = next(e for e in catalog if e["kind"] == "module" and e["id"] == "module-demo")
+    mod_canvas = json.loads(files[mod_entry["template_path"]])
+    mod_ids = {n["id"] for n in mod_canvas["nodes"]}
+    assert {"los-concept-knowledge-l01-a", "los-concept-knowledge-l01-b", "los-concept-knowledge-l02-a"} <= mod_ids
+
+    # Intra-unit duplicate: validator positive control KNOWLEDGE-NODE-DUP + explicit projection refusal.
+    data["knowledge_map"]["nodes"].append({"id": "knowledge-l01-a", "title": "Dup", "summary": "Dup"})
+    unit_l01.write_text(yaml.safe_dump(data), encoding="utf-8")
+    dup_repo = load_repo(mini_repo)
+    assert any(i.code == "KNOWLEDGE-NODE-DUP" for i in validate(dup_repo, online=False))
+    with pytest.raises(ValueError, match="Duplicate knowledge_map node id 'knowledge-l01-a'"):
+        build_atlas_boards(dup_repo, {})
+
+
+def test_knowledge_map_cross_unit_builds_on_refused_and_cross_unit_collision_fails_closed(mini_repo):
+    from learning_os.derive.validation import validate
+    from learning_os.domain.snapshot import Program, Unit
+
+    add_curriculum(mini_repo)
+    # Cross-unit builds_on remains invalid under unit-local validator contract (positive control).
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    u1 = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    u1["knowledge_map"] = {
+        "summary": "s1",
+        "nodes": [{"id": "knowledge-l01-only", "title": "One", "summary": "First"}],
+    }
+    unit_l01.write_text(yaml.safe_dump(u1), encoding="utf-8")
+    _add_second_unit(mini_repo, {
+        "summary": "s2",
+        "nodes": [{"id": "knowledge-l02-bad-dep", "title": "Two", "summary": "Cross",
+                   "builds_on": ["knowledge-l01-only"]}],
+    })
+    issues = validate(load_repo(mini_repo), online=False)
+    assert any(i.code == "KNOWLEDGE-EDGE" for i in issues)
+
+    # Cross-unit duplicate node ID on a shared module board must fail explicitly (no silent omission).
+    repo = load_repo(mini_repo)
+    repo.programs["program-a"] = Program("program-a", mini_repo, {"semesters": [{"id": "semester-1"}]})
+    repo.modules["module-demo"] = {"area_id": "program-a", "semester": "1"}
+    repo.units["unit-demo-l01"] = Unit("unit-demo-l01", mini_repo, {
+        "title": "L1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-shared-id", "title": "First", "summary": "A"},
+        ]},
+    }, "module-demo")
+    repo.units["unit-demo-l02"] = Unit("unit-demo-l02", mini_repo, {
+        "title": "L2", "order": 2,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-shared-id", "title": "Second", "summary": "B"},
+        ]},
+    }, "module-demo")
+    with pytest.raises(ValueError, match="Knowledge-map node id collision between units"):
+        build_atlas_boards(repo, {})
+
+    # Cross-unit duplicate node ID across two modules sharing a semester board also fails explicitly.
+    repo2 = load_repo(mini_repo)
+    repo2.programs["program-a"] = Program("program-a", mini_repo, {"semesters": [{"id": "semester-1"}]})
+    repo2.modules["module-a"] = {"area_id": "program-a", "semester": "1"}
+    repo2.modules["module-b"] = {"area_id": "program-a", "semester": "1"}
+    repo2.units["unit-a1"] = Unit("unit-a1", mini_repo, {
+        "title": "A1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-cross-mod", "title": "A1", "summary": "A"},
+        ]},
+    }, "module-a")
+    repo2.units["unit-b1"] = Unit("unit-b1", mini_repo, {
+        "title": "B1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-cross-mod", "title": "B1", "summary": "B"},
+        ]},
+    }, "module-b")
+    with pytest.raises(ValueError, match="Knowledge-map node id collision between units"):
+        build_atlas_boards(repo2, {})
+
+
+def test_knowledge_map_concept_collision_duplicate_edges_missing_concept_and_invalid_slugs(mini_repo):
+    from learning_os.derive.projection.atlas_boards import _validate_scope_identity
+    from learning_os.derive.validation import validate
+    from learning_os.domain.snapshot import Unit
+
+    add_curriculum(mini_repo)
+    # Missing-concept reference in knowledge_map triggers REF-CONCEPT in validator.
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    u1 = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    u1["knowledge_map"] = {
+        "summary": "s",
+        "nodes": [{"id": "knowledge-dangling-c", "title": "D", "summary": "Missing",
+                   "concept_ids": ["concept-does-not-exist"]}],
+    }
+    unit_l01.write_text(yaml.safe_dump(u1), encoding="utf-8")
+    assert any(i.code == "REF-CONCEPT" for i in validate(load_repo(mini_repo), online=False))
+
+    # Concept-ID vs knowledge-node-ID collision guard in projection.
+    repo = load_repo(mini_repo)
+    repo.units["unit-demo-l01"] = Unit("unit-demo-l01", mini_repo, {
+        "title": "L1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "concept-variance", "title": "Clash", "summary": "Collides"},
+        ]},
+    }, "module-demo")
+    with pytest.raises(ValueError, match="collides with Atlas concept id"):
+        build_atlas_boards(repo, {"module_to_concepts": {"module-demo": ["concept-variance"]}})
+
+    # Duplicate generated edge ID (duplicate relation row) fails explicitly.
+    dup_rel_repo = load_repo(mini_repo)
+    dup_rel_repo.relations.append(dict(dup_rel_repo.relations[0]))
+    with pytest.raises(ValueError, match="duplicate edge id"):
+        build_atlas_boards(dup_rel_repo, {})
+
+    # Duplicate builds_on / concept_ids edge ID inside a knowledge node fails explicitly.
+    dup_kn_edge_repo = load_repo(mini_repo)
+    dup_kn_edge_repo.units["unit-demo-l01"] = Unit("unit-demo-l01", mini_repo, {
+        "title": "L1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-k1", "title": "K1", "summary": "K1"},
+            {"id": "knowledge-k2", "title": "K2", "summary": "K2",
+             "builds_on": ["knowledge-k1", "knowledge-k1"]},
+        ]},
+    }, "module-demo")
+    with pytest.raises(ValueError, match="Duplicate knowledge_map prerequisite edge id"):
+        build_atlas_boards(dup_kn_edge_repo, {})
+
+    # Invalid domain/scope slug refusal at pre-publication boundary.
+    with pytest.raises(ValueError, match="violates UI SCOPE_ID grammar"):
+        _validate_scope_identity({
+            "kind": "domain", "id": "Bad Domain", "title": "Bad",
+            "parent_kind": None, "parent_id": None, "concept_ids": [],
+        })
+    with pytest.raises(ValueError, match="violates DOMAIN_ID_RE"):
+        _validate_scope_identity({
+            "kind": "domain", "id": "bad.domain", "title": "Bad",
+            "parent_kind": None, "parent_id": None, "concept_ids": [],
+        })
+
+
+# ----------------------------------------------- C02.3 independent canonical Atlas semantic oracle
+
+
+def test_atlas_boards_match_independent_canonical_semantic_oracle(mini_repo):
+    """V01/C02.3: verify projection semantics independently of atlas_boards internals."""
+    from learning_os.domain.snapshot import Note, Program, Unit
+
+    (mini_repo / "knowledge/notes/statistics").mkdir(parents=True, exist_ok=True)
+    (mini_repo / "knowledge/notes/ml-systems").mkdir(parents=True, exist_ok=True)
+    stat_note = mini_repo / "knowledge/notes/statistics/note-stat.md"
+    sys_note = mini_repo / "knowledge/notes/ml-systems/note-sys.md"
+    stat_note.write_text("# stat\n", encoding="utf-8")
+    sys_note.write_text("# sys\n", encoding="utf-8")
+
+    repo = load_repo(mini_repo)
+    repo.programs["program-b"] = Program("program-b", mini_repo, {"semesters": [{"id": "semester-1"}]})
+    repo.modules["module-oracle"] = {
+        "area_id": "program-b", "semester": "1",
+        "thematic_group_ids": ["thematic-group-software"],
+    }
+    repo.concepts["concept-a"] = {"id": "concept-a", "label": "Alpha", "domain_hints": ["statistics"]}
+    repo.concepts["concept-b"] = {"id": "concept-b", "label": "Beta", "domain_hints": ["machine-learning"]}
+    repo.concepts["concept-c"] = {"id": "concept-c", "label": "Gamma", "domain_hints": []}
+    repo.concepts["concept-dep"] = {"id": "concept-dep", "label": "Old", "deprecated": True, "replaced_by": "concept-a"}
+
+    # 15 external neighbours around concept-a (which sits in module-oracle).
+    ext_ids = [f"concept-ext-{i:02d}" for i in range(15)]
+    for i, eid in enumerate(ext_ids):
+        repo.concepts[eid] = {"id": eid, "label": f"Ext {i:02d}", "domain_hints": ["algorithms"]}
+        if i < 2:
+            # Strict prerequisite edges rank before non-prereq external neighbours.
+            repo.relations.append({"from": eid, "type": "requires", "to": "concept-a", "status": "active"})
+        elif i == 2:
+            # Two parallel non-prereq edges rank ahead of single-edge peers.
+            repo.relations.append({"from": "concept-a", "type": "derives", "to": eid, "status": "active"})
+            repo.relations.append({"from": "concept-a", "type": "contrasts-with", "to": eid, "status": "active"})
+        else:
+            repo.relations.append({"from": "concept-a", "type": "applies-in", "to": eid, "status": "active"})
+
+    # Internal module relations (prereq, directional semantic, symmetric, and retracted).
+    repo.relations.extend([
+        {"from": "concept-b", "type": "builds-on", "to": "concept-a", "status": "active"},
+        {"from": "concept-c", "type": "derives", "to": "concept-b", "status": "active"},
+        {"from": "concept-a", "type": "contrasts-with", "to": "concept-c", "status": "active"},
+        {"from": "concept-a", "type": "requires", "to": "concept-c", "status": "retracted"},
+    ])
+    repo.notes["note-stat"] = Note("note-stat", stat_note, {"title": "S", "concepts": ["concept-a"]}, "")
+    repo.notes["note-sys"] = Note("note-sys", sys_note, {"title": "Y", "concepts": ["concept-c"]}, "")
+    repo.units["unit-o1"] = Unit("unit-o1", mini_repo, {
+        "title": "Oracle Lecture 1", "order": 1,
+        "knowledge_map": {"summary": "s", "nodes": [
+            {"id": "knowledge-o1-n1", "title": "N1", "summary": "First"},
+            {"id": "knowledge-o1-n2", "title": "N2", "summary": "Second",
+             "builds_on": ["knowledge-o1-n1"],
+             "concept_ids": ["concept-a", "concept-ext-00"]},
+        ]},
+    }, "module-oracle")
+
+    module_concepts = ["concept-a", "concept-b", "concept-c"]
+    catalog, files = build_atlas_boards(repo, {
+        "module_to_concepts": {"module-oracle": module_concepts},
+        "unit_to_concepts": {"unit-o1": ["concept-a"]},
+    })
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+
+    # Oracle 1: Global excludes deprecated.
+    global_canvas = json.loads(files[entries[("global", "atlas")]["template_path"]])
+    global_nodes = {n["id"]: n for n in global_canvas["nodes"]}
+    assert "los-concept-concept-dep" not in global_nodes
+    assert "los-concept-concept-a" in global_nodes
+
+    # Oracle 2: Alias folding + note bucket + thematic group domain overlaps.
+    # concept-a has statistics -> mathematics; concept-c has ml-systems note -> systems AND module-oracle thematic-group-software -> programming.
+    math_canvas = json.loads(files[entries[("domain", "mathematics")]["template_path"]])
+    sys_canvas = json.loads(files[entries[("domain", "systems")]["template_path"]])
+    prog_canvas = json.loads(files[entries[("domain", "programming")]["template_path"]])
+    assert "los-concept-concept-a" in {n["id"] for n in math_canvas["nodes"]}
+    assert "los-concept-concept-c" in {n["id"] for n in sys_canvas["nodes"]}
+    assert "los-concept-concept-c" in {n["id"] for n in prog_canvas["nodes"]}
+
+    # Oracle 3: Module board internal relation direction, retracted exclusion, external 1-hop ranking/cap(12)+overflow, knowledge map.
+    mod_canvas = json.loads(files[entries[("module", "module-oracle")]["template_path"]])
+    mod_nodes = {n["id"]: n for n in mod_canvas["nodes"]}
+    mod_edges = {e["id"]: e for e in mod_canvas["edges"]}
+    assert "los-rel-concept-a--requires--concept-c" not in mod_edges  # retracted excluded
+
+    # Prereq direction: fromNode is prerequisite target (`to`), toNode is dependent (`from`).
+    prereq_e = mod_edges["los-rel-concept-b--builds-on--concept-a"]
+    assert (prereq_e["fromNode"], prereq_e["toNode"]) == ("los-concept-concept-a", "los-concept-concept-b")
+    # Non-prereq direction: fromNode is `from`, toNode is `to`.
+    deriv_e = mod_edges["los-rel-concept-c--derives--concept-b"]
+    assert (deriv_e["fromNode"], deriv_e["toNode"]) == ("los-concept-concept-c", "los-concept-concept-b")
+    sym_e = mod_edges["los-rel-concept-a--contrasts-with--concept-c"]
+    assert (sym_e["fromNode"], sym_e["toNode"]) == ("los-concept-concept-a", "los-concept-concept-c")
+
+    # External ranking oracle: ext-00, ext-01 (strict), ext-02 (2 edges), then ext-03..ext-11 (9 single-edge lexicographic) = 12.
+    expected_included = ["concept-ext-00", "concept-ext-01", "concept-ext-02"] + [
+        f"concept-ext-{i:02d}" for i in range(3, 12)
+    ]
+    actual_ext = sorted(n["id"].removeprefix("los-external-") for n in mod_canvas["nodes"]
+                        if n["id"].startswith("los-external-concept-"))
+    assert actual_ext == sorted(expected_included)
+    overflow = mod_nodes["los-external-overflow--module--module-oracle"]
+    assert "+3 more external neighbours" in overflow["text"]
+    assert "[[generated/atlas/templates/global/atlas.canvas|Open Global Atlas]]" in overflow["text"]
+
+    # Knowledge map oracle: node cards, builds-on edge, and maps-to only for on-board concept-a (never off-board concept-ext-00).
+    assert "los-group-unit-o1" in mod_nodes
+    assert "los-concept-knowledge-o1-n1" in mod_nodes and "los-concept-knowledge-o1-n2" in mod_nodes
+    kn_builds = mod_edges["los-rel-knowledge-o1-n2--builds-on--knowledge-o1-n1"]
+    assert (kn_builds["fromNode"], kn_builds["toNode"]) == (
+        "los-concept-knowledge-o1-n1", "los-concept-knowledge-o1-n2")
+    assert "los-rel-knowledge-o1-n2--maps-to--concept-a" in mod_edges
+    assert "los-rel-knowledge-o1-n2--maps-to--concept-ext-00" not in mod_edges
+    # Global uniqueness & endpoint integrity across ALL boards in catalog.
+    for entry in catalog:
+        c = json.loads(files[entry["template_path"]])
+        all_ids = [o["id"] for o in c["nodes"] + c["edges"]]
+        assert len(all_ids) == len(set(all_ids))
+        nids = {n["id"] for n in c["nodes"]}
+        assert all(e["fromNode"] in nids and e["toNode"] in nids for e in c["edges"])
+
+
+# ----------------------------------------------- C02.4 paired Core -> UI contract witness
+
+
+@pytest.mark.paired
+def test_core_boards_pass_production_ui_merge_and_grammar_paired(mini_repo, repo_root):
+    from learning_os.domain.snapshot import Program, Unit
+
+    ui_root_env = os.environ.get("LOS_PAIRED_UI_ROOT")
+    ui_root = os.path.abspath(ui_root_env) if ui_root_env else str(repo_root.parent / "obsidian-ui")
+    loader_js = os.path.join(ui_root, "tests/source-module-loader.js")
+    if not os.path.isfile(loader_js):
+        if os.environ.get("CI"):
+            pytest.fail("CI requires sibling obsidian-ui checkout for paired Atlas contract test")
+        pytest.skip("paired obsidian-ui checkout unavailable")
+
+    add_curriculum(mini_repo)
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    u1 = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    u1["knowledge_map"] = {
+        "summary": "s",
+        "nodes": [
+            {"id": "knowledge-p-base", "title": "Base", "summary": "Base"},
+            {"id": "knowledge-p-next", "title": "Next", "summary": "Next",
+             "builds_on": ["knowledge-p-base"], "concept_ids": ["concept-variance"]},
+        ],
+    }
+    unit_l01.write_text(yaml.safe_dump(u1), encoding="utf-8")
+    repo = load_repo(mini_repo)
+    repo.programs["program-p"] = Program("program-p", mini_repo, {"semesters": [{"id": "semester-1"}]})
+    repo.modules["module-demo"] = {"area_id": "program-p", "semester": "1"}
+    repo.units["unit-demo-l01"] = Unit("unit-demo-l01", mini_repo, u1, "module-demo")
+
+    catalog, files = build_atlas_boards(repo, {
+        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance"]},
+        "unit_to_concepts": {"unit-demo-l01": ["concept-variance"]},
+    })
+    payload = {"catalog": catalog, "files": {e["template_path"]: files[e["template_path"]] for e in catalog}}
+    script = """
+const fs = require('node:fs');
+const path = require('node:path');
+const uiRoot = process.argv[1];
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot);
+const { parseBoard, mergeBoards } = load('src/features/atlas/board-merge.ts');
+const SCOPE_KINDS = new Set(['global', 'domain', 'semester', 'module', 'lecture', 'exam']);
+const SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
+for (const entry of input.catalog) {
+  if (!SCOPE_KINDS.has(entry.kind) || !SCOPE_ID.test(entry.id)) {
+    throw new Error(`Invalid catalog scope: ${entry.kind}/${entry.id}`);
+  }
+  const suffix = `${entry.kind}/${entry.id}.canvas`;
+  if (entry.template_path !== `generated/atlas/templates/${suffix}`
+      || entry.working_path !== `boards/atlas/${suffix}`) {
+    throw new Error(`Invalid paths on ${entry.kind}/${entry.id}`);
+  }
+  const text = input.files[entry.template_path];
+  const board = parseBoard(text);
+  if (!board) throw new Error(`parseBoard failed on ${entry.template_path}`);
+  const merged = mergeBoards([], {}, board);
+  if (!merged.ok) throw new Error(`mergeBoards empty failed on ${entry.template_path}: ${merged.reason}`);
+  const selfMerged = mergeBoards(merged.managedIds, board, board);
+  if (!selfMerged.ok) throw new Error(`self-merge failed on ${entry.template_path}: ${selfMerged.reason}`);
+  if (selfMerged.layoutConflicts.length !== 0) {
+    throw new Error(`unexpected layoutConflicts on ${entry.template_path}`);
+  }
+}
+console.log(JSON.stringify({ checked: input.catalog.length }));
+"""
+    proc = subprocess.run(
+        ["node", "-e", script, ui_root],
+        input=json.dumps(payload), text=True, capture_output=True, check=False, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    assert json.loads(proc.stdout)["checked"] == len(catalog)

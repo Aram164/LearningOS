@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ from learning_os.derive.projection.common import json_header as _json_header
 from learning_os.derive.projection.concepts import PREREQ_TYPES
 from learning_os.domain.relations import RelationRow, enriched_relation
 from learning_os.domain.snapshot import Note, Repo, Unit
+from learning_os.domain.vocabulary import DOMAIN_ID_RE
 from learning_os.store.practice import (
     checked_practice_by_note,
     relation_evidence_state,
@@ -60,6 +62,59 @@ EXTERNAL_NEIGHBOR_SCOPES = frozenset({"semester", "module", "domain"})
 
 TEMPLATE_PREFIX = "generated/atlas/templates"
 CARD_PREFIX = "generated/atlas/cards"
+_SCOPE_KINDS = frozenset({"global", "domain", "semester", "module", "lecture", "exam"})
+_UI_SCOPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_UI_RESERVED_PREFIXES = (
+    "los-concept-", "los-rel-", "los-evidence-",
+    "los-scope-", "los-group-", "los-external-",
+)
+
+
+def _validate_scope_identity(scope: BoardScope) -> None:
+    kind, sid = scope["kind"], scope["id"]
+    if kind not in _SCOPE_KINDS:
+        raise ValueError(f"Unsupported Atlas board scope kind: {kind!r}")
+    if not isinstance(sid, str) or not _UI_SCOPE_ID_RE.fullmatch(sid):
+        raise ValueError(
+            f"Atlas board scope id {sid!r} ({kind}) violates UI SCOPE_ID grammar"
+        )
+    if kind == "domain" and sid != "ungrouped" and not DOMAIN_ID_RE.fullmatch(sid):
+        raise ValueError(f"Atlas domain board id {sid!r} violates DOMAIN_ID_RE")
+
+
+def _validate_board_template_invariants(
+    nodes: Sequence[Mapping[str, object]],
+    edges: Sequence[Mapping[str, object]],
+    scope: BoardScope,
+) -> None:
+    label = f"{scope['kind']}/{scope['id']}"
+    node_ids: set[str] = set()
+    for node in nodes:
+        nid = node.get("id")
+        if not isinstance(nid, str) or not nid:
+            raise ValueError(f"Atlas board {label} emitted a node without a valid id")
+        if not nid.startswith(_UI_RESERVED_PREFIXES):
+            raise ValueError(f"Atlas board {label} node id {nid!r} lacks a reserved UI prefix")
+        if nid in node_ids:
+            raise ValueError(f"Atlas board {label} emitted duplicate node id {nid!r}")
+        node_ids.add(nid)
+    edge_ids: set[str] = set()
+    for edge in edges:
+        eid = edge.get("id")
+        if not isinstance(eid, str) or not eid:
+            raise ValueError(f"Atlas board {label} emitted an edge without a valid id")
+        if not eid.startswith(_UI_RESERVED_PREFIXES):
+            raise ValueError(f"Atlas board {label} edge id {eid!r} lacks a reserved UI prefix")
+        if eid in edge_ids:
+            raise ValueError(f"Atlas board {label} emitted duplicate edge id {eid!r}")
+        if eid in node_ids:
+            raise ValueError(f"Atlas board {label} object id {eid!r} overlaps node and edge ids")
+        from_node, to_node = edge.get("fromNode"), edge.get("toNode")
+        if not isinstance(from_node, str) or from_node not in node_ids:
+            raise ValueError(f"Atlas board {label} edge {eid!r} references missing fromNode {from_node!r}")
+        if not isinstance(to_node, str) or to_node not in node_ids:
+            raise ValueError(f"Atlas board {label} edge {eid!r} references missing toNode {to_node!r}")
+        edge_ids.add(eid)
 
 
 class BoardScope(TypedDict):
@@ -695,6 +750,7 @@ def _build_board_template_with_count(
     edges.sort(key=lambda e: str(e["id"]))
     # JSON Canvas draws the array in z-order: groups first, under their cards.
     nodes.sort(key=lambda n: (n["type"] != "group", str(n["id"])))
+    _validate_board_template_invariants(nodes, edges, scope)
     # Provenance without a timestamp: the catalog publishes each template's
     # SHA-256 as its identity, so the stamp carries the generated warning and
     # generator only — a build timestamp would churn every board's identity.
@@ -742,20 +798,38 @@ def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
     Node ids reuse the UI's reserved board prefixes (``los-group-``,
     ``los-concept-``, ``los-rel-``); knowledge ids start ``knowledge-``, so they
     never collide with concept ids. A node's reviewed ``concept_ids`` become
-    edges only to concept cards already on this board.
+    edges only to concept cards already on this board. Colliding node or edge
+    identities fail explicitly rather than silently discarding later objects.
     """
     nodes: list[dict[str, object]] = []
     edges: list[dict[str, object]] = []
-    placed: set[str] = set()
+    placed_owner: dict[str, str] = {}
+    seen_edge_ids: set[str] = set()
     y = 0
     for unit in units:
         raw = (unit.data.get("knowledge_map") or {}).get("nodes") or []
-        items = [n for n in raw if isinstance(n, Mapping) and n.get("id")
-                 and str(n["id"]) not in placed]
+        items = [n for n in raw if isinstance(n, Mapping) and n.get("id")]
         if not items:
             continue
-        ids = [str(n["id"]) for n in items]
-        placed.update(ids)
+        ids: list[str] = []
+        unit_seen: set[str] = set()
+        for n in items:
+            nid = str(n["id"])
+            if nid in unit_seen:
+                raise ValueError(f"Duplicate knowledge_map node id {nid!r} inside unit {unit.id!r}")
+            if nid in placed_owner:
+                raise ValueError(
+                    f"Knowledge-map node id collision between units {placed_owner[nid]!r} "
+                    f"and {unit.id!r}: {nid!r}"
+                )
+            if nid in board_concepts:
+                raise ValueError(
+                    f"Knowledge-map node id {nid!r} in unit {unit.id!r} collides with Atlas concept id"
+                )
+            unit_seen.add(nid)
+            ids.append(nid)
+        for nid in ids:
+            placed_owner[nid] = unit.id
         rows = [{"from": nid, "type": "builds-on", "to": base}
                 for nid, n in zip(ids, items, strict=True)
                 for base in _str_list(n.get("builds_on")) if base in ids]
@@ -786,15 +860,23 @@ def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
                 })
                 for cid in linked:
                     if cid in board_concepts:
+                        eid = f"los-rel-{nid}--maps-to--{cid}"
+                        if eid in seen_edge_ids:
+                            raise ValueError(f"Duplicate knowledge_map mapping edge id: {eid!r}")
+                        seen_edge_ids.add(eid)
                         edges.append({
-                            "id": f"los-rel-{nid}--maps-to--{cid}",
+                            "id": eid,
                             "fromNode": f"los-concept-{nid}",
                             "toNode": f"los-concept-{cid}",
                             "label": "Lecture map · Atlas concept",
                         })
         for row in rows:
+            eid = f"los-rel-{row['from']}--builds-on--{row['to']}"
+            if eid in seen_edge_ids:
+                raise ValueError(f"Duplicate knowledge_map prerequisite edge id: {eid!r}")
+            seen_edge_ids.add(eid)
             edges.append({
-                "id": f"los-rel-{row['from']}--builds-on--{row['to']}",
+                "id": eid,
                 "fromNode": f"los-concept-{row['to']}", "fromSide": "right",
                 "toNode": f"los-concept-{row['from']}", "toSide": "left",
                 "label": "Lecture map · prerequisite for",
@@ -901,12 +983,20 @@ def build_atlas_boards(
 
     catalog: list[BoardCatalogEntry] = []
     files: dict[str, str] = {}
+    seen_entries: set[tuple[str, str]] = set()
     for scope in scopes:
+        _validate_scope_identity(scope)
+        key = (scope["kind"], scope["id"])
+        if key in seen_entries:
+            raise ValueError(f"Duplicate Atlas board scope published: {key!r}")
+        seen_entries.add(key)
         children = by_parent.get((scope["kind"], scope["id"]), [])
         template, relation_count = _build_board_template_with_count(
             repo, scope, children, practice_counts, ctx=ctx,
         )
         path = f"{TEMPLATE_PREFIX}/{scope['kind']}/{scope['id']}.canvas"
+        if path in files:
+            raise ValueError(f"Duplicate Atlas board template path: {path!r}")
         files[path] = _canvas_bytes(template).decode("utf-8")
         concept_ids = [c for c in scope["concept_ids"] if c in repo.concepts]
         catalog.append({
