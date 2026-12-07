@@ -413,8 +413,10 @@ Additional package invariants:
 - the `stages` list is the study-map ordering authority; plan expansion keeps
   the relative sequence of existing stage IDs unless an intentional reorder is
   explicitly declared and reviewed;
-- every unit, knowledge-node, and optional map/stage ID is unique and
-  module-scoped;
+- every unit and optional map/stage ID is unique and module-scoped, while a
+  knowledge-node ID is unique across the whole repository — not per unit —
+  because claim evidence and the Atlas projection key node identity by the bare
+  ID (`node-content:<node_id>`, one card per node);
 - every material `covers` reference resolves inside its target unit;
 - when a study map is supplied, `current_stage` resolves and every working note
   stays below its owning unit;

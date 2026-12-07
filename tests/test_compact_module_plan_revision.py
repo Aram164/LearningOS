@@ -14,6 +14,8 @@ from repo_builders import (
     SLICED_LECTURE_TEXT,
     _audit,
     _compact_setup,
+    reidentify_knowledge_map,
+    remap_covers,
     run_los,
     write_minimal_pdf,
     write_yaml,
@@ -41,6 +43,7 @@ def _two_units(root: Path) -> None:
     unit = yaml.safe_load((first / "unit.yaml").read_text())
     unit.update(id="unit-demo-l02", title="Second lecture", order=2,
                 current_study_map="study-map-demo-l02")
+    knowledge = reidentify_knowledge_map(unit, "demo-l02")
     write_yaml(second / "unit.yaml", unit)
     study = yaml.safe_load((first / "study-map.yaml").read_text())
     study.update(id="study-map-demo-l02", unit_id="unit-demo-l02",
@@ -57,6 +60,7 @@ def _two_units(root: Path) -> None:
     source_map = yaml.safe_load(source_path.read_text())
     route = copy.deepcopy(source_map["sources"][0]["unit_routes"][0])
     route.update(id="route-demo-book-l02", unit_id="unit-demo-l02")
+    remap_covers(route, knowledge)
     source_map["sources"][0]["unit_routes"].append(route)
     write_yaml(source_path, source_map)
     workspace = root / "work/active/workspace-demo/CONTEXT.md"
@@ -371,7 +375,7 @@ def _join_revision(root: Path) -> dict:
         "title": "Route route-demo-paper-l02", "format": "paper",
         "angle": "A synthetic angle.",
         "angle_detail": "A synthetic angle in long form for this lecture.",
-        "covers": ["knowledge-demo-expectation"],
+        "covers": ["knowledge-demo-l02-expectation"],
         "depth": "derivation", "scope": "current",
         "locator": "paper-02.pdf, PDF pp. 2-5",
     }
@@ -435,6 +439,7 @@ def _third_unit(root: Path) -> None:
     unit = yaml.safe_load((first / "unit.yaml").read_text())
     unit.update(id="unit-demo-l03", title="Third lecture", order=3,
                 current_study_map="study-map-demo-l03")
+    knowledge = reidentify_knowledge_map(unit, "demo-l03")
     write_yaml(third / "unit.yaml", unit)
     study = yaml.safe_load((first / "study-map.yaml").read_text())
     study.update(id="study-map-demo-l03", unit_id="unit-demo-l03",
@@ -451,6 +456,7 @@ def _third_unit(root: Path) -> None:
     source_map = yaml.safe_load(source_path.read_text())
     route = copy.deepcopy(source_map["sources"][0]["unit_routes"][0])
     route.update(id="route-demo-book-l03", unit_id="unit-demo-l03")
+    remap_covers(route, knowledge)
     source_map["sources"][0]["unit_routes"].append(route)
     write_yaml(source_path, source_map)
     workspace = root / "work/active/workspace-demo/CONTEXT.md"
@@ -473,7 +479,8 @@ def test_september_28_shaped_three_unit_revision_is_one_compact_cycle(
     paper_route_l03 = copy.deepcopy(
         revision["unit_revisions"][1]["route_changes"]["add"][0]["route"])
     paper_route_l03.update(id="route-demo-paper-l03", unit_id="unit-demo-l03",
-                           title="Route route-demo-paper-l03")
+                           title="Route route-demo-paper-l03",
+                           covers=["knowledge-demo-l03-expectation"])
     revision["unit_revisions"].append({
         "unit_id": "unit-demo-l03",
         "route_changes": {
@@ -909,12 +916,17 @@ def test_compact_unit_addition_never_reproduces_old_routes_or_maps(mini_repo, tm
     repo = load_repo(mini_repo)
     unit = copy.deepcopy(repo.units['unit-demo-l02'].data)
     unit.update(id='unit-demo-l03', title='Third lecture')
+    knowledge = reidentify_knowledge_map(unit, 'demo-l03')
     study = copy.deepcopy(repo.study_maps['study-map-demo-l02'].authored_data)
     study.update(id='study-map-demo-l03', unit_id='unit-demo-l03', current_stage='stage-demo-l03')
     stage = study['stages'][0]
     stage.update(id='stage-demo-l03', working_note='curriculum/modules/module-demo/units/unit-demo-l03/stages/stage-demo-l03/notes.md')
-    route = copy.deepcopy(repo.module_source_maps['module-demo']['sources'][0]['unit_routes'][0])
+    l02_route = next(
+        row for row in repo.module_source_maps['module-demo']['sources'][0]['unit_routes']
+        if isinstance(row, dict) and row.get('unit_id') == 'unit-demo-l02')
+    route = copy.deepcopy(l02_route)
     route.update(id='route-demo-book-l03', unit_id='unit-demo-l03', locator='lecture-01.pdf, PDF p. 1')
+    remap_covers(route, knowledge)
     stage['knowledge_node_id'] = route['covers'][0]
     stage['resources'] = [{'id': 'resource-third', 'kind': 'read', 'scope_triage': 'required-now',
                            'material_ref': {'route_id': route['id'], 'inherit': ['label', 'source_id', 'locator', 'angle', 'angle_detail']}}]
@@ -998,11 +1010,12 @@ def test_compact_unit_move_rejects_bad_scope_and_anchors(mini_repo):
 
 
 # ------------------------------------------- compact unit/stage fields (D4)
-def _new_stage(stage_id="stage-demo-extra"):
+def _new_stage(stage_id="stage-demo-extra",
+               knowledge_node_id="knowledge-demo-expectation"):
     return {
         "id": stage_id, "title": "Extra stage",
         "objective": "Practise the derivation.",
-        "knowledge_node_id": "knowledge-demo-expectation",
+        "knowledge_node_id": knowledge_node_id,
         "concepts": [], "exam_critical": False, "scope_triage": "required-now",
         "done_when": ["Show the working."], "resources": [],
     }
@@ -1022,11 +1035,12 @@ def test_compact_unit_patch_and_stage_addition(mini_repo, tmp_path):
         "unit_id": "unit-demo-l02",
         "unit_patch": {"knowledge_map": {
             "summary": "Second lecture map.",
-            "nodes": [{"id": "knowledge-demo-expectation",
+            "nodes": [{"id": "knowledge-demo-l02-expectation",
                        "title": "Expectation",
                        "summary": "A probability-weighted average."}]}},
         "stage_additions": [{"after_stage_id": "stage-demo-l02",
-                             "stage": _new_stage()}],
+                             "stage": _new_stage(
+                                 knowledge_node_id="knowledge-demo-l02-expectation")}],
     }]
     proc = _check_compact(mini_repo, tmp_path, revision)
     assert proc.returncode == 0, proc.stderr

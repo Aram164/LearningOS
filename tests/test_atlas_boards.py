@@ -886,6 +886,35 @@ def test_knowledge_map_distinct_units_succeed_and_intra_unit_duplicate_refuses(m
         build_atlas_boards(dup_repo, {})
 
 
+def test_knowledge_map_cross_unit_duplicate_id_refused_by_validation(mini_repo):
+    """C02-P2: a node id reused by a second unit fails canonical validation.
+
+    Before C02 the same state passed preflight and failed later inside the
+    Atlas projection, after the reviewed apply had already committed.
+    """
+    from learning_os.derive.validation import validate
+
+    add_curriculum(mini_repo)
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    data = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    data["knowledge_map"] = {
+        "summary": "s",
+        "nodes": [{"id": "knowledge-shared-id", "title": "A", "summary": "First"}],
+    }
+    unit_l01.write_text(yaml.safe_dump(data), encoding="utf-8")
+    _add_second_unit(mini_repo, {
+        "summary": "s2",
+        "nodes": [{"id": "knowledge-shared-id", "title": "B", "summary": "Second"}],
+    })
+
+    issues = [issue for issue in validate(load_repo(mini_repo), online=False)
+              if issue.code == "KNOWLEDGE-NODE-DUP"]
+    assert len(issues) == 1
+    assert issues[0].severity == "E"
+    assert "unit-demo-l01" in issues[0].message
+    assert "unit-demo-l02" in issues[0].message
+
+
 def test_knowledge_map_cross_unit_builds_on_refused_and_cross_unit_collision_fails_closed(mini_repo):
     from learning_os.derive.validation import validate
     from learning_os.domain.snapshot import Program, Unit

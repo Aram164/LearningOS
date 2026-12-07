@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import datetime
 import hashlib
+import re
 import shutil
 import subprocess
 import sys
@@ -283,6 +284,50 @@ def _add_material_overview(root: Path, *, covers=None, builds_on=None) -> None:
     registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
     registry["sources"][0]["material"] = "material://source-demo-book/book.pdf"
     write_yaml(registry_path, registry)
+
+
+def reidentify_knowledge_map(unit: dict, namespace: str,
+                            *, strip: tuple[str, ...] = ("demo",)) -> dict[str, str]:
+    """Give a cloned unit its own knowledge-node ids, returning old -> new.
+
+    Knowledge-node ids are global (C02): a unit cloned from ``unit-demo-l01``
+    would otherwise repeat ``knowledge-demo-outcomes`` and be refused by
+    validation and by the Atlas projection. The new id is
+    ``knowledge-<namespace>-<leaf>`` where ``<leaf>`` drops the fixture
+    family's leading token (``demo``) and any namespace a previous clone
+    already added (``demo-l02-``), so ``unit-demo-l02`` keeps the readable
+    ``knowledge-demo-l02-outcomes``.
+
+    Intra-unit ``builds_on`` edges are remapped here. The caller remaps the
+    references it owns with the returned mapping: routed ``covers``,
+    ``stage.knowledge_node_id``, and lineage ``node-content:`` keys.
+    """
+    nodes = (unit.get("knowledge_map") or {}).get("nodes") or []
+    mapping: dict[str, str] = {}
+    for node in nodes:
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str):
+            continue
+        old = node["id"]
+        leaf = old[len("knowledge-"):] if old.startswith("knowledge-") else old
+        leaf = re.sub(r"^[a-z][a-z0-9]*-\d+-", "", leaf)
+        for token in strip:
+            if leaf.startswith(token + "-") and len(leaf) > len(token) + 1:
+                leaf = leaf[len(token) + 1:]
+                break
+        mapping[old] = f"knowledge-{namespace}-{leaf}"
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("id") not in mapping:
+            continue
+        node["id"] = mapping[node["id"]]
+        if isinstance(node.get("builds_on"), list):
+            node["builds_on"] = [mapping.get(dep, dep) for dep in node["builds_on"]]
+    return mapping
+
+
+def remap_covers(route: dict, mapping: dict[str, str]) -> None:
+    """Point a cloned route's ``covers`` at the clone's knowledge-node ids."""
+    if isinstance(route.get("covers"), list):
+        route["covers"] = [mapping.get(c, c) for c in route["covers"]]
 
 
 def rich_fixture(root):

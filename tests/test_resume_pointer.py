@@ -20,7 +20,13 @@ from pathlib import Path
 import pytest
 import yaml
 from gateway_helpers import approved_v2_cli
-from repo_builders import _add_material_overview, add_curriculum, run_los, write_yaml
+from repo_builders import (
+    _add_material_overview,
+    add_curriculum,
+    reidentify_knowledge_map,
+    run_los,
+    write_yaml,
+)
 
 from learning_os.derive.projection.manifest import build_manifest
 from learning_os.derive.validation import validate
@@ -252,6 +258,7 @@ def test_a_pointer_to_a_map_owned_by_another_unit_resolves_nowhere(repo: Path):
         "id": "unit-other-l01", "title": "Other lecture", "order": 2,
         "current_study_map": "study-map-other-l01",
     })
+    reidentify_knowledge_map(other_unit, "other-l01")
     write_yaml(other_dir / "unit.yaml", other_unit)
     other_map = yaml.safe_load(
         (repo / UNIT_DIR / "study-map.yaml").read_text(encoding="utf-8"))

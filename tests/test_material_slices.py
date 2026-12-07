@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from repo_builders import add_curriculum, run_los, write_minimal_pdf, write_yaml
+from repo_builders import (
+    add_curriculum,
+    reidentify_knowledge_map,
+    remap_covers,
+    run_los,
+    write_minimal_pdf,
+    write_yaml,
+)
 
 from learning_os.app.ai_actions import AIActionService
 from learning_os.derive.material_synthesis import (
@@ -1071,10 +1078,11 @@ def _add_noisy_module(root: Path):
     module_dir = root / "curriculum/modules/module-demo"
     unit_path = module_dir / "units/unit-demo-l01/unit.yaml"
     unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
-    other = dict(unit)
+    other = copy.deepcopy(unit)
     other.update({"id": "unit-demo-l02", "title": "Variance", "order": 2,
                   "status": "needs-map"})
     other.pop("current_study_map", None)
+    knowledge = reidentify_knowledge_map(other, "demo-l02")
     write_yaml(module_dir / "units/unit-demo-l02/unit.yaml", other)
     module_path = module_dir / "module.yaml"
     module = yaml.safe_load(module_path.read_text(encoding="utf-8"))
@@ -1088,6 +1096,7 @@ def _add_noisy_module(root: Path):
     write_yaml(unit_path, unit)
     other_route = _route("route-demo-other", "other.pdf")
     other_route["unit_id"] = "unit-demo-l02"
+    remap_covers(other_route, knowledge)
     other_route["angle"] = "Other-unit angle that must not ship."
     map_path = module_dir / "source-map.yaml"
     source_map = yaml.safe_load(map_path.read_text(encoding="utf-8"))

@@ -14,7 +14,14 @@ from pathlib import Path
 
 import yaml
 from gateway_helpers import approved_v2_cli, file_sha256
-from repo_builders import _compact_setup, add_curriculum, run_los, write_yaml
+from repo_builders import (
+    _compact_setup,
+    add_curriculum,
+    reidentify_knowledge_map,
+    remap_covers,
+    run_los,
+    write_yaml,
+)
 
 from learning_os.derive.material_synthesis import synthesis_destination
 
@@ -615,11 +622,13 @@ def _second_unit_with_same_file_route(root: Path):
             encoding="utf-8"))
     unit.update(id="unit-demo-l02", title="Second lecture", order=2)
     unit.pop("current_study_map", None)
+    knowledge = reidentify_knowledge_map(unit, "demo-l02")
     write_yaml(module_dir / "units/unit-demo-l02/unit.yaml", unit)
     source_map = yaml.safe_load(
         (module_dir / "source-map.yaml").read_text(encoding="utf-8"))
     route = _sliced_route("route-demo-l02-deck", "deck.pdf, pp. 1-3")
     route["unit_id"] = "unit-demo-l02"
+    remap_covers(route, knowledge)
     source_map["sources"][0]["unit_routes"].append(route)
     write_yaml(module_dir / "source-map.yaml", source_map)
 

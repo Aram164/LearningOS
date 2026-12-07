@@ -134,6 +134,14 @@ class ChecksCurriculum:
             if len(joins) != len(set(joins)):
                 self.err("SOURCE-MAP-DUP",
                          f"module '{mid}' repeats the same source-role join", where)
+        # A knowledge-node id names one node in the whole repository, not one
+        # node per unit: claim evidence keys node content as
+        # `node-content:<node_id>` and Atlas projects one card per node id, so a
+        # second unit reusing an id would either drop the first unit's evidence
+        # or fail inside projection after a green preflight. Owners are tracked
+        # in loader order (sorted paths), so the first unit keeps the id and
+        # every later unit is refused deterministically.
+        knowledge_owner: dict[object, str] = {}
         for uid, unit in r.units.items():
             where = self._rel(unit.path)
             current = unit.data.get("current_study_map")
@@ -157,6 +165,15 @@ class ChecksCurriculum:
                          f"unit '{uid}' knowledge-map node ids must be unique", where)
             known = set(knowledge_ids)
             for node in knowledge_nodes:
+                node_id = node.get("id")
+                owner = knowledge_owner.get(node_id)
+                if owner is None:
+                    knowledge_owner[node_id] = uid
+                elif owner != uid:
+                    self.err("KNOWLEDGE-NODE-DUP",
+                             f"knowledge-node id '{node_id}' belongs to unit '{owner}' and is "
+                             f"reused by unit '{uid}' — node ids are global across units, "
+                             f"not unit-scoped", where)
                 for dependency in node.get("builds_on", []) or []:
                     if dependency not in known:
                         self.err("KNOWLEDGE-EDGE",
