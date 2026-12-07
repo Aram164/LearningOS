@@ -3354,3 +3354,82 @@ const app = {
         ["node", "-e", verify_script, str(ui_root), str(restore / "core"), json.dumps(info)],
         check=True, capture_output=True, text=True, timeout=60,
     )
+
+
+@pytest.mark.paired
+def test_core_boards_pass_production_ui_merge_and_grammar_paired(mini_repo, repo_root):
+    """C02.4: Core-generated Atlas boards pass production UI parseBoards, grammar, and self-merge."""
+    from repo_builders import add_curriculum
+
+    from learning_os.derive.projection.atlas_boards import build_atlas_boards
+    from learning_os.domain.snapshot import Program, Unit
+    from learning_os.store.loader import load_repo
+
+    ui_root_env = os.environ.get("LOS_PAIRED_UI_ROOT")
+    ui_root = os.path.abspath(ui_root_env) if ui_root_env else str(repo_root.parent / "obsidian-ui")
+    loader_js = os.path.join(ui_root, "tests/source-module-loader.js")
+    if not os.path.isfile(loader_js):
+        if os.environ.get("CI"):
+            pytest.fail("CI requires sibling obsidian-ui checkout for paired Atlas contract test")
+        pytest.skip("paired obsidian-ui checkout unavailable")
+
+    add_curriculum(mini_repo)
+    unit_l01 = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    u1 = yaml.safe_load(unit_l01.read_text(encoding="utf-8"))
+    u1["knowledge_map"] = {
+        "summary": "s",
+        "nodes": [
+            {"id": "knowledge-p-base", "title": "Base", "summary": "Base"},
+            {"id": "knowledge-p-next", "title": "Next", "summary": "Next",
+             "builds_on": ["knowledge-p-base"], "concept_ids": ["concept-variance"]},
+        ],
+    }
+    unit_l01.write_text(yaml.safe_dump(u1), encoding="utf-8")
+    repo = load_repo(mini_repo)
+    repo.programs["program-p"] = Program("program-p", mini_repo, {"semesters": [{"id": "semester-1"}]})
+    repo.modules["module-demo"] = {"area_id": "program-p", "semester": "1"}
+    repo.units["unit-demo-l01"] = Unit("unit-demo-l01", mini_repo, u1, "module-demo")
+
+    catalog, files = build_atlas_boards(repo, {
+        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance"]},
+        "unit_to_concepts": {"unit-demo-l01": ["concept-variance"]},
+    })
+    payload = {"catalog": catalog, "files": {e["template_path"]: files[e["template_path"]] for e in catalog}}
+    script = """
+const fs = require('node:fs');
+const path = require('node:path');
+const uiRoot = process.argv[1];
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot);
+const { parseBoard, mergeBoards } = load('src/features/atlas/board-merge.ts');
+const SCOPE_KINDS = new Set(['global', 'domain', 'semester', 'module', 'lecture', 'exam']);
+const SCOPE_ID = /^[a-z0-9][a-z0-9._-]*$/;
+for (const entry of input.catalog) {
+  if (!SCOPE_KINDS.has(entry.kind) || !SCOPE_ID.test(entry.id)) {
+    throw new Error(`Invalid catalog scope: ${entry.kind}/${entry.id}`);
+  }
+  const suffix = `${entry.kind}/${entry.id}.canvas`;
+  if (entry.template_path !== `generated/atlas/templates/${suffix}`
+      || entry.working_path !== `boards/atlas/${suffix}`) {
+    throw new Error(`Invalid paths on ${entry.kind}/${entry.id}`);
+  }
+  const text = input.files[entry.template_path];
+  const board = parseBoard(text);
+  if (!board) throw new Error(`parseBoard failed on ${entry.template_path}`);
+  const merged = mergeBoards([], {}, board);
+  if (!merged.ok) throw new Error(`mergeBoards empty failed on ${entry.template_path}: ${merged.reason}`);
+  const selfMerged = mergeBoards(merged.managedIds, board, board);
+  if (!selfMerged.ok) throw new Error(`self-merge failed on ${entry.template_path}: ${selfMerged.reason}`);
+  if (selfMerged.layoutConflicts.length !== 0) {
+    throw new Error(`unexpected layoutConflicts on ${entry.template_path}`);
+  }
+}
+console.log(JSON.stringify({ checked: input.catalog.length }));
+"""
+    proc = subprocess.run(
+        ["node", "-e", script, ui_root],
+        input=json.dumps(payload), text=True, capture_output=True, check=False, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    assert json.loads(proc.stdout)["checked"] == len(catalog)
