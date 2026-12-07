@@ -638,6 +638,28 @@ def test_concept_depths_survive_a_chain_deeper_than_the_recursion_limit():
     assert set(cyc) == set(cids) and all(isinstance(v, int) and v >= 0 for v in cyc.values())
 
 
+def test_concept_depths_on_a_reverse_oriented_acyclic_chain():
+    """The lexicographically first concept depends on its successor, so the
+    traversal must walk the whole chain before the first node completes —
+    the orientation memoization cannot shortcut."""
+    from learning_os.derive.projection.canvas import concept_depths
+
+    n = 2000
+    nodes = [f"concept-chain-{i:05d}" for i in range(n)]
+    relations = [
+        {"from": nodes[i], "type": "requires", "to": nodes[i + 1]}
+        for i in range(n - 1)
+    ]
+    depths = concept_depths(relations, set(nodes))
+    assert depths[nodes[0]] == n - 1
+    assert depths[nodes[-1]] == 0
+    assert all(depths[c] == n - 1 - i for i, c in enumerate(nodes))
+    # The recursive oracle still agrees on a shorter reverse chain.
+    short = nodes[:40]
+    short_rels = [r for r in relations if r["from"] in short and r["to"] in short]
+    assert concept_depths(short_rels, set(short)) == _recursive_concept_depths(short_rels, set(short))
+
+
 def test_concept_depths_on_a_500_edge_hub_and_small_cycles():
     from learning_os.derive.projection.canvas import concept_depths
 
@@ -719,6 +741,31 @@ def test_card_text_is_bounded_on_a_500_relation_hub(mini_repo):
     assert hub.count("→") + hub.count("←") == MAX_CARD_RELATIONS
     assert f"… (+{500 - MAX_CARD_RELATIONS} more on board)" in hub
     assert len(hub.encode("utf-8")) <= MAX_CARD_TEXT_BYTES
+
+
+def test_card_text_stays_bounded_with_pathological_labels(mini_repo):
+    """Stage 8: a schema-valid concept with an extreme multibyte label must
+    still produce a card inside the byte bound, keeping its identity line and
+    the navigation link (the mandatory footer never overflows the cap)."""
+    from learning_os.derive.projection.atlas_boards import MAX_CARD_TEXT_BYTES
+
+    repo = load_repo(mini_repo)
+    repo.concepts["concept-huge"] = {
+        "id": "concept-huge",
+        "label": "Hügendlicher Titel " * 400,  # ~8k chars, multibyte
+        "description": "Ω" * 5000,
+        "domain_hints": ["mathematics"],
+    }
+    repo.concepts["concept-peer"] = {"id": "concept-peer", "label": "Peer", "domain_hints": ["mathematics"]}
+    repo.relations.append({"from": "concept-huge", "type": "requires", "to": "concept-peer"})
+    _catalog, files = build_atlas_boards(repo, {"module_to_concepts": {
+        "module-inside": ["concept-huge", "concept-peer"]}})
+    canvas = json.loads(files["generated/atlas/templates/module/module-inside.canvas"])
+    text = {n["id"]: n for n in canvas["nodes"]}["los-concept-concept-huge"]["text"]
+    assert len(text.encode("utf-8")) <= MAX_CARD_TEXT_BYTES
+    assert "`concept-huge`" in text
+    assert text.endswith("[[generated/atlas/cards/concept-huge|Concept details]]")
+    text.encode("utf-8").decode("utf-8")
 
 
 def _assert_no_overlap(nodes):

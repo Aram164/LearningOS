@@ -75,7 +75,7 @@ def note_domain_bucket(path: Path, notes_dir: Path) -> str:
     return resolve_domain_id(parts[0]) or "cross-domain"
 
 
-def _fallback_domain_label(domain_id: str) -> str:
+def fallback_domain_label(domain_id: str) -> str:
     """Title-cased label for a future bucket the label map does not name."""
     return " ".join(part[:1].upper() + part[1:] for part in domain_id.split("-"))
 
@@ -96,7 +96,7 @@ def build_domain_catalog(note_buckets, shelf_domains, concept_domains=()) -> lis
     for extra in sorted(resolved_extras):
         if extra not in ids:  # future bucket: appears, never dropped
             ids.append(extra)
-    return [{"id": dom, "label": DOMAIN_LABELS.get(dom, _fallback_domain_label(dom)),
+    return [{"id": dom, "label": DOMAIN_LABELS.get(dom, fallback_domain_label(dom)),
              "order": index}
             for index, dom in enumerate(ids, start=1)]
 
@@ -186,7 +186,7 @@ def build_domain_atlas(repo: Repo, generated_at: str) -> str:
     for name in sorted(repo.collections):
         doc = repo.collections[name]
         entries = [e for e in (doc.get("entries") or []) if isinstance(e, dict)]
-        dom = resolve_domain_id(doc.get("domain")) or ATLAS_COLLECTION_DOMAIN.get(name, "cross-domain")
+        dom = ATLAS_COLLECTION_DOMAIN.get(name, "cross-domain")
         shelves_by_domain.setdefault(dom, []).append((name, doc, len(entries)))
 
     hint_domains = {

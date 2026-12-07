@@ -31,12 +31,13 @@ from learning_os.derive.projection.atlas import (
     ATLAS_DOMAINS,
     DOMAIN_LABELS,
     THEMATIC_GROUP_DOMAINS,
-    _fallback_domain_label,
     build_domain_catalog,
+    fallback_domain_label,
     note_domain_bucket,
     resolve_domain_id,
 )
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
+from learning_os.derive.projection.common import json_header as _json_header
 from learning_os.derive.projection.concepts import PREREQ_TYPES
 from learning_os.domain.relations import RelationRow, enriched_relation
 from learning_os.domain.snapshot import Note, Repo, Unit
@@ -152,7 +153,7 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
                 module_domains_by_cid.setdefault(cid, set()).update(mod_domains)
 
     shelf_domains = {
-        resolve_domain_id(col.get("domain")) or ATLAS_COLLECTION_DOMAIN.get(col_id, "cross-domain")
+        ATLAS_COLLECTION_DOMAIN.get(col_id, "cross-domain")
         for col_id, col in repo.collections.items()
     }
     return _BoardIndexContext(
@@ -172,7 +173,7 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
 def _domain_title(domain_id: str) -> str:
     if domain_id == "ungrouped":
         return "Ungrouped"
-    return DOMAIN_LABELS.get(domain_id, _fallback_domain_label(domain_id))
+    return DOMAIN_LABELS.get(domain_id, fallback_domain_label(domain_id))
 
 
 def _resolved_concept_hints(rec: Mapping[str, object]) -> list[str]:
@@ -354,7 +355,10 @@ def _concept_card_text(
     )
     ev_rels = evidence_relations if evidence_relations is not None else shown_relations
     state = _concept_evidence_state(repo, cid, ev_rels, rel_evidence=rel_evidence)
-    header = f"**{rec.get('label', cid)}**\n`{cid}`"
+    # Cap the label so a pathological one can never crowd the concept ID,
+    # the relation summary or the navigation footer out of the byte budget.
+    label = _truncate_utf8(str(rec.get("label", cid)), MAX_CARD_TEXT_BYTES // 4)
+    header = f"**{label}**\n`{cid}`"
     if external:
         header += " · *External 1-hop*"
     footer = (
@@ -691,7 +695,11 @@ def _build_board_template_with_count(
     edges.sort(key=lambda e: str(e["id"]))
     # JSON Canvas draws the array in z-order: groups first, under their cards.
     nodes.sort(key=lambda n: (n["type"] != "group", str(n["id"])))
-    return {"nodes": nodes, "edges": edges}, len(relations)
+    # Provenance without a timestamp: the catalog publishes each template's
+    # SHA-256 as its identity, so the stamp carries the generated warning and
+    # generator only — a build timestamp would churn every board's identity.
+    stamp = {key: value for key, value in _json_header("").items() if key != "generated_at"}
+    return {"_generated": stamp, "nodes": nodes, "edges": edges}, len(relations)
 
 
 def build_board_template(
