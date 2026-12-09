@@ -3169,7 +3169,8 @@ def test_restored_active_atlas_settlement_discovered_by_ui_paired(mini_repo, tmp
     materials.mkdir()
 
     # Step 1: Drive real UI AtlasBoardVault + BoardController on `mini_repo` to publish an active
-    # `'prepared'` settlement journal + immutable `.evidence-<sha256>.json` + crash mid-settlement.
+    # `'prepared'` settlement journal + immutable `.evidence-<sha256>.json` + interrupt at the
+    # durable ownership boundary before any promotion bytes are published.
     setup_script = """
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -3183,11 +3184,10 @@ const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
 const { BoardController, sidecarPath, settlementJournalPath } = load('src/features/atlas/board-controller.ts');
 const { serializeBoard, sidecarFor, extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
 
-function diskApp(rootDir, failNextSidecarWrite) {
+function diskApp(rootDir) {
   const disk = (rel) => path.join(rootDir, rel);
   const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
   const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
-  let failPending = failNextSidecarWrite;
   return {
     vault: {
       getAbstractFileByPath: (rel) => {
@@ -3216,10 +3216,6 @@ function diskApp(rootDir, failNextSidecarWrite) {
         },
         mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
         process: async (rel, fn) => {
-          if (failPending && rel.endsWith('.json') && !rel.endsWith('.settlement.json')) {
-            failPending = false;
-            throw new Error('simulated crash after prepared journal write');
-          }
           const next = fn(fs.readFileSync(disk(rel), 'utf8'));
           fs.writeFileSync(disk(rel), next, 'utf8');
           return next;
@@ -3256,24 +3252,63 @@ function diskApp(rootDir, failNextSidecarWrite) {
     after_template_geometry: extractTemplateGeometry(t2),
   });
   const scPath = sidecarPath(entry);
+  const journalPath = settlementJournalPath(entry);
+  const pendingText = JSON.stringify(pendingSidecar) + '\\n';
   fs.mkdirSync(path.dirname(path.join(vaultRoot, scPath)), { recursive: true });
-  fs.writeFileSync(path.join(vaultRoot, scPath), JSON.stringify(pendingSidecar) + '\\n', 'utf8');
+  fs.writeFileSync(path.join(vaultRoot, scPath), pendingText, 'utf8');
 
-  const controller = new BoardController(new AtlasBoardVault(diskApp(vaultRoot, true)));
+  // P2.1: inject the interruption at the actual durable ownership boundary
+  // (AtlasBoardVault.replaceOwnershipSidecar). The prepared journal and immutable
+  // evidence must already be published; no promotion bytes may reach disk.
+  class InterruptingOwnershipVault extends AtlasBoardVault {
+    constructor(app) {
+      super(app);
+      this.interrupted = false;
+    }
+    async replaceOwnershipSidecar(targetPath, expectedText, nextText) {
+      assert.equal(targetPath, scPath, 'injection must target this board ownership sidecar');
+      const journal = JSON.parse(fs.readFileSync(path.join(vaultRoot, journalPath), 'utf8'));
+      assert.equal(journal.phase, 'prepared', 'prepared journal must be published before the interruption');
+      assert.equal(journal.sidecar_path, scPath);
+      const evidenceFile = path.join(vaultRoot, journal.evidence_path);
+      assert.equal(fs.existsSync(evidenceFile), true, 'immutable evidence must exist before the interruption');
+      const evidence = JSON.parse(fs.readFileSync(evidenceFile, 'utf8'));
+      assert.equal(evidence.schema_version, 1);
+      assert.equal(evidence.kind, 'atlas-settlement-evidence');
+      assert.equal(expectedText, pendingText, 'the expected prior bytes must be the pending ownership record');
+      const onDisk = fs.readFileSync(path.join(vaultRoot, targetPath), 'utf8');
+      assert.equal(onDisk, pendingText);
+      assert.notEqual(JSON.parse(onDisk).pending_refresh, undefined, 'pending refresh must still be unresolved');
+      assert.equal(sha(onDisk), journal.expected_sidecar_sha256);
+      const intended = JSON.parse(nextText);
+      assert.equal(intended.pending_refresh, undefined, 'promotion must clear the pending refresh');
+      assert.deepEqual(intended.managed_ids, ['los-concept-a', 'los-concept-b']);
+      assert.equal(sha(nextText), journal.settled_sidecar_sha256, 'intended promotion must match the journal transition');
+      this.interrupted = true;
+      throw new Error('simulated interruption before ownership sidecar promotion');
+    }
+  }
+
+  const vaultPort = new InterruptingOwnershipVault(diskApp(vaultRoot));
+  const controller = new BoardController(vaultPort);
   let threw = false;
   try { await controller.openBoard(entry, null); } catch { threw = true; }
   assert.equal(threw, true);
-  const jObj = JSON.parse(fs.readFileSync(path.join(vaultRoot, settlementJournalPath(entry)), 'utf8'));
-  assert.equal(jObj.phase, 'prepared');
-  assert.equal(fs.existsSync(path.join(vaultRoot, jObj.evidence_path)), true);
-  console.log(JSON.stringify({ entry, journalPath: settlementJournalPath(entry), evidencePath: jObj.evidence_path }));
+  assert.equal(vaultPort.interrupted, true, 'the ownership interruption point must actually be reached');
+  const journalAfter = JSON.parse(fs.readFileSync(path.join(vaultRoot, journalPath), 'utf8'));
+  assert.equal(journalAfter.phase, 'prepared');
+  assert.equal(fs.existsSync(path.join(vaultRoot, journalAfter.evidence_path)), true);
+  assert.equal(fs.readFileSync(path.join(vaultRoot, scPath), 'utf8'), pendingText, 'pre-publication interruption must leave pending ownership untouched');
+  console.log(JSON.stringify({ entry, journalPath, evidencePath: journalAfter.evidence_path, interrupted: vaultPort.interrupted }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
+
     res = subprocess.run(
         ["node", "-e", setup_script, str(ui_root), str(mini_repo)],
         check=True, capture_output=True, text=True, timeout=60,
     )
     info = json.loads(res.stdout.strip().splitlines()[-1])
+    assert info["interrupted"] is True, "the durable ownership interruption must be exercised"
 
     # Step 2: Inventory and restore through Core backup_manifest (B01)
     manifest = build_backup_manifest(mini_repo, ui_root=ui, materials_root=materials)
