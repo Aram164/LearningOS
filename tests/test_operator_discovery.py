@@ -113,6 +113,24 @@ def test_the_discovery_index_names_every_command_the_contract_uses():
         assert command in payload["verbs"]
 
 
+def test_the_compact_index_puts_the_task_router_before_the_command_inventory():
+    """The task router is the first thing after identity, before inventories."""
+    result = run_los(ROOT, "capabilities", "--compact", "--json")
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    keys = list(payload)
+    assert keys[:7] == [
+        "contract_version", "capability_contract_version", "cli_protocol",
+        "gateway", "projection", "operator_contract", "tasks"], keys
+    assert keys.index("tasks") < keys.index("queries") < keys.index("commands")
+    assert keys.index("tasks") < keys.index("verbs")
+    catalogue = build_verb_catalogue(ROOT)
+    assert [row["id"] for row in payload["tasks"]] == \
+        [task.id for task in catalogue.tasks]
+    assert [row["entry_read"] for row in payload["tasks"]] == \
+        [task.entry_read for task in catalogue.tasks]
+
+
 def test_a_name_resolves_to_a_capability_a_command_or_a_task():
     catalogue = build_verb_catalogue(ROOT)
     for name, expected in (

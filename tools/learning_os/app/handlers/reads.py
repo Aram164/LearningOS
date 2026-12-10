@@ -821,6 +821,10 @@ def intelligence_scan(ctx: OpContext, req: dict) -> Result:
 # producer-owned declarations, never copied into this comment.
 CONTRACT_VERSION = 2
 
+#: The compact payload places the task router right after this identity key,
+#: before the query/command/verb inventories it indexes.
+_TASK_ROUTER_ANCHOR = "operator_contract"
+
 
 def _capabilities(root: Path) -> dict:
     """Return the executable capability catalogue, not a duplicated list."""
@@ -992,13 +996,25 @@ def capabilities(ctx: OpContext, req: dict) -> Result:
     if compact:
         for key in ("queries", "commands"):
             payload[key] = sorted(payload[key])
-        payload["verbs"] = [row.verb for row in catalogue.verbs]
-        payload["tasks"] = [
+        # Task-first discovery: the router that says what each task's entry
+        # read is comes before the command/query/verb inventories it indexes.
+        # Identity metadata stays first; verbose inventories follow. Insertion
+        # order is the wire order (no serializer here sorts object keys).
+        tasks = [
             {"id": task.id, "task": task.task, "entry_read": task.entry_read}
             for task in catalogue.tasks
         ]
-        payload["detail"] = "capabilities NAME --json"
-        return Result(payload,
+        verbs = [row.verb for row in catalogue.verbs]
+        ordered: dict = {}
+        for key, value in payload.items():
+            ordered[key] = value
+            if key == _TASK_ROUTER_ANCHOR:
+                ordered["tasks"] = tasks
+        if "tasks" not in ordered:
+            ordered["tasks"] = tasks
+        ordered["verbs"] = verbs
+        ordered["detail"] = "capabilities NAME --json"
+        return Result(ordered,
                       human_view={"branch": "compact"})
     payload["verbs"] = [row.as_dict() for row in catalogue.verbs]
     payload["tasks"] = [task.as_dict() for task in catalogue.tasks]

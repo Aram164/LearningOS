@@ -116,6 +116,31 @@ def test_compact_catalogue_preserves_all_public_names_and_rules(mini_repo):
     assert len(compact.stdout) < len(full.stdout) / 3
 
 
+def test_the_compact_router_answers_where_to_start_before_the_inventory(
+        mini_repo):
+    """A researcher identifies the entry route from the task router alone.
+
+    The router sits before the query/command/verb inventories, so the first
+    screenful answers "where do I start?" without scanning every command.
+    """
+    first = run_los(mini_repo, "capabilities", "--compact", "--json")
+    again = run_los(mini_repo, "capabilities", "--compact", "--json")
+    assert first.returncode == again.returncode == 0
+    assert first.stdout == again.stdout, "the compact index is not deterministic"
+    payload = json.loads(first.stdout)
+    keys = list(payload)
+    router_end = keys.index("queries")
+    assert router_end == keys.index("tasks") + 1
+    prefix_bytes = len(json.dumps(
+        {key: payload[key] for key in keys[:router_end]},
+        ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    assert prefix_bytes < len(first.stdout.encode("utf-8")) / 2, (
+        "the task router is not the compact payload's affordable prefix")
+    tasks = {row["id"]: row for row in payload["tasks"]}
+    assert "material-context" in tasks["material-or-concept-explanation"]["entry_read"]
+    assert "material-search" in tasks["find-a-page-in-unit-materials"]["entry_read"]
+
+
 def test_operator_entry_map_links_resolve_to_executable_cases():
     """The map stays useful after procedures replace embedded command lists."""
     root = Path(__file__).resolve().parents[1]
