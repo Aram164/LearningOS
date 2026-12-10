@@ -25,6 +25,14 @@
         "binding": {
           "type": "object",
           "description": "Provenance binding per the material_analysis record in system/schema/note.schema.json (frozen_input_sha256/bytes are derived by note-analysis-prepare, never drafted)."
+        },
+        "concepts": {
+          "type": "array",
+          "description": "Concept ids or declared aliases naming what this analysis teaches; the handler stores the canonical ids, sorted and deduplicated, and refuses an unknown or ambiguous spelling.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,

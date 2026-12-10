@@ -376,6 +376,21 @@ def _precheck_analysis(analysis: object, body: bytes) -> dict:
             + f"{'/'.join(ANALYSIS_HANDLER_OWNED)} are set by the handler)")
     if not isinstance(analysis.get("id"), str):
         raise WriteRefused("analysis needs a string id")
+    concepts = analysis.get("concepts")
+    if concepts is not None:
+        if not isinstance(concepts, list) or not concepts:
+            raise WriteRefused(
+                "analysis concepts must be a non-empty list of concept ids or "
+                "declared aliases; omit the field to make no claim")
+        if any(not isinstance(entry, str) or not entry.strip() for entry in concepts):
+            raise WriteRefused(
+                "analysis concepts must be a non-empty list of concept ids or "
+                "declared aliases")
+        spellings = [entry.strip() for entry in concepts]
+        if len({entry.casefold() for entry in spellings}) != len(spellings):
+            raise WriteRefused(
+                "analysis concepts repeat one spelling; list each concept once")
+        analysis["concepts"] = spellings
     if not body:
         raise WriteRefused("analysis body is empty")
     try:
@@ -408,6 +423,49 @@ def _precheck_analysis(analysis: object, body: bytes) -> dict:
     return binding
 
 
+def _canonical_concept(repo, raw: str) -> str:
+    """One registry id for an id or declared alias, matched case-insensitively.
+
+    The projection keys ``concept_to_notes`` by canonical id, so storing an
+    alias would write a backlink row nothing can join; and an unknown or
+    ambiguous spelling is refused rather than guessed, because a tag that
+    silently means a different concept is worse than no tag.
+    """
+    if raw in repo.concepts:
+        return raw
+    lowered = raw.casefold()
+    exact = [cid for cid in repo.concepts if cid.casefold() == lowered]
+    if len(exact) == 1:
+        return exact[0]
+    hits = sorted(
+        cid for cid, concept in repo.concepts.items()
+        if isinstance(concept, dict)
+        and any(str(alias).casefold() == lowered
+                for alias in (concept.get("aliases") or []))
+    )
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        raise WriteRefused(
+            f"unknown concept: {raw!r} matches no id or declared alias")
+    raise WriteRefused(
+        f"concept {raw!r} is ambiguous across {len(hits)} concepts "
+        f"({', '.join(hits[:3])}); use an id")
+
+
+def _canonical_concepts(repo, analysis: dict) -> list[str] | None:
+    """The canonical tag list this request claims, or None when it claims none.
+
+    ``None`` and ``[]`` are different statements: an omitted field makes no
+    claim (a retry must not erase tags), an explicit list is a claim that must
+    match what is stored.
+    """
+    raw = analysis.get("concepts")
+    if raw is None:
+        return None
+    return sorted({_canonical_concept(repo, entry) for entry in raw})
+
+
 def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
                   body: bytes) -> tuple[str, Path, bytes | None]:
     """Classify one prechecked analysis against the loaded repository.
@@ -424,6 +482,9 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
     """
     binding = _normalize_binding_material_uri(repo, binding)
     analysis["binding"] = binding
+    concepts = _canonical_concepts(repo, analysis)
+    if concepts is not None:
+        analysis["concepts"] = concepts
     note_id = analysis["id"]
     if binding["resolution"] == "resolved":
         if binding.get("source_id") not in repo.sources:
@@ -443,6 +504,11 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
                 if isinstance(stored, int) else None
         except OSError:
             stored_body = None
+        if concepts is not None and (
+                (existing.meta.get("concepts") or []) != concepts):
+            raise WriteRefused(
+                "concept tags differ from the stored note; retag it through "
+                "note.revise, not by replaying the analysis")
         same = (
             existing.meta.get("title") == analysis.get("title")
             and existing.meta.get("material_analysis") == binding
@@ -460,6 +526,8 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
             "state": "rough", "authorship": "operator-drafted",
             "semantic_review": "unreviewed",
             "material_analysis": copy.deepcopy(binding)}
+    if concepts:
+        meta["concepts"] = list(concepts)
     # Validate id before it can be used as a filename.
     _analysis_schema(root, "note", meta)
     if path.exists():
@@ -468,7 +536,7 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
 
 
 DRAFTS_FIELDS = frozenset({"notes"})
-DRAFT_ITEM_FIELDS = frozenset({"id", "title", "path", "binding", "body"})
+DRAFT_ITEM_FIELDS = frozenset({"id", "title", "path", "binding", "concepts", "body"})
 DRAFT_FROZEN_REFUSED = ("frozen_input_sha256", "frozen_input_bytes")
 
 
@@ -537,6 +605,8 @@ def _read_draft_items(drafts: object) -> list[tuple[dict, dict, bytes]]:
         completed["frozen_input_bytes"] = len(body_bytes)
         analysis = {"id": item["id"], "title": item["title"],
                     "path": item["path"], "binding": completed}
+        if "concepts" in item:
+            analysis["concepts"] = item["concepts"]
         try:
             checked = _precheck_analysis(analysis, body_bytes)
         except WriteRefused as exc:

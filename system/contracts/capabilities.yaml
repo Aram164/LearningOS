@@ -730,6 +730,7 @@ commands:
     - handler owns authorship and review defaults; input can never self-promote to user-reviewed
     - body bytes are preserved verbatim and must match frozen_input_sha256
     - identical requests replay without a second note; id collision with different analysis refuses
+    - concept tags are canonical registry ids — an id or a declared alias is accepted case-insensitively, duplicate spellings collapse, and an unknown or ambiguous spelling refuses the whole save; an omitted concepts list claims nothing
     - saving preserves bytes; it never approves coverage, adopts plans, or records mastery
     payload_records:
       analysis:
@@ -742,6 +743,7 @@ commands:
         - title
         - path
         - binding
+        - concepts
         required:
         - id
         - title
@@ -755,6 +757,12 @@ commands:
           binding:
             type: object
             description: Provenance binding per the material_analysis record in system/schema/note.schema.json (frozen_input_sha256/bytes are derived by note-analysis-prepare, never drafted).
+          concepts:
+            type: array
+            min_items: 1
+            items:
+              type: string
+            description: Concept ids or declared aliases naming what this analysis teaches; the handler stores the canonical ids, sorted and deduplicated, and refuses an unknown or ambiguous spelling.
   note.analysis.save_batch:
     handler: note_analysis_save_batch
     cli_command: note-analysis-save-batch
@@ -767,6 +775,7 @@ commands:
     - every item is validated before any note is written; one failure refuses the whole batch
     - body bytes are preserved verbatim and must match frozen_input_sha256
     - identical notes replay without a second write; id collision with different analysis refuses the batch
+    - concept tags are canonical registry ids — an id or a declared alias is accepted case-insensitively, duplicate spellings collapse, and an unknown or ambiguous spelling refuses the whole batch; an omitted concepts list claims nothing while a supplied one must equal the stored tags
     - one transaction and one receipt cover the complete batch
     - saving preserves bytes; it never approves coverage, adopts plans, or records mastery
   note.revise:

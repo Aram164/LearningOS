@@ -322,9 +322,12 @@ def _batch_notes(mini_repo, entries, key):
     for index, entry in enumerate(entries):
         body_file = mini_repo / f"batch-body-{key}-{index}.bin"
         body_file.write_bytes(entry["body"])
+        analysis = {"id": entry["note_id"], "title": entry["title"],
+                    "path": entry["path"], "binding": entry["binding"]}
+        if "concepts" in entry:
+            analysis["concepts"] = entry["concepts"]
         notes.append({
-            "analysis": {"id": entry["note_id"], "title": entry["title"],
-                         "path": entry["path"], "binding": entry["binding"]},
+            "analysis": analysis,
             "body_file": str(body_file),
             "body_file_sha256": file_sha256(body_file),
         })
@@ -1504,3 +1507,192 @@ def test_prepare_reprep_with_fewer_notes_refreshes_envelope(mini_repo, tmp_path)
     assert [row["note_id"] for row in
             json.loads(result.stdout)["notes"]] == ["note-analysis-prep-shrink-a"]
     assert len(envelope["payload"]["bundle"]["notes"]) == 1
+
+
+# --------------------------------------------------------------------------
+# Concept tagging (LG-04): canonical ids, honest replay, no silent retagging.
+# --------------------------------------------------------------------------
+
+def _refusal(result) -> str:
+    """What a refused gesture said, wherever the gateway put it."""
+    return result.stdout + result.stderr
+
+
+def _tagged_save(mini_repo, key, concepts, *, body: bytes | None = None,
+                 note_id=NOTE_ID, path=NOTE_PATH, title="Demo analysis"):
+    body = BODY.encode("utf-8") if body is None else body
+    body_file = mini_repo / f"tag-body-{key}.bin"
+    body_file.write_bytes(body)
+    analysis = {"id": note_id, "title": title, "path": path,
+                "binding": _binding_for(body)}
+    if concepts is not None:
+        analysis["concepts"] = concepts
+    return approved_v2_cli(
+        mini_repo, "note-analysis-save", "--analysis", json.dumps(analysis),
+        "--body-file", str(body_file),
+        "--body-file-sha256", file_sha256(body_file),
+        artifact_ids=[note_id], idempotency_key=key,
+    )
+
+
+def test_concepts_are_canonical_aliases_sorted_and_deduplicated(mini_repo):
+    body = b"analysis of variance\n"
+    result = _tagged_save(
+        mini_repo, "tag-canonical",
+        ["Varianz", "concept-expected-value", "Erwartungswert"], body=body)
+    assert result.returncode == 0, result.stderr
+    meta = load_repo(mini_repo).notes[NOTE_ID].meta
+    # Two spellings of one concept collapse; the alias resolves to its id; the
+    # stored list is ordered so two equivalent requests hash the same.
+    assert meta["concepts"] == ["concept-expected-value", "concept-variance"]
+    assert meta["material_analysis"]["frozen_input_sha256"] == hashlib.sha256(body).hexdigest()
+    assert _note_bytes(mini_repo).endswith(body)
+
+
+def test_untagged_analysis_stays_untagged(mini_repo):
+    result = _tagged_save(mini_repo, "tag-none", None)
+    assert result.returncode == 0, result.stderr
+    assert "concepts" not in load_repo(mini_repo).notes[NOTE_ID].meta
+
+
+def test_unknown_concept_refuses_and_writes_nothing(mini_repo):
+    before = canonical_fingerprint(mini_repo)
+    result = _tagged_save(mini_repo, "tag-unknown", ["concept-does-not-exist"])
+    assert result.returncode == 2
+    assert "unknown concept" in _refusal(result)
+    assert canonical_fingerprint(mini_repo) == before
+    assert not (mini_repo / NOTE_PATH).exists()
+
+
+def test_repeated_spelling_refuses(mini_repo):
+    result = _tagged_save(
+        mini_repo, "tag-repeat", ["concept-variance", "Concept-Variance"])
+    assert result.returncode == 2
+    assert "repeat one spelling" in _refusal(result)
+    assert not (mini_repo / NOTE_PATH).exists()
+
+
+def test_ambiguous_alias_refuses_rather_than_guessing(mini_repo):
+    registry = mini_repo / "knowledge" / "concepts.yaml"
+    data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    data["concepts"].append(
+        {"id": "concept-variance-empirical", "label": "Empirical variance",
+         "aliases": ["Varianz"]})
+    registry.write_text(yaml.safe_dump(data), encoding="utf-8")
+    result = _tagged_save(mini_repo, "tag-ambiguous", ["varianz"])
+    assert result.returncode == 2
+    assert "ambiguous" in _refusal(result)
+    assert "concept-variance" in _refusal(result)
+
+
+def test_replay_compares_only_the_concepts_the_request_supplied(mini_repo):
+    body = b"replay body\n"
+    first = _tagged_save(mini_repo, "tag-replay-1", ["concept-variance"], body=body)
+    assert first.returncode == 0, first.stderr
+    writes = len(_transactions(mini_repo))
+
+    same = _tagged_save(mini_repo, "tag-replay-2",
+                        ["concept-variance", "varianz"], body=body)
+    assert same.returncode == 0, same.stderr
+    assert json.loads(same.stdout)["replayed"] is True
+    assert len(_transactions(mini_repo)) == writes
+
+    silent = _tagged_save(mini_repo, "tag-replay-3", None, body=body)
+    assert silent.returncode == 0, silent.stderr
+    assert json.loads(silent.stdout)["replayed"] is True
+    assert len(_transactions(mini_repo)) == writes
+
+    changed = _tagged_save(mini_repo, "tag-replay-4",
+                           ["concept-expected-value"], body=body)
+    assert changed.returncode == 2
+    assert "concept tags differ" in _refusal(changed)
+    assert len(_transactions(mini_repo)) == writes
+    assert load_repo(mini_repo).notes[NOTE_ID].meta["concepts"] == ["concept-variance"]
+
+
+def test_batch_concepts_are_canonical_and_one_unknown_refuses_the_batch(mini_repo):
+    tagged = _batch_entry("tagged", "tagged body",
+                          concepts=["varianz", "concept-expected-value"])
+    saved = _save_batch(mini_repo, [tagged], "batch-tag-ok")
+    assert saved.returncode == 0, saved.stderr
+    meta = load_repo(mini_repo).notes[tagged["note_id"]].meta
+    assert meta["concepts"] == ["concept-expected-value", "concept-variance"]
+
+    before = canonical_fingerprint(mini_repo)
+    good = _batch_entry("good", "good body")
+    bad = _batch_entry("bad", "bad body", concepts=["concept-nope"])
+    refused = _save_batch(mini_repo, [good, bad], "batch-tag-refused")
+    assert refused.returncode == 2
+    assert "unknown concept" in _refusal(refused)
+    assert canonical_fingerprint(mini_repo) == before
+    assert not (mini_repo / good["path"]).exists()
+
+
+def test_prepare_carries_canonical_concepts_into_the_envelope(mini_repo, tmp_path):
+    drafts = {"notes": [_draft("note-analysis-prep-tag", "tagged prep body",
+                               concepts=["Varianz"])]}
+    drafts_file = tmp_path / "drafts.json"
+    drafts_file.write_text(json.dumps(drafts), encoding="utf-8")
+    out = tmp_path / "staging"
+    result = _run_prepare(mini_repo, str(drafts_file), out)
+    assert result.returncode == 0, result.stderr
+    envelope = json.loads((out / "envelope.json").read_text(encoding="utf-8"))
+    analysis = envelope["payload"]["bundle"]["notes"][0]["analysis"]
+    assert analysis["concepts"] == ["concept-variance"]
+    submitted = run_v2_capability(mini_repo, envelope)
+    assert submitted.returncode == 0, submitted.stdout + submitted.stderr
+    assert load_repo(mini_repo).notes["note-analysis-prep-tag"].meta["concepts"] == [
+        "concept-variance"]
+
+
+def test_prepare_refuses_an_unknown_concept_before_staging(mini_repo, tmp_path):
+    drafts = {"notes": [_draft("note-analysis-prep-bad", "body",
+                               concepts=["concept-nope"])]}
+    drafts_file = tmp_path / "drafts.json"
+    drafts_file.write_text(json.dumps(drafts), encoding="utf-8")
+    out = tmp_path / "staging"
+    result = _run_prepare(mini_repo, str(drafts_file), out)
+    assert result.returncode == 2
+    assert "unknown concept" in _refusal(result)
+    assert _staged_bodies(out) == []
+
+
+def _revised_reference_note(mini_repo, concepts):
+    """The stored note bytes with a ``concepts`` line added, body untouched."""
+    raw = _note_bytes(mini_repo)
+    assert raw.startswith(b"---\n")
+    end = raw.index(b"\n---\n", 4)
+    meta = yaml.safe_load(raw[4:end].decode("utf-8"))
+    meta["concepts"] = concepts
+    front = ("---\n" + yaml.safe_dump(meta, sort_keys=False,
+                                      allow_unicode=True, width=100).rstrip()
+             + "\n---\n\n")
+    return front.encode("utf-8") + raw[end + 5:]
+
+
+def test_revise_tags_a_reference_note_without_touching_its_frozen_bytes(
+        mini_repo, tmp_path):
+    from learning_os.derive.projection.concepts import build_backlinks_semantic
+
+    body = b"revised-tag-body\n"
+    saved = _tagged_save(mini_repo, "tag-revise-save", None, body=body)
+    assert saved.returncode == 0, saved.stderr
+    stored = load_repo(mini_repo).notes[NOTE_ID]
+    before_binding = dict(stored.meta["material_analysis"])
+    before_tail = _note_bytes(mini_repo)[-len(body):]
+
+    revised = tmp_path / "revised.md"
+    revised.write_bytes(_revised_reference_note(mini_repo, ["concept-variance"]))
+    applied = approved_v2_cli(
+        mini_repo, "note-revise", NOTE_ID, "--file", str(revised), "--approve",
+        "--file-sha256", file_sha256(revised),
+        artifact_ids=[NOTE_ID], idempotency_key="tag-revise")
+    assert applied.returncode == 0, applied.stderr
+
+    repo = load_repo(mini_repo)
+    note = repo.notes[NOTE_ID]
+    assert note.meta["concepts"] == ["concept-variance"]
+    assert note.meta["material_analysis"] == before_binding
+    assert _note_bytes(mini_repo)[-len(body):] == before_tail
+    assert build_backlinks_semantic(repo)["concept_to_notes"][
+        "concept-variance"] == [NOTE_ID]

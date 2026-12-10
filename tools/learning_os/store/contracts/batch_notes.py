@@ -14,7 +14,7 @@ from __future__ import annotations
 
 #: Fields the handler accepts at each bundle level; anything else refuses.
 #: The ordered tuple is the published order for refusals and discovery.
-ANALYSIS_FIELDS_ORDERED = ("id", "title", "path", "binding")
+ANALYSIS_FIELDS_ORDERED = ("id", "title", "path", "binding", "concepts")
 ANALYSIS_FIELDS = frozenset(ANALYSIS_FIELDS_ORDERED)
 BATCH_FIELDS = frozenset({"notes"})
 BATCH_ITEM_FIELDS = frozenset({"analysis", "body_file", "body_file_sha256"})
@@ -78,6 +78,14 @@ def bundle_schema() -> dict:
                                 "path": {"type": "string"},
                                 "binding": {"type": "object",
                                             "description": BINDING_DESCRIPTION},
+                                # Spellings, not ids: the handler canonicalizes
+                                # each entry against the registry, so the schema
+                                # must not narrow what a legitimate alias is.
+                                "concepts": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {"type": "string", "minLength": 1},
+                                },
                             },
                         },
                         "body_file": {"type": "string", "minLength": 1},
