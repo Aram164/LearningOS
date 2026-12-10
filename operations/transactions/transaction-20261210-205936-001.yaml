@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261210-205936-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-10T20:59:36+01:00'
+snapshot_before: sha256:654f92df684a9b3d6573a8c7e472b3430cd39cfcaa35db724fb2ceaa8049451b
+snapshot_after: sha256:3d9ba939f09d55033e9eb9f7103871e48a69573b6da2743e86c2881b8b3ab099
+expected_revisions:
+  note-autonomous-mle-agent-architectures: 1
+artifact_revisions:
+  note-autonomous-mle-agent-architectures:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-autonomous-mle-agent-architectures.md
+  sha256_before: f4b06a8c79d21f32613a7d4e550e2067f4d6336497acad703e03876faebe9531
+  sha256_after: b49965294b5d67403d28782de10e9a9922f3dead1c18b218a1614db3ef5bbe10
+  created: false
+metadata:
+  data_roots_sha256: sha256:d9131bc6922ef729f6534bc05f9a9f75dbde845b1baf2d89a43ba145a378b881
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-consolidate-revise-arch-op-2026-12-10-74bc2cae
+  idempotency_key: consolidate-revise-arch-op-2026-12-10
+  intent_sha256: sha256:54e0134d17add639f178845ba46dd615ccd28567b946915288e7e8b39dc35cdd
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:54e0134d17add639f178845ba46dd615ccd28567b946915288e7e8b39dc35cdd

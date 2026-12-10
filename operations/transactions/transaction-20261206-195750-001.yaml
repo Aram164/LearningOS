@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261206-195750-001
+type: transaction-receipt
+status: committed
+capability: module.status.update
+committed_at: '2026-12-06T19:57:50+01:00'
+snapshot_before: sha256:2cf55b6f87ad5635224168389cf95b2d0590a512e4067cc811e41735c25bffee
+snapshot_after: sha256:de6ba1516cc1e9c3386ced3ccfa849a63d8f0eaa736fb8c88a86aae56fa27821
+expected_revisions:
+  module-hu-icop: 2
+artifact_revisions:
+  module-hu-icop:
+    before: 2
+    after: 3
+writes:
+- path: curriculum/modules/module-hu-icop/module.yaml
+  sha256_before: 2e6c5ca00198978db347d73fd1d4eeec6804a3e21cc67be49c59d3b1ef123bbb
+  sha256_after: 4eb24dd0dbc009f4987169c26001abff57c94b03dfcb2f192a11d0fea12cad35
+  created: false
+metadata:
+  data_roots_sha256: sha256:c5601cdd323cee1467667567560d30de5e63096ac8256c3a141a2730c54efa5a
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.status.update
+    declared_writes:
+    - curriculum/modules/*/module.yaml
+request:
+  channel: operator
+  request_id: request-icop-drop-20261206-593d6f37
+  idempotency_key: icop-drop-20261206
+  intent_sha256: sha256:1210e4ea7b6de875e7939050d6de23d534b8f4f298bc67bd861640635a370e38
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1210e4ea7b6de875e7939050d6de23d534b8f4f298bc67bd861640635a370e38

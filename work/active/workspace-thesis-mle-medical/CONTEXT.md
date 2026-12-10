@@ -12,6 +12,7 @@ unit_ids:
 - unit-thesis-landscape
 - unit-thesis-experiments
 ---
+
 # Thesis — Exploring and optimizing MLE agents for medical use cases
 
 ## Objective
@@ -82,7 +83,7 @@ build.
 
 ## Next Action
 
-When thesis time is allocated under [coordination](../../COORDINATION.md), start the [AIDE medical MLE preparation guide](../../../knowledge/notes/machine-learning/note-bachelor-thesis-medical-mle-exploration.md): read MLE-bench §2, AIDE §3/Algorithm 1 and ReX-MLE, then compare the APTOS and SIIM-ISIC solution writeups. Produce a one-page orientation and a two-task feasibility shortlist. Confirm the medical scope and compute/API budget with the supervisor before the first AIDE pilot; keep final test scores reserved until the adaptation is frozen. The earlier landscape survey remains in outputs/thesis-landscape-and-plan.md.
+When thesis time is allocated under [coordination](../../COORDINATION.md), start the [AIDE medical MLE preparation guide](../../../knowledge/notes/machine-learning/note-bachelor-thesis-medical-mle-exploration.md): read MLE-bench §2, AIDE §3/Algorithm 1 and ReX-MLE, then compare the APTOS and SIIM-ISIC solution writeups. Produce a one-page orientation and a two-task feasibility shortlist. Confirm the medical scope and compute/API budget with the supervisor before the first AIDE pilot; keep final test scores reserved until the adaptation is frozen. The earlier landscape survey remains in outputs/thesis-landscape-and-plan.md. Before running that pilot, read `note-candidate-selection-regret-and-winners-curse` sections 6 to 8: it fixes the candidate-count control, the audit split and the sealed-test rule that the pilot would otherwise violate.
 
 ## Deferred
 

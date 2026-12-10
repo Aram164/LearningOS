@@ -82,3 +82,22 @@ Pinned code references: upstream `aide/utils/config.yaml:17–71` and `aide/agen
 | Other scaffolds and outcomes | MLE-Dojo uses HumanRank = 1 − p/N over its own tasks. Its proposed detailed error percentages were unverified. MLGym Tables 5–6, 4 attempts, Claude 3.5 Sonnet on Blotto: best attempt 0.576, best submission 0.228. DS-Agent Fig. 6b examines retrieval count. AutoKaggle separates phases and uses schema checks and tests. | Measure final selection separately from discoverability, and verify any gain on the same task set, model, tools, resources, budget and repetition protocol. |
 
 AIRA §5.3 compares validation-guided search and validation-selected output (Val/Val) with an experimental test-selected oracle (Val/Test), and also with test-guided search (Test/Test). The oracle helps locate losses due to selection in existing traces. Reusing the final test for live model selection would invalidate the evaluation. See [the clinical validation note](note-medical-ai-validation-and-agent-experiment-design.md) for a clean paired design.
+
+AIRA §5.3 magnitudes, read in the paper on 2026-12-10 (PDF pp. 10–11): selecting on an independent
+test set instead of validation (Val/Test) recovers 9–13 percentage points; running the search itself
+on test (Test/Test) exceeds Val/Val by 9.4 pp (MCTS), 12.4 pp (evolution), 15.0 pp (AIRA-Greedy) and
+16.6 pp (AIDE-Greedy); selecting the final node on test closes more than 60 % of the gap for greedy
+search; submitting the top-3 nodes adds about 10 %. Two qualifications. First, every one of these is
+a gap to a *noisy* oracle: `max_i T̂_i` overstates the pool's latent best by
+`a_N σ_T √((1−√ρ_T)/(1+√ρ_T))`, so each figure is an upper bound on what a perfect selector could
+recover, and part of it is unrecoverable by any selector. Second, MLGym's 0.576-vs-0.228 and
+MLE-STAR's Tables 5–6 are **not** instances of this quantity: the first is a best-attempt versus
+best-submission gap, and the second is a leakage-driven sign inversion in which validation and test
+move in opposite directions (validation 0.8188 → 0.8677 while test 0.8033 → 0.7343). That case
+belongs to `concept-data-leakage`, not to the winner's curse, and using it as an example of selection
+optimism would teach the wrong mechanism. Finally, the counterexample: R&D-Agent's perfect-selection
+oracle reaches 37.3 % any-medal against 34.7 % for the full system (about 93 %, PDF p. 9), a small
+regret that shows selection is not always the bottleneck; its p. 8 ablations (debugging workflow
+35.1 → 24.0, planning 26.7, exploration 25.3, reasoning 26.7, memory 32.0, retrieval 32.0) are
+generation effects that happen to be measured against the same selection pipeline. Derivation of the
+bias term: `note-candidate-selection-regret-and-winners-curse` §3.

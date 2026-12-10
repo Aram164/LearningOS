@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261210-205955-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-10T20:59:55+01:00'
+snapshot_before: sha256:3d9ba939f09d55033e9eb9f7103871e48a69573b6da2743e86c2881b8b3ab099
+snapshot_after: sha256:02bed8dc755ba6c85d8cde6ed997a87c1918473b8a791e6c1f45fcc2c5a28634
+expected_revisions:
+  note-statistical-inference-experimental-reliability: 2
+artifact_revisions:
+  note-statistical-inference-experimental-reliability:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/mathematics/note-statistical-inference-experimental-reliability.md
+  sha256_before: 66c5e6f07626f342a8ddefac9a0b7134750f88ce50afa1dce80d779445393c21
+  sha256_after: 7c17ad26fcf002c56d276b26f104a8d4ebd0e9746583df3dd73e0d236077af75
+  created: false
+metadata:
+  data_roots_sha256: sha256:bb7b23411db37d3b68665ce244f73d23921214f9c9a33949f6398d09beb68f1c
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-consolidate-revise-stat-op-2026-12-10-636a4524
+  idempotency_key: consolidate-revise-stat-op-2026-12-10
+  intent_sha256: sha256:a0ccaab2adb966c2f2d31494e74f3f8d48f0e5f183b60171cdcd36b12a69dff7
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:a0ccaab2adb966c2f2d31494e74f3f8d48f0e5f183b60171cdcd36b12a69dff7

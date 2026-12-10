@@ -852,3 +852,19 @@ relations:
   source: source-aira-paper
   to: concept-autonomous-mle-agent
   type: applies-in
+- context: 'The curse is a statement about an estimator''s sampling distribution:
+    an estimator is a random rule and an estimate is one realisation, so the maximum
+    of realisations is a new random variable with its own bias. Without that frame
+    the formula a_N*sigma*sqrt(1-rho) is unmotivated.'
+  from: concept-winners-curse
+  source: source-aira-paper
+  to: concept-statistical-estimation
+  type: builds-on
+- context: R(P,S) is the estimand that separates an MLE agent's generation quality
+    from its selection quality; it is computed per candidate pool produced by one
+    agent run. AIRA section 5.3 reports the two ends of it, Val/Val and the test-selected
+    oracle.
+  from: concept-selection-regret
+  source: source-aira-paper
+  to: concept-autonomous-mle-agent
+  type: applies-in

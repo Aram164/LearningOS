@@ -107,3 +107,22 @@ In Dekking's freeway speed example ($\mu_0=120, n=3, \sigma=2, \alpha=0.05 \impl
 > [!NOTE]
 > **Textbook Boundary vs. General Statistical Practice (`dekking.pdf` §28.3, PDF p. 421):**  
 > Dekking explicitly states that $T_d$ does **not** follow a $t$-distribution even when both samples are normal (*"Unfortunately, its distribution is not a $t$-distribution, not even in the case of normal samples"*) and **omits the Welch–Satterthwaite degrees-of-freedom approximation**, substituting empirical nonpooled bootstrap $t_d^*$ instead. When designing external MLE-agent paired/unpaired benchmark protocols (extension to `note-ml-engineering-experiment-evaluation-playbook`), keep Dekking's exact `§28.3` bootstrap route distinct from Curator-added Welch–Satterthwaite or paired-bootstrap methods, and remember skewed small-$n$ data (`Table 23.3`) can still undermine normal and naive bootstrap intervals.
+
+### Order statistics of selection: exact facts worth not re-deriving
+
+When a candidate is chosen as the argmax of noisy scores, three quantities separate cleanly, and
+confusion between them is the most common error in evaluating a search. Let candidate quality be
+`θ ~ N(μ, τ²)` and evaluation noise `σ²`, with `a_N = E[max of N standard normals]` (`a₁₀ = 1.5388`,
+`a₁₀₀ = 2.5076`, `a₁₀₀₀ = 3.2415`).
+
+- validation optimism `= a_N σ √(1−ρ)`, with `ρ = τ²/(τ²+σ²)`;
+- observed-oracle bias `= a_N σ_T √((1−√ρ_T)/(1+√ρ_T))`, for test-noise `σ_T`;
+- expected regret `= a_N τ (1 − τ/√(τ²+σ²))`, maximised at `τ/σ = φ^(−1/2) = 0.7862` with value
+  `φ^(−5/2) σ a_N = 0.3003 σ a_N`.
+
+All three are exact under the model, by the tower property and the affinity of the Gaussian
+posterior mean — there is no asymptotic correction. Two traps: the means-based effective-sample-size
+formula `N/(1+(N−1)c)` does **not** apply to maxima, where equicorrelation `c` instead multiplies
+`a_N` by `√(1−c)` (`1.773` rather than `2.508` at `N=100, c=0.5`); and positive optimism does not
+imply positive regret, since `τ=0` gives optimism `a_N σ` with regret exactly zero. Full argument and
+its assumptions: `note-candidate-selection-regret-and-winners-curse`.

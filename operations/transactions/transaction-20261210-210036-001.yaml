@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261210-210036-001
+type: transaction-receipt
+status: committed
+capability: workspace.next-action.update
+committed_at: '2026-12-10T21:00:36+01:00'
+snapshot_before: sha256:02bed8dc755ba6c85d8cde6ed997a87c1918473b8a791e6c1f45fcc2c5a28634
+snapshot_after: sha256:2716c72fb3fabdee33aaccd16911e663616743f7467021d783655c52d199143d
+expected_revisions:
+  workspace-thesis-mle-medical: 3
+artifact_revisions:
+  workspace-thesis-mle-medical:
+    before: 3
+    after: 4
+writes:
+- path: work/active/workspace-thesis-mle-medical/CONTEXT.md
+  sha256_before: 2c2f17c4ac0855e9171771ae59693b5f122f6725eb051dfbc5b509e25685ea47
+  sha256_after: d7b5ccea28780d666dff05f6ce475789932856f33f08e5515ef19e06f60e0cee
+  created: false
+metadata:
+  data_roots_sha256: sha256:e9d3fd4f1a8e6ca45fc623e94a718e9ac57ee87a5fc878ba202b30312609187c
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: workspace.next-action.update
+    declared_writes:
+    - work/active/**
+request:
+  channel: operator
+  request_id: request-consolidate-workspace-2026-12-10-fbd3b0c9
+  idempotency_key: consolidate-workspace-2026-12-10
+  intent_sha256: sha256:3084766763f63df1045c23819c3a7bcb98e630d802cc17b7750fbc6b7824ae18
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:3084766763f63df1045c23819c3a7bcb98e630d802cc17b7750fbc6b7824ae18

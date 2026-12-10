@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261210-205756-001
+type: transaction-receipt
+status: committed
+capability: note.create
+committed_at: '2026-12-10T20:57:56+01:00'
+snapshot_before: sha256:bb9670bad9cf80c3e50ab7e4dda6895fd02f1cff22bb4817a573c935a14a4c9d
+snapshot_after: sha256:654f92df684a9b3d6573a8c7e472b3430cd39cfcaa35db724fb2ceaa8049451b
+expected_revisions:
+  note-candidate-selection-regret-and-winners-curse: 0
+artifact_revisions:
+  note-candidate-selection-regret-and-winners-curse:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-candidate-selection-regret-and-winners-curse.md
+  sha256_before: null
+  sha256_after: 9d09d0bd0dd78818581dcf26561a0bc73ec506b5e336235196352cdf01fd034b
+  created: true
+metadata:
+  data_roots_sha256: sha256:f1ab0fdb31a62d45aadc36d6efd28e62a2fa1e63a3f727e20987f411c0cb4005
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.create
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-consolidate-note-2026-12-10-57e44579
+  idempotency_key: consolidate-note-2026-12-10
+  intent_sha256: sha256:af12d01d83f8431bae8b1f2c9f53fa067fed029acecdc6da02cea38b809b316d
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:af12d01d83f8431bae8b1f2c9f53fa067fed029acecdc6da02cea38b809b316d

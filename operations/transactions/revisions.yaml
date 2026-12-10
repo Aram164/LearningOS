@@ -53,7 +53,7 @@ revisions:
   module-hu-aml: 15
   module-hu-amls: 1
   module-hu-betriebssysteme: 2
-  module-hu-icop: 2
+  module-hu-icop: 3
   module-hu-m2-statistik-analysis: 62
   module-job-engineering-tools: 2
   module-job-git: 2
@@ -78,11 +78,12 @@ revisions:
   note-aml-l02-exercise-bank: 1
   note-aml-sad-master-wiring: 1
   note-an-source-crosswalk: 1
-  note-autonomous-mle-agent-architectures: 1
+  note-autonomous-mle-agent-architectures: 2
   note-bachelor-thesis-medical-mle-exploration: 2
   note-bs-os-basics-exercise-bank: 1
   note-bs-os-basics-reference: 1
   note-bs-os-basics-self-test: 1
+  note-candidate-selection-regret-and-winners-curse: 1
   note-convexity-conditioning-gradient-descent: 2
   note-distributed-data-ml-pipeline-infrastructure: 3
   note-hu-analysis-theorem-proof-spine: 1
@@ -117,7 +118,7 @@ revisions:
   note-sad-ue7-historical-exam-prompts-pp077-084: 1
   note-skrub-dataop-dag: 1
   note-skrub-evaluation-engine: 1
-  note-statistical-inference-experimental-reliability: 2
+  note-statistical-inference-experimental-reliability: 3
   note-stratum-extract-dataframe-op: 1
   note-stratum-op-aggregateop: 1
   note-stratum-op-applyudfop: 1
@@ -137,8 +138,8 @@ revisions:
   program-job-boundary: 1
   program-thesis-projects: 1
   project-bachelor-thesis: 3
-  registry-concept-relations: 4
-  registry-concepts: 2
+  registry-concept-relations: 5
+  registry-concepts: 3
   source-3b1b-neural-networks: 1
   source-abbott-understanding-analysis: 1
   source-aide-paper: 4
@@ -649,4 +650,4 @@ revisions:
   unit-python-depth-drills: 1
   unit-python-intermediate-roadmap: 2
   unit-python-oop-scope: 1
-  workspace-thesis-mle-medical: 3
+  workspace-thesis-mle-medical: 4

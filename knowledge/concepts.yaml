@@ -945,3 +945,22 @@ concepts:
       quote: for debug, it retrieves the entire ancestral memory of the artifact’s debug chain, enabling
         review of prior fix attempts
       source_id: source-aira-paper
+  - id: concept-winners-curse
+    label: Winner's curse
+    aliases:
+    - selection optimism
+    - max-statistic bias
+    description: The maximum of noisy estimates overstates the true value of the item it selects; the overstatement
+      grows with the number of candidates and with evaluation noise, and shrinks as candidates become correlated.
+    domain_hints:
+    - statistics
+    - machine-learning
+  - id: concept-selection-regret
+    label: Candidate selection regret
+    aliases:
+    - selection regret
+    description: The true held-out quality forgone by a selection rule, equal to the pool's best candidate
+      minus the one chosen; an outcome of the choice, measurable without any adaptive reuse of validation.
+    domain_hints:
+    - statistics
+    - machine-learning
