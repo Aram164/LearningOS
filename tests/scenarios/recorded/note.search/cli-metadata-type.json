@@ -7,21 +7,25 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "[{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"status\":null,\"state\":null,\"deprecated\":null}]\n",
+  "stdout": "[{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null}]\n",
   "stdout_json": [
     {
+      "authorship": null,
       "deprecated": null,
       "id": "note-demo",
       "path": "knowledge/notes/mathematics/note-demo.md",
+      "semantic_review": null,
       "state": null,
       "status": null,
       "title": "Demo note",
       "type": "note"
     },
     {
+      "authorship": null,
       "deprecated": null,
       "id": "note-demo-analysis",
       "path": "knowledge/notes/mathematics/note-demo-analysis.md",
+      "semantic_review": null,
       "state": null,
       "status": null,
       "title": "Expected value — analysis of Demo Book §1",

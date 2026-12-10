@@ -7,12 +7,14 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "los: showing 1 of 12 matches; continue with --offset 2, or use --page for totals and a snapshot-bound continuation\n",
-  "stdout": "[{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null}]\n",
+  "stdout": "[{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null}]\n",
   "stdout_json": [
     {
+      "authorship": null,
       "deprecated": null,
       "id": "workspace-demo",
       "path": "work/active/workspace-demo/CONTEXT.md",
+      "semantic_review": null,
       "state": null,
       "status": "active",
       "title": "Demo workspace",

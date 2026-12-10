@@ -720,7 +720,10 @@ def test_search_surfaces_garden_seeds_and_inbox_filenames(mini_repo):
     assert seed is not None, rows
     assert seed["type"] == "garden-note"
     assert seed["state"] == "seed"
-    assert set(seed) == {"id", "type", "title", "path", "status", "state", "deprecated"}
+    assert set(seed) == {"id", "type", "title", "path", "status", "state",
+                         "deprecated", "semantic_review", "authorship"}
+    assert seed["semantic_review"] is None
+    assert seed["authorship"] is None
     rows = json.loads(run_los(mini_repo, "search", "tessera-todo").stdout)
     drop = next((row for row in rows if row.get("type") == "inbox-item"), None)
     assert drop is not None, rows
@@ -783,6 +786,74 @@ def test_search_rows_carry_state_and_deprecated(mini_repo):
     assert all("state" in row for row in notes)
 
 
+def _provenance_note(root, note_id: str, *, semantic_review: str,
+                    authorship: str):
+    """One valid note whose review provenance is explicit in frontmatter."""
+    path = root / "knowledge/notes/mathematics" / f"{note_id}.md"
+    meta = {
+        "id": note_id, "type": "note", "title": f"Provenance {note_id}",
+        "created": "2026-07-16", "role": "synthesis",
+        "concepts": ["concept-expected-value"],
+        "semantic_review": semantic_review, "authorship": authorship,
+    }
+    path.write_text("---\n" + yaml.safe_dump(meta, sort_keys=False)
+                    + "---\n\nBody prose.\n", encoding="utf-8")
+    return path
+
+
+def test_search_note_rows_carry_semantic_review_and_authorship(mini_repo):
+    """Discovery answers 'has the learner reviewed this?' without a body read."""
+    _provenance_note(mini_repo, "note-reviewed",
+                     semantic_review="user-reviewed", authorship="user")
+    _provenance_note(mini_repo, "note-drafted",
+                     semantic_review="unreviewed", authorship="operator-drafted")
+    rows = {
+        row["id"]: row for row in json.loads(
+            run_los(mini_repo, "search", "Provenance", "--type", "note").stdout)
+    }
+    assert rows["note-reviewed"]["semantic_review"] == "user-reviewed"
+    assert rows["note-reviewed"]["authorship"] == "user"
+    assert rows["note-drafted"]["semantic_review"] == "unreviewed"
+    assert rows["note-drafted"]["authorship"] == "operator-drafted"
+    # An unreviewed operator draft is never shown as reviewed.
+    assert rows["note-drafted"]["semantic_review"] != "user-reviewed"
+
+
+def test_search_rows_without_review_provenance_answer_null(mini_repo):
+    """A record carrying no review field answers None, not a verdict."""
+    rows = json.loads(run_los(mini_repo, "search", "note-demo",
+                              "--type", "note").stdout)
+    assert rows
+    assert all(row["semantic_review"] is None for row in rows)
+    assert all(row["authorship"] is None for row in rows)
+
+
+def test_discovery_and_inspect_agree_on_review_fields(mini_repo):
+    _provenance_note(mini_repo, "note-reviewed",
+                     semantic_review="user-reviewed", authorship="mixed")
+    row = next(row for row in json.loads(
+        run_los(mini_repo, "search", "note-reviewed", "--type", "note").stdout)
+        if row["id"] == "note-reviewed")
+    inspected = json.loads(run_los(mini_repo, "inspect", "note-reviewed").stdout)
+    assert row["semantic_review"] == inspected["semantic_review"]
+    assert row["authorship"] == inspected["authorship"]
+
+
+def test_paged_discovery_rows_carry_the_same_review_fields(mini_repo):
+    _provenance_note(mini_repo, "note-reviewed",
+                     semantic_review="user-reviewed", authorship="user")
+    unpaged = {row["id"]: row for row in json.loads(
+        run_los(mini_repo, "search", "", "--type", "note").stdout)}
+    page = json.loads(run_los(mini_repo, "search", "", "--type", "note",
+                              "--page", "--limit", "100").stdout)
+    assert page["contract"] == "metadata-search-page"
+    assert page["items"]
+    for row in page["items"]:
+        assert (row["semantic_review"], row["authorship"]) == (
+            unpaged[row["id"]]["semantic_review"],
+            unpaged[row["id"]]["authorship"])
+
+
 def test_inbox_list_lists_names_without_reading_bytes(mini_repo):
     listed = run_los(mini_repo, "inbox-list")
     assert listed.returncode == 0, listed.stderr
@@ -797,7 +868,10 @@ def test_inbox_list_lists_names_without_reading_bytes(mini_repo):
     assert [row["id"] for row in rows] == ["blob.bin", "todo.md"]
     assert all(row["type"] == "inbox-item" for row in rows)
     assert all(set(row) == {"id", "type", "title", "path", "status",
-                            "state", "deprecated", "age_days"} for row in rows)
+                            "state", "deprecated", "semantic_review",
+                            "authorship", "age_days"} for row in rows)
+    assert all(row["semantic_review"] is None for row in rows)
+    assert all(row["authorship"] is None for row in rows)
     assert rows[0]["path"] == "work/inbox/blob.bin"
     assert all(row["age_days"] == 0 for row in rows)
 

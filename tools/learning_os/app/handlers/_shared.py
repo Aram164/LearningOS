@@ -109,10 +109,17 @@ def inbox_search_rows(root: Path) -> list[dict]:
     return rows
 
 def discovery_row(rec):
-    """One stable discovery row, shared by search and inbox-list."""
+    """One stable discovery row, shared by search and inbox-list.
+
+    ``semantic_review`` and ``authorship`` are the manifest's own projected
+    values (the note record's fields), so discovery can answer "has the
+    learner reviewed this?" before a body read. A record type that carries no
+    such provenance answers ``None`` — the same convention as ``status`` and
+    ``state`` — never an invented "reviewed".
+    """
     return {k: rec.get(k) for k in
             ("id", "type", "title", "path", "status",
-             "state", "deprecated")}
+             "state", "deprecated", "semantic_review", "authorship")}
 
 def content_envelope(contract, ref_key, ref, relpath, raw, content, offset, limit):
     return {

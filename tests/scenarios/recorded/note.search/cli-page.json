@@ -7,7 +7,7 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"metadata-search-page\",\"items\":[{\"id\":\"module-demo\",\"type\":\"module\",\"title\":\"Demo Module\",\"path\":\"curriculum/modules/module-demo/module.yaml\",\"status\":\"enrolled\",\"state\":null,\"deprecated\":null},{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null},{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"source-demo-book\",\"type\":\"source\",\"title\":\"Demo Book\",\"path\":\"sources/sources.yaml\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"unit-demo-l01\",\"type\":\"unit\",\"title\":\"Expected value\",\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null},{\"id\":\"unit-demo-l02\",\"type\":\"unit\",\"title\":\"Variance\",\"path\":\"curriculum/modules/module-demo/units/unit-demo-l02/unit.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null},{\"id\":\"study-map-demo-l01\",\"type\":\"study-map\",\"title\":null,\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null},{\"id\":\"source-map-demo\",\"type\":\"module-source-map\",\"title\":null,\"path\":\"curriculum/modules/module-demo/source-map.yaml\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"workspace-second\",\"type\":\"workspace\",\"title\":\"Second workspace\",\"path\":\"work/active/workspace-second/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null},{\"id\":\"shelf\",\"type\":\"collection\",\"title\":\"Scenario shelf\",\"path\":\"sources/collections/shelf.yaml\",\"status\":null,\"state\":null,\"deprecated\":null},{\"id\":\"coordination\",\"type\":\"coordination\",\"title\":null,\"path\":\"work/COORDINATION.md\",\"status\":null,\"state\":null,\"deprecated\":null}],\"total\":12,\"offset\":0,\"returned\":12,\"next_offset\":null,\"has_more\":false,\"expand\":{\"next\":null}}\n",
+  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"metadata-search-page\",\"items\":[{\"id\":\"module-demo\",\"type\":\"module\",\"title\":\"Demo Module\",\"path\":\"curriculum/modules/module-demo/module.yaml\",\"status\":\"enrolled\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"note-demo\",\"type\":\"note\",\"title\":\"Demo note\",\"path\":\"knowledge/notes/mathematics/note-demo.md\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"path\":\"knowledge/notes/mathematics/note-demo-analysis.md\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"source-demo-book\",\"type\":\"source\",\"title\":\"Demo Book\",\"path\":\"sources/sources.yaml\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"unit-demo-l01\",\"type\":\"unit\",\"title\":\"Expected value\",\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"unit-demo-l02\",\"type\":\"unit\",\"title\":\"Variance\",\"path\":\"curriculum/modules/module-demo/units/unit-demo-l02/unit.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"study-map-demo-l01\",\"type\":\"study-map\",\"title\":null,\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"source-map-demo\",\"type\":\"module-source-map\",\"title\":null,\"path\":\"curriculum/modules/module-demo/source-map.yaml\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"workspace-second\",\"type\":\"workspace\",\"title\":\"Second workspace\",\"path\":\"work/active/workspace-second/CONTEXT.md\",\"status\":\"active\",\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"shelf\",\"type\":\"collection\",\"title\":\"Scenario shelf\",\"path\":\"sources/collections/shelf.yaml\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null},{\"id\":\"coordination\",\"type\":\"coordination\",\"title\":null,\"path\":\"work/COORDINATION.md\",\"status\":null,\"state\":null,\"deprecated\":null,\"semantic_review\":null,\"authorship\":null}],\"total\":12,\"offset\":0,\"returned\":12,\"next_offset\":null,\"has_more\":false,\"expand\":{\"next\":null}}\n",
   "stdout_json": {
     "contract": "metadata-search-page",
     "expand": {
@@ -16,108 +16,132 @@
     "has_more": false,
     "items": [
       {
+        "authorship": null,
         "deprecated": null,
         "id": "module-demo",
         "path": "curriculum/modules/module-demo/module.yaml",
+        "semantic_review": null,
         "state": null,
         "status": "enrolled",
         "title": "Demo Module",
         "type": "module"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "workspace-demo",
         "path": "work/active/workspace-demo/CONTEXT.md",
+        "semantic_review": null,
         "state": null,
         "status": "active",
         "title": "Demo workspace",
         "type": "workspace"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "note-demo",
         "path": "knowledge/notes/mathematics/note-demo.md",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": "Demo note",
         "type": "note"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "note-demo-analysis",
         "path": "knowledge/notes/mathematics/note-demo-analysis.md",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": "Expected value — analysis of Demo Book §1",
         "type": "note"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "source-demo-book",
         "path": "sources/sources.yaml",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": "Demo Book",
         "type": "source"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "unit-demo-l01",
         "path": "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml",
+        "semantic_review": null,
         "state": null,
         "status": "active",
         "title": "Expected value",
         "type": "unit"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "unit-demo-l02",
         "path": "curriculum/modules/module-demo/units/unit-demo-l02/unit.yaml",
+        "semantic_review": null,
         "state": null,
         "status": "active",
         "title": "Variance",
         "type": "unit"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "study-map-demo-l01",
         "path": "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml",
+        "semantic_review": null,
         "state": null,
         "status": "active",
         "title": null,
         "type": "study-map"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "source-map-demo",
         "path": "curriculum/modules/module-demo/source-map.yaml",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": null,
         "type": "module-source-map"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "workspace-second",
         "path": "work/active/workspace-second/CONTEXT.md",
+        "semantic_review": null,
         "state": null,
         "status": "active",
         "title": "Second workspace",
         "type": "workspace"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "shelf",
         "path": "sources/collections/shelf.yaml",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": "Scenario shelf",
         "type": "collection"
       },
       {
+        "authorship": null,
         "deprecated": null,
         "id": "coordination",
         "path": "work/COORDINATION.md",
+        "semantic_review": null,
         "state": null,
         "status": null,
         "title": null,
