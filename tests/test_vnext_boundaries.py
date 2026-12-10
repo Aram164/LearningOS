@@ -3783,3 +3783,756 @@ def test_module_plan_import_check_and_apply_refuse_cross_unit_duplicate(mini_rep
     assert _p7_projection_snapshot(mini_repo) == post_apply_projection
     assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == after_receipts
     assert not (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l03").exists()
+
+
+@pytest.mark.paired
+def test_real_repository_atlas_boards_pass_production_ui_consumers_paired(
+    real_generated, tmp_path, repo_root
+):
+    """P7C / C02a: exercise production ManifestStore + BoardController + AtlasBoardVault across all real boards."""
+    ui_root_env = os.environ.get("LOS_PAIRED_UI_ROOT")
+    ui_root = Path(ui_root_env).resolve() if ui_root_env else (repo_root.parent / "obsidian-ui").resolve()
+    loader_js = ui_root / "tests/source-module-loader.js"
+    if not loader_js.is_file():
+        if os.environ.get("CI"):
+            pytest.fail("CI requires sibling obsidian-ui checkout for P7C paired real-board test")
+        pytest.skip("paired obsidian-ui checkout unavailable")
+
+    manifest = json.loads(real_generated["manifest.json"])
+    expected_snapshot = manifest["_generated"]["snapshot_id"]
+    expected_boards = manifest["atlas_boards"]
+    assert len(expected_boards) > 0
+
+    payload_file = tmp_path / "real-atlas-payload.json"
+    templates = {
+        f"generated/atlas/templates/{row['kind']}/{row['id']}.canvas":
+            real_generated[f"atlas/templates/{row['kind']}/{row['id']}.canvas"]
+        for row in expected_boards
+    }
+    payload_file.write_text(
+        json.dumps({"manifestText": real_generated["manifest.json"], "templates": templates}),
+        encoding="utf-8",
+    )
+    posix_vault = tmp_path / "posix-vault"
+    posix_vault.mkdir()
+
+    script = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const uiRoot = process.argv[1];
+const payloadPath = process.argv[2];
+const posixVaultRoot = process.argv[3];
+const { manifestText, templates } = JSON.parse(fs.readFileSync(payloadPath, 'utf8'));
+
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot, { obsidian: { Notice: class Notice {} } });
+const { ManifestStore } = load('src/manifest-store.ts');
+const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
+const { BoardController, sidecarPath } = load('src/features/atlas/board-controller.ts');
+const { parseBoard, serializeBoard, parseSidecar } = load('src/features/atlas/board-merge.ts');
+
+function memoryVaultPort(initialFiles) {
+  const files = new Map(Object.entries(initialFiles));
+  return {
+    files,
+    exists: async (p) => files.has(p),
+    read: async (p) => files.get(p) ?? null,
+    create: async (p, text) => {
+      if (p.includes('/.state/')) throw new Error('sidecar must use replaceOwnershipSidecar');
+      if (files.has(p)) throw new Error('already exists');
+      files.set(p, text);
+    },
+    process: async (p, fn) => {
+      if (p.includes('/.state/')) throw new Error('sidecar must use replaceOwnershipSidecar');
+      const cur = files.get(p);
+      if (cur === undefined) return false;
+      const next = fn(cur);
+      if (next === null) return false;
+      files.set(p, next);
+      return true;
+    },
+    createRecoveryEvidence: async (p, text) => {
+      if (files.has(p)) {
+        const err = new Error('exists');
+        err.code = 'EEXIST';
+        throw err;
+      }
+      files.set(p, text);
+    },
+    replaceRecoveryJournal: async (p, expected, next, opts) => {
+      const cur = files.get(p) ?? null;
+      if (expected === null ? cur !== null : cur !== expected) return false;
+      if (opts?.beforeCommit && !(await opts.beforeCommit())) return false;
+      files.set(p, next);
+      return true;
+    },
+    replaceOwnershipSidecar: async (p, expected, next) => {
+      const cur = files.get(p) ?? null;
+      if (expected === null ? cur !== null : cur !== expected) return false;
+      files.set(p, next);
+      return true;
+    },
+    ensureRecoveryArtifactsDurable: async (items) => {
+      for (const item of items) {
+        if ((files.get(item.path) ?? null) !== item.expectedText) {
+          throw new Error(`artifact mismatch: ${item.path}`);
+        }
+      }
+    },
+    openLeaf: async () => {},
+    managedCanvasOpen: async () => false,
+    isManagedCanvasOpenSync: () => false,
+  };
+}
+
+function diskApp(rootDir) {
+  const disk = (rel) => path.join(rootDir, rel);
+  const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
+  const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
+  return {
+    vault: {
+      getAbstractFileByPath: (rel) => (hidden(rel) || !fs.existsSync(disk(rel)) ? null : tfile(rel)),
+      read: async (f) => fs.readFileSync(disk(f.path), 'utf8'),
+      create: async (rel, txt) => {
+        fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+        fs.writeFileSync(disk(rel), txt, 'utf8');
+        return hidden(rel) ? null : tfile(rel);
+      },
+      createFolder: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      process: async (f, fn) => {
+        const next = fn(fs.readFileSync(disk(f.path), 'utf8'));
+        fs.writeFileSync(disk(f.path), next, 'utf8');
+        return next;
+      },
+      adapter: {
+        getBasePath: () => rootDir,
+        exists: async (rel) => fs.existsSync(disk(rel)),
+        read: async (rel) => fs.readFileSync(disk(rel), 'utf8'),
+        write: async (rel, txt) => {
+          fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+          fs.writeFileSync(disk(rel), txt, 'utf8');
+        },
+        mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      },
+    },
+    workspace: { iterateAllLeaves: () => {}, revealLeaf: async () => {}, getLeaf: () => ({ openFile: async () => {} }) },
+  };
+}
+
+(async () => {
+  // 1. Production ManifestStore catalog validation on real manifest.json
+  const storeHost = {
+    vault: {
+      adapter: {
+        exists: async (p) => p === 'generated/manifest.json',
+        read: async (p) => {
+          if (p !== 'generated/manifest.json') throw new Error(`unexpected: ${p}`);
+          return manifestText;
+        },
+      },
+    },
+  };
+  const store = new ManifestStore(storeHost, () => true);
+  assert.equal(await store.load(), true, store.error || 'ManifestStore.load failed');
+  assert.equal(store.stale, false);
+  const catalog = store.atlasBoards();
+  assert.ok(catalog.length > 0, 'real repository must publish Atlas boards');
+
+  // 2. Production BoardController template path, digest verification, open & merge across EVERY real board
+  const memPort = memoryVaultPort(templates);
+  const memCtrl = new BoardController(memPort);
+  const kindCounts = {};
+  const firstByKind = new Map();
+  for (const entry of catalog) {
+    kindCounts[entry.kind] = (kindCounts[entry.kind] ?? 0) + 1;
+    if (!firstByKind.has(entry.kind)) firstByKind.set(entry.kind, entry);
+    const tplText = templates[entry.template_path];
+    assert.equal(typeof tplText, 'string', `missing template for ${entry.template_path}`);
+
+    // Digest verification refuses tampered bytes before creating working Canvas or sidecar:
+    const badOpen = await memCtrl.openBoard(entry, tplText + ' ');
+    assert.equal(badOpen.ok, false);
+    assert.equal(memPort.files.has(entry.working_path), false);
+
+    // Production creation + sidecar persistence + preserve valid real Canvas object IDs:
+    const created = await memCtrl.openBoard(entry, tplText);
+    assert.equal(created.ok, true, `${entry.kind}/${entry.id}: ${created.reason}`);
+    assert.equal(created.action, 'created');
+    const origBoard = parseBoard(tplText);
+    assert.notEqual(origBoard, null);
+    const origIds = [...origBoard.nodes.map((n) => n.id), ...origBoard.edges.map((e) => e.id)];
+    const sc = parseSidecar(memPort.files.get(sidecarPath(entry)));
+    assert.notEqual(sc, null);
+    assert.deepEqual([...sc.managed_ids].sort(), [...origIds].sort());
+
+    const reopened = await memCtrl.openBoard(entry, tplText);
+    assert.equal(reopened.ok, true);
+    assert.equal(reopened.action, 'opened');
+
+    // Add user authored card and run production previewRefresh + refreshBoard:
+    const workingBoard = parseBoard(memPort.files.get(entry.working_path));
+    workingBoard.nodes.push({
+      id: 'user-p7c-note', type: 'text', text: 'authored note',
+      x: 1200, y: 1200, width: 240, height: 120,
+    });
+    memPort.files.set(entry.working_path, serializeBoard(workingBoard));
+    const preview = await memCtrl.previewRefresh(entry);
+    assert.equal(preview.ok, true, `${entry.kind}/${entry.id} preview: ${preview.reason}`);
+    const refreshed = await memCtrl.refreshBoard(
+      entry, preview.templateText, preview.workingText, preview.ownershipText,
+    );
+    assert.equal(refreshed.ok, true, `${entry.kind}/${entry.id} refresh: ${refreshed.reason}`);
+    assert.equal(refreshed.action, 'refreshed');
+    const mergedBoard = parseBoard(memPort.files.get(entry.working_path));
+    const mergedIds = new Set([...mergedBoard.nodes.map((n) => n.id), ...mergedBoard.edges.map((e) => e.id)]);
+    for (const id of origIds) assert.equal(mergedIds.has(id), true, `missing preserved real ID ${id}`);
+    assert.equal(mergedIds.has('user-p7c-note'), true);
+  }
+
+  // 3. Real POSIX AtlasBoardVault across one representative real board of every present scope kind
+  const posixCtrl = new BoardController(new AtlasBoardVault(diskApp(posixVaultRoot)));
+  for (const [, entry] of firstByKind) {
+    const tplDisk = path.join(posixVaultRoot, entry.template_path);
+    fs.mkdirSync(path.dirname(tplDisk), { recursive: true });
+    fs.writeFileSync(tplDisk, templates[entry.template_path], 'utf8');
+    const c = await posixCtrl.openBoard(entry, templates[entry.template_path]);
+    assert.equal(c.ok, true);
+    assert.equal(c.action, 'created');
+    const wDisk = path.join(posixVaultRoot, entry.working_path);
+    const wb = parseBoard(fs.readFileSync(wDisk, 'utf8'));
+    wb.nodes.push({ id: 'posix-user-card', type: 'text', text: 'posix', x: 500, y: 500, width: 200, height: 100 });
+    fs.writeFileSync(wDisk, serializeBoard(wb), 'utf8');
+    const prev = await posixCtrl.previewRefresh(entry);
+    assert.equal(prev.ok, true);
+    const ref = await posixCtrl.refreshBoard(entry, prev.templateText, prev.workingText, prev.ownershipText);
+    assert.equal(ref.ok, true);
+    assert.equal(ref.action, 'refreshed');
+  }
+
+  console.log(JSON.stringify({
+    snapshotId: store.snapshotId,
+    boardCount: catalog.length,
+    kindCounts,
+    posixKindsChecked: [...firstByKind.keys()].sort(),
+  }));
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    proc = subprocess.run(
+        ["node", "-e", script, str(ui_root), str(payload_file), str(posix_vault)],
+        check=False, capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
+    summary = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert summary["snapshotId"] == expected_snapshot
+    assert summary["boardCount"] == len(expected_boards)
+    assert set(summary["posixKindsChecked"]) == {row["kind"] for row in expected_boards}
+
+
+@pytest.mark.paired
+def test_backup_restore_coherence_matrix_and_cli_quiescence_paired(
+    mini_repo, tmp_path, repo_root, monkeypatch
+):
+    """P7D / B01a / B02 / B03: full backup/restore coherence matrix, CLI round-trip, and quiescence boundary."""
+    import learning_os.app.backup_manifest as backup_module
+
+    ui_root_env = os.environ.get("LOS_PAIRED_UI_ROOT")
+    ui_root = Path(ui_root_env).resolve() if ui_root_env else (repo_root.parent / "obsidian-ui").resolve()
+    loader_js = ui_root / "tests/source-module-loader.js"
+    if not loader_js.is_file():
+        if os.environ.get("CI"):
+            pytest.fail("CI requires sibling obsidian-ui checkout for P7D backup coherence test")
+        pytest.skip("paired obsidian-ui checkout unavailable")
+
+    roots = _backup_cli_fixture(mini_repo, tmp_path)
+
+    # 1. Stage 7 distinct real-filesystem Atlas board states + Gateway archive plugin state inside `mini_repo`:
+    #    - b1_before_sidecar: interrupted before ownership sidecar publication (`complete-prepared`)
+    #    - b2_after_sidecar: interrupted after ownership sidecar publication (`finalize-verified`)
+    #    - b3_uncertain_terminal: terminal `'verified'` journal published before dir fsync failed (`completed-journal`)
+    #    - b4_failed_rollback: Canvas diverged after sidecar promotion, rollback interrupted (`rollback-sidecar`)
+    #    - b5_malformed_sidecar: torn/malformed `.state/module/m-malformed.json` forensic bytes
+    #    - b6_historical_plus_pending: completed historical `'verified'` journal + older immutable `.evidence-<sha1>`
+    #      preserved alongside newer `pending_refresh`
+    #    - b7_semantic_disagreement: internally hash-valid `'prepared'` journal + `.evidence-<sha>` whose settled
+    #      ownership claims an unauthorized extra managed ID (F7.1)
+    #    Plus `.obsidian/plugins/learningos-ui/data.json` carrying a valid non-executable `gatewayRecoveryArchive` row.
+    stage_script = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const uiRoot = process.argv[1];
+const vaultRoot = process.argv[2];
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot, { obsidian: { Notice: class Notice {} } });
+const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
+const { BoardController, sidecarPath, settlementJournalPath } = load('src/features/atlas/board-controller.ts');
+const { parseBoard, serializeBoard, sidecarFor, extractTemplateGeometry } = load('src/features/atlas/board-merge.ts');
+const { gatewaySubjectSha256 } = load('src/contracts/gateway-v2.ts');
+const { evidenceSha256 } = load('src/application/gateway-recovery.ts');
+
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const canonicalJson = (v) => {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  const ks = Object.keys(v).sort();
+  return `{${ks.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+};
+
+function diskApp(rootDir) {
+  const disk = (rel) => path.join(rootDir, rel);
+  const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
+  const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
+  return {
+    vault: {
+      getAbstractFileByPath: (rel) => (hidden(rel) || !fs.existsSync(disk(rel)) ? null : tfile(rel)),
+      read: async (f) => fs.readFileSync(disk(f.path), 'utf8'),
+      create: async (rel, txt) => {
+        fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+        fs.writeFileSync(disk(rel), txt, 'utf8');
+        return hidden(rel) ? null : tfile(rel);
+      },
+      createFolder: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      process: async (f, fn) => {
+        const next = fn(fs.readFileSync(disk(f.path), 'utf8'));
+        fs.writeFileSync(disk(f.path), next, 'utf8');
+        return next;
+      },
+      adapter: {
+        getBasePath: () => rootDir,
+        exists: async (rel) => fs.existsSync(disk(rel)),
+        read: async (rel) => fs.readFileSync(disk(rel), 'utf8'),
+        write: async (rel, txt) => {
+          fs.mkdirSync(path.dirname(disk(rel)), { recursive: true });
+          fs.writeFileSync(disk(rel), txt, 'utf8');
+        },
+        mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+      },
+    },
+    workspace: { iterateAllLeaves: () => {}, revealLeaf: async () => {}, getLeaf: () => ({ openFile: async () => {} }) },
+  };
+}
+
+const t1 = { nodes: [{ id: 'los-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 }], edges: [] };
+const t2 = { nodes: [
+  { id: 'los-concept-a', type: 'text', text: '**A**', x: 0, y: 0, width: 320, height: 160 },
+  { id: 'los-concept-b', type: 'text', text: '**B**', x: 400, y: 0, width: 320, height: 160 },
+], edges: [] };
+const t3 = { nodes: [
+  ...t2.nodes,
+  { id: 'los-concept-c', type: 'text', text: '**C**', x: 800, y: 0, width: 320, height: 160 },
+], edges: [] };
+const t1Text = serializeBoard(t1);
+const t2Text = serializeBoard(t2);
+const t3Text = serializeBoard(t3);
+
+function mkEntry(id, tplText = t2Text) {
+  return {
+    kind: 'module', id, sha256: sha(tplText),
+    template_path: `generated/atlas/templates/module/${id}.canvas`,
+    working_path: `boards/atlas/module/${id}.canvas`,
+  };
+}
+
+function seedPendingBoard(id) {
+  const entry = mkEntry(id, t2Text);
+  const disk = (rel) => path.join(vaultRoot, rel);
+  fs.mkdirSync(path.dirname(disk(entry.template_path)), { recursive: true });
+  fs.mkdirSync(path.dirname(disk(entry.working_path)), { recursive: true });
+  fs.writeFileSync(disk(entry.template_path), t2Text, 'utf8');
+  fs.writeFileSync(disk(entry.working_path), t2Text, 'utf8');
+  const pending = sidecarFor(sha(t1Text), ['los-concept-a'], extractTemplateGeometry(t1), {
+    before_working_sha256: sha(t1Text),
+    after_working_sha256: sha(t2Text),
+    target_template_sha256: entry.sha256,
+    after_managed_ids: ['los-concept-a', 'los-concept-b'],
+    after_template_geometry: extractTemplateGeometry(t2),
+  });
+  const scRel = sidecarPath(entry);
+  fs.mkdirSync(path.dirname(disk(scRel)), { recursive: true });
+  fs.writeFileSync(disk(scRel), JSON.stringify(pending) + '\\n', 'utf8');
+  return entry;
+}
+
+(async () => {
+  const disk = (rel) => path.join(vaultRoot, rel);
+  const app = diskApp(vaultRoot);
+
+  // b1: interrupt before ownership publication
+  const b1 = seedPendingBoard('m-b1-pre-sidecar');
+  {
+    const v = new AtlasBoardVault(app);
+    v.replaceOwnershipSidecar = async () => { throw new Error('crash before sidecar'); };
+    await assert.rejects(() => new BoardController(v).openBoard(b1, null));
+  }
+
+  // b2: interrupt after ownership publication, before terminal journal
+  const b2 = seedPendingBoard('m-b2-pre-terminal');
+  {
+    const v = new AtlasBoardVault(app);
+    const orig = v.replaceRecoveryJournal.bind(v);
+    let n = 0;
+    v.replaceRecoveryJournal = async (p, e, nx, opts) => {
+      n += 1;
+      if (n === 2) throw new Error('crash before terminal journal');
+      return orig(p, e, nx, opts);
+    };
+    const r = await new BoardController(v).openBoard(b2, null);
+    assert.equal(r.ok, false);
+    assert.equal(r.reasonCode, 'active-settlement-journal');
+  }
+
+  // b3: uncertain terminal publication (verified journal renamed, dirSync EIO)
+  const b3 = seedPendingBoard('m-b3-uncertain-terminal');
+  {
+    const leafDir = fs.realpathSync(disk('boards/atlas/.state/module'));
+    const jDisk = disk(settlementJournalPath(b3));
+    const v = new AtlasBoardVault(app, {
+      syncDirectory: async (d) => {
+        if (d === leafDir && fs.existsSync(jDisk) && JSON.parse(fs.readFileSync(jDisk, 'utf8')).phase === 'verified') {
+          throw new Error('dirSync EIO after terminal journal rename');
+        }
+      },
+    });
+    const r = await new BoardController(v).openBoard(b3, null);
+    assert.equal(r.ok, false);
+    assert.equal(r.reasonCode, 'recovery-durability-unavailable');
+    assert.equal(JSON.parse(fs.readFileSync(jDisk, 'utf8')).phase, 'verified');
+  }
+
+  // b4: failed rollback (Canvas diverges right after sidecar promotion, rollback throws)
+  const b4 = seedPendingBoard('m-b4-failed-rollback');
+  {
+    const v = new AtlasBoardVault(app);
+    const origSc = v.replaceOwnershipSidecar.bind(v);
+    let scCalls = 0;
+    v.replaceOwnershipSidecar = async (p, e, nx) => {
+      scCalls += 1;
+      if (scCalls === 1) {
+        const ok = await origSc(p, e, nx);
+        const diverged = parseBoard(fs.readFileSync(disk(b4.working_path), 'utf8'));
+        diverged.nodes.push({ id: 'late-user-card', type: 'text', text: 'late', x: 900, y: 900, width: 200, height: 100 });
+        fs.writeFileSync(disk(b4.working_path), serializeBoard(diverged), 'utf8');
+        return ok;
+      }
+      throw new Error('crash during ownership rollback');
+    };
+    await assert.rejects(() => new BoardController(v).openBoard(b4, null));
+    assert.equal(JSON.parse(fs.readFileSync(disk(settlementJournalPath(b4)), 'utf8')).phase, 'prepared');
+    assert.equal(JSON.parse(fs.readFileSync(disk(sidecarPath(b4)), 'utf8')).pending_refresh, undefined);
+  }
+
+  // b5: malformed / torn sidecar
+  const b5 = mkEntry('m-b5-malformed-sidecar', t2Text);
+  fs.writeFileSync(disk(b5.template_path), t2Text, 'utf8');
+  fs.writeFileSync(disk(b5.working_path), t2Text, 'utf8');
+  fs.writeFileSync(disk(sidecarPath(b5)), '{"schema_version":1,"managed_ids":[', 'utf8');
+
+  // b6: terminal historical journal (immutable evidence #1 preserved) + newer pending refresh
+  const b6 = seedPendingBoard('m-b6-hist-plus-pending');
+  let b6FirstEvidence = null;
+  {
+    const ctrl = new BoardController(new AtlasBoardVault(app));
+    assert.equal((await ctrl.openBoard(b6, null)).action, 'opened');
+    const firstJournal = JSON.parse(fs.readFileSync(disk(settlementJournalPath(b6)), 'utf8'));
+    assert.equal(firstJournal.phase, 'verified');
+    b6FirstEvidence = firstJournal.evidence_path;
+    assert.equal(fs.existsSync(disk(b6FirstEvidence)), true);
+
+    // Stage a newer pending refresh to t3 while interrupting before Canvas write finishes (pending_refresh on disk):
+    b6.sha256 = sha(t3Text);
+    fs.writeFileSync(disk(b6.template_path), t3Text, 'utf8');
+    const prev = await ctrl.previewRefresh(b6);
+    assert.equal(prev.ok, true);
+    const v2 = new AtlasBoardVault(app);
+    v2.process = async () => { throw new Error('crash after staging newer pending_refresh'); };
+    await assert.rejects(() => new BoardController(v2).refreshBoard(
+      b6, prev.templateText, prev.workingText, prev.ownershipText,
+    ));
+    assert.ok(JSON.parse(fs.readFileSync(disk(sidecarPath(b6)), 'utf8')).pending_refresh);
+  }
+
+  // b7: self-consistent prepared journal + evidence with semantically unauthorized settled sidecar (F7.1)
+  const b7 = seedPendingBoard('m-b7-semantic-disagreement');
+  let b7Evidence = null;
+  {
+    const expText = fs.readFileSync(disk(sidecarPath(b7)), 'utf8');
+    const forgedObj = sidecarFor(b7.sha256, ['los-concept-a', 'los-concept-b', 'los-concept-unauthorized'], extractTemplateGeometry(t2));
+    const forgedText = JSON.stringify(forgedObj) + '\\n';
+    const intent = {
+      board_kind: b7.kind, board_id: b7.id,
+      working_path: b7.working_path, sidecar_path: sidecarPath(b7),
+      settlement_kind: 'promote-after',
+      expected_working_sha256: sha(t2Text),
+      expected_sidecar_sha256: sha(expText),
+      settled_sidecar_sha256: sha(forgedText),
+      expected_sidecar_text: expText,
+      settled_sidecar_text: forgedText,
+    };
+    const sid = sha(canonicalJson(intent));
+    b7Evidence = `boards/atlas/.state/${b7.kind}/${b7.id}.evidence-${sid}.json`;
+    fs.writeFileSync(disk(b7Evidence), JSON.stringify({
+      schema_version: 1, kind: 'atlas-settlement-evidence', ...intent, settlement_id: sid,
+    }) + '\\n', 'utf8');
+    fs.writeFileSync(disk(settlementJournalPath(b7)), JSON.stringify({
+      schema_version: 1, kind: 'atlas-settlement-journal',
+      board_kind: b7.kind, board_id: b7.id,
+      working_path: b7.working_path, sidecar_path: sidecarPath(b7),
+      evidence_path: b7Evidence, settlement_id: sid,
+      settlement_kind: 'promote-after', phase: 'prepared',
+      expected_working_sha256: sha(t2Text),
+      expected_sidecar_sha256: sha(expText),
+      settled_sidecar_sha256: sha(forgedText),
+    }) + '\\n', 'utf8');
+  }
+
+  // Valid plugin state with archived non-executable Gateway request
+  const subject = {
+    schema_version: 2, capability: 'capture.create', channel: 'ui',
+    expected_snapshot: 'sha256:' + '9'.repeat(64), expected_revisions: {},
+    payload: { text: 'archived-p7d' },
+  };
+  const envelope = {
+    ...subject, request_id: 'req-p7d-arch', idempotency_key: 'idem-p7d-arch',
+    approval: { kind: 'direct-user-gesture', subject_sha256: await gatewaySubjectSha256(subject) },
+  };
+  const rec = {
+    schema_version: 2, phase: 'prepared', created_at: '2026-12-10T01:00:00.000Z',
+    envelope_json: JSON.stringify(envelope), confirmation: null, last_error: null, draft_owner: null,
+  };
+  const evDigest = await evidenceSha256(rec);
+  const archiveRow = {
+    schema_version: 1,
+    archive_id: `archive-${evDigest.slice('sha256:'.length, 'sha256:'.length + 16)}`,
+    archived_at: '2026-12-10T01:05:00.000Z',
+    classification: 'stale',
+    status: 'abandoned-not-replayed',
+    capability: 'capture.create',
+    request_id: 'req-p7d-arch',
+    idempotency_key: 'idem-p7d-arch',
+    created_at: '2026-12-10T01:00:00.000Z',
+    reason: 'stale',
+    evidence_sha256: evDigest,
+    evidence: rec,
+  };
+  const pluginDataPath = disk('.obsidian/plugins/learningos-ui/data.json');
+  fs.mkdirSync(path.dirname(pluginDataPath), { recursive: true });
+  fs.writeFileSync(pluginDataPath, JSON.stringify({
+    uiDesign: 'study-desk',
+    uiDrafts: { inbox: { title: 'Draft', text: 'kept' }, garden: { title: '', text: '' } },
+    gatewayRecovery: null,
+    gatewayRecoveryArchive: [archiveRow],
+  }, null, 2) + '\\n', 'utf8');
+
+  console.log(JSON.stringify({
+    boards: { b1, b2, b3, b4, b5, b6, b7 },
+    b6FirstEvidence,
+    b7Evidence,
+    archiveRow,
+  }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    staged_proc = subprocess.run(
+        ["node", "-e", stage_script, str(ui_root), str(mini_repo)],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
+    staged_meta = json.loads(staged_proc.stdout.strip().splitlines()[-1])
+
+    # 2. Enforce & verify quiescence boundary: concurrent mutation of an Atlas recovery
+    #    artifact mid-inventory raises BackupManifestError ("changed during inventory").
+    real_hash = backup_module._sha256_file
+    mutated_once = False
+    b1_journal_rel = "boards/atlas/.state/module/m-b1-pre-sidecar.settlement.json"
+    b1_journal_orig = (mini_repo / b1_journal_rel).read_bytes()
+
+    def concurrent_writer_during_hash(path: Path) -> str:
+        nonlocal mutated_once
+        digest = real_hash(path)
+        if not mutated_once and path.name == "m-b1-pre-sidecar.settlement.json":
+            mutated_once = True
+            (mini_repo / b1_journal_rel).write_bytes(b1_journal_orig + b" ")
+        return digest
+
+    monkeypatch.setattr(backup_module, "_sha256_file", concurrent_writer_during_hash)
+    with pytest.raises(BackupManifestError, match="changed during inventory"):
+        build_backup_manifest(mini_repo, ui_root=roots["ui"], materials_root=roots["materials"])
+    assert mutated_once is True
+    monkeypatch.setattr(backup_module, "_sha256_file", real_hash)
+    (mini_repo / b1_journal_rel).write_bytes(b1_journal_orig)
+
+    # 3. Run actual CLI `backup-manifest --out` on quiescent tree & verify inventory completeness.
+    manifest_out = tmp_path / "p7d-backup-manifest.json"
+    cli_backup = run_los(
+        mini_repo, "backup-manifest",
+        "--ui-root", str(roots["ui"]),
+        "--materials-root", str(roots["materials"]),
+        "--out", str(manifest_out),
+    )
+    assert cli_backup.returncode == 0, cli_backup.stderr
+    manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
+    core_paths = {row["path"] for row in manifest["entries"] if row["root"] == "core"}
+    assert staged_meta["b6FirstEvidence"] in core_paths, "historical immutable evidence must be inventoried"
+    assert staged_meta["b7Evidence"] in core_paths
+    assert ".obsidian/plugins/learningos-ui/data.json" in core_paths
+    for key in ("b1", "b2", "b3", "b4", "b6", "b7"):
+        bid = staged_meta["boards"][key]["id"]
+        assert f"boards/atlas/module/{bid}.canvas" in core_paths
+        assert f"boards/atlas/.state/module/{bid}.json" in core_paths
+        assert f"boards/atlas/.state/module/{bid}.settlement.json" in core_paths
+
+    # 4. Restore into disjoint trees and verify byte + system integrity through actual CLI `backup-verify`.
+    restored_root = tmp_path / "p7d-restored"
+    _restore_from_inventory(manifest, {
+        "core": (mini_repo, restored_root / "core"),
+        "ui": (roots["ui"], restored_root / "ui"),
+        "materials": (roots["materials"], restored_root / "materials"),
+    })
+    cli_verify = run_los(
+        mini_repo, "backup-verify",
+        "--manifest", str(manifest_out),
+        "--restored-core", str(restored_root / "core"),
+        "--restored-ui", str(restored_root / "ui"),
+        "--restored-materials", str(restored_root / "materials"),
+    )
+    assert cli_verify.returncode == 0, cli_verify.stdout + cli_verify.stderr
+    assert json.loads(cli_verify.stdout)["ok"] is True
+
+    # 5. Exercise fresh restored UI controllers & plugin-state restore across every restored state
+    #    (distinguishing byte integrity from coherent recovery state and successful restored recovery).
+    recover_script = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const uiRoot = process.argv[1];
+const restoredCore = process.argv[2];
+const meta = JSON.parse(process.argv[3]);
+const { createSourceModuleLoader } = require(path.join(uiRoot, 'tests/source-module-loader.js'));
+const load = createSourceModuleLoader(uiRoot, { obsidian: { Notice: class Notice {} } });
+const { AtlasBoardVault } = load('src/infrastructure/atlas-board-vault.ts');
+const { BoardController, sidecarPath, settlementJournalPath } = load('src/features/atlas/board-controller.ts');
+const { SettingsGatewayRecoveryStore } = load('src/application/gateway-recovery.ts');
+const { projectPluginStateForRestore } = load('src/application/plugin-state-restore.ts');
+
+const disk = (rel) => path.join(restoredCore, rel);
+const tfile = (rel) => ({ path: rel, extension: rel.split('.').pop() });
+const hidden = (rel) => rel.split('/').some((s) => s.startsWith('.'));
+const app = {
+  vault: {
+    getAbstractFileByPath: (rel) => (hidden(rel) || !fs.existsSync(disk(rel)) ? null : tfile(rel)),
+    read: async (f) => fs.readFileSync(disk(f.path), 'utf8'),
+    create: async () => {},
+    createFolder: async () => {},
+    process: async (f, fn) => {
+      const next = fn(fs.readFileSync(disk(f.path), 'utf8'));
+      fs.writeFileSync(disk(f.path), next, 'utf8');
+      return next;
+    },
+    adapter: {
+      getBasePath: () => restoredCore,
+      exists: async (rel) => fs.existsSync(disk(rel)),
+      read: async (rel) => fs.readFileSync(disk(rel), 'utf8'),
+      write: async (rel, txt) => fs.writeFileSync(disk(rel), txt, 'utf8'),
+      mkdir: async (rel) => fs.mkdirSync(disk(rel), { recursive: true }),
+    },
+  },
+  workspace: { iterateAllLeaves: () => {}, revealLeaf: async () => {}, getLeaf: () => ({ openFile: async () => {} }) },
+};
+
+(async () => {
+  const ctrl = new BoardController(new AtlasBoardVault(app));
+
+  // b1: before ownership publication -> complete-prepared -> verified
+  assert.equal((await ctrl.inspectBoardRecovery(meta.boards.b1)).action, 'complete-prepared');
+  assert.equal((await ctrl.openBoard(meta.boards.b1, null)).action, 'opened');
+  assert.equal(JSON.parse(fs.readFileSync(disk(settlementJournalPath(meta.boards.b1)), 'utf8')).phase, 'verified');
+  assert.equal(JSON.parse(fs.readFileSync(disk(sidecarPath(meta.boards.b1)), 'utf8')).pending_refresh, undefined);
+
+  // b2: after ownership publication -> finalize-verified -> verified
+  assert.equal((await ctrl.inspectBoardRecovery(meta.boards.b2)).action, 'finalize-verified');
+  assert.equal((await ctrl.openBoard(meta.boards.b2, null)).action, 'opened');
+  assert.equal(JSON.parse(fs.readFileSync(disk(settlementJournalPath(meta.boards.b2)), 'utf8')).phase, 'verified');
+
+  // b3: uncertain terminal publication -> completed-journal durability revalidated -> opened
+  assert.equal((await ctrl.inspectBoardRecovery(meta.boards.b3)).kind, 'completed-journal');
+  assert.equal((await ctrl.openBoard(meta.boards.b3, null)).action, 'opened');
+
+  // b4: failed rollback -> rollback-sidecar -> reverted + diverged-pending-refresh
+  assert.equal((await ctrl.inspectBoardRecovery(meta.boards.b4)).action, 'rollback-sidecar');
+  const b4Open = await ctrl.openBoard(meta.boards.b4, null);
+  assert.equal(b4Open.ok, false);
+  assert.equal(b4Open.reasonCode, 'diverged-pending-refresh');
+  assert.equal(b4Open.reconcilable, true);
+  assert.equal(JSON.parse(fs.readFileSync(disk(settlementJournalPath(meta.boards.b4)), 'utf8')).phase, 'reverted');
+  assert.ok(JSON.parse(fs.readFileSync(disk(sidecarPath(meta.boards.b4)), 'utf8')).pending_refresh);
+
+  // b5: malformed sidecar -> fails closed preserving forensic bytes
+  const tornBefore = fs.readFileSync(disk(sidecarPath(meta.boards.b5)), 'utf8');
+  const b5Open = await ctrl.openBoard(meta.boards.b5, null);
+  assert.equal(b5Open.ok, false);
+  assert.equal(fs.readFileSync(disk(sidecarPath(meta.boards.b5)), 'utf8'), tornBefore);
+
+  // b6: historical verified journal + preserved immutable evidence #1 + newer pending refresh settles cleanly
+  const ev1Before = fs.readFileSync(disk(meta.b6FirstEvidence), 'utf8');
+  assert.equal((await ctrl.inspectBoardRecovery(meta.boards.b6)).kind, 'completed-journal');
+  // Complete the interrupted refresh to t3 (working board was still t2 -> rollback-before settles cleanly,
+  // creating a second immutable evidence file while preserving the first immutable evidence file untouched):
+  assert.equal((await ctrl.openBoard(meta.boards.b6, null)).action, 'opened');
+  assert.equal(fs.readFileSync(disk(meta.b6FirstEvidence), 'utf8'), ev1Before, 'previous immutable evidence preserved');
+  const b6JournalAfter = JSON.parse(fs.readFileSync(disk(settlementJournalPath(meta.boards.b6)), 'utf8'));
+  assert.equal(b6JournalAfter.phase, 'verified');
+  assert.notEqual(b6JournalAfter.evidence_path, meta.b6FirstEvidence);
+  assert.equal(fs.existsSync(disk(b6JournalAfter.evidence_path)), true);
+
+  // b7: sidecar/evidence semantic disagreement refuses despite byte-verified backup!
+  const b7SidecarBefore = fs.readFileSync(disk(sidecarPath(meta.boards.b7)), 'utf8');
+  const b7Insp = await ctrl.inspectBoardRecovery(meta.boards.b7);
+  assert.equal(b7Insp.kind, 'refused');
+  assert.equal(b7Insp.reasonCode, 'active-settlement-journal');
+  const b7Open = await ctrl.openBoard(meta.boards.b7, null);
+  assert.equal(b7Open.ok, false);
+  assert.equal(b7Open.reasonCode, 'active-settlement-journal');
+  assert.equal(fs.readFileSync(disk(sidecarPath(meta.boards.b7)), 'utf8'), b7SidecarBefore);
+
+  // Missing/corrupt evidence detection on a restored prepared board:
+  fs.unlinkSync(disk(meta.b7Evidence));
+  const missingEvInsp = await ctrl.inspectBoardRecovery(meta.boards.b7);
+  assert.equal(missingEvInsp.kind, 'refused');
+  assert.equal(missingEvInsp.reasonCode, 'active-settlement-journal');
+
+  // Restored plugin state: archived Gateway request remains non-executable, and corrupt archive is reported truthfully
+  const restoredData = JSON.parse(fs.readFileSync(disk('.obsidian/plugins/learningos-ui/data.json'), 'utf8'));
+  const restoreEnv = {
+    executableExists: () => false,
+    providerIds: new Set(['manual-bundle']),
+    stageCriteria: () => null,
+    verifyGateway: async () => { throw new Error('archived rows must never be queried as active'); },
+    verifyAiPrepare: async () => { throw new Error('archived rows must never be queried as active'); },
+  };
+  const projectedClean = await projectPluginStateForRestore(restoredData, restoreEnv);
+  assert.equal(projectedClean.report.gatewayAction, 'clear');
+  assert.equal(projectedClean.settings.gatewayRecovery, null);
+  assert.equal(projectedClean.settings.gatewayRecoveryArchive.length, 1);
+
+  const store = new SettingsGatewayRecoveryStore(projectedClean.settings, async () => {});
+  assert.equal((await store.load()).kind, 'clear');
+  assert.equal(store.replayable(), null);
+  assert.equal(store.archivedEntries().length, 1);
+
+  // Corrupt archive restoration reported truthfully as blocked-evidence / malformed (never clean)
+  const corruptData = {
+    ...restoredData,
+    gatewayRecoveryArchive: [{ ...meta.archiveRow, evidence_sha256: 'sha256:' + '0'.repeat(64) }],
+  };
+  const projectedCorrupt = await projectPluginStateForRestore(corruptData, restoreEnv);
+  assert.equal(projectedCorrupt.report.gatewayAction, 'blocked-evidence');
+  assert.equal(projectedCorrupt.settings.gatewayRecovery?.restore_blocked, 'malformed');
+  assert.ok(projectedCorrupt.report.blocked.some((line) => line.includes('gatewayRecoveryArchive')));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    subprocess.run(
+        ["node", "-e", recover_script, str(ui_root), str(restored_root / "core"), json.dumps(staged_meta)],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
+
