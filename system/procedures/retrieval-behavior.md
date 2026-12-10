@@ -137,6 +137,33 @@ entry with `material-card-settle ENTRY --card JSON` or
 `--dismiss irrelevant --reason REASON`, and pass `--omit-covered-text` when
 re-checking covered spans.
 
+### Search one paper or one source
+
+When the request names a paper, a report or a research source rather than a
+course, scope the search instead of hoping the ranking favors it:
+
+- `--material RELPATH` searches exactly one PDF. `RELPATH` is the same
+  materials-root-relative path `material-span --material` accepts, and the
+  paths a search hit names are already in that spelling.
+- `--source SOURCE_ID` searches the local material one registered source
+  declares — its single file, or every PDF under its folder — with or without
+  curriculum routes. It never widens to files the source does not name.
+- Both compose with each other and with `--unit`/`--module`: every supplied
+  scope narrows the candidate set before ranking, and a valid but empty
+  intersection answers with zero hits instead of an unrestricted search.
+
+A scoped answer gains one `scope` object: `state` is `indexed`, `partial`,
+`not-indexed`, `unavailable` or `empty-intersection`; `unindexed` lists the
+requested PDFs the index cannot search with a reason each (`not-in-text-cache`,
+`no-text`, `changed-since-index`, `missing-local-file`, `outside-filter`,
+`cache-entry-invalid`, `legacy — run --refresh`); `unavailable_reason` names
+why a registered source has nothing local (`no-local-material`,
+`material-unresolved`, `material-missing`, `no-searchable-material`). Read
+`coverage.scope_complete` as a statement about the requested scope only, not
+about the corpus. An unindexed scope is a build problem, not a missing fact:
+rebuild the text cache and index the way the section above does before
+concluding the paper says nothing.
+
 ### Example: study request over a lecture PDF with reading-memory settlement and reuse
 
 Learner request: *"In `unit-demo-l01`, where does the lecture present the Chebyshev deviation bound, and what is on the next page before the worked example?"*

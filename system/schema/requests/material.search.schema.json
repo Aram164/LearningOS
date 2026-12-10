@@ -137,6 +137,48 @@
         "envelope_owned": false
       }
     },
+    "source": {
+      "type": "string",
+      "description": "optional source filter: restrict candidates to the local material of one registered source \u2014 its single file, or its folder's PDF inventory; resolves without curriculum routes",
+      "x-los-cli": {
+        "flags": [
+          "--source"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SOURCE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "material": {
+      "type": "string",
+      "description": "optional material filter: one materials-root-relative PDF path, exactly as material-span --material accepts, restricting candidates to that file's bytes",
+      "x-los-cli": {
+        "flags": [
+          "--material"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "RELPATH",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "session": {
       "type": "string",
       "description": "study scope, pinned by the study broker over LOS_GATE_SOCK (or passed directly off-sandbox): also attach matching compact cards on hits[].cards and top-level study summary (unreviewed, never coverage evidence)",

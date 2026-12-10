@@ -232,6 +232,99 @@
         }
       }
     },
+    "scope": {
+      "type": "object",
+      "description": "Present only when --source or --material was requested: what the scope contained, how much of it the index can search, and why anything is missing. Global corpus statistics stay in coverage; scope_complete states completeness of this scope.",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "material",
+        "state",
+        "requested_documents",
+        "indexed_documents",
+        "unindexed_total",
+        "unindexed",
+        "unavailable_reason",
+        "explanation"
+      ],
+      "properties": {
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "material": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "enum": [
+            "indexed",
+            "partial",
+            "not-indexed",
+            "unavailable",
+            "empty-intersection"
+          ]
+        },
+        "requested_documents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "indexed_documents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unindexed_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unindexed": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "material",
+              "reason"
+            ],
+            "properties": {
+              "material": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "not-in-text-cache",
+                  "no-text",
+                  "changed-since-index",
+                  "missing-local-file",
+                  "unreadable",
+                  "cache-entry-invalid",
+                  "legacy \u2014 run --refresh",
+                  "outside-filter"
+                ]
+              }
+            }
+          }
+        },
+        "unavailable_reason": {
+          "enum": [
+            null,
+            "no-local-material",
+            "material-unresolved",
+            "material-missing",
+            "no-searchable-material"
+          ]
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "expansion": {
       "type": [
         "object",

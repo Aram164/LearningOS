@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import stat
@@ -40,8 +41,13 @@ from learning_os.domain.validation import (
     TEXT_CACHE_TOP_DIR,
 )
 from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_write_target
+from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.layout import PathBoundaryError
 from learning_os.store.loading import load_repo
 from learning_os.store.materials.resolution import (
+    MaterialPathError,
+    open_material_relpath,
+    resolve_material_target,
     resolve_route_material_files,
     sha256_file,
 )
@@ -659,6 +665,7 @@ class SearchResult:
     message: str | None = None
     expansion: dict[str, object] | None = None
     scan_truncated: bool = False
+    scope: dict[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -676,12 +683,72 @@ class SearchResult:
                 "changed_shas": [],
             }
             out["coverage"] = self.coverage or {}
+            if self.scope is not None:
+                out["scope"] = self.scope
             out["expansion"] = self.expansion
             out["scan_truncated"] = self.scan_truncated
         else:
             out["reason"] = self.reason
             out["message"] = self.message
         return out
+
+
+@dataclass(frozen=True)
+class ScopedMaterial:
+    """One PDF the requested source or material scope contains.
+
+    ``reason`` is ``None`` when the live bytes are indexed with text and can
+    match; otherwise it names why this member is not searchable.
+    """
+
+    material: str
+    sha256: str | None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class RequestedScope:
+    """The source/material scope before the unit/module intersection."""
+
+    source_id: str | None
+    material: str | None
+    members: tuple[ScopedMaterial, ...] = ()
+    unavailable_reason: str | None = None
+    incompatible: bool = False
+
+    @property
+    def shas(self) -> set[str]:
+        return {member.sha256 for member in self.members if member.sha256}
+
+    @property
+    def searchable(self) -> int:
+        return sum(1 for member in self.members if member.reason is None)
+
+    def preferred_paths(self) -> dict[str, str]:
+        """One deterministic scope-consistent physical path per digest."""
+        preferred: dict[str, str] = {}
+        for member in sorted(self.members, key=lambda member: member.material):
+            if member.sha256:
+                preferred.setdefault(member.sha256, member.material)
+        return preferred
+
+
+@dataclass
+class _LiveState:
+    """Live material facts resolved once per search call."""
+
+    bindings_by_sha: dict[str, list[MaterialBinding]]
+    route_sha_to_path: dict[str, str]
+    dead_shas: set[str]
+    allowed_shas: set[str] | None
+    live_paths: dict[str, str]
+    verified: dict[str, str]
+    materials_root: Path
+    materials_mounted: bool
+    memo: dict[Path, str]
+
+
+_SCOPE_UNINDEXED_LIMIT = 20
 
 
 class GenerationError(Exception):
@@ -1184,8 +1251,16 @@ def _build_coverage_block(
     dead_shas: set[str],
     unit_id: str | None,
     module_id: str | None,
+    *,
+    scope_complete: bool | None = None,
 ) -> dict[str, object]:
-    """Build the response coverage block (D9, Step 5.4)."""
+    """Build the response coverage block (D9, Step 5.4).
+
+    Global corpus statistics are always the index's own totals. When a
+    source/material scope was requested, the caller supplies
+    ``scope_complete``: completeness is then a statement about that scope
+    (every requested PDF indexed with text), never about route coverage.
+    """
     docs_without_text: list[dict[str, object]] = []
     for sha in sorted(reader.docs.keys()):
         doc = reader.docs[sha]
@@ -1244,7 +1319,9 @@ def _build_coverage_block(
                 }
             )
 
-    if unit_id is not None or module_id is not None:
+    if scope_complete is not None:
+        pass
+    elif unit_id is not None or module_id is not None:
         scope_complete = True
         for sha, b_list in bindings_by_sha.items():
             mat_path = route_sha_to_path.get(sha, "")
@@ -1356,9 +1433,14 @@ def _validate_search_request(query: str, limit: int, offset: int) -> str:
 
 
 def _load_and_validate_repo(
-    repo_root: Path, repo: Repo | None, unit_id: str | None, module_id: str | None
+    repo_root: Path,
+    repo: Repo | None,
+    unit_id: str | None,
+    module_id: str | None,
+    *,
+    source_id: str | None = None,
 ) -> Repo | None:
-    """Load the Repo if needed and refuse unknown unit_id / module_id filters."""
+    """Load the Repo if needed and refuse unknown unit/module/source filters."""
     loaded_repo = repo
     if loaded_repo is None and (repo_root / "curriculum").is_dir():
         try:
@@ -1391,22 +1473,29 @@ def _load_and_validate_repo(
                 gateway_message=f"los: {complaint}",
                 exit_code=2,
             )
+        if source_id is not None and source_id not in loaded_repo.sources:
+            complaint = with_suggestions(
+                f"unknown source: {source_id!r}", source_id, loaded_repo.sources
+            )
+            raise NotFound(
+                "source",
+                source_id,
+                loaded_repo.sources,
+                message=complaint,
+                site="material.search.unknown-source",
+                gateway_message=f"los: {complaint}",
+                exit_code=2,
+            )
     return loaded_repo
 
 
-def _resolve_live_bindings_and_scope(
+def _resolve_live_state(
     repo_root: Path,
     loaded_repo: Repo | None,
     reader: IndexReader,
     unit_id: str | None,
     module_id: str | None,
-) -> tuple[
-    dict[str, list[MaterialBinding]],
-    dict[str, str],
-    set[str],
-    set[str] | None,
-    dict[str, str],
-]:
+) -> _LiveState:
     """Compute live route bindings, dead SHAs, optional scope filter SHAs, and
     the physical materials path whose bytes this call verified for each SHA."""
     memo: dict[Path, str] = {}
@@ -1471,7 +1560,393 @@ def _resolve_live_bindings_and_scope(
                 for b in b_list
             )
         }
-    return bindings_by_sha, route_sha_to_path, dead_shas, allowed_shas, live_paths
+    return _LiveState(
+        bindings_by_sha=bindings_by_sha,
+        route_sha_to_path=route_sha_to_path,
+        dead_shas=dead_shas,
+        allowed_shas=allowed_shas,
+        live_paths=live_paths,
+        verified=verified,
+        materials_root=materials_root,
+        materials_mounted=materials_mounted,
+        memo=memo,
+    )
+
+
+def _relative_materials_path(materials_root: Path, target: Path) -> str | None:
+    """The physical materials-root-relative path of one resolved file."""
+    try:
+        return target.relative_to(materials_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+def _member_digest(
+    materials_root: Path, relative: str, snap: FileStatSnapshot | None
+) -> str:
+    """One safe PDF member's live SHA-256, stat first and hash on mismatch.
+
+    Opens the file once through the shared ``O_NOFOLLOW`` walk; a matching index
+    stat snapshot supplies the digest without reading, exactly as the route
+    binding path does. No PDF text extraction happens here.
+    """
+    _physical, handle = open_material_relpath(materials_root, relative)
+    try:
+        st = os.fstat(handle)
+        if (
+            snap is not None
+            and st.st_size == snap.size
+            and st.st_mtime_ns == snap.mtime_ns
+            and st.st_ctime_ns == snap.ctime_ns
+        ):
+            return snap.sha256
+        hasher = hashlib.sha256()
+        while chunk := os.read(handle, 1 << 20):
+            hasher.update(chunk)
+        return hasher.hexdigest()
+    finally:
+        os.close(handle)
+
+
+def _member_reason(
+    reader: IndexReader,
+    relative: str,
+    sha: str,
+    excluded_by_sha: Mapping[str, ExcludedRecord],
+) -> str | None:
+    """Why one live member cannot be searched, or None when it can."""
+    snap = reader.files.get(relative)
+    if snap is not None and snap.sha256 != sha and snap.sha256 in reader.docs:
+        return "changed-since-index"
+    excluded = excluded_by_sha.get(sha)
+    if excluded is not None:
+        return (
+            "legacy — run --refresh"
+            if excluded.reason == "legacy — run --refresh"
+            else "cache-entry-invalid"
+        )
+    doc = reader.docs.get(sha)
+    if doc is None:
+        return "not-in-text-cache"
+    if doc.pages_indexed == 0:
+        return "no-text"
+    return None
+
+
+def _scoped_member(
+    reader: IndexReader,
+    live: _LiveState,
+    relative: str,
+    excluded_by_sha: Mapping[str, ExcludedRecord],
+    *,
+    strict: bool = False,
+) -> ScopedMaterial:
+    """Resolve one physical member into a scoped material record.
+
+    ``strict`` re-raises a path error so the ``--material`` form can refuse
+    with the shared opener's own message; the source form reports the member
+    instead, because one missing folder member does not invalidate the scope.
+    """
+    snap = reader.files.get(relative)
+    try:
+        sha = _member_digest(live.materials_root, relative, snap)
+    except MaterialPathError as exc:
+        if strict:
+            raise
+        reason = "missing-local-file" if exc.reason == "missing" else "unreadable"
+        return ScopedMaterial(material=relative, sha256=None, reason=reason)
+    return ScopedMaterial(
+        material=relative,
+        sha256=sha,
+        reason=_member_reason(reader, relative, sha, excluded_by_sha),
+    )
+
+
+def _resolve_source_scope(
+    repo: Repo,
+    reader: IndexReader,
+    live: _LiveState,
+    source_id: str,
+    excluded_by_sha: Mapping[str, ExcludedRecord],
+) -> RequestedScope:
+    """Resolve a registered source's declared local material, without routes."""
+    source = repo.sources.get(source_id) or {}
+    material = source.get("material")
+    if not isinstance(material, str) or not material.strip():
+        return RequestedScope(
+            source_id, None, unavailable_reason="no-local-material"
+        )
+    boundary = repo.learningos_root / "materials"
+    try:
+        target = resolve_material_target(
+            material, resolution_root=repo.materials_root, boundary_root=boundary
+        )
+    except FileNotFoundError:
+        # Well-formed, inside the boundary, and simply not there.
+        return RequestedScope(
+            source_id, None, unavailable_reason="material-missing"
+        )
+    except (PathBoundaryError, OSError):
+        return RequestedScope(
+            source_id, None, unavailable_reason="material-unresolved"
+        )
+    try:
+        target = target.resolve(strict=True)
+    except OSError:
+        return RequestedScope(
+            source_id, None, unavailable_reason="material-unresolved"
+        )
+    if target.is_dir():
+        relatives: set[str] = set()
+        for path in iter_non_symlink_files(target):
+            if path.suffix.lower() != ".pdf":
+                continue
+            relative = _relative_materials_path(live.materials_root, path)
+            if relative is not None:
+                relatives.add(relative)
+        if not relatives:
+            return RequestedScope(
+                source_id, None, unavailable_reason="no-searchable-material"
+            )
+        members = tuple(
+            _scoped_member(reader, live, relative, excluded_by_sha)
+            for relative in sorted(relatives)
+        )
+        return RequestedScope(source_id, None, members)
+    if target.is_file():
+        relative = _relative_materials_path(live.materials_root, target)
+        if relative is None:
+            return RequestedScope(
+                source_id, None, unavailable_reason="material-unresolved"
+            )
+        return RequestedScope(
+            source_id,
+            None,
+            (_scoped_member(reader, live, relative, excluded_by_sha),),
+        )
+    return RequestedScope(source_id, None, unavailable_reason="material-unresolved")
+
+
+def _refuse_material_path(exc: MaterialPathError) -> WriteRefused:
+    """The one mapping from an opener reason to a material.search refusal."""
+    site = (
+        "material.search.material-missing"
+        if exc.reason in {"root-missing", "missing"}
+        else "material.search.bad-material"
+    )
+    return WriteRefused(exc.message, site=site, exit_code=2)
+
+
+def _verify_material_present(materials_root: Path, material: str) -> None:
+    """Refuse an unsafe or absent ``--material`` before the index is consulted.
+
+    The opened descriptor is closed at once; the digest is still taken later
+    through the index's stat snapshot, so this probe adds one open and no read.
+    """
+    try:
+        _physical, handle = open_material_relpath(materials_root, material)
+    except MaterialPathError as exc:
+        raise _refuse_material_path(exc) from exc
+    os.close(handle)
+
+
+def _material_member(
+    reader: IndexReader,
+    live: _LiveState,
+    material: str,
+    excluded_by_sha: Mapping[str, ExcludedRecord],
+) -> ScopedMaterial:
+    """Resolve ``--material``; unsafe, missing or unreadable bytes refuse."""
+    try:
+        return _scoped_member(
+            reader, live, material, excluded_by_sha, strict=True
+        )
+    except MaterialPathError as exc:
+        raise _refuse_material_path(exc) from exc
+
+
+def _resolve_requested_scope(
+    repo: Repo | None,
+    reader: IndexReader,
+    live: _LiveState,
+    source_id: str | None,
+    material: str | None,
+) -> RequestedScope | None:
+    """Resolve ``--source``/``--material`` into the exact PDF members asked for.
+
+    The two compose by digest: a material is compatible with a source when its
+    live bytes are one of the source's members. Incompatibility is reported as
+    an empty intersection, never widened.
+    """
+    if source_id is None and material is None:
+        return None
+    assert repo is not None, "a requested scope needs the loaded repository"
+    excluded_by_sha = {ex.sha256: ex for ex in reader.excluded}
+    scope = (
+        _resolve_source_scope(repo, reader, live, source_id, excluded_by_sha)
+        if source_id is not None
+        else None
+    )
+    if material is not None:
+        member = _material_member(reader, live, material, excluded_by_sha)
+        if scope is None:
+            return RequestedScope(None, material, (member,))
+        if scope.unavailable_reason is not None:
+            return RequestedScope(
+                source_id,
+                material,
+                (member,),
+                unavailable_reason=scope.unavailable_reason,
+                incompatible=True,
+            )
+        if member.sha256 is not None and member.sha256 in scope.shas:
+            return RequestedScope(source_id, material, (member,))
+        return RequestedScope(source_id, material, (member,), incompatible=True)
+    return scope
+
+
+def _scope_under_filter(
+    scope: RequestedScope, effective_shas: set[str]
+) -> RequestedScope:
+    """Mark scope members the unit/module filter removes from this answer.
+
+    A member that is indexed but shares no route binding with the requested
+    unit or module is not searched by this request; saying so keeps
+    ``indexed_documents`` a statement about what was actually searched.
+    """
+    members = tuple(
+        ScopedMaterial(
+            material=member.material, sha256=member.sha256, reason="outside-filter"
+        )
+        if member.reason is None and member.sha256 not in effective_shas
+        else member
+        for member in scope.members
+    )
+    return RequestedScope(
+        scope.source_id,
+        scope.material,
+        members,
+        scope.unavailable_reason,
+        scope.incompatible,
+    )
+
+
+def _scope_state(scope: RequestedScope, *, empty_intersection: bool) -> str:
+    if scope.incompatible or empty_intersection:
+        return "empty-intersection"
+    if scope.unavailable_reason is not None:
+        return "unavailable"
+    searchable = scope.searchable
+    if searchable == len(scope.members) and scope.members:
+        return "indexed"
+    if searchable:
+        return "partial"
+    return "not-indexed"
+
+
+_UNAVAILABLE_EXPLANATIONS = {
+    "no-local-material": (
+        "the registered source names no local material (metadata-only); "
+        "there is nothing to search"
+    ),
+    "material-unresolved": (
+        "the registered source's material URI does not resolve to a readable "
+        "local file"
+    ),
+    "material-missing": (
+        "the registered source's local material is missing from the materials tree"
+    ),
+    "no-searchable-material": (
+        "the registered source's folder contains no PDF material to search"
+    ),
+}
+
+
+def _scope_explanation(
+    scope: RequestedScope,
+    state: str,
+    *,
+    unit_id: str | None,
+    module_id: str | None,
+) -> str:
+    if state == "unavailable":
+        return _UNAVAILABLE_EXPLANATIONS.get(
+            scope.unavailable_reason or "", "the requested source is unavailable"
+        )
+    if state == "empty-intersection":
+        if scope.incompatible and scope.unavailable_reason is not None:
+            return (
+                f"source {scope.source_id!r} has no searchable local material "
+                f"({scope.unavailable_reason}); the material scope intersects to nothing"
+            )
+        if scope.incompatible:
+            return (
+                f"the requested material is not part of source {scope.source_id!r}; "
+                "the intersection is empty, not an unrestricted search"
+            )
+        filters = " and ".join(
+            name for name, value in (("unit", unit_id), ("module", module_id))
+            if value is not None
+        )
+        return (
+            f"the requested scope and the {filters} filter share no indexed "
+            "material; the intersection is empty, not an unrestricted search"
+        )
+    count = len(scope.members)
+    filters = " and ".join(
+        name
+        for name, value in (("unit", unit_id), ("module", module_id))
+        if value is not None
+    )
+    narrowed = (
+        f" after the {filters} filter"
+        if filters and any(member.reason == "outside-filter" for member in scope.members)
+        else ""
+    )
+    if state == "indexed":
+        if count == 1:
+            return (
+                "the one requested PDF is indexed with text and covered by this "
+                "request; an empty result is a no-match, not a coverage gap"
+            )
+        return (
+            f"all {count} requested PDFs are indexed with text and covered by "
+            "this request; an empty result is a no-match, not a coverage gap"
+        )
+    if state == "partial":
+        return (
+            f"{scope.searchable} of {count} requested PDFs are searchable"
+            f"{narrowed}; the others are listed in unindexed"
+        )
+    if count == 1:
+        return (
+            f"the one requested PDF is not searchable{narrowed}; its reason is "
+            "listed in unindexed"
+        )
+    return (
+        f"none of the {count} requested PDFs is searchable{narrowed}; each "
+        "reason is listed in unindexed"
+    )
+
+
+def _build_scope_block(scope: RequestedScope, *, state: str, explanation: str) -> dict[str, object]:
+    """The bounded, additive description of what the request scoped to."""
+    unindexed = [
+        {"material": member.material, "reason": member.reason}
+        for member in scope.members
+        if member.reason is not None
+    ]
+    return {
+        "source_id": scope.source_id,
+        "material": scope.material,
+        "state": state,
+        "requested_documents": len(scope.members),
+        "indexed_documents": scope.searchable,
+        "unindexed_total": len(unindexed),
+        "unindexed": unindexed[:_SCOPE_UNINDEXED_LIMIT],
+        "unavailable_reason": scope.unavailable_reason,
+        "explanation": explanation,
+    }
 
 
 def _material_reference(
@@ -1509,6 +1984,7 @@ def _query_fts_hits(
     allowed_shas: set[str] | None,
     vm_step_budget: int,
     live_paths: Mapping[str, str],
+    preferred_paths: Mapping[str, str] | None = None,
 ) -> tuple[bool, bool, list[dict[str, object]]]:
     """Run tiered FTS5 queries, group pages by outline section, page over groups.
 
@@ -1603,9 +2079,9 @@ def _query_fts_hits(
             snippet_text = str(snip_row[0]) if snip_row and snip_row[0] is not None else ""
             doc_rec = reader.docs.get(sha)
             material_rel = (
-                doc_rec.material
-                if doc_rec is not None and doc_rec.material
-                else route_sha_to_path.get(sha, "")
+                (preferred_paths or {}).get(sha)
+                or (doc_rec.material if doc_rec is not None and doc_rec.material else "")
+                or route_sha_to_path.get(sha, "")
             )
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
@@ -1662,10 +2138,22 @@ def execute_search(
     repo: Repo | None = None,
     index_path: Path | None = None,
     vm_step_budget: int = DEFAULT_VM_STEP_BUDGET,
+    source_id: str | None = None,
+    material: str | None = None,
 ) -> SearchResult:
-    """Execute a bounded search query over the self-describing FTS5 index."""
+    """Execute a bounded search query over the self-describing FTS5 index.
+
+    ``source_id`` and ``material`` narrow the candidate SHA set exactly as
+    ``unit_id``/``module_id`` do — inside the FTS query, before ranking. A
+    requested scope that resolves to no searchable bytes returns an explained
+    empty answer, never an unrestricted one.
+    """
     clean_query = _validate_search_request(query, limit, offset)
-    loaded_repo = _load_and_validate_repo(repo_root, repo, unit_id, module_id)
+    loaded_repo = _load_and_validate_repo(
+        repo_root, repo, unit_id, module_id, source_id=source_id
+    )
+    if material is not None:
+        _verify_material_present(repo_root.parent / "materials", material)
     names, expanded_concepts = expand_query_names(
         clean_query, loaded_repo.concepts if loaded_repo is not None else None
     )
@@ -1684,17 +2172,55 @@ def execute_search(
         )
 
     try:
-        bindings_by_sha, route_sha_to_path, dead_shas, allowed_shas, live_paths = (
-            _resolve_live_bindings_and_scope(repo_root, loaded_repo, reader, unit_id, module_id)
-        )
+        live = _resolve_live_state(repo_root, loaded_repo, reader, unit_id, module_id)
+        scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
+        allowed_shas = live.allowed_shas
+        scope_block: dict[str, object] | None = None
+        scope_complete: bool | None = None
+        preferred_paths: dict[str, str] | None = None
+        if scope is not None:
+            scope_allowed = (
+                set()
+                if scope.unavailable_reason is not None or scope.incompatible
+                else scope.shas
+            )
+            if allowed_shas is None:
+                allowed_shas = scope_allowed
+            else:
+                allowed_shas = allowed_shas & scope_allowed
+            empty_intersection = scope.incompatible or (
+                bool(scope.shas)
+                and allowed_shas is not None
+                and not allowed_shas
+            )
+            if (
+                not scope.incompatible
+                and scope.unavailable_reason is None
+                and (unit_id is not None or module_id is not None)
+            ):
+                scope = _scope_under_filter(scope, allowed_shas or set())
+            state = _scope_state(scope, empty_intersection=empty_intersection)
+            explanation = _scope_explanation(
+                scope, state, unit_id=unit_id, module_id=module_id
+            )
+            scope_block = _build_scope_block(
+                scope, state=state, explanation=explanation
+            )
+            scope_complete = state == "indexed"
+            if state != "unavailable" and not scope.incompatible:
+                preferred_paths = scope.preferred_paths()
+                for sha, rel in preferred_paths.items():
+                    live.live_paths[sha] = rel
+
         freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
         coverage = _build_coverage_block(
             reader=reader,
-            bindings_by_sha=bindings_by_sha,
-            route_sha_to_path=route_sha_to_path,
-            dead_shas=dead_shas,
+            bindings_by_sha=live.bindings_by_sha,
+            route_sha_to_path=live.route_sha_to_path,
+            dead_shas=live.dead_shas,
             unit_id=unit_id,
             module_id=module_id,
+            scope_complete=scope_complete,
         )
 
         if allowed_shas is not None and not allowed_shas:
@@ -1707,6 +2233,7 @@ def execute_search(
                 freshness=freshness,
                 coverage=coverage,
                 expansion=expansion,
+                scope=scope_block,
             )
 
         try:
@@ -1719,12 +2246,13 @@ def execute_search(
                 offset=offset,
                 unit_id=unit_id,
                 module_id=module_id,
-                bindings_by_sha=bindings_by_sha,
-                route_sha_to_path=route_sha_to_path,
-                dead_shas=dead_shas,
+                bindings_by_sha=live.bindings_by_sha,
+                route_sha_to_path=live.route_sha_to_path,
+                dead_shas=live.dead_shas,
                 allowed_shas=allowed_shas,
                 vm_step_budget=vm_step_budget,
-                live_paths=live_paths,
+                live_paths=live.live_paths,
+                preferred_paths=preferred_paths,
             )
         except GenerationError as err:
             return SearchResult(
@@ -1744,6 +2272,7 @@ def execute_search(
             coverage=coverage,
             expansion=expansion,
             scan_truncated=scan_truncated,
+            scope=scope_block,
         )
     finally:
         reader.close()

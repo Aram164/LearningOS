@@ -15,10 +15,12 @@ which therefore no longer reaches into projection internals for identity.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
+import stat
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -298,6 +300,114 @@ def resolve_material_target(
             f"no material at the exact path named by {ref}: {resolved}"
         )
     return resolved
+
+
+class MaterialPathError(Exception):
+    """A materials-root-relative PDF path cannot be lawfully opened.
+
+    ``reason`` is a stable category for the caller to map onto its own refusal
+    site: ``bad-form`` (unsafe or unsupported spelling), ``root-missing`` (the
+    materials tree is unavailable), ``missing`` (nothing at the path),
+    ``symlink`` (a component below the root is a link or not a directory), or
+    ``not-regular`` (the leaf exists but is not a regular file).
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
+
+
+def parse_material_relpath(relative: object) -> PurePosixPath:
+    """Validate the one spelling ``material-span --material`` accepts.
+
+    A canonical materials-root-relative PDF path: no absolute payload, no
+    ``.``/``..`` component, no backslash or NUL, and not through the reserved
+    ``.flat`` alias directory. Raises :class:`MaterialPathError` with reason
+    ``bad-form``. This is grammar only; it performs no I/O and opens nothing.
+    """
+    if not isinstance(relative, str) or not relative or "\\" in relative or "\x00" in relative:
+        raise MaterialPathError(
+            "bad-form", f"--material must be a materials-root-relative path: {relative!r}"
+        )
+    pure = PurePosixPath(relative)
+    if (pure.is_absolute() or pure.as_posix() != relative
+            or any(part in {"", ".", ".."} for part in pure.parts)):
+        raise MaterialPathError(
+            "bad-form",
+            "--material must be a canonical materials-root-relative path "
+            f"without traversal: {relative!r}",
+        )
+    if ".flat" in pure.parts:
+        raise MaterialPathError(
+            "bad-form",
+            "--material may not pass through the reserved .flat alias "
+            "directory; use the physical path a material-search hit names",
+        )
+    if pure.suffix.lower() != ".pdf":
+        raise MaterialPathError("bad-form", f"--material reads PDFs only: {relative!r}")
+    return pure
+
+
+def open_material_relpath(
+    materials_root: Path, relative: object,
+) -> tuple[Path, int]:
+    """Open one canonical PDF below the resolved materials root, read-only.
+
+    The path spelling is :func:`parse_material_relpath`'s. The root is resolved
+    first, so a root that is itself a link (a copied trial world) keeps
+    working; below it every component is opened relative to its parent's
+    descriptor without following links, so a symlink anywhere below the root
+    refuses and no component can be swapped between the check and the read.
+
+    Returns ``(physical path, read descriptor)``; the caller closes the
+    descriptor. Raises :class:`MaterialPathError` with a stable reason.
+    """
+    pure = parse_material_relpath(relative)
+    try:
+        base = materials_root.resolve(strict=True)
+    except OSError as exc:
+        raise MaterialPathError(
+            "root-missing", f"the materials root is unavailable: {materials_root}"
+        ) from exc
+    directory = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    descriptors: list[int] = []
+    try:
+        descriptors.append(os.open(base, directory))
+        for part in pure.parts[:-1]:
+            descriptors.append(os.open(part, directory | os.O_NOFOLLOW,
+                                       dir_fd=descriptors[-1]))
+        handle = os.open(pure.parts[-1], os.O_RDONLY | os.O_NOFOLLOW,
+                         dir_fd=descriptors[-1])
+        descriptors.append(handle)
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise MaterialPathError(
+                "not-regular", f"--material is not a regular file: {relative!r}"
+            )
+    except FileNotFoundError as exc:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+        raise MaterialPathError(
+            "missing", f"no file at --material {relative!r} below the materials root"
+        ) from exc
+    except OSError as exc:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise MaterialPathError(
+                "symlink",
+                f"--material {relative!r} passes through a symlink or a "
+                "non-directory below the materials root",
+            ) from exc
+        raise
+    except MaterialPathError:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+        raise
+    descriptors.pop()  # the returned handle stays open for the caller
+    for descriptor in reversed(descriptors):
+        os.close(descriptor)
+    return base.joinpath(*pure.parts), handle
 
 
 def material_location(

@@ -26,7 +26,9 @@ Used by: `operation-handlers`.
 
 `material-search` (see [materials](materials.md)) searches the text of PDF
 materials only; video transcripts, notebooks and scanned pages are not
-searched. The learner's own notes are searched over their full bodies with
+searched. `--source` and `--material` narrow that search to one registered
+source or one PDF, ranking only inside the scope and reporting what the scope
+could not cover. The learner's own notes are searched over their full bodies with
 `search QUERY --type note --content`.
 
 ## Pinning tests

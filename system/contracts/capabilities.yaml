@@ -187,6 +187,11 @@ queries:
     - limit and offset count groups over one fixed scan of at most 1000 candidate pages, so a group never moves between result pages; scan_truncated reports a capped scan
     - resolves route bindings and verifies live material file bytes per call (stat first, sha256 on mismatch); excludes indexed SHAs whose live file bytes changed or disappeared
     - applies --unit and --module filters over complete SHA binding sets inside SQL before LIMIT, and refuses unknown unit or module ids
+    - --source resolves the registered source's own declared material, never its route bindings, so material without curriculum routes is searchable; a folder source scopes to the PDFs under that folder, sorted, without following symlinks
+    - --material accepts exactly the spelling material-span --material accepts (one canonical materials-root-relative PDF path, no .flat alias, no traversal or symlink component) and refuses unknown, unsafe or absent paths before the index is opened
+    - all supplied scopes intersect by live SHA-256 digest (source, material, unit, module) inside the same SQL filter before LIMIT; a valid but empty intersection answers with zero hits and a scope state, never an unrestricted search, and an unknown source refuses like an unknown unit
+    - a scoped response adds one bounded scope object (source_id, material, state, requested/indexed document counts, up to 20 unindexed rows with reasons, unavailable_reason, one explanation) only when a scope was requested; coverage keeps the index's global totals and scope_complete states completeness of the requested scope
+    - a scoped hit names a scope-consistent physical path for material and material_reference, even when another live file shares its digest
     - discloses text-cache freshness (matches_text_cache and changed_shas) and corpus coverage (documents without text, excluded cache entries, unindexed route materials, and scope_complete) on every ok response; reports unavailable only for index_missing, index_corrupt, or index_incompatible
   plan.template:
     handler: plan_template

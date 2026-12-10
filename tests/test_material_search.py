@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import fcntl
 import json
 import os
@@ -1098,3 +1099,459 @@ def test_outline_refuses_protected_cache_dir(tmp_path, capsys):
     ]) == 2
     assert "protected root records/" in capsys.readouterr().err
     assert not target.exists()
+
+
+# ---------------------------------------------------------------------------
+# LG-03: source- and material-scoped retrieval (`--source`, `--material`)
+# ---------------------------------------------------------------------------
+
+
+def _register_sources(world: Path, entries: dict[str, str | None]) -> None:
+    """Register extra sources by cloning the fixture's entry shape."""
+    path = world / "sources" / "sources.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    template = data["sources"][0]
+    known = {entry["id"] for entry in data["sources"]}
+    for source_id, material in entries.items():
+        assert source_id not in known, source_id
+        entry = copy.deepcopy(template)
+        entry.update(id=source_id, title=source_id.replace("-", " ").title())
+        if material is None:
+            entry.pop("material", None)
+        else:
+            entry["material"] = material
+        data["sources"].append(entry)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def _publish(world: Path) -> None:
+    """Rebuild the manifest, the text cache and the index from current files."""
+    _refresh_manifest_and_text_cache(world)
+    builder.build_index_generation(world, force=True)
+
+
+def _lab_pdf(world: Path, relative: str, texts: list[str]) -> Path:
+    target = world.parent / "materials" / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_minimal_pdf(target, texts)
+    return target
+
+
+@needs_pdftotext
+def test_source_scope_comes_from_the_registry_not_from_routes(world: Path) -> None:
+    """A source's scope is its declared material, never its route bindings."""
+    unscoped = execute_search(world, "Chebyshev", limit=10)
+    assert any(h["material"] == "source-demo-book/lecture-01.pdf" for h in unscoped.hits)
+
+    scoped = execute_search(world, "Chebyshev", limit=10, source_id="source-demo-book")
+    _validate_response(scoped.to_dict())
+    assert scoped.hits == []
+    assert scoped.scope == {
+        "source_id": "source-demo-book",
+        "material": None,
+        "state": "indexed",
+        "requested_documents": 1,
+        "indexed_documents": 1,
+        "unindexed_total": 0,
+        "unindexed": [],
+        "unavailable_reason": None,
+        "explanation": (
+            "the one requested PDF is indexed with text and covered by this "
+            "request; an empty result is a no-match, not a coverage gap"
+        ),
+    }
+    assert scoped.coverage["scope_complete"] is True
+    # Global coverage stays the index's own totals, not the scope's.
+    assert scoped.coverage["documents_indexed"] == unscoped.coverage["documents_indexed"]
+
+
+@needs_pdftotext
+def test_material_scope_names_the_requested_path_and_opens(world: Path) -> None:
+    """A scoped hit names the file the caller asked for, and material-span opens it."""
+    material = "source-demo-book/lecture-01.pdf"
+    res = execute_search(world, "Chebyshev", limit=5, material=material)
+    _validate_response(res.to_dict())
+    assert res.scope["material"] == material and res.scope["state"] == "indexed"
+    assert res.scope["requested_documents"] == 1 and res.scope["indexed_documents"] == 1
+    assert res.coverage["scope_complete"] is True
+
+    hit = res.hits[0]
+    assert hit["page"] == 19
+    assert hit["material"] == material
+    assert hit["material_reference"] == {
+        "material": material,
+        "pages": "pdf p. 19",
+        "extract": True,
+        "file_sha256": f"sha256:{hit['sha256']}",
+    }
+    opened = _open_material_reference(world, hit["material_reference"])
+    assert opened["source_id"] == "source-demo-book"
+    assert "Chebyshev" in opened["spans"][0]["excerpt"]
+
+
+@needs_pdftotext
+def test_multi_file_source_reports_partial_and_the_unindexed_member(world: Path) -> None:
+    """A folder source says how much of itself the index can search, and why not."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _lab_pdf(world, "material-lab/added-later.pdf", ["Bregman divergence added after the build"])
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert [h["material"] for h in res.hits] == ["material-lab/bregman.pdf"]
+    assert res.scope == {
+        "source_id": "source-lab",
+        "material": None,
+        "state": "partial",
+        "requested_documents": 2,
+        "indexed_documents": 1,
+        "unindexed_total": 1,
+        "unindexed": [{"material": "material-lab/added-later.pdf", "reason": "not-in-text-cache"}],
+        "unavailable_reason": None,
+        "explanation": (
+            "1 of 2 requested PDFs are searchable; the others are listed in unindexed"
+        ),
+    }
+    assert res.coverage["scope_complete"] is False
+
+
+@needs_pdftotext
+def test_source_without_curriculum_routes_is_searchable(world: Path) -> None:
+    """Research material with no unit or module binding is reachable by source."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    hit = execute_search(world, "Bregman", limit=5, source_id="source-lab").hits[0]
+    assert hit["material"] == "material-lab/bregman.pdf"
+    assert hit["span_reference"] is None and hit["is_mapped"] is False
+    assert _open_material_reference(world, hit["material_reference"])["spans"][0]["excerpt"]
+
+
+@needs_pdftotext
+def test_two_sources_with_the_same_basename_stay_separate(world: Path) -> None:
+    """`chapter.pdf` in two sources is two materials; each scope sees only its own."""
+    _lab_pdf(world, "material-one/chapter.pdf", ["Kullback directs the first chapter"])
+    _lab_pdf(world, "material-two/chapter.pdf", ["Leibler directs the second chapter"])
+    _publish(world)
+    _register_sources(
+        world,
+        {
+            "source-one": "material://material-one/chapter.pdf",
+            "source-two": "material://material-two/chapter.pdf",
+        },
+    )
+
+    first = execute_search(world, "directs", limit=5, source_id="source-one")
+    second = execute_search(world, "directs", limit=5, source_id="source-two")
+    assert [h["material"] for h in first.hits] == ["material-one/chapter.pdf"]
+    assert [h["material"] for h in second.hits] == ["material-two/chapter.pdf"]
+    assert first.hits[0]["sha256"] != second.hits[0]["sha256"]
+    both = execute_search(world, "directs", limit=5)
+    assert {"material-one/chapter.pdf", "material-two/chapter.pdf"} <= {
+        h["material"] for h in both.hits
+    }
+
+
+@needs_pdftotext
+def test_duplicate_bytes_scope_names_a_path_inside_the_scope(world: Path) -> None:
+    """Identical bytes under two paths: each scope names its own file, same digest."""
+    attached = "source-scenario-bare/attached.pdf"
+    book = "source-demo-book/book.pdf"
+    _register_sources(world, {"source-scenario-bare": f"material://{attached}"})
+
+    scoped = execute_search(world, "Fixture book", limit=5, source_id="source-scenario-bare")
+    assert [h["material"] for h in scoped.hits] == [attached]
+    assert scoped.hits[0]["material_reference"]["material"] == attached
+    by_material = execute_search(world, "Fixture book", limit=5, material=book)
+    assert [h["material"] for h in by_material.hits] == [book]
+    assert scoped.hits[0]["sha256"] == by_material.hits[0]["sha256"]
+    opened = _open_material_reference(world, scoped.hits[0]["material_reference"])
+    assert opened["material"] == attached and opened["availability"] == "local-observed"
+    assert "Fixture book" in opened["spans"][0]["excerpt"]
+
+
+@needs_pdftotext
+def test_source_and_material_intersection_selects_one_member(world: Path) -> None:
+    """`--source` and `--material` compose by digest; the answer covers one file."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _lab_pdf(world, "material-lab/divergence.pdf", ["Bregman divergence of a convex function"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    res = execute_search(
+        world,
+        "divergence",
+        limit=5,
+        source_id="source-lab",
+        material="material-lab/divergence.pdf",
+    )
+    _validate_response(res.to_dict())
+    assert res.scope["requested_documents"] == 1
+    assert [h["material"] for h in res.hits] == ["material-lab/divergence.pdf"]
+    assert res.coverage["scope_complete"] is True
+
+
+@needs_pdftotext
+def test_incompatible_filters_are_an_explained_empty_intersection(world: Path) -> None:
+    """A material outside the source's declared material is empty, never unrestricted."""
+    lecture = "source-demo-book/lecture-01.pdf"
+    assert execute_search(world, "Chebyshev", limit=5).hits
+
+    res = execute_search(world, "Chebyshev", limit=5, source_id="source-demo-book", material=lecture)
+    _validate_response(res.to_dict())
+    assert res.status == "ok" and res.hits == [] and res.has_more is False
+    assert res.scope["state"] == "empty-intersection"
+    assert res.scope["explanation"] == (
+        "the requested material is not part of source 'source-demo-book'; "
+        "the intersection is empty, not an unrestricted search"
+    )
+    assert res.coverage["scope_complete"] is False
+
+
+@needs_pdftotext
+def test_source_folder_with_unit_filter_marks_outside_filter_members(world: Path) -> None:
+    """A folder source narrowed by --unit reports what the filter removed."""
+    _register_sources(world, {"source-demo-folder": "material://source-demo-book/"})
+
+    res = execute_search(world, "Chebyshev", limit=5, source_id="source-demo-folder", unit_id="unit-demo-l01")
+    _validate_response(res.to_dict())
+    assert res.scope["requested_documents"] == 2 and res.scope["indexed_documents"] == 1
+    assert res.scope["unindexed"] == [
+        {"material": "source-demo-book/book.pdf", "reason": "outside-filter"}
+    ]
+    assert res.scope["state"] == "partial"
+    assert res.scope["explanation"] == (
+        "1 of 2 requested PDFs are searchable after the unit filter; "
+        "the others are listed in unindexed"
+    )
+    assert [h["material"] for h in res.hits] == ["source-demo-book/lecture-01.pdf"]
+
+    # A source with no route at all intersects the unit filter to nothing.
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    blocked = execute_search(world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01")
+    assert blocked.hits == [] and blocked.scope["state"] == "empty-intersection"
+    assert blocked.scope["explanation"] == (
+        "the requested scope and the unit filter share no indexed material; "
+        "the intersection is empty, not an unrestricted search"
+    )
+
+
+@needs_pdftotext
+def test_unknown_source_refuses_and_bad_material_matches_material_span(world: Path) -> None:
+    """A typo is the caller's error; a path refusal speaks material-span's grammar."""
+    with pytest.raises(NotFound) as unknown:
+        execute_search(world, "Chebyshev", limit=5, source_id="source-not-registered")
+    assert unknown.value.site == "material.search.unknown-source"
+    assert unknown.value.exit_code == 2
+
+    ctx = OpContext(root=world, operation="material.search", channel="cli",
+                    invocation="query", gateway=None)
+    with pytest.raises(NotFound) as via_handler:
+        REGISTRY["material.search"].handler(
+            ctx, {"query": "Chebyshev", "limit": 5, "source": "source-not-registered"})
+    assert via_handler.value.site == "material.search.unknown-source"
+
+    for bad, site in (
+        ("source-demo-book", "material.search.bad-material"),
+        ("source-demo-book/notes.txt", "material.search.bad-material"),
+        (".flat/source-demo-book/lecture-01.pdf", "material.search.bad-material"),
+        ("source-demo-book/../source-demo-book/lecture-01.pdf", "material.search.bad-material"),
+        ("/absolute/lecture-01.pdf", "material.search.bad-material"),
+        ("source-demo-book/nope.pdf", "material.search.material-missing"),
+    ):
+        with pytest.raises(WriteRefused) as refused:
+            execute_search(world, "Chebyshev", limit=5, material=bad)
+        assert refused.value.site == site, bad
+        assert refused.value.exit_code == 2
+
+    link = world.parent / "materials" / "source-demo-book" / "linked.pdf"
+    link.symlink_to(world.parent / "materials" / "source-demo-book" / "lecture-01.pdf")
+    with pytest.raises(WriteRefused) as linked:
+        execute_search(world, "Chebyshev", limit=5, material="source-demo-book/linked.pdf")
+    assert linked.value.site == "material.search.bad-material"
+
+    # The same spelling material-span refuses is the one material-search refuses.
+    span_ctx = OpContext(root=world, operation="material.span", channel="cli",
+                         invocation="query", gateway=None)
+    with pytest.raises(WriteRefused) as span_refusal:
+        REGISTRY["material.span"].handler(
+            span_ctx, {"unit_id": None, "route_id": None, "material": "source-demo-book/linked.pdf",
+                       "pages": "pdf p. 1", "extract": True, "file_sha256": None})
+    with pytest.raises(WriteRefused) as search_refusal:
+        execute_search(world, "Chebyshev", limit=5, material="source-demo-book/linked.pdf")
+    assert str(span_refusal.value) == str(search_refusal.value)
+
+
+@needs_pdftotext
+def test_unavailable_sources_are_explained_not_refused(world: Path) -> None:
+    """A registered source with nothing local is repository state, not a refusal."""
+    (world.parent / "materials" / "material-empty").mkdir()
+    (world.parent / "materials" / "material-empty" / "notes.txt").write_text("x", encoding="utf-8")
+    _register_sources(
+        world,
+        {
+            "source-shelf-only": None,
+            "source-gone": "material://material-gone/missing.pdf",
+            "source-escape": "material://../../etc/passwd",
+            "source-empty": "material://material-empty/",
+        },
+    )
+    expected = {
+        "source-shelf-only": "no-local-material",
+        "source-gone": "material-missing",
+        "source-escape": "material-unresolved",
+        "source-empty": "no-searchable-material",
+    }
+    for source_id, reason in expected.items():
+        res = execute_search(world, "Chebyshev", limit=5, source_id=source_id)
+        _validate_response(res.to_dict())
+        assert res.status == "ok" and res.hits == [], source_id
+        assert res.scope["state"] == "unavailable", source_id
+        assert res.scope["unavailable_reason"] == reason, source_id
+        assert res.scope["explanation"], source_id
+        assert res.coverage["scope_complete"] is False, source_id
+
+    mixed = execute_search(
+        world,
+        "Chebyshev",
+        limit=5,
+        source_id="source-shelf-only",
+        material="source-demo-book/lecture-01.pdf",
+    )
+    _validate_response(mixed.to_dict())
+    assert mixed.hits == [] and mixed.scope["state"] == "empty-intersection"
+    assert mixed.scope["unavailable_reason"] == "no-local-material"
+    assert mixed.scope["explanation"] == (
+        "source 'source-shelf-only' has no searchable local material "
+        "(no-local-material); the material scope intersects to nothing"
+    )
+
+
+@needs_pdftotext
+def test_changed_and_textless_members_are_reported_not_served(world: Path) -> None:
+    """No stale page text under current bytes, and a textless PDF says so."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _lab_pdf(world, "material-lab/blank.pdf", [""])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    assert execute_search(world, "Bregman", limit=5, source_id="source-lab").hits
+
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Replaced after the build"])
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert res.hits == []
+    assert execute_search(world, "Bregman", limit=5).hits == []
+    assert res.scope["state"] == "not-indexed"
+    assert res.scope["unindexed"] == [
+        {"material": "material-lab/blank.pdf", "reason": "no-text"},
+        {"material": "material-lab/bregman.pdf", "reason": "changed-since-index"},
+    ]
+    assert res.scope["explanation"] == (
+        "none of the 2 requested PDFs is searchable; each reason is listed in unindexed"
+    )
+
+
+@needs_pdftotext
+def test_scoped_filter_applies_before_the_candidate_limit(world: Path) -> None:
+    """Out-of-scope pages cannot exhaust the window the in-scope page lives in."""
+    decoy = [
+        f"Chebyshev Chebyshev Chebyshev Chebyshev Chebyshev Chebyshev decoy page {page}"
+        for page in range(1, 31)
+    ]
+    for index in range(4):
+        _lab_pdf(world, f"_unsorted/decoy-{index}.pdf", decoy)
+    _publish(world)
+    unscoped = execute_search(world, "Chebyshev", limit=1)
+    assert unscoped.hits[0]["material"].startswith("_unsorted/decoy-")
+
+    scoped = execute_search(world, "Chebyshev", limit=1, material="source-demo-book/lecture-01.pdf")
+    _validate_response(scoped.to_dict())
+    assert len(scoped.hits) == 1
+    assert scoped.hits[0]["material"] == "source-demo-book/lecture-01.pdf"
+    assert scoped.hits[0]["page"] == 19
+
+
+@needs_pdftotext
+def test_scoped_paging_is_stable_across_offsets(world: Path) -> None:
+    """Limit and offset keep their meaning inside a scope, and repeats agree."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _lab_pdf(world, "material-lab/divergence.pdf", ["Bregman divergence of a convex function"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    first = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
+    second = execute_search(world, "Bregman", limit=1, offset=1, source_id="source-lab")
+    assert first.has_more is True and second.has_more is False
+    assert first.hits[0]["material"] != second.hits[0]["material"]
+    again = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
+    assert again.to_dict() == first.to_dict()
+
+
+@needs_pdftotext
+def test_scoped_response_is_additive_and_unscoped_shape_is_unchanged(world: Path) -> None:
+    """No contract bump: `scope` appears only when asked for, coverage keys are stable."""
+    unscoped = execute_search(world, "Chebyshev", limit=5)
+    scoped = execute_search(world, "Chebyshev", limit=5, material="source-demo-book/lecture-01.pdf")
+    _validate_response(unscoped.to_dict())
+    _validate_response(scoped.to_dict())
+
+    assert "scope" not in unscoped.to_dict()
+    assert set(scoped.coverage) == set(unscoped.coverage)
+    assert scoped.to_dict()["contract"] == unscoped.to_dict()["contract"] == "material-search-v1"
+    assert scoped.to_dict()["schema_version"] == unscoped.to_dict()["schema_version"] == 1
+    assert scoped.coverage["documents_indexed"] == unscoped.coverage["documents_indexed"]
+    assert scoped.coverage["pages_indexed"] == unscoped.coverage["pages_indexed"]
+
+
+@needs_pdftotext
+def test_scoped_hit_keeps_the_same_reading_card_and_digest(world: Path) -> None:
+    """Scope narrows the candidate set; card attachment and digest binding stay."""
+    lecture = "source-demo-book/lecture-01.pdf"
+    session = "11111111-1111-4111-8111-111111111111"
+    reader_session = "33333333-3333-4333-8333-333333333333"
+    _refresh_manifest_and_text_cache(world)
+    builder.build_index_generation(world, force=True)
+
+    span_proc = run_los(
+        world, "material-study-span", "--material", lecture,
+        "--pages", "pdf p. 19", "--extract", "--session", session)
+    assert span_proc.returncode == 0, span_proc.stderr
+    entry_id = json.loads(span_proc.stdout)["study"]["reads"][0]["entry"]
+    card_req = {
+        "paraphrase": (
+            "The Chebyshev inequality bounds the deviation of a variable from its "
+            "expectation by dividing the variance by the squared threshold, so a larger "
+            "bound makes the tail estimate small without knowing the distribution."
+        ),
+        "kinds": ["statement"],
+        "pointers": [{"page": 19, "kind": "statement", "label": "Chebyshev tail bound proof"}],
+    }
+    settle_proc = run_los(
+        world, "material-card-settle", entry_id, "--card", json.dumps(card_req),
+        "--session", session)
+    assert settle_proc.returncode == 0, settle_proc.stderr
+    card_id = json.loads(settle_proc.stdout)["card"]["card"]
+
+    scoped = run_los(
+        world, "material-search", "Chebyshev", "--material", lecture,
+        "--session", reader_session)
+    assert scoped.returncode == 0, scoped.stderr
+    scoped_payload = json.loads(scoped.stdout)
+    _validate_response(scoped_payload)
+    hit = next(h for h in scoped_payload["hits"] if h["material"] == lecture)
+    assert [card["card"] for card in hit["cards"]] == [card_id]
+    assert scoped_payload["study"]["cards"] == 1
+
+    plain = json.loads(run_los(
+        world, "material-search", "Chebyshev", "--session", reader_session).stdout)
+    same = next(h for h in plain["hits"] if h["material"] == lecture)
+    assert (same["sha256"], same["page"], same["span_pages"]) == (
+        hit["sha256"], hit["page"], hit["span_pages"])
+    assert [card["card"] for card in same["cards"]] == [card_id]
+
+    opened = _open_material_reference(world, hit["material_reference"])
+    assert "Chebyshev" in opened["spans"][0]["excerpt"]

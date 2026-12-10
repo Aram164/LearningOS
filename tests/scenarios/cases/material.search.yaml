@@ -48,4 +48,24 @@ cases:
     transport: cli
     argv: [material-search, Bayes, --session, not-a-session]
     expect: {site: material.search.bad-session}
+  - id: unknown-source
+    kind: refusal
+    transport: cli
+    argv: [material-search, Chebyshev, --source, source-nope]
+    expect: {site: material.search.unknown-source}
+  - id: bad-material
+    kind: refusal
+    transport: cli
+    argv: [material-search, Chebyshev, --material, source-demo-book/notes.txt]
+    expect: {site: material.search.bad-material}
+  - id: missing-material
+    kind: refusal
+    transport: cli
+    argv: [material-search, Chebyshev, --material, source-demo-book/nope.pdf]
+    expect: {site: material.search.material-missing}
+  - id: scoped-index-missing
+    kind: success
+    transport: cli
+    argv: [material-search, Chebyshev, --material, source-demo-book/book.pdf]
+    expect: {site: null}
 untriggered: []

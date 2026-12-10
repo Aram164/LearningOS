@@ -1,5 +1,13 @@
 schema: 1
 approvals:
+  - key: cli.material-search
+    change: changed
+    plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02-scoped-material-retrieval/PLAN.md"
+    pre_approved_by: "Aram 2026-12-10 (Phase 2 brief): 'You are responsible exclusively for LG-03: extending the existing material-search capability with reliable source and material scoping.'"
+  - key: request_schemas.material.search.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02-scoped-material-retrieval/PLAN.md"
+    pre_approved_by: "Aram 2026-12-10 (Phase 2 brief): 'Add the two optional request properties and their x-los-cli declarations.'"
   - key: cli.related
     change: changed
     plan_ref: "outputs/2026-12-06-scalability-assessment-review/FIX-PLAN.md"

@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: --material reads PDFs only: 'source-demo-book/notes.txt'\n",
+  "stdout": "",
+  "stdout_json": null
+}

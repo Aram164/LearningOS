@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import datetime as _dt
-import errno
 import hashlib
 import json
 import os
 import re
-import stat
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -66,6 +64,8 @@ from learning_os.store.materials.reading_cards import (
     valid_session,
 )
 from learning_os.store.materials.resolution import (
+    MaterialPathError,
+    open_material_relpath,
     project_material_resource,
     resolve_route_material_files,
     sha256_file,
@@ -787,60 +787,29 @@ def _refuse_changed(ctx, where, pinned, observed):
 def _read_material_pdf(ctx, materials_root: Path, relative) -> tuple[Path, bytes]:
     """One regular PDF below the resolved materials root, read through one descriptor.
 
-    The configured root is resolved first, so a root that is itself a link
-    (a copied trial world) keeps working. Below it every component is opened
-    relative to its parent's descriptor without following links, so a
-    symlink anywhere below the root refuses and no component can be swapped
-    between the check and the read. The digest check and the extraction both
-    use the bytes read here; nothing is reopened by path.
+    Path grammar, boundary and symlink handling live in
+    ``store.materials.resolution.open_material_relpath`` so ``material-search
+    --material`` resolves exactly the same file with exactly the same
+    guarantees. The digest check and the extraction both use the bytes read
+    here; nothing is reopened by path.
     """
     def bad(message):
         return WriteRefused(message, site=f"{ctx.operation}.bad-material")
 
-    if not isinstance(relative, str) or not relative or "\\" in relative or "\x00" in relative:
-        raise bad(f"--material must be a materials-root-relative path: {relative!r}")
-    pure = PurePosixPath(relative)
-    if (pure.is_absolute() or pure.as_posix() != relative
-            or any(part in {"", ".", ".."} for part in pure.parts)):
-        raise bad("--material must be a canonical materials-root-relative path "
-                  f"without traversal: {relative!r}")
-    if ".flat" in pure.parts:
-        raise bad("--material may not pass through the reserved .flat alias "
-                  "directory; use the physical path a material-search hit names")
-    if pure.suffix.lower() != ".pdf":
-        raise bad(f"--material reads PDFs only: {relative!r}")
     try:
-        base = materials_root.resolve(strict=True)
-    except OSError as exc:
-        raise WriteRefused(f"the materials root is unavailable: {materials_root}",
-                           site=f"{ctx.operation}.material-missing") from exc
-    directory = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    descriptors: list[int] = []
+        physical, handle = open_material_relpath(materials_root, relative)
+    except MaterialPathError as exc:
+        if exc.reason in {"root-missing", "missing"}:
+            raise WriteRefused(
+                exc.message, site=f"{ctx.operation}.material-missing") from exc
+        raise bad(exc.message) from exc
     try:
-        descriptors.append(os.open(base, directory))
-        for part in pure.parts[:-1]:
-            descriptors.append(os.open(part, directory | os.O_NOFOLLOW,
-                                       dir_fd=descriptors[-1]))
-        handle = os.open(pure.parts[-1], os.O_RDONLY | os.O_NOFOLLOW,
-                         dir_fd=descriptors[-1])
-        descriptors.append(handle)
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            raise bad(f"--material is not a regular file: {relative!r}")
         chunks = []
         while chunk := os.read(handle, 1 << 20):
             chunks.append(chunk)
-    except FileNotFoundError as exc:
-        raise WriteRefused(f"no file at --material {relative!r} below the materials root",
-                           site=f"{ctx.operation}.material-missing") from exc
-    except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            raise bad(f"--material {relative!r} passes through a symlink or a "
-                      "non-directory below the materials root") from exc
-        raise
     finally:
-        for descriptor in reversed(descriptors):
-            os.close(descriptor)
-    return base.joinpath(*pure.parts), b"".join(chunks)
+        os.close(handle)
+    return physical, b"".join(chunks)
 
 
 def _material_route_bindings(repo, physical: Path) -> list[dict]:
@@ -2349,6 +2318,8 @@ def material_search(ctx: OpContext, req: dict) -> Result:
 
     unit_filter = req.get("unit")
     module_filter = req.get("module")
+    source_filter = req.get("source")
+    material_filter = req.get("material")
     repo = ctx.repo()
 
     if unit_filter and unit_filter not in repo.units:
@@ -2377,6 +2348,19 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
+    if source_filter and source_filter not in repo.sources:
+        complaint = with_suggestions(
+            f"unknown source: {source_filter!r}", source_filter, repo.sources
+        )
+        raise NotFound(
+            "source",
+            source_filter,
+            repo.sources,
+            message=complaint,
+            site=f"{ctx.operation}.unknown-source",
+            gateway_message=f"los: {complaint}",
+            exit_code=2,
+        )
 
     search_res = execute_search(
         repo_root=root,
@@ -2386,6 +2370,8 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         unit_id=unit_filter,
         module_id=module_filter,
         repo=repo,
+        source_id=source_filter,
+        material=material_filter,
     )
 
     snapshot_val = _snapshot(root)
