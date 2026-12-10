@@ -3708,6 +3708,70 @@ def _prove_study_placement_source_mismatch(mini_repo: Path, tmp_path: Path,
     assert lines == _study_line("material.study-span", "placement-source-mismatch")
 
 
+def _prove_search_observations_changed(mini_repo: Path, tmp_path: Path,
+                                       monkeypatch) -> None:
+    """A paged continuation over moved bytes refuses (fixture-inexpressible).
+
+    The scenario harness cannot build a search index, so no case input reaches
+    the site. The proof builds a real one-shot index from a hand-written text
+    cache entry (the builder reads the cache, never the PDF), takes page one's
+    observation digest through the CLI, changes the indexed PDF's bytes, and
+    asserts the second page refuses with exit 3.
+    """
+    import build_material_search_index as builder
+    import materials_manifest
+    from repo_builders import write_minimal_pdf
+    from scenario_fixtures import FIXED_DAY
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    root = _a9_world("material.search", "index-missing", tmp_path).root
+    materials = root.parent / "materials"
+    lecture = materials / "source-demo-book" / "lecture-01.pdf"
+    assert lecture.is_file()
+
+    manifest = materials_manifest.build(materials)
+    manifest["captured"] = FIXED_DAY
+    (root / "records" / "materials-manifest.yaml").write_text(
+        render_manifest(manifest), encoding="utf-8")
+
+    import hashlib
+    digest = hashlib.sha256(lecture.read_bytes()).hexdigest()
+    cache = root / "generated" / ".text-cache" / digest
+    cache.mkdir(parents=True)
+    page = "Chebyshev squares the deviation bound\n"
+    page_bytes = page.encode("utf-8")
+    (cache / "pp-0001.txt").write_bytes(page_bytes)
+    (cache / "index.json").write_text(json.dumps({
+        "sha256": digest, "material": "source-demo-book/lecture-01.pdf",
+        "pages": 1, "extractor": "pdftotext+pypdf",
+        "pages_sha256": [hashlib.sha256(page_bytes).hexdigest()],
+    }), encoding="utf-8")
+    builder.build_index_generation(root, force=True)
+
+    outcome, lines = _a9_run_cli(
+        root, "material.search",
+        ["material-search", "Chebyshev", "--limit", "1"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is True and lines == []
+    observed = outcome.payload["observations_sha256"]
+    assert observed.startswith("sha256:")
+
+    write_minimal_pdf(lecture, ["Replaced between pages"])
+    (tmp_path / "second").mkdir()
+    outcome, lines = _a9_run_cli(
+        root, "material.search",
+        ["material-search", "Chebyshev", "--limit", "1", "--offset", "1",
+         "--expected-observations", observed],
+        tmp_path / "second", monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 3
+    # The witness records the raised class; the class carries the exit (3,
+    # STALE_SNAPSHOT) and the retryable gateway code, not an explicit number.
+    assert lines == [{"operation": "material.search", "kind": "failure",
+                      "site": "material.search.observations-changed",
+                      "class": "ObservationsChanged", "exit_code": None}]
+
+
 _PROOF_FNS.update({
     "material.study-span.overdue": _prove_study_overdue,
     "material.study-span.adoptable": _prove_study_adoptable,
@@ -3718,6 +3782,7 @@ _PROOF_FNS.update({
     "material.card.settle.store-unavailable": _prove_settle_store_unavailable,
     "material.card.settle.adopted-unread": _prove_settle_adopted_unread,
     "material.card.read.store-unavailable": _prove_card_read_store_unavailable,
+    "material.search.observations-changed": _prove_search_observations_changed,
 })
 
 

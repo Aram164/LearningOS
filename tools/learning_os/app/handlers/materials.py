@@ -70,6 +70,7 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
+from learning_os.store.materials.search_index import ObservationsChanged
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
     MAX_SLICE_PAGES,
@@ -2316,6 +2317,26 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
 
+    expected_raw = req.get("expected_observations")
+    if offset and not expected_raw:
+        raise WriteRefused(
+            "continuation requires --expected-observations from the "
+            "previous response",
+            site=f"{ctx.operation}.offset-needs-observations",
+            prefixed=True,
+            exit_code=2,
+        )
+    if expected_raw is not None and (
+        not isinstance(expected_raw, str) or not expected_raw.strip()
+    ):
+        raise WriteRefused(
+            "--expected-observations must be the observations_sha256 value "
+            "from the previous response",
+            site=f"{ctx.operation}.offset-needs-observations",
+            prefixed=True,
+            exit_code=2,
+        )
+
     unit_filter = req.get("unit")
     module_filter = req.get("module")
     source_filter = req.get("source")
@@ -2362,17 +2383,24 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
 
-    search_res = execute_search(
-        repo_root=root,
-        query=clean_query,
-        limit=limit,
-        offset=offset,
-        unit_id=unit_filter,
-        module_id=module_filter,
-        repo=repo,
-        source_id=source_filter,
-        material=material_filter,
-    )
+    try:
+        search_res = execute_search(
+            repo_root=root,
+            query=clean_query,
+            limit=limit,
+            offset=offset,
+            unit_id=unit_filter,
+            module_id=module_filter,
+            repo=repo,
+            source_id=source_filter,
+            material=material_filter,
+            expected_observations_arg=expected_raw,
+        )
+    except ObservationsChanged as exc:
+        # The store owns the observation; the operation owns the refusal site,
+        # exactly as it does for every other refusal raised from that module.
+        exc.site = f"{ctx.operation}.observations-changed"
+        raise
 
     snapshot_val = _snapshot(root)
     payload = search_res.to_dict()

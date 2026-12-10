@@ -95,6 +95,27 @@
         "envelope_owned": false
       }
     },
+    "expected_observations": {
+      "type": "string",
+      "description": "observations digest from the previous page; required when continuing past offset 0",
+      "x-los-cli": {
+        "flags": [
+          "--expected-observations"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "unit": {
       "type": "string",
       "description": "optional unit filter: restrict candidates to materials mapped to this unit",

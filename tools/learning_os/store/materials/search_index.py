@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from learning_os.domain.failures import NotFound, WriteRefused
+from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused
 from learning_os.domain.material_refs import unit_routes
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.suggest import with_suggestions
@@ -571,10 +571,20 @@ def span_pages_for(best: int, pages: Sequence[int]) -> str:
 
 @dataclass(frozen=True)
 class MaterialBinding:
+    """One route's claim on one physical material file.
+
+    ``path`` is the materials-root-relative file the route's locator resolved
+    to. Two bindings of one digest may name different files with identical
+    bytes; the digest says the bytes are equivalent, the path says which file
+    a route actually names, and a scoped request must pick a binding whose
+    path it asked for.
+    """
+
     module: str
     unit: str
     route: str
     single_file: bool
+    path: str
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -582,6 +592,7 @@ class MaterialBinding:
             "unit": self.unit,
             "route": self.route,
             "single_file": self.single_file,
+            "path": self.path,
         }
 
 
@@ -666,6 +677,7 @@ class SearchResult:
     expansion: dict[str, object] | None = None
     scan_truncated: bool = False
     scope: dict[str, object] | None = None
+    observations_sha256: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -687,6 +699,8 @@ class SearchResult:
                 out["scope"] = self.scope
             out["expansion"] = self.expansion
             out["scan_truncated"] = self.scan_truncated
+            if self.observations_sha256 is not None:
+                out["observations_sha256"] = self.observations_sha256
         else:
             out["reason"] = self.reason
             out["message"] = self.message
@@ -718,17 +732,34 @@ class RequestedScope:
 
     @property
     def shas(self) -> set[str]:
+        """Every live digest the scope observed, searchable or not."""
         return {member.sha256 for member in self.members if member.sha256}
+
+    @property
+    def searchable_shas(self) -> set[str]:
+        """The digests this scope can actually match in the index.
+
+        SQL can only match digests, so eligibility is a digest-level fact; a
+        member carrying a reason must not contribute candidates, and a member
+        without one must not be absent from the candidate set.
+        """
+        return {member.sha256 for member in self.members
+                if member.reason is None and member.sha256}
 
     @property
     def searchable(self) -> int:
         return sum(1 for member in self.members if member.reason is None)
 
     def preferred_paths(self) -> dict[str, str]:
-        """One deterministic scope-consistent physical path per digest."""
+        """One deterministic searchable path per digest.
+
+        Only members this request can search name a result's physical file; a
+        path whose bytes are not in the index must never become the identity
+        of a hit that came from an equivalent file.
+        """
         preferred: dict[str, str] = {}
         for member in sorted(self.members, key=lambda member: member.material):
-            if member.sha256:
+            if member.reason is None and member.sha256:
                 preferred.setdefault(member.sha256, member.material)
         return preferred
 
@@ -758,6 +789,16 @@ class GenerationError(Exception):
         super().__init__(message)
         self.reason = reason
         self.message = message
+
+
+class ObservationsChanged(StaleSnapshot):
+    """The live state a paged continuation was bound to moved between pages.
+
+    A ``StaleSnapshot`` so it carries exit 3 and the retryable gateway code:
+    nothing was changed, and re-running from offset 0 is the whole remedy. The
+    handler names the operation's own refusal site, as it does for every other
+    refusal this store module raises.
+    """
 
 
 def get_search_base_dir(repo_root: Path) -> Path:
@@ -935,21 +976,23 @@ def material_bindings_with_paths(
             for rf in resolved_files:
                 fpath = Path(rf.path)
                 try:
+                    relative_path = fpath.relative_to(materials_root).as_posix()
+                except ValueError:
+                    relative_path = fpath.name
+                try:
                     sha = resolve_file_sha256(
                         fpath, materials_root, files, hash_memo, dir_cache=dir_cache
                     )
                 except OSError:
                     continue
                 if sha not in sha_to_rel_path:
-                    try:
-                        sha_to_rel_path[sha] = fpath.relative_to(materials_root).as_posix()
-                    except ValueError:
-                        sha_to_rel_path[sha] = fpath.name
+                    sha_to_rel_path[sha] = relative_path
                 binding = MaterialBinding(
                     module=unit.module_id,
                     unit=unit.id,
                     route=route_id,
                     single_file=single_file,
+                    path=relative_path,
                 )
                 seen = seen_per_sha.setdefault(sha, set())
                 if binding not in seen:
@@ -1357,9 +1400,19 @@ def _select_span_reference(
     bindings: Sequence[MaterialBinding],
     unit_id: str | None,
     module_id: str | None,
+    *,
+    scope_paths: set[str] | None = None,
 ) -> dict[str, object] | None:
-    """Build span_reference from a single-file binding (D17, L5)."""
+    """Build span_reference from a single-file binding (D17, L5).
+
+    With a requested scope, only a binding whose physical file belongs to that
+    scope may be recommended: a route reading a different file with identical
+    bytes is a true statement about the digest and a false one about the
+    request. Without a scope the historical choice is preserved.
+    """
     single_bindings = [b for b in bindings if b.single_file]
+    if scope_paths is not None:
+        single_bindings = [b for b in single_bindings if b.path in scope_paths]
     if not single_bindings:
         return None
 
@@ -1489,6 +1542,32 @@ def _load_and_validate_repo(
     return loaded_repo
 
 
+def _filter_allowed_shas(
+    bindings_by_sha: Mapping[str, Sequence[MaterialBinding]],
+    dead_shas: set[str],
+    unit_id: str | None,
+    module_id: str | None,
+) -> set[str] | None:
+    """The digests a unit/module filter admits, or None when unfiltered.
+
+    One function so the live-state pass and the post-scope recomputation cannot
+    disagree about which digests the filter admits; they differ only in the
+    dead set they are given, never in the rule.
+    """
+    if unit_id is None and module_id is None:
+        return None
+    return {
+        sha
+        for sha, b_list in bindings_by_sha.items()
+        if sha not in dead_shas
+        and any(
+            (unit_id is None or b.unit == unit_id)
+            and (module_id is None or b.module == module_id)
+            for b in b_list
+        )
+    }
+
+
 def _resolve_live_state(
     repo_root: Path,
     loaded_repo: Repo | None,
@@ -1548,18 +1627,9 @@ def _resolve_live_state(
         if doc.material and verified.get(doc.material) == sha:
             live_paths[sha] = doc.material
 
-    allowed_shas: set[str] | None = None
-    if unit_id is not None or module_id is not None:
-        allowed_shas = {
-            sha
-            for sha, b_list in bindings_by_sha.items()
-            if sha not in dead_shas
-            and any(
-                (unit_id is None or b.unit == unit_id)
-                and (module_id is None or b.module == module_id)
-                for b in b_list
-            )
-        }
+    allowed_shas = _filter_allowed_shas(
+        bindings_by_sha, dead_shas, unit_id, module_id
+    )
     return _LiveState(
         bindings_by_sha=bindings_by_sha,
         route_sha_to_path=route_sha_to_path,
@@ -1608,16 +1678,20 @@ def _member_digest(
         os.close(handle)
 
 
-def _member_reason(
+def _digest_reason(
     reader: IndexReader,
-    relative: str,
     sha: str,
     excluded_by_sha: Mapping[str, ExcludedRecord],
 ) -> str | None:
-    """Why one live member cannot be searched, or None when it can."""
-    snap = reader.files.get(relative)
-    if snap is not None and snap.sha256 != sha and snap.sha256 in reader.docs:
-        return "changed-since-index"
+    """Why a digest cannot be matched by SQL, or None when it can.
+
+    Eligibility is a property of the bytes: the index either has text for this
+    digest or it does not. Two physical files holding the same bytes therefore
+    share one answer, which is what the SQL filter can actually honour.
+    """
+    doc = reader.docs.get(sha)
+    if doc is not None:
+        return None if doc.pages_indexed > 0 else "no-text"
     excluded = excluded_by_sha.get(sha)
     if excluded is not None:
         return (
@@ -1625,12 +1699,29 @@ def _member_reason(
             if excluded.reason == "legacy — run --refresh"
             else "cache-entry-invalid"
         )
-    doc = reader.docs.get(sha)
-    if doc is None:
-        return "not-in-text-cache"
-    if doc.pages_indexed == 0:
-        return "no-text"
-    return None
+    return "not-in-text-cache"
+
+
+def _member_reason(
+    reader: IndexReader,
+    relative: str,
+    sha: str,
+    excluded_by_sha: Mapping[str, ExcludedRecord],
+) -> str | None:
+    """Why one live member cannot be searched, or None when it can.
+
+    The digest decides. The one path-level refinement explains the case where
+    this exact file's indexed bytes are gone and its live bytes were never
+    indexed at all: saying ``not-in-text-cache`` would hide that the index once
+    held a different version of this same file.
+    """
+    reason = _digest_reason(reader, sha, excluded_by_sha)
+    if reason != "not-in-text-cache":
+        return reason
+    snap = reader.files.get(relative)
+    if snap is not None and snap.sha256 != sha and snap.sha256 in reader.docs:
+        return "changed-since-index"
+    return reason
 
 
 def _scoped_member(
@@ -1774,9 +1865,11 @@ def _resolve_requested_scope(
 ) -> RequestedScope | None:
     """Resolve ``--source``/``--material`` into the exact PDF members asked for.
 
-    The two compose by digest: a material is compatible with a source when its
-    live bytes are one of the source's members. Incompatibility is reported as
-    an empty intersection, never widened.
+    The two compose by physical identity: a material belongs to a source when
+    it is one of the source's own members, not when some file with identical
+    bytes is. Content equivalence is a fact about digests and stays visible in
+    a hit's bindings; it is not a substitute for the file the caller named.
+    Incompatibility is reported as an empty intersection, never widened.
     """
     if source_id is None and material is None:
         return None
@@ -1799,7 +1892,7 @@ def _resolve_requested_scope(
                 unavailable_reason=scope.unavailable_reason,
                 incompatible=True,
             )
-        if member.sha256 is not None and member.sha256 in scope.shas:
+        if member.material in {row.material for row in scope.members}:
             return RequestedScope(source_id, material, (member,))
         return RequestedScope(source_id, material, (member,), incompatible=True)
     return scope
@@ -1969,6 +2062,15 @@ def _material_reference(
     }
 
 
+def _observations_digest(observations: Mapping[str, object]) -> str:
+    """The one digest a paged continuation is bound to."""
+    encoded = json.dumps(
+        {key: observations[key] for key in sorted(observations)},
+        ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
 def _query_fts_hits(
     reader: IndexReader,
     repo_root: Path,
@@ -1985,6 +2087,7 @@ def _query_fts_hits(
     vm_step_budget: int,
     live_paths: Mapping[str, str],
     preferred_paths: Mapping[str, str] | None = None,
+    scope_paths: set[str] | None = None,
 ) -> tuple[bool, bool, list[dict[str, object]]]:
     """Run tiered FTS5 queries, group pages by outline section, page over groups.
 
@@ -2103,6 +2206,7 @@ def _query_fts_hits(
                     bindings=sha_bindings,
                     unit_id=unit_id,
                     module_id=module_id,
+                    scope_paths=scope_paths,
                 ),
                 material_reference=_material_reference(sha, page_no, live_paths),
                 section=(
@@ -2140,6 +2244,7 @@ def execute_search(
     vm_step_budget: int = DEFAULT_VM_STEP_BUDGET,
     source_id: str | None = None,
     material: str | None = None,
+    expected_observations_arg: str | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -2147,8 +2252,34 @@ def execute_search(
     ``unit_id``/``module_id`` do — inside the FTS query, before ranking. A
     requested scope that resolves to no searchable bytes returns an explained
     empty answer, never an unrestricted one.
+
+    Every ok answer carries ``observations_sha256``: the digest of the live
+    state this answer was computed over. A caller continuing past offset 0
+    must present the previous page's digest and gets a ``StaleSnapshot``
+    refusal instead of a shifted window when the material, the filters, the
+    scope, or the grouping outlines moved in between.
     """
     clean_query = _validate_search_request(query, limit, offset)
+    expected_observations = None
+    if offset:
+        raw_expected = expected_observations_arg
+        if raw_expected is None:
+            raise WriteRefused(
+                "continuation requires --expected-observations from the "
+                "previous response",
+                site="material.search.offset-needs-observations",
+                prefixed=True,
+                exit_code=2,
+            )
+        if not isinstance(raw_expected, str) or not raw_expected.strip():
+            raise WriteRefused(
+                "--expected-observations must be the observations_sha256 "
+                "value from the previous response",
+                site="material.search.offset-needs-observations",
+                prefixed=True,
+                exit_code=2,
+            )
+        expected_observations = raw_expected.strip()
     loaded_repo = _load_and_validate_repo(
         repo_root, repo, unit_id, module_id, source_id=source_id
     )
@@ -2174,31 +2305,40 @@ def execute_search(
     try:
         live = _resolve_live_state(repo_root, loaded_repo, reader, unit_id, module_id)
         scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
-        allowed_shas = live.allowed_shas
+        # A digest is dead only when no live file holds it. A scope that just
+        # verified one of its own members holds these bytes right now, so its
+        # digest stops being dead for this request.
+        effective_dead = set(live.dead_shas)
+        if scope is not None:
+            effective_dead -= scope.shas
+        allowed_shas = _filter_allowed_shas(
+            live.bindings_by_sha, effective_dead, unit_id, module_id
+        )
         scope_block: dict[str, object] | None = None
         scope_complete: bool | None = None
+        scope_paths: set[str] | None = None
         preferred_paths: dict[str, str] | None = None
+        empty_intersection = False
         if scope is not None:
             scope_allowed = (
                 set()
                 if scope.unavailable_reason is not None or scope.incompatible
-                else scope.shas
+                else scope.searchable_shas
             )
             if allowed_shas is None:
                 allowed_shas = scope_allowed
             else:
-                allowed_shas = allowed_shas & scope_allowed
-            empty_intersection = scope.incompatible or (
-                bool(scope.shas)
-                and allowed_shas is not None
-                and not allowed_shas
-            )
-            if (
-                not scope.incompatible
-                and scope.unavailable_reason is None
-                and (unit_id is not None or module_id is not None)
-            ):
-                scope = _scope_under_filter(scope, allowed_shas or set())
+                narrowed = allowed_shas & scope_allowed
+                # Only a filter that removed searchable bytes made the
+                # intersection empty; a scope that is unsearchable on its own
+                # is a different statement (state: not-indexed).
+                empty_intersection = bool(scope_allowed) and not narrowed
+                allowed_shas = narrowed
+            empty_intersection = empty_intersection or scope.incompatible
+            # Every member the effective set excludes is outside this
+            # request's search, so the scope's indexed count cannot claim
+            # documents this answer did not search.
+            scope = _scope_under_filter(scope, allowed_shas or set())
             state = _scope_state(scope, empty_intersection=empty_intersection)
             explanation = _scope_explanation(
                 scope, state, unit_id=unit_id, module_id=module_id
@@ -2207,17 +2347,43 @@ def execute_search(
                 scope, state=state, explanation=explanation
             )
             scope_complete = state == "indexed"
+            scope_paths = {member.material for member in scope.members}
             if state != "unavailable" and not scope.incompatible:
                 preferred_paths = scope.preferred_paths()
                 for sha, rel in preferred_paths.items():
                     live.live_paths[sha] = rel
+
+        observations: dict[str, object] = {
+            "fingerprint": reader.meta["fingerprint"],
+            "query": clean_query,
+            "unit": unit_id or "",
+            "module": module_id or "",
+            "source": (scope.source_id if scope is not None else "") or "",
+            "material": (scope.material if scope is not None else "") or "",
+            "scope": [
+                [member.material, member.sha256 or "", member.reason or ""]
+                for member in (scope.members if scope is not None else ())
+            ],
+            "scope_unavailable": (
+                scope.unavailable_reason if scope is not None else None
+            ),
+            "scope_incompatible": bool(scope.incompatible) if scope is not None else False,
+            "allowed": sorted(allowed_shas) if allowed_shas is not None else "*",
+            "dead": sorted(effective_dead),
+            "preferred": sorted((preferred_paths or {}).items()),
+        }
+        observed_digest = _observations_digest(observations)
+        if expected_observations is not None and expected_observations != observed_digest:
+            raise ObservationsChanged(
+                "material or filters observed by this query changed between "
+                "pages; re-run from offset 0")
 
         freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
         coverage = _build_coverage_block(
             reader=reader,
             bindings_by_sha=live.bindings_by_sha,
             route_sha_to_path=live.route_sha_to_path,
-            dead_shas=live.dead_shas,
+            dead_shas=effective_dead,
             unit_id=unit_id,
             module_id=module_id,
             scope_complete=scope_complete,
@@ -2234,6 +2400,7 @@ def execute_search(
                 coverage=coverage,
                 expansion=expansion,
                 scope=scope_block,
+                observations_sha256=observed_digest,
             )
 
         try:
@@ -2248,11 +2415,12 @@ def execute_search(
                 module_id=module_id,
                 bindings_by_sha=live.bindings_by_sha,
                 route_sha_to_path=live.route_sha_to_path,
-                dead_shas=live.dead_shas,
+                dead_shas=effective_dead,
                 allowed_shas=allowed_shas,
                 vm_step_budget=vm_step_budget,
                 live_paths=live.live_paths,
                 preferred_paths=preferred_paths,
+                scope_paths=scope_paths,
             )
         except GenerationError as err:
             return SearchResult(
@@ -2273,6 +2441,7 @@ def execute_search(
             expansion=expansion,
             scan_truncated=scan_truncated,
             scope=scope_block,
+            observations_sha256=observed_digest,
         )
     finally:
         reader.close()

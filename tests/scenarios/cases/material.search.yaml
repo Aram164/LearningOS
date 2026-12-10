@@ -68,4 +68,10 @@ cases:
     transport: cli
     argv: [material-search, Chebyshev, --material, source-demo-book/book.pdf]
     expect: {site: null}
-untriggered: []
+  - id: offset-needs-observations
+    kind: refusal
+    transport: cli
+    argv: [material-search, Chebyshev, --offset, 1]
+    expect: {site: material.search.offset-needs-observations}
+untriggered:
+  - {site: material.search.observations-changed, reason: fixture-inexpressible}

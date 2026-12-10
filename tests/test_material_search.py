@@ -37,7 +37,7 @@ import learning_os.app.handlers  # noqa: F401, E402
 from learning_os.app.context import OpContext  # noqa: E402
 from learning_os.app.registry import REGISTRY  # noqa: E402
 from learning_os.derive.projection.outputs import generate_all, write_outputs  # noqa: E402
-from learning_os.domain.failures import NotFound, WriteRefused  # noqa: E402
+from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused  # noqa: E402
 from learning_os.domain.material_inventory import render_manifest  # noqa: E402
 from learning_os.store.loading import load_repo  # noqa: E402
 from learning_os.store.materials import search_index  # noqa: E402
@@ -585,7 +585,9 @@ def test_nfd_input_punctuation_refusal_has_more_and_deterministic_order(
 
     paged_15 = []
     for off in (0, 5, 10):
-        page_res = execute_search(world, "Expected", limit=5, offset=off)
+        page_res = execute_search(
+            world, "Expected", limit=5, offset=off,
+            expected_observations_arg=None if off == 0 else one_15.observations_sha256)
         _validate_response(page_res.to_dict())
         assert page_res.has_more is True
         paged_15.extend((h["sha256"], h["page"]) for h in page_res.hits)
@@ -593,7 +595,9 @@ def test_nfd_input_punctuation_refusal_has_more_and_deterministic_order(
     assert [(h["sha256"], h["page"]) for h in one_15.hits] == paged_15
 
     # Final page (20 pages contain "Expected" out of 24)
-    tail_res = execute_search(world, "Expected", limit=10, offset=15)
+    tail_res = execute_search(
+        world, "Expected", limit=10, offset=15,
+        expected_observations_arg=one_15.observations_sha256)
     assert len(tail_res.hits) == 5
     assert tail_res.has_more is False
 
@@ -840,7 +844,9 @@ def test_group_paging_is_stable_across_offsets(world: Path) -> None:
     assert len(keys) == len(set(keys)) == 7 and whole.has_more is False
     paged: list[tuple[str, str]] = []
     for offset in range(0, 7, 2):
-        window = execute_search(world, "Expected", limit=2, offset=offset)
+        window = execute_search(
+            world, "Expected", limit=2, offset=offset,
+            expected_observations_arg=None if offset == 0 else whole.observations_sha256)
         _validate_response(window.to_dict())
         assert window.has_more is (offset + 2 < 7)
         assert [h["rank"] for h in window.hits] == list(range(offset + 1, offset + 1 + len(window.hits)))
@@ -1484,7 +1490,9 @@ def test_scoped_paging_is_stable_across_offsets(world: Path) -> None:
     _register_sources(world, {"source-lab": "material://material-lab/"})
 
     first = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
-    second = execute_search(world, "Bregman", limit=1, offset=1, source_id="source-lab")
+    second = execute_search(
+        world, "Bregman", limit=1, offset=1, source_id="source-lab",
+        expected_observations_arg=first.observations_sha256)
     assert first.has_more is True and second.has_more is False
     assert first.hits[0]["material"] != second.hits[0]["material"]
     again = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
@@ -1555,3 +1563,211 @@ def test_scoped_hit_keeps_the_same_reading_card_and_digest(world: Path) -> None:
 
     opened = _open_material_reference(world, hit["material_reference"])
     assert "Chebyshev" in opened["spans"][0]["excerpt"]
+
+
+# ---------------------------------------------------------------------------
+# P2-R: physical identity, one eligibility model, routed provenance, coverage
+# ---------------------------------------------------------------------------
+
+
+@needs_pdftotext
+def test_source_and_material_intersect_by_physical_file_not_by_digest(world: Path) -> None:
+    """R01/R04: identical bytes in another source are not part of this source.
+
+    The two files really do share one digest (asserted first), so the old
+    digest-equality test admitted the pair and answered as if the material
+    belonged to the source. Physical membership refuses it, and the empty
+    intersection reports zero searched documents instead of one.
+    """
+    attached = "source-scenario-bare/attached.pdf"
+    book = "source-demo-book/book.pdf"
+    _register_sources(world, {"source-scenario-bare": f"material://{attached}"})
+    in_book = execute_search(world, "Fixture book", limit=5, material=book)
+    in_attached = execute_search(world, "Fixture book", limit=5, material=attached)
+    assert in_book.hits[0]["sha256"] == in_attached.hits[0]["sha256"]
+
+    for source_id, material in (
+        ("source-demo-book", attached),
+        ("source-scenario-bare", book),
+    ):
+        res = execute_search(
+            world, "Fixture book", limit=5, source_id=source_id, material=material)
+        _validate_response(res.to_dict())
+        assert res.hits == [] and res.has_more is False
+        assert res.scope["state"] == "empty-intersection"
+        assert res.scope["indexed_documents"] == 0
+        assert res.scope["unindexed"] == [
+            {"material": material, "reason": "outside-filter"}
+        ]
+        assert res.scope["explanation"] == (
+            f"the requested material is not part of source {source_id!r}; "
+            "the intersection is empty, not an unrestricted search"
+        )
+        assert res.coverage["scope_complete"] is False
+
+    own = execute_search(
+        world, "Fixture book", limit=5, source_id="source-demo-book", material=book)
+    assert [h["material"] for h in own.hits] == [book]
+    assert own.scope["state"] == "indexed"
+    assert own.scope["indexed_documents"] == 1 and own.scope["unindexed"] == []
+
+
+@needs_pdftotext
+def test_member_changed_to_an_indexed_digest_stays_searchable(world: Path) -> None:
+    """R02.1: eligibility follows the live digest, not this path's history."""
+    _lab_pdf(world, "material-lab/one.pdf", ["Bregman projection onto a convex set"])
+    _lab_pdf(world, "material-lab/two.pdf", ["Bregman divergence of a convex function"])
+    _lab_pdf(world, "material-lab/three.pdf", ["Bregman ball of radius r"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    before = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    assert before.scope["indexed_documents"] == 3
+
+    # one.pdf now holds three.pdf's bytes: a digest the index already has.
+    _lab_pdf(world, "material-lab/one.pdf", ["Bregman ball of radius r"])
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert res.scope["state"] == "indexed"
+    assert res.scope["requested_documents"] == 3
+    assert res.scope["indexed_documents"] == 3
+    assert res.scope["unindexed"] == []
+    # The digest one.pdf now holds is named by one.pdf, the first sorted path.
+    assert [h["material"] for h in res.hits] == [
+        "material-lab/one.pdf", "material-lab/two.pdf"]
+
+
+@needs_pdftotext
+def test_new_copy_of_a_dead_digest_is_searchable_again(world: Path) -> None:
+    """R02.2: a verified live file proves its digest is not dead."""
+    _lab_pdf(world, "material-lab/only.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    assert execute_search(world, "Bregman", limit=5).hits
+
+    (world.parent / "materials" / "material-lab" / "only.pdf").unlink()
+    assert execute_search(world, "Bregman", limit=5).hits == []
+
+    _lab_pdf(world, "material-lab/copy.pdf", ["Bregman projection onto a convex set"])
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert [h["material"] for h in res.hits] == ["material-lab/copy.pdf"]
+    assert res.scope["state"] == "indexed" and res.scope["indexed_documents"] == 1
+    assert res.hits[0]["material_reference"] is not None
+
+
+@needs_pdftotext
+def test_two_members_with_one_digest_agree_and_name_one_path(world: Path) -> None:
+    """R02.3: duplicate bytes in one scope share one eligibility and one identity."""
+    _lab_pdf(world, "material-lab/a.pdf", ["Bregman ball of radius r"])
+    _lab_pdf(world, "material-lab/b.pdf", ["Bregman ball of radius r"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert res.scope["requested_documents"] == 2
+    assert res.scope["indexed_documents"] == 2
+    assert res.scope["unindexed"] == [] and res.scope["state"] == "indexed"
+    assert [h["material"] for h in res.hits] == ["material-lab/a.pdf"]
+    assert res.hits[0]["span_reference"] is None
+    assert res.hits[0]["is_mapped"] is False
+
+
+@needs_pdftotext
+def test_unsearchable_member_never_contributes_candidates(world: Path) -> None:
+    """R02.4: a member with a reason is not a candidate, even beside a good one."""
+    _lab_pdf(world, "material-lab/good.pdf", ["Bregman ball of radius r"])
+    _lab_pdf(world, "material-lab/moved.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+
+    _lab_pdf(world, "material-lab/moved.pdf", ["Bregman words never indexed anywhere"])
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab")
+    _validate_response(res.to_dict())
+    assert res.scope["requested_documents"] == 2
+    assert res.scope["indexed_documents"] == 1
+    assert res.scope["unindexed"] == [
+        {"material": "material-lab/moved.pdf", "reason": "changed-since-index"}
+    ]
+    assert [h["material"] for h in res.hits] == ["material-lab/good.pdf"]
+
+
+@needs_pdftotext
+def test_unit_filter_counts_only_the_documents_it_searched(world: Path) -> None:
+    """R04: an empty unit intersection reports zero searched documents."""
+    _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    res = execute_search(
+        world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01")
+    _validate_response(res.to_dict())
+    assert res.hits == [] and res.scope["state"] == "empty-intersection"
+    assert res.scope["indexed_documents"] == 0
+    assert res.scope["unindexed"] == [
+        {"material": "material-lab/bregman.pdf", "reason": "outside-filter"}
+    ]
+
+
+@needs_pdftotext
+def test_scoped_span_reference_names_only_a_file_inside_the_scope(world: Path) -> None:
+    """R03: a route reading a different byte-identical file is not this hit's route."""
+    lecture = "source-demo-book/lecture-01.pdf"
+    copy = "material-lab/copy.pdf"
+    target = world.parent / "materials" / copy
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(world.parent / "materials" / lecture, target)
+    _publish(world)
+    _register_sources(world, {"source-lab": f"material://{copy}"})
+
+    scoped = execute_search(world, "Chebyshev", limit=5, material=copy)
+    _validate_response(scoped.to_dict())
+    assert [h["material"] for h in scoped.hits] == [copy]
+    hit = scoped.hits[0]
+    assert hit["span_reference"] is None
+    assert hit["is_mapped"] is True and hit["bindings_total"] == 1
+    assert hit["bindings"][0]["path"] == lecture
+    assert hit["bindings"][0]["single_file"] is True
+    opened = _open_material_reference(world, hit["material_reference"])
+    assert opened["material"] == copy
+    assert "Chebyshev" in opened["spans"][0]["excerpt"]
+
+    unscoped = execute_search(world, "Chebyshev", limit=5)
+    routed = next(h for h in unscoped.hits if h["sha256"] == hit["sha256"])
+    assert routed["span_reference"] is not None
+    assert routed["span_reference"]["route"] == hit["bindings"][0]["route"]
+
+
+@needs_pdftotext
+def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
+    """R05: a page two request must present page one's observation digest."""
+    lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    _write_page_outline(world, lecture)
+    first = execute_search(world, "Expected", limit=2)
+    assert first.has_more is True
+    digest = first.observations_sha256
+    assert isinstance(digest, str) and digest.startswith("sha256:")
+
+    # Page size is not an observation: the same world answers a different
+    # window with the same digest.
+    same = execute_search(world, "Expected", limit=3)
+    assert same.observations_sha256 == digest
+
+    second = execute_search(
+        world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
+    assert [h["rank"] for h in second.hits] == [3, 4]
+
+    with pytest.raises(WriteRefused) as missing:
+        execute_search(world, "Expected", limit=2, offset=2)
+    assert missing.value.site == "material.search.offset-needs-observations"
+    assert missing.value.exit_code == 2
+
+    with pytest.raises(StaleSnapshot):
+        execute_search(
+            world, "Expected", limit=2, offset=2,
+            expected_observations_arg=digest, material="source-demo-book/lecture-01.pdf")
+
+    write_minimal_pdf(lecture, ["Replaced between pages"])
+    with pytest.raises(StaleSnapshot) as changed:
+        execute_search(
+            world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
+    assert "re-run from offset 0" in str(changed.value)

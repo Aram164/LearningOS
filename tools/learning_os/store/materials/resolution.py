@@ -16,6 +16,7 @@ which therefore no longer reaches into projection internals for identity.
 from __future__ import annotations
 
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -308,8 +309,10 @@ class MaterialPathError(Exception):
     ``reason`` is a stable category for the caller to map onto its own refusal
     site: ``bad-form`` (unsafe or unsupported spelling), ``root-missing`` (the
     materials tree is unavailable), ``missing`` (nothing at the path),
-    ``symlink`` (a component below the root is a link or not a directory), or
-    ``not-regular`` (the leaf exists but is not a regular file).
+    ``symlink`` (a component below the root is a link or not a directory),
+    ``not-regular`` (the leaf exists but is not a regular file), ``unreadable``
+    (permission denied somewhere on the path) or ``io-error`` (an ordinary I/O
+    failure the caller must report, never let surface as an internal fault).
     """
 
     def __init__(self, reason: str, message: str) -> None:
@@ -362,6 +365,14 @@ def open_material_relpath(
 
     Returns ``(physical path, read descriptor)``; the caller closes the
     descriptor. Raises :class:`MaterialPathError` with a stable reason.
+
+    The leaf is opened non-blocking so a FIFO with no writer reports
+    ``not-regular`` instead of hanging the whole process on ``open``; the flag
+    is cleared once the descriptor is known to be a regular file, so later
+    reads block the way every reader expects. Permission failures and ordinary
+    I/O failures are typed here: a caller that only knows ``missing`` versus
+    everything else would otherwise re-raise a raw ``OSError`` and surface an
+    internal fault for a material the operator can simply not read.
     """
     pure = parse_material_relpath(relative)
     try:
@@ -377,13 +388,18 @@ def open_material_relpath(
         for part in pure.parts[:-1]:
             descriptors.append(os.open(part, directory | os.O_NOFOLLOW,
                                        dir_fd=descriptors[-1]))
-        handle = os.open(pure.parts[-1], os.O_RDONLY | os.O_NOFOLLOW,
+        handle = os.open(pure.parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                          dir_fd=descriptors[-1])
         descriptors.append(handle)
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise MaterialPathError(
                 "not-regular", f"--material is not a regular file: {relative!r}"
             )
+        # A regular file ignores O_NONBLOCK, but a caller that later wraps the
+        # descriptor must not inherit a surprising non-blocking mode.
+        flags = fcntl.fcntl(handle, fcntl.F_GETFL)
+        if flags & os.O_NONBLOCK:
+            fcntl.fcntl(handle, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
     except FileNotFoundError as exc:
         for descriptor in reversed(descriptors):
             os.close(descriptor)
@@ -399,7 +415,22 @@ def open_material_relpath(
                 f"--material {relative!r} passes through a symlink or a "
                 "non-directory below the materials root",
             ) from exc
-        raise
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            raise MaterialPathError(
+                "unreadable",
+                f"--material {relative!r} is not readable (permission denied)",
+            ) from exc
+        if exc.errno in (errno.ENXIO, errno.ENODEV, errno.EOPNOTSUPP):
+            # A Unix socket refuses a read-only open without a read: ENXIO on
+            # Linux, EOPNOTSUPP on macOS. The leaf exists and is not a regular
+            # file, which is the caller's category to report.
+            raise MaterialPathError(
+                "not-regular",
+                f"--material {relative!r} is not a regular file",
+            ) from exc
+        raise MaterialPathError(
+            "io-error", f"--material {relative!r} could not be opened: {exc}"
+        ) from exc
     except MaterialPathError:
         for descriptor in reversed(descriptors):
             os.close(descriptor)

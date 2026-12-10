@@ -41,6 +41,11 @@
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
     },
+    "observations_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "digest of the live material state, filters, scope and grouping this answer was computed over; pass it back as --expected-observations when continuing past offset 0"
+    },
     "reason": {
       "enum": [
         "index_missing",
@@ -202,7 +207,8 @@
                     "module",
                     "unit",
                     "route",
-                    "single_file"
+                    "single_file",
+                  "path"
                   ],
                   "properties": {
                     "module": {
@@ -216,6 +222,11 @@
                     },
                     "single_file": {
                       "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "materials-root-relative file this route resolved to; two bindings of one digest may name different byte-identical files"
                     }
                   }
                 }
@@ -431,7 +442,8 @@
                 "module",
                 "unit",
                 "route",
-                "single_file"
+                "single_file",
+              "path"
               ],
               "properties": {
                 "module": {
@@ -445,6 +457,11 @@
                 },
                 "single_file": {
                   "type": "boolean"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "materials-root-relative file this route resolved to; two bindings of one digest may name different byte-identical files"
                 }
               }
             }
