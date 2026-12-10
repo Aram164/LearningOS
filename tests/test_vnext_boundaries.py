@@ -3468,3 +3468,318 @@ console.log(JSON.stringify({ checked: input.catalog.length }));
     )
     assert proc.returncode == 0, proc.stderr + "\n" + proc.stdout
     assert json.loads(proc.stdout)["checked"] == len(catalog)
+
+
+def _p7_plan_contract(root: Path) -> dict:
+    from repo_builders import _audit
+
+    return {
+        "version": 2, "plan_template_version": 1,
+        "coverage_audit": _audit(root), "intentional_reorders": [],
+        "checks": {key: True for key in (
+            "local_inventory_complete", "linked_inventory_complete",
+            "materials_opened_and_content_checked",
+            "current_and_prior_scope_reconciled",
+            "duplicates_and_numbering_checked",
+            "exclusions_and_unresolved_gaps_recorded")},
+    }
+
+
+def _p7_unit_addition_fixture(root: Path):
+    """A module-plan revision that adds unit-demo-l02, in good and duplicate form.
+
+    The good form re-identifies the copied knowledge map (new node ids); the
+    duplicate form keeps unit-demo-l01's node ids, which is exactly the state
+    the Atlas projection refuses globally.
+    """
+    import copy
+
+    from repo_builders import (
+        SLICED_LECTURE_TEXT,
+        _compact_setup,
+        reidentify_knowledge_map,
+        remap_covers,
+    )
+
+    from learning_os.store.loader import load_repo
+
+    _compact_setup(root)
+    repo = load_repo(root)
+    unit = copy.deepcopy(repo.units["unit-demo-l01"].data)
+    unit.update(id="unit-demo-l02", title="Second lecture", order=2,
+                current_study_map="study-map-demo-l02")
+    study = copy.deepcopy(repo.study_maps["study-map-demo-l01"].authored_data)
+    study.update(id="study-map-demo-l02", unit_id="unit-demo-l02",
+                 current_stage="stage-demo-l02")
+    study["plan_template_version"] = 1
+    stage = study["stages"][0]
+    stage.update(
+        id="stage-demo-l02", number=1, exam_critical=False, concepts=[],
+        working_note=("curriculum/modules/module-demo/units/unit-demo-l02/"
+                      "stages/stage-demo-l02/notes.md"),
+        resources=[{
+            "id": "resource-second", "kind": "read", "scope_triage": "required-now",
+            "material_ref": {"route_id": "route-demo-book-l02",
+                             "inherit": ["label", "source_id", "locator",
+                                         "angle", "angle_detail"]},
+        }],
+    )
+    route = copy.deepcopy(next(
+        row for row in repo.module_source_maps["module-demo"]["sources"][0]["unit_routes"]
+        if isinstance(row, dict)))
+
+    def revision(unit_data, route_data) -> dict:
+        study_doc = copy.deepcopy(study)
+        study_doc["stages"][0]["knowledge_node_id"] = route_data["covers"][0]
+        return {
+            "module_id": "module-demo",
+            "plan_contract": _p7_plan_contract(root),
+            "unit_additions": [{
+                "unit": unit_data, "study_map": study_doc,
+                "routes": [{"source_id": "source-demo-book", "route": route_data}],
+            }],
+            "claim_evidence": [{
+                "claim_id": "covers:" + route_data["id"],
+                "evidence": [{"kind": "quote",
+                              "ref": "material://source-demo-book/lecture-01.pdf",
+                              "page": 1, "text": SLICED_LECTURE_TEXT}],
+            }],
+        }
+
+    good_unit = copy.deepcopy(unit)
+    knowledge = reidentify_knowledge_map(good_unit, "demo-l02")
+    good_route = copy.deepcopy(route)
+    good_route.update(id="route-demo-book-l02", unit_id="unit-demo-l02",
+                      locator="lecture-01.pdf, PDF p. 1")
+    remap_covers(good_route, knowledge)
+    duplicate_route = copy.deepcopy(route)
+    duplicate_route.update(id="route-demo-book-l02", unit_id="unit-demo-l02",
+                           locator="lecture-01.pdf, PDF p. 1")
+    return revision(good_unit, good_route), revision(copy.deepcopy(unit), duplicate_route)
+
+
+def _p7_projection_snapshot(root: Path) -> dict[str, str]:
+    base = root / "generated"
+    if not base.is_dir():
+        return {}
+    return {path.relative_to(base).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(base.rglob("*")) if path.is_file()}
+
+
+def test_module_plan_import_check_and_apply_refuse_cross_unit_duplicate(mini_repo, tmp_path):
+    """C02: a cross-unit duplicate knowledge node never authorizes a canonical write.
+
+    The same revision passes --check once its node ids are re-identified, so the
+    refusal below is caused by the duplicate alone. Neither --check nor any
+    apply path may leave a canonical byte, transaction, receipt or projection
+    behind, and the reviewed-SHA binding must not let the refused bytes ride a
+    report produced for different content.
+    """
+    import copy
+
+    from learning_os.app._plan_gate import plan_apply_gate
+    from learning_os.app.check import staged_shadow
+    from learning_os.derive.validation import validate
+    from learning_os.domain.plan_import import assemble_compact_module_revision
+    from learning_os.store.fingerprint import canonical_fingerprint
+    from learning_os.store.loader import load_repo
+
+    good, duplicate = _p7_unit_addition_fixture(mini_repo)
+    good_draft = tmp_path / "good.yaml"
+    write_yaml(good_draft, good)
+    duplicate_draft = tmp_path / "duplicate.yaml"
+    write_yaml(duplicate_draft, duplicate)
+
+    transactions = mini_repo / "operations/transactions"
+    before_fingerprint = canonical_fingerprint(mini_repo)
+    before_projection = _p7_projection_snapshot(mini_repo)
+    before_receipts = sorted(p.name for p in transactions.glob("transaction-*.yaml"))
+
+    # The positive control: identical shape, re-identified ids, --check passes.
+    good_check = run_los(mini_repo, "module-plan-import", "module-demo",
+                         "--file", str(good_draft), "--check")
+    assert good_check.returncode == 0, good_check.stderr
+    assert canonical_fingerprint(mini_repo) == before_fingerprint
+    good_report = json.loads(good_check.stdout)
+
+    # The defect: the copied knowledge map reuses unit-demo-l01's node ids.
+    refused = run_los(mini_repo, "module-plan-import", "module-demo",
+                      "--file", str(duplicate_draft), "--check")
+    assert refused.returncode == 1, refused.stderr
+    assert "module plan validation preflight failed" in refused.stderr
+    assert "KNOWLEDGE-NODE-DUP" in refused.stderr
+    assert "knowledge-demo-outcomes" in refused.stderr
+    assert "knowledge-demo-expectation" in refused.stderr
+    assert "unit-demo-l01" in refused.stderr and "unit-demo-l02" in refused.stderr
+
+    # Nothing was written, and no projection or receipt moved.
+    assert canonical_fingerprint(mini_repo) == before_fingerprint
+    assert _p7_projection_snapshot(mini_repo) == before_projection
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == before_receipts
+    assert not (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l02").exists()
+
+    # Direct unreviewed apply (`--expected-snapshot` without reviewed envelope) is
+    # refused at the gateway admission boundary without writing any canonical bytes.
+    direct_apply = run_los(
+        mini_repo, "module-plan-import", "module-demo",
+        "--file", str(duplicate_draft),
+        "--expected-snapshot", good_report["expected_snapshot"],
+    )
+    assert direct_apply.returncode == 2, direct_apply.stderr
+    assert "prospective lineage needs gateway admission context" in direct_apply.stderr
+    assert canonical_fingerprint(mini_repo) == before_fingerprint
+    assert _p7_projection_snapshot(mini_repo) == before_projection
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == before_receipts
+    assert not (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l02").exists()
+
+    # Prepare a second genuinely reviewed plan (`unit-demo-l03`, order=2 on the pre-apply
+    # snapshot) that uses the same `demo-l02` knowledge-node namespace (zero forged report).
+    competing = copy.deepcopy(good)
+    competing_add = competing["unit_additions"][0]
+    competing_add["unit"].update(
+        id="unit-demo-l03", title="Third lecture", order=2,
+        current_study_map="study-map-demo-l03",
+    )
+    competing_add["study_map"].update(
+        id="study-map-demo-l03", unit_id="unit-demo-l03",
+        current_stage="stage-demo-l03",
+    )
+    competing_add["study_map"]["stages"][0].update(
+        id="stage-demo-l03",
+        working_note="curriculum/modules/module-demo/units/unit-demo-l03/stages/stage-demo-l03/notes.md",
+        resources=[{
+            "id": "resource-third", "kind": "read", "scope_triage": "required-now",
+            "material_ref": {
+                "route_id": "route-demo-book-l03",
+                "inherit": ["label", "source_id", "locator", "angle", "angle_detail"],
+            },
+        }],
+    )
+    competing_add["routes"][0]["route"].update(id="route-demo-book-l03", unit_id="unit-demo-l03")
+    competing["claim_evidence"][0]["claim_id"] = "covers:route-demo-book-l03"
+    competing_draft = tmp_path / "competing.yaml"
+    write_yaml(competing_draft, competing)
+    competing_check = run_los(
+        mini_repo, "module-plan-import", "module-demo",
+        "--file", str(competing_draft), "--check",
+    )
+    assert competing_check.returncode == 0, competing_check.stderr
+    competing_report = json.loads(competing_check.stdout)
+    competing_review = tmp_path / "competing-review.json"
+    competing_review.write_text(competing_check.stdout, encoding="utf-8")
+
+    # A report earned by different bytes cannot carry the refused plan into apply.
+    review = tmp_path / "review.json"
+    review.write_text(good_check.stdout, encoding="utf-8")
+    smuggled = run_los(mini_repo, "module-plan-import", "module-demo",
+                       "--file", str(duplicate_draft), "--review-report", str(review),
+                       "--apply-reviewed-sha256", good_report["reviewed_file_sha256"])
+    assert smuggled.returncode == 2
+    assert "reviewed bytes changed" in smuggled.stderr
+    assert canonical_fingerprint(mini_repo) == before_fingerprint
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == before_receipts
+    assert not (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l02").exists()
+
+    # The gate the transaction runs under the commit lock refuses the same state
+    # with the same composed preflight text (defense in depth, not a second path).
+    package, problems = assemble_compact_module_revision(
+        load_repo(mini_repo), "module-demo", copy.deepcopy(duplicate))
+    assert package is not None and not problems, problems
+    module_dir = mini_repo / "curriculum/modules/module-demo"
+    writes = {
+        module_dir / "module.yaml": yaml.safe_dump(package["module_patch"] | {"id": "module-demo"}),
+    }
+    for entry in package["units"]:
+        uid = entry["unit"]["id"]
+        writes[module_dir / "units" / uid / "unit.yaml"] = yaml.safe_dump(entry["unit"])
+        writes[module_dir / "units" / uid / "study-map.yaml"] = yaml.safe_dump(entry["study_map"])
+    validate_extra, gate_errors = plan_apply_gate(
+        mini_repo, live_repo=load_repo(mini_repo), module_id="module-demo",
+        syntheses=[], touched_units=["unit-demo-l02"], acknowledgments=[])
+    with staged_shadow(mini_repo, writes) as shadow:
+        staged_repo = load_repo(shadow)
+        staged_issues = validate(staged_repo, online=False,
+                                 receipt_targets_root=mini_repo)
+        returned = validate_extra(staged_repo, staged_issues)
+    assert any("KNOWLEDGE-NODE-DUP" in error for error in returned)
+    assert gate_errors and gate_errors == returned
+    assert canonical_fingerprint(mini_repo) == before_fingerprint
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == before_receipts
+
+    # The legitimate apply still commits exactly once, preserves the single-validation
+    # guarantee under reviewed apply, publishes the projection, and a replayed apply
+    # cannot produce a second transaction.
+    from learning_os.adapters.cli_entry import run as run_cli_entry
+    from learning_os.adapters.cli_parser import build_parser
+    from learning_os.derive.validation.core import Validator
+
+    review.write_text(good_check.stdout, encoding="utf-8")
+    validation_runs = 0
+    orig_validator_run = Validator.run
+
+    def _counting_validator_run(self):
+        nonlocal validation_runs
+        validation_runs += 1
+        return orig_validator_run(self)
+
+    Validator.run = _counting_validator_run
+    try:
+        rc = run_cli_entry(build_parser().parse_args([
+            "--root", str(mini_repo),
+            "module-plan-import", "module-demo",
+            "--file", str(good_draft),
+            "--review-report", str(review),
+            "--apply-reviewed-sha256", good_report["reviewed_file_sha256"],
+        ]))
+    finally:
+        Validator.run = orig_validator_run
+    assert rc == 0
+    assert validation_runs == 1, f"legitimate reviewed apply must validate once, got {validation_runs}"
+    after_receipts = sorted(p.name for p in transactions.glob("transaction-*.yaml"))
+    assert len(after_receipts) == len(before_receipts) + 1
+    assert (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l02/unit.yaml").is_file()
+    generated = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parents[1] / "tools/generate.py"),
+         "--root", str(mini_repo)], text=True, capture_output=True)
+    assert generated.returncode == 0, generated.stderr
+    lecture_board = mini_repo / "generated/atlas/templates/lecture/unit-demo-l02.canvas"
+    assert lecture_board.is_file()
+    board = json.loads(lecture_board.read_text(encoding="utf-8"))
+    board_ids = {node["id"] for node in board["nodes"]}
+    assert any(node_id.startswith("los-concept-knowledge-demo-l02-") for node_id in board_ids)
+    assert not board_ids & {"los-concept-knowledge-demo-outcomes",
+                            "los-concept-knowledge-demo-expectation"}
+    replay = run_los(mini_repo, "module-plan-import", "module-demo",
+                     "--file", str(good_draft), "--review-report", str(review),
+                     "--apply-reviewed-sha256", good_report["reviewed_file_sha256"])
+    # The same reviewed bytes are one request: the replay is recognised and
+    # commits nothing, so the transaction population stays at one row.
+    assert replay.returncode == 0, replay.stderr
+    assert json.loads(replay.stdout).get("replayed") is True
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == after_receipts
+
+    # Now that `good_draft` has applied `knowledge-demo-l02-*`, the competing genuinely-reviewed
+    # plan from the older snapshot is blocked by snapshot/revision guards on apply, and re-checking
+    # it with updated order=3 refuses on `KNOWLEDGE-NODE-DUP` without mutating fingerprint or receipts.
+    post_apply_fingerprint = canonical_fingerprint(mini_repo)
+    post_apply_projection = _p7_projection_snapshot(mini_repo)
+    stale_competing_apply = run_los(
+        mini_repo, "module-plan-import", "module-demo",
+        "--file", str(competing_draft),
+        "--review-report", str(competing_review),
+        "--apply-reviewed-sha256", competing_report["reviewed_file_sha256"],
+    )
+    assert stale_competing_apply.returncode == 3, stale_competing_apply.stderr
+    competing["unit_additions"][0]["unit"]["order"] = 3
+    write_yaml(competing_draft, competing)
+    rechecked_competing = run_los(
+        mini_repo, "module-plan-import", "module-demo",
+        "--file", str(competing_draft), "--check",
+    )
+    assert rechecked_competing.returncode == 1, rechecked_competing.stderr
+    assert "KNOWLEDGE-NODE-DUP" in rechecked_competing.stderr
+    assert "unit-demo-l02" in rechecked_competing.stderr and "unit-demo-l03" in rechecked_competing.stderr
+    assert canonical_fingerprint(mini_repo) == post_apply_fingerprint
+    assert _p7_projection_snapshot(mini_repo) == post_apply_projection
+    assert sorted(p.name for p in transactions.glob("transaction-*.yaml")) == after_receipts
+    assert not (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l03").exists()

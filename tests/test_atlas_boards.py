@@ -1157,3 +1157,459 @@ def test_atlas_boards_match_independent_canonical_semantic_oracle(mini_repo):
         assert len(all_ids) == len(set(all_ids))
         nids = {n["id"] for n in c["nodes"]}
         assert all(e["fromNode"] in nids and e["toNode"] in nids for e in c["edges"])
+
+
+def test_real_atlas_projection_matches_independent_population_oracle(real_repo, real_generated):
+    """C02a / P7B: the checked-in projection matches an independent oracle built from raw repository data.
+
+    The oracle never calls the projection builder or reads output Canvases to infer expected sets:
+    board populations, scoped concept sets, domain memberships (precedence, aliases, and thematic-group
+    overlap), internal/external relation direction, external-neighbour ranking/cap(12)/overflow,
+    knowledge-map prerequisites and concept mappings, parent/child catalog identities, and object/endpoint
+    uniqueness are all recomputed directly from canonical records and verified against published templates.
+    """
+    import re
+
+    from learning_os.derive.projection.atlas import (
+        ATLAS_COLLECTION_DOMAIN,
+        ATLAS_DOMAINS,
+        DOMAIN_ALIASES,
+        THEMATIC_GROUP_DOMAINS,
+    )
+    from learning_os.derive.projection.concepts import PREREQ_TYPES
+    from learning_os.domain.vocabulary import DOMAIN_ID_RE, RESERVED_DOMAIN_IDS
+    from learning_os.store.practice import checked_practice_by_note, relation_evidence_state
+
+    manifest = json.loads(real_generated["manifest.json"])
+    boards = manifest["atlas_boards"]
+    by_scope = {(entry["kind"], entry["id"]): entry for entry in boards}
+    assert len(by_scope) == len(boards), "catalog identities must be unique"
+
+    active = {cid for cid, rec in real_repo.concepts.items() if not rec.get("deprecated")}
+    deprecated = set(real_repo.concepts) - active
+    known_concepts = set(real_repo.concepts)
+
+    def oracle_resolve_domain(raw: object) -> str | None:
+        if not isinstance(raw, str) or not raw or raw in RESERVED_DOMAIN_IDS:
+            return None
+        if not DOMAIN_ID_RE.fullmatch(raw):
+            return None
+        return DOMAIN_ALIASES.get(raw, raw)
+
+    # 1. Independently derive unit, module, semester, exam, and domain concept populations from raw records.
+    expected_unit_concepts: dict[str, set[str]] = {}
+    expected_module_concepts: dict[str, set[str]] = {}
+    for sm in real_repo.study_maps.values():
+        mid, uid = sm.module_id, sm.data.get("unit_id")
+        if mid not in real_repo.modules or not isinstance(uid, str) or not uid:
+            continue
+        for stage in sm.data.get("stages") or ():
+            for cid in stage.get("concepts") or ():
+                if isinstance(cid, str) and cid in known_concepts:
+                    expected_module_concepts.setdefault(mid, set()).add(cid)
+                    expected_unit_concepts.setdefault(uid, set()).add(cid)
+    for uid, unit in real_repo.units.items():
+        mid = unit.module_id
+        if mid not in real_repo.modules:
+            continue
+        for node in (unit.data.get("knowledge_map") or {}).get("nodes") or ():
+            if not isinstance(node, dict) or not node.get("id"):
+                continue
+            for cid in node.get("concept_ids") or ():
+                if isinstance(cid, str) and cid in known_concepts:
+                    expected_module_concepts.setdefault(mid, set()).add(cid)
+                    expected_unit_concepts.setdefault(uid, set()).add(cid)
+
+    notes_root = (real_repo.root / "knowledge/notes").resolve()
+
+    def oracle_note_bucket(note) -> str:
+        try:
+            parts = note.path.resolve().relative_to(notes_root).parts
+        except ValueError:
+            return "cross-domain"
+        if len(parts) < 2:
+            return "cross-domain"
+        return oracle_resolve_domain(parts[0]) or "cross-domain"
+
+    all_note_buckets: set[str] = set()
+    note_buckets_by_cid: dict[str, set[str]] = {}
+    for note in real_repo.notes.values():
+        bucket = oracle_note_bucket(note)
+        all_note_buckets.add(bucket)
+        for cid in note.meta.get("concepts") or ():
+            if cid in active:
+                note_buckets_by_cid.setdefault(cid, set()).add(bucket)
+
+    module_domains_by_cid: dict[str, set[str]] = {}
+    for mid, cids in expected_module_concepts.items():
+        module = real_repo.modules.get(mid, {})
+        mod_domains = {
+            dom
+            for gid in (module.get("thematic_group_ids") or ())
+            for dom in THEMATIC_GROUP_DOMAINS.get(str(gid), ())
+        }
+        for cid in cids:
+            if cid in active and mod_domains:
+                module_domains_by_cid.setdefault(cid, set()).update(mod_domains)
+
+    expected_domains: dict[str, set[str]] = {}
+    hint_domains: set[str] = set()
+    for cid in active:
+        rec = real_repo.concepts[cid]
+        doms = {
+            resolved
+            for raw in (rec.get("domain_hints") or ())
+            if (resolved := oracle_resolve_domain(raw)) is not None
+        }
+        doms |= note_buckets_by_cid.get(cid, set())
+        doms |= module_domains_by_cid.get(cid, set())
+        if not doms:
+            doms = {"ungrouped"}
+        for dom in doms:
+            expected_domains.setdefault(dom, set()).add(cid)
+            if dom != "ungrouped":
+                hint_domains.add(dom)
+
+    shelf_domains = {
+        ATLAS_COLLECTION_DOMAIN.get(col_id, "cross-domain")
+        for col_id in real_repo.collections
+    }
+    expected_published_domains = list(ATLAS_DOMAINS)
+    for extra in sorted(
+        resolved
+        for raw in (*all_note_buckets, *shelf_domains, *hint_domains)
+        if (resolved := oracle_resolve_domain(raw)) is not None
+    ):
+        if extra not in expected_published_domains:
+            expected_published_domains.append(extra)
+    if expected_domains.get("ungrouped"):
+        expected_published_domains.append("ungrouped")
+
+    practice_by_note = checked_practice_by_note(real_repo)
+    practice_note_concepts: dict[str, set[str]] = {}
+    for nid, items in practice_by_note.items():
+        for item in items:
+            if item.row is not None:
+                practice_note_concepts.setdefault(nid, set()).update(item.row["concept_ids"])
+
+    exam_note_ids = {nid for nid, note in real_repo.notes.items()
+                     if note.meta.get("role") == "mock-exam"}
+    semester_ids = {
+        f"{pid}--{semester.get('id')}"
+        for pid, program in real_repo.programs.items()
+        for semester in program.data.get("semesters") or []
+        if semester.get("id")
+    }
+
+    kind_counts: dict[str, int] = {}
+    for entry in boards:
+        kind_counts[entry["kind"]] = kind_counts.get(entry["kind"], 0) + 1
+    assert kind_counts["global"] == 1
+    assert kind_counts["domain"] == len(expected_published_domains)
+    assert kind_counts["module"] == len(real_repo.modules)
+    assert kind_counts["lecture"] == len(real_repo.units)
+    assert kind_counts["semester"] == len(semester_ids)
+    assert kind_counts["exam"] == len(exam_note_ids)
+    expected_board_total = (
+        1 + len(expected_published_domains) + len(semester_ids)
+        + len(real_repo.modules) + len(real_repo.units) + len(exam_note_ids)
+    )
+    assert len(boards) == expected_board_total
+
+    # 2. Template path, digest and working path agree with the published bytes.
+    for entry in boards:
+        suffix = f"{entry['kind']}/{entry['id']}.canvas"
+        assert entry["template_path"] == f"generated/atlas/templates/{suffix}"
+        assert entry["working_path"] == f"boards/atlas/{suffix}"
+        text = real_generated[f"atlas/templates/{suffix}"]
+        assert entry["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest(), suffix
+
+    # 3. Parent/child catalog identities and parent scope file cards.
+    assert by_scope[("global", "atlas")]["parent_kind"] is None
+    assert by_scope[("global", "atlas")]["parent_id"] is None
+    for dom in expected_published_domains:
+        assert (by_scope[("domain", dom)]["parent_kind"], by_scope[("domain", dom)]["parent_id"]) == ("global", "atlas")
+    for sid in semester_ids:
+        assert (by_scope[("semester", sid)]["parent_kind"], by_scope[("semester", sid)]["parent_id"]) == (None, None)
+    for mid, module in real_repo.modules.items():
+        expected_sem = f"{module['area_id']}--semester-{module['semester']}" \
+            if module.get("area_id") and module.get("semester") else None
+        entry = by_scope[("module", mid)]
+        if expected_sem in semester_ids:
+            assert (entry["parent_kind"], entry["parent_id"]) == ("semester", expected_sem)
+        else:
+            assert entry["parent_kind"] is None and entry["parent_id"] is None
+    for uid, unit in real_repo.units.items():
+        entry = by_scope[("lecture", uid)]
+        assert (entry["parent_kind"], entry["parent_id"]) == ("module", unit.module_id)
+    exam_modules: dict[str, set[str]] = {}
+    for unit in real_repo.units.values():
+        exam_id = (unit.data.get("artifacts") or {}).get("mock_exam")
+        if exam_id and unit.module_id in real_repo.modules:
+            exam_modules.setdefault(exam_id, set()).add(unit.module_id)
+    for nid in exam_note_ids:
+        parents = exam_modules.get(nid, set())
+        expected_mod = next(iter(parents)) if len(parents) == 1 else None
+        entry = by_scope[("exam", nid)]
+        assert (entry["parent_kind"], entry["parent_id"]) == (
+            ("module", expected_mod) if expected_mod is not None else (None, None)
+        )
+    for entry in boards:
+        if entry["parent_kind"] is not None:
+            assert (entry["parent_kind"], entry["parent_id"]) in by_scope, entry["id"]
+
+    def canvas(entry):
+        return json.loads(real_generated[f"atlas/templates/{entry['kind']}/{entry['id']}.canvas"])
+
+    def concept_nodes(board):
+        return {node["id"].removeprefix("los-concept-")
+                for node in board["nodes"]
+                if node["id"].startswith("los-concept-")
+                and not node["id"].startswith("los-concept-knowledge-")}
+
+    def external_nodes(board):
+        return {node["id"].removeprefix("los-external-")
+                for node in board["nodes"]
+                if node["id"].startswith("los-external-")
+                and not node["id"].startswith("los-external-overflow--")}
+
+    # Verify child scope cards on every parent board.
+    expected_children: dict[tuple[str, str], set[str]] = {}
+    for entry in boards:
+        if entry["parent_kind"] is not None and entry["parent_id"] is not None:
+            expected_children.setdefault((entry["parent_kind"], entry["parent_id"]), set()).add(
+                f"los-scope-{entry['kind']}--{entry['id']}"
+            )
+    for entry in boards:
+        board = canvas(entry)
+        actual_scope_cards = {n["id"] for n in board["nodes"] if n["id"].startswith("los-scope-")}
+        assert actual_scope_cards == expected_children.get((entry["kind"], entry["id"]), set()), entry["id"]
+
+    # 4. Global completeness, deprecated exclusion, and exact scoped concept populations.
+    global_board = canvas(by_scope[("global", "atlas")])
+    assert concept_nodes(global_board) == active
+    assert by_scope[("global", "atlas")]["concept_count"] == len(active)
+    for entry in boards:
+        b = canvas(entry)
+        assert not concept_nodes(b) & deprecated, entry["id"]
+        assert not external_nodes(b) & deprecated, entry["id"]
+
+    for dom in expected_published_domains:
+        entry = by_scope[("domain", dom)]
+        exp = expected_domains.get(dom, set())
+        assert concept_nodes(canvas(entry)) == exp, dom
+        assert entry["concept_count"] == len(exp), dom
+
+    for mid in real_repo.modules:
+        entry = by_scope[("module", mid)]
+        exp = expected_module_concepts.get(mid, set()) & known_concepts
+        assert concept_nodes(canvas(entry)) == exp, mid
+        assert entry["concept_count"] == len(exp), mid
+
+    for uid in real_repo.units:
+        entry = by_scope[("lecture", uid)]
+        exp = expected_unit_concepts.get(uid, set()) & known_concepts
+        assert concept_nodes(canvas(entry)) == exp, uid
+        assert entry["concept_count"] == len(exp), uid
+
+    for sid in semester_ids:
+        entry = by_scope[("semester", sid)]
+        exp = {
+            cid
+            for mid, cids in expected_module_concepts.items()
+            if real_repo.modules.get(mid, {}).get("area_id")
+            and real_repo.modules.get(mid, {}).get("semester")
+            and f"{real_repo.modules[mid]['area_id']}--semester-{real_repo.modules[mid]['semester']}" == sid
+            for cid in cids
+        } & known_concepts
+        assert concept_nodes(canvas(entry)) == exp, sid
+        assert entry["concept_count"] == len(exp), sid
+
+    for nid in exam_note_ids:
+        entry = by_scope[("exam", nid)]
+        note = real_repo.notes[nid]
+        exp = (set(note.meta.get("concepts") or ()) | practice_note_concepts.get(nid, set())) & known_concepts
+        assert concept_nodes(canvas(entry)) == exp, nid
+        assert entry["concept_count"] == len(exp), nid
+
+    # 5. Knowledge map: lecture nodes, unit groups, module & semester unions, builds-on and maps-to edges.
+    units_by_module: dict[str, set[str]] = {}
+    units_by_semester: dict[str, set[str]] = {}
+    all_knowledge: set[str] = set()
+    unit_prereqs: dict[str, set[tuple[str, str]]] = {}
+    unit_mappings: dict[str, set[tuple[str, str]]] = {}
+    for uid, unit in real_repo.units.items():
+        raw_nodes = [
+            n for n in ((unit.data.get("knowledge_map") or {}).get("nodes") or ())
+            if isinstance(n, dict) and n.get("id")
+        ]
+        node_ids = {str(n["id"]) for n in raw_nodes}
+        assert all(nid.startswith("knowledge-") for nid in node_ids), uid
+        assert not (all_knowledge & node_ids), f"duplicate global knowledge node id in {uid}"
+        all_knowledge |= node_ids
+        units_by_module.setdefault(unit.module_id, set()).update(node_ids)
+        mod = real_repo.modules.get(unit.module_id, {})
+        sem_key = f"{mod['area_id']}--semester-{mod['semester']}" \
+            if mod.get("area_id") and mod.get("semester") else None
+        if sem_key in semester_ids:
+            units_by_semester.setdefault(sem_key, set()).update(node_ids)
+
+        prereqs = {
+            (str(n["id"]), str(base))
+            for n in raw_nodes
+            for base in (n.get("builds_on") or ())
+            if str(base) in node_ids
+        }
+        mappings = {
+            (str(n["id"]), str(cid))
+            for n in raw_nodes
+            for cid in (n.get("concept_ids") or ())
+        }
+        unit_prereqs[uid] = prereqs
+        unit_mappings[uid] = mappings
+
+        lecture = canvas(by_scope[("lecture", uid)])
+        lecture_node_ids = {n["id"] for n in lecture["nodes"]}
+        lecture_knowledge = {nid.removeprefix("los-concept-") for nid in lecture_node_ids
+                             if nid.startswith("los-concept-knowledge-")}
+        assert lecture_knowledge == node_ids, uid
+        if node_ids:
+            assert f"los-group-{uid}" in lecture_node_ids, uid
+        else:
+            assert f"los-group-{uid}" not in lecture_node_ids, uid
+        if not (expected_unit_concepts.get(uid, set()) & known_concepts):
+            assert "los-group-empty" in lecture_node_ids, uid
+
+    for mid in real_repo.modules:
+        module_knowledge = {node["id"].removeprefix("los-concept-")
+                            for node in canvas(by_scope[("module", mid)])["nodes"]
+                            if node["id"].startswith("los-concept-knowledge-")}
+        assert module_knowledge == units_by_module.get(mid, set()), mid
+    for sid in semester_ids:
+        sem_knowledge = {node["id"].removeprefix("los-concept-")
+                         for node in canvas(by_scope[("semester", sid)])["nodes"]
+                         if node["id"].startswith("los-concept-knowledge-")}
+        assert sem_knowledge == units_by_semester.get(sid, set()), sid
+    assert len(all_knowledge) >= 438
+
+    # 6. Active relations, evidence precedence, internal/external relation direction, external ranking & overflow.
+    active_relations = [
+        rel for rel in real_repo.relations
+        if rel.get("status", "active") == "active"
+    ]
+    live_relations = {(rel["from"], rel["type"], rel["to"]): rel for rel in active_relations}
+    rel_ev_state = {
+        (rel["from"], rel["type"], rel["to"]): relation_evidence_state(real_repo, rel)
+        for rel in active_relations
+    }
+
+    for entry in boards:
+        board = canvas(entry)
+        ids = [obj["id"] for obj in board["nodes"] + board["edges"]]
+        assert len(ids) == len(set(ids)), entry["id"]
+        node_ids = {node["id"] for node in board["nodes"]}
+        scoped_concepts = concept_nodes(board)
+
+        # Verify internal relation count, external neighbour ranking & overflow card.
+        exp_internal = [
+            rel for rel in active_relations
+            if rel["from"] in scoped_concepts and rel["to"] in scoped_concepts
+        ]
+        assert entry["relation_count"] == len(exp_internal), entry["id"]
+
+        if entry["kind"] in {"domain", "semester", "module"}:
+            boundary: dict[str, list[dict]] = {}
+            has_strict: dict[str, bool] = {}
+            for rel in active_relations:
+                a, b = rel["from"], rel["to"]
+                a_in, b_in = a in scoped_concepts, b in scoped_concepts
+                if a_in != b_in:
+                    ext_cid = b if a_in else a
+                    if ext_cid in active:
+                        boundary.setdefault(ext_cid, []).append(rel)
+                        if rel["type"] in PREREQ_TYPES:
+                            has_strict[ext_cid] = True
+            ranked_ext = sorted(
+                boundary,
+                key=lambda ecid: (0 if has_strict.get(ecid) else 1, -len(boundary[ecid]), ecid),
+            )
+            exp_ext_included = set(ranked_ext[:12])
+            exp_ext_omitted = ranked_ext[12:]
+            assert external_nodes(board) == exp_ext_included, entry["id"]
+            overflow_id = f"los-external-overflow--{entry['kind']}--{entry['id']}"
+            if exp_ext_omitted:
+                overflow_node = next(n for n in board["nodes"] if n["id"] == overflow_id)
+                assert f"**+{len(exp_ext_omitted)} more external neighbours**" in overflow_node["text"]
+            else:
+                assert overflow_id not in node_ids
+        else:
+            assert external_nodes(board) == set(), entry["id"]
+            assert not any(nid.startswith("los-external-overflow--") for nid in node_ids)
+
+        # Evidence precedence check on every scoped concept card (`disputed > stale > missing > verified`).
+        board_internal_by_cid: dict[str, list[str]] = {}
+        for rel in exp_internal:
+            st = rel_ev_state[(rel["from"], rel["type"], rel["to"])]
+            board_internal_by_cid.setdefault(rel["from"], []).append(st)
+            if rel["to"] != rel["from"]:
+                board_internal_by_cid.setdefault(rel["to"], []).append(st)
+        for node in board["nodes"]:
+            if node["id"].startswith("los-concept-") and not node["id"].startswith("los-concept-knowledge-"):
+                cid = node["id"].removeprefix("los-concept-")
+                states = board_internal_by_cid.get(cid, [])
+                expected_state = next(
+                    (s for s in ("disputed", "stale", "missing", "verified") if s in states),
+                    "missing",
+                )
+                assert f"Evidence: {expected_state} ·" in node["text"], (entry["id"], cid)
+
+        # Edge endpoints and relation direction (internal, external, knowledge builds-on & maps-to).
+        in_scope_unit_ids = (
+            [entry["id"]] if entry["kind"] == "lecture"
+            else [u.id for u in real_repo.units.values() if u.module_id == entry["id"]] if entry["kind"] == "module"
+            else [
+                u.id for u in real_repo.units.values()
+                if real_repo.modules.get(u.module_id, {}).get("area_id")
+                and real_repo.modules.get(u.module_id, {}).get("semester")
+                and f"{real_repo.modules[u.module_id]['area_id']}--semester-{real_repo.modules[u.module_id]['semester']}" == entry["id"]
+            ] if entry["kind"] == "semester"
+            else []
+        )
+        exp_kn_prereqs = {pair for uid in in_scope_unit_ids for pair in unit_prereqs.get(uid, set())}
+        exp_kn_maps = {
+            (kn, cid)
+            for uid in in_scope_unit_ids
+            for (kn, cid) in unit_mappings.get(uid, set())
+            if cid in scoped_concepts
+        }
+        seen_kn_prereqs: set[tuple[str, str]] = set()
+        seen_kn_maps: set[tuple[str, str]] = set()
+
+        for edge in board["edges"]:
+            assert edge["fromNode"] in node_ids and edge["toNode"] in node_ids, edge["id"]
+            match = re.fullmatch(r"los-rel-(.+)--(.+)--(.+)", edge["id"])
+            assert match, edge["id"]
+            source, relation_type, target = match.groups()
+            if source.startswith("knowledge-"):
+                if relation_type == "maps-to":
+                    assert edge["fromNode"] == f"los-concept-{source}"
+                    assert edge["toNode"] == f"los-concept-{target}"
+                    assert target in scoped_concepts
+                    seen_kn_maps.add((source, target))
+                    continue
+                assert relation_type == "builds-on"
+                assert edge["fromNode"] == f"los-concept-{target}"
+                assert edge["toNode"] == f"los-concept-{source}"
+                seen_kn_prereqs.add((source, target))
+                continue
+            live = live_relations.get((source, relation_type, target))
+            assert live is not None, edge["id"]
+            strict = relation_type in PREREQ_TYPES
+            from_cid = target if strict else source
+            to_cid = source if strict else target
+            exp_from = f"los-concept-{from_cid}" if from_cid in scoped_concepts else f"los-external-{from_cid}"
+            exp_to = f"los-concept-{to_cid}" if to_cid in scoped_concepts else f"los-external-{to_cid}"
+            assert (edge["fromNode"], edge["toNode"]) == (exp_from, exp_to), edge["id"]
+
+        assert seen_kn_prereqs == exp_kn_prereqs, entry["id"]
+        assert seen_kn_maps == exp_kn_maps, entry["id"]
