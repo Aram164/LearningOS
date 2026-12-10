@@ -406,9 +406,14 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
         record_text = json.dumps(record_out, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         write_file_create_only(target, record_text.encode("utf-8"), mode=0o644)
     if record["ok"] is not True:
-        errors = record.get("errors") or ["the check failed"]
-        raise ValueError(
-            f"{'; '.join(errors)}; fix the payload and seal again")
+        # The refusal names its category: a payload failure keeps the
+        # historical sentence (the procedure transcripts quote it), while an
+        # environment failure says the payload cannot fix it and names the
+        # lawful recovery. The classification comes from the check record's
+        # producer, never from parsing this text.
+        from learning_os.app.check import check_refusal_message
+
+        raise ValueError(check_refusal_message(record))
     if check_out is None and req.get("check") is True:
         # A check never commits: the legacy dry run of a passing check
         # stopped before any transaction and advised explicit guards

@@ -15,6 +15,7 @@ import contextlib
 import shutil
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from learning_os.app.context import OpContext
@@ -124,52 +125,78 @@ def staged_shadow(root: Path, writes: Mapping[Path, str | bytes],
         yield shadow
 
 
-def real_perimeter_errors(root: Path) -> list[str]:
-    """Environment errors from the real wrapper tree, in live format.
+@dataclass(frozen=True)
+class EnvironmentFinding:
+    """One blocking issue about the disk, not about the staged content.
 
-    Content validation runs in a shadow copy of ``repository/`` alone, where
-    the perimeter checker is silent by design (no wrapper anchors exist there).
-    The live transaction then validates the real tree and refuses on
-    ``PERIMETER-*`` errors — so a preflight that omits this layer passes while
-    the application fails. Run this layer against the real root before both
-    ``--check`` and live application; synthetic repositories without a
-    declaration stay silent, exactly as in live validation.
+    ``layer`` names the checker that produced it (``perimeter`` or ``tree``)
+    and ``code`` already carries the contract prefix. Classification stays
+    with the producer: no consumer has to re-parse the message text.
     """
+
+    layer: str
+    code: str
+    path: str
+    message: str
+
+    def __str__(self) -> str:
+        location = f" [{self.path}]" if self.path else ""
+        return f"E {self.code}: {self.message}{location}"
+
+    def as_dict(self) -> dict[str, str]:
+        return {"layer": self.layer, "code": self.code,
+                "path": self.path, "message": self.message}
+
+
+def _perimeter_findings(root: Path) -> list[EnvironmentFinding]:
+    """Blocking perimeter issues from the real wrapper tree."""
     from learning_os.store.contracts import perimeter as _perimeter
 
-    out: list[str] = []
-    for issue in _perimeter.check(root):
-        if issue.severity != "E":
-            continue
-        loc = f" [{issue.path}]" if issue.path else ""
-        out.append(f"E PERIMETER-{issue.code}: {issue.message}{loc}")
-    return out
+    return [
+        EnvironmentFinding("perimeter", f"PERIMETER-{issue.code}",
+                           issue.path, issue.message)
+        for issue in _perimeter.check(root)
+        if issue.severity == "E"
+    ]
+
+
+def _tree_findings(root: Path) -> list[EnvironmentFinding]:
+    """Blocking tree-contract issues from the real repository root."""
+    from learning_os.store.contracts import tree_contract as _tree_contract
+
+    return [
+        EnvironmentFinding("tree", f"TREE-{issue.code}",
+                           issue.path, issue.message)
+        for issue in _tree_contract.check(root)
+        if issue.severity == "E"
+    ]
+
+
+def real_environment_findings(root: Path) -> list[EnvironmentFinding]:
+    """The two layers that describe the repository on disk, in live format.
+
+    Content validation runs in a shadow copy of ``repository/`` alone, where
+    both checkers are silent by design (no wrapper anchors, no ``tools/``
+    applicability anchors). The live transaction validates the real tree and
+    refuses on ``PERIMETER-*`` and ``TREE-*`` errors — so a preflight that
+    omits these layers passes while the application fails. Synthetic
+    repositories without a declaration stay silent, exactly as in live
+    validation.
+
+    The write set is not consulted: these layers say whether the tree the
+    writes will land in is the tree the contracts describe.
+    """
+    return [*_perimeter_findings(root), *_tree_findings(root)]
+
+
+def real_perimeter_errors(root: Path) -> list[str]:
+    """Environment errors from the real wrapper tree, in live format."""
+    return [str(finding) for finding in _perimeter_findings(root)]
 
 
 def real_tree_errors(root: Path) -> list[str]:
-    """The declared shape of the repository on disk, read from the real root.
-
-    The shadow copy cannot answer this layer, for three separate reasons:
-    it carries no ``.git`` (so the tree contract cannot prove a rebuildable
-    directory is ignored), it carries no ``tools/`` (so the tree contract's
-    applicability anchors are absent and the whole contract is silent), and
-    it has no wrapper (so the perimeter is silent too). The live transaction
-    validates the real tree and refuses on both, so a preflight that omitted
-    them promised an application that would not happen — the mismatch
-    LearningOS #3 reports.
-
-    The write set is not consulted here: this layer says whether the tree the
-    writes will land in is the tree the contract describes.
-    """
-    from learning_os.store.contracts import tree_contract as _tree_contract
-
-    out: list[str] = []
-    for issue in _tree_contract.check(root):
-        if issue.severity != "E":
-            continue
-        loc = f" [{issue.path}]" if issue.path else ""
-        out.append(f"E TREE-{issue.code}: {issue.message}{loc}")
-    return out
+    """The declared shape of the repository on disk, in live format."""
+    return [str(finding) for finding in _tree_findings(root)]
 
 
 def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
@@ -202,18 +229,37 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
         staged_repo = load_repo(shadow)
         issues = validate(staged_repo, online=False, receipt_targets_root=root)
         if proposal.validate_extra is not None:
-            errors = [str(error)
-                      for error in proposal.validate_extra(staged_repo, issues)]
+            payload_errors = [str(error)
+                              for error in proposal.validate_extra(staged_repo, issues)]
         else:
-            errors = [str(issue) for issue in issues if issue.severity == "E"]
+            payload_errors = [str(issue) for issue in issues
+                              if issue.severity == "E"]
         signatures, _ = signatures_from_issues(issues)
         baseline, _ = load_baseline(root)
         regressions, _repairs = delta(baseline, signatures)
     # The two layers that describe the repository ON DISK cannot be answered
     # by the shadow; they are read from the real root, exactly as the live
-    # transaction reads them.
-    errors.extend(real_perimeter_errors(root))
-    errors.extend(real_tree_errors(root))
+    # transaction reads them. They stay in their own list so a refusal can say
+    # the environment failed without blaming the payload.
+    environment_findings = real_environment_findings(root)
+    environment_errors = [str(finding) for finding in environment_findings]
+    if environment_errors:
+        # A plan gate composes the real perimeter layer into its own refusal
+        # list as well. That line is the same environment failure, not a
+        # second content error, so report each environment failure once and
+        # in its own category.
+        blocked = set(environment_errors)
+        payload_errors = [error for error in payload_errors
+                          if error not in blocked]
+    errors = [*payload_errors, *environment_errors]
+    if payload_errors and environment_errors:
+        failure_class = "mixed"
+    elif environment_errors:
+        failure_class = "environment"
+    elif payload_errors:
+        failure_class = "content"
+    else:
+        failure_class = "ok"
     revisions = load_revisions(root)
     artifacts = transaction_artifacts(
         root, proposal.artifact_ids, proposal.writes,
@@ -223,6 +269,14 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
         "capability": proposal.capability,
         "ok": not errors,
         "errors": errors,
+        # ``payload_errors`` is the staged-content/gate refusal list. It can
+        # describe a pre-existing repository-content problem as well as one
+        # the proposal introduced, so it is a category, not a causal claim.
+        "payload_errors": payload_errors,
+        "environment_errors": environment_errors,
+        "environment_findings": [finding.as_dict()
+                                 for finding in environment_findings],
+        "failure_class": failure_class,
         "warnings_delta": regressions,
         "expected_snapshot": ctx.snapshot_id(),
         "expected_revisions": {
@@ -232,3 +286,94 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
         "writes": sorted(write_rels),
         "deletes": sorted(delete_rels),
     }
+
+
+def environment_guidance(record: Mapping[str, object]) -> str:
+    """Lawful recovery steps for one check record's environment findings.
+
+    The guidance follows each finding's own category, because an undeclared
+    stray, a managed-material shadow, an unmanaged material, a stale pending
+    disposition and a tree-contract failure have different lawful fixes. It
+    proposes no automatic action: the contract, the disk and any disposition
+    stay operator-owned and unchanged.
+    """
+    findings = record.get("environment_findings")
+    steps: list[str] = []
+    for row in findings if isinstance(findings, list) else []:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("code") or "")
+        named = str(row.get("path") or "") or "the named path"
+        if code == "PERIMETER-UNDECLARED":
+            step = (
+                f"give {named} a declared purpose and owner in "
+                "system/contracts/perimeter.yaml, move it into the declared "
+                "directory that owns it (course material belongs under "
+                "LearningOS/materials), or — for a stray awaiting your "
+                "decision — record it in the contract's pending_disposition, "
+                "naming what must be proved before disposal; that keeps a "
+                "known stray visible, it does not make the path a home")
+        elif code == "PERIMETER-SHADOW":
+            step = (
+                f"the file at {named} duplicates a managed copy; remove the "
+                "duplicate only after the managed copy is proved intact and "
+                "backed up")
+        elif code == "PERIMETER-UNMANAGED-MATERIAL":
+            step = (
+                f"move {named} into LearningOS/materials and ingest it so "
+                "material:// resolves; declaring it in place leaves the "
+                "material outside the managed tree")
+        elif code == "PERIMETER-STALE-PENDING":
+            step = (
+                "the path named in pending_disposition is gone from disk; "
+                "remove that stale entry from system/contracts/perimeter.yaml")
+        elif code.startswith("PERIMETER-"):
+            step = f"restore the declared wrapper shape for {named}"
+        elif code.startswith("TREE-"):
+            step = (
+                "restore the repository tree declared by system/contracts/"
+                f"tree-contract.yaml ({named}); a declaration that must "
+                "change is changed through the normal contract process, and "
+                "the ARCHITECTURE tree block is generated, never hand-edited")
+        else:
+            step = f"restore the declared environment ({code or 'unknown finding'})"
+        if step not in steps:
+            steps.append(step)
+    if not steps:
+        return ""
+    return "lawful recovery: " + "; ".join(steps)
+
+
+def check_refusal_message(record: Mapping[str, object]) -> str:
+    """The seal refusal for one failed check record, by failure class.
+
+    Payload-only refusals keep the historical sentence byte-for-byte: nine
+    procedure transcripts quote it. An environment-only refusal says the
+    payload cannot fix the failure and names the lawful recovery; a mixed
+    refusal reports both categories without hiding either.
+    """
+    payload_errors = [str(error) for error in record.get("payload_errors") or []]
+    environment_errors = [str(error)
+                          for error in record.get("environment_errors") or []]
+    errors = [str(error) for error in record.get("errors") or []] \
+        or ["the check failed"]
+    guidance = environment_guidance(record)
+    if environment_errors and payload_errors:
+        return (
+            "; ".join(payload_errors)
+            + "; fix the payload and seal again. The environment also fails: "
+            + "; ".join(environment_errors)
+            + ". Changing the payload alone cannot resolve the environment "
+              "failure"
+            + (f"; {guidance}" if guidance else "")
+            + "; correct both, then rerun "
+              "`.venv/bin/python tools/los.py validate` before sealing again")
+    if environment_errors:
+        return (
+            "; ".join(environment_errors)
+            + "; this is an environment failure, not a payload failure: "
+              "changing the payload cannot fix it"
+            + (f"; {guidance}" if guidance else "")
+            + "; rerun `.venv/bin/python tools/los.py validate` before "
+              "sealing again")
+    return "; ".join(errors) + "; fix the payload and seal again"

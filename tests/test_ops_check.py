@@ -732,3 +732,293 @@ def _declared_paths(entry) -> list[str]:
         paths.extend(_declared_paths(child))
     return paths
 
+
+
+# ---------------------------------------------------------------------------
+# LG-01b — the check record carries the failure category, and the seal
+# refusal separates an environment failure from a payload failure.
+# ---------------------------------------------------------------------------
+
+_ANCHORS = ("LearningOS/obsidian-ui", "LearningOS/workbench", "LearningOS/archive")
+
+
+def _perimeter_applies(root: Path) -> Path:
+    """Give the synthetic wrapper the shape its declaration describes.
+
+    The real perimeter declaration is written for semestercontext/ and stays
+    silent over a fixture. This disposable one declares exactly the fixture's
+    wrapper and umbrella, so a stray at either level is a real finding.
+    """
+    import yaml
+
+    wrapper = root.parent.parent
+    for anchor in (*_ANCHORS, "LearningOS/materials"):
+        (wrapper / anchor).mkdir(parents=True, exist_ok=True)
+    (root / "system/contracts/perimeter.yaml").write_text(
+        yaml.safe_dump({
+            "perimeter_version": 1,
+            "roots": {"wrapper": ".", "umbrella": "LearningOS"},
+            "applies_when_present": list(_ANCHORS),
+            "material_suffixes": [".pdf", ".epub"],
+            "ephemera": [".DS_Store", ".git"],
+            "entries": [
+                {"path": "LearningOS", "kind": "directory", "owner": "learningos"},
+                {"path": "LearningOS/repository", "kind": "nested_repo",
+                 "owner": "learningos"},
+                {"path": "LearningOS/obsidian-ui", "kind": "nested_repo",
+                 "owner": "learningos"},
+                {"path": "LearningOS/workbench", "kind": "directory",
+                 "owner": "workbench"},
+                {"path": "LearningOS/archive", "kind": "directory",
+                 "owner": "archive"},
+                {"path": "LearningOS/materials", "kind": "directory",
+                 "owner": "materials", "file_policy": "managed"},
+            ],
+            "pending_disposition": [],
+        }, sort_keys=False),
+        encoding="utf-8")
+    return wrapper
+
+
+def _classification_proposal(mini_repo: Path, extra=None):
+    from learning_os.app.proposal import TransactionProposal
+
+    return TransactionProposal(
+        capability=TEST_OP,
+        writes={mini_repo / "work/inbox/classification.md": "pipe\n"},
+        artifact_ids=("test-only:classification",),
+        validate_extra=extra,
+    )
+
+
+def test_a_content_failure_is_classified_as_content(mini_repo: Path):
+    from learning_os.app.check import check_proposal
+
+    record = check_proposal(
+        _file_guard_ctx(mini_repo),
+        _classification_proposal(mini_repo,
+                                 lambda repo, issues: ["broken on purpose"]))
+    assert record["ok"] is False
+    assert record["failure_class"] == "content"
+    assert record["payload_errors"] == ["broken on purpose"]
+    assert record["environment_errors"] == []
+    assert record["environment_findings"] == []
+    assert record["errors"] == ["broken on purpose"]
+
+
+def test_a_perimeter_failure_is_classified_as_environment(mini_repo: Path):
+    from learning_os.app.check import check_proposal
+
+    wrapper = _perimeter_applies(mini_repo)
+    (wrapper / "LearningOS" / "undeclared-probe").mkdir()
+    record = check_proposal(_file_guard_ctx(mini_repo),
+                            _classification_proposal(mini_repo))
+    assert record["ok"] is False
+    assert record["failure_class"] == "environment"
+    assert record["payload_errors"] == []
+    assert record["errors"] == record["environment_errors"]
+    assert any("PERIMETER-UNDECLARED" in line
+               and "LearningOS/undeclared-probe" in line
+               for line in record["environment_errors"]), record["errors"]
+    finding = next(row for row in record["environment_findings"]
+                   if row["code"] == "PERIMETER-UNDECLARED")
+    assert finding["layer"] == "perimeter"
+    assert finding["path"] == "LearningOS/undeclared-probe"
+    assert finding["message"]
+
+
+def test_the_tree_layer_is_collected_as_environment_findings(mini_repo: Path):
+    from learning_os.app.check import real_environment_findings
+
+    _tree_contract_applies(mini_repo)
+    findings = real_environment_findings(mini_repo)
+    assert any(finding.layer == "tree"
+               and finding.code == "TREE-MISSING"
+               and "'bases'" in finding.message
+               for finding in findings), [str(finding) for finding in findings]
+
+
+def test_a_tree_finding_is_classified_as_environment(mini_repo: Path,
+                                                     monkeypatch):
+    """The classifier follows the finding's layer, not a perimeter-only list."""
+    from learning_os.app import check as check_module
+
+    finding = check_module.EnvironmentFinding(
+        "tree", "TREE-MISSING", "system/contracts/tree-contract.yaml",
+        "declared but not on disk: 'bases'")
+    monkeypatch.setattr(check_module, "real_environment_findings",
+                        lambda root: [finding])
+    record = check_module.check_proposal(
+        _file_guard_ctx(mini_repo), _classification_proposal(mini_repo))
+    assert record["ok"] is False
+    assert record["failure_class"] == "environment"
+    assert record["payload_errors"] == []
+    assert record["environment_errors"] == [str(finding)]
+    assert record["environment_findings"] == [finding.as_dict()]
+
+
+def test_mixed_failures_report_both_categories(mini_repo: Path):
+    from learning_os.app.check import check_proposal
+
+    _tree_contract_applies(mini_repo)
+    record = check_proposal(
+        _file_guard_ctx(mini_repo),
+        _classification_proposal(mini_repo,
+                                 lambda repo, issues: ["broken on purpose"]))
+    assert record["ok"] is False
+    assert record["failure_class"] == "mixed"
+    assert record["payload_errors"] == ["broken on purpose"]
+    assert record["environment_errors"]
+    assert record["errors"] == [*record["payload_errors"],
+                                *record["environment_errors"]]
+
+
+def test_multiple_environment_paths_are_all_reported(mini_repo: Path):
+    from learning_os.app.check import check_proposal
+
+    wrapper = _perimeter_applies(mini_repo)
+    for name in ("stray-one", "stray-two"):
+        (wrapper / "LearningOS" / name).mkdir()
+    record = check_proposal(_file_guard_ctx(mini_repo),
+                            _classification_proposal(mini_repo))
+    assert record["failure_class"] == "environment"
+    paths = {row["path"] for row in record["environment_findings"]
+             if row["code"] == "PERIMETER-UNDECLARED"}
+    assert paths == {"LearningOS/stray-one", "LearningOS/stray-two"}
+
+
+def test_a_warning_perimeter_issue_is_not_converted_into_an_error(mini_repo: Path):
+    """A declared stray is a warning; it must not fail the check."""
+    import yaml
+
+    from learning_os.app.check import check_proposal
+
+    wrapper = _perimeter_applies(mini_repo)
+    (wrapper / "LearningOS" / "loose.pdf").write_bytes(b"%PDF-1.4 loose\n")
+    contract_path = mini_repo / "system/contracts/perimeter.yaml"
+    contract = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+    contract["pending_disposition"] = [
+        {"path": "LearningOS/loose.pdf",
+         "disposition": "awaiting the operator's decision"},
+    ]
+    contract_path.write_text(yaml.safe_dump(contract, sort_keys=False),
+                             encoding="utf-8")
+    record = check_proposal(_file_guard_ctx(mini_repo),
+                            _classification_proposal(mini_repo))
+    assert record["ok"] is True
+    assert record["failure_class"] == "ok"
+    assert record["environment_errors"] == []
+
+
+def test_the_check_recovers_after_the_environment_is_corrected(mini_repo: Path):
+    from learning_os.app.check import check_proposal
+
+    wrapper = _perimeter_applies(mini_repo)
+    probe = wrapper / "LearningOS" / "undeclared-probe"
+    probe.mkdir()
+    failed = check_proposal(_file_guard_ctx(mini_repo),
+                            _classification_proposal(mini_repo))
+    assert failed["failure_class"] == "environment"
+    probe.rmdir()
+    passed = check_proposal(_file_guard_ctx(mini_repo),
+                            _classification_proposal(mini_repo))
+    assert passed["ok"] is True
+    assert passed["failure_class"] == "ok"
+    assert passed["environment_errors"] == []
+
+
+@pytest.mark.parametrize("code, expected", [
+    ("PERIMETER-UNDECLARED", "pending_disposition"),
+    ("PERIMETER-SHADOW", "managed copy"),
+    ("PERIMETER-UNMANAGED-MATERIAL", "LearningOS/materials"),
+    ("PERIMETER-STALE-PENDING", "remove that stale entry"),
+    ("PERIMETER-MISSING", "restore the declared wrapper shape"),
+    ("TREE-MISSING", "tree-contract.yaml"),
+])
+def test_environment_guidance_matches_the_finding_category(code: str,
+                                                           expected: str):
+    from learning_os.app.check import environment_guidance
+
+    record = {"environment_findings": [{
+        "layer": "tree" if code.startswith("TREE-") else "perimeter",
+        "code": code, "path": "LearningOS/x", "message": "m"}]}
+    text = environment_guidance(record)
+    assert expected in text
+    if code.startswith("TREE-"):
+        assert "pending_disposition" not in text
+    if code == "PERIMETER-UNDECLARED":
+        assert "remove the duplicate" not in text
+
+
+def test_a_failed_environment_check_writes_no_review_evidence(
+        check_pipe, mini_repo: Path, tmp_path: Path, capsys):
+    wrapper = _perimeter_applies(mini_repo)
+    (wrapper / "LearningOS" / "undeclared-probe").mkdir()
+
+    def handler(ctx, req):
+        return Result({"echo": "x"},
+                      proposal=_journey_proposal(mini_repo))
+
+    check_pipe(handler)
+    record_path = tmp_path / "record.json"
+    out = tmp_path / "sealed.json"
+    code = _seal_in_process(
+        mini_repo, out, capability=TEST_OP, payload={"alpha": "s"},
+        key="journey-env-001",
+        extra=["--guards", "auto", "--check-out", str(record_path)])
+    assert code == 2
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["ok"] is False
+    assert record["failure_class"] == "environment"
+    assert "review" not in record
+    assert not out.exists()
+    message = capsys.readouterr().err
+    assert "environment failure, not a payload failure" in message
+    assert "changing the payload cannot fix it" in message
+    assert "LearningOS/undeclared-probe" in message
+
+
+def test_an_environment_change_between_sealing_and_submission_is_refused(
+        mini_repo: Path, tmp_path: Path):
+    """The commit's own core.validation refuses; no write and no receipt.
+
+    The envelope was sealed against a clean wrapper. Adding a stray above the
+    repository does not move the canonical snapshot, so the snapshot guard is
+    not what refuses: the transaction validates the real tree after the write
+    lands and refuses there, rolling everything back.
+    """
+    import tempfile
+
+    from repo_builders import run_los
+
+    wrapper = _perimeter_applies(mini_repo)
+    payload = {"text": "environment witness line\n"}
+    with tempfile.TemporaryDirectory(prefix="los-env-witness-") as scratch:
+        sealed = Path(scratch) / "sealed.json"
+        sealing = _seal(mini_repo, sealed, payload=payload,
+                        key="env-witness-001", capability="capture.create",
+                        extra=["--guards", "auto"])
+        assert sealing.returncode == 0, sealing.stderr
+        envelope = json.loads(sealed.read_text(encoding="utf-8"))
+        before = {path for path in (mini_repo / "work/inbox").rglob("*")}
+        receipts_before = {path.name for path in
+                           (mini_repo / "operations/transactions").glob("transaction-*.yaml")}
+
+        (wrapper / "LearningOS" / "undeclared-probe").mkdir()
+        # The environment change does not move the canonical snapshot the
+        # envelope pinned, so no earlier admission guard can be the refuser.
+        assert envelope["expected_snapshot"] == _live_snapshot(mini_repo)
+
+        submitted = run_los(mini_repo, "capability", "capture.create",
+                            "--payload-file", str(sealed))
+    assert submitted.returncode != 0, submitted.stdout + submitted.stderr
+    body = json.loads(submitted.stdout)
+    assert body["error"]["code"] == "VALIDATION_FAILED", body
+    assert "PERIMETER-UNDECLARED" in body["error"]["message"]
+    assert "LearningOS/undeclared-probe" in body["error"]["message"]
+    assert "STALE_SNAPSHOT" not in submitted.stdout
+    after = {path for path in (mini_repo / "work/inbox").rglob("*")}
+    assert after == before, sorted(str(path) for path in after - before)
+    assert {path.name for path in
+            (mini_repo / "operations/transactions").glob("transaction-*.yaml")} \
+        == receipts_before
