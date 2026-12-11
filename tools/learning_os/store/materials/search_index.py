@@ -2088,14 +2088,20 @@ def _query_fts_hits(
     live_paths: Mapping[str, str],
     preferred_paths: Mapping[str, str] | None = None,
     scope_paths: set[str] | None = None,
-) -> tuple[bool, bool, list[dict[str, object]]]:
+) -> tuple[bool, bool, list[dict[str, object]], str]:
     """Run tiered FTS5 queries, group pages by outline section, page over groups.
 
     One scan of at most ``SCAN_PAGE_CAP`` candidate pages, whatever the
     window, so groups and their order are identical at every offset. A group
     is one document's section (or its explicit unsectioned group); it ranks at
     its best page, and the window is ``groups[offset : offset + limit]``.
-    Returns ``(has_more, scan_truncated, hits)``.
+
+    Returns ``(has_more, scan_truncated, hits, grouping_digest)``. The grouping
+    digest is the one part of the continuation state that can only be known
+    after the scan: which sections own which candidate pages. Re-harvesting a
+    document's outline changes that grouping without touching a single FTS row,
+    so a caller paging past offset 0 must be bound to it (the previous page's
+    window would otherwise mean different sections than this page's).
     """
     con = reader.connect()
     steps_taken = 0
@@ -2168,6 +2174,21 @@ def _query_fts_hits(
                 groups[group_key] = []
                 located[group_key] = (index, reason)
             groups[group_key].append(candidate)
+        # What the continuation is bound to: every group the scan produced,
+        # named by the section that owns it (title and page bounds included,
+        # so a re-harvest that keeps the index but moves a heading still
+        # changes the binding) or by its unsectioned reason.
+        grouping_rows: list[list[object]] = []
+        for (sha, _order), (index, reason) in located.items():
+            if index is None:
+                grouping_rows.append([sha, "unsectioned", reason or ""])
+            else:
+                section = outlines[sha].sections[index]
+                grouping_rows.append([sha, "section", section.title,
+                                      section.start_page, section.end_page])
+        grouping_digest = _observations_digest(
+            {"groups": sorted(grouping_rows, key=lambda row: json.dumps(row, sort_keys=True))}
+        )
 
         ordered_keys = list(groups)
         has_more = len(ordered_keys) > (offset + limit)
@@ -2218,7 +2239,7 @@ def _query_fts_hits(
                 span_pages=span_pages_for(page_no, listed),
             )
             hits.append(hit.to_dict())
-        return has_more, scan_truncated, hits
+        return has_more, scan_truncated, hits, grouping_digest
     except sqlite3.DatabaseError as exc:
         if budget_exceeded:
             raise WriteRefused(
@@ -2371,12 +2392,13 @@ def execute_search(
             "allowed": sorted(allowed_shas) if allowed_shas is not None else "*",
             "dead": sorted(effective_dead),
             "preferred": sorted((preferred_paths or {}).items()),
+            # The alias expansion changes the FTS expression itself, so a
+            # registry edit between pages would re-rank rows without any
+            # material moving; the route map changes the ``material`` label a
+            # hit reports. Both belong to what the caller observed.
+            "expansion": [list(names), list(expanded_concepts)],
+            "routes": sorted(live.route_sha_to_path.items()),
         }
-        observed_digest = _observations_digest(observations)
-        if expected_observations is not None and expected_observations != observed_digest:
-            raise ObservationsChanged(
-                "material or filters observed by this query changed between "
-                "pages; re-run from offset 0")
 
         freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
         coverage = _build_coverage_block(
@@ -2390,6 +2412,7 @@ def execute_search(
         )
 
         if allowed_shas is not None and not allowed_shas:
+            observations["grouping"] = _observations_digest({"groups": []})
             return SearchResult(
                 status="ok",
                 query=clean_query,
@@ -2400,11 +2423,11 @@ def execute_search(
                 coverage=coverage,
                 expansion=expansion,
                 scope=scope_block,
-                observations_sha256=observed_digest,
+                observations_sha256=_observations_digest(observations),
             )
 
         try:
-            has_more, scan_truncated, hits = _query_fts_hits(
+            has_more, scan_truncated, hits, grouping_digest = _query_fts_hits(
                 reader=reader,
                 repo_root=repo_root,
                 clean_query=clean_query,
@@ -2430,6 +2453,12 @@ def execute_search(
                 query=clean_query,
             )
 
+        observations["grouping"] = grouping_digest
+        observed_digest = _observations_digest(observations)
+        if expected_observations is not None and expected_observations != observed_digest:
+            raise ObservationsChanged(
+                "material, filters or section grouping observed by this query "
+                "changed between pages; re-run from offset 0")
         return SearchResult(
             status="ok",
             query=clean_query,
