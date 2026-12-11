@@ -2412,7 +2412,9 @@ def execute_search(
         )
 
         if allowed_shas is not None and not allowed_shas:
-            has_more, scan_truncated, hits = False, False, []
+            has_more = False
+            scan_truncated = False
+            hits: list[dict[str, object]] = []
             grouping_digest = _observations_digest({"groups": []})
         else:
             try:
