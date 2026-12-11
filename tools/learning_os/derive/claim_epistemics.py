@@ -121,11 +121,13 @@ def build_anchor(
     }
 
 
-def reverify_anchor(repo: Repo, anchor: Mapping[str, object]) -> None:
+def reverify_anchor(repo: Repo, anchor: Mapping[str, object]) -> dict[str, object]:
     """Refuse unless the pinned evidence still holds byte for byte right now.
 
     Used at every canonical write that carries an anchor: what was approved
-    at prepare must still be true at commit.
+    at prepare must still be true at commit. Returns the verifier's own
+    ``{status, extractor}`` for this anchor, so a writer can store the
+    server's admission record instead of the caller's.
     """
     rebuilt = build_anchor(
         repo, source_id=str(anchor.get("source_id")),
@@ -141,9 +143,12 @@ def reverify_anchor(repo: Repo, anchor: Mapping[str, object]) -> None:
                 f"{field}; the pinned evidence no longer matches the material")
     stored = anchor.get("admission_verification")
     status = stored.get("status") if isinstance(stored, Mapping) else None
-    if status != rebuilt["admission_verification"]["status"]:  # type: ignore[index]
+    record = rebuilt["admission_verification"]
+    assert isinstance(record, dict)
+    if status != record["status"]:
         raise ClaimEvidenceError(
             "anchor-mismatch", f"anchor {anchor.get('anchor_id')}: admission status differs")
+    return {"status": record["status"], "extractor": record["extractor"]}
 
 
 @dataclass(frozen=True)

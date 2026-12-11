@@ -26,6 +26,7 @@ from learning_os.app.gateway import read_content_bound_file
 from learning_os.app.handlers._shared import rewrite_frontmatter as _rewrite_frontmatter
 from learning_os.app.note_claim_admission import (
     claim_origin_problems,
+    origin_problems,
     resolve_claim_drafts,
 )
 from learning_os.app.proposal import Result, TransactionProposal
@@ -185,13 +186,20 @@ def _claim_schema_problems(root: Path, claims: Sequence[Mapping[str, object]]) -
 
 def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str, object]:
     role = str(data.get("role") or "reference")
+    # D-F2: the writers' role/origin rule, asked for the writer this role
+    # implies (reference notes come only from note.analysis.*, editable ones
+    # from note.create/note.revise), with the reason those writers refuse.
+    writer = "note.analysis.save" if role == "reference" else "note.create"
+    drafts = data["claims"]
+    role_problems = origin_problems(drafts if isinstance(drafts, list) else [],
+                                    role=role, writer=writer)
     binding: dict[str, object] | None = None
     if data.get("research_origins") is not None:
         binding = {"research_origins": copy.deepcopy(data["research_origins"])}
     try:
-        claims = resolve_claim_drafts(root, repo, binding, copy.deepcopy(data["claims"]))
+        claims = resolve_claim_drafts(root, repo, binding, copy.deepcopy(drafts))
     except WriteRefused as exc:
-        return {"admissible": False, "problems": [str(exc)], "claims": [],
+        return {"admissible": False, "problems": [*role_problems, str(exc)], "claims": [],
                 "rendered_markdown": None, "canonical_claims": []}
     # The same pure predicates admission runs: field shape and digests,
     # relation semantics against the private observation, and the note
@@ -203,8 +211,8 @@ def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str
     draft_meta: dict[str, object] = {"role": role, "claims": claims}
     if binding is not None:
         draft_meta["material_analysis"] = binding
-    problems: list[str] = list(claim_rules.claim_field_problems(
-        draft_meta, binding_required=False))
+    problems: list[str] = [*role_problems, *claim_rules.claim_field_problems(
+        draft_meta, binding_required=False)]
     problems.extend(claim_origin_problems(root, binding, claims))
     problems.extend(_claim_schema_problems(root, claims))
     source_id = data.get("source_id")

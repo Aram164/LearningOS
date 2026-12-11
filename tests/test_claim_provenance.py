@@ -8,6 +8,7 @@ real CLI and gateway; nothing here touches a live vault.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import shutil
@@ -908,6 +909,56 @@ def test_r2_c01_unchanged_binding_is_exempt_and_aliases_reverify(world, tmp_path
         "anchor_verification"] == "text-matched"
 
 
+FORGED_ADMISSION = {"extractor": "forged-extractor", "checked_at": "2020-01-01T00:00:00Z"}
+
+
+def _forged(anchor: dict) -> dict:
+    forged = copy.deepcopy(anchor)
+    forged["admission_verification"].update(FORGED_ADMISSION)
+    return forged
+
+
+def test_r2_c01_new_anchors_carry_the_servers_admission_record(world, tmp_path):
+    """D-F1: a claim or anchor note.revise adds stores the server's record, not the caller's."""
+    from learning_os.derive.validation import validate
+    from learning_os.store.loader import load_repo
+
+    _editable_claim(world, tmp_path)
+    draft = _draft_check(world, tmp_path, {"role": "synthesis", "claims": [
+        {"claim_id": "claim-ev-weights", "statement": "Expected value weights outcomes.",
+         "evidence": [_quote_evidence(), _quote_evidence("Demo study baseline.")]},
+        {"claim_id": "claim-baseline", "statement": "The demo study names a baseline.",
+         "evidence": [_quote_evidence("Demo study baseline.")]}]}, "c01-new-anchors")
+    assert draft["admissible"], draft
+    grown, added = draft["canonical_claims"]
+    server = {(anchor["anchor_sha256"]): dict(anchor["admission_verification"])
+              for claim in (grown, added) for anchor in claim["evidence_anchors"]}
+
+    meta, body = _anchor_view(world)
+    stored_first = meta["claims"][0]["evidence_anchors"][0]
+    # The existing claim keeps its historical anchor and gains a second one;
+    # a new claim arrives. Every new anchor carries a forged record.
+    grown["evidence_anchors"] = [stored_first, _forged(grown["evidence_anchors"][1])]
+    added["evidence_anchors"] = [_forged(added["evidence_anchors"][0])]
+    meta["claims"] = [grown, added]
+    body = body.split("<!-- los-claim:begin")[0] + "\n\n".join(
+        claim_rules.render_claim_block(claim) for claim in (grown, added)) + "\n"
+    revised = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-new-anchors")
+    assert revised.returncode == 0, revised.stdout + revised.stderr
+
+    stored, stored_body = _anchor_view(world)
+    assert stored_body == body
+    first, second = stored["claims"][0]["evidence_anchors"]
+    assert first == stored_first, "a historical record stays as it was admitted"
+    for anchor in (second, stored["claims"][1]["evidence_anchors"][0]):
+        record = anchor["admission_verification"]
+        assert record["extractor"] == server[anchor["anchor_sha256"]]["extractor"]
+        assert record["status"] == server[anchor["anchor_sha256"]]["status"]
+        assert record["checked_at"] != FORGED_ADMISSION["checked_at"], (
+            "the server stamps its own verification time")
+    assert not {i.code for i in validate(load_repo(world)) if i.severity == "E"}
+
+
 # ---------------------------------------------------------------------------
 # C02: referenced observations are not promotion
 # ---------------------------------------------------------------------------
@@ -1100,6 +1151,39 @@ def test_r2_c04_draft_rejects_what_admission_rejects(world, tmp_path):
                     "evidence": [_quote_evidence()]}]}, "c04-schema")
     assert too_long["admissible"] is False
     assert too_long["problems"]
+
+
+def test_r2_c04_editable_draft_with_an_origin_fails_like_note_create(world, tmp_path):
+    """D-F2: the draft check and the writers share one role/origin rule and reason."""
+    obs = _capture(world)
+    claims = [{"claim_id": "claim-o", "statement": "Expected value weights outcomes.",
+               "origin": {"observation_id": obs, "relation": "derived-from"},
+               "evidence": [_quote_evidence()]}]
+    draft = _draft_check(world, tmp_path, {
+        "role": "synthesis", "research_origins": [{"observation_id": obs}],
+        "claims": claims}, "c04-editable-origin")
+    assert draft["admissible"] is False, draft
+
+    note_id = "note-c04-editable-origin"
+    body_file = tmp_path / "body-c04.md"
+    body_file.write_text(f"# {note_id}\n", encoding="utf-8")
+    created = approved_v2_cli(
+        world, "note-create", "--note", json.dumps({
+            "id": note_id, "title": "Editable note with an origin", "role": "synthesis",
+            "path": f"knowledge/notes/mathematics/{note_id}.md", "claims": claims}),
+        "--body-file", str(body_file), "--body-file-sha256", file_sha256(body_file),
+        artifact_ids=[note_id], idempotency_key="c04-editable-origin")
+    refusal = _error(created)["message"]
+    assert "note.analysis.*" in refusal
+    assert any(problem in refusal for problem in draft["problems"]), (draft["problems"], refusal)
+
+    # The reference role, the analysis writers' role, still checks clean.
+    reference = _draft_check(world, tmp_path, {
+        "research_origins": [{"observation_id": obs}],
+        "claims": [{"claim_id": "claim-o", "origin": {"observation_id": obs,
+                                                      "relation": "preserves"}}]},
+        "c04-reference-origin")
+    assert reference["admissible"] is True, reference
 
 
 # ---------------------------------------------------------------------------

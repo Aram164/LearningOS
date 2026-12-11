@@ -419,22 +419,42 @@ def resolve_claim_drafts(
 
 
 def _reverify(repo: Repo, claims: Sequence[Mapping[str, object]],
-              unchanged: set[bytes] | None = None) -> None:
+              unchanged: set[bytes] | None = None,
+              historical: Mapping[str, set[bytes]] | None = None) -> bool:
     """Re-verify live bytes unless this exact binding was already admitted.
 
     The exemption is keyed on the whole stored binding (:func:`anchor_binding`),
     not on ``anchor_sha256``: the scientific identity deliberately excludes
     the material path and admission metadata, so only a byte-identical
     binding proves nothing changed about the physical evidence.
+
+    With ``historical`` (``{anchor_sha256: {admission record bytes}}``), the
+    admission record of every anchor whose record is not historical for its
+    identity is replaced by the server's own, stamped now (D-F1): the caller
+    never authors ``extractor`` or ``checked_at``. Returns whether any record
+    was replaced; the claims must then be mutable mappings.
     """
+    stamped = False
+    checked_at = iso_utc(observations.now())
     for claim in claims:
         for anchor in claim_rules.claim_anchors(claim):
             if unchanged is not None and claim_rules.anchor_binding_bytes(anchor) in unchanged:
                 continue
             try:
-                reverify_anchor(repo, anchor)
+                record = reverify_anchor(repo, anchor)
             except ClaimEvidenceError as exc:
                 raise _refuse(f"claim {claim.get('claim_id')}: {exc.reason}: {exc.message}") from exc
+            if historical is None:
+                continue
+            current = claim_rules.canonical_json_bytes(
+                _as_mapping(anchor.get("admission_verification")))
+            if current in historical.get(str(anchor.get("anchor_sha256")), set()):
+                continue
+            if not isinstance(anchor, dict):
+                raise TypeError("server-owned admission records need mutable anchors")
+            anchor["admission_verification"] = {**record, "checked_at": checked_at}
+            stamped = True
+    return stamped
 
 
 def _structural(meta: Mapping[str, object], body: str, site: str | None) -> None:
@@ -478,6 +498,33 @@ def admit_analysis_claims(root: Path, repo: Repo, meta: Mapping[str, object],
     verify_research_origins(root, binding, claims)
 
 
+def origin_permitted(role: object, *, writer: str) -> bool:
+    """Whether ``writer`` may store a claim ``origin`` in a note of ``role``.
+
+    The one role/origin rule (D-F2). Only the note.analysis.* writers promote
+    a research observation, and they write only reference notes; note.create
+    and note.revise never accept an origin, whatever the role. The draft
+    preflight asks on behalf of the writer the draft's role implies.
+    """
+    return writer.startswith("note.analysis.") and role == "reference"
+
+
+def origin_problems(items: Sequence[object], *, role: object, writer: str) -> list[str]:
+    """One refusal reason per claim (or claim draft) carrying a forbidden origin."""
+    if origin_permitted(role, writer=writer):
+        return []
+    return [f"claim {item.get('claim_id')}: only note.analysis.* may promote a research "
+            "observation (origin)"
+            for item in items if isinstance(item, Mapping) and item.get("origin") is not None]
+
+
+def refuse_forbidden_origins(items: Sequence[object], *, role: object, operation: str) -> None:
+    """Refuse the first claim (or claim draft) whose origin ``operation`` may not write."""
+    problems = origin_problems(items, role=role, writer=operation)
+    if problems:
+        raise _refuse(problems[0], f"{operation}.origin-tamper")
+
+
 def admit_created_claims(repo: Repo, meta: Mapping[str, object], body: str,
                          *, operation: str, verified: bool = False) -> None:
     """A new editable note from note.create (``verified``: anchors were just built)."""
@@ -485,11 +532,7 @@ def admit_created_claims(repo: Repo, meta: Mapping[str, object], body: str,
         return
     claims = claim_rules.note_claims(meta)
     _no_human_judgment(claims, f"{operation}.review-escalation")
-    for claim in claims:
-        if claim.get("origin") is not None:
-            raise _refuse(
-                f"claim {claim.get('claim_id')}: only note.analysis.* may promote a research "
-                "observation (origin)", f"{operation}.origin-tamper")
+    refuse_forbidden_origins(claims, role=meta.get("role"), operation=operation)
     _structural(meta, body, f"{operation}.claims-invalid")
     if not verified:
         _reverify(repo, claims)
@@ -548,13 +591,17 @@ def _old_admission_records(
 
 
 def admit_revised_claims(repo: Repo, before: Mapping[str, object],
-                         after: Mapping[str, object], body: str, *, operation: str) -> None:
-    """note.revise on a note that owns (or gains) claims: judgments are append-only."""
+                         after: Mapping[str, object], body: str, *, operation: str) -> bool:
+    """note.revise on a note that owns (or gains) claims: judgments are append-only.
+
+    Returns whether a new anchor's admission record in ``after`` was replaced
+    by the server's own (D-F1); the caller then re-renders the frontmatter.
+    """
     if _origins(before) != _origins(after):
         raise _refuse("research origins are fixed at promotion (note.analysis.* owns them)",
                       f"{operation}.origin-tamper")
     if "claims" not in before and "claims" not in after:
-        return
+        return False
     if (after.get("semantic_review") == "user-reviewed"
             and before.get("semantic_review") != "user-reviewed"):
         raise _refuse(
@@ -595,16 +642,15 @@ def admit_revised_claims(repo: Repo, before: Mapping[str, object],
     for claim_id, claim in new.items():
         if claim_id in old:
             continue
-        if claim.get("origin") is not None:
-            raise _refuse(f"claim {claim_id}: only note.analysis.* may promote a research "
-                          "observation (origin)", f"{operation}.origin-tamper")
+        refuse_forbidden_origins([claim], role=after.get("role"), operation=operation)
         problem = _supersession_problem(repo, claim)
         if problem is not None:
             raise _refuse(problem, f"{operation}.supersession-tamper")
         _no_human_judgment([claim], f"{operation}.review-escalation")
     _structural(after, body, f"{operation}.claims-invalid")
     unchanged = claim_rules.claim_anchor_bindings(list(old.values()))
-    _reverify(repo, list(new.values()), unchanged=unchanged)
+    return _reverify(repo, list(new.values()), unchanged=unchanged,
+                     historical=historical_admissions)
 
 
 # ---------------------------------------------------------------------------

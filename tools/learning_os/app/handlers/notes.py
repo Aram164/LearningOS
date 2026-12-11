@@ -21,6 +21,7 @@ from learning_os.app.note_claim_admission import (
     admit_created_claims,
     admit_revised_claims,
     check_new_claim_refs,
+    refuse_forbidden_origins,
     resolve_claim_drafts,
     resolve_claim_refs,
 )
@@ -217,8 +218,12 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
                                site=f"{ctx.operation}.invalid-answers")
     # R2-F02: judgments, origins and review state of a note's claims are not
     # this writer's to change; new evidence is re-verified on live bytes.
-    admit_revised_claims(repo, note.meta, meta, revised_body,
-                         operation=ctx.operation)
+    if admit_revised_claims(repo, note.meta, meta, revised_body,
+                            operation=ctx.operation):
+        # D-F1: a new anchor carries the server's admission record, not the
+        # caller's; every byte after the frontmatter is kept as submitted.
+        content_bytes = _rewrite_frontmatter(meta, content_bytes)
+        content = content_bytes.decode("utf-8")
     check_new_claim_refs(repo, note.meta, meta, operation=ctx.operation)
     binding = note.meta.get("material_analysis")
     if isinstance(binding, dict):
@@ -487,6 +492,11 @@ def _resolve_note_create(root: Path, repo, note: dict,
                 f"(allowed: {', '.join(sorted(EDITABLE_CLAIM_ROLES))})",
                 site="note.create.claims-invalid",
             )
+        # D-F2: the shared role/origin rule, before drafts resolve, so the
+        # refusal names the rule and matches claim.check --draft.
+        if isinstance(note["claims"], list):
+            refuse_forbidden_origins(note["claims"], role=meta["role"],
+                                     operation="note.create")
         meta["claims"] = resolve_claim_drafts(root, repo, None, note["claims"])
     if note.get("claim_refs") is not None:
         meta["claim_refs"] = resolve_claim_refs(
