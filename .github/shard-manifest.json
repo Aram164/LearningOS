@@ -24,6 +24,7 @@
    "tests/test_context_dossiers.py",
    "tests/test_contract_bundle.py",
    "tests/test_contract_rebump.py",
+   "tests/test_contract_recovery.py",
    "tests/test_coordination_revision.py",
    "tests/test_creation_capabilities.py",
    "tests/test_deep_audit_repairs.py",

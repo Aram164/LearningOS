@@ -121,6 +121,7 @@ GROUPS: dict[str, list[str]] = {
     "contracts": [
         "test_contract_bundle.py",
         "test_contract_differential.py",
+        "test_contract_recovery.py",
         "test_contract_register.py",
         "test_manifest_contract.py",
         "test_manifest_stages.py",
