@@ -794,6 +794,7 @@ commands:
         - path
         - binding
         - concepts
+        - claims
         required:
         - id
         - title
@@ -813,6 +814,12 @@ commands:
             items:
               type: string
             description: Concept ids or declared aliases naming what this analysis teaches; the handler stores the canonical ids, sorted and deduplicated, and refuses an unknown or ambiguous spelling.
+          claims:
+            type: array
+            min_items: 1
+            items:
+              type: object
+            description: Canonical claims per the claims record in system/schema/note.schema.json, as note-analysis-prepare resolved them from claim drafts (anchors verified against live bytes, claim_sha256 derived, no judgments).
   note.analysis.save_batch:
     handler: note_analysis_save_batch
     cli_command: note-analysis-save-batch

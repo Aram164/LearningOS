@@ -1088,6 +1088,8 @@ def _check_tolerant_success(result: dict, *, real_value: str) -> None:
 #: operation with such a case, including the two append-slices misses
 #: whose (bi) item 8 cases are now recorded (SPEC (bv) item 3).
 POINTER_SITE_CASE: dict[tuple[str, str], tuple[str, str]] = {
+    ("claim.review.record", "/properties/note_id"):
+        ("claim.review.record.unknown-note", "unknown-note"),
     ("practice.context", "/properties/item_id"):
         ("practice.context.unknown-item", "cli-unknown-item"),
     ("practice.context", "/properties/note_id"):
@@ -1256,6 +1258,7 @@ POINTER_SITE_CASE: dict[tuple[str, str], tuple[str, str]] = {
 #:   (SPEC (bz) item 1).
 #: No branch on an operation name remains in ``_canonical_message``.
 MESSAGE_FORM: dict[tuple[str, str], tuple[str, str]] = {
+    ("claim.review.record", "/properties/note_id"): ("legacy", "unknown note {miss}"),
     ("practice.context", "/properties/item_id"):
         ("template", "practice item"),
     ("practice.context", "/properties/note_id"): ("template", "note"),

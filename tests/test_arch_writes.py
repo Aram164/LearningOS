@@ -993,7 +993,19 @@ def _is_readonly_other_subprocess(
             ):
         return True
     if any(isinstance(e, ast.Starred) for e in elts):
-        return False
+        # The claim passage pipes pinned bytes to Poppler and reads stdout.
+        # Recognize only the optional layout flag and the exact stdin/stdout form.
+        layout = elts[1] if len(elts) == 8 else None
+        return (
+            rel == "tools/learning_os/store/materials/evidence_verify.py"
+            and strs == ["pdftotext", "-f", None, "-l", None, "-", "-"]
+            and isinstance(layout, ast.Starred)
+            and isinstance(layout.value, ast.IfExp)
+            and isinstance(layout.value.body, ast.List)
+            and [_str_const(e, env) for e in layout.value.body.elts] == ["-layout"]
+            and isinstance(layout.value.orelse, ast.List)
+            and not layout.value.orelse.elts
+        )
     head = PurePosixPath(strs[0]).name if strs and strs[0] is not None else None
     if head == "tmutil" and len(strs) == 2 and strs[1] in {"destinationinfo", "latestbackup"}:
         return True

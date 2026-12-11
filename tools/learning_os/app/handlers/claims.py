@@ -74,13 +74,17 @@ def _ref_status(repo: Repo, ref: Mapping[str, object]) -> dict[str, object]:
             "relation": ref.get("relation"), "status": status}
 
 
+def _anchor_page_key(anchor: Mapping[str, object]) -> tuple[str, str, object]:
+    locator = anchor.get("locator")
+    page = locator.get("page", locator.get("page_start")) if isinstance(locator, Mapping) else None
+    return str(anchor.get("source_id")), str(anchor.get("material_sha256")), page
+
+
 def _related(repo: Repo, note_id: str, claim: Mapping[str, object]) -> list[dict[str, object]]:
     """Other canonical claims that cite the same anchor or the same page, or this claim."""
     anchors = claim_rules.claim_anchors(claim)
     digests = {str(a.get("anchor_sha256")) for a in anchors}
-    pages = {(str(a.get("source_id")), str(a.get("material_sha256")),
-              (a.get("locator") or {}).get("page_start"))  # type: ignore[union-attr]
-             for a in anchors}
+    pages = {_anchor_page_key(anchor) for anchor in anchors}
     out: list[dict[str, object]] = []
     for other_id in sorted(repo.notes):
         other = repo.notes[other_id]
@@ -95,9 +99,7 @@ def _related(repo: Repo, note_id: str, claim: Mapping[str, object]) -> list[dict
             theirs = claim_rules.claim_anchors(candidate)
             if digests & {str(a.get("anchor_sha256")) for a in theirs}:
                 match = "same-anchor"
-            elif pages & {(str(a.get("source_id")), str(a.get("material_sha256")),
-                           (a.get("locator") or {}).get("page_start"))  # type: ignore[union-attr]
-                          for a in theirs}:
+            elif pages & {_anchor_page_key(anchor) for anchor in theirs}:
                 match = "same-page"
             else:
                 continue

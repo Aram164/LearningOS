@@ -61,7 +61,7 @@ def _without_stage6_choice(actual: dict) -> dict:
                          "ui-capability", "concept-create",
                          "source-topics-revise", "research-capture",
                          "research-search", "research-inspect",
-                         "research-recover"):
+                         "research-recover", "claim-check", "claim-review-record"):
                 actual["error"][key] = (
                     actual["error"][key]
                     .replace(f",{verb}", "")
@@ -572,7 +572,7 @@ def test_generated_parser_matches_baseline_structure():
                   "ui-capability", "concept-create",
                   "source-topics-revise", "research-capture",
                   "research-search", "research-inspect",
-                  "research-recover"):
+                  "research-recover", "claim-check", "claim-review-record"):
         assert added in live["subparsers"]
         live["order"].remove(added)
         live["subparsers"].pop(added)
@@ -614,6 +614,14 @@ def test_generated_parser_matches_baseline_structure():
     skip_action["help"] = backup_schema["properties"]["skip_plugin_state"]["description"]
     json_idx = next(i for i, a in enumerate(backup_actions) if a["dest"] == "json")
     backup_actions.insert(json_idx, skip_action)
+    # R2 adds a read-only layout flag to the material form of material-span.
+    material_actions = expected["subparsers"]["material-span"]["actions"]
+    extract_idx = next(i for i, a in enumerate(material_actions) if a["dest"] == "extract")
+    layout_action = copy.deepcopy(material_actions[extract_idx])
+    layout_schema = json.loads((REQUESTS_DIR / "material.span.schema.json").read_text(encoding="utf-8"))
+    layout_action.update(option_strings=["--layout"], dest="layout",
+                         help=layout_schema["properties"]["layout"]["description"])
+    material_actions.insert(extract_idx + 1, layout_action)
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -758,6 +766,11 @@ def test_corpus_parity():
                     recorded["namespace"].setdefault("skip_plugin_state", False)
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
+        if argv and argv[0] == "material-span":
+            if "namespace" in recorded:
+                recorded["namespace"]["layout"] = False
+            elif "error" in recorded:
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
             if recorded["namespace"] != actual["namespace"]:
                 failures.append(f"case {index} argv={argv}: namespace differs")
@@ -810,7 +823,7 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
     command = argv[0] if argv else ""
     additions = {"goal": {"authorize": False, "audit_file": None},
                  "route-patch": {"claim_evidence": None},
-                 "material-span": {"material": None, "file_sha256": None},
+                 "material-span": {"material": None, "file_sha256": None, "layout": False},
                  # Plan C: the hook-injected study scope.
                  "material-context": {"session": None},
                  # R07: canonical-only degraded backup flag.
@@ -838,6 +851,11 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
     (["goal", "lineage-stale:covers:route-demo@" + "a"*64, "--authorize"], "authorize", True),
     (["goal", "claims-audit:" + "a"*64, "--close", "--audit-file", "/scratch/audit.yaml", "--check"], "audit_file", "/scratch/audit.yaml"),
     (["route-patch", "unit-demo", "route-demo", "--changes", "{}", "--claim-evidence", "{}", "--check"], "claim_evidence", {}),
+    (["material-span", "--material", "example.pdf", "--pages", "pdf p. 11", "--extract", "--layout"], "layout", True),
+    (["claim-check", "--note", "note-demo"], "_operation", "claim.check"),
+    (["claim-review-record", "--note", "note-demo", "--expected-note-revision", "1",
+      "--claim", "claim-example", "--expected-claim-sha256", "sha256:" + "a" * 64,
+      "--expected-evidence-digest", "b" * 64, "--verdict", "supports"], "_operation", "claim.review.record"),
 ])
 def test_claim_surface_additions_parse_without_rewriting_historical_corpus(argv, field, value):
     import los

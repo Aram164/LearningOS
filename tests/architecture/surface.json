@@ -11276,7 +11276,7 @@
   "capabilities.read.schema.json": "2f5954b260d02f93171aec8dbddfdb0521a352a0cea7519e06050048a0c78bde",
   "capture.create.schema.json": "4d9e18d7a336c8d50d25d2a531c6906fe4bb5ba3706bcc04473b2a000e0f41db",
   "claim.check.schema.json": "e2902ce978ba249ac5c712e7dbdc04a5ccbb89a38ac0cf63ff68e268cbcf2c66",
-  "claim.review.record.schema.json": "b228783cdc453484ce1d057b86e492e3038a46348b0c72fd46f60b7ac58192dc",
+  "claim.review.record.schema.json": "e93c6084b39333d44596eda06a7e9e072c1d93d3a705db5d0dc579cc2fc5de2c",
   "cli.capability.schema.json": "4880b312714e424cd0166679ed729b457a2f79b34eb5c61d066369aec9979e49",
   "cli.ui-capability.schema.json": "7fe3e751c3c2bcc6036338da4500db4cf844d313818ec6fbf42c20c9740ac2e5",
   "collection.create.schema.json": "e99fac17baaa64f1e29622dc58f6ba9c36b9061cd9b5fb7be48de84da027c1a6",

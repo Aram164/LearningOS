@@ -222,7 +222,7 @@ def assessment_applicable(
     """
     return (
         assessment.get("claim_sha256") == claim_digest(claim)
-        and list(assessment.get("evidence_digests") or []) == evidence_digests(claim)
+        and assessment.get("evidence_digests") == evidence_digests(claim)
     )
 
 

@@ -18,7 +18,7 @@ them (R2-F02), not only for the review capability:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from learning_os.derive.claim_epistemics import (
@@ -340,14 +340,14 @@ def resolve_claim_drafts(
                         for anchor_id in sorted(loaded[str(origin_out["observation_id"])][1])]
         if not isinstance(evidence, list) or not evidence:
             raise _refuse(f"{label} needs at least one evidence item")
-        anchors = []
+        resolved_anchors = []
         for position, item in enumerate(evidence):
             try:
-                anchors.append(_anchor_from_draft(
+                resolved_anchors.append(_anchor_from_draft(
                     repo, item, f"{label} evidence {position}", checked_at, r1_anchors))
             except ClaimEvidenceError as exc:
                 raise _refuse(f"{label} evidence {position}: {exc.reason}: {exc.message}") from exc
-        claim["evidence_anchors"] = anchors
+        claim["evidence_anchors"] = resolved_anchors
         claim["assessments"] = []
         claim["claim_sha256"] = claim_rules.claim_digest(claim)
         out.append(claim)
@@ -500,7 +500,7 @@ def _cited_claim(repo: Repo, note_id: str, claim_id: str) -> Mapping[str, object
 
 
 def resolve_claim_refs(root: Path, repo: Repo, drafts: object, *, operation: str,
-                       revision_of) -> list[dict[str, object]]:
+                       revision_of: Callable[[str], int]) -> list[dict[str, object]]:
     """``{note_id, claim_id, relation}`` drafts pinned to the cited claim as it is now."""
     if not isinstance(drafts, list) or not drafts:
         raise _refuse("claim_refs must be a non-empty list", f"{operation}.claims-invalid")
@@ -527,10 +527,12 @@ def resolve_claim_refs(root: Path, repo: Repo, drafts: object, *, operation: str
 def check_new_claim_refs(repo: Repo, before: Mapping[str, object],
                          after: Mapping[str, object], *, operation: str) -> None:
     """A reference a revision adds must name a claim exactly as it is now."""
-    old = before.get("claim_refs") if isinstance(before.get("claim_refs"), list) else []
-    refs = after.get("claim_refs") if isinstance(after.get("claim_refs"), list) else []
-    for ref in refs or []:
-        if not isinstance(ref, Mapping) or ref in (old or []):
+    old = before.get("claim_refs")
+    refs = after.get("claim_refs")
+    if not isinstance(refs, list):
+        return
+    for ref in refs:
+        if not isinstance(ref, Mapping) or (isinstance(old, list) and ref in old):
             continue
         cited = _cited_claim(repo, str(ref.get("note_id")), str(ref.get("claim_id")))
         if cited is None or cited.get("claim_sha256") != ref.get("claim_sha256"):

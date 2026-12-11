@@ -227,9 +227,10 @@ def claim_status(
     else:
         identity = "registered-member"
         fresh = _worst(list(freshness or []), _FRESHNESS_ORDER)
+        admission = [anchor.get("admission_verification") for anchor in anchors]
         verification = _worst([
-            str((a.get("admission_verification") or {}).get("status"))  # type: ignore[union-attr]
-            for a in anchors], _ANCHOR_ORDER)
+            str(item.get("status")) if isinstance(item, Mapping) else "unverified"
+            for item in admission], _ANCHOR_ORDER)
     verdict, assessor = claim_rules.scientific_support(claim)
     stale = [item.get("assessment_id") for item in claim_rules.assessments(claim)
              if not claim_rules.assessment_applicable(item, claim)]
