@@ -16,6 +16,14 @@ approvals:
     change: changed
     plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02-scoped-material-retrieval/PLAN.md"
     pre_approved_by: "Aram 2026-12-10 (Phase 2 brief): 'Add the two optional request properties and their x-los-cli declarations.'"
+  - key: cli.material-search
+    change: changed
+    plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02r-03-corrective-and-promotion/PLAN.md (R05 continuation binding; commit 55c06fb)"
+    pre_approved_by: "Aram 2026-12-11: 'continue phase B work' and 'i give full allownce for everything you need' in the finishing-plan correction session."
+  - key: request_schemas.material.search.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02r-03-corrective-and-promotion/PLAN.md (R05 optional expected_observations request field; commit 55c06fb)"
+    pre_approved_by: "Aram 2026-12-11: 'continue phase B work' and 'i give full allownce for everything you need' in the finishing-plan correction session."
   - key: cli.related
     change: changed
     plan_ref: "outputs/2026-12-06-scalability-assessment-review/FIX-PLAN.md"

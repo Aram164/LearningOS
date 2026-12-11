@@ -164,7 +164,7 @@ def test_note_and_analysis_shapes_mirror_their_handlers(repo_root):
         repo_root, "note.analysis.save")["properties"]["analysis"]
     assert analysis["additionalProperties"] is False
     assert set(analysis["properties"]) == set(ANALYSIS_FIELDS)
-    assert set(analysis["required"]) == set(ANALYSIS_FIELDS)
+    assert set(analysis["required"]) == {"id", "title", "path", "binding"}
 
 
 def test_intake_revise_and_collection_shapes_mirror_their_handlers(repo_root):

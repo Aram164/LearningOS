@@ -264,6 +264,12 @@ def test_inventory_digest_representations():
             assert "pattern" not in node, row
             assert validator.is_valid("sha256:" + "ab" * 32) is True, row
             assert validator.is_valid("ab" * 32) is True, row
+        elif key == ("material.card.read", "/properties/file_sha256"):
+            assert node.get("pattern") == "^(sha256:)?[a-f0-9]{64}$", row
+            assert validator.is_valid("sha256:" + "ab" * 32), row
+            assert validator.is_valid("ab" * 32), row
+            assert not validator.is_valid("sha256:" + "ab" * 31), row
+            assert not validator.is_valid("sha256:" + "zz" * 32), row
         else:
             # No inventory pointer is the bare-only recorded_source_digest;
             # every other digest inventory pointer keeps prefixed.
