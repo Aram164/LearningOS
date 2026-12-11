@@ -305,6 +305,38 @@
             }
           }
         },
+        "reading_origin": {
+          "description": "The private reading card this analysis promoted, named exactly: which stored version of which card, and the digest of that version's stored bytes. Admission verifies every clause and refuses a card that is missing, altered, unsettled, ambiguous, or written against material whose bytes no longer hash to this binding's recorded digest.",
+          "type": "object",
+          "required": [
+            "card",
+            "version",
+            "record_sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "card": {
+              "description": "The card handle: 16 hex characters of the material digest plus the inclusive physical page range.",
+              "type": "string",
+              "pattern": "^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$"
+            },
+            "version": {
+              "description": "The stored version that was promoted, never a newer neighbour.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "record_sha256": {
+              "description": "sha256 of the exact stored bytes of that card version, as material-card reports it.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "material": {
+              "description": "The card's own materials-relative path, present only when it differs from this binding's material; it never names a file outside the binding's registered source.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         "frozen_input_sha256": {
           "description": "sha256 of the frozen input bytes this note body preserves.",
           "type": "string",

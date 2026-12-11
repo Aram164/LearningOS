@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 70
-schema_fingerprint: sha256:394f9f6ddbef190bbfecf73a8679c4d6c3eecfee3017dc9a8cda822a9dd34d22
+contract_version: 71
+schema_fingerprint: sha256:fe1d7e58530317fed4fe76a733bbd56f601854d377821f0849b68e4b95aa0c43
 record_schemas: 39
 history:
 - version: 1
@@ -505,3 +505,10 @@ history:
     readable.
   migration: null
   fixture: tests/fixtures/formats/v70/
+- version: 71
+  adopted: '2026-12-11'
+  note: 'Additive: note material_analysis may carry reading_origin (the exact private
+    reading-card version and its stored-byte digest a promoted analysis came from);
+    existing records remain valid and no migration is required'
+  migration: null
+  fixture: tests/fixtures/formats/v71/

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://learningos.local/contracts/manifest-v22.schema.json",
-  "title": "LearningOS atomic manifest v22",
+  "$id": "https://learningos.local/contracts/manifest-v23.schema.json",
+  "title": "LearningOS atomic manifest v23",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -1041,6 +1041,34 @@
                 }
               }
             },
+            "reading_origin": {
+              "description": "The private reading card this analysis promoted, named exactly: which stored version of which card, and the digest of that version's stored bytes.",
+              "type": "object",
+              "required": [
+                "card",
+                "version",
+                "record_sha256"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "card": {
+                  "type": "string",
+                  "pattern": "^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "record_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "material": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
             "frozen_input_sha256": {
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
@@ -1119,6 +1147,28 @@
         },
         "deprecated": {
           "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "domain_hints": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "description_evidence": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/evidence_binding"
+          }
+        },
+        "replaced_by": {
+          "type": "string",
+          "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$"
         }
       }
     },
@@ -1714,7 +1764,7 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "contract_version": {
-          "const": 22
+          "const": 23
         },
         "generated_at": {
           "type": "string"
