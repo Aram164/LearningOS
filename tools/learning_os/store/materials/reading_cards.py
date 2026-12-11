@@ -547,22 +547,23 @@ class ReadingStore:
             raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
         if not isinstance(value, dict):
             raise ReadingStoreError(f"reading-store record is not an object: {path}")
+        self._validate_record(value)
         return value
 
     def _load(self, path: Path) -> dict[str, object]:
         return self._parse_stored(path, self._stored_bytes(path))
 
-    def _validated(self, record: dict[str, object]) -> str:
+    def _validate_record(self, record: dict[str, object]) -> None:
         from learning_os.store.contracts.json_schema import validate_contract
 
         try:
             validate_contract(self.core_root, SCHEMA_NAME, record)
         except ValueError as exc:
             raise ReadingStoreError(str(exc)) from exc
-        return _record_bytes(record).decode("utf-8")
 
     def _write_op(self, relative: str, record: dict[str, object]) -> dict[str, object]:
-        return {"op": "write", "path": relative, "data": self._validated(record)}
+        self._validate_record(record)
+        return {"op": "write", "path": relative, "data": _record_bytes(record).decode("utf-8")}
 
     # ----------------------------------------------------------------- reads
 
@@ -1022,7 +1023,7 @@ class ReadingStore:
         line = {"record": "log", "schema_version": 1, "at": _iso(now), "session": session,
                 "entry": row["entry"], "outcome": outcome,
                 "card_version": card["version"] if card else None, "from_session": None}
-        self._validated(dict(line, key="0" * 64))
+        self._validate_record(dict(line, key="0" * 64))
         return [
             self._write_op(f"settled/{row['entry']}.json", closed),
             {"op": "delete", "path": f"pending/{row['entry']}.json"},
@@ -1080,7 +1081,7 @@ class ReadingStore:
                         "recorded_source_digest": digest,
                         "inspected_range": {"start": obs_start, "end": obs_end},
                     }
-                    self._validated(dict(line, key="0" * 64))
+                    self._validate_record(dict(line, key="0" * 64))
                     seed = f"{entry_name}\0observed\0{hop}\0{digest}\0{obs_start}\0{obs_end}"
                     operations.append({
                         "op": "append",
@@ -1355,7 +1356,7 @@ class ReadingStore:
                 line = {"record": "log", "schema_version": 1, "at": _iso(moment),
                         "session": session, "entry": row["entry"], "outcome": "adopted",
                         "card_version": None, "from_session": other}
-                self._validated(dict(line, key="0" * 64))
+                self._validate_record(dict(line, key="0" * 64))
                 hop = f"{row['entry']}\0adopted\0{other}\0{len(adopted_from)}"
                 operations.append({
                     "op": "append", "path": f"log/{session}.jsonl", "line": line,

@@ -556,26 +556,6 @@ def _observation_preserved(body: bytes, paraphrase: str) -> bool:
     return wanted in _collapsed_paragraphs(body)
 
 
-def _settled_entry(store: ReadingStore, card: str, version: int
-                   ) -> dict | None:
-    """The settled entry whose settlement named this exact card version.
-
-    The entry is returned rather than only its settlement block because
-    admission also needs ``adopted_from``: a session that adopted the writing
-    session may legitimately settle that session's card, and only the entry
-    records whether the adoption happened.
-    """
-    for entry in store.entries(settled=True):
-        settlement = entry.get("settlement") or {}
-        if not isinstance(settlement, dict):
-            continue
-        named = settlement.get("card") or {}
-        if isinstance(named, dict) and named.get("card") == card \
-                and named.get("version") == version:
-            return entry
-    return None
-
-
 def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None:
     """Verify a promoted analysis's cited reading card, clause by clause.
 
@@ -616,7 +596,8 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
                     f"reading_origin names card {card!r} version {version}, "
                     "which the private store does not hold")
             record, raw = stored
-            entry = _settled_entry(store, card, version)
+            written = record.get("written") or {}
+            entry, settled = store.entry(str(written.get("entry") or ""))
     except ReadingStoreError as exc:
         raise WriteRefused(
             f"the cited reading card does not resolve: {exc}") from exc
@@ -661,12 +642,14 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
     _check_promotion_material(
         root, repo, str(binding.get("source_id") or ""), card_material,
         str(binding.get("material") or ""))
-    if entry is None:
+    settlement = (entry or {}).get("settlement") or {}
+    if not settled or entry is None or settlement.get("card") != {
+        "card": card, "version": version,
+    }:
         raise WriteRefused(
             f"card {card!r} version {version} was never settled into a saved "
             "entry; a promotion cites an observation the learner kept, so "
             "settle it with material-card-settle first")
-    settlement = entry.get("settlement") or {}
     if settlement.get("outcome") != "saved":
         raise WriteRefused(
             f"card {card!r} version {version} was settled as "
@@ -676,7 +659,6 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
         raise WriteRefused(
             "that settlement was covered by another card, so it does not "
             "stand as its own observation")
-    written = record.get("written") or {}
     writer = str(written.get("session") or "")
     settled_by = str(settlement.get("session") or "")
     adopted = [str(item) for item in entry.get("adopted_from") or []]
@@ -685,9 +667,19 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
             f"card {card!r} was settled by session {settled_by!r}, which "
             f"neither wrote it ({writer!r}) nor adopted that session; the "
             "observation is not that session's to promote")
-    if written.get("entry") != entry.get("entry"):
+    expected_entry = {
+        "entry": written.get("entry"),
+        "session": settled_by,
+        "state": "settled",
+        "recorded_source_digest": recorded,
+        "inspected_range": record["inspected_range"],
+        "material": card_material,
+    }
+    mismatches = [field for field, value in expected_entry.items() if entry.get(field) != value]
+    if mismatches:
         raise WriteRefused(
-            "the settled entry is not the entry the card was written from")
+            "the settled entry disagrees with the card's writing entry: "
+            + ", ".join(mismatches))
     if not _observation_preserved(body, str(record.get("paraphrase") or "")):
         raise WriteRefused(
             "the note body does not preserve the card's observation: the "

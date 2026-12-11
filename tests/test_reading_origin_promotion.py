@@ -394,6 +394,55 @@ def test_a_settlement_by_a_session_that_neither_wrote_nor_adopted_refuses(world)
     _refused(_save(world, _body(), binding, "foreign-session"), "neither wrote it")
 
 
+def test_schema_invalid_card_refuses_exact_read_and_promotion(world):
+    card = _keep_card(world)
+    binding = _binding(world, _card_read(world, card["card"], version=1))
+    path = next((store_root(world) / "cards").rglob("v1.json"))
+    record = json.loads(path.read_bytes())
+    del record["review"]
+    raw = json.dumps(record).encode()
+    path.write_bytes(raw)
+    binding["reading_origin"]["record_sha256"] = hashlib.sha256(raw).hexdigest()
+
+    read = _los(world, "material-card", card["card"], "--version", "1",
+                "--session", SESSION)
+    settlement = _save(world, _body(), binding, "invalid-card-schema")
+    _refused(read, "Private reading memory record contract violation")
+    _refused(settlement, "does not resolve")
+    assert not (world / NOTE_PATH).exists()
+
+
+def test_promotion_cannot_use_a_settlement_stored_under_another_entry(world):
+    card = _keep_card(world)
+    binding = _binding(world, _card_read(world, card["card"], version=1))
+    path = next((store_root(world) / "settled").glob("rd-*.json"))
+    path.rename(path.with_name("rd-" + "0" * 16 + ".json"))
+
+    result = _save(world, _body(), binding, "settlement-at-wrong-path")
+    _refused(result, "was never settled")
+    assert not (world / NOTE_PATH).exists()
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("entry", "rd-" + "0" * 16),
+    ("recorded_source_digest", "1" * 64),
+    ("inspected_range", {"start": 2, "end": 4}),
+    ("material", "_unsorted/review/other.pdf"),
+    ("session", OTHER_SESSION),
+])
+def test_promotion_requires_settlement_to_match_the_writing_entry(world, field, value):
+    card = _keep_card(world)
+    binding = _binding(world, _card_read(world, card["card"], version=1))
+    path = next((store_root(world) / "settled").glob("rd-*.json"))
+    entry = json.loads(path.read_bytes())
+    entry[field] = value
+    path.write_text(json.dumps(entry), encoding="utf-8")
+
+    result = _save(world, _body(), binding, "incoherent-settlement")
+    _refused(result, "the settled entry disagrees")
+    assert not (world / NOTE_PATH).exists()
+
+
 # --------------------------------------------------------------------------- 5
 
 def test_a_source_changed_after_preparation_refuses(world):
