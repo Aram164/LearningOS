@@ -433,6 +433,33 @@ def pdf_layout_text(content: bytes, first: int, last: int) -> str | None:
     return "".join(pages)
 
 
+def pdf_layout_pages(content: bytes, *, timeout: float = 600.0) -> list[str] | None:
+    """Layout-preserving text of every physical page, from one pdftotext run.
+
+    The same extractor and flags as :func:`pdf_layout_text`, read from stdin,
+    but one process for the whole document: the per-page form pipes the whole
+    file once per page, which is quadratic over a corpus. Pages are split on
+    pdftotext's form feeds; ``pages[0]`` is physical page 1. None when
+    pdftotext is absent, fails or times out.
+    """
+    try:
+        proc = subprocess.run(
+            ["pdftotext", "-layout", "-", "-"],
+            input=content,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    pages = proc.stdout.decode("utf-8", errors="replace").split("\f")
+    if pages and not pages[-1].strip():
+        pages.pop()
+    return pages
+
+
 def _contains_token_sequence(haystack: str, needle: str) -> bool:
     """Check token-bounded presence after NFC/whitespace normalization."""
     norm_haystack = normalize_quote(haystack)

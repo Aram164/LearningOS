@@ -32,6 +32,7 @@ runtime coverage; the exact roots and historical allowlist live in
 | `generate_capability_schemas.py` | supported maintenance | Rebuilds capability payload schemas after an approved CLI contract change (`--check` compares instead of writing). |
 | `release_pair_receipt.py` | supported release tool | Produces or verifies exact Core/UI release evidence. |
 | `stress_check.py` | supported deep gate | Explicit, expensive local stress checks; not a routine edit gate. |
+| `retrieval_benchmark.py` | bounded evaluation tool | Offline retrieval benchmark (R3): scores retrieval arms over a gold query set against one world, one table per run; `--aggregate-only` prints only aggregates and the EVALUATION-PROTOCOL §2.3 default decision. Reads the world; writes only `--out`. |
 | `codex_obsidian.py` | compatibility/security adapter | Fail-closed wrapper retained for the existing Agentic Copilot boundary. |
 | `assemble_lecture_study_maps.py` | bounded authoring tool | Builds review drafts from already-authored maps; never a general canonical writer. |
 | `build_materials_index.py` | bounded materials maintenance | Builds plain-text material catalogues; its HTML surface is retired unless explicitly requested. |

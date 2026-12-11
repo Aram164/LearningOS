@@ -42,6 +42,7 @@ from learning_os.domain.material_inventory import render_manifest  # noqa: E402
 from learning_os.store.loading import load_repo  # noqa: E402
 from learning_os.store.materials import search_index  # noqa: E402
 from learning_os.store.materials.search_index import (  # noqa: E402
+    SCHEMA_VERSION,
     OutlineSection,
     build_tiered_queries,
     check_index_integrity,
@@ -350,7 +351,7 @@ def test_missing_meta_and_incompatible_schema_or_tokenizer(tmp_path: Path) -> No
 
     # 3. Database with wrong tokenizer -> index_incompatible
     con = sqlite3.connect(str(db_incompat))
-    con.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version';")
+    con.execute("UPDATE meta SET value = ? WHERE key = 'schema_version';", (str(SCHEMA_VERSION),))
     con.execute("UPDATE meta SET value = 'porter' WHERE key = 'tokenizer';")
     con.commit()
     con.close()

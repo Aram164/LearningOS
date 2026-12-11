@@ -26,7 +26,7 @@ import sqlite3
 import stat
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -44,6 +44,11 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_wri
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.layout import PathBoundaryError
 from learning_os.store.loading import load_repo
+from learning_os.store.materials.document_blocks import (
+    BLOCK_ATTRIBUTION,
+    Block,
+    hit_blocks,
+)
 from learning_os.store.materials.resolution import (
     MaterialPathError,
     open_material_relpath,
@@ -61,6 +66,7 @@ __all__ = [
     "GenerationError",
     "INDEX_TOKENIZER",
     "IndexReader",
+    "LAYOUT_PARSED",
     "MAX_BINDINGS_RETURNED",
     "MAX_QUERY_LENGTH",
     "MAX_QUERY_TERMS",
@@ -72,6 +78,7 @@ __all__ = [
     "OUTLINE_TOP_DIR",
     "OutlineRecord",
     "OutlineSection",
+    "RESPONSE_SCHEMA_VERSION",
     "SCAN_PAGE_CAP",
     "SCHEMA_VERSION",
     "SEARCH_TOP_DIR",
@@ -102,7 +109,8 @@ __all__ = [
     "sanitize_fts5_term",
 ]
 
-SCHEMA_VERSION = 1
+# 2 (R3.1): layout blocks (page_blocks, doc_layout) and structure coverage.
+SCHEMA_VERSION = 2
 INDEX_TOKENIZER = "unicode61 remove_diacritics 2"
 DEFAULT_SEARCH_LIMIT = 10
 MAX_SEARCH_LIMIT = 50
@@ -159,8 +167,15 @@ REQUIRED_META_KEYS = frozenset(
         "pages_indexed",
         "pages_without_text",
         "pages_total",
+        "block_parser",
+        "structured_pages",
+        "fallback_pages",
     }
 )
+LAYOUT_PARSED = "parsed"
+# The response contract's own version. It was SCHEMA_VERSION until R3.1, whose
+# storage bump changed the response only additively (blocks, structure_coverage).
+RESPONSE_SCHEMA_VERSION = 1
 
 # High-frequency grammatical function words (German & English)
 # Kept identical to the validated Stage-3c benchmark (fts5_reranker.py:20)
@@ -640,6 +655,7 @@ class SearchHit:
     pages: list[int] = field(default_factory=list)
     pages_total: int = 0
     span_pages: str = ""
+    blocks: list[dict[str, object]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -660,6 +676,10 @@ class SearchHit:
             "pages": self.pages,
             "pages_total": self.pages_total,
             "span_pages": self.span_pages,
+            # R3.1 / D-R3-5: where a label is printed, never which values
+            # belong to it; never input to claim admission.
+            "blocks": self.blocks,
+            "block_attribution": BLOCK_ATTRIBUTION if self.blocks else None,
         }
 
 
@@ -678,10 +698,11 @@ class SearchResult:
     scan_truncated: bool = False
     scope: dict[str, object] | None = None
     observations_sha256: str | None = None
+    structure_coverage: dict[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": RESPONSE_SCHEMA_VERSION,
             "contract": "material-search-v1",
             "status": self.status,
             "query": self.query,
@@ -699,6 +720,8 @@ class SearchResult:
                 out["scope"] = self.scope
             out["expansion"] = self.expansion
             out["scan_truncated"] = self.scan_truncated
+            if self.structure_coverage is not None:
+                out["structure_coverage"] = self.structure_coverage
             if self.observations_sha256 is not None:
                 out["observations_sha256"] = self.observations_sha256
         else:
@@ -1023,6 +1046,7 @@ class IndexReader:
         self.files: dict[str, FileStatSnapshot] = {}
         self.cache_records: dict[str, tuple[int, int]] = {}
         self.excluded: list[ExcludedRecord] = []
+        self.layout: dict[str, str] = {}
 
     def connect(self) -> sqlite3.Connection:
         if self._con is not None:
@@ -1045,24 +1069,15 @@ class IndexReader:
                     )
                 meta[k] = v
 
-            if not REQUIRED_META_KEYS.issubset(meta.keys()):
-                missing = sorted(REQUIRED_META_KEYS - meta.keys())
+            # Version and tokenizer first: an index another schema built lacks
+            # this schema's keys, and that is "rebuild", not "corrupt".
+            if "schema_version" not in meta or "tokenizer" not in meta:
                 raise GenerationError(
                     "index_corrupt",
-                    f"Index metadata table is missing required keys: {', '.join(missing)}",
+                    "Index metadata table is missing schema_version or tokenizer.",
                 )
-
             try:
                 schema_ver = int(meta["schema_version"])
-                for int_key in (
-                    "documents_indexed",
-                    "documents_total",
-                    "documents_without_text",
-                    "pages_indexed",
-                    "pages_without_text",
-                    "pages_total",
-                ):
-                    int(meta[int_key])
             except ValueError as exc:
                 raise GenerationError(
                     "index_corrupt", "Index metadata contains invalid numeric values."
@@ -1081,6 +1096,30 @@ class IndexReader:
                     f"Search index tokenizer mismatch: expected {INDEX_TOKENIZER!r}, got {meta['tokenizer']!r}. "
                     "Rebuild with `python tools/build_material_search_index.py`.",
                 )
+
+            if not REQUIRED_META_KEYS.issubset(meta.keys()):
+                missing = sorted(REQUIRED_META_KEYS - meta.keys())
+                raise GenerationError(
+                    "index_corrupt",
+                    f"Index metadata table is missing required keys: {', '.join(missing)}",
+                )
+
+            try:
+                for int_key in (
+                    "documents_indexed",
+                    "documents_total",
+                    "documents_without_text",
+                    "pages_indexed",
+                    "pages_without_text",
+                    "pages_total",
+                    "structured_pages",
+                    "fallback_pages",
+                ):
+                    int(meta[int_key])
+            except ValueError as exc:
+                raise GenerationError(
+                    "index_corrupt", "Index metadata contains invalid numeric values."
+                ) from exc
 
             docs: dict[str, DocRecord] = {}
             cur.execute(
@@ -1124,9 +1163,15 @@ class IndexReader:
                     )
                 )
 
+            layout: dict[str, str] = {}
+            cur.execute("SELECT sha256, status FROM doc_layout;")
+            for row in cur.fetchall():
+                layout[str(row[0])] = str(row[1])
+            cur.execute("SELECT 1 FROM page_blocks LIMIT 0;")
             cur.execute("SELECT 1 FROM material_fts LIMIT 0;")
 
             self.meta = meta
+            self.layout = layout
             self.docs = docs
             self.files = files
             self.cache_records = cache_records
@@ -1149,6 +1194,30 @@ class IndexReader:
             raise GenerationError(
                 "index_corrupt", f"Cannot open or validate search index: {exc}"
             ) from exc
+
+    def page_blocks(self, sha: str, page_no: int) -> list[Block]:
+        """The layout blocks the index holds for one physical page (R3.1)."""
+        con = self.connect()
+        rows = con.execute(
+            "SELECT block_id, block_kind, label, text_snippet FROM page_blocks "
+            "WHERE sha256 = ? AND page_no = ? ORDER BY block_id;", (sha, page_no)
+        ).fetchall()
+        return [Block(page_no, str(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows]
+
+    def structure_coverage(self, shas: Iterable[str] | None) -> dict[str, object]:
+        """Pages whose document was layout-parsed vs pages searched as plain prose.
+
+        ``shas`` is the searched set (``None``: every indexed document). Only
+        documents the index holds count; labels stay layout heuristics.
+        """
+        chosen = self.docs if shas is None else {
+            sha: self.docs[sha] for sha in shas if sha in self.docs}
+        structured = sum(doc.pages_total for sha, doc in chosen.items()
+                         if self.layout.get(sha) == LAYOUT_PARSED)
+        total = sum(doc.pages_total for doc in chosen.values())
+        return {"structured_pages": structured, "fallback_pages": total - structured,
+                "parser": self.meta.get("block_parser", ""),
+                "attribution": BLOCK_ATTRIBUTION}
 
     def close(self) -> None:
         if self._con is not None:
@@ -2142,6 +2211,7 @@ def _query_fts_hits(
 
     raw_candidates: list[tuple[int, str, int, float, str]] = []
     seen_keys: set[tuple[str, int]] = set()
+    block_terms = _content_words(normalize_query_terms(clean_query))
 
     try:
         for _tier_name, fts_expr in build_tiered_queries(clean_query, extra_names):
@@ -2237,6 +2307,7 @@ def _query_fts_hits(
                 pages=listed,
                 pages_total=len(members),
                 span_pages=span_pages_for(page_no, listed),
+                blocks=hit_blocks(reader.page_blocks(sha, page_no), block_terms),
             )
             hits.append(hit.to_dict())
         return has_more, scan_truncated, hits, grouping_digest
@@ -2462,6 +2533,12 @@ def execute_search(
             scan_truncated=scan_truncated,
             scope=scope_block,
             observations_sha256=observed_digest,
+            # Over the documents this answer searched, not the whole index.
+            structure_coverage=reader.structure_coverage(
+                allowed_shas
+                if allowed_shas is not None
+                else (sha for sha in reader.docs if sha not in effective_dead)
+            ),
         )
     finally:
         reader.close()

@@ -19,6 +19,7 @@ import argparse
 import datetime as _dt
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ import shutil
 import sqlite3
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -43,9 +45,16 @@ from learning_os.store.fs import (  # noqa: E402
     sync_directory,
     sync_fd,
 )
+from learning_os.store.materials.document_blocks import (  # noqa: E402
+    BLOCK_PARSER,
+    Block,
+    parse_document_blocks,
+)
+from learning_os.store.materials.evidence_verify import pdf_layout_pages  # noqa: E402
 from learning_os.store.materials.resolution import sha256_file  # noqa: E402
 from learning_os.store.materials.search_index import (  # noqa: E402
     INDEX_TOKENIZER,
+    LAYOUT_PARSED,
     SCHEMA_VERSION,
     DocRecord,
     ExcludedRecord,
@@ -60,6 +69,12 @@ from learning_os.store.materials.search_index import (  # noqa: E402
 
 BATCH_SIZE = 5000
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+# Layout parsing runs one pdftotext process per document; bound how many run
+# at once (DEVELOPER.md rule on bounded concurrency).
+LAYOUT_WORKERS = 4
+LAYOUT_NO_FILE = "no-live-file"
+LAYOUT_UNAVAILABLE = "layout-unavailable"
+LAYOUT_PAGE_MISMATCH = "page-count-mismatch"
 
 
 def _read_raw_material_path(idx_file: Path) -> str:
@@ -139,6 +154,112 @@ def _is_already_current(
         return True, dict(reader.meta)
     finally:
         reader.close()
+
+
+def _previous_layouts(repo_root: Path, base_dir: Path) -> dict[str, list[Block]]:
+    """Parsed blocks of the newest published generation built by this block parser.
+
+    Blocks are a function of a document's bytes, so a digest parsed before
+    is reused instead of running pdftotext again; that includes the file a
+    ``--force`` rebuild is about to replace, since the build writes a
+    temporary file first. A generation that cannot be opened, or that another
+    schema or parser built, contributes nothing.
+    """
+    candidates: list[tuple[int, str, Path]] = []
+    for entry in base_dir.glob("index-*.sqlite3"):
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        try:
+            candidates.append((entry.stat().st_mtime_ns, entry.name, entry))
+        except OSError:
+            continue
+    for _mtime, _name, path in sorted(candidates, reverse=True):
+        try:
+            reader = open_index(repo_root, index_path=path)
+        except GenerationError:
+            continue
+        try:
+            if reader.meta.get("block_parser") != BLOCK_PARSER:
+                continue
+            parsed: dict[str, list[Block]] = {
+                sha: [] for sha, status in reader.layout.items() if status == LAYOUT_PARSED
+            }
+            rows = reader.connect().execute(
+                "SELECT sha256, page_no, block_id, block_kind, label, text_snippet "
+                "FROM page_blocks ORDER BY sha256, page_no, block_id;"
+            )
+            for sha, page_no, block_id, kind, label, snippet in rows:
+                if sha in parsed:
+                    parsed[sha].append(
+                        Block(int(page_no), str(block_id), str(kind), str(label), str(snippet))
+                    )
+            return parsed
+        except sqlite3.Error:
+            continue
+        finally:
+            reader.close()
+    return {}
+
+
+def _parse_layout(sha: str, pages_total: int, abs_path: Path) -> tuple[str, int, list[Block]]:
+    """``(status, layout_pages, blocks)`` for one document's live bytes."""
+    try:
+        content = abs_path.read_bytes()
+    except OSError:
+        return LAYOUT_NO_FILE, 0, []
+    if hashlib.sha256(content).hexdigest() != sha:
+        return LAYOUT_NO_FILE, 0, []
+    pages = pdf_layout_pages(content)
+    if pages is None:
+        return LAYOUT_UNAVAILABLE, 0, []
+    if len(pages) != pages_total:
+        return LAYOUT_PAGE_MISMATCH, len(pages), []
+    return LAYOUT_PARSED, len(pages), parse_document_blocks(pages)
+
+
+def _layout_pass(
+    doc_records: list[DocRecord],
+    file_snapshots: list[FileStatSnapshot],
+    pdf_paths: list[tuple[str, Path]],
+    previous: dict[str, list[Block]],
+) -> tuple[dict[str, tuple[str, int]], list[tuple[str, Block]], int]:
+    """Layout status per indexed digest, every block row, and the reuse count.
+
+    A page count that differs from the text cache's is refused rather than
+    realigned: a block's page number must name the page its text came from.
+    """
+    abs_by_rel = dict(pdf_paths)
+    path_by_sha: dict[str, Path] = {}
+    for snap in sorted(file_snapshots, key=lambda f: f.path):
+        if snap.sha256 not in path_by_sha and snap.path in abs_by_rel:
+            path_by_sha[snap.sha256] = abs_by_rel[snap.path]
+
+    statuses: dict[str, tuple[str, int]] = {}
+    blocks: dict[str, list[Block]] = {}
+    todo: list[DocRecord] = []
+    reused = 0
+    for doc in doc_records:
+        if doc.sha256 in previous:
+            statuses[doc.sha256] = (LAYOUT_PARSED, doc.pages_total)
+            blocks[doc.sha256] = previous[doc.sha256]
+            reused += 1
+        elif doc.sha256 not in path_by_sha:
+            statuses[doc.sha256] = (LAYOUT_NO_FILE, 0)
+        else:
+            todo.append(doc)
+    with ThreadPoolExecutor(max_workers=LAYOUT_WORKERS) as pool:
+        results = list(
+            pool.map(
+                lambda d: _parse_layout(d.sha256, d.pages_total, path_by_sha[d.sha256]), todo
+            )
+        )
+    for doc, (status, pages, parsed) in zip(todo, results, strict=True):
+        statuses[doc.sha256] = (status, pages)
+        blocks[doc.sha256] = parsed
+    rows: list[tuple[str, Block]] = [
+        (sha, block) for sha in sorted(blocks) for block in blocks[sha]
+    ]
+    return statuses, rows, reused
 
 
 def _fsync_file(path: Path) -> None:
@@ -389,6 +510,20 @@ def build_index_generation(
             except OSError:
                 continue
 
+        # R3.1 layout pass (D-R3-6: the evidence verifier's pdftotext -layout).
+        t_layout = time.perf_counter()
+        layout_status, block_rows, layout_reused = _layout_pass(
+            doc_records,
+            file_snapshots,
+            pdf_paths,
+            _previous_layouts(repo_root, base_dir),
+        )
+        layout_seconds = time.perf_counter() - t_layout
+        structured_pages = sum(
+            d.pages_total for d in doc_records if layout_status[d.sha256][0] == LAYOUT_PARSED
+        )
+        fallback_pages = sum(d.pages_total for d in doc_records) - structured_pages
+
         if target_path.is_symlink():
             raise OSError(f"refusing symlink index target: {target_path}")
         tmp_fd, tmp_path = exclusive_temp_path(base_dir / f"build-{os.getpid()}.sqlite3")
@@ -443,6 +578,29 @@ def build_index_generation(
                 """
             )
             cur.execute(
+                """
+                CREATE TABLE doc_layout (
+                    sha256 TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    pages INTEGER NOT NULL,
+                    parser TEXT NOT NULL
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE page_blocks (
+                    sha256 TEXT NOT NULL,
+                    page_no INTEGER NOT NULL,
+                    block_id TEXT NOT NULL,
+                    block_kind TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    text_snippet TEXT NOT NULL,
+                    PRIMARY KEY (sha256, page_no, block_id)
+                ) WITHOUT ROWID;
+                """
+            )
+            cur.execute(
                 f"""
                 CREATE VIRTUAL TABLE material_fts USING fts5(
                     body,
@@ -477,6 +635,21 @@ def build_index_generation(
             cur.executemany(
                 "INSERT INTO excluded (sha256, material, reason) VALUES (?, ?, ?);",
                 [(ex.sha256, ex.material, ex.reason) for ex in excluded_records],
+            )
+            cur.executemany(
+                "INSERT INTO doc_layout (sha256, status, pages, parser) VALUES (?, ?, ?, ?);",
+                [
+                    (sha, status, pages, BLOCK_PARSER)
+                    for sha, (status, pages) in sorted(layout_status.items())
+                ],
+            )
+            cur.executemany(
+                "INSERT INTO page_blocks (sha256, page_no, block_id, block_kind, label, "
+                "text_snippet) VALUES (?, ?, ?, ?, ?, ?);",
+                [
+                    (sha, b.page_no, b.block_id, b.kind, b.label, b.snippet)
+                    for sha, b in block_rows
+                ],
             )
 
             insert_fts_sql = "INSERT INTO material_fts (body, sha256, page_no) VALUES (?, ?, ?);"
@@ -521,6 +694,9 @@ def build_index_generation(
                 "pages_indexed": str(total_pages_indexed),
                 "pages_without_text": str(total_pages_without_text),
                 "pages_total": str(total_pages_all),
+                "block_parser": BLOCK_PARSER,
+                "structured_pages": str(structured_pages),
+                "fallback_pages": str(fallback_pages),
             }
             cur.executemany(
                 "INSERT INTO meta (key, value) VALUES (?, ?);",
@@ -556,6 +732,13 @@ def build_index_generation(
                 f"({size_mb:.1f} MB, {total_pages_indexed:,} indexed pages, "
                 f"{total_pages_without_text:,} pages without text, "
                 f"{len(excluded_records)} excluded cache entries)."
+            )
+            parsed_docs = sum(1 for status, _ in layout_status.values() if status == LAYOUT_PARSED)
+            print(
+                f"Layout blocks: {parsed_docs}/{len(doc_records)} documents parsed "
+                f"({layout_reused} reused), {len(block_rows):,} blocks, "
+                f"{structured_pages:,} structured / {fallback_pages:,} fallback pages "
+                f"in {layout_seconds:.1f}s."
             )
             return f16, target_path, dict(meta_dict)
 

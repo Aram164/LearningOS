@@ -369,6 +369,18 @@
     "scan_truncated": {
       "type": "boolean"
     },
+    "structure_coverage": {
+      "description": "R3.1: pages of the searched documents whose layout was parsed into blocks (structured) versus searched as plain page text (fallback). Block labels are layout heuristics.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["structured_pages", "fallback_pages", "parser", "attribution"],
+      "properties": {
+        "structured_pages": {"type": "integer", "minimum": 0},
+        "fallback_pages": {"type": "integer", "minimum": 0},
+        "parser": {"type": "string"},
+        "attribution": {"const": "layout-heuristic"}
+      }
+    },
     "study": {
       "description": "Present only with --session (study scope, ADR-021): how many private cards the hits carry.",
       "type": "object",
@@ -402,7 +414,9 @@
           "unsectioned",
           "pages",
           "pages_total",
-          "span_pages"
+          "span_pages",
+          "blocks",
+          "block_attribution"
         ],
         "properties": {
           "rank": {
@@ -596,6 +610,25 @@
           "span_pages": {
             "type": "string",
             "pattern": "^pdf (p\\. [0-9]+|pp\\. [0-9]+-[0-9]+)$"
+          },
+          "blocks": {
+            "description": "R3.1 / D-R3-5: at most three layout blocks (caption, numbered statement or heading) on the hit's best page that hold a query word. A label says where it is printed, never which values belong to it; never input to claim admission or evidence status.",
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["block_id", "kind", "label"],
+              "properties": {
+                "block_id": {"type": "string", "pattern": "^p[0-9]+-b[0-9]{2}$"},
+                "kind": {"enum": ["table", "figure", "algorithm", "statement", "heading"]},
+                "label": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "block_attribution": {
+            "description": "layout-heuristic when blocks is non-empty, else null.",
+            "enum": ["layout-heuristic", null]
           },
           "cards": {
             "description": "Study scope only (--session, ADR-021): at most three current private reading cards of this file whose pages overlap span_pages. Bounded compact preview (paraphrase clipped to 300 chars with paraphrase_truncated, plus pointers_total and up to three query-ranked pointer_labels); full details require material-card. Unreviewed, never coverage evidence.",
