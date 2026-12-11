@@ -32,7 +32,7 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 
 ```scrut
 $ los inbox-list
-[{"id":"note-drop.md","type":"inbox-item","title":"note-drop.md","path":"work/inbox/note-drop.md","status":null,"state":null,"deprecated":null,"age_days":3},{"id":"pack/one.md","type":"inbox-item","title":"one.md","path":"work/inbox/pack/one.md","status":null,"state":null,"deprecated":null,"age_days":0},{"id":"pack/two.md","type":"inbox-item","title":"two.md","path":"work/inbox/pack/two.md","status":null,"state":null,"deprecated":null,"age_days":0}]
+[{"id":"note-drop.md","type":"inbox-item","title":"note-drop.md","path":"work/inbox/note-drop.md","status":null,"state":null,"deprecated":null,"semantic_review":null,"authorship":null,"age_days":3},{"id":"pack/one.md","type":"inbox-item","title":"one.md","path":"work/inbox/pack/one.md","status":null,"state":null,"deprecated":null,"semantic_review":null,"authorship":null,"age_days":0},{"id":"pack/two.md","type":"inbox-item","title":"two.md","path":"work/inbox/pack/two.md","status":null,"state":null,"deprecated":null,"semantic_review":null,"authorship":null,"age_days":0}]
 ```
 
 ## Read the drop for its sha256

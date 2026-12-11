@@ -157,7 +157,7 @@ $ los inspect note-demo concept-expected-value
 
 ```scrut
 $ los search Erwartungswert
-[{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false}]
+[{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false,"semantic_review":null,"authorship":null}]
 ```
 
 ## Read the concept's relations with their reasons

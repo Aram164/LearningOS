@@ -119,5 +119,5 @@ $ grep -n "Sample mean" generated/concept-index.md
 
 ```scrut
 $ los inspect concept-sample-mean
-{"aliases":["Stichprobenmittel"],"deprecated":false,"id":"concept-sample-mean","path":"knowledge/concepts.yaml","title":"Sample mean","type":"concept"}
+{"aliases":["Stichprobenmittel"],"deprecated":false,"description":"Mean of a finite sample; not the population expectation.","id":"concept-sample-mean","path":"knowledge/concepts.yaml","title":"Sample mean","type":"concept"}
 ```

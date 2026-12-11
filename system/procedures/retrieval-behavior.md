@@ -94,7 +94,7 @@ $ $H/los-assert-file generated/reports/health.md --absent
 
 ```scrut
 $ los search Erwartungswert
-[{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false}]
+[{"id":"concept-expected-value","type":"concept","title":"Expected value","path":"knowledge/concepts.yaml","status":null,"state":null,"deprecated":false,"semantic_review":null,"authorship":null}]
 ```
 
 ## Read the concept
@@ -250,7 +250,7 @@ introductory ['first-learning'] ['concept-expected-value']
 
 ```scrut
 $ los search --type note "reference expected-value"
-[{"id":"note-demo-analysis","type":"note","title":"Expected value — analysis of Demo Book §1","path":"knowledge/notes/mathematics/note-demo-analysis.md","status":null,"state":null,"deprecated":null}]
+[{"id":"note-demo-analysis","type":"note","title":"Expected value — analysis of Demo Book §1","path":"knowledge/notes/mathematics/note-demo-analysis.md","status":null,"state":null,"deprecated":null,"semantic_review":null,"authorship":null}]
 ```
 
 ## Show the trails behind worked-through questions
