@@ -445,6 +445,24 @@
   "internal_commands": [
    "goal.decision.record"
   ],
+  "private_commands": {
+   "research.capture": {
+    "admission": "standing-delegation",
+    "cli_command": "research-capture",
+    "handler": "research_capture",
+    "writes": [
+     "../reading-memory/research/**"
+    ]
+   },
+   "research.recover": {
+    "admission": "standing-delegation",
+    "cli_command": "research-recover",
+    "handler": "research_recover",
+    "writes": [
+     "../reading-memory/research/**"
+    ]
+   }
+  },
   "queries": {
    "ability.context": {
     "cli_command": "ability-context",

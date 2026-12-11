@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "{\"error\":{\"code\":\"VALIDATION_FAILED\",\"message\":\"journal tx-scenario-corrupt.json refused: journal operation 0: research transactions admit only write/append, got 'delete'\",\"retryable\":false,\"details\":{}}}\n",
+  "stdout": "",
+  "stdout_json": null
+}

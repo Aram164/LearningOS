@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -34,6 +34,7 @@ from learning_os.store.materials.research_store import (
     RUNTIME_SCHEMA,
     ResearchStore,
     ResearchStoreError,
+    verify_record_integrity,
 )
 from learning_os.store.private_journal import PrivateJournalError, parse_strict_json_object
 
@@ -992,14 +993,22 @@ def verify_backup_manifest(
                         if line.strip():
                             validate_contract(root, schema, parse_strict_json_object(line.encode("utf-8")), label=rel)
                 else:
+                    kind: Literal["anchor", "observation"] | None = None
                     if rel.startswith("research/anchors/"):
-                        schema = ANCHOR_SCHEMA
+                        schema, kind = ANCHOR_SCHEMA, "anchor"
                     elif rel.startswith("research/observations/"):
-                        schema = OBSERVATION_SCHEMA
+                        schema, kind = OBSERVATION_SCHEMA, "observation"
                     else:
                         schema = RUNTIME_SCHEMA
-                    validate_contract(root, schema, parse_strict_json_object(raw), label=rel)
-            except (OSError, UnicodeDecodeError, ValueError, PrivateJournalError):
+                    record = parse_strict_json_object(raw)
+                    validate_contract(root, schema, record, label=rel)
+                    if kind is not None:
+                        # Restored immutable records must also carry their own
+                        # identity and digest, under the filename of that identity.
+                        verify_record_integrity(record, kind=kind)
+                        if record.get(f"{kind}_id") != rpath.stem:
+                            raise ValueError(f"{rel} holds another record's identity")
+            except (OSError, UnicodeDecodeError, ValueError, PrivateJournalError, ResearchStoreError):
                 issues.append({"root": READING_MEMORY, "path": rel, "issue": "research-record-invalid"})
     plugin_declared = manifest.get("plugin_state")
     if isinstance(plugin_declared, dict) and plugin_declared.get("coverage") == "excluded-by-operator":

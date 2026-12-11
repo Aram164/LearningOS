@@ -72,7 +72,7 @@ def _capability_verbs(root: Path) -> set[str]:
     catalogue = yaml.safe_load(
         (root / "system/contracts/capabilities.yaml").read_text(encoding="utf-8"))
     verbs = set()
-    for section in ("queries", "commands", "internal_commands"):
+    for section in ("queries", "commands", "internal_commands", "private_commands"):
         for row in (catalogue.get(section) or {}).values():
             command = row.get("cli_command")
             if command:
@@ -90,7 +90,7 @@ def test_the_catalogue_names_every_cli_command_exactly_once():
         "the catalogue and the parser disagree about the command surface")
     for row in catalogue.verbs:
         assert row.kind in {"query", "command", "porcelain", "tool"}
-        assert row.surface in {"catalog", "internal", "cli-only"}
+        assert row.surface in {"catalog", "internal", "private", "cli-only"}
 
 
 def test_the_two_contracts_cover_the_command_surface_between_them():

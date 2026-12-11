@@ -538,9 +538,10 @@ jobs:
         working-directory: obsidian-ui
         run: npm run test:rendered -- --strict
 
-  # macOS Seatbelt enforcement: tests/test_study_launch.py exercises
-  # /usr/bin/sandbox-exec (macOS-only); Linux shards skip the live sandbox
-  # tests, so verify the exact Core SHA on Darwin with zero skips allowed.
+  # macOS Seatbelt enforcement: tests/test_study_launch.py and the R1
+  # research-profile launcher witness (W18) exercise /usr/bin/sandbox-exec
+  # (macOS-only); Linux shards skip the live sandbox tests, so verify the
+  # exact Core SHA on Darwin with zero skips allowed.
   seatbelt-macos:
     runs-on: macos-15
     timeout-minutes: 15
@@ -596,6 +597,7 @@ jobs:
           set -eu
           mkdir -p ../seatbelt-out
           .venv/bin/python -m pytest -q tests/test_study_launch.py \
+            tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e \
             --junitxml=../seatbelt-out/seatbelt.xml
           .venv/bin/python tools/check_shard_completeness.py \
             --zero-skip-junit ../seatbelt-out/seatbelt.xml

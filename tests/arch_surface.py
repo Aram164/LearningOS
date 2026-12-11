@@ -116,6 +116,17 @@ def build_surface(root: Path | str) -> dict:
         }
         for qid, entry in (catalog_raw.get("queries") or {}).items()
     }
+    # Private commands write outside the data roots under a standing
+    # delegation; they are surface like any command and need the same approval.
+    private_commands = {
+        cid: {
+            "handler": entry.get("handler"),
+            "cli_command": entry.get("cli_command"),
+            "admission": entry.get("admission"),
+            "writes": entry.get("writes"),
+        }
+        for cid, entry in (catalog_raw.get("private_commands") or {}).items()
+    }
     domain_capabilities = sorted((catalog_raw.get("domain_capabilities") or {}).keys())
     internal_commands = sorted((catalog_raw.get("internal_commands") or {}).keys())
 
@@ -150,6 +161,7 @@ def build_surface(root: Path | str) -> dict:
             "queries": queries,
             "domain_capabilities": domain_capabilities,
             "internal_commands": internal_commands,
+            "private_commands": private_commands,
         },
         "cli": cli,
         "tools": tools,
@@ -174,7 +186,8 @@ def flatten_surface(surface: dict) -> dict[str, object]:
     """Flatten a surface into ``key -> JSON value`` per the S01 kickoff."""
     flat: dict[str, object] = {}
     catalog = surface.get("catalog", {})
-    for section in ("commands", "queries", "domain_capabilities", "internal_commands"):
+    for section in ("commands", "queries", "domain_capabilities", "internal_commands",
+                    "private_commands"):
         entries = catalog.get(section, {})
         if isinstance(entries, dict):
             for cid, value in entries.items():

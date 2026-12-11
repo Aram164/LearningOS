@@ -147,6 +147,21 @@ contracts:
     checker: learning_os.app.handlers.atlas
     test: tests/test_atlas_authoring.py
 
+  - declaration: system/contracts/delegations/research-observer.yaml
+    governs: >-
+      Aram's standing delegation for private research observation (R1): whether
+      research.capture and the confined research broker reads and recovery are
+      admitted at all, until when, on which channels, for which workspaces, and
+      how many observations one batch and one session may carry. Read by the
+      research handlers on every capture, inspect, search and recover; a
+      missing, malformed, suspended or expired delegation, or a workspace
+      outside allowed_workspaces, refuses the call. Unlike the Atlas keeper,
+      every observation and lifecycle event records the delegation's SHA-256,
+      so a capture can be matched to the exact policy bytes in force.
+    enforced_by: runtime
+    checker: learning_os.app.handlers.research
+    test: tests/test_research_memory.py
+
   - declaration: system/contracts/ai-adapters.yaml
     governs: >-
       The AI adapters an action may be routed through. Read by AdapterRegistry

@@ -236,8 +236,10 @@ def _quote_item(
     return item
 
 
-def _build_minimal_ui(parent: Path) -> Path:
-    ui = parent / "obsidian-ui"
+def _build_minimal_ui(base: Path) -> Path:
+    # A synthetic UI built beside a temporary world, not the live sibling
+    # checkout, so this file stays outside the paired boundary.
+    ui = base / "obsidian-ui"
     (ui / "plugin").mkdir(parents=True, exist_ok=True)
     for name in ("main.js", "styles.css", "manifest.json"):
         (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")
@@ -800,20 +802,71 @@ def test_r1_w12_nominal_reads_never_mutate_journal_and_recover_replays(world: Pa
     assert occ_file.read_bytes() == occ_before
 
 
-def test_r1_w13_lock_absent_read_and_concurrent_lock_serialization(world: Path) -> None:
-    """Restored research store without .lock reads under LOCK_SH; exclusive locks serialize writes cleanly."""
+def _store_bytes(root: Path) -> dict[str, bytes]:
+    """Every file under a research store except the operational ``.lock``."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and path.name != ".lock"
+    }
+
+
+def test_r1_w13_missing_lock_read_holds_a_real_lock(world: Path) -> None:
+    """R1-C02: a reader of a store without .lock holds a real OS lock, so the first writer waits for it."""
+    ui = _build_minimal_ui(world.parent)
     cap = _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"))
     store = ResearchStore(world)
     lock_file = store.root / ".lock"
-    assert lock_file.is_file()
     lock_file.unlink()
+    before = _store_bytes(store.root)
 
-    # Nominal search must read cleanly WITHOUT recreating .lock or mutating disk.
+    # A nominal read of the restored store creates only the empty lock file.
     res = _ok(_los(world, "research-search", "--json"))
     assert res["total_matched"] == 1 and res["hits"][0]["observation_id"] == cap["observation_id"]
-    assert not lock_file.exists()
+    assert lock_file.is_file() and stat.S_IMODE(lock_file.stat().st_mode) == 0o600
+    assert _store_bytes(store.root) == before
 
-    # Holding LOCK_EX blocks a second exclusive lock holder until released.
+    # Deterministic interleaving: the reader enters while .lock is absent;
+    # the first writer must not get its exclusive lock until the reader leaves.
+    lock_file.unlink()
+    reader_in, release_reader, writer_in = threading.Event(), threading.Event(), threading.Event()
+    seen: dict[str, list[str]] = {}
+
+    def _reader() -> None:
+        reader = ResearchStore(world)
+        with reader.locked(create=False, shared=True, recover=False):
+            reader_in.set()
+            seen["first"] = sorted(p.name for p in (reader.root / "observations").iterdir())
+            release_reader.wait(10)
+            seen["last"] = sorted(p.name for p in (reader.root / "observations").iterdir())
+
+    def _writer() -> None:
+        writer = ResearchStore(world)
+        with writer.locked(create=True, shared=False, recover=False):
+            writer_in.set()
+
+    reader_thread = threading.Thread(target=_reader, daemon=True)
+    reader_thread.start()
+    assert reader_in.wait(10)
+    writer_thread = threading.Thread(target=_writer, daemon=True)
+    writer_thread.start()
+    time.sleep(0.3)
+    assert not writer_in.is_set(), "a writer got LOCK_EX while a reader of the lockless store was inside"
+    release_reader.set()
+    reader_thread.join(10)
+    writer_thread.join(10)
+    assert writer_in.is_set()
+    assert seen["first"] == seen["last"]
+
+    # Backup of a store restored without .lock takes the same real lock and
+    # never lists the lock file.
+    lock_file.unlink()
+    manifest = build_backup_manifest(world, ui_root=ui)
+    listed = {row["path"] for row in manifest["entries"] if row["root"] == "reading-memory"}
+    assert f"research/observations/{cap['observation_id']}.json" in listed
+    assert not any(path.endswith(".lock") for path in listed)
+
+    # Two exclusive holders still serialize.
     second_done = threading.Event()
     order: list[str] = []
     with store.locked(create=True, shared=False, recover=False):
@@ -1105,6 +1158,15 @@ denied_ws = subprocess.run([py, los, "research-capture", "--record-json", {other
 assert denied_ws.returncode == 2
 denied_study = subprocess.run([py, los, "material-study-span", "--material", {BOOK!r}, "--pages", "pdf p. 1", "--extract"], cwd=str(core), capture_output=True, text=True)
 assert denied_study.returncode == 2
+
+# 7. Canonical writes and reading-card settlement are denied through the broker.
+for argv in (["note-create", "--json"], ["concept-create", "--json"], ["material-card-settle", "--json"]):
+    denied = subprocess.run([py, los, *argv], cwd=str(core), capture_output=True, text=True)
+    assert denied.returncode == 2 and "not allowed" in denied.stderr, (argv, denied.stderr)
+
+# 8. A staged draft must come from the session scratch directory.
+outside = subprocess.run([py, los, "research-capture", "--draft", str(core / "README.md"), "--json"], cwd=str(core), capture_output=True, text=True)
+assert outside.returncode == 2, outside.stdout + outside.stderr
 """,
         encoding="utf-8",
     )
@@ -1123,3 +1185,464 @@ assert denied_study.returncode == 2
     assert not (rm / "sessions").exists()
     assert not (rm / "pending").exists()
     assert (rm / "research" / "sessions" / f"{SESSION_1}.json").is_file()
+
+
+# ---------------------------------------------------------------------------
+# R1 corrective witnesses (C03-C09, 2026-12-11)
+# ---------------------------------------------------------------------------
+
+
+class _Crash(BaseException):
+    """Stands in for process death: escapes every ``except Exception``."""
+
+
+def _capture_in_process(world: Path, argv: list[str], monkeypatch: pytest.MonkeyPatch) -> object:
+    import los
+    from learning_os.app import pipeline as ops_pipeline
+
+    obs_file = world.parent / ".obs-inproc.json"
+    obs_file.write_text(json.dumps({"now": NOW}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs_file))
+    args = los.build_parser().parse_args(["--root", str(world), "research-capture", *argv])
+    return ops_pipeline.run_cli(world, "research.capture", args)
+
+
+def _crash_capture(
+    world: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    item: dict[str, object],
+    *,
+    key: str,
+    session: str,
+    applied: int,
+    torn: bool = False,
+) -> list[dict[str, object]]:
+    """Run a real capture and kill it after ``applied`` journal operations; return the journal ops."""
+    real_apply = ResearchStore._apply_validated
+    captured: list[dict[str, object]] = []
+
+    def crashing(self: ResearchStore, operations: object) -> None:
+        ops = [dict(op) for op in operations]  # type: ignore[attr-defined]
+        captured.extend(ops)
+        real_apply(self, ops[:applied])
+        if torn:
+            nxt = ops[applied]
+            assert nxt["op"] == "append"
+            from learning_os.store.private_journal import canonical_json_bytes
+
+            whole = canonical_json_bytes(dict(nxt["line"], key=nxt["key"]))
+            target = self.root / str(nxt["path"])
+            with target.open("ab") as handle:
+                handle.write(whole[: len(whole) // 2])
+        raise _Crash()
+
+    monkeypatch.setattr(ResearchStore, "_apply_validated", crashing)
+    try:
+        with pytest.raises(_Crash):
+            _capture_in_process(
+                world,
+                ["--record-json", json.dumps(item), "--idempotency-key", key, "--session", session, "--json"],
+                monkeypatch,
+            )
+    finally:
+        monkeypatch.setattr(ResearchStore, "_apply_validated", real_apply)
+    return captured
+
+
+def _restore_without_runtime(world: Path, ui: Path, dest: Path) -> Path:
+    """Copy the world as a backup restore would: no .lock and no .journal."""
+    shutil.copytree(world, dest / "repository", symlinks=True)
+    shutil.copytree(world.parent / "materials", dest / "materials", symlinks=True)
+    shutil.copytree(
+        world.parent / "reading-memory",
+        dest / "reading-memory",
+        symlinks=True,
+        ignore=shutil.ignore_patterns(".lock", ".journal"),
+    )
+    shutil.copytree(ui, dest / "obsidian-ui", symlinks=True)
+    return dest / "repository"
+
+
+def test_r1_c03_records_moved_to_another_valid_id_are_refused(world: Path, tmp_path: Path) -> None:
+    """A correctly hashed record under another valid ID's filename is a different object, never the requested one."""
+    ui = _build_minimal_ui(world.parent)
+    a = _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"))
+    b = _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item(
+        quote="Demo study baseline.", statement="The demo names a study baseline.")), "--json"))
+    store = ResearchStore(world)
+    obs_a, obs_b = str(a["observation_id"]), str(b["observation_id"])
+    anchor_a, anchor_b = str(a["anchor_ids"][0]), str(b["anchor_ids"][0])  # type: ignore[index]
+    obs_a_path = store.root / "observations" / f"{obs_a}.json"
+    original_obs_a = obs_a_path.read_bytes()
+
+    # Observation B's valid bytes placed under A's filename.
+    obs_a_path.write_bytes((store.root / "observations" / f"{obs_b}.json").read_bytes())
+    with pytest.raises(ResearchStoreError, match="not the requested"):
+        store.read_observation(obs_a)
+    _refused(_los(world, "research-inspect", obs_a, "--json"), needle="not the requested")
+    res = _ok(_los(world, "research-search", "--json"))
+    assert [hit["observation_id"] for hit in res["hits"]] == [obs_b]
+    assert res["coverage"]["unreadable_records"] == 1
+    obs_a_path.write_bytes(original_obs_a)
+
+    # Anchor B's valid bytes placed under A's filename: A's observation no longer resolves.
+    anchor_a_path = store.root / "anchors" / f"{anchor_a}.json"
+    anchor_a_path.write_bytes((store.root / "anchors" / f"{anchor_b}.json").read_bytes())
+    with pytest.raises(ResearchStoreError, match="not the requested"):
+        store.read_anchor(anchor_a)
+    _refused(_los(world, "research-inspect", obs_a, "--json"), needle="not the requested")
+    res = _ok(_los(world, "research-search", "--json"))
+    assert [hit["observation_id"] for hit in res["hits"]] == [obs_b]
+
+    # A backup carrying the misplaced anchor fails restore verification.
+    manifest = build_backup_manifest(world, ui_root=ui)
+    restored = _restore_without_runtime(world, ui, tmp_path / "restore" / "LearningOS")
+    verified = verify_backup_manifest(
+        world, manifest,
+        restored_core=restored,
+        restored_ui=tmp_path / "restore" / "obsidian-ui",
+        restored_materials=tmp_path / "restore" / "materials",
+    )
+    assert not verified["ok"]
+    assert {"root": "reading-memory", "path": f"research/anchors/{anchor_a}.json",
+            "issue": "research-record-invalid"} in verified["issues"]
+
+
+def test_r1_c04_confined_recovery_and_references_stay_in_delegated_workspaces(
+    world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pending transaction of another workspace is never replayed by a delegated caller, and is never hidden."""
+    del_path = world / "system" / "contracts" / "delegations" / "research-observer.yaml"
+    deleg = yaml.safe_load(del_path.read_text(encoding="utf-8"))
+    write_yaml(del_path, dict(deleg, allowed_workspaces=[WS_DELEGATED, WS_OTHER]))
+    try:
+        other = _ok(_los(world, "research-capture", "--record-json", json.dumps(
+            _quote_item(workspace_id=WS_OTHER, statement="Other workspace finding.")), "--json"))
+        _crash_capture(
+            world, monkeypatch,
+            _quote_item(workspace_id=WS_OTHER, statement="Pending other-workspace finding."),
+            key="pending-other-0001", session="sess-other-1", applied=1,
+        )
+    finally:
+        write_yaml(del_path, deleg)
+    store = ResearchStore(world)
+    pending = sorted((store.root / ".journal").glob("*.json"))
+    assert len(pending) == 1
+    before = _store_bytes(store.root)
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    obs_file = tmp_path / "obs-c04.json"
+    obs_file.write_text(json.dumps({"now": NOW}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs_file))
+    broker = StudyBroker(world, SESSION_1, profile="research", scratch_dir=scratch)
+
+    # The confined session refuses the whole recovery and changes nothing.
+    rec = broker.handle_request({"tool": "los", "argv": ["research-recover", "--json"], "cwd": str(world)})
+    assert rec.exit_code == 2 and "outside this delegation" in rec.stderr
+    assert _store_bytes(store.root) == before
+
+    # A delegated capture cannot replay it on the way in either.
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"),
+             needle="operator recovery")
+    assert _store_bytes(store.root) == before
+
+    # The operator recovers it in full.
+    done = _ok(_los(world, "research-recover", "--json"))
+    assert done["replayed_journals"] == [pending[0].name] and done["recovery_pending_after"] is False
+    assert len(done["recovered_observation_ids"]) == 1
+
+    # supersedes cannot name an observation outside the delegation.
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(
+        _quote_item(statement="Attempted cross-workspace supersession.", supersedes=str(other["observation_id"]))),
+        "--json"), code=2, needle="outside the delegated workspaces")
+
+    # A confined miss lists no other workspace's observation IDs.
+    miss = broker.handle_request({"tool": "los", "argv": ["research-inspect", "obs-" + "0" * 24, "--json"],
+                                  "cwd": str(world)})
+    assert miss.exit_code != 0
+    assert str(other["observation_id"]) not in miss.stdout + miss.stderr
+
+
+@pytest.mark.parametrize("defect", [
+    "late-bad-digest", "delete-op", "foreign-path", "conflicting-append",
+    "conflicting-immutable", "dangling-anchor", "id-filename-mismatch",
+])
+def test_r1_c05_recovery_validates_the_whole_transaction_first(
+    world: Path, monkeypatch: pytest.MonkeyPatch, defect: str
+) -> None:
+    """Recovery refuses a malformed or conflicting transaction before replaying any of it, and keeps the journal."""
+    first = _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"))
+    ops = _crash_capture(
+        world, monkeypatch,
+        _quote_item(quote="Demo study baseline.", statement="The demo names a study baseline."),
+        key="c05-pending-0001", session="sess-c05-1", applied=0,
+    )
+    store = ResearchStore(world)
+    [journal] = sorted((store.root / ".journal").glob("*.json"))
+    assert [op["path"].split("/")[0] for op in ops] == [
+        "anchors", "observations", "lifecycle", "occurrences", "sessions", "idempotency"]
+    anchor_path = store.root / str(ops[0]["path"])
+    if defect == "late-bad-digest":
+        record = json.loads(str(ops[1]["data"]))
+        record["statement"] = "Tampered after stamping."
+        ops[1]["data"] = json.dumps(record)
+    elif defect == "delete-op":
+        ops.append({"op": "delete", "path": f"observations/{first['observation_id']}.json"})
+    elif defect == "foreign-path":
+        ops.append({"op": "write", "path": "observations/readme.json", "data": "{}", "create_only": True})
+    elif defect == "conflicting-append":
+        occ_path = store.root / str(ops[3]["path"])
+        clash = dict(ops[3]["line"], seen_at="2026-12-11T00:00:00Z")
+        from learning_os.store.private_journal import canonical_json_bytes
+        with occ_path.open("ab") as handle:
+            handle.write(canonical_json_bytes(clash) + b"\n")
+    elif defect == "conflicting-immutable":
+        idem_path = store.root / str(ops[5]["path"])
+        idem_path.write_text(json.dumps({"different": True}), encoding="utf-8")
+    elif defect == "dangling-anchor":
+        ops = ops[1:]
+    elif defect == "id-filename-mismatch":
+        ops[1]["path"] = f"observations/{first['observation_id']}.json"
+    journal.write_text(json.dumps({"operations": ops}), encoding="utf-8")
+    before = _store_bytes(store.root)
+
+    _refused(_los(world, "research-recover", "--json"))
+    assert _store_bytes(store.root) == before
+    assert journal.exists()
+    if defect != "dangling-anchor":
+        assert not anchor_path.exists(), "a valid earlier operation was replayed before the bad one was found"
+    s = _ok(_los(world, "research-search", "--json"))
+    assert s["status"] == "recovery-required"
+
+
+_C06_BOUNDARIES = [
+    pytest.param(0, False, id="journal-persisted"),
+    pytest.param(1, False, id="anchor-persisted"),
+    pytest.param(2, False, id="observation-persisted"),
+    pytest.param(3, False, id="lifecycle-appended"),
+    pytest.param(3, True, id="occurrence-torn"),
+    pytest.param(4, False, id="occurrence-appended"),
+    pytest.param(5, False, id="session-updated"),
+    pytest.param(6, False, id="idempotency-persisted"),
+]
+
+
+@pytest.mark.parametrize(("applied", "torn"), _C06_BOUNDARIES)
+def test_r1_c06_interrupted_capture_recovers_to_exactly_one_transaction(
+    world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, applied: int, torn: bool
+) -> None:
+    """A real capture killed at every persisted boundary recovers to one transaction; reads and backup wait."""
+    ui = _build_minimal_ui(world.parent)
+    item = _quote_item(statement="Interrupted capture under test.")
+    key, session = "c06-retry-key-0001", "sess-c06-1"
+    ops = _crash_capture(world, monkeypatch, item, key=key, session=session, applied=applied, torn=torn)
+    assert len(ops) == 6
+    store = ResearchStore(world)
+    [journal] = sorted((store.root / ".journal").glob("*.json"))
+    before = _store_bytes(store.root)
+
+    # Nominal reads refuse without mutating; backup refuses a pending state.
+    pend = _ok(_los(world, "research-search", "--json"))
+    assert pend["status"] == "recovery-required"
+    assert _store_bytes(store.root) == before
+    with pytest.raises(BackupManifestError, match="BACKUP_PENDING_RECOVERY"):
+        build_backup_manifest(world, ui_root=ui)
+
+    # The exact retry recovers the interrupted transaction once, then replays it.
+    retry = _ok(_los(world, "research-capture", "--record-json", json.dumps(item),
+                     "--idempotency-key", key, "--session", session, "--json"))
+    assert retry["replayed"] is True
+    obs_id = str(retry["observation_id"])
+    assert not journal.exists()
+    assert store.count_occurrences(obs_id) == 1
+    assert [e["event_type"] for e in store.read_lifecycle(obs_id)] == ["created"]
+    counters = store.read_session_counters(session)
+    assert (counters["new_observations"], counters["occurrences"]) == (1, 1)
+    for anchor_id in store.read_observation(obs_id)["anchor_ids"]:  # type: ignore[union-attr]
+        store.read_anchor(str(anchor_id))
+    again = _ok(_los(world, "research-capture", "--record-json", json.dumps(item),
+                     "--idempotency-key", key, "--session", session, "--json"))
+    assert again["replayed"] is True and store.count_occurrences(obs_id) == 1
+    assert store.read_session_counters(session)["occurrences"] == 1
+
+    # Backup now succeeds; the restored memory is searchable and inspectable.
+    manifest = build_backup_manifest(world, ui_root=ui)
+    restored = _restore_without_runtime(world, ui, tmp_path / "restore" / "LearningOS")
+    verified = verify_backup_manifest(
+        world, manifest,
+        restored_core=restored,
+        restored_ui=tmp_path / "restore" / "obsidian-ui",
+        restored_materials=tmp_path / "restore" / "materials",
+    )
+    assert verified["ok"], verified["issues"]
+    found = _ok(_los(restored, "research-search", "--json"))
+    assert [hit["observation_id"] for hit in found["hits"]] == [obs_id]
+    assert _ok(_los(restored, "research-inspect", obs_id, "--json"))["observation"]["observation_id"] == obs_id
+
+
+def test_r1_c06_backup_waits_for_an_inflight_capture(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Backup inventory started mid-capture waits and then lists the whole transaction, never part of it."""
+    ui = _build_minimal_ui(world.parent)
+    _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"))
+    paused, resume = threading.Event(), threading.Event()
+    real_apply = ResearchStore._apply_validated
+
+    def slow(self: ResearchStore, operations: object) -> None:
+        ops = list(operations)  # type: ignore[call-overload]
+        real_apply(self, ops[:2])
+        paused.set()
+        resume.wait(10)
+        real_apply(self, ops[2:])
+
+    monkeypatch.setattr(ResearchStore, "_apply_validated", slow)
+    outcome: dict[str, object] = {}
+    capture = threading.Thread(target=lambda: outcome.setdefault("capture", _capture_in_process(
+        world, ["--record-json", json.dumps(_quote_item(statement="In-flight capture.")), "--json"],
+        monkeypatch)), daemon=True)
+    capture.start()
+    assert paused.wait(20)
+    backup = threading.Thread(target=lambda: outcome.setdefault(
+        "manifest", build_backup_manifest(world, ui_root=ui)), daemon=True)
+    backup.start()
+    time.sleep(0.4)
+    assert "manifest" not in outcome, "backup listed the store while a capture was half applied"
+    resume.set()
+    capture.join(20)
+    backup.join(30)
+    assert outcome["capture"].exit_code == 0  # type: ignore[attr-defined]
+    listed = {row["path"] for row in outcome["manifest"]["entries"]  # type: ignore[index]
+              if row["root"] == "reading-memory"}
+    new_id = json.loads(outcome["capture"].stdout)["observation_id"]  # type: ignore[attr-defined]
+    assert f"research/observations/{new_id}.json" in listed
+    assert f"research/lifecycle/{new_id}.jsonl" in listed
+    assert not any(".journal" in path for path in listed)
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("conditions", {"dataset": 7}),
+    ("conditions", {"assumptions": ["held-out split", 3]}),
+    ("conditions", {"assumptions": "not-a-list"}),
+    ("conditions", {"notes": "x" * 601}),
+    ("caller_metadata", {"agent_label": 5}),
+])
+def test_r1_c08_malformed_conditions_are_refused_not_dropped(world: Path, field: str, value: object) -> None:
+    item = _quote_item()
+    item[field] = value
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(item), "--json"), code=2)
+    ok = _ok(_los(world, "research-capture", "--record-json", json.dumps(
+        _quote_item(conditions={"dataset": "spaceship-titanic", "assumptions": ["no leakage checker"]})), "--json"))
+    stored = ResearchStore(world).read_observation(str(ok["observation_id"]))
+    assert stored["conditions"] == {"dataset": "spaceship-titanic", "assumptions": ["no leakage checker"]}
+
+
+def test_r1_c08_current_bytes_without_source_membership_are_not_current(world: Path) -> None:
+    """Search never reports 'current' for evidence whose path no longer belongs to the recorded source."""
+    cap = _ok(_los(world, "research-capture", "--record-json", json.dumps(_quote_item()), "--json"))
+    assert _ok(_los(world, "research-search", "--json"))["hits"][0]["material_freshness"] == "current"
+    sources_path = world / "sources" / "sources.yaml"
+    data = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    data["sources"][0]["material"] = "material://source-other"
+    write_yaml(sources_path, data)
+    hit = _ok(_los(world, "research-search", "--json"))["hits"][0]
+    assert hit["observation_id"] == cap["observation_id"] and hit["material_freshness"] == "stale"
+    detail = _ok(_los(world, "research-inspect", str(cap["observation_id"]), "--json"))
+    assert detail["material_freshness"] == "stale"
+    assert "registered-member" not in json.dumps(detail["source_identity"])
+
+
+def test_r1_c08_pinned_read_refuses_a_swapped_path_without_hanging(
+    world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shared evidence reader keeps O_NONBLOCK and inode identity from the pre-extraction code."""
+    from learning_os.store.materials import evidence_verify
+
+    book = world.parent / "materials" / BOOK
+    other = world.parent / "materials" / OTHER_BOOK
+    real_lstat = os.lstat
+    monkeypatch.setattr(evidence_verify.os, "lstat",
+                        lambda path, *a, **k: real_lstat(other) if Path(path) == book else real_lstat(path, *a, **k))
+    with pytest.raises(EvidenceVerifyError) as exc:
+        read_pinned_bytes_at_path(book)
+    assert exc.value.reason == "material-unsafe-path"
+
+    fifo = tmp_path / "swapped.pdf"
+    os.mkfifo(fifo)
+    monkeypatch.setattr(evidence_verify.os, "lstat",
+                        lambda path, *a, **k: real_lstat(book) if Path(path) == fifo else real_lstat(path, *a, **k))
+    result: dict[str, object] = {}
+
+    def _read() -> None:
+        try:
+            read_pinned_bytes_at_path(fifo)
+        except EvidenceVerifyError as err:
+            result["reason"] = err.reason
+
+    reader = threading.Thread(target=_read, daemon=True)
+    reader.start()
+    reader.join(5)
+    assert not reader.is_alive(), "opening a swapped-in FIFO blocked the evidence reader"
+    assert result["reason"] == "material-unsafe-path"
+
+
+def test_r1_c09_exact_retry_replays_the_commit_while_authorization_still_applies(
+    world: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay returns the committed outcome despite changed or missing evidence; it never bypasses authorization."""
+    item = _quote_item(statement="Committed before the source changed.")
+    key = "c09-replay-key-0001"
+    first = _ok(_los(world, "research-capture", "--record-json", json.dumps(item),
+                     "--idempotency-key", key, "--session", "sess-c09-1", "--json"))
+    obs_id = str(first["observation_id"])
+    book = world.parent / "materials" / BOOK
+    original = book.read_bytes()
+
+    # Source bytes changed, then removed: the retry still reports the commit, mutating nothing.
+    write_minimal_pdf(book, ["Rewritten page without the quote."])
+    for _ in range(2):
+        replay = _ok(_los(world, "research-capture", "--record-json", json.dumps(item),
+                          "--idempotency-key", key, "--session", "sess-c09-2", "--json"))
+        assert replay["replayed"] is True and replay["observation_id"] == obs_id
+        book.unlink(missing_ok=True)
+    store = ResearchStore(world)
+    assert store.count_occurrences(obs_id) == 1
+    assert store.read_session_counters("sess-c09-2")["occurrences"] == 0
+    # Without the key, the same request is a fresh assertion and needs live evidence.
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(item), "--json"), code=2)
+    book.write_bytes(original)
+
+    # A broker session in the delegated workspace gets the same replay.
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    obs_file = tmp_path / "obs-c09.json"
+    obs_file.write_text(json.dumps({"now": NOW}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs_file))
+    broker = StudyBroker(world, SESSION_1, profile="research", scratch_dir=scratch)
+    via_broker = broker.handle_request({"tool": "los", "argv": [
+        "research-capture", "--record-json", json.dumps(item), "--idempotency-key", key, "--json"],
+        "cwd": str(world)})
+    assert via_broker.exit_code == 0, via_broker.stderr
+    assert json.loads(via_broker.stdout)["replayed"] is True
+
+    # Authorization still applies to a retry.
+    del_path = world / "system" / "contracts" / "delegations" / "research-observer.yaml"
+    deleg = yaml.safe_load(del_path.read_text(encoding="utf-8"))
+    write_yaml(del_path, dict(deleg, status="suspended"))
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(item),
+                  "--idempotency-key", key, "--json"), code=2, needle="suspended")
+    write_yaml(del_path, dict(deleg, max_occurrences_per_session=1))
+
+    # Rediscovery (no key) counts against the occurrence quota.
+    again = _quote_item(statement="Rediscovered twice.")
+    _ok(_los(world, "research-capture", "--record-json", json.dumps(again), "--session", "sess-c09-3", "--json"))
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(again), "--session", "sess-c09-3",
+                  "--json"), code=2, needle="occurrence quota")
+    write_yaml(del_path, deleg)
+
+    # A stored replay record that no longer validates is refused, not returned.
+    idem = store.root / "idempotency" / f"{key}.json"
+    record = json.loads(idem.read_text(encoding="utf-8"))
+    record["response"]["status"] = "bogus"
+    idem.write_text(json.dumps(record), encoding="utf-8")
+    _refused(_los(world, "research-capture", "--record-json", json.dumps(item),
+                  "--idempotency-key", key, "--json"))

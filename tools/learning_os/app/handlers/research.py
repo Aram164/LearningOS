@@ -43,6 +43,7 @@ from learning_os.store.contracts.gateway import (
     ResearchBrokerContext,
     current_research_broker,
 )
+from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.evidence_verify import (
     EvidenceVerifyError,
@@ -65,6 +66,8 @@ from learning_os.store.materials.research_store import (
     ResearchCorruptRecordError,
     ResearchIdempotencyConflictError,
     ResearchQuotaExceededError,
+    ResearchRecoveryRequiredError,
+    ResearchScopeError,
     ResearchStore,
     ResearchStoreError,
     canonical_anchor_payload,
@@ -128,6 +131,37 @@ _ITEM_KEYS = frozenset({
 _SINGLE_DRAFT_KEYS = _ITEM_KEYS | {"idempotency_key"}
 _CONDITION_KEYS = frozenset({"dataset", "split", "model", "budget", "assumptions", "notes"})
 _CALLER_META_KEYS = frozenset({"agent_label", "task_ref"})
+#: Maximum lengths from research-observation.schema.json. Values are checked
+#: for type and length before normalization so a malformed scientific
+#: condition is refused, never silently dropped.
+_CONDITION_TEXT_LIMITS = {"dataset": 240, "split": 160, "model": 160, "budget": 160, "notes": 600}
+_ASSUMPTION_LIMITS = (16, 300)
+_CALLER_META_LIMITS = {"agent_label": 80, "task_ref": 120}
+
+
+def _shape_error(idx: int, field: str, detail: str) -> WriteRefused:
+    return WriteRefused(f"items[{idx}] {field} {detail}", site="research.capture.bad-draft")
+
+
+def _check_conditions(idx: int, cond: Mapping[str, object]) -> None:
+    for key, value in cond.items():
+        if key == "assumptions":
+            max_items, max_len = _ASSUMPTION_LIMITS
+            if not isinstance(value, list) or len(value) > max_items:
+                raise _shape_error(idx, "conditions.assumptions", f"must be a list of at most {max_items} strings")
+            for item in value:
+                if not isinstance(item, str) or not normalize_ws(item) or len(item) > max_len:
+                    raise _shape_error(
+                        idx, "conditions.assumptions", f"items must be 1..{max_len} non-blank characters"
+                    )
+        elif not isinstance(value, str) or len(value) > _CONDITION_TEXT_LIMITS[key]:
+            raise _shape_error(idx, f"conditions.{key}", f"must be a string up to {_CONDITION_TEXT_LIMITS[key]} chars")
+
+
+def _check_caller_metadata(idx: int, meta: Mapping[str, object]) -> None:
+    for key, value in meta.items():
+        if not isinstance(value, str) or len(value) > _CALLER_META_LIMITS[key]:
+            raise _shape_error(idx, f"caller_metadata.{key}", f"must be a string up to {_CALLER_META_LIMITS[key]} chars")
 _EVIDENCE_COMMON_KEYS = frozenset({
     "source_id",
     "material_relpath",
@@ -426,6 +460,11 @@ def _live_anchor_freshness(
 
     if observed_sha != recorded_sha:
         return "stale", src_status, observed_sha
+    if src_status != "registered-member":
+        # Identical bytes no longer owned by the recorded source are not
+        # current evidence for that source: "current" must never let an agent
+        # read broken attribution as established.
+        return "stale", src_status, observed_sha
     manifest_status = manifest_freshness_status(repo, canonical_rel, observed_sha)
     if manifest_status == "stale":
         return "stale", src_status, observed_sha
@@ -439,6 +478,47 @@ def _worst_freshness(statuses: Sequence[str]) -> str:
         if candidate in statuses:
             return candidate
     return "unknown"
+
+
+def _committed_capture(
+    root: Path,
+    store: ResearchStore,
+    idem_key: str,
+    payload_sha256: str,
+    allowed_workspaces: set[str],
+) -> dict[str, object] | None:
+    """Look up an exact retry's committed outcome under the store lock.
+
+    Recovery runs first, scoped to the delegation, so a capture interrupted
+    after its journal was written still replays exactly once. The stored
+    response is validated before it is returned.
+    """
+    try:
+        with store.locked(
+            create=False, shared=False, recover=True, recover_scope=allowed_workspaces
+        ) as present:
+            if not present:
+                return None
+            replay = store.lookup_replay(idem_key, payload_sha256)
+    except ResearchIdempotencyConflictError as exc:
+        raise IdempotencyConflict(str(exc), site="research.capture.idempotency-conflict") from exc
+    except ResearchRecoveryRequiredError as exc:
+        raise ValidationFailed(
+            f"research store needs operator recovery first: {exc}",
+            site="research.capture.store-unavailable",
+        ) from exc
+    except ResearchStoreError as exc:
+        raise ValidationFailed(str(exc), site="research.capture.store-unavailable") from exc
+    if replay is None:
+        return None
+    try:
+        validate_contract(root, "research-capture.schema.json", replay)
+    except ValueError as exc:
+        raise ValidationFailed(
+            f"stored replay record for {idem_key!r} is not a valid capture response: {exc}",
+            site="research.capture.store-unavailable",
+        ) from exc
+    return replay
 
 
 @register("research.capture", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
@@ -535,6 +615,7 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
     allowed_workspaces = set(cast("list[str]", delegation["allowed_workspaces"]))
     pinned_cache: dict[tuple[str, str, str | None], PinnedMaterial] = {}
     prepared_items: list[dict[str, object]] = []
+    validated_items: list[dict[str, object]] = []
 
     for idx, raw_item in enumerate(items_raw):
         if not isinstance(raw_item, Mapping):
@@ -597,6 +678,7 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                     f"items[{idx}] conditions has invalid shape or unknown keys",
                     site="research.capture.bad-draft",
                 )
+            _check_conditions(idx, cond_raw)
 
         meta_raw = raw_item.get("caller_metadata")
         if meta_raw is not None:
@@ -605,6 +687,7 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                     f"items[{idx}] caller_metadata has invalid shape or unknown keys",
                     site="research.capture.bad-draft",
                 )
+            _check_caller_metadata(idx, meta_raw)
 
         supersedes = raw_item.get("supersedes")
         if supersedes is not None and (
@@ -615,8 +698,6 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                 site="research.capture.bad-draft",
             )
 
-        concept_ids = _resolve_concepts(repo, raw_item.get("concepts"))
-
         ev_list = raw_item.get("evidence")
         if not isinstance(ev_list, list) or not 1 <= len(ev_list) <= MAX_EVIDENCE_PER_ITEM:
             raise WriteRefused(
@@ -624,7 +705,7 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                 site="research.capture.bad-draft",
             )
 
-        prepared_anchors: list[dict[str, object]] = []
+        ev_specs: list[tuple[str, Mapping[str, object], str, str, str | None]] = []
         for a_idx, ev in enumerate(ev_list):
             if not isinstance(ev, Mapping):
                 raise WriteRefused(
@@ -665,6 +746,40 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                     )
                 expected_sha = expected_sha_raw
 
+            ev_specs.append((etype, ev, source_id, material_relpath, expected_sha))
+
+        validated_items.append({
+            "workspace_id": workspace_id,
+            "statement": statement,
+            "conditions": cond_raw,
+            "limitations": limitations_raw,
+            "concepts": raw_item.get("concepts"),
+            "supersedes": supersedes,
+            "caller_metadata": meta_raw,
+            "evidence": ev_specs,
+        })
+
+    payload_sha256 = hashlib.sha256(
+        canonical_json_bytes({"items": items_raw})
+    ).hexdigest()
+    store = ResearchStore(ctx.root)
+
+    # An exact retry returns the committed outcome before any evidence is
+    # re-verified: the replay reports a historical commit, not a fresh
+    # assertion, so a source changed or unmounted since must not turn a
+    # successful write into an apparent failure. Authorization above
+    # (delegation, workspaces, batch limit) still applies to the retry.
+    if idem_key is not None:
+        replay = _committed_capture(ctx.root, store, idem_key, payload_sha256, allowed_workspaces)
+        if replay is not None:
+            return Result(replay)
+
+    for item in validated_items:
+        concept_ids = _resolve_concepts(repo, item["concepts"])
+        prepared_anchors: list[dict[str, object]] = []
+        for etype, ev, source_id, material_relpath, expected_sha in cast(
+            "list[tuple[str, Mapping[str, object], str, str, str | None]]", item["evidence"]
+        ):
             cache_key = (source_id, material_relpath, expected_sha)
             pinned_found = pinned_cache.get(cache_key)
             if pinned_found is None:
@@ -713,19 +828,16 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             })
 
         prepared_items.append({
-            "workspace_id": workspace_id,
-            "statement": statement,
-            "conditions": cond_raw,
-            "limitations": limitations_raw,
+            "workspace_id": item["workspace_id"],
+            "statement": item["statement"],
+            "conditions": item["conditions"],
+            "limitations": item["limitations"],
             "concept_ids": concept_ids,
-            "supersedes": supersedes,
-            "caller_metadata": meta_raw,
+            "supersedes": item["supersedes"],
+            "caller_metadata": item["caller_metadata"],
             "anchors": prepared_anchors,
         })
 
-    payload_sha256 = hashlib.sha256(
-        canonical_json_bytes({"items": items_raw})
-    ).hexdigest()
     runtime_prov: dict[str, object] = {
         "ingress": ingress,
         "broker_profile": broker_profile,
@@ -734,9 +846,12 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
         "delegation_sha256": delegation_sha,
     }
 
-    store = ResearchStore(ctx.root)
     try:
-        with store.locked(create=True, shared=False, recover=True):
+        # Recovery before a capture replays only transactions inside this
+        # delegation's workspaces; anything else waits for the operator.
+        with store.locked(
+            create=True, shared=False, recover=True, recover_scope=allowed_workspaces
+        ):
             result_payload = store.capture_batch(
                 prepared_items=prepared_items,
                 runtime_provenance=runtime_prov,
@@ -746,7 +861,15 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                 now=now,
                 idempotency_key=idem_key,
                 payload_sha256=payload_sha256,
+                workspace_scope=allowed_workspaces,
             )
+    except ResearchScopeError as exc:
+        raise OutOfScope(str(exc), site="research.capture.workspace-not-delegated") from exc
+    except ResearchRecoveryRequiredError as exc:
+        raise ValidationFailed(
+            f"research store needs operator recovery first: {exc}",
+            site="research.capture.store-unavailable",
+        ) from exc
     except ResearchIdempotencyConflictError as exc:
         raise IdempotencyConflict(str(exc), site="research.capture.idempotency-conflict") from exc
     except ResearchQuotaExceededError as exc:
@@ -1108,7 +1231,9 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                 })
             obs_path = store.root / "observations" / f"{obs_id}.json"
             if not obs_path.exists() and not obs_path.is_symlink():
-                candidates = [
+                # A confined caller learns nothing about other workspaces'
+                # observation IDs from a miss.
+                candidates = [] if allowed_workspaces is not None else [
                     p.stem
                     for p in sorted((store.root / "observations").glob("obs-*.json"))
                     if p.is_file() and not p.is_symlink()
@@ -1246,18 +1371,14 @@ def research_recover(ctx: OpContext, req: dict[str, object]) -> Result:
                     "recovered_observation_ids": [],
                     "recovery_pending_after": False,
                 })
-            replayed, removed, recovered_obs = store.recover()
-            if allowed_workspaces is not None:
-                filtered_obs: list[str] = []
-                for obs_id in recovered_obs:
-                    try:
-                        obs = store.read_observation(obs_id)
-                    except ResearchStoreError:
-                        continue
-                    if obs.get("workspace_id") in allowed_workspaces:
-                        filtered_obs.append(obs_id)
-                recovered_obs = filtered_obs
+            # A confined session replays only transactions wholly inside its
+            # delegated workspaces; the operator CLI (scope None) replays all.
+            replayed, removed, recovered_obs = store.recover(
+                allowed_workspaces=allowed_workspaces
+            )
             pending_after = store.has_pending_journal()
+    except ResearchRecoveryRequiredError as exc:
+        raise OutOfScope(str(exc), site="research.recover.delegation-refused") from exc
     except ResearchStoreError as exc:
         raise ValidationFailed(str(exc), site="research.recover.store-unavailable") from exc
 

@@ -171,7 +171,9 @@ def read_pinned_bytes_at_path(
         )
 
     try:
-        fd = os.open(physical_path, os.O_RDONLY | os.O_NOFOLLOW)
+        # O_NONBLOCK: a path swapped for a FIFO after the lstat must not hang
+        # the read; the fstat checks below then refuse the non-regular file.
+        fd = os.open(physical_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError as exc:
         raise EvidenceVerifyError(
             "material-missing", f"material file is missing: {physical_path}"
@@ -188,6 +190,11 @@ def read_pinned_bytes_at_path(
             raise EvidenceVerifyError(
                 "material-unsafe-path",
                 f"material descriptor is not a regular file: {physical_path}",
+            )
+        if (before.st_dev, before.st_ino) != (st_link.st_dev, st_link.st_ino):
+            raise EvidenceVerifyError(
+                "material-unsafe-path",
+                f"material file was replaced between check and open: {physical_path}",
             )
         chunks: list[bytes] = []
         while True:

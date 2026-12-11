@@ -251,6 +251,8 @@ def test_hosted_gates_run_macos_seatbelt_without_skips():
         assert sb.get("runs-on") == "macos-15", workflow.name
         runs = "\n".join(s.get("run", "") for s in sb.get("steps", []))
         assert "tests/test_study_launch.py" in runs, workflow.name
+        # The research-profile launch is certified only where it runs unskipped.
+        assert "tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e" in runs, workflow.name
         assert "--junitxml=../seatbelt-out/seatbelt.xml" in runs, workflow.name
         assert "--zero-skip-junit ../seatbelt-out/seatbelt.xml" in runs, workflow.name
         gate = jobs["gate"]

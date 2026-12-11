@@ -7,6 +7,11 @@ cases:
     transport: cli
     argv: [research-recover, --json]
     expect: {site: null}
+  - id: corrupt-pending-journal
+    kind: refusal
+    fixture: rich_world_research_pending
+    transport: cli
+    argv: [research-recover, --json]
+    expect: {site: research.recover.store-unavailable}
 untriggered:
   - {site: research.recover.delegation-refused, reason: fixture-inexpressible}
-  - {site: research.recover.store-unavailable, reason: os-error-only}

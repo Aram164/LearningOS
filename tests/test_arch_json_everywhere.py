@@ -431,6 +431,9 @@ def _assert_new_json_command_is_approved(sub: str, fname: str, live: dict) -> No
     required = {f"cli.{sub}", f"request_schemas.{fname}"}
     if operation in catalog.get("queries", {}):
         required.add(f"catalog.queries.{operation}")
+    elif operation in (catalog.get("private_commands") or {}):
+        # Delegated private-store writers carry their own catalog section.
+        required.add(f"catalog.private_commands.{operation}")
     elif operation == "cli.ui-capability" and operation not in catalog.get("commands", {}):
         # Only the dedicated app transport is exempt from a catalog approval;
         # it is bound to its CLI contract row instead.

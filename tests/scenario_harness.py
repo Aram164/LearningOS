@@ -156,6 +156,7 @@ def _build_fixture(name: str, container: Path) -> Path:
         "rich_world", "rich_world_warning_debt", "rich_world_structural",
         "rich_world_duplicate_shelving", "rich_world_practice",
         "rich_world_topics", "rich_world_research",
+        "rich_world_research_pending",
     }:
         raise ValueError(f"unknown scenario fixture: {name}")
     # The world spans the repository root and its sibling materials tree
@@ -219,7 +220,7 @@ def _build_fixture(name: str, container: Path) -> Path:
             }, sort_keys=False),
             encoding="utf-8",
         )
-    if name == "rich_world_research":
+    if name in {"rich_world_research", "rich_world_research_pending"}:
         ws = root / "work/active/workspace-thesis-mle-medical"
         ws.mkdir(parents=True, exist_ok=True)
         (ws / "CONTEXT.md").write_text(
@@ -235,6 +236,22 @@ def _build_fixture(name: str, container: Path) -> Path:
             "# Thesis MLE medical research workspace\n",
             encoding="utf-8",
         )
+    if name == "rich_world_research_pending":
+        # An interrupted research transaction that fails whole-transaction
+        # validation: a delete, which research journals never carry. Recovery
+        # must refuse it and leave it on disk for the operator (R1 C05).
+        store = root.parent / "reading-memory" / "research"
+        for sub in ("anchors", "observations", "lifecycle", "occurrences",
+                    "idempotency", "sessions", ".journal"):
+            (store / sub).mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(store.parent, 0o700)
+        os.chmod(store, 0o700)
+        journal = store / ".journal" / "tx-scenario-corrupt.json"
+        journal.write_text(json.dumps({"operations": [{
+            "op": "delete",
+            "path": "observations/obs-000000000000000000000000.json",
+        }]}), encoding="utf-8")
+        os.chmod(journal, 0o600)
     return root
 
 

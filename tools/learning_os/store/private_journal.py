@@ -549,13 +549,20 @@ class PrivateJournalStore:
         key: str,
         *,
         strict_existing: bool = False,
+        require_identical: bool = False,
     ) -> None:
-        """Idempotently append one JSON line keyed by ``key`` after tail repair."""
+        """Idempotently append one JSON line keyed by ``key`` after tail repair.
+
+        With ``require_identical`` an existing line under the same key must
+        carry exactly the intended content; a same-key line with different
+        content is refused instead of silently counted as already applied.
+        """
         clean_rel = relative_path(rel)
         self.authority.check_relative_target(clean_rel)
         target = self.root / relative_path(clean_rel)
         self._ensure_parent_dirs_rel(clean_rel)
         self.repair_log_tail(clean_rel)
+        record = dict(line, key=key)
         if target.exists():
             raw = self.read_file_bytes(target)
             for idx, existing in enumerate(raw.decode("utf-8").splitlines(), start=1):
@@ -570,9 +577,14 @@ class PrivateJournalStore:
                         ) from exc
                     continue
                 if isinstance(parsed, dict) and parsed.get("key") == key:
+                    if require_identical and canonical_json_bytes(parsed) != canonical_json_bytes(
+                        record
+                    ):
+                        raise PrivateJournalError(
+                            f"conflicting content for existing key {key!r} in {target}"
+                        )
                     return
-        record = dict(line, key=key)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        flags =os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
         descriptor = os.open(target, flags, FILE_MODE)
         try:
             st = os.fstat(descriptor)
@@ -588,8 +600,23 @@ class PrivateJournalStore:
             os.close(descriptor)
         self._fsync_dir(target.parent)
 
-    def apply_operations(self, operations: Sequence[Mapping[str, object]]) -> None:
-        """Execute validated write/delete/append operations within the authority."""
+    def apply_operations(
+        self,
+        operations: Sequence[Mapping[str, object]],
+        *,
+        allowed_ops: frozenset[str] = frozenset({"write", "delete", "append"}),
+        require_identical_appends: bool = False,
+    ) -> None:
+        """Execute validated write/delete/append operations within the authority.
+
+        ``allowed_ops`` and ``require_identical_appends`` let a store with
+        stricter rules (immutable research records) narrow replay without
+        changing the reading-memory journal format.
+        """
+        for operation in operations:
+            op = operation.get("op")
+            if op not in allowed_ops:
+                raise PrivateJournalError(f"journal operation not permitted here: {op!r}")
         for operation in operations:
             rel = operation.get("path")
             if not isinstance(rel, str):
@@ -629,6 +656,7 @@ class PrivateJournalStore:
                     {str(k): v for k, v in line.items()},
                     key,
                     strict_existing=bool(operation.get("strict_existing", False)),
+                    require_identical=require_identical_appends,
                 )
             else:
                 raise PrivateJournalError(f"unknown journal operation: {op!r}")
@@ -772,18 +800,22 @@ class PrivateJournalStore:
             try:
                 descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW)
             except FileNotFoundError:
-                # Store dir exists without .lock (e.g., frozen/restored fixture);
-                # take no-create read path only if .lock stays absent.
-                if not lock_path.exists():
-                    self._lock_depth = 1
-                    self._lock_shared = True
-                    try:
-                        yield True
-                    finally:
-                        self._lock_depth = 0
-                        self._lock_shared = False
-                    return
-                descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW)
+                # A restored or copied store has no .lock (backups exclude it).
+                # Create the empty lock file rather than reading without one: a
+                # reader holding no OS lock cannot be serialized against the
+                # first writer, which would create .lock and start mutating
+                # records mid-read. The lock file is operational metadata, not
+                # a semantic record, so creating it keeps nominal reads free of
+                # semantic writes. O_CREAT without O_EXCL makes a racing writer
+                # and reader open the same inode.
+                try:
+                    descriptor = os.open(
+                        lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, FILE_MODE
+                    )
+                except OSError as exc:
+                    raise PrivateJournalError(
+                        f"the private store lock is missing and cannot be created: {exc}"
+                    ) from exc
             except OSError as exc:
                 raise PrivateJournalError(
                     f"the private store lock cannot be opened: {exc}"

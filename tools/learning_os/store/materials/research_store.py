@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -108,6 +109,24 @@ class ResearchQuotaExceededError(ResearchStoreError):
 
 class ResearchRecoveryRequiredError(ResearchStoreError):
     """Raised when an uncommitted journal blocks a nominal read or backup."""
+
+
+class ResearchScopeError(ResearchStoreError):
+    """Raised when an operation would reach an observation outside the caller's workspaces."""
+
+
+#: The only record paths a research transaction may touch, with the one
+#: journal operation each admits. Anything else in a pending journal is
+#: corruption or tampering, never an interrupted legitimate capture.
+_JOURNAL_ANCHOR_RE = re.compile(r"^anchors/(anchor-[0-9a-f]{24})\.json$")
+_JOURNAL_OBS_RE = re.compile(r"^observations/(obs-[0-9a-f]{24})\.json$")
+_JOURNAL_LIFECYCLE_RE = re.compile(r"^lifecycle/(obs-[0-9a-f]{24})\.jsonl$")
+_JOURNAL_OCCURRENCE_RE = re.compile(r"^occurrences/(\d{4}-\d{2})\.jsonl$")
+_JOURNAL_SESSION_RE = re.compile(r"^sessions/([A-Za-z0-9][A-Za-z0-9._-]{3,63})\.json$")
+_JOURNAL_IDEM_RE = re.compile(r"^idempotency/([A-Za-z0-9][A-Za-z0-9._-]{7,95})\.json$")
+_WRITE_OP_KEYS = frozenset({"op", "path", "data", "create_only"})
+_APPEND_OP_KEYS = frozenset({"op", "path", "line", "key", "strict_existing"})
+_RESEARCH_JOURNAL_OPS = frozenset({"write", "append"})
 
 
 def normalize_ws(text: str) -> str:
@@ -433,10 +452,22 @@ class ResearchStore:
         create: bool = False,
         shared: bool = False,
         recover: bool = False,
+        recover_scope: set[str] | frozenset[str] | None = None,
     ) -> Iterator[bool]:
-        """Acquire flock on ``research/.lock``. Reads use ``shared=True, recover=False``."""
+        """Acquire flock on ``research/.lock``. Reads use ``shared=True, recover=False``.
+
+        ``recover=True`` replays pending transactions through the validated
+        research path (:meth:`recover`), never the generic journal replay.
+        ``recover_scope`` limits that replay to transactions whose every
+        observation belongs to those workspaces; anything else raises
+        :class:`ResearchRecoveryRequiredError` before any byte changes.
+        """
+        if shared and recover:
+            raise ResearchStoreError("cannot run journal recovery under a shared read lock")
         try:
-            with self._journal.locked(create=create, shared=shared, recover=recover) as present:
+            with self._journal.locked(create=create, shared=shared, recover=False) as present:
+                if recover and present:
+                    self.recover(allowed_workspaces=recover_scope)
                 yield present
         except PrivateJournalError as exc:
             raise ResearchStoreError(str(exc)) from exc
@@ -447,32 +478,271 @@ class ResearchStore:
         except PrivateJournalError as exc:
             raise ResearchStoreError(str(exc)) from exc
 
-    def recover(self) -> tuple[list[str], list[str], list[str]]:
-        """Replay pending journals under an exclusive lock and report recovered obs IDs."""
-        recovered_obs: set[str] = set()
-        journal_dir = self.root / ".journal"
+    def _require_exclusive(self, what: str) -> None:
+        if self._journal._lock_depth <= 0 or self._journal._lock_shared:
+            raise ResearchStoreError(f"{what} requires an exclusive research store lock")
+
+    def _journal_record(self, data: object, *, label: str) -> dict[str, object]:
+        if not isinstance(data, str):
+            raise ResearchCorruptRecordError(f"{label}: write operation carries no string data")
         try:
-            if journal_dir.is_dir():
-                for path in sorted(journal_dir.iterdir()):
-                    if path.is_symlink() or path.name.startswith(".") or not path.name.endswith(".json"):
-                        continue
-                    parsed = parse_strict_json_object(
-                        self._journal.read_file_bytes(path),
-                        source_label=f"journal {path.name}",
+            return parse_strict_json_object(data.encode("utf-8"), source_label=label)
+        except PrivateJournalError as exc:
+            raise ResearchCorruptRecordError(str(exc)) from exc
+
+    def _journal_line(self, op: Mapping[str, object], *, label: str) -> dict[str, object]:
+        line = op.get("line")
+        key = op.get("key")
+        if not isinstance(line, Mapping) or not isinstance(key, str):
+            raise ResearchCorruptRecordError(f"{label}: append operation lacks a line or key")
+        if op.get("strict_existing") is not True:
+            raise ResearchCorruptRecordError(f"{label}: research appends must be strict")
+        parsed = {str(k): v for k, v in line.items()}
+        if parsed.get("key") != key:
+            raise ResearchCorruptRecordError(f"{label}: line key disagrees with operation key")
+        return parsed
+
+    def validate_transaction(
+        self,
+        operations: Sequence[Mapping[str, object]],
+        *,
+        also_written: frozenset[str] = frozenset(),
+    ) -> tuple[set[str], list[str]]:
+        """Validate one whole research transaction before any of it is applied.
+
+        Every operation must target a declared record path with its one
+        admissible operation; every record must pass its schema, its identity
+        and digest checks, and name the same identity as its path; every
+        reference must resolve to a record written by this transaction, by
+        ``also_written``, or already valid on disk. Returns the workspaces the
+        transaction touches and the observation IDs it writes. Reads only.
+        """
+        anchors_written: set[str] = set()
+        observations_written: dict[str, dict[str, object]] = {}
+        workspaces: set[str] = set()
+        referenced_anchors: set[str] = set()
+        referenced_obs: set[str] = set()
+        occurrence_workspaces: list[tuple[str, str]] = []
+        lifecycle_obs: set[str] = set()
+        for idx, operation in enumerate(operations):
+            label = f"journal operation {idx}"
+            if not isinstance(operation, Mapping):
+                raise ResearchCorruptRecordError(f"{label} is not an object")
+            kind = operation.get("op")
+            path = operation.get("path")
+            if kind not in _RESEARCH_JOURNAL_OPS or not isinstance(path, str):
+                raise ResearchCorruptRecordError(
+                    f"{label}: research transactions admit only write/append, got {kind!r}"
+                )
+            expected_keys = _WRITE_OP_KEYS if kind == "write" else _APPEND_OP_KEYS
+            if set(operation) != expected_keys:
+                raise ResearchCorruptRecordError(f"{label}: unexpected operation fields")
+            if (match := _JOURNAL_ANCHOR_RE.fullmatch(path)) is not None:
+                if kind != "write" or operation.get("create_only") is not True:
+                    raise ResearchCorruptRecordError(f"{label}: anchors are create-only writes")
+                record = self._journal_record(operation.get("data"), label=path)
+                self._validate_schema(ANCHOR_SCHEMA, record)
+                verify_record_integrity(record, kind="anchor")
+                if record["anchor_id"] != match.group(1):
+                    raise ResearchCorruptRecordError(f"{path} carries anchor {record['anchor_id']!r}")
+                anchors_written.add(match.group(1))
+            elif (match := _JOURNAL_OBS_RE.fullmatch(path)) is not None:
+                if kind != "write" or operation.get("create_only") is not True:
+                    raise ResearchCorruptRecordError(f"{label}: observations are create-only writes")
+                record = self._journal_record(operation.get("data"), label=path)
+                self._validate_schema(OBSERVATION_SCHEMA, record)
+                verify_record_integrity(record, kind="observation")
+                if record["observation_id"] != match.group(1):
+                    raise ResearchCorruptRecordError(
+                        f"{path} carries observation {record['observation_id']!r}"
                     )
-                    ops_raw = parsed.get("operations")
-                    if isinstance(ops_raw, list):
-                        for item in ops_raw:
-                            if isinstance(item, Mapping):
-                                rel = item.get("path")
-                                if isinstance(rel, str) and rel.startswith("observations/obs-") and rel.endswith(".json"):
-                                    name = rel[len("observations/"):-len(".json")]
-                                    if OBS_ID_RE.fullmatch(name):
-                                        recovered_obs.add(name)
-            replayed, removed = self._journal.recover_pending()
+                observations_written[match.group(1)] = record
+                workspaces.add(cast(str, record["workspace_id"]))
+                referenced_anchors.update(cast("list[str]", record["anchor_ids"]))
+                if record.get("supersedes") is not None:
+                    referenced_obs.add(cast(str, record["supersedes"]))
+            elif (match := _JOURNAL_LIFECYCLE_RE.fullmatch(path)) is not None:
+                if kind != "append":
+                    raise ResearchCorruptRecordError(f"{label}: lifecycle logs are append-only")
+                line = self._journal_line(operation, label=path)
+                self._validate_schema(LIFECYCLE_SCHEMA, line)
+                if line.get("observation_id") != match.group(1) or line.get("key") != line.get("event_id"):
+                    raise ResearchCorruptRecordError(f"{path}: event identity disagrees with its log")
+                lifecycle_obs.add(match.group(1))
+            elif (match := _JOURNAL_OCCURRENCE_RE.fullmatch(path)) is not None:
+                if kind != "append":
+                    raise ResearchCorruptRecordError(f"{label}: occurrence logs are append-only")
+                line = self._journal_line(operation, label=path)
+                self._validate_schema(RUNTIME_SCHEMA, line)
+                if line.get("record") != "occurrence" or line.get("key") != line.get("occurrence_id"):
+                    raise ResearchCorruptRecordError(f"{path}: not a keyed occurrence line")
+                obs_id = cast(str, line["observation_id"])
+                workspace_id = cast(str, line["workspace_id"])
+                workspaces.add(workspace_id)
+                occurrence_workspaces.append((obs_id, workspace_id))
+                referenced_anchors.update(cast("list[str]", line["anchor_ids"]))
+            elif (match := _JOURNAL_SESSION_RE.fullmatch(path)) is not None:
+                if kind != "write" or operation.get("create_only") is not False:
+                    raise ResearchCorruptRecordError(f"{label}: session counters are plain writes")
+                record = self._journal_record(operation.get("data"), label=path)
+                self._validate_schema(RUNTIME_SCHEMA, record)
+                if record.get("record") != "session" or record.get("session_id") != match.group(1):
+                    raise ResearchCorruptRecordError(f"{path}: session record names another session")
+            elif (match := _JOURNAL_IDEM_RE.fullmatch(path)) is not None:
+                if kind != "write" or operation.get("create_only") is not True:
+                    raise ResearchCorruptRecordError(f"{label}: replay records are create-only writes")
+                record = self._journal_record(operation.get("data"), label=path)
+                self._validate_schema(RUNTIME_SCHEMA, record)
+                if record.get("record") != "idempotency" or record.get("idempotency_key") != match.group(1):
+                    raise ResearchCorruptRecordError(f"{path}: replay record names another key")
+                response = record.get("response")
+                results = response.get("results") if isinstance(response, Mapping) else None
+                for result in results if isinstance(results, list) else []:
+                    if isinstance(result, Mapping) and isinstance(result.get("observation_id"), str):
+                        referenced_obs.add(cast(str, result["observation_id"]))
+            else:
+                raise ResearchCorruptRecordError(
+                    f"{label} targets a path outside the research record layout: {path!r}"
+                )
+
+        for operation in operations:
+            self._check_against_disk(operation)
+
+        known = set(observations_written) | set(also_written)
+        for anchor_id in sorted(referenced_anchors - anchors_written - also_written):
+            self.read_anchor(anchor_id)
+        disk_obs: dict[str, dict[str, object]] = {}
+        for obs_id in sorted((referenced_obs | lifecycle_obs | {o for o, _ in occurrence_workspaces}) - known):
+            disk_obs[obs_id] = self.read_observation(obs_id)
+        for obs_id in sorted(lifecycle_obs - set(observations_written)):
+            if obs_id in disk_obs:
+                workspaces.add(cast(str, disk_obs[obs_id]["workspace_id"]))
+        for obs_id, workspace_id in occurrence_workspaces:
+            owner = observations_written.get(obs_id) or disk_obs.get(obs_id)
+            if owner is not None and owner["workspace_id"] != workspace_id:
+                raise ResearchCorruptRecordError(
+                    f"occurrence of {obs_id} names workspace {workspace_id!r}, "
+                    f"its observation {owner['workspace_id']!r}"
+                )
+        return workspaces, sorted(observations_written)
+
+    def _check_against_disk(self, operation: Mapping[str, object]) -> None:
+        """Refuse, before any replay, an operation that disagrees with bytes already on disk.
+
+        A create-only record that exists must be byte-identical (an interrupted
+        replay of the same transaction); a keyed line that exists must carry
+        identical content. Everything else is a conflict, not a replay.
+        """
+        path = cast(str, operation["path"])
+        target = self.root / relative_path(path)
+        try:
+            os.lstat(target)
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise ResearchCorruptRecordError(f"cannot inspect {path}: {exc}") from exc
+        try:
+            existing = self._journal.read_file_bytes(target)
+        except PrivateJournalError as exc:
+            raise ResearchCorruptRecordError(str(exc)) from exc
+        if operation["op"] == "write":
+            if operation.get("create_only") is True and existing != cast(str, operation["data"]).encode("utf-8"):
+                raise ResearchCorruptRecordError(f"{path} already holds different immutable bytes")
+            return
+        key = cast(str, operation["key"])
+        line = cast("Mapping[str, object]", operation["line"])
+        intended = canonical_json_bytes(dict(line, key=key))
+        for raw_line in existing.decode("utf-8", errors="replace").splitlines():
+            if not raw_line.strip():
+                continue
+            try:
+                parsed = json.loads(raw_line)
+            except ValueError:
+                continue  # a torn tail; the replay repairs it
+            if isinstance(parsed, dict) and parsed.get("key") == key:
+                if canonical_json_bytes(parsed) != intended:
+                    raise ResearchCorruptRecordError(
+                        f"{path} already holds key {key!r} with different content"
+                    )
+                return
+
+    def _apply_validated(self, operations: Sequence[Mapping[str, object]]) -> None:
+        try:
+            self._journal.apply_operations(
+                operations,
+                allowed_ops=_RESEARCH_JOURNAL_OPS,
+                require_identical_appends=True,
+            )
+        except PrivateJournalError as exc:
+            raise ResearchCorruptRecordError(str(exc)) from exc
+
+    def pending_transactions(self) -> list[tuple[str, set[str], list[str]]]:
+        """Parse and validate every pending journal; read-only.
+
+        Returns ``(journal name, workspaces, observation IDs written)`` per
+        journal. A journal that fails validation raises and stays on disk.
+        """
+        parsed_entries: list[tuple[str, list[Mapping[str, object]]]] = []
+        try:
+            names = self._journal.pending_journal_names()
+            for name in names:
+                parsed = parse_strict_json_object(
+                    self._journal.read_file_bytes(self.root / ".journal" / name),
+                    source_label=f"journal {name}",
+                )
+                ops_raw = parsed.get("operations")
+                if set(parsed) != {"operations"} or not isinstance(ops_raw, list):
+                    raise ResearchCorruptRecordError(f"journal {name} is not a research transaction")
+                parsed_entries.append((name, [cast("Mapping[str, object]", op) for op in ops_raw]))
+        except PrivateJournalError as exc:
+            raise ResearchCorruptRecordError(str(exc)) from exc
+        written: dict[str, set[str]] = {}
+        for name, ops in parsed_entries:
+            ids: set[str] = set()
+            for op in ops:
+                path = op.get("path") if isinstance(op, Mapping) else None
+                if isinstance(path, str):
+                    for pattern in (_JOURNAL_ANCHOR_RE, _JOURNAL_OBS_RE):
+                        if (match := pattern.fullmatch(path)) is not None:
+                            ids.add(match.group(1))
+            written[name] = ids
+        transactions: list[tuple[str, set[str], list[str]]] = []
+        for name, ops in parsed_entries:
+            others = frozenset().union(*(ids for other, ids in written.items() if other != name))
+            try:
+                workspaces, obs_ids = self.validate_transaction(ops, also_written=others)
+            except ResearchStoreError as exc:
+                raise ResearchCorruptRecordError(f"journal {name} refused: {exc}") from exc
+            transactions.append((name, workspaces, obs_ids))
+        return transactions
+
+    def recover(
+        self,
+        *,
+        allowed_workspaces: set[str] | frozenset[str] | None = None,
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Validate, then replay pending journals under LOCK_EX; report recovered obs IDs.
+
+        Validation covers every pending transaction before the first byte is
+        replayed. With ``allowed_workspaces`` a transaction that touches any
+        other workspace refuses the whole recovery (no partial replay) and
+        leaves the journal for the operator.
+        """
+        self._require_exclusive("research recovery")
+        transactions = self.pending_transactions()
+        if allowed_workspaces is not None:
+            foreign = [name for name, workspaces, _ in transactions if not workspaces <= allowed_workspaces]
+            if foreign:
+                raise ResearchRecoveryRequiredError(
+                    f"{len(foreign)} pending research transaction(s) touch workspaces outside "
+                    "this delegation; the operator must run `los research-recover`"
+                )
+        try:
+            replayed, removed = self._journal.recover_pending(apply_fn=self._apply_validated)
         except PrivateJournalError as exc:
             raise ResearchStoreError(str(exc)) from exc
-        return replayed, removed, sorted(recovered_obs)
+        recovered = sorted({obs_id for _, _, obs_ids in transactions for obs_id in obs_ids})
+        return replayed, removed, recovered
 
     def _validate_schema(self, schema_name: str, payload: dict[str, object]) -> None:
         try:
@@ -486,6 +756,7 @@ class ResearchStore:
         *,
         schema_name: str,
         kind: Literal["anchor", "observation", "runtime"],
+        expected_id: str | None = None,
     ) -> dict[str, object]:
         try:
             raw = self._journal.read_file_bytes(path)
@@ -495,19 +766,31 @@ class ResearchStore:
         self._validate_schema(schema_name, parsed)
         if kind != "runtime":
             verify_record_integrity(parsed, kind=kind)
+            # A record that is internally valid but sits under another valid
+            # ID's filename is a different object than the one requested.
+            id_field = "anchor_id" if kind == "anchor" else "observation_id"
+            if expected_id is None or parsed.get(id_field) != expected_id or path.stem != expected_id:
+                raise ResearchCorruptRecordError(
+                    f"{kind} file {path.name} holds {parsed.get(id_field)!r}, not the requested "
+                    f"{expected_id!r}"
+                )
         return parsed
 
     def read_anchor(self, anchor_id: str) -> dict[str, object]:
         if ANCHOR_ID_RE.fullmatch(anchor_id) is None:
             raise ResearchStoreError(f"invalid anchor_id: {anchor_id!r}")
         path = self.root / "anchors" / f"{anchor_id}.json"
-        return self._read_verified_json(path, schema_name=ANCHOR_SCHEMA, kind="anchor")
+        return self._read_verified_json(
+            path, schema_name=ANCHOR_SCHEMA, kind="anchor", expected_id=anchor_id
+        )
 
     def read_observation(self, obs_id: str) -> dict[str, object]:
         if OBS_ID_RE.fullmatch(obs_id) is None:
             raise ResearchStoreError(f"invalid observation_id: {obs_id!r}")
         path = self.root / "observations" / f"{obs_id}.json"
-        return self._read_verified_json(path, schema_name=OBSERVATION_SCHEMA, kind="observation")
+        return self._read_verified_json(
+            path, schema_name=OBSERVATION_SCHEMA, kind="observation", expected_id=obs_id
+        )
 
     def read_lifecycle(self, obs_id: str) -> list[dict[str, object]]:
         if OBS_ID_RE.fullmatch(obs_id) is None:
@@ -602,6 +885,24 @@ class ResearchStore:
             raise ResearchCorruptRecordError(f"idempotency record mismatch: {path.name}")
         return parsed
 
+    def lookup_replay(self, idempotency_key: str, payload_sha256: str) -> dict[str, object] | None:
+        """Return the committed response for an exact retry, or ``None`` if the key is unused.
+
+        The same key with a different payload is a conflict, never a replay.
+        A replay mutates nothing: no occurrence row, no quota.
+        """
+        existing = self.read_idempotency(idempotency_key)
+        if existing is None:
+            return None
+        if existing.get("payload_sha256") != payload_sha256:
+            raise ResearchIdempotencyConflictError(
+                f"idempotency key {idempotency_key!r} reused with different request payload"
+            )
+        stored_resp = dict(cast("Mapping[str, object]", existing["response"]))
+        stored_resp["replayed"] = True
+        stored_resp["duplicate"] = False
+        return stored_resp
+
     def scan_observations(
         self,
     ) -> tuple[
@@ -630,7 +931,7 @@ class ResearchStore:
                 continue
             try:
                 obs = self._read_verified_json(
-                    path, schema_name=OBSERVATION_SCHEMA, kind="observation"
+                    path, schema_name=OBSERVATION_SCHEMA, kind="observation", expected_id=path.stem
                 )
                 expected_name = f"{obs['observation_id']}.json"
                 if path.name != expected_name:
@@ -663,8 +964,14 @@ class ResearchStore:
         now: dt.datetime,
         idempotency_key: str | None = None,
         payload_sha256: str | None = None,
+        workspace_scope: set[str] | frozenset[str] | None = None,
     ) -> dict[str, object]:
-        """Atomically persist one or more verified observation items under LOCK_EX."""
+        """Atomically persist one or more verified observation items under LOCK_EX.
+
+        ``workspace_scope`` bounds which existing observations a ``supersedes``
+        reference may name, so a delegated capture cannot reach into a
+        workspace it was not granted.
+        """
         if self._journal._lock_depth <= 0 or self._journal._lock_shared:
             raise ResearchStoreError("capture_batch requires exclusive lock")
         if not valid_session_id(session_id):
@@ -677,16 +984,9 @@ class ResearchStore:
                 raise ResearchStoreError(f"invalid idempotency_key: {idempotency_key!r}")
             if not isinstance(payload_sha256, str) or DIGEST_RE.fullmatch(payload_sha256) is None:
                 raise ResearchStoreError("idempotency_key requires valid payload_sha256")
-            existing_idem = self.read_idempotency(idempotency_key)
-            if existing_idem is not None:
-                if existing_idem.get("payload_sha256") != payload_sha256:
-                    raise ResearchIdempotencyConflictError(
-                        f"idempotency key {idempotency_key!r} reused with different request payload"
-                    )
-                stored_resp = dict(cast("Mapping[str, object]", existing_idem["response"]))
-                stored_resp["replayed"] = True
-                stored_resp["duplicate"] = False
-                return stored_resp
+            replay = self.lookup_replay(idempotency_key, payload_sha256)
+            if replay is not None:
+                return replay
 
         moment_iso = _iso_utc(now)
         month_stem = moment_iso[:7]
@@ -802,7 +1102,11 @@ class ResearchStore:
                     raise ResearchStoreError(
                         f"supersedes targets unknown observation {supersedes!r}"
                     )
-                self.read_observation(supersedes)
+                superseded = self.read_observation(supersedes)
+                if workspace_scope is not None and superseded["workspace_id"] not in workspace_scope:
+                    raise ResearchScopeError(
+                        "supersedes targets an observation outside the delegated workspaces"
+                    )
 
             sorted_anchors = sorted(set(item_anchor_ids))
             obs_id = compute_observation_id(
@@ -1036,8 +1340,11 @@ class ResearchStore:
                 "create_only": True,
             })
 
+        # The writer runs the same validator recovery runs, so whatever a
+        # capture can journal, recovery can replay, and nothing else.
+        self.validate_transaction(all_ops)
         try:
-            self._journal.commit(all_ops)
+            self._journal.commit(all_ops, apply_fn=self._apply_validated)
         except PrivateJournalError as exc:
             raise ResearchStoreError(f"cannot commit research capture: {exc}") from exc
 
