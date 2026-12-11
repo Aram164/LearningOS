@@ -843,3 +843,69 @@ def test_a_fresh_session_rediscovers_the_promoted_note_without_its_id(world):
     context = _ok(_los(world, "material-context", "--material", BOOK))
     assert any(item["id"] == NOTE_ID and item["origin"] == "analysis-note"
                for item in context["items"])
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_promotion_is_atomic_and_rediscoverable_by_concept(world, tmp_path):
+    """Use the production search, prepare, approval, save and retrieval entry points."""
+    from test_material_search import _publish
+
+    from learning_os.store.fingerprint import canonical_fingerprint
+
+    _publish(world)
+    search = _ok(_los(world, "material-search", "Bayes", "--material", BOOK))
+    assert search["status"] == "ok" and search["hits"]
+    hit = search["hits"][0]
+    assert hit["material"] == BOOK
+    kept = _keep_card(world)
+    card_read = _ok(_los(
+        world, "material-card", kept["card"], "--version", "1",
+        "--file-sha256", hit["sha256"], "--session", SESSION,
+    ))
+    binding = _binding(world, card_read)
+    assert binding["recorded_source_digest"] == _bare(hit["sha256"])
+    second_id = "note-promoted-companion"
+    second_path = f"knowledge/notes/mathematics/{second_id}.md"
+    drafts = {
+        "notes": [
+            {"id": NOTE_ID, "title": "Promoted observation", "path": NOTE_PATH,
+             "concepts": ["concept-variance"], "binding": binding,
+             "body": _body().decode("utf-8")},
+            {"id": second_id, "title": "Promoted companion", "path": second_path,
+             "binding": binding, "body": _body(extra="\nA companion analysis.\n").decode("utf-8")},
+        ],
+    }
+    source = tmp_path / "drafts.json"
+    source.write_text(json.dumps(drafts), encoding="utf-8")
+    staging = tmp_path / "staging"
+    before = canonical_fingerprint(world)
+    receipts = world / "operations" / "transactions"
+    before_receipts = set(receipts.glob("transaction-*.yaml"))
+    prepared = _ok(_los(world, "note-analysis-prepare", "--drafts", str(source),
+                        "--out", str(staging)))
+    assert prepared["expected_snapshot"] == f"sha256:{before}"
+    assert canonical_fingerprint(world) == before
+    envelope = json.loads((staging / "envelope.json").read_bytes())
+    assert envelope["capability"] == "note.analysis.save_batch"
+    assert envelope["approval"]["subject_sha256"]
+    staged_body = staging / "bodies" / f"{second_id}.bin"
+    original = staged_body.read_bytes()
+    staged_body.write_bytes(original + b"Changed after approval.")
+    refusal = run_v2_capability(world, envelope)
+    assert refusal.returncode != 0, refusal.stdout
+    assert canonical_fingerprint(world) == before
+    assert set(receipts.glob("transaction-*.yaml")) == before_receipts
+    assert not (world / NOTE_PATH).exists()
+    assert not (world / second_path).exists()
+
+    staged_body.write_bytes(original)
+    response = _ok(run_v2_capability(world, envelope))
+    assert response["result"]["created_note_ids"] == [NOTE_ID, second_id]
+    receipt = world / response["receipt_path"]
+    assert set(receipts.glob("transaction-*.yaml")) == before_receipts | {receipt}
+    meta = _stored_note(world)
+    assert meta["concepts"] == ["concept-variance"]
+    assert meta["material_analysis"]["reading_origin"] == binding["reading_origin"]
+    shutil.rmtree(store_root(world))
+    related = _ok(_los(world, "related", "concept-variance"))
+    assert any(item["id"] == NOTE_ID for item in related["items"]), related
