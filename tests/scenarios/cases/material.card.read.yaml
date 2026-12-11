@@ -18,6 +18,11 @@ cases:
     transport: cli
     argv: [material-card, card-395ded80ff4a721e-p2-2, --session, not-a-session]
     expect: {site: material.card.read.bad-session}
+  - id: bad-version
+    kind: refusal
+    transport: cli
+    argv: [material-card, card-395ded80ff4a721e-p2-2, --version, "0", --session, "11111111-1111-4111-8111-111111111111"]
+    expect: {site: material.card.read.bad-form}
   - id: unknown-card
     kind: refusal
     transport: cli
