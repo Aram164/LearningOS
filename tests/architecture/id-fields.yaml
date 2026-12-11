@@ -530,6 +530,14 @@ fields:
   pointer: /properties/workspace_id
   kind: workspace
   lookup: true
+- operation: material.card.read
+  pointer: /properties/file_sha256
+  kind: digest
+  lookup: false
+  decision: 'Aram 2026-12-10 (Phase 3 brief): "Determine the smallest exact-version
+    retrieval extension" and "Never silently substitute the newest version for an older
+    selected version" — the flag names the material digest that disambiguates a shortened
+    card handle; nothing is looked up by it, the stored record and its digest are compared'
 - operation: study.sequence
   pointer: /properties/unit_id
   kind: unit

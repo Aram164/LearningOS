@@ -1391,3 +1391,78 @@ def test_f2_compact_preview_pointer_labels_and_material_card_read(world):
     err = _refused(_los(world, "material-card", f"{card_id[:-1]}9", "--session", B), "card not found")
     assert f"did you mean: {card_id}" in err
     _refused(_los(world, "material-card", card_id), "study session is missing or malformed")
+
+
+# ---- exact version identity (Phase 3) ------------------------------------------------
+
+def _card_read(root: Path, card: str, session: str, *args: str):
+    return _los(root, "material-card", card, "--session", session, *args)
+
+
+def _only_card(root: Path) -> str:
+    [card] = _store(root).all_cards()
+    return str(card["card"])
+
+
+def test_exact_version_read_serves_the_named_version_never_the_newest(world):
+    first = _entry(_ok(_read(world, A, "pdf p. 12")))
+    second = _entry(_ok(_read(world, B, "pdf p. 12")))
+    _ok(_settle(world, A, first, "--card", _card(12, 12)))
+    _ok(_settle(world, B, second, "--card", _card(12, 12, "overview")))
+    name = _only_card(world)
+    directory = next((store_root(world) / "cards").rglob("p12-12"))
+    digest_dir = directory.parent.name
+
+    latest = _ok(_card_read(world, name, A))
+    assert latest["card"]["version"] == 2
+    exact = _ok(_card_read(world, name, A, "--version", "1"))
+    assert exact["card"]["version"] == 1
+    assert exact["card"]["kinds"] == ["statement"]
+    stored = (directory / "v1.json").read_bytes()
+    assert exact["card"]["record_sha256"] == "sha256:" + hashlib.sha256(stored).hexdigest()
+    assert exact["card"]["settlement"]["card"] == {"card": name, "version": 1}
+    assert exact["card"]["settlement"]["outcome"] == "saved"
+    validate_contract(Path(__file__).resolve().parents[1],
+                      "material-card-read.schema.json", exact)
+
+    missing = _card_read(world, name, A, "--version", "3")
+    assert missing.returncode != 0
+    assert "no stored version 3" in missing.stdout + missing.stderr
+
+    by_digest = _ok(_card_read(world, name, A, "--version", "1",
+                               "--file-sha256", digest_dir))
+    assert by_digest["card"]["version"] == 1
+    wrong = _card_read(world, name, A, "--file-sha256", "0" * 64)
+    assert wrong.returncode != 0
+    assert "not" in (wrong.stdout + wrong.stderr)
+
+
+def test_a_shared_prefix_refuses_until_the_full_digest_names_one_material(world):
+    entry = _entry(_ok(_read(world, A, "pdf p. 12")))
+    _ok(_settle(world, A, entry, "--card", _card(12, 12)))
+    directory = next((store_root(world) / "cards").rglob("p12-12"))
+    digest_dir = directory.parent
+    twin = digest_dir.parent / (digest_dir.name[:16] + "f" * 48)
+    twin.mkdir()
+    (twin / "p12-12").mkdir()
+    (twin / "p12-12" / "v1.json").write_bytes((directory / "v1.json").read_bytes())
+    handle = f"card-{digest_dir.name[:16]}-p12-12"
+    refused = _card_read(world, handle, A, "--version", "1")
+    assert refused.returncode != 0
+    assert "matches 2 stored digests" in refused.stdout + refused.stderr
+    exact = _ok(_card_read(world, handle, A, "--version", "1",
+                           "--file-sha256", digest_dir.name))
+    assert exact["card"]["version"] == 1
+
+
+def test_the_read_reports_the_live_source_observation(world):
+    entry = _entry(_ok(_read(world, A, "pdf pp. 2-3")))
+    _ok(_settle(world, A, entry, "--card", _card(2, 3)))
+    name = _only_card(world)
+    payload = _ok(_card_read(world, name, A))
+    assert payload["card"]["source"]["status"] == "current"
+    write_minimal_pdf(world.parent / "materials" / BOOK, ["different bytes entirely"])
+    stale = _ok(_card_read(world, name, A))
+    assert stale["card"]["source"]["status"] == "stale"
+    assert stale["card"]["source"]["live_digest"] != \
+        stale["card"]["file_sha256"].removeprefix("sha256:")

@@ -141,8 +141,13 @@ def _canonical(value: object) -> bytes:
                       separators=(",", ":")).encode("utf-8")
 
 
-def _record_bytes(value: dict[str, object]) -> bytes:
+def record_bytes(value: dict[str, object]) -> bytes:
+    """The canonical stored bytes of one record (the digest a note binds)."""
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=1) + "\n").encode("utf-8")
+
+
+def _record_bytes(value: dict[str, object]) -> bytes:
+    return record_bytes(value)
 
 
 def _contains(outer: dict[str, int], start: int, end: int) -> bool:
@@ -610,6 +615,78 @@ class ReadingStore:
             for row in self.cards(digest_dir.name):
                 if row["inspected_range"] == {"start": start, "end": end}:
                     return row
+        return None
+
+    def card_version(self, name: str, *, version: int | None = None,
+                     digest: str | None = None) -> dict[str, object] | None:
+        """One exact stored card version, never a newer substitute.
+
+        ``digest`` names the material's full sha256, so a handle whose 16-hex
+        prefix was reused by two materials resolves to the one asked for;
+        without it a prefix matching several stored digests is ambiguous and
+        raises rather than picking one. ``version`` names the stored version;
+        without it the newest version of that exact directory is returned. A
+        requested version that is not stored raises instead of degrading to a
+        neighbour — a promotion that asks for version 2 and silently reads
+        version 3 would bind a claim to bytes nobody reviewed.
+        """
+        match = CARD_RE.fullmatch(name or "")
+        directory = self.root / "cards"
+        if match is None or not directory.is_dir():
+            return None
+        prefix, start, end = match.group(1), int(match.group(2)), int(match.group(3))
+        wanted = {"start": start, "end": end}
+        if digest is not None:
+            if DIGEST_RE.fullmatch(digest) is None:
+                raise ReadingStoreError(
+                    f"not a material digest: {digest!r} (expected 64 hex characters)")
+            if not digest.startswith(prefix):
+                raise ReadingStoreError(
+                    f"card handle {name} names digest prefix {prefix!r}, "
+                    f"not {digest[:16]!r}")
+            target = directory / digest
+            candidates = [target] if target.is_dir() and not target.is_symlink() else []
+        else:
+            candidates = sorted(path for path in directory.glob(f"{prefix}*")
+                                if path.is_dir() and not path.is_symlink())
+        matching = [path for path in candidates
+                    if any(row["inspected_range"] == wanted
+                           for row in self.cards(path.name))]
+        if not matching:
+            return None
+        if len(matching) > 1:
+            raise ReadingStoreError(
+                f"card handle {name} matches {len(matching)} stored digests "
+                f"({', '.join(path.name[:16] for path in matching)}); "
+                "pass --file-sha256 to name the exact material")
+        range_dir = matching[0] / f"p{start}-{end}"
+        versions = sorted(int(found.group(1)) for path in range_dir.iterdir()
+                          if (found := _VERSION_RE.fullmatch(path.name)))
+        if version is None:
+            return self._load(range_dir / f"v{versions[-1]}.json")
+        if version not in versions:
+            raise ReadingStoreError(
+                f"card {name} has no stored version {version} for digest "
+                f"{matching[0].name[:16]} (stored: "
+                f"{', '.join(str(number) for number in versions)})")
+        return self._load(range_dir / f"v{version}.json")
+
+    def settlement(self, name: str, version: int) -> dict[str, object] | None:
+        """The settlement that named this exact card version, or None.
+
+        A card is served while its entry may still be pending (a newer
+        version superseded it) or after the entry was settled with it; only
+        the settled entry's own record carries the settlement, so this reads
+        that record instead of inferring one.
+        """
+        for entry in self.entries(settled=True):
+            settlement = entry.get("settlement") or {}
+            if not isinstance(settlement, dict):
+                continue
+            card = settlement.get("card") or {}
+            if isinstance(card, dict) and card.get("card") == name \
+                    and card.get("version") == version:
+                return dict(settlement)
         return None
 
     def covering(self, digest: str, start: int, end: int, *,

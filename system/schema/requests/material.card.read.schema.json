@@ -49,6 +49,52 @@
         "envelope_owned": false
       }
     },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "stored version number to read exactly; without it the newest version of the named card is read. A version that is not stored refuses instead of substituting a newer one",
+      "x-los-cli": {
+        "flags": [
+          "--version"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": "int",
+        "choices": null,
+        "metavar": "N",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "file_sha256": {
+      "type": "string",
+      "pattern": "^(sha256:)?[a-f0-9]{64}$",
+      "description": "the material's full SHA-256, when a 16-hex card prefix matches several stored digests; must agree with the handle's prefix",
+      "x-los-cli": {
+        "flags": [
+          "--file-sha256"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SHA256",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "digest",
+      "x-los-lookup": false
+    },
     "session": {
       "type": "string",
       "description": "the calling study session UUID, pinned by the study broker over LOS_GATE_SOCK (or supplied directly off-sandbox); required",

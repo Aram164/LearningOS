@@ -849,3 +849,39 @@ Timed answer one.
     assert bank_res["items"][0]["content_sha256"] == content_sha256(
         "note-practice-bank#A1", "**A1. What is 2+2?**", "4",
     )
+
+
+def test_verification_hashes_and_quotes_one_read_of_the_pinned_bytes(
+        mini_repo, monkeypatch):
+    """The digest check and the quote extraction share one read (D11).
+
+    Reproduces the closed gap deterministically: if verification hashed the
+    file and then re-opened the path, a file swapped in between would be
+    verified as one version and quoted as another. Here the path answers with
+    different bytes on every read, so a second read would quote text that the
+    digest never covered.
+    """
+    from learning_os.store import practice as practice_store
+    from learning_os.store.loader import load_repo
+
+    _note(mini_repo, "note-practice-bank", "exercise-bank", BANK_SOLUTION)
+    binding = _binding(mini_repo)
+    honest = (mini_repo.parent / "materials" / "source-demo-book" / "book.pdf").read_bytes()
+    impostor = _pdf_bytes("A sentence the reviewed digest never covered.")
+    reads = []
+
+    class _SwappingPath:
+        def read_bytes(self):
+            reads.append(1)
+            return honest if len(reads) == 1 else impostor
+
+    monkeypatch.setattr(practice_store, "material_file",
+                        lambda repo, relative: _SwappingPath())
+    problem = practice_store.verified_binding(load_repo(mini_repo), binding)
+    assert problem is None, problem
+    assert len(reads) == 1, f"verification read the pinned file {len(reads)} times"
+
+    binding = dict(binding, quote="A sentence the reviewed digest never covered.")
+    problem = practice_store.verified_binding(load_repo(mini_repo), binding)
+    assert problem == "binding file is missing or its digest changed"
+    assert len(reads) == 2

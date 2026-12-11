@@ -1454,21 +1454,54 @@ def material_card_settle(ctx: OpContext, req: dict) -> Result:
     return _settle_result(session, settlement, store, known_concepts=known_concepts)
 
 
+def _card_record_sha256(row: dict) -> str:
+    """The digest of the exact stored bytes of one card record."""
+    encoded = json.dumps(row, ensure_ascii=False, sort_keys=True, indent=1) + "\n"
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 @register("material.card.read", kind="query", effects=OperationEffects.READ)
 def material_card_read(ctx: OpContext, req: dict) -> Result:
-    """Return one unreviewed private reading card in full, with full pointers."""
+    """Return one unreviewed private reading card in full, with full pointers.
+
+    ``--version``/``--file-sha256`` select one exact stored version instead of
+    the newest one: a promotion binds bytes somebody reviewed, so a request
+    that names a version must never be answered with its neighbour.
+    """
     session = _study_session(ctx, req, required=True)
     card_name = req["card"]
+    version = req.get("version")
+    if version is not None and (not isinstance(version, int) or isinstance(version, bool)
+                                or version < 1):
+        raise WriteRefused(
+            "--version must be a stored version number (1 or greater)",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2)
+    digest = str(req.get("file_sha256") or "").removeprefix("sha256:") or None
     store = ReadingStore(ctx.root)
+    exact = version is not None or digest is not None
     try:
         with store.locked(create=False) as exists:
-            row = store.card(card_name) if exists else None
+            row = (store.card_version(card_name, version=version, digest=digest)
+                   if exists and exact else
+                   store.card(card_name) if exists else None)
             candidates = (
                 sorted(str(item["card"]) for item in store.all_cards())
                 if row is None and exists
                 else []
             )
+            settlement = (store.settlement(str(row.get("card")), int(row["version"]))
+                          if row is not None else None)
     except ReadingStoreError as exc:
+        if exact:
+            # An exact request that cannot be resolved refuses by name; the
+            # newest card is never a substitute for the requested version.
+            raise NotFound(
+                "card version", card_name, [],
+                message=str(exc),
+                site=f"{ctx.operation}.unknown-card",
+                gateway_message=f"los: {exc}",
+                exit_code=2,
+            ) from exc
         raise WriteRefused(
             f"the reading store cannot be read: {exc}",
             site=f"{ctx.operation}.store-unavailable", prefixed=True, exit_code=2,
@@ -1483,11 +1516,17 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     known = set(ctx.repo().concepts)
+    served = store.served_card(row, known)
+    served["record_sha256"] = _card_record_sha256(row)
+    served["settlement"] = settlement
+    served["source"] = observe_local_material(
+        ctx.root.parent / "materials", str(row.get("material") or ""),
+        str(row.get("recorded_source_digest") or ""))
     return Result({
         "schema_version": 1,
         "contract": "material-card-read-v1",
         "session": session,
-        "card": store.served_card(row, known),
+        "card": served,
     })
 
 

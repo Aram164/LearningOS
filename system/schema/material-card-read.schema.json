@@ -148,6 +148,27 @@
         "coverage_evidence": {
           "const": false
         },
+        "record_sha256": {
+          "description": "sha256 of the exact stored bytes of this card version; a note's reading_origin binds it",
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "settlement": {
+          "description": "the settled entry's settlement that named this exact card version, or null while no settled entry does",
+          "type": ["object", "null"]
+        },
+        "source": {
+          "description": "live observation of the material the card was written from",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "material"],
+          "properties": {
+            "status": {"enum": ["current", "stale", "missing", "outside-boundary"]},
+            "material": {"type": "string", "minLength": 1},
+            "live_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "path": {"description": "the observed file's materials-relative path", "type": "string"}
+          }
+        },
         "written": {
           "type": "object",
           "additionalProperties": false,

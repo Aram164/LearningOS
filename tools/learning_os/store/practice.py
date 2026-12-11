@@ -409,25 +409,52 @@ def current_material_digest(repo: Repo, relative: object) -> str | None:
 #: caller has just confirmed is current. Read-back verification asks for the
 #: same page on every projection; extracting it once per file version keeps
 #: that cheap, and a changed file has a different digest.
-_PDF_PAGE_COUNTS: dict[tuple[str, str], int] = {}
-_PDF_PAGE_TEXT: dict[tuple[str, str, int], str] = {}
+_PDF_PAGE_COUNTS: dict[tuple[str, int], int] = {}
+_PDF_PAGE_TEXT: dict[tuple[str, int, int], str] = {}
 
 
-def _pinned_page(path: Path, digest: str, page: int, *, with_text: bool) -> tuple[int, str]:
-    """(page count, text of ``page`` or "") for a PDF whose digest is current."""
-    key = (str(path), digest)
+def _pinned_page(data: bytes, digest: str, page: int, *,
+                 with_text: bool) -> tuple[int, str]:
+    """(page count, text of ``page`` or "") for PDF bytes already read.
+
+    The bytes are the ones hashed, never a path reopened after the check: a
+    file swapped between the digest check and the extraction would otherwise
+    verify one version and quote another.
+    """
+    key = (digest, len(data))
     count = _PDF_PAGE_COUNTS.get(key)
     text = _PDF_PAGE_TEXT.get((*key, page)) if with_text else ""
     if count is None or text is None:
         from learning_os.store.materials.pdf_text import pdf_page_text, pdf_reader
 
-        reader = pdf_reader(path.read_bytes())
+        reader = pdf_reader(data)
         count = len(reader.pages)
         _PDF_PAGE_COUNTS[key] = count
         if with_text and 1 <= page <= count:
             text = pdf_page_text(reader, page)
             _PDF_PAGE_TEXT[(*key, page)] = text
     return count, text or ""
+
+
+def _pinned_material_bytes(repo: Repo, relative: str
+                           ) -> tuple[bytes, str] | None:
+    """The exact bytes of one materials-relative PDF and their digest.
+
+    One read: the bytes that are hashed are the bytes the caller extracts, so
+    a file swapped after the digest check cannot be verified as one version and
+    quoted as another. Resolution keeps the practice rule — every hop stays
+    inside ``materials/``, ``.flat`` aliases included — through the shared
+    :func:`material_file`, never the canonical-path grammar of the reading
+    store.
+    """
+    path = material_file(repo, relative)
+    if path is None:
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return data, hashlib.sha256(data).hexdigest()
 
 
 def _registered_is_file(repo: Repo, registered_path: str) -> bool:
@@ -469,18 +496,19 @@ def verified_binding(repo: Repo, binding: Mapping[str, object]) -> str | None:
             return "binding PDF does not match the registered source file"
     elif not relative.startswith((registered.path if registered else source_id).rstrip("/") + "/"):
         return "binding PDF is outside the registered source"
-    if binding_file_state(repo, binding) != "ok":
-        return "binding file is missing or its digest changed"
     page = binding.get("page")
     quote = binding.get("quote", "")
     if type(page) is not int or page < 1 or not isinstance(quote, str):
         return "binding needs a physical PDF page and a text excerpt"
-    path = material_file(repo, relative)
-    if path is None:
+    pinned = _pinned_material_bytes(repo, relative)
+    if pinned is None:
+        return "binding file is missing or its digest changed"
+    data, digest = pinned
+    if digest != binding.get("file_sha256"):
         return "binding file is missing or its digest changed"
     try:
         page_count, page_text = _pinned_page(
-            path, str(binding.get("file_sha256")), page, with_text=bool(quote))
+            data, digest, page, with_text=bool(quote))
     except Exception as exc:  # extraction failure refuses, never passes
         return f"binding page could not be read: {exc}"
     if page > page_count:

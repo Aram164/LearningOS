@@ -1,5 +1,13 @@
 schema: 1
 approvals:
+  - key: cli.material-card
+    change: changed
+    plan_ref: "semestercontext/outputs/2026-12-10-learningos-research-operability/phase-02r-03-corrective-and-promotion/PLAN.md"
+    pre_approved_by: "Aram 2026-12-10 (Phase 3 brief): 'Determine the smallest exact-version retrieval extension' and 'Never silently substitute the newest version for an older selected version.'"
+  - key: request_schemas.material.card.read.schema.json
+    change: changed
+    plan_ref: "semestercontext/outputs/2026-12-10-learningos-research-operability/phase-02r-03-corrective-and-promotion/PLAN.md"
+    pre_approved_by: "Aram 2026-12-10 (Phase 3 brief): 'Add the two optional request properties' — here --version and --file-sha256 for the exact-version read."
   - key: cli.material-search
     change: changed
     plan_ref: "outputs/2026-12-10-learningos-research-operability/phase-02-scoped-material-retrieval/PLAN.md"

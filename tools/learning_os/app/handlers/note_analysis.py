@@ -420,7 +420,33 @@ def _precheck_analysis(analysis: object, body: bytes) -> dict:
         raise WriteRefused("analysis body does not match frozen_input_sha256")
     if binding["frozen_input_bytes"] != len(body):
         raise WriteRefused("analysis body does not match frozen_input_bytes")
+    _precheck_reading_origin(binding)
     return binding
+
+
+def _precheck_reading_origin(binding: dict) -> None:
+    """Refuse a card-bound origin until the projection contract carries it.
+
+    The provenance shape is settled (card handle, stored version, record
+    digest, optional material alias) and ``material.card.read`` can prove every
+    clause of it, but the field must live inside ``material_analysis`` and that
+    record closes its properties: declaring it changes
+    ``system/schema/note.schema.json``, which the published manifest schema
+    ``$ref``s, so the manifest contract moves and every UI-owned copy fails
+    closed. That projection change belongs to the Phase 4 coordination the
+    campaign brief assigns there, not to an independent Core edit — so this
+    gate names the block instead of accepting a binding nothing can verify.
+    """
+    if binding.get("reading_origin") is None:
+        return
+    raise WriteRefused(
+        "analysis binding reading_origin cannot be recorded yet: it needs a "
+        "declared material_analysis property, which moves the published "
+        "manifest contract (system/contracts/manifest-v22.schema.json "
+        "$refs note.schema.json) and therefore every UI-owned copy; the "
+        "projection change is coordinated with Phase 4. The exact card version "
+        "and its record_sha256 remain readable through material-card "
+        "--version/--file-sha256 in the meantime")
 
 
 def _canonical_concept(repo, raw: str) -> str:

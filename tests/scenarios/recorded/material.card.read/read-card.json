@@ -186,7 +186,7 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":1,\"contract\":\"material-card-read-v1\",\"session\":\"22222222-2222-4222-8222-222222222222\",\"card\":{\"card\":\"card-395ded80ff4a721e-p2-2\",\"version\":1,\"pages\":\"pdf p. 2\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"kinds\":[\"statement\"],\"paraphrase\":\"Introduces the lecture topic and states the first definition.\",\"concepts\":[],\"dangling_concepts\":[],\"review\":\"unreviewed\",\"coverage_evidence\":false,\"pointers\":[{\"kind\":\"statement\",\"label\":\"first definition\",\"page\":2}],\"written\":{\"at\":\"2026-10-01T09:00:00+02:00\",\"entry\":\"rd-a4b88dcaf74944c1\",\"session\":\"11111111-1111-4111-8111-111111111111\"}}}\n",
+      "stdout": "{\"schema_version\":1,\"contract\":\"material-card-read-v1\",\"session\":\"22222222-2222-4222-8222-222222222222\",\"card\":{\"card\":\"card-395ded80ff4a721e-p2-2\",\"version\":1,\"pages\":\"pdf p. 2\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"kinds\":[\"statement\"],\"paraphrase\":\"Introduces the lecture topic and states the first definition.\",\"concepts\":[],\"dangling_concepts\":[],\"review\":\"unreviewed\",\"coverage_evidence\":false,\"pointers\":[{\"kind\":\"statement\",\"label\":\"first definition\",\"page\":2}],\"written\":{\"at\":\"2026-10-01T09:00:00+02:00\",\"entry\":\"rd-a4b88dcaf74944c1\",\"session\":\"11111111-1111-4111-8111-111111111111\"},\"record_sha256\":\"INTENT1\",\"settlement\":{\"at\":\"2026-10-01T09:00:00+02:00\",\"card\":{\"card\":\"card-395ded80ff4a721e-p2-2\",\"version\":1},\"covering_card\":null,\"observed_sha256\":null,\"outcome\":\"saved\",\"reason\":null,\"request_sha256\":\"80dcb49afa7caddf55d2f8ac14a8a6b5ecb5a171c75266138f77329968bdcd00\",\"session\":\"11111111-1111-4111-8111-111111111111\"},\"source\":{\"status\":\"current\",\"material\":\"source-demo-book/lecture-01.pdf\",\"live_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"path\":\"source-demo-book/lecture-01.pdf\"}}}\n",
       "stdout_json": {
         "card": {
           "card": "card-395ded80ff4a721e-p2-2",
@@ -207,7 +207,27 @@
               "page": 2
             }
           ],
+          "record_sha256": "INTENT1",
           "review": "unreviewed",
+          "settlement": {
+            "at": "2026-10-01T09:00:00+02:00",
+            "card": {
+              "card": "card-395ded80ff4a721e-p2-2",
+              "version": 1
+            },
+            "covering_card": null,
+            "observed_sha256": null,
+            "outcome": "saved",
+            "reason": null,
+            "request_sha256": "80dcb49afa7caddf55d2f8ac14a8a6b5ecb5a171c75266138f77329968bdcd00",
+            "session": "11111111-1111-4111-8111-111111111111"
+          },
+          "source": {
+            "live_digest": "395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5",
+            "material": "source-demo-book/lecture-01.pdf",
+            "path": "source-demo-book/lecture-01.pdf",
+            "status": "current"
+          },
           "version": 1,
           "written": {
             "at": "2026-10-01T09:00:00+02:00",
