@@ -2412,46 +2412,35 @@ def execute_search(
         )
 
         if allowed_shas is not None and not allowed_shas:
-            observations["grouping"] = _observations_digest({"groups": []})
-            return SearchResult(
-                status="ok",
-                query=clean_query,
-                has_more=False,
-                hits=[],
-                fingerprint=reader.meta["fingerprint"],
-                freshness=freshness,
-                coverage=coverage,
-                expansion=expansion,
-                scope=scope_block,
-                observations_sha256=_observations_digest(observations),
-            )
-
-        try:
-            has_more, scan_truncated, hits, grouping_digest = _query_fts_hits(
-                reader=reader,
-                repo_root=repo_root,
-                clean_query=clean_query,
-                extra_names=names[1:],
-                limit=limit,
-                offset=offset,
-                unit_id=unit_id,
-                module_id=module_id,
-                bindings_by_sha=live.bindings_by_sha,
-                route_sha_to_path=live.route_sha_to_path,
-                dead_shas=effective_dead,
-                allowed_shas=allowed_shas,
-                vm_step_budget=vm_step_budget,
-                live_paths=live.live_paths,
-                preferred_paths=preferred_paths,
-                scope_paths=scope_paths,
-            )
-        except GenerationError as err:
-            return SearchResult(
-                status="unavailable",
-                reason=err.reason,
-                message=err.message,
-                query=clean_query,
-            )
+            has_more, scan_truncated, hits = False, False, []
+            grouping_digest = _observations_digest({"groups": []})
+        else:
+            try:
+                has_more, scan_truncated, hits, grouping_digest = _query_fts_hits(
+                    reader=reader,
+                    repo_root=repo_root,
+                    clean_query=clean_query,
+                    extra_names=names[1:],
+                    limit=limit,
+                    offset=offset,
+                    unit_id=unit_id,
+                    module_id=module_id,
+                    bindings_by_sha=live.bindings_by_sha,
+                    route_sha_to_path=live.route_sha_to_path,
+                    dead_shas=effective_dead,
+                    allowed_shas=allowed_shas,
+                    vm_step_budget=vm_step_budget,
+                    live_paths=live.live_paths,
+                    preferred_paths=preferred_paths,
+                    scope_paths=scope_paths,
+                )
+            except GenerationError as err:
+                return SearchResult(
+                    status="unavailable",
+                    reason=err.reason,
+                    message=err.message,
+                    query=clean_query,
+                )
 
         observations["grouping"] = grouping_digest
         observed_digest = _observations_digest(observations)

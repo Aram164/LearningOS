@@ -1774,6 +1774,58 @@ def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
 
 
 @needs_pdftotext
+def test_continuation_refuses_when_the_scope_stops_being_searchable(world: Path) -> None:
+    """A page two whose scope just became unsearchable is stale, not empty.
+
+    The empty effective set takes an early return in ``execute_search``; the
+    continuation guard must still compare the digest before it answers, or the
+    one case where live scope eligibility *vanished* is the one case the
+    change detector silently passes.
+    """
+    first_pdf = _lab_pdf(world, "material-lab/scope-a.pdf", ["Chebyshev alpha"])
+    second_pdf = _lab_pdf(world, "material-lab/scope-b.pdf", ["Chebyshev beta"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    first = execute_search(world, "Chebyshev", limit=1, offset=0, source_id="source-lab")
+    assert first.has_more is True
+    digest = first.observations_sha256
+
+    # Same paths, different bytes: the scope resolves but nothing in it is the
+    # indexed bytes any more, so the effective set — and the continuation —
+    # must see that the observed world moved.
+    write_minimal_pdf(first_pdf, ["Replaced between pages, no longer searchable"])
+    write_minimal_pdf(second_pdf, ["Also replaced, no longer searchable"])
+    with pytest.raises(StaleSnapshot) as changed:
+        execute_search(world, "Chebyshev", limit=1, offset=1,
+                       source_id="source-lab", expected_observations_arg=digest)
+    assert "re-run from offset 0" in str(changed.value)
+
+
+@needs_pdftotext
+def test_empty_continuation_remains_valid_only_while_its_scope_is_empty(world: Path) -> None:
+    existing = _lab_pdf(world, "material-lab/existing.pdf", ["Chebyshev alpha"])
+    _publish(world)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    original = existing.read_bytes()
+    write_minimal_pdf(existing, ["This replacement has no index entry"])
+    args = {"source_id": "source-lab", "limit": 1}
+
+    first = execute_search(world, "Chebyshev", **args)
+    assert first.status == "ok" and not first.hits and not first.has_more
+    digest = first.observations_sha256
+    assert isinstance(digest, str)
+    same = execute_search(
+        world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
+    assert same.status == "ok" and not same.hits and not same.has_more
+    assert same.observations_sha256 == digest
+
+    existing.write_bytes(original)
+    with pytest.raises(StaleSnapshot, match="re-run from offset 0"):
+        execute_search(
+            world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
+
+
+@needs_pdftotext
 def test_continuation_is_bound_to_alias_expansion(world: Path) -> None:
     """A registry edit that renames the query re-ranks rows without moving bytes."""
     lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
