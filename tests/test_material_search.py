@@ -1771,3 +1771,74 @@ def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
         execute_search(
             world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
     assert "re-run from offset 0" in str(changed.value)
+
+
+@needs_pdftotext
+def test_continuation_is_bound_to_alias_expansion(world: Path) -> None:
+    """A registry edit that renames the query re-ranks rows without moving bytes."""
+    lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    _write_page_outline(world, lecture)
+    first = execute_search(world, "Expected value", limit=2)
+    assert first.expansion is not None
+    assert first.expansion["names"] == ["expected value", "erwartungswert"]
+    digest = first.observations_sha256
+
+    registry_path = world / "knowledge" / "concepts.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    (concept,) = [row for row in registry["concepts"]
+                  if row["id"] == "concept-expected-value"]
+    concept["aliases"].append("mathematical expectation")
+    write_yaml(registry_path, registry)
+
+    with pytest.raises(StaleSnapshot):
+        execute_search(world, "Expected value", limit=2, offset=2,
+                       expected_observations_arg=digest)
+
+    # The new expansion names a usable continuation: refusing the old digest
+    # is not a refusal to page at all.
+    fresh = execute_search(world, "Expected value", limit=2)
+    assert fresh.expansion["names"][-1] == "mathematical expectation"
+    second = execute_search(world, "Expected value", limit=2, offset=2,
+                            expected_observations_arg=fresh.observations_sha256)
+    assert [h["rank"] for h in second.hits] == [3, 4]
+
+
+@needs_pdftotext
+def test_continuation_is_bound_to_route_associations(world: Path) -> None:
+    """Re-pointing a route at identical bytes changes what a hit would report."""
+    lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    _write_page_outline(world, lecture)
+    digest = execute_search(world, "Expected", limit=2).observations_sha256
+
+    # Same bytes under a second name, no manifest or index change; only the
+    # route association moves.
+    shutil.copyfile(lecture, lecture.with_name("expected-value-deck.pdf"))
+    smap_path = world / "curriculum" / "modules" / "module-demo" / "source-map.yaml"
+    smap = yaml.safe_load(smap_path.read_text(encoding="utf-8"))
+    moved = 0
+    for source in smap.get("sources", []):
+        for route in source.get("unit_routes", []):
+            if route.get("locator") == "lecture-01.pdf":
+                route["locator"] = "expected-value-deck.pdf"
+                moved += 1
+    assert moved == 1
+    write_yaml(smap_path, smap)
+
+    with pytest.raises(StaleSnapshot):
+        execute_search(world, "Expected", limit=2, offset=2,
+                       expected_observations_arg=digest)
+
+
+@needs_pdftotext
+def test_continuation_is_bound_to_harvested_grouping(world: Path) -> None:
+    """Re-harvesting an outline regroups pages with no FTS row touched."""
+    lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    sha, pages = _cached_pdf(world, lecture)
+    _write_page_outline(world, lecture)
+    digest = execute_search(world, "Expected", limit=2).observations_sha256
+
+    _write_outline(world, sha, pages, [OutlineSection("Whole deck", 0, (), 1, pages)])
+
+    with pytest.raises(StaleSnapshot):
+        execute_search(world, "Expected", limit=2, offset=2,
+                       expected_observations_arg=digest)

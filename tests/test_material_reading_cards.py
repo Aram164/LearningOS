@@ -1437,6 +1437,26 @@ def test_exact_version_read_serves_the_named_version_never_the_newest(world):
     assert "not" in (wrong.stdout + wrong.stderr)
 
 
+def test_the_record_digest_follows_the_stored_bytes_not_the_semantics(world):
+    """A promotion cites bytes: re-spelling the same record moves its digest."""
+    entry = _entry(_ok(_read(world, A, "pdf p. 12")))
+    _ok(_settle(world, A, entry, "--card", _card(12, 12)))
+    name = _only_card(world)
+    first = _ok(_card_read(world, name, A, "--version", "1"))
+
+    record_path = next((store_root(world) / "cards").rglob("v1.json"))
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record_path.write_text(json.dumps(dict(reversed(list(record.items()))),
+                                      ensure_ascii=False, indent=4) + "\n",
+                           encoding="utf-8")
+
+    again = _ok(_card_read(world, name, A, "--version", "1"))
+    assert json.loads(record_path.read_text(encoding="utf-8")) == record
+    assert again["card"]["record_sha256"] == (
+        "sha256:" + hashlib.sha256(record_path.read_bytes()).hexdigest())
+    assert again["card"]["record_sha256"] != first["card"]["record_sha256"]
+
+
 def test_a_shared_prefix_refuses_until_the_full_digest_names_one_material(world):
     entry = _entry(_ok(_read(world, A, "pdf p. 12")))
     _ok(_settle(world, A, entry, "--card", _card(12, 12)))
