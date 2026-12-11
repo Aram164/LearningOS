@@ -430,8 +430,82 @@ def test_identical_bytes_under_another_source_cannot_be_promoted(world):
     read_payload = _card_read(world, card["card"], version=1)
     twin_binding = _binding(world, read_payload, material=COPY, source_id="source-other")
     assert twin_binding["recorded_source_digest"] == twin_binding["live_source_digest"]
-    _refused(_save(world, _body(), twin_binding, "wrong-source"),
-             "the card's material is not the source's registered file")
+    twin_binding["reading_origin"]["material"] = BOOK
+    _refused(_save(world, _body(), twin_binding, "wrong-source"), "same physical file")
+
+
+def test_sibling_registered_files_do_not_confer_promotion_ownership(world):
+    import yaml
+
+    twin = "_unsorted/review/sibling.pdf"
+    shutil.copyfile(world.parent / "materials" / BOOK, world.parent / "materials" / twin)
+    registry = world / "sources/sources.yaml"
+    data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    registered = {"source-demo-book": BOOK, "source-other": twin}
+    for source in data["sources"]:
+        if source["id"] in registered:
+            source["material"] = "material://" + registered[source["id"]]
+    registry.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    card = _keep_card(world)
+    payload = _card_read(world, card["card"], version=1)
+    binding = _binding(world, payload, source_id="source-other")
+    _refused(_save(world, _body(), binding, "sibling-source"), "registered file")
+    assert not (world / NOTE_PATH).exists()
+
+
+@pytest.mark.parametrize("explicit_vault_path", [False, True])
+def test_a_curriculum_route_explicitly_owns_a_file_for_promotion(world, explicit_vault_path):
+    import yaml
+    from repo_builders import _add_material_overview
+
+    _add_material_overview(world)
+    registry = world / "sources/sources.yaml"
+    data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    registered_rel = "other/registered.pdf" if explicit_vault_path else "_unsorted/review/registered.pdf"
+    registered = world.parent / "materials" / registered_rel
+    write_minimal_pdf(registered, ["The main registered file has different bytes."])
+    row = next(source for source in data["sources"] if source["id"] == "source-demo-book")
+    row["material"] = f"material://{registered_rel}"
+    registry.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    source_map = world / "curriculum/modules/module-demo/source-map.yaml"
+    routes = yaml.safe_load(source_map.read_bytes())
+    routes["sources"][0]["unit_routes"] = [{
+        "unit_id": "unit-demo-l01", "title": "Expected value reading",
+        "locator": "review/book.pdf", "format": "book", "angle": "Derives the expectation.",
+        "covers": ["knowledge-demo-expectation"], "depth": "derivation", "scope": "current",
+    }]
+    if explicit_vault_path:
+        routes["sources"][0]["unit_routes"][0]["vault_path"] = f"material://{BOOK}"
+    source_map.write_text(yaml.safe_dump(routes), encoding="utf-8")
+
+    card = _keep_card(world)
+    payload = _card_read(world, card["card"], version=1)
+    result = _ok(_save(world, _body(), _binding(world, payload), "explicit-route"))
+    assert result["result"]["note_id"] == NOTE_ID
+
+
+@pytest.mark.parametrize("same_physical_file", [False, True])
+def test_promotion_material_alias_must_resolve_to_the_card_file(world, same_physical_file):
+    card = _keep_card(world)
+    payload = _card_read(world, card["card"], version=1)
+    other = "_unsorted/review/other.pdf"
+    target = world.parent / "materials" / other
+    original = world.parent / "materials" / BOOK
+    if same_physical_file:
+        target.symlink_to(original.name)
+    else:
+        shutil.copyfile(original, target)
+
+    binding = _binding(world, payload, material=other)
+    binding["reading_origin"]["material"] = BOOK
+    result = _save(world, _body(), binding, "physical-alias")
+    if same_physical_file:
+        assert _ok(result)["result"]["note_id"] == NOTE_ID
+    else:
+        _refused(result, "same physical file")
+        assert not (world / NOTE_PATH).exists()
 
 
 # --------------------------------------------------------------------------- 7

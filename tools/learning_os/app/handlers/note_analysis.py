@@ -22,6 +22,7 @@ from learning_os.app.proposal import ResponsePayload, Result, TransactionProposa
 from learning_os.app.registry import OperationEffects, register
 from learning_os.domain import ids
 from learning_os.domain.failures import WriteRefused
+from learning_os.domain.material_refs import unit_routes
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note as _analysis_render_exact_note
 from learning_os.store.contracts.batch_notes import (
@@ -40,7 +41,7 @@ from learning_os.store.contracts.write_scopes import (
     path_segment,
 )
 from learning_os.store.fs import atomic_write_text_exclusive
-from learning_os.store.layout import PathBoundaryError
+from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.material_analysis import (
     BARE_DIGEST_RE,
     CARD_HANDLE_RE,
@@ -58,6 +59,7 @@ from learning_os.store.materials.resolution import (
     MATERIAL_SCHEME,
     material_uri_authority,
     resolve_material_target,
+    resolve_route_material_files,
 )
 from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
@@ -339,9 +341,11 @@ def _verify_resolved_material(root: Path, repo, binding: dict) -> None:
             "resolved material is not a materials-relative path: "
             f"{binding.get('material')!r} (expected a path under materials/ "
             "without a leading '/' or '..')")
-    _check_source_owns_material(
-        root, repo, str(binding.get("source_id") or ""),
-        str(binding.get("material") or ""))
+    # New promotions establish exact source ownership with the card's path.
+    if binding.get("reading_origin") is None:
+        _check_source_owns_material(
+            root, repo, str(binding.get("source_id") or ""),
+            str(binding.get("material") or ""))
 
 
 def _check_source_owns_material(root: Path, repo, source_id: str, material: str,
@@ -381,6 +385,43 @@ def _check_source_owns_material(root: Path, repo, source_id: str, material: str,
         raise WriteRefused(
             f"{subject} is not the source's registered file or "
             "under its registered directory")
+
+
+def _check_promotion_material(root: Path, repo, source_id: str,
+                              card_material: str, binding_material: str) -> None:
+    """Bind the kept card to the live file and its exact source membership."""
+    materials = (root.parent / "materials").resolve()
+    try:
+        card_path = resolve_symlinks_inside(materials, card_material)
+        binding_path = resolve_symlinks_inside(materials, binding_material)
+    except (OSError, PathBoundaryError):
+        raise WriteRefused("the card and binding must resolve to the same physical file") from None
+    if card_path != binding_path:
+        raise WriteRefused("the card and binding must resolve to the same physical file")
+
+    registered = (repo.sources.get(source_id) or {}).get("material")
+    if material_uri_authority(registered):
+        try:
+            base = resolve_material_target(
+                registered, resolution_root=repo.materials_root, boundary_root=materials,
+            )
+        except (OSError, PathBoundaryError):
+            base = None
+        if base is not None and (card_path == base or base in card_path.parents):
+            return
+    location_cache: dict = {}
+    for unit in repo.units.values():
+        source_map = repo.module_source_maps.get(unit.module_id, {})
+        for route in unit_routes(source_map, unit.module_id, unit.id):
+            if route.get("source_id") != source_id:
+                continue
+            if any(file.path.resolve() == card_path for file in
+                   resolve_route_material_files(repo, route, location_cache=location_cache)):
+                return
+    raise WriteRefused(
+        "the card's material is not the source's registered file, "
+        "a member of its registered directory, or a file named by one of its routes"
+    )
 
 
 def _precheck_analysis(analysis: object, body: bytes) -> dict:
@@ -600,9 +641,8 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
             f"the card inspected pages {record.get('inspected_range')}, but "
             f"this note binds {binding.get('inspected_range')}")
     card_material = str(record.get("material") or "")
-    _check_source_owns_material(
-        root, repo, str(binding.get("source_id") or ""), card_material,
-        subject="the card's material")
+    # Preserve the shared route semantics for ordinary analysis. Promotion
+    # additionally pins the card and the binding to the same source member.
     alias = origin.get("material")
     if alias is not None:
         if alias != card_material:
@@ -618,6 +658,9 @@ def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None
             f"the card was written against {card_material!r} but this note "
             f"binds {binding.get('material')!r}; set reading_origin.material "
             "to the card's path when the two legitimately differ")
+    _check_promotion_material(
+        root, repo, str(binding.get("source_id") or ""), card_material,
+        str(binding.get("material") or ""))
     if entry is None:
         raise WriteRefused(
             f"card {card!r} version {version} was never settled into a saved "
