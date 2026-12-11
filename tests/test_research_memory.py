@@ -1296,12 +1296,13 @@ def test_r1_c03_records_moved_to_another_valid_id_are_refused(world: Path, tmp_p
 
     # A backup carrying the misplaced anchor fails restore verification.
     manifest = build_backup_manifest(world, ui_root=ui)
-    restored = _restore_without_runtime(world, ui, tmp_path / "restore" / "LearningOS")
+    restore_root = tmp_path / "restore" / "LearningOS"
+    restored = _restore_without_runtime(world, ui, restore_root)
     verified = verify_backup_manifest(
         world, manifest,
         restored_core=restored,
-        restored_ui=tmp_path / "restore" / "obsidian-ui",
-        restored_materials=tmp_path / "restore" / "materials",
+        restored_ui=restore_root / "obsidian-ui",
+        restored_materials=restore_root / "materials",
     )
     assert not verified["ok"]
     assert {"root": "reading-memory", "path": f"research/anchors/{anchor_a}.json",
@@ -1468,12 +1469,13 @@ def test_r1_c06_interrupted_capture_recovers_to_exactly_one_transaction(
 
     # Backup now succeeds; the restored memory is searchable and inspectable.
     manifest = build_backup_manifest(world, ui_root=ui)
-    restored = _restore_without_runtime(world, ui, tmp_path / "restore" / "LearningOS")
+    restore_root = tmp_path / "restore" / "LearningOS"
+    restored = _restore_without_runtime(world, ui, restore_root)
     verified = verify_backup_manifest(
         world, manifest,
         restored_core=restored,
-        restored_ui=tmp_path / "restore" / "obsidian-ui",
-        restored_materials=tmp_path / "restore" / "materials",
+        restored_ui=restore_root / "obsidian-ui",
+        restored_materials=restore_root / "materials",
     )
     assert verified["ok"], verified["issues"]
     found = _ok(_los(restored, "research-search", "--json"))
