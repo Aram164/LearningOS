@@ -39,6 +39,12 @@ cases:
     request: {note: {id: note-scenario-create-6, title: "Bad supersedes", path: "knowledge/notes/mathematics/note-scenario-create-6.md", supersedes: [note-nope]}, body_file: "work/inbox/note-drop.md", body_file_sha256: "sha256:cff485a0c38476920bff529d70a47c19fddb0380750b9a0152521d7eb9b6c81d"}
     artifact_ids: []
     expect: {site: note.create.unknown-supersedes}
+  - id: claims-on-a-role-that-cannot-own-them
+    kind: refusal
+    transport: gateway
+    request: {note: {id: note-scenario-create-claims, title: "Claims on an implementation note", path: "knowledge/notes/mathematics/note-scenario-create-claims.md", role: implementation, claims: [{claim_id: claim-x, statement: "Any.", evidence: [{source_id: source-demo-book, material_relpath: source-demo-book/book.pdf, evidence_type: text-quote, page_start: 1, page_end: 1, exact_quote: "Fixture book for source-demo-book"}]}]}, body_file: "work/inbox/note-drop.md", body_file_sha256: "sha256:cff485a0c38476920bff529d70a47c19fddb0380750b9a0152521d7eb9b6c81d"}
+    artifact_ids: []
+    expect: {site: note.create.claims-invalid}
   - id: self-supersedes
     kind: refusal
     transport: gateway

@@ -2,14 +2,100 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+import yaml
+
+from learning_os.derive.claim_epistemics import claim_status
 from learning_os.derive.projection.atlas import note_domain_bucket
 from learning_os.derive.projection.common import first_para as _first_para
 from learning_os.derive.projection.common import strip_headings as _strip_headings
+from learning_os.domain import note_claims as claim_rules
 from learning_os.domain.snapshot import Repo
+from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+
+
+def _inventory(repo: Repo) -> dict[str, str]:
+    """``{canonical material relpath: sha256}`` from the materials inventory record."""
+    path = repo.root / "records" / "materials-manifest.yaml"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return {}
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeySafeLoader)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    files = data.get("files") if isinstance(data, Mapping) else None
+    if not isinstance(files, Mapping):
+        return {}
+    return {str(rel): str(entry["sha256"]) for rel, entry in files.items()
+            if isinstance(entry, Mapping) and isinstance(entry.get("sha256"), str)}
+
+
+def _freshness(inventory: Mapping[str, str], anchor: Mapping[str, object]) -> str:
+    recorded = inventory.get(str(anchor.get("material_relpath")))
+    if recorded is None:
+        return "unavailable"
+    return "current" if recorded == anchor.get("material_sha256") else "stale"
+
+
+def _project_claims(repo: Repo, meta: Mapping[str, object],
+                    inventory: Mapping[str, str]) -> list[dict]:
+    """Compact claims with their dimensions (R2); a function of Core records only.
+
+    Freshness comes from the materials inventory, never from a material read:
+    live verification belongs to claim-check and claim review.
+    """
+    rows = []
+    for claim in claim_rules.note_claims(meta):
+        anchors = claim_rules.claim_anchors(claim)
+        status = claim_status(meta, claim,
+                              freshness=[_freshness(inventory, a) for a in anchors])
+        if any(str(a.get("source_id")) not in repo.sources for a in anchors):
+            status["source_identity"] = "unregistered"
+        row = {
+            "claim_id": claim.get("claim_id"),
+            "claim_sha256": claim.get("claim_sha256"),
+            "statement": claim.get("statement"),
+            "evidence_digests": claim_rules.evidence_digests(claim),
+            "evidence_anchors": [dict(a) for a in anchors],
+            "origin": claim.get("origin"),
+            "supersedes_claim": claim.get("supersedes_claim"),
+            "assessment_count": len(claim_rules.assessments(claim)),
+            "status": {**status, "freshness_basis": "inventory"},
+        }
+        if claim.get("conditions"):
+            row["conditions"] = claim["conditions"]
+        if claim.get("limitations"):
+            row["limitations"] = claim["limitations"]
+        rows.append(row)
+    return rows
+
+
+def _project_claim_refs(repo: Repo, meta: Mapping[str, object]) -> list[dict]:
+    rows = []
+    for ref in meta.get("claim_refs") or []:
+        if not isinstance(ref, Mapping):
+            continue
+        cited_note = repo.notes.get(str(ref.get("note_id")))
+        cited = None
+        if cited_note is not None:
+            cited = next((c for c in claim_rules.note_claims(cited_note.meta)
+                          if c.get("claim_id") == ref.get("claim_id")), None)
+        if cited is None:
+            state = "missing"
+        elif cited.get("claim_sha256") == ref.get("claim_sha256"):
+            state = "current"
+        else:
+            state = "changed"
+        rows.append({**{key: ref.get(key) for key in (
+            "note_id", "source_note_revision", "claim_id", "claim_sha256", "relation")},
+            "status": state})
+    return rows
 
 
 def project_notes(repo: Repo) -> list[dict]:
     notes_dir = repo.root / "knowledge" / "notes"
+    inventory = _inventory(repo)
     records = []
     for note in sorted(repo.notes.values(), key=lambda n: n.id):
         rel = note.path.relative_to(repo.root)
@@ -50,6 +136,11 @@ def project_notes(repo: Repo) -> list[dict]:
             # Projected for the same reason: retrieval and review interfaces
             # cannot show bindings they never receive.
             "material_analysis": note.meta.get("material_analysis"),
+            # Canonical claims (R2): the statement, its pinned evidence and its
+            # separate epistemic dimensions, so an interface can show evidence
+            # first and bind a review to exactly what it showed.
+            "claims": _project_claims(repo, note.meta, inventory),
+            "claim_refs": _project_claim_refs(repo, note.meta),
         })
     return records
 

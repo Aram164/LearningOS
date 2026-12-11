@@ -1,0 +1,1 @@
+{"role": "synthesis", "claims": [{"claim_id": "claim-draft-check", "statement": "The fixture book names its source.", "evidence": [{"source_id": "source-demo-book", "material_relpath": "source-demo-book/book.pdf", "evidence_type": "text-quote", "page_start": 1, "page_end": 1, "exact_quote": "Fixture book for source-demo-book"}]}]}

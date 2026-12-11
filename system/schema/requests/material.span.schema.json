@@ -134,6 +134,27 @@
         "envelope_owned": false
       }
     },
+    "layout": {
+      "type": "boolean",
+      "description": "with --material and --extract: also return a layout-preserving view of the same pages (pdftotext -layout over the pinned bytes), so tables printed side by side stay apart; layout_extraction says unavailable when it cannot be made",
+      "x-los-cli": {
+        "flags": [
+          "--layout"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "pages": {
       "type": "string",
       "description": "with --extract on a PDF: explicit page ranges in the locator house style (e.g. \"pdf pp. 21-26\"); replaces the route locator's page selection for this call, still capped at 20 pages per call",

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capabilities/claim.review.record.schema.json",
+  "title": "payload for capability claim.review.record",
+  "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "expected_claim_sha256",
+    "expected_evidence_digests",
+    "expected_note_revision",
+    "note_id",
+    "support_verdict"
+  ],
+  "properties": {
+    "acknowledge_stale_material": {
+      "type": "boolean",
+      "description": "review although the cited material is not current in the inventory (needs a rationale)"
+    },
+    "claim_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the reviewed claim"
+    },
+    "expected_claim_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "the claim_sha256 shown to the reviewer, as sha256:<hex>"
+    },
+    "expected_evidence_digests": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "the claim's evidence digests (anchor and material SHA-256) shown to the reviewer; repeatable"
+    },
+    "expected_note_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the note revision the reviewer saw"
+    },
+    "note_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the note that owns the reviewed claim"
+    },
+    "note_semantic_review": {
+      "type": "string",
+      "enum": [
+        "user-reviewed"
+      ],
+      "description": "mark the note user-reviewed; allowed only when every claim then has an applicable human review"
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 800,
+      "description": "the reviewer's reason, required when reviewing material that is not current"
+    },
+    "support_verdict": {
+      "type": "string",
+      "enum": [
+        "supports",
+        "partially-supports",
+        "contradicts",
+        "insufficient-evidence",
+        "contested"
+      ],
+      "description": "the reviewer's judgment of whether the cited evidence supports the claim"
+    }
+  }
+}

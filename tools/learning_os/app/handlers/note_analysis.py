@@ -18,10 +18,15 @@ from learning_os.app.gateway import prepare_review_envelope
 from learning_os.app.gateway import read_content_bound_file as _read_content_bound_file
 from learning_os.app.gateway import read_structured_file as _read_structured_file
 from learning_os.app.handlers._shared import NOTES_PREFIX
+from learning_os.app.note_claim_admission import (
+    admit_analysis_claims,
+    resolve_claim_drafts,
+)
 from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.domain import ids
 from learning_os.domain.failures import WriteRefused
+from learning_os.domain.note_claims import append_claims_section
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note as _analysis_render_exact_note
 from learning_os.store.contracts.batch_notes import (
@@ -761,6 +766,7 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
         same = (
             existing.meta.get("title") == analysis.get("title")
             and existing.meta.get("material_analysis") == binding
+            and existing.meta.get("claims") == analysis.get("claims")
             and stored_body == body
             and existing.path == path
         )
@@ -778,15 +784,21 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
             "material_analysis": copy.deepcopy(binding)}
     if concepts:
         meta["concepts"] = list(concepts)
+    if analysis.get("claims") is not None:
+        meta["claims"] = copy.deepcopy(analysis["claims"])
     # Validate id before it can be used as a filename.
     _analysis_schema(root, "note", meta)
+    # R2: claims and research origins are admitted by the one checker every
+    # note writer shares; it re-verifies pinned evidence on live bytes.
+    admit_analysis_claims(root, repo, meta, body.decode("utf-8"))
     if path.exists():
         raise WriteRefused("analysis destination already exists")
     return note_id, path, _analysis_render_exact_note(meta, body)
 
 
 DRAFTS_FIELDS = frozenset({"notes"})
-DRAFT_ITEM_FIELDS = frozenset({"id", "title", "path", "binding", "concepts", "body"})
+DRAFT_ITEM_FIELDS = frozenset({"id", "title", "path", "binding", "concepts", "body",
+                               "claims"})
 DRAFT_FROZEN_REFUSED = ("frozen_input_sha256", "frozen_input_bytes")
 
 
@@ -806,10 +818,12 @@ def _read_drafts_file(value: object) -> dict:
     return _read_structured_file(value, label="batch drafts")
 
 
-def _read_draft_items(drafts: object) -> list[tuple[dict, dict, bytes]]:
+def _read_draft_items(drafts: object) -> list[tuple[dict, dict, bytes, object]]:
     """Validate drafts and derive every hash. No repository state needed.
 
-    Returns (analysis, binding, body_bytes) per item, in draft order.
+    Returns (analysis, binding, body_bytes, claim_drafts) per item, in draft
+    order. Claim drafts need the repository and live materials, so prepare
+    resolves them later and re-derives the hashes over the rendered body.
     Drafts carry no derived hashes: a precomputed frozen value refuses
     rather than being silently recomputed, since a stale one signals
     confusion about which bytes were approved.
@@ -826,7 +840,7 @@ def _read_draft_items(drafts: object) -> list[tuple[dict, dict, bytes]]:
     if len(notes) > BATCH_MAX_NOTES:
         raise WriteRefused(f"drafts carry {len(notes)} notes; "
                            f"at most {BATCH_MAX_NOTES} per batch")
-    prepared: list[tuple[dict, dict, bytes]] = []
+    prepared: list[tuple[dict, dict, bytes, object]] = []
     seen: set[str] = set()
     for index, item in enumerate(notes):
         if not isinstance(item, dict):
@@ -865,8 +879,24 @@ def _read_draft_items(drafts: object) -> list[tuple[dict, dict, bytes]]:
             raise WriteRefused(
                 f"drafts carry note id {item['id']} twice; refusing")
         seen.add(item["id"])
-        prepared.append((analysis, checked, body_bytes))
+        prepared.append((analysis, checked, body_bytes, item.get("claims")))
     return prepared
+
+
+def _with_claims(root: Path, repo, analysis: dict, binding: dict, body_bytes: bytes,
+                 claim_drafts: object) -> tuple[dict, bytes]:
+    """Resolve claim drafts, render them into the body and re-derive the hashes.
+
+    The statement is rendered once from the structured claim, so the frozen
+    body and the frontmatter cannot hold two versions of it (R2, AD-08).
+    """
+    claims = resolve_claim_drafts(root, repo, binding, claim_drafts)
+    body = append_claims_section(body_bytes.decode("utf-8"), claims).encode("utf-8")
+    binding["frozen_input_sha256"] = hashlib.sha256(body).hexdigest()
+    binding["frozen_input_bytes"] = len(body)
+    analysis["binding"] = binding
+    analysis["claims"] = claims
+    return _precheck_analysis(analysis, body), body
 
 
 def _resolve_out_dir(root: Path, value: object) -> Path:
@@ -1004,8 +1034,11 @@ def note_analysis_prepare(ctx: OpContext, req: dict) -> Result:
     repo = ctx.repo()
     snapshot = ctx.snapshot_id()
     staged: list[tuple[str, str, bytes, dict, bool]] = []
-    for index, (analysis, binding, body_bytes) in enumerate(prepared):
+    for index, (analysis, binding, body_bytes, claim_drafts) in enumerate(prepared):
         try:
+            if claim_drafts is not None:
+                binding, body_bytes = _with_claims(
+                    root, repo, analysis, binding, body_bytes, claim_drafts)
             note_id, path, content = _resolve_note(
                 root, repo, analysis, binding, body_bytes)
         except WriteRefused as exc:

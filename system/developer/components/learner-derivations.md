@@ -15,6 +15,7 @@ Derive learner runtime, ability, route, semester and freshness context.
 - `tools/learning_os/derive/garden.py`
 - `tools/learning_os/derive/masters_catalog.py`
 - `tools/learning_os/derive/material_synthesis.py`
+- `tools/learning_os/derive/claim_epistemics.py`
 - `tools/learning_os/derive/ai_actions.py`
 
 ## Entry points

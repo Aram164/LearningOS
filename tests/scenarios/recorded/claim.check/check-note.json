@@ -1,0 +1,126 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"claim-check-v1\",\"scope\":\"note\",\"claims\":[{\"note_id\":\"note-claims-fixture\",\"claim_id\":\"claim-fixture-names-source\",\"claim_sha256\":\"05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1\",\"evidence_digests\":[\"0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6\",\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\"],\"statement\":\"The fixture book names its source.\",\"status\":{\"source_identity\":\"registered-member\",\"material_freshness\":\"current\",\"anchor_verification\":\"text-matched\",\"scientific_support\":\"unchecked\",\"assessor_kind\":\"none\",\"semantic_review\":\"unreviewed\",\"authorship\":\"operator-drafted\",\"stale_assessment_ids\":[],\"latest_human_assessment\":null,\"latest_agent_assessment\":null},\"anchors\":[{\"anchor_id\":\"anchor-0207cf20d1c9079923f2b789\",\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"material_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"evidence_type\":\"text-quote\",\"locator\":{\"kind\":\"pdf-pages\",\"page_start\":1,\"page_end\":1},\"source_identity\":\"registered-member\",\"material_freshness\":\"current\",\"anchor_verification\":\"text-matched\",\"detail\":\"\"}],\"related_claims\":[{\"note_id\":\"note-claims-fixture\",\"claim_id\":\"claim-fixture-is-demo\",\"match\":\"same-anchor\",\"relation\":null,\"scientific_support\":\"unchecked\",\"assessor_kind\":\"none\"}]},{\"note_id\":\"note-claims-fixture\",\"claim_id\":\"claim-fixture-is-demo\",\"claim_sha256\":\"2317d995d5c6c5421649308a23eab7103c371b2664a4d6fd11a96d45cf95ce17\",\"evidence_digests\":[\"0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6\",\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\"],\"statement\":\"The fixture book is a demonstration text.\",\"status\":{\"source_identity\":\"registered-member\",\"material_freshness\":\"current\",\"anchor_verification\":\"text-matched\",\"scientific_support\":\"unchecked\",\"assessor_kind\":\"none\",\"semantic_review\":\"unreviewed\",\"authorship\":\"operator-drafted\",\"stale_assessment_ids\":[],\"latest_human_assessment\":null,\"latest_agent_assessment\":null},\"anchors\":[{\"anchor_id\":\"anchor-0207cf20d1c9079923f2b789\",\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"material_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"evidence_type\":\"text-quote\",\"locator\":{\"kind\":\"pdf-pages\",\"page_start\":1,\"page_end\":1},\"source_identity\":\"registered-member\",\"material_freshness\":\"current\",\"anchor_verification\":\"text-matched\",\"detail\":\"\"}],\"related_claims\":[{\"note_id\":\"note-claims-fixture\",\"claim_id\":\"claim-fixture-names-source\",\"match\":\"same-anchor\",\"relation\":null,\"scientific_support\":\"unchecked\",\"assessor_kind\":\"none\"}]}],\"claim_refs\":[],\"draft\":null,\"attention\":[],\"search_scope\":\"canonical-notes\",\"coverage_note\":\"claim-check compares canonical notes only; it never concludes that no evidence exists elsewhere. Unindexed materials and private research memory are not searched.\",\"next_commands\":[\"review each claim in the application (claim.review.record); the agent cannot record a human judgment\"]}\n",
+  "stdout_json": {
+    "attention": [],
+    "claim_refs": [],
+    "claims": [
+      {
+        "anchors": [
+          {
+            "anchor_id": "anchor-0207cf20d1c9079923f2b789",
+            "anchor_verification": "text-matched",
+            "detail": "",
+            "evidence_type": "text-quote",
+            "locator": {
+              "kind": "pdf-pages",
+              "page_end": 1,
+              "page_start": 1
+            },
+            "material_freshness": "current",
+            "material_relpath": "source-demo-book/book.pdf",
+            "material_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "source_id": "source-demo-book",
+            "source_identity": "registered-member"
+          }
+        ],
+        "claim_id": "claim-fixture-names-source",
+        "claim_sha256": "05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1",
+        "evidence_digests": [
+          "0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6",
+          "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6"
+        ],
+        "note_id": "note-claims-fixture",
+        "related_claims": [
+          {
+            "assessor_kind": "none",
+            "claim_id": "claim-fixture-is-demo",
+            "match": "same-anchor",
+            "note_id": "note-claims-fixture",
+            "relation": null,
+            "scientific_support": "unchecked"
+          }
+        ],
+        "statement": "The fixture book names its source.",
+        "status": {
+          "anchor_verification": "text-matched",
+          "assessor_kind": "none",
+          "authorship": "operator-drafted",
+          "latest_agent_assessment": null,
+          "latest_human_assessment": null,
+          "material_freshness": "current",
+          "scientific_support": "unchecked",
+          "semantic_review": "unreviewed",
+          "source_identity": "registered-member",
+          "stale_assessment_ids": []
+        }
+      },
+      {
+        "anchors": [
+          {
+            "anchor_id": "anchor-0207cf20d1c9079923f2b789",
+            "anchor_verification": "text-matched",
+            "detail": "",
+            "evidence_type": "text-quote",
+            "locator": {
+              "kind": "pdf-pages",
+              "page_end": 1,
+              "page_start": 1
+            },
+            "material_freshness": "current",
+            "material_relpath": "source-demo-book/book.pdf",
+            "material_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "source_id": "source-demo-book",
+            "source_identity": "registered-member"
+          }
+        ],
+        "claim_id": "claim-fixture-is-demo",
+        "claim_sha256": "2317d995d5c6c5421649308a23eab7103c371b2664a4d6fd11a96d45cf95ce17",
+        "evidence_digests": [
+          "0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6",
+          "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6"
+        ],
+        "note_id": "note-claims-fixture",
+        "related_claims": [
+          {
+            "assessor_kind": "none",
+            "claim_id": "claim-fixture-names-source",
+            "match": "same-anchor",
+            "note_id": "note-claims-fixture",
+            "relation": null,
+            "scientific_support": "unchecked"
+          }
+        ],
+        "statement": "The fixture book is a demonstration text.",
+        "status": {
+          "anchor_verification": "text-matched",
+          "assessor_kind": "none",
+          "authorship": "operator-drafted",
+          "latest_agent_assessment": null,
+          "latest_human_assessment": null,
+          "material_freshness": "current",
+          "scientific_support": "unchecked",
+          "semantic_review": "unreviewed",
+          "source_identity": "registered-member",
+          "stale_assessment_ids": []
+        }
+      }
+    ],
+    "contract": "claim-check-v1",
+    "coverage_note": "claim-check compares canonical notes only; it never concludes that no evidence exists elsewhere. Unindexed materials and private research memory are not searched.",
+    "draft": null,
+    "next_commands": [
+      "review each claim in the application (claim.review.record); the agent cannot record a human judgment"
+    ],
+    "schema_version": 1,
+    "scope": "note",
+    "search_scope": "canonical-notes"
+  }
+}

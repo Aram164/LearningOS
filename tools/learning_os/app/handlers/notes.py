@@ -15,7 +15,15 @@ from learning_os.app.handlers._shared import NOTES_PREFIX
 from learning_os.app.handlers._shared import content_envelope as _content_envelope
 from learning_os.app.handlers._shared import discovery_row as _discovery_row
 from learning_os.app.handlers._shared import inbox_search_rows as _inbox_search_rows
+from learning_os.app.handlers._shared import rewrite_frontmatter as _rewrite_frontmatter
 from learning_os.app.handlers._shared import window_values as _window_values
+from learning_os.app.note_claim_admission import (
+    admit_created_claims,
+    admit_revised_claims,
+    check_new_claim_refs,
+    resolve_claim_drafts,
+    resolve_claim_refs,
+)
 from learning_os.app.projection import fresh_manifest as _fresh_manifest
 from learning_os.app.proposal import Presentation, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
@@ -24,11 +32,11 @@ from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
+from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.suggest import expansion, not_found, suggest
 from learning_os.domain.vocabulary import EVIDENCE_SCHEMES, FRONTMATTER_RE
 from learning_os.store import observations
-from learning_os.store.codec import dump_yaml as _dump_yaml
 from learning_os.store.codec import render_exact_note as _render_exact_note
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.derived import DerivedError, evaluate
@@ -37,6 +45,7 @@ from learning_os.store.fs import bytes_inside_owner as _bytes_inside_owner
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.loader import LoaderError, parse_frontmatter
 from learning_os.store.loading import load_garden, load_notes
+from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
 
 
@@ -51,15 +60,6 @@ def _require_note(ctx: OpContext, repo: Repo, req: dict) -> Note:
             exit_code=2,
         )
     return note
-
-
-def _rewrite_frontmatter(meta: dict, original: bytes) -> bytes:
-    """Replace metadata while preserving every byte after its closing line."""
-    front = re.match(rb"\A---[^\S\r\n]*\r?\n.*?\r?\n---[^\S\r\n]*(?:\r?\n|$)",
-                     original, re.DOTALL)
-    if front is None:
-        raise LoaderError("note has no frontmatter block")
-    return ("---\n" + _dump_yaml(meta).rstrip() + "\n---\n").encode("utf-8") + original[front.end():]
 
 
 @register("note.evidence.add", kind="command", effects=OperationEffects.CANONICAL_WRITE)
@@ -172,7 +172,7 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
     repo = ctx.repo()
     note = _require_note(ctx, repo, req)
     try:
-        meta, _ = parse_frontmatter(content, source)
+        meta, revised_body = parse_frontmatter(content, source)
     except LoaderError as exc:
         raise WriteRefused(
             f"invalid revised note: {exc}",
@@ -215,6 +215,11 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
                 for answer in answers):
             raise WriteRefused("question answer_notes must name existing other notes",
                                site=f"{ctx.operation}.invalid-answers")
+    # R2-F02: judgments, origins and review state of a note's claims are not
+    # this writer's to change; new evidence is re-verified on live bytes.
+    admit_revised_claims(repo, note.meta, meta, revised_body,
+                         operation=ctx.operation)
+    check_new_claim_refs(repo, note.meta, meta, operation=ctx.operation)
     binding = note.meta.get("material_analysis")
     if isinstance(binding, dict):
         written = content_bytes
@@ -265,7 +270,7 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
 #: mirroring note.analysis.save.
 NOTE_FIELDS_ORDERED = (
     "id", "title", "path", "role", "concepts", "sources", "contexts",
-    "supersedes",
+    "supersedes", "claims", "claim_refs",
 )
 NOTE_FIELDS = frozenset(NOTE_FIELDS_ORDERED)
 
@@ -473,8 +478,24 @@ def _resolve_note_create(root: Path, repo, note: dict,
     for field in ("concepts", "sources", "contexts", "supersedes"):
         if note.get(field):
             meta[field] = list(note[field])
+    # R2: claim drafts become canonical claims here, pinned to live bytes;
+    # judgments and research origins are never accepted from this writer.
+    if note.get("claims") is not None:
+        if meta["role"] not in EDITABLE_CLAIM_ROLES:
+            raise WriteRefused(
+                f"role {meta['role']!r} cannot own claims "
+                f"(allowed: {', '.join(sorted(EDITABLE_CLAIM_ROLES))})",
+                site="note.create.claims-invalid",
+            )
+        meta["claims"] = resolve_claim_drafts(root, repo, None, note["claims"])
+    if note.get("claim_refs") is not None:
+        meta["claim_refs"] = resolve_claim_refs(
+            root, repo, note["claim_refs"], operation="note.create",
+            revision_of=lambda artifact: artifact_revision(root, artifact))
     # Validate id before it can be used as a filename.
     _schema(root, "note", meta)
+    admit_created_claims(repo, meta, body.decode("utf-8"), operation="note.create",
+                         verified=True)
     deprecations: dict[Path, bytes] = {}
     for old_id in supersedes:
         old = repo.notes[old_id]

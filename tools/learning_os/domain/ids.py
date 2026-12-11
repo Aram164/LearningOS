@@ -59,6 +59,8 @@ _GENERIC_PREFIXES = (
     "proposal",
     "path",
     "knowledge",
+    # R2 canonical claims: note-scoped ids, unique within their note.
+    "claim",
 )
 
 KINDS: Mapping[str, IdKind] = {

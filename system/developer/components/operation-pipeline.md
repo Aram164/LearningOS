@@ -11,6 +11,7 @@ Admit, lock, dispatch and settle one operation through the shared application bo
 - `tools/learning_os/app/registry.py`
 - `tools/learning_os/app/admission.py`
 - `tools/learning_os/app/claim_admission.py`
+- `tools/learning_os/app/note_claim_admission.py`
 - `tools/learning_os/app/commit.py`
 - `tools/learning_os/app/context.py`
 - `tools/learning_os/app/lock.py`

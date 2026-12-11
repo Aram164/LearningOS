@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/claim.review.record",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "note_id",
+    "expected_note_revision",
+    "claim_id",
+    "expected_claim_sha256",
+    "expected_evidence_digests",
+    "support_verdict"
+  ],
+  "properties": {
+    "note_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the note that owns the reviewed claim",
+      "x-los-cli": {
+        "flags": [
+          "--note"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "NOTE_ID",
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "note",
+      "x-los-lookup": true
+    },
+    "expected_note_revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the note revision the reviewer saw",
+      "x-los-cli": {
+        "flags": [
+          "--expected-note-revision"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": "int",
+        "choices": null,
+        "metavar": null,
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "claim_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the reviewed claim",
+      "x-los-cli": {
+        "flags": [
+          "--claim"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "CLAIM_ID",
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "claim",
+      "x-los-lookup": false
+    },
+    "expected_claim_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "the claim_sha256 shown to the reviewer, as sha256:<hex>",
+      "x-los-cli": {
+        "flags": [
+          "--expected-claim-sha256"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "digest",
+      "x-los-lookup": false
+    },
+    "expected_evidence_digests": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "the claim's evidence digests (anchor and material SHA-256) shown to the reviewer; repeatable",
+      "x-los-cli": {
+        "flags": [
+          "--expected-evidence-digest"
+        ],
+        "position": null,
+        "action": "append",
+        "nargs": null,
+        "const": null,
+        "default": [],
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "digest",
+      "x-los-lookup": false
+    },
+    "support_verdict": {
+      "type": "string",
+      "enum": [
+        "supports",
+        "partially-supports",
+        "contradicts",
+        "insufficient-evidence",
+        "contested"
+      ],
+      "description": "the reviewer's judgment of whether the cited evidence supports the claim",
+      "x-los-cli": {
+        "flags": [
+          "--verdict"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": [
+          "supports",
+          "partially-supports",
+          "contradicts",
+          "insufficient-evidence",
+          "contested"
+        ],
+        "metavar": null,
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "note_semantic_review": {
+      "type": "string",
+      "enum": [
+        "user-reviewed"
+      ],
+      "description": "mark the note user-reviewed; allowed only when every claim then has an applicable human review",
+      "x-los-cli": {
+        "flags": [
+          "--note-semantic-review"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": [
+          "user-reviewed"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 800,
+      "description": "the reviewer's reason, required when reviewing material that is not current",
+      "x-los-cli": {
+        "flags": [
+          "--rationale"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "acknowledge_stale_material": {
+      "type": "boolean",
+      "description": "review although the cited material is not current in the inventory (needs a rationale)",
+      "x-los-cli": {
+        "flags": [
+          "--acknowledge-stale-material"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "expected_snapshot": {
+      "type": "string",
+      "description": "optimistic concurrency token from manifest _generated.snapshot_id",
+      "x-los-cli": {
+        "flags": [
+          "--expected-snapshot"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": true
+      }
+    },
+    "expected_revision": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "artifact-level concurrency token <artifact-id>=<revision>; repeatable",
+      "x-los-cli": {
+        "flags": [
+          "--expected-revision"
+        ],
+        "position": null,
+        "action": "append",
+        "nargs": null,
+        "const": null,
+        "default": [],
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": true
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "no-op: this command always prints JSON",
+      "x-los-cli": {
+        "flags": [
+          "--json"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "claim-review-record",
+    "help": "record one reviewed scientific judgment on one note claim (application gesture)",
+    "description": null,
+    "epilog": null,
+    "mutually_exclusive": [],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:claim.review.record",
+    "parser_factory": false
+  }
+}

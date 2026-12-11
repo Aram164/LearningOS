@@ -57,6 +57,18 @@
             "array",
             "null"
           ]
+        },
+        "claims": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "claim_refs": {
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -65,7 +77,7 @@
         "path",
         "title"
       ],
-      "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json)."
+      "description": "Accepted note input fields, a subset of the stored note record: type/created/state/authorship/semantic_review are set by the handler (the stored shape is system/schema/note.schema.json). claims are claim drafts ({claim_id, statement, conditions?, limitations?, evidence, supersedes_claim?}); claim_refs are {note_id, claim_id, relation}."
     }
   },
   "dependentRequired": {

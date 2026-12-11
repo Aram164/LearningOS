@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from learning_os.derive.routes import iter_route_references
+from learning_os.domain import note_claims as claim_rules
 from learning_os.domain.curriculum.stages import resolve_resume_target
 from learning_os.domain.validation import (
     WORKSPACE_TOKEN_RE,
@@ -123,6 +124,7 @@ class ChecksReferences:
                 "curriculum/modules",
             )
         self.check_solution_exposure(routes_by_id)
+        self.check_note_claims()
         for synthesis_id, synthesis in r.unit_material_syntheses.items():
             where = self._rel(r.unit_material_synthesis_origins[synthesis_id])
             synthesis_unit = synthesis.get("unit_id")
@@ -639,6 +641,41 @@ class ChecksReferences:
                 elif ws.archived:
                     self.err("COORD-DEP", f"COORDINATION dependency cites archived workspace '{wid}'",
                              "work/COORDINATION.md")
+
+    def check_note_claims(self) -> None:
+        """Canonical claims (R2) as the notes alone can prove them.
+
+        Structure, digests, the single statement and well-formed judgments are
+        errors: a hand edit that breaks them is caught here, not only by the
+        writers. A reference to another claim that changed since it was pinned
+        is a warning (the debate it records is still true of the old claim);
+        one that names nothing is an error. Live material bytes and the private
+        research store are not consulted: canonical notes stand alone.
+        """
+        r = self.repo
+        current = {(note_id, str(c.get("claim_id"))): c.get("claim_sha256")
+                   for note_id, note in r.notes.items()
+                   for c in claim_rules.note_claims(note.meta)}
+        for note_id, note in sorted(r.notes.items()):
+            where = self._rel(note.path)
+            for problem in claim_rules.claim_problems(note.meta, note.body):
+                self.err("CLAIM-INVALID", f"note '{note_id}': {problem}", where)
+            refs = [(ref, "claim_refs") for ref in note.meta.get("claim_refs") or []
+                    if isinstance(ref, dict)]
+            refs += [(c["supersedes_claim"], "supersedes_claim")
+                     for c in claim_rules.note_claims(note.meta)
+                     if isinstance(c.get("supersedes_claim"), dict)]
+            for ref, field in refs:
+                key = (str(ref.get("note_id")), str(ref.get("claim_id")))
+                if key not in current:
+                    self.err("CLAIM-REF",
+                             f"note '{note_id}' {field} names {key[0]}#{key[1]}, "
+                             "which no note owns", where)
+                elif current[key] != ref.get("claim_sha256"):
+                    self.warn("CLAIM-REF-CHANGED",
+                              f"note '{note_id}' {field} pinned {key[0]}#{key[1]} at a "
+                              "claim_sha256 that claim no longer has; review the reference",
+                              where)
 
     def _check_source_plan_path(
         self, smid: str, plan_path: str, where: str, *, migrated: bool,

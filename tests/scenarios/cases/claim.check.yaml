@@ -1,0 +1,44 @@
+operation: claim.check
+fixture: rich_world_claims
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: check-note
+    kind: success
+    transport: cli
+    argv: [claim-check, --note, note-claims-fixture, --json]
+    expect: {exit: 0}
+  - id: check-stale-note
+    kind: success
+    transport: cli
+    argv: [claim-check, --note, note-claims-stale, --json]
+    expect: {exit: 0}
+  - id: check-workspace
+    kind: success
+    transport: cli
+    argv: [claim-check, --workspace, workspace-demo, --json]
+    expect: {exit: 0}
+  - id: draft-valid
+    kind: success
+    transport: cli
+    argv: [claim-check, --draft, "<CASEDATA>/draft.json", --json]
+    expect: {exit: 0}
+  - id: bad-scope
+    kind: refusal
+    transport: cli
+    argv: [claim-check, --json]
+    expect: {site: claim.check.bad-scope}
+  - id: unknown-note
+    kind: refusal
+    transport: cli
+    argv: [claim-check, --note, note-nope, --json]
+    expect: {site: claim.check.unknown-note}
+  - id: unknown-workspace
+    kind: refusal
+    transport: cli
+    argv: [claim-check, --workspace, workspace-nope, --json]
+    expect: {site: claim.check.unknown-workspace}
+  - id: bad-draft
+    kind: refusal
+    transport: cli
+    argv: [claim-check, --draft, "<CASEDATA>/draft.json", --json]
+    expect: {site: claim.check.bad-draft}

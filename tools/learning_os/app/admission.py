@@ -100,6 +100,11 @@ UI_REVIEWED_ALLOWLIST = frozenset({
     "concept.relations.change",
     # One exact practice verification reviewed against its note and proof (ADR-024).
     "practice.verification.record",
+    # One human scientific judgment on one note claim (R2), recorded only after
+    # the claim, its pinned evidence and the live passage were on screen; bound
+    # to the claim and evidence digests shown, append-only. An agent can read
+    # and check claims (claim.check) but never records this judgment.
+    "claim.review.record",
     # Preparing a shelving packet proposes; it applies nothing.
     "review.prepare",
     # Applying the selected items, after their proposed changes were shown.

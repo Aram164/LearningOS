@@ -148,6 +148,8 @@ _SUBCOMMAND_ORDER = (
     "research-search",
     "research-inspect",
     "research-recover",
+    "claim-check",
+    "claim-review-record",
 )
 
 _PLACEHOLDER_MARK = "(no description in the parser yet)"

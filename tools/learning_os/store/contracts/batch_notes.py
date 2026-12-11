@@ -14,7 +14,7 @@ from __future__ import annotations
 
 #: Fields the handler accepts at each bundle level; anything else refuses.
 #: The ordered tuple is the published order for refusals and discovery.
-ANALYSIS_FIELDS_ORDERED = ("id", "title", "path", "binding", "concepts")
+ANALYSIS_FIELDS_ORDERED = ("id", "title", "path", "binding", "concepts", "claims")
 ANALYSIS_FIELDS = frozenset(ANALYSIS_FIELDS_ORDERED)
 BATCH_FIELDS = frozenset({"notes"})
 BATCH_ITEM_FIELDS = frozenset({"analysis", "body_file", "body_file_sha256"})
@@ -43,6 +43,13 @@ BINDING_DESCRIPTION = (
     "Provenance binding per the material_analysis record in "
     "system/schema/note.schema.json (frozen_input_sha256/bytes are "
     "derived by note-analysis-prepare, never drafted)."
+)
+
+#: What ``claims`` is: annotation-only, for the same reason as the binding.
+CLAIMS_DESCRIPTION = (
+    "Canonical claims per the claims record in system/schema/note.schema.json, "
+    "as note-analysis-prepare resolved them from claim drafts (anchors verified "
+    "against live bytes, claim_sha256 derived, no judgments)."
 )
 
 
@@ -85,6 +92,12 @@ def bundle_schema() -> dict:
                                     "type": "array",
                                     "minItems": 1,
                                     "items": {"type": "string", "minLength": 1},
+                                },
+                                "claims": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {"type": "object"},
+                                    "description": CLAIMS_DESCRIPTION,
                                 },
                             },
                         },

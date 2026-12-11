@@ -285,3 +285,12 @@ tasks:
     scope:
       - system/OPERATOR.md
       - system/WORKFLOWS.md#25b-save-a-batch-of-source-analyses
+
+  - id: check-canonical-claims
+    task: Check canonical claims, or draft claims before a note writer pins them
+    entry_read: '`claim-check --note NOTE_ID`, `claim-check --workspace WORKSPACE_ID` or `claim-check --draft FILE`; the judgment is Aram''s (`claim.review.record`, app only)'
+    procedures:
+      - label: Check claims and leave the judgment to Aram
+        target: system/procedures/claim-provenance.md#check-claims-draft-claims-and-leave-the-judgment-to-aram
+    scope:
+      - system/OPERATOR.md

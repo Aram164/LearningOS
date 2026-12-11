@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
@@ -15,7 +16,9 @@ from learning_os.app.gateway import validate_capability_envelope as _validate_ca
 from learning_os.app.proposal import GatewayDispatch, Result
 from learning_os.domain.failures import NotFound, ValidationFailed, WriteRefused
 from learning_os.domain.suggest import not_found
+from learning_os.store.codec import dump_yaml
 from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.loader import LoaderError
 from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
 
@@ -336,3 +339,12 @@ def apply_diff_revisions(
         raise WriteRefused(
             str(exc), site=f"{ctx.operation}.bad-expected-revision",
         ) from exc
+
+
+def rewrite_frontmatter(meta: dict, original: bytes) -> bytes:
+    """Replace metadata while preserving every byte after its closing line."""
+    front = re.match(rb"\A---[^\S\r\n]*\r?\n.*?\r?\n---[^\S\r\n]*(?:\r?\n|$)",
+                     original, re.DOTALL)
+    if front is None:
+        raise LoaderError("note has no frontmatter block")
+    return ("---\n" + dump_yaml(meta).rstrip() + "\n---\n").encode("utf-8") + original[front.end():]

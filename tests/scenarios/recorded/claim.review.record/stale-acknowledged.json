@@ -1,0 +1,132 @@
+{
+  "canonical_changed": {
+    "knowledge/notes/mathematics/note-claims-stale.md": "573da8ebd95a4ba311dbfc14f7215f69d40c9e8c3ba223368e63e68e0348b68b"
+  },
+  "exit": 0,
+  "idempotency_changed": {
+    "after": {
+      "entries": {
+        "KEY2": {
+          "capability": "claim.review.record",
+          "channel": "ui",
+          "intent_sha256": "INTENT1",
+          "receipt_path": "operations/transactions/TX1.yaml",
+          "request_id": "KEY1",
+          "revisions": {
+            "note-claims-stale": 1
+          },
+          "snapshot_after": "SNAP1",
+          "snapshot_before": "<FIXTURE_SNAPSHOT>",
+          "transaction_id": "TX1"
+        }
+      },
+      "schema_version": 1,
+      "type": "transaction-idempotency-ledger"
+    },
+    "before": null
+  },
+  "outcome": "ok",
+  "receipts": [
+    {
+      "artifact_revisions": {
+        "note-claims-stale": {
+          "after": 1,
+          "before": 0
+        }
+      },
+      "authority": {
+        "capability_contract_version": 2,
+        "enforced": true,
+        "grants": [
+          {
+            "capability": "claim.review.record",
+            "declared_writes": [
+              "knowledge/notes/**"
+            ]
+          }
+        ]
+      },
+      "capability": "claim.review.record",
+      "committed_at": "2026-12-11T12:00:00+01:00",
+      "expected_revisions": {
+        "note-claims-stale": 0
+      },
+      "id": "TX1",
+      "metadata": {
+        "data_roots_sha256": "sha256:79341074c2eef13949d5800db9cd2e1f1f26449c0d115738c416db14c861939e",
+        "fingerprint_definition": 2,
+        "ingress": "ui-ingress"
+      },
+      "request": {
+        "approval": {
+          "kind": "direct-user-gesture",
+          "subject_sha256": "INTENT1"
+        },
+        "channel": "ui",
+        "idempotency_key": "KEY2",
+        "intent_sha256": "INTENT1",
+        "request_id": "KEY1"
+      },
+      "schema_version": 2,
+      "snapshot_after": "SNAP1",
+      "snapshot_before": "<FIXTURE_SNAPSHOT>",
+      "status": "committed",
+      "type": "transaction-receipt",
+      "writes": [
+        {
+          "created": false,
+          "path": "knowledge/notes/mathematics/note-claims-stale.md",
+          "sha256_after": "573da8ebd95a4ba311dbfc14f7215f69d40c9e8c3ba223368e63e68e0348b68b",
+          "sha256_before": "f6703159262eaab34f0f2805bec948a95b7e5e60f511c941a4c42646a9e60461"
+        }
+      ]
+    }
+  ],
+  "revisions_changed": {
+    "after": {
+      "revisions": {
+        "note-claims-stale": 1,
+        "unit-demo-l01": 3
+      },
+      "schema_version": 1,
+      "type": "artifact-revision-ledger"
+    },
+    "before": {
+      "revisions": {
+        "unit-demo-l01": 3
+      },
+      "schema_version": 1,
+      "type": "artifact-revision-ledger"
+    }
+  },
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"claim.review.record\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"note_id\":\"note-claims-stale\",\"claim_id\":\"claim-stale-lecture\",\"assessment_id\":\"assess-74e0ad509ab3a745912f3dc2\",\"support_verdict\":\"insufficient-evidence\",\"semantic_review\":\"unreviewed\",\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"note-claims-stale\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+  "stdout_json": {
+    "capability": "claim.review.record",
+    "error": null,
+    "idempotency_key": "KEY2",
+    "ok": true,
+    "receipt_path": "operations/transactions/TX1.yaml",
+    "replayed": false,
+    "request_id": "KEY1",
+    "result": {
+      "artifact_revisions": {
+        "note-claims-stale": 1
+      },
+      "assessment_id": "assess-74e0ad509ab3a745912f3dc2",
+      "claim_id": "claim-stale-lecture",
+      "note_id": "note-claims-stale",
+      "ok": true,
+      "receipt_path": "operations/transactions/TX1.yaml",
+      "replayed": false,
+      "semantic_review": "unreviewed",
+      "snapshot_after": "SNAP1",
+      "support_verdict": "insufficient-evidence",
+      "transaction_id": "TX1"
+    },
+    "schema_version": 2,
+    "snapshot_after": "SNAP1",
+    "transaction_id": "TX1"
+  }
+}

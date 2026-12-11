@@ -49,7 +49,7 @@
 # Historical adoption log. `mirrored_in_ui` records the lock name paired with each
 # version at adoption; only the active lock (`contracts/manifest-v20.lock.json`) is
 # retained on disk in LearningOS/obsidian-ui.
-contract_version: 23
+contract_version: 24
 top_level_keys:
 - _generated
 - academic_deadlines
@@ -104,9 +104,9 @@ index_keys:
 - unit_to_study_map
 - workspace_to_modules
 - workspace_to_units
-schema_path: system/contracts/manifest-v23.schema.json
-schema_sha256: sha256:b982f3adcd50c28eeb7efcf7b5eb61e507b23375e111f63caa2f344209e7db60
-closure_sha256: sha256:b21dbdf4c32b8d5d1f657e16ce1f51f66666d4cc342b6aa447b4d6f81a99a65d
+schema_path: system/contracts/manifest-v24.schema.json
+schema_sha256: sha256:6f1d0364d91e2b83d8a478708812e1fbddb175110f9bd0de14da3dc91880ab5c
+closure_sha256: sha256:f8d54874921961c5a98b463030fff4dd2f185fe236f134fb93058ec17726929b
 forbidden_top_level_keys:
 - exam_spine
 history:
@@ -243,3 +243,11 @@ history:
     Additive optional fields; every v22 consumer fails closed on the version and each
     new field is emitted only when the registry holds it
   mirrored_in_ui: contracts/manifest-v23.lock.json
+- version: 24
+  adopted: '2026-12-11'
+  note: 'R2: every projected note carries claims (statement, conditions, limitations,
+    pinned evidence anchors, evidence digests, origin, supersedes_claim, assessment
+    count and separate epistemic dimensions with inventory-based freshness) and claim_refs
+    (with whether the cited claim is still the one referenced); material_analysis
+    may carry research_origins'
+  mirrored_in_ui: contracts/manifest-v24.lock.json

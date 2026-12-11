@@ -758,7 +758,19 @@
         "excerpt": {},
         "excerpt_truncated": {},
         "page_total": {},
-        "reason": {}
+        "reason": {},
+        "layout_extraction": {
+          "enum": [
+            "pdftotext-layout",
+            "unavailable"
+          ]
+        },
+        "layout_text": {
+          "type": "string"
+        },
+        "layout_truncated": {
+          "type": "boolean"
+        }
       },
       "required": [
         "material_uri",

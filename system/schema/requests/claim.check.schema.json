@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/claim.check",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "note": {
+      "type": "string",
+      "minLength": 1,
+      "description": "check every claim a canonical note owns, and its claim references",
+      "x-los-cli": {
+        "flags": [
+          "--note"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "NOTE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "draft": {
+      "type": "string",
+      "minLength": 1,
+      "description": "check a claim draft file (JSON or YAML: claims, optional research_origins, role, source_id) before it is written; prints the claim markdown to embed",
+      "x-los-cli": {
+        "flags": [
+          "--draft"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "PATH",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "draft_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "SHA-256 of the exact draft file bytes",
+      "x-los-cli": {
+        "flags": [
+          "--draft-sha256"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": "sha256_value",
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "digest",
+      "x-los-lookup": false
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1,
+      "description": "check the claims of every canonical note in this workspace's context",
+      "x-los-cli": {
+        "flags": [
+          "--workspace"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "WORKSPACE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "no-op: this command always prints JSON",
+      "x-los-cli": {
+        "flags": [
+          "--json"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "claim-check",
+    "help": "check canonical note claims (or a claim draft) against live primary evidence; read-only",
+    "description": null,
+    "epilog": null,
+    "mutually_exclusive": [
+      {
+        "required": false,
+        "dests": [
+          "note",
+          "draft",
+          "workspace"
+        ]
+      }
+    ],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:claim.check",
+    "parser_factory": false
+  }
+}

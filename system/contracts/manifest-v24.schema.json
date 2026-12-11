@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://learningos.local/contracts/manifest-v23.schema.json",
-  "title": "LearningOS atomic manifest v23",
+  "$id": "https://learningos.local/contracts/manifest-v24.schema.json",
+  "title": "LearningOS atomic manifest v24",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -737,7 +737,9 @@
         "transcription",
         "semantic_review",
         "atlas_question",
-        "material_analysis"
+        "material_analysis",
+        "claims",
+        "claim_refs"
       ],
       "properties": {
         "id": {
@@ -1083,6 +1085,10 @@
             "built": {
               "type": "string",
               "format": "date"
+            },
+            "research_origins": {
+              "description": "The private research observations this analysis promoted, named exactly (R2): each observation's record digest and the anchors it cites.",
+              "$ref": "https://learningos.local/schema/note.schema.json#/properties/material_analysis/properties/research_origins"
             }
           },
           "allOf": [
@@ -1108,6 +1114,20 @@
               }
             }
           ]
+        },
+        "claims": {
+          "description": "The note's canonical claims (R2), each with its pinned evidence and its epistemic dimensions kept apart. Empty when the note owns none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/claimProjection"
+          }
+        },
+        "claim_refs": {
+          "description": "References this note makes to claims of other notes, with whether the cited claim is still the one referenced.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/claimRefProjection"
+          }
         }
       }
     },
@@ -1764,7 +1784,7 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "contract_version": {
-          "const": 23
+          "const": 24
         },
         "generated_at": {
           "type": "string"
@@ -2445,7 +2465,7 @@
           "type": "boolean"
         },
         "requires_assets": {
-          "description": "Files the activity itself needs before it can be done \u2014 a dataset it analyses, a code template it fills in. Distinct from the material being reachable: `_resource_available` answers 'can he open the worksheet', and this answers 'can he do what the worksheet asks'. Blatt 4 Aufgabe 3(b) needs International_Education_Costs.csv and aufgabe3.py from Moodle, neither registered here, and the session still reported the route ready (audit workbench/audits/synthetic-learner-2026-09-12, F06). An entry with no `material_uri` is by definition unregistered; the session keeps the route and names the parts that cannot be attempted, rather than dropping the runnable work or inventing a substitute dataset.",
+          "description": "Files the activity itself needs before it can be done — a dataset it analyses, a code template it fills in. Distinct from the material being reachable: `_resource_available` answers 'can he open the worksheet', and this answers 'can he do what the worksheet asks'. Blatt 4 Aufgabe 3(b) needs International_Education_Costs.csv and aufgabe3.py from Moodle, neither registered here, and the session still reported the route ready (audit workbench/audits/synthetic-learner-2026-09-12, F06). An entry with no `material_uri` is by definition unregistered; the session keeps the route and names the parts that cannot be attempted, rather than dropping the runnable work or inventing a substitute dataset.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -2477,7 +2497,7 @@
           }
         },
         "exposes_solutions_for": {
-          "description": "Route ids whose activities this material answers \u2014 a verifiable claim about content, that opening this hands over the worked solutions to those tasks, never a judgment of quality. The session compiler refuses to put such a route in the same proposal as an evidence step it answers: explaining with the answer key and then asking for unaided transfer on that same task measures nothing (audit workbench/audits/synthetic-learner-2026-09-12, F03).",
+          "description": "Route ids whose activities this material answers — a verifiable claim about content, that opening this hands over the worked solutions to those tasks, never a judgment of quality. The session compiler refuses to put such a route in the same proposal as an evidence step it answers: explaining with the answer key and then asking for unaided transfer on that same task measures nothing (audit workbench/audits/synthetic-learner-2026-09-12, F03).",
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -3577,6 +3597,229 @@
         },
         "quote": {
           "type": "string"
+        }
+      }
+    },
+    "claimProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "claim_sha256",
+        "statement",
+        "evidence_digests",
+        "evidence_anchors",
+        "origin",
+        "supersedes_claim",
+        "assessment_count",
+        "status"
+      ],
+      "properties": {
+        "claim_id": {
+          "type": "string",
+          "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "claim_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conditions": {
+          "$ref": "https://learningos.local/schema/note.schema.json#/$defs/claimConditions"
+        },
+        "limitations": {
+          "type": "string"
+        },
+        "evidence_digests": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "evidence_anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "https://learningos.local/schema/note.schema.json#/$defs/canonicalEvidenceAnchor"
+          }
+        },
+        "origin": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://learningos.local/schema/note.schema.json#/$defs/claim/properties/origin"
+            }
+          ]
+        },
+        "supersedes_claim": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://learningos.local/schema/note.schema.json#/$defs/claim/properties/supersedes_claim"
+            }
+          ]
+        },
+        "assessment_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/claimStatus"
+        }
+      }
+    },
+    "claimStatus": {
+      "description": "Separate epistemic dimensions; learner competence is never part of a claim. Freshness here comes from the materials inventory; claim-check verifies live bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_identity",
+        "material_freshness",
+        "freshness_basis",
+        "anchor_verification",
+        "scientific_support",
+        "assessor_kind",
+        "semantic_review",
+        "authorship",
+        "stale_assessment_ids",
+        "latest_human_assessment",
+        "latest_agent_assessment"
+      ],
+      "properties": {
+        "source_identity": {
+          "enum": [
+            "registered-member",
+            "unregistered",
+            "mismatch"
+          ]
+        },
+        "material_freshness": {
+          "enum": [
+            "current",
+            "stale",
+            "missing",
+            "unavailable"
+          ]
+        },
+        "freshness_basis": {
+          "const": "inventory"
+        },
+        "anchor_verification": {
+          "enum": [
+            "text-matched",
+            "page-token-matched",
+            "table-tokens-matched",
+            "unverified",
+            "mismatch"
+          ]
+        },
+        "scientific_support": {
+          "enum": [
+            "unchecked",
+            "supports",
+            "partially-supports",
+            "contradicts",
+            "insufficient-evidence",
+            "contested"
+          ]
+        },
+        "assessor_kind": {
+          "enum": [
+            "human",
+            "agent",
+            "none"
+          ]
+        },
+        "semantic_review": {
+          "enum": [
+            "unreviewed",
+            "user-reviewed",
+            "needs-re-review"
+          ]
+        },
+        "authorship": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stale_assessment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "latest_human_assessment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://learningos.local/schema/note.schema.json#/$defs/claimAssessment"
+            }
+          ]
+        },
+        "latest_agent_assessment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "https://learningos.local/schema/note.schema.json#/$defs/claimAssessment"
+            }
+          ]
+        }
+      }
+    },
+    "claimRefProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note_id",
+        "source_note_revision",
+        "claim_id",
+        "claim_sha256",
+        "relation",
+        "status"
+      ],
+      "properties": {
+        "note_id": {
+          "type": "string"
+        },
+        "source_note_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "relation": {
+          "enum": [
+            "cites",
+            "synthesizes",
+            "supports",
+            "contradicts",
+            "refines",
+            "supersedes"
+          ]
+        },
+        "status": {
+          "enum": [
+            "current",
+            "changed",
+            "missing"
+          ]
         }
       }
     }

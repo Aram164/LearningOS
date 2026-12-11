@@ -35,6 +35,7 @@ import atexit
 import contextlib
 import copy
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -156,7 +157,7 @@ def _build_fixture(name: str, container: Path) -> Path:
         "rich_world", "rich_world_warning_debt", "rich_world_structural",
         "rich_world_duplicate_shelving", "rich_world_practice",
         "rich_world_topics", "rich_world_research",
-        "rich_world_research_pending",
+        "rich_world_research_pending", "rich_world_claims",
     }:
         raise ValueError(f"unknown scenario fixture: {name}")
     # The world spans the repository root and its sibling materials tree
@@ -220,7 +221,7 @@ def _build_fixture(name: str, container: Path) -> Path:
             }, sort_keys=False),
             encoding="utf-8",
         )
-    if name in {"rich_world_research", "rich_world_research_pending"}:
+    if name in {"rich_world_research", "rich_world_research_pending", "rich_world_claims"}:
         ws = root / "work/active/workspace-thesis-mle-medical"
         ws.mkdir(parents=True, exist_ok=True)
         (ws / "CONTEXT.md").write_text(
@@ -236,6 +237,8 @@ def _build_fixture(name: str, container: Path) -> Path:
             "# Thesis MLE medical research workspace\n",
             encoding="utf-8",
         )
+    if name == "rich_world_claims":
+        _add_claim_notes(root)
     if name == "rich_world_research_pending":
         # An interrupted research transaction that fails whole-transaction
         # validation: a delete, which research journals never carry. Recovery
@@ -253,6 +256,82 @@ def _build_fixture(name: str, container: Path) -> Path:
         }]}), encoding="utf-8")
         os.chmod(journal, 0o600)
     return root
+
+
+def _add_claim_notes(root: Path) -> None:
+    """Canonical claim notes (R2) over the byte-deterministic fixture book.
+
+    ``note-claims-fixture`` is a reference analysis owning two claims on the
+    book's page 1, built through the same domain functions the writers use.
+    ``note-claims-stale`` is an editable note whose one claim pins bytes of
+    ``lecture-01.pdf`` that are no longer the inventoried ones, so its
+    material is stale and a review must acknowledge that.
+    """
+    tools_dir = str(REPO_ROOT / "tools")
+    sys.path.insert(0, tools_dir)
+    try:
+        from learning_os.derive.claim_epistemics import build_anchor
+        from learning_os.domain import note_claims as claim_rules
+        from learning_os.store.codec import render_exact_note
+        from learning_os.store.loader import load_repo
+    finally:
+        sys.path.remove(tools_dir)
+    # Canonical writes run whole-world validation; the research workspace this
+    # variant shares carries the sections a canonical write requires.
+    context = root / "work/active/workspace-thesis-mle-medical/CONTEXT.md"
+    context.write_text(context.read_text(encoding="utf-8") + "".join(
+        f"\n## {heading}\n\nFixture {heading.lower()}.\n"
+        for heading in ("Objective", "Current Scope", "Open Questions", "Next Action")),
+        encoding="utf-8")
+    repo = load_repo(root)
+    book = "source-demo-book/book.pdf"
+    anchor = build_anchor(
+        repo, source_id="source-demo-book", material_relpath=book,
+        evidence_type="text-quote",
+        spec={"page_start": 1, "page_end": 1,
+              "exact_quote": "Fixture book for source-demo-book"},
+        checked_at="2026-12-11T11:00:00Z")
+    claims = []
+    for claim_id, statement in (
+            ("claim-fixture-names-source", "The fixture book names its source."),
+            ("claim-fixture-is-demo", "The fixture book is a demonstration text.")):
+        claim = {"claim_id": claim_id, "statement": statement,
+                 "evidence_anchors": [anchor], "assessments": []}
+        claim["claim_sha256"] = claim_rules.claim_digest(claim)
+        claims.append(claim)
+    body = claim_rules.append_claims_section(
+        "# Fixture book, page 1\n\nWhat the page says.\n", claims).encode("utf-8")
+    digest = hashlib.sha256((root.parent / "materials" / book).read_bytes()).hexdigest()
+    meta = {
+        "id": "note-claims-fixture", "type": "note", "role": "reference",
+        "title": "Fixture book, page 1", "created": "2026-12-11", "state": "rough",
+        "authorship": "operator-drafted", "semantic_review": "unreviewed",
+        "material_analysis": {
+            "resolution": "resolved", "material": book, "source_id": "source-demo-book",
+            "recorded_source_digest": digest, "live_source_digest": digest,
+            "inspected_range": {"start": 1, "end": 1},
+            "frozen_input_sha256": hashlib.sha256(body).hexdigest(),
+            "frozen_input_bytes": len(body)},
+        "claims": claims,
+    }
+    (root / "knowledge/notes/mathematics/note-claims-fixture.md").write_bytes(
+        render_exact_note(meta, body))
+
+    old_bytes = "a" * 64
+    stale = dict(anchor, material_relpath="source-demo-book/lecture-01.pdf",
+                 material_sha256=old_bytes)
+    stale["anchor_sha256"] = claim_rules.anchor_digest(stale)
+    stale["anchor_id"] = claim_rules.anchor_id_for(stale["anchor_sha256"])
+    claim = {"claim_id": "claim-stale-lecture", "statement": "The lecture pins older bytes.",
+             "evidence_anchors": [stale], "assessments": []}
+    claim["claim_sha256"] = claim_rules.claim_digest(claim)
+    body = ("# Stale lecture claim\n\n" + claim_rules.render_claim_block(claim) + "\n").encode()
+    meta = {"id": "note-claims-stale", "type": "note", "role": "synthesis",
+            "title": "Stale lecture claim", "created": "2026-12-11", "state": "rough",
+            "authorship": "operator-drafted", "semantic_review": "unreviewed",
+            "claims": [claim]}
+    (root / "knowledge/notes/mathematics/note-claims-stale.md").write_bytes(
+        render_exact_note(meta, body))
 
 
 def _clean_git_env(extra: dict[str, str] | None = None) -> dict[str, str]:

@@ -50,6 +50,7 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, normalize_
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.material_analysis import observe_local_material
+from learning_os.store.materials.evidence_verify import pdf_layout_text
 from learning_os.store.materials.reading_cards import (
     MAX_OPEN_ENTRIES,
     Read,
@@ -905,6 +906,16 @@ def _material_form_span(ctx, req) -> Result:
                       "pages": list(part.pages), "page_total": part.page_total})
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
+    if req.get("layout") and entry.get("pages"):
+        # R2-F03: a layout view for table and figure evidence, from the same
+        # opened bytes; flattened tokens cannot tell side-by-side tables apart.
+        layout = pdf_layout_text(content, min(entry["pages"]), max(entry["pages"]))
+        if layout is None:
+            entry["layout_extraction"] = "unavailable"
+        else:
+            entry.update({"layout_extraction": "pdftotext-layout",
+                          "layout_text": layout[:MAX_EXCERPT],
+                          "layout_truncated": len(layout) > MAX_EXCERPT})
     next_action = None
     if entry.get("excerpt_truncated") or entry.get("extraction") == "range-truncated":
         next_action = (
@@ -942,6 +953,10 @@ def material_span(ctx: OpContext, req: dict) -> Result:
         if req.get("unit_id") is None or req.get("route_id") is None:
             raise _form_refusal(
                 ctx, 'material-span needs UNIT ROUTE, or --material RELPATH '
+                     '--pages "pdf p. N" --extract')
+        if req.get("layout"):
+            raise _form_refusal(
+                ctx, "--layout reads one pinned PDF: use it with --material RELPATH "
                      '--pages "pdf p. N" --extract')
         pinned = _pinned_digest(ctx, req.get("file_sha256"))
         snapshot = _snapshot(root, req.get("expected_snapshot"))

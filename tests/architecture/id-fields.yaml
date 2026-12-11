@@ -549,3 +549,26 @@ fields:
   decision: 'R1 research observation memory (research-observer): optional filter matching
     recorded anchor material_sha256 in bare 64-hex or sha256:-prefixed form; compares digests
     without looking up canonical artifacts'
+- operation: claim.check
+  pointer: /properties/draft_sha256
+  kind: digest
+  lookup: false
+  decision: 'R2 claim provenance 2026-12-11: optional pin of the draft file bytes, compared
+    with the opened file; never a known-ID lookup'
+- operation: claim.review.record
+  pointer: /properties/note_id
+  kind: note
+  lookup: true
+- operation: claim.review.record
+  pointer: /properties/claim_id
+  kind: claim
+  lookup: false
+  decision: 'R2 claim provenance 2026-12-11: a claim id is unique only within its note, so
+    the handler resolves it inside the named note and refuses a miss as unknown-claim; no
+    global claim inventory exists to suggest from'
+- operation: claim.review.record
+  pointer: /properties/expected_claim_sha256
+  kind: digest
+  lookup: false
+  decision: 'R2 claim provenance 2026-12-11: the claim digest shown to Aram, compared with
+    the stored claim; a mismatch refuses as claim-digest-mismatch'

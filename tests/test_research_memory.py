@@ -702,7 +702,7 @@ def test_r1_w10_inspect_verify_primary_staleness_and_promotion_linkage(
 
     repo = load_repo(world)
     first_note = next(iter(repo.notes.values()))
-    monkeypatch.setitem(first_note.meta, "material_analysis", {"research_origin": {"observation_id": obs_id}})
+    monkeypatch.setitem(first_note.meta, "material_analysis", {"research_origins": [{"observation_id": obs_id}]})
     assert _promoted_obs_map(repo) == {obs_id: [first_note.id]}
 
 

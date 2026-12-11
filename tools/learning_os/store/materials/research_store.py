@@ -34,6 +34,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Literal, cast
 
+from learning_os.domain.note_claims import (
+    anchor_id_for,
+    anchor_identity_dict,
+    anchor_identity_digest,
+    canonical_conditions,
+)
 from learning_os.domain.relations import normalize_quote
 from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.contracts.write_scopes import relative_path
@@ -150,31 +156,6 @@ def valid_idempotency_key(value: object) -> bool:
     )
 
 
-def canonical_conditions(raw: Mapping[str, object] | None) -> dict[str, object]:
-    """Normalize optional observation conditions into canonical sorted dict."""
-    if not raw:
-        return {}
-    out: dict[str, object] = {}
-    for field_name in ("dataset", "split", "model", "budget", "notes"):
-        value = raw.get(field_name)
-        if isinstance(value, str):
-            cleaned = normalize_ws(value)
-            if cleaned:
-                out[field_name] = cleaned
-    assumptions_raw = raw.get("assumptions")
-    if isinstance(assumptions_raw, Sequence) and not isinstance(
-        assumptions_raw, (str, bytes)
-    ):
-        cleaned_list = [
-            normalize_ws(item)
-            for item in assumptions_raw
-            if isinstance(item, str) and normalize_ws(item)
-        ]
-        if cleaned_list:
-            out["assumptions"] = cleaned_list
-    return out
-
-
 def canonical_caller_metadata(raw: Mapping[str, object] | None) -> dict[str, str]:
     """Normalize optional untrusted caller metadata."""
     if not raw:
@@ -245,26 +226,6 @@ def canonical_anchor_payload(
     raise ResearchStoreError(f"unsupported evidence_type: {evidence_type!r}")
 
 
-def anchor_identity_dict(
-    *,
-    source_id: str,
-    material_sha256: str,
-    evidence_type: str,
-    normalization_version: str,
-    locator: Mapping[str, object],
-    evidence: Mapping[str, object],
-) -> dict[str, object]:
-    return {
-        "schema_version": 1,
-        "source_id": source_id,
-        "material_sha256": material_sha256,
-        "evidence_type": evidence_type,
-        "normalization_version": normalization_version,
-        "locator": dict(locator),
-        "evidence": dict(evidence),
-    }
-
-
 def compute_anchor_id(
     *,
     source_id: str,
@@ -274,15 +235,15 @@ def compute_anchor_id(
     locator: Mapping[str, object],
     evidence: Mapping[str, object],
 ) -> str:
-    payload = anchor_identity_dict(
+    """R1 anchor ID: the first 24 hex of the shared anchor identity digest."""
+    return anchor_id_for(anchor_identity_digest(
         source_id=source_id,
         material_sha256=material_sha256,
         evidence_type=evidence_type,
         normalization_version=normalization_version,
         locator=locator,
         evidence=evidence,
-    )
-    return "anchor-" + hashlib.sha256(canonical_json_bytes(payload)).hexdigest()[:24]
+    ))
 
 
 def observation_identity_dict(

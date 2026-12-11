@@ -1,0 +1,26 @@
+concepts:
+- aliases:
+  - Erwartungswert
+  id: concept-expected-value
+  label: Expected value
+  description: The probability-weighted mean of a random variable.
+  domain_hints:
+  - statistics
+  - probability
+  description_evidence:
+  - source_id: source-demo-book
+    material_relpath: source-demo-book/book.pdf
+    file_sha256: 939260683c5957ea177021cd1277520c30ee37c69a8d60768a5060a4147f3f7f
+    page: 2
+    quote: The expected value weights every outcome by its probability.
+- aliases:
+  - expected value (old name)
+  id: concept-expectation-legacy
+  label: Mathematical expectation (legacy)
+  description: Retired name for the same quantity; kept so old notes still resolve.
+  deprecated: true
+  replaced_by: concept-expected-value
+- aliases:
+  - Varianz
+  id: concept-variance
+  label: Variance

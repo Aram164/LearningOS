@@ -67,6 +67,7 @@ GENERIC_KINDS: tuple[str, ...] = (
     "proposal",
     "path",
     "knowledge",
+    "claim",
 )
 
 SPECIAL_KINDS: tuple[str, ...] = (

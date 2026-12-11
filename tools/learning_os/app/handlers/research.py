@@ -404,31 +404,28 @@ def _raise_for_verify_error(exc: EvidenceVerifyError) -> None:
 
 
 def _promoted_obs_map(repo: Repo) -> dict[str, list[str]]:
-    """Scan Core canonical notes for any promoted links to private observations."""
+    """Canonical notes that promote each private observation (R2 fields).
+
+    A note promotes an observation when its binding declares it in
+    ``material_analysis.research_origins`` or one of its claims names it as
+    ``origin``; both are checked against the store when the note is written.
+    """
     out: dict[str, list[str]] = {}
     for note_id in sorted(repo.notes):
         meta = repo.notes[note_id].meta
-        analysis = meta.get("material_analysis") if isinstance(meta, Mapping) else None
-        if isinstance(analysis, Mapping):
-            origin = analysis.get("research_origin")
+        if not isinstance(meta, Mapping):
+            continue
+        analysis = meta.get("material_analysis")
+        origins = analysis.get("research_origins") if isinstance(analysis, Mapping) else None
+        named = [o.get("observation_id") for o in origins or [] if isinstance(o, Mapping)]
+        claims = meta.get("claims")
+        for claim in claims if isinstance(claims, list) else []:
+            origin = claim.get("origin") if isinstance(claim, Mapping) else None
             if isinstance(origin, Mapping):
-                obs_id = origin.get("observation_id")
-                if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
-                    out.setdefault(obs_id, []).append(note_id)
-        claims = meta.get("claims") if isinstance(meta, Mapping) else None
-        if isinstance(claims, list):
-            for claim in claims:
-                if not isinstance(claim, Mapping):
-                    continue
-                anchors = claim.get("evidence_anchors")
-                if isinstance(anchors, list):
-                    for anchor in anchors:
-                        if isinstance(anchor, Mapping):
-                            origin = anchor.get("research_origin")
-                            if isinstance(origin, Mapping):
-                                obs_id = origin.get("observation_id")
-                                if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
-                                    out.setdefault(obs_id, []).append(note_id)
+                named.append(origin.get("observation_id"))
+        for obs_id in named:
+            if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
+                out.setdefault(obs_id, []).append(note_id)
     return {obs_id: sorted(set(ids)) for obs_id, ids in out.items()}
 
 

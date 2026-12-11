@@ -353,6 +353,41 @@
         "built": {
           "type": "string",
           "format": "date"
+        },
+        "research_origins": {
+          "description": "The private research observations (R1) this analysis promoted, each named by the digest of its stored record. Admission reads the private store and refuses a missing, altered or pending observation; once committed the note stays valid without the private store.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "observation_id",
+              "observation_record_sha256",
+              "anchor_ids"
+            ],
+            "properties": {
+              "observation_id": {
+                "type": "string",
+                "pattern": "^obs-[0-9a-f]{24}$"
+              },
+              "observation_record_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "anchor_ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^anchor-[0-9a-f]{24}$"
+                }
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -378,6 +413,60 @@
           }
         }
       ]
+    },
+    "claims": {
+      "description": "Scientific claims this note owns (R2). Only reference, synthesis, derivation and crosswalk notes carry them.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    },
+    "claim_refs": {
+      "description": "Claims of other notes this note cites, pinned by claim_sha256 so an upstream content change surfaces as stale; source_note_revision is historical provenance only.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "note_id",
+          "source_note_revision",
+          "claim_id",
+          "claim_sha256",
+          "relation"
+        ],
+        "properties": {
+          "note_id": {
+            "type": "string",
+            "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "source_note_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "claim_id": {
+            "type": "string",
+            "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "claim_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "relation": {
+            "enum": [
+              "cites",
+              "synthesizes",
+              "supports",
+              "contradicts",
+              "refines",
+              "supersedes"
+            ]
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -398,5 +487,572 @@
         }
       }
     }
-  ]
+  ],
+  "$defs": {
+    "claimConditions": {
+      "description": "Experimental conditions in the canonical shape R1 observations use; omitted when empty.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "split": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "budget": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "assumptions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "canonicalEvidenceAnchor": {
+      "description": "Self-contained primary evidence pinned inside the note: registered source, physical material and its sha256, physical locator, normalized excerpt or table/number fields, and the mechanical status at admission. Identity (anchor_sha256, anchor_id) is the same digest R1 private anchors use, so a promoted anchor keeps its id. Mechanical token matching never establishes scientific support.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "anchor_id",
+        "anchor_sha256",
+        "source_id",
+        "material_relpath",
+        "material_sha256",
+        "evidence_type",
+        "normalization_version",
+        "locator",
+        "evidence",
+        "admission_verification"
+      ],
+      "properties": {
+        "anchor_id": {
+          "type": "string",
+          "pattern": "^anchor-[0-9a-f]{24}$"
+        },
+        "anchor_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "material_relpath": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!materials/)(?!\\.flat/)(?!.*/\\.flat/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+        },
+        "material_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evidence_type": {
+          "enum": [
+            "text-quote",
+            "numerical-observation",
+            "table-observation"
+          ]
+        },
+        "normalization_version": {
+          "const": "nfc-ws-v1"
+        },
+        "locator": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "object"
+        },
+        "admission_verification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "extractor",
+            "checked_at"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "text-matched",
+                "page-token-matched",
+                "table-tokens-matched"
+              ]
+            },
+            "extractor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "checked_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "evidence_type": {
+                "const": "text-quote"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "locator": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "page_start",
+                  "page_end"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "pdf-pages"
+                  },
+                  "page_start": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "page_end": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "exact_quote",
+                  "quote_sha256"
+                ],
+                "properties": {
+                  "exact_quote": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "quote_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "admission_verification": {
+                "properties": {
+                  "status": {
+                    "const": "text-matched"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "evidence_type": {
+                "const": "numerical-observation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "locator": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "pdf-page"
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "metric",
+                  "value_text",
+                  "unit",
+                  "condition"
+                ],
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "value_text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "unit": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "condition": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "admission_verification": {
+                "properties": {
+                  "status": {
+                    "const": "page-token-matched"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "evidence_type": {
+                "const": "table-observation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "locator": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "page",
+                  "table_label"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "pdf-table-cell"
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "table_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                }
+              },
+              "evidence": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "table_label",
+                  "caption",
+                  "row_key",
+                  "column_key",
+                  "value_text",
+                  "unit",
+                  "dataset",
+                  "condition"
+                ],
+                "properties": {
+                  "table_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "caption": {
+                    "type": "string",
+                    "maxLength": 400
+                  },
+                  "row_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "column_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "value_text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "unit": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "dataset": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "condition": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                }
+              },
+              "admission_verification": {
+                "properties": {
+                  "status": {
+                    "const": "table-tokens-matched"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "claimAssessment": {
+      "description": "One recorded scientific judgment of a claim. It applies while claim_sha256 and evidence_digests equal the claim's current values; recorded_at_note_revision is historical provenance only, so recording another review never invalidates it. Human judgments are written only by claim.review.record from the application.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessment_id",
+        "claim_sha256",
+        "evidence_digests",
+        "recorded_at_note_revision",
+        "support_verdict",
+        "method",
+        "reviewer_kind",
+        "reviewer_id",
+        "assessed_at"
+      ],
+      "properties": {
+        "assessment_id": {
+          "type": "string",
+          "pattern": "^assess-[0-9a-f]{24}$"
+        },
+        "claim_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evidence_digests": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "recorded_at_note_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "support_verdict": {
+          "enum": [
+            "unchecked",
+            "supports",
+            "partially-supports",
+            "contradicts",
+            "insufficient-evidence",
+            "contested"
+          ]
+        },
+        "method": {
+          "enum": [
+            "mechanical",
+            "agent-check",
+            "human-review"
+          ]
+        },
+        "reviewer_kind": {
+          "enum": [
+            "agent",
+            "human"
+          ]
+        },
+        "reviewer_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "assessed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "acknowledged_stale_material": {
+          "const": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reviewer_kind": {
+                "const": "human"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "method": {
+                "const": "human-review"
+              },
+              "reviewer_id": {
+                "const": "aram"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "mechanical",
+                  "agent-check"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "description": "One scientific claim owned by this note. Its statement exists once: rendered into a reference note's frozen body by note-analysis-prepare, or written in an editable note's los-claim block with the identical statement. claim_sha256 covers the claim id, statement, conditions, limitations and pinned evidence, and nothing a review changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id",
+        "claim_sha256",
+        "statement",
+        "evidence_anchors",
+        "assessments"
+      ],
+      "properties": {
+        "claim_id": {
+          "type": "string",
+          "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "claim_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "conditions": {
+          "$ref": "#/$defs/claimConditions"
+        },
+        "limitations": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "supersedes_claim": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "note_id",
+            "claim_id",
+            "claim_sha256"
+          ],
+          "properties": {
+            "note_id": {
+              "type": "string",
+              "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "claim_id": {
+              "type": "string",
+              "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "claim_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          }
+        },
+        "origin": {
+          "description": "The promoted R1 observation: 'preserves' keeps its statement, conditions, limitations and anchors exactly; 'derived-from' is a new interpretation citing at least one of its anchors.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "observation_id",
+            "observation_record_sha256",
+            "relation"
+          ],
+          "properties": {
+            "observation_id": {
+              "type": "string",
+              "pattern": "^obs-[0-9a-f]{24}$"
+            },
+            "observation_record_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "relation": {
+              "enum": [
+                "preserves",
+                "derived-from"
+              ]
+            }
+          }
+        },
+        "evidence_anchors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/canonicalEvidenceAnchor"
+          }
+        },
+        "assessments": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/claimAssessment"
+          }
+        }
+      }
+    }
+  }
 }

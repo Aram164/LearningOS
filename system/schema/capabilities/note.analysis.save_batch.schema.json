@@ -59,6 +59,14 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "claims": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Canonical claims per the claims record in system/schema/note.schema.json, as note-analysis-prepare resolved them from claim drafts (anchors verified against live bytes, claim_sha256 derived, no judgments)."
                   }
                 }
               },

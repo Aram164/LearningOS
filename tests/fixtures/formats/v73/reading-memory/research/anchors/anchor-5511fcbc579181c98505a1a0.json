@@ -1,0 +1,25 @@
+{
+  "anchor_id": "anchor-5511fcbc579181c98505a1a0",
+  "capture_verification": {
+    "extractor": "pypdf",
+    "manifest_status_at_capture": "uninventoried",
+    "status": "text-matched",
+    "verified_at": "2026-12-11T06:00:00Z"
+  },
+  "evidence": {
+    "exact_quote": "Fixture research observation quote.",
+    "quote_sha256": "de77b4386d0317b8f1503c727b1d595b04e52d480f1013cc55ede877c6baf274"
+  },
+  "evidence_type": "text-quote",
+  "locator": {
+    "kind": "pdf-pages",
+    "page_end": 1,
+    "page_start": 1
+  },
+  "material_relpath": "source-demo-book/book.pdf",
+  "material_sha256": "a0df25cbc4d4d138d49b2c9b74bbb5f157785010408354621dd194419b5815e4",
+  "normalization_version": "nfc-ws-v1",
+  "record_sha256": "28a90aa4bb3d7757117ddcd7fa6394da09c470acdf33e2a56475bf74d66d5845",
+  "schema_version": 1,
+  "source_id": "source-demo-book"
+}

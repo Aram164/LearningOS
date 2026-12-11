@@ -93,6 +93,7 @@ always names its file. Fix the defect; do not route around the guard.
 | Open and refresh a managed Atlas board | `capabilities atlas.context --json` | [Refresh a working board](procedures/refresh-an-atlas-board.md#open-close-and-refresh-the-board) |
 | Verify and export a practice item | `capabilities practice.context --json`, then `capabilities practice.verification.record --json` | [Inspect and deliver the reviewed item](procedures/export-verified-practice.md#check-apply-and-sync) |
 | Capture and inspect private research observations | `capabilities research.capture --json`, then `research-search` or `research-inspect` | [Capture, search, inspect, and recover](procedures/research-observations.md#capture-search-inspect-and-recover-observations) |
+| Check canonical claims, or draft claims before a note writer pins them | `claim-check --note NOTE_ID`, `claim-check --workspace WORKSPACE_ID` or `claim-check --draft FILE`; the judgment is Aram's (`claim.review.record`, app only) | [Check claims and leave the judgment to Aram](procedures/claim-provenance.md#check-claims-draft-claims-and-leave-the-judgment-to-aram) |
 
 `capabilities NAME --json` takes a capability, a CLI command, or a task.
 `capabilities resume --json` and `capabilities resume.read --json` answer the
@@ -335,6 +336,10 @@ Procedure: [shelving and session closure](procedures/shelving-session-closure.md
 ### Research observations (private memory)
 
 Procedure: [research observations](procedures/research-observations.md).
+
+### Canonical claims
+
+Procedure: [canonical claims](procedures/claim-provenance.md).
 
 ## Capture routing
 

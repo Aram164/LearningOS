@@ -1,0 +1,386 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/claim-check.schema.json",
+  "title": "Claim check response",
+  "description": "Response returned by claim.check (los claim-check): live epistemic status of canonical note claims or of a claim draft. Read-only.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "scope",
+    "claims",
+    "claim_refs",
+    "draft",
+    "attention",
+    "search_scope",
+    "coverage_note",
+    "next_commands"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "claim-check-v1"
+    },
+    "scope": {
+      "enum": [
+        "note",
+        "draft",
+        "workspace"
+      ]
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claim"
+      }
+    },
+    "claim_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/claimRef"
+      }
+    },
+    "draft": {
+      "$ref": "#/$defs/draft"
+    },
+    "attention": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "search_scope": {
+      "const": "canonical-notes"
+    },
+    "coverage_note": {
+      "type": "string"
+    },
+    "next_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_identity",
+        "material_freshness",
+        "anchor_verification",
+        "scientific_support",
+        "assessor_kind",
+        "semantic_review",
+        "authorship",
+        "stale_assessment_ids",
+        "latest_human_assessment",
+        "latest_agent_assessment"
+      ],
+      "properties": {
+        "source_identity": {
+          "enum": [
+            "registered-member",
+            "unregistered",
+            "mismatch"
+          ]
+        },
+        "material_freshness": {
+          "enum": [
+            "current",
+            "stale",
+            "missing",
+            "unavailable"
+          ]
+        },
+        "anchor_verification": {
+          "enum": [
+            "text-matched",
+            "page-token-matched",
+            "table-tokens-matched",
+            "unverified",
+            "mismatch"
+          ]
+        },
+        "scientific_support": {
+          "enum": [
+            "unchecked",
+            "supports",
+            "partially-supports",
+            "contradicts",
+            "insufficient-evidence",
+            "contested"
+          ]
+        },
+        "assessor_kind": {
+          "enum": [
+            "human",
+            "agent",
+            "none"
+          ]
+        },
+        "semantic_review": {
+          "enum": [
+            "unreviewed",
+            "user-reviewed",
+            "needs-re-review"
+          ]
+        },
+        "authorship": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stale_assessment_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "latest_human_assessment": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "latest_agent_assessment": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "anchor_id",
+        "source_id",
+        "material_relpath",
+        "material_sha256",
+        "evidence_type",
+        "locator",
+        "source_identity",
+        "material_freshness",
+        "anchor_verification",
+        "detail"
+      ],
+      "properties": {
+        "anchor_id": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "material_relpath": {
+          "type": "string"
+        },
+        "material_sha256": {
+          "type": "string"
+        },
+        "evidence_type": {
+          "type": "string"
+        },
+        "locator": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "source_identity": {
+          "enum": [
+            "registered-member",
+            "unregistered",
+            "mismatch"
+          ]
+        },
+        "material_freshness": {
+          "enum": [
+            "current",
+            "stale",
+            "missing",
+            "unavailable"
+          ]
+        },
+        "anchor_verification": {
+          "enum": [
+            "text-matched",
+            "page-token-matched",
+            "table-tokens-matched",
+            "unverified",
+            "mismatch"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "related": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note_id",
+        "claim_id",
+        "match",
+        "relation"
+      ],
+      "properties": {
+        "note_id": {
+          "type": "string"
+        },
+        "claim_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match": {
+          "enum": [
+            "claim-ref",
+            "same-anchor",
+            "same-page"
+          ]
+        },
+        "relation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scientific_support": {
+          "type": "string"
+        },
+        "assessor_kind": {
+          "type": "string"
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note_id",
+        "claim_id",
+        "claim_sha256",
+        "evidence_digests",
+        "statement",
+        "status",
+        "anchors",
+        "related_claims"
+      ],
+      "properties": {
+        "note_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evidence_digests": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "statement": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anchor"
+          }
+        },
+        "related_claims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/related"
+          }
+        }
+      }
+    },
+    "claimRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note_id",
+        "claim_id",
+        "relation",
+        "status"
+      ],
+      "properties": {
+        "note_id": {
+          "type": "string"
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "relation": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "current",
+            "changed",
+            "missing"
+          ]
+        }
+      }
+    },
+    "draft": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "admissible",
+        "problems",
+        "rendered_markdown",
+        "canonical_claims"
+      ],
+      "properties": {
+        "admissible": {
+          "type": "boolean"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rendered_markdown": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canonical_claims": {
+          "type": "array",
+          "description": "the canonical claims (anchors pinned and verified now) to embed in an editable note's frontmatter, or that note-analysis-prepare would write",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

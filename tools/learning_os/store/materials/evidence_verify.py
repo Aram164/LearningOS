@@ -394,11 +394,17 @@ def read_pinned_material(
     )
 
 
-def _extract_page_layout_fallback(content: bytes, page: int) -> str | None:
-    """Optional in-memory pdftotext fallback over pinned bytes when installed."""
+def _extract_page_layout_fallback(content: bytes, page: int, *,
+                                  keep_layout: bool = False) -> str | None:
+    """Optional in-memory pdftotext fallback over pinned bytes when installed.
+
+    ``keep_layout`` adds ``-layout``: each line keeps its horizontal place, so
+    tables printed side by side stay apart (R2-F03).
+    """
     try:
         proc = subprocess.run(
-            ["pdftotext", "-f", str(page), "-l", str(page), "-", "-"],
+            ["pdftotext", *(["-layout"] if keep_layout else []),
+             "-f", str(page), "-l", str(page), "-", "-"],
             input=content,
             capture_output=True,
             timeout=15,
@@ -409,6 +415,22 @@ def _extract_page_layout_fallback(content: bytes, page: int) -> str | None:
     if proc.returncode != 0:
         return None
     return proc.stdout.decode("utf-8", errors="replace")
+
+
+def pdf_layout_text(content: bytes, first: int, last: int) -> str | None:
+    """Layout-preserving text of physical pages ``first..last`` of pinned bytes.
+
+    Read from stdin, never from a path. None when pdftotext is absent or fails
+    on any page: the caller then reports the layout view as unavailable rather
+    than substituting flattened text.
+    """
+    pages = []
+    for page in range(first, last + 1):
+        text = _extract_page_layout_fallback(content, page, keep_layout=True)
+        if text is None:
+            return None
+        pages.append(text)
+    return "".join(pages)
 
 
 def _contains_token_sequence(haystack: str, needle: str) -> bool:

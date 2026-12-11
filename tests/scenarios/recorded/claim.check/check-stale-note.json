@@ -1,0 +1,69 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"claim-check-v1\",\"scope\":\"note\",\"claims\":[{\"note_id\":\"note-claims-stale\",\"claim_id\":\"claim-stale-lecture\",\"claim_sha256\":\"bfab16b47feb764203f247b6620feb51a6eafbbffb8cc562300ece6c3264ef06\",\"evidence_digests\":[\"51616df198a882fad2b006aa150a0c181c6cff9c3268300117bb68389f606584\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"],\"statement\":\"The lecture pins older bytes.\",\"status\":{\"source_identity\":\"registered-member\",\"material_freshness\":\"stale\",\"anchor_verification\":\"unverified\",\"scientific_support\":\"unchecked\",\"assessor_kind\":\"none\",\"semantic_review\":\"unreviewed\",\"authorship\":\"operator-drafted\",\"stale_assessment_ids\":[],\"latest_human_assessment\":null,\"latest_agent_assessment\":null},\"anchors\":[{\"anchor_id\":\"anchor-51616df198a882fad2b006aa\",\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/lecture-01.pdf\",\"material_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"evidence_type\":\"text-quote\",\"locator\":{\"kind\":\"pdf-pages\",\"page_start\":1,\"page_end\":1},\"source_identity\":\"registered-member\",\"material_freshness\":\"stale\",\"anchor_verification\":\"unverified\",\"detail\":\"live bytes hash to 395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5, not the pinned digest\"}],\"related_claims\":[]}],\"claim_refs\":[],\"draft\":null,\"attention\":[\"claim-stale-lecture\"],\"search_scope\":\"canonical-notes\",\"coverage_note\":\"claim-check compares canonical notes only; it never concludes that no evidence exists elsewhere. Unindexed materials and private research memory are not searched.\",\"next_commands\":[\"review each claim in the application (claim.review.record); the agent cannot record a human judgment\"]}\n",
+  "stdout_json": {
+    "attention": [
+      "claim-stale-lecture"
+    ],
+    "claim_refs": [],
+    "claims": [
+      {
+        "anchors": [
+          {
+            "anchor_id": "anchor-51616df198a882fad2b006aa",
+            "anchor_verification": "unverified",
+            "detail": "live bytes hash to 395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5, not the pinned digest",
+            "evidence_type": "text-quote",
+            "locator": {
+              "kind": "pdf-pages",
+              "page_end": 1,
+              "page_start": 1
+            },
+            "material_freshness": "stale",
+            "material_relpath": "source-demo-book/lecture-01.pdf",
+            "material_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "source_id": "source-demo-book",
+            "source_identity": "registered-member"
+          }
+        ],
+        "claim_id": "claim-stale-lecture",
+        "claim_sha256": "bfab16b47feb764203f247b6620feb51a6eafbbffb8cc562300ece6c3264ef06",
+        "evidence_digests": [
+          "51616df198a882fad2b006aa150a0c181c6cff9c3268300117bb68389f606584",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "note_id": "note-claims-stale",
+        "related_claims": [],
+        "statement": "The lecture pins older bytes.",
+        "status": {
+          "anchor_verification": "unverified",
+          "assessor_kind": "none",
+          "authorship": "operator-drafted",
+          "latest_agent_assessment": null,
+          "latest_human_assessment": null,
+          "material_freshness": "stale",
+          "scientific_support": "unchecked",
+          "semantic_review": "unreviewed",
+          "source_identity": "registered-member",
+          "stale_assessment_ids": []
+        }
+      }
+    ],
+    "contract": "claim-check-v1",
+    "coverage_note": "claim-check compares canonical notes only; it never concludes that no evidence exists elsewhere. Unindexed materials and private research memory are not searched.",
+    "draft": null,
+    "next_commands": [
+      "review each claim in the application (claim.review.record); the agent cannot record a human judgment"
+    ],
+    "schema_version": 1,
+    "scope": "note",
+    "search_scope": "canonical-notes"
+  }
+}

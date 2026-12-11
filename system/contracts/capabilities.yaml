@@ -40,6 +40,7 @@ queries:
     - the PDF-only material form (--material RELPATH --pages --extract) reads a regular PDF below the resolved materials root, including _unsorted/, with no unit or route; absolute paths, traversal, symlink components below the root and the reserved .flat directory refuse; the digest check and the extraction use the bytes of one opened file, under the same page and excerpt limits
     - the material form reports the routes whose resolved files are that exact file, and a null source id unless they name exactly one source
     - --file-sha256 refuses with exit 3 when the opened file's bytes no longer hash to the pinned digest; the route form pins only a single-file route
+    - --layout (material form only) adds a layout-preserving view of the same pages from the same opened bytes, or says it is unavailable; it never substitutes flattened text for it
   material.study-span:
     handler: material_study_span
     cli_command: material-study-span
@@ -284,6 +285,17 @@ queries:
     - returns immutable observation, anchors, lifecycle history, canonical promotion status and live freshness
     - never mutates private store or triggers recovery on read
     - enforces research-observer allowed_workspaces under broker_profile research
+  claim.check:
+    handler: claim_check
+    cli_command: claim-check
+    kind: query
+    result: claim-check-v1
+    schema: system/schema/claim-check.schema.json
+    invariants:
+    - strictly read-only; writes no byte in Core or reading-memory, records no judgment and never sets user-reviewed
+    - reports source identity, material freshness, anchor verification, scientific support with its assessor kind, semantic review and authorship as separate dimensions
+    - re-verifies every stored anchor against live registered material bytes
+    - compares canonical notes only and never concludes that evidence is absent elsewhere
 commands:
   ability.candidate.append:
     handler: ability_candidate_append
@@ -501,6 +513,21 @@ commands:
     invariants:
     - learner wording and original target are preserved
     - open and resolved describe a personal question, never mastery or task completion
+  claim.review.record:
+    handler: claim_review_record
+    cli_command: claim-review-record
+    kind: command
+    admission: direct-user-gesture
+    admission_channels:
+    - ui
+    writes:
+    - knowledge/notes/**
+    invariants:
+    - one reviewed human judgment on one claim per gesture, appended to that claim's assessments; recorded judgments are never rewritten or removed
+    - the note revision, claim_sha256 and evidence digests shown to the reviewer must equal the stored ones, and every anchor must still verify on live bytes
+    - material that is not current in the inventory is reviewed only with an explicit acknowledgement and a rationale
+    - only frontmatter is rewritten, so a reference note's frozen body bytes stay exactly as admitted
+    - the note becomes user-reviewed only when every claim it owns has an applicable human review
   practice.verification.record:
     handler: practice_verification_record
     cli_command: practice-verification-record
@@ -834,12 +861,17 @@ commands:
     - reference and question roles keep their dedicated capabilities and refuse here
     - superseded notes must exist and are marked deprecated in the same transaction
     - saving preserves bytes; it never approves coverage, adopts plans, or records mastery
+    - claim drafts are pinned and verified against live registered material here; a created note records no judgment and promotes no research observation
+    - claim_refs are pinned to the cited claim's current claim_sha256 and the cited note's revision
     payload_records:
       note:
         description: >-
           Accepted note input fields, a subset of the stored note record:
           type/created/state/authorship/semantic_review are set by the handler
-          (the stored shape is system/schema/note.schema.json).
+          (the stored shape is system/schema/note.schema.json). claims are
+          claim drafts ({claim_id, statement, conditions?, limitations?,
+          evidence, supersedes_claim?}); claim_refs are {note_id, claim_id,
+          relation}.
         accepted:
         - id
         - title
@@ -849,6 +881,8 @@ commands:
         - sources
         - contexts
         - supersedes
+        - claims
+        - claim_refs
         required:
         - id
         - title
@@ -868,6 +902,12 @@ commands:
           - array
           - "null"
           supersedes:
+          - array
+          - "null"
+          claims:
+          - array
+          - "null"
+          claim_refs:
           - array
           - "null"
   unit.plan.revise:

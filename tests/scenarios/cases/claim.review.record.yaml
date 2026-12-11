@@ -1,0 +1,96 @@
+operation: claim.review.record
+fixture: rich_world_claims
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: review-valid
+    kind: success
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports, rationale: "The quoted line names the source."}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    a5_base: true
+    expect: {exit: 0}
+  - id: stale-acknowledged
+    kind: success
+    transport: gateway
+    request: {note_id: note-claims-stale, expected_note_revision: 0, claim_id: claim-stale-lecture, expected_claim_sha256: "sha256:bfab16b47feb764203f247b6620feb51a6eafbbffb8cc562300ece6c3264ef06", expected_evidence_digests: [51616df198a882fad2b006aa150a0c181c6cff9c3268300117bb68389f606584, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa], support_verdict: insufficient-evidence, acknowledge_stale_material: true, rationale: "The pinned bytes are gone; nothing to check."}
+    artifact_ids: [note-claims-stale]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {exit: 0}
+  - id: cli-direct-refused
+    kind: refusal
+    transport: cli
+    argv: [claim-review-record, --note, note-claims-fixture, --expected-note-revision, "0", --claim, claim-fixture-names-source, --expected-claim-sha256, "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", --expected-evidence-digest, 0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, --expected-evidence-digest, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6, --verdict, supports]
+    expect: {site: claim.review.record.gateway-required}
+  - id: operator-path-refused
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports}
+    artifact_ids: [note-claims-fixture]
+    expect: {site: claim.review.record.channel-forbidden}
+  - id: unknown-note
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-nope, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6], support_verdict: supports}
+    artifact_ids: []
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.unknown-note}
+  - id: revision-conflict
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 7, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.revision-conflict}
+  - id: unknown-claim
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-nope, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.unknown-claim}
+  - id: claim-digest-mismatch
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.claim-digest-mismatch}
+  - id: evidence-changed
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6], support_verdict: supports}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.evidence-changed}
+  - id: stale-unacknowledged
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-stale, expected_note_revision: 0, claim_id: claim-stale-lecture, expected_claim_sha256: "sha256:bfab16b47feb764203f247b6620feb51a6eafbbffb8cc562300ece6c3264ef06", expected_evidence_digests: [51616df198a882fad2b006aa150a0c181c6cff9c3268300117bb68389f606584, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa], support_verdict: supports}
+    artifact_ids: [note-claims-stale]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.material-stale-unacknowledged}
+  - id: review-incomplete
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports, note_semantic_review: user-reviewed}
+    artifact_ids: [note-claims-fixture]
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.review-incomplete}
+  - id: bad-expected-revision
+    kind: refusal
+    transport: gateway
+    request: {note_id: note-claims-fixture, expected_note_revision: 0, claim_id: claim-fixture-names-source, expected_claim_sha256: "sha256:05f7d8576e03f1ecf725b84bac1e06df4f7b87bb5a7dc96402dcf2d16a66fda1", expected_evidence_digests: [0207cf20d1c9079923f2b789890dc29201815bb1eb7f61d90297478248d59cb6, 61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6], support_verdict: supports}
+    artifact_ids: ['']
+    channel: ui
+    approval_kind: direct-user-gesture
+    expect: {site: claim.review.record.bad-expected-revision}

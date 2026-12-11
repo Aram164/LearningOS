@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 72
-schema_fingerprint: sha256:ef7fada026724cb7f561f85928999e5606bd9a0848c5c8c06484c7ce86688fe9
+contract_version: 73
+schema_fingerprint: sha256:bc8ba09cad9fc12776389ac999f86bca2e5a35ea385b71fcca7ec58aeb78881e
 record_schemas: 43
 history:
 - version: 1
@@ -518,3 +518,10 @@ history:
     research-observation, research-lifecycle-event, research-runtime-record)'
   migration: null
   fixture: tests/fixtures/formats/v72/
+- version: 73
+  adopted: '2026-12-11'
+  note: 'R2: canonical note claims with self-contained verified evidence anchors,
+    append-only claim assessments, cross-note claim_refs and material_analysis.research_origins;
+    claim-check response schema; existing notes remain valid and no migration is required'
+  migration: null
+  fixture: tests/fixtures/formats/v73/
