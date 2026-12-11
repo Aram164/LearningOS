@@ -60,7 +60,7 @@ def _without_stage6_choice(actual: dict) -> dict:
                          "practice-verification-record", "materials-manifest-sync",
                          "ui-capability", "concept-create",
                          "source-topics-revise", "research-capture",
-                         "research-search", "research-inspect",
+                         "research-search", "research-context", "research-inspect",
                          "research-recover", "claim-check", "claim-review-record"):
                 actual["error"][key] = (
                     actual["error"][key]
@@ -571,7 +571,7 @@ def test_generated_parser_matches_baseline_structure():
                   "practice-verification-record", "materials-manifest-sync",
                   "ui-capability", "concept-create",
                   "source-topics-revise", "research-capture",
-                  "research-search", "research-inspect",
+                  "research-search", "research-context", "research-inspect",
                   "research-recover", "claim-check", "claim-review-record"):
         assert added in live["subparsers"]
         live["order"].remove(added)
@@ -860,6 +860,24 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
 def test_claim_surface_additions_parse_without_rewriting_historical_corpus(argv, field, value):
     import los
     assert _run(los.build_parser(), argv)["namespace"][field] == value
+
+
+def test_research_context_surface_parses_all_declared_options():
+    import los
+
+    parser = los.build_parser()
+    parsed = parser.parse_args([
+        "research-context", "expected value", "--source", "source-demo-book",
+        "--unit", "unit-demo", "--workspace", "workspace-demo", "--concept",
+        "concept-expected-value", "--budget-chars", "1000", "--json",
+    ])
+    assert parsed._operation == "research.context"
+    assert (parsed.query, parsed.source, parsed.unit, parsed.workspace, parsed.concept) == (
+        "expected value", "source-demo-book", "unit-demo", "workspace-demo", "concept-expected-value",
+    )
+    assert parsed.budget_chars == 1000 and parsed.json
+    assert parser.parse_args(["research-context", "expected value"]).budget_chars == 6000
+    assert _run(parser, ["research-context"])["error"]["exit"] == 2
 
 
 def test_actual_old_source_supplement_parity():

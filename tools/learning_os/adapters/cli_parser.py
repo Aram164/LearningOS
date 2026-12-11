@@ -146,6 +146,7 @@ _SUBCOMMAND_ORDER = (
     "source-topics-revise",
     "research-capture",
     "research-search",
+    "research-context",
     "research-inspect",
     "research-recover",
     "claim-check",

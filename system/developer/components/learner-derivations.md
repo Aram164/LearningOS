@@ -6,6 +6,8 @@ Derive learner runtime, ability, route, semester and freshness context.
 
 ## Owned paths
 
+- `tools/learning_os/derive/concept_graph.py`
+
 - `tools/learning_os/derive/__init__.py`
 - `tools/learning_os/derive/abilities.py`
 - `tools/learning_os/derive/learning_runtime.py`

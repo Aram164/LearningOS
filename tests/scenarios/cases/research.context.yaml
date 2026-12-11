@@ -1,0 +1,52 @@
+operation: research.context
+fixture: rich_world_research
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: context-plain
+    kind: success
+    transport: cli
+    argv: [research-context, "expected value", --json]
+    expect: {site: null}
+  - id: context-after-capture
+    kind: sequence
+    steps:
+      - {transport: cli, argv: [research-capture, --record-json, '{"workspace_id":"workspace-thesis-mle-medical","statement":"A9 search target statement.","concepts":["concept-expected-value"],"evidence":[{"source_id":"source-demo-book","material_relpath":"source-demo-book/book.pdf","evidence_type":"text-quote","page_start":1,"page_end":1,"exact_quote":"Fixture book for source-demo-book"}]}', --json]}
+      - {transport: cli, argv: [research-context, "search target", --workspace, workspace-thesis-mle-medical, --json]}
+    expect: {exit: 0}
+  - id: empty-query
+    kind: refusal
+    transport: cli
+    argv: [research-context, " ", --json]
+    expect: {site: research.context.empty-query}
+  - id: query-too-long
+    kind: refusal
+    transport: cli
+    argv: [research-context, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", --json]
+    expect: {site: research.context.query-too-long}
+  - id: bad-budget
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --budget-chars, "10", --json]
+    expect: {site: research.context.bad-budget}
+  - id: unknown-source
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --source, source-nope, --json]
+    expect: {site: research.context.unknown-source}
+  - id: unknown-unit
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --unit, unit-nope, --json]
+    expect: {site: research.context.unknown-unit}
+  - id: unknown-workspace
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --workspace, workspace-nope, --json]
+    expect: {site: research.context.unknown-workspace}
+  - id: unknown-concept
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --concept, concept-nope, --json]
+    expect: {site: research.context.unknown-concept}
+untriggered:
+  - {site: research.context.workspace-not-delegated, reason: fixture-inexpressible}

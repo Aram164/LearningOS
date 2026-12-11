@@ -136,6 +136,7 @@ RESEARCH_READ_COMMANDS: frozenset[str] = frozenset({
 RESEARCH_INGRESS_COMMANDS: frozenset[str] = frozenset({
     "research-capture",
     "research-search",
+    "research-context",
     "research-inspect",
     "research-recover",
 })

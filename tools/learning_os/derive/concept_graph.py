@@ -107,8 +107,8 @@ def seeds_in_text(concepts: Mapping[str, Mapping[str, object]], text: str) -> li
     Longest names first, so "conditional probability" seeds that concept
     and not also "probability".
     """
-    words = " ".join(text.split()).casefold()
-    padded = f" {''.join(ch if ch.isalnum() else ' ' for ch in words)} "
+    words = "".join(ch if ch.isalnum() else " " for ch in text.casefold())
+    padded = f" {' '.join(words.split())} "
     candidates: list[tuple[int, str, str]] = []
     for concept_id, row in concepts.items():
         for name in _names(concept_id, row):
@@ -171,6 +171,8 @@ def neighbourhood(
     while queue:
         current = queue.popleft()
         if hop_of[current] >= caps.max_hops:
+            if any(neighbour not in hop_of for _, neighbour, _, _, _ in adjacency.get(current, [])):
+                result.truncated = True
             continue
         for kind, neighbour, step, stored_from, stored_to in adjacency.get(current, []):
             key = (kind, stored_from, stored_to)

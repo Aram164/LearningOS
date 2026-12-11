@@ -3877,6 +3877,25 @@ def _prove_research_search_store_unavailable(
                       "class": "ValidationFailed", "exit_code": None}]
 
 
+def _prove_research_context_workspace_not_delegated(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Only the restricted broker adds the delegation scope (fixture-inexpressible)."""
+    from learning_os.store.contracts.gateway import research_broker_context
+
+    root = _a9_world("research.context", "context-plain", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    with research_broker_context(session_id=_STUDY_S1):
+        outcome, lines = _a9_run_cli(
+            root, "research.context",
+            ["research-context", "expected value", "--workspace", "workspace-demo", "--json"],
+            tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.context", "kind": "failure",
+                      "site": "research.context.workspace-not-delegated",
+                      "class": "OutOfScope", "exit_code": 2}]
+
+
 def _prove_research_inspect_workspace_not_delegated(
     mini_repo: Path, tmp_path: Path, monkeypatch,
 ) -> None:
@@ -3987,6 +4006,7 @@ _PROOF_FNS.update({
     "research.capture.store-unavailable": _prove_research_capture_store_unavailable,
     "research.search.workspace-not-delegated": _prove_research_search_workspace_not_delegated,
     "research.search.store-unavailable": _prove_research_search_store_unavailable,
+    "research.context.workspace-not-delegated": _prove_research_context_workspace_not_delegated,
     "research.inspect.workspace-not-delegated": _prove_research_inspect_workspace_not_delegated,
     "research.inspect.corrupt-record": _prove_research_inspect_corrupt_record,
     "research.inspect.store-unavailable": _prove_research_inspect_store_unavailable,

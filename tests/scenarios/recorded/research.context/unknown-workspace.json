@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"workspace not found: workspace-nope (did you mean: workspace-demo, workspace-second?)\",\"retryable\":false,\"details\":{\"reason\":\"NOT_FOUND\",\"suggestions\":[\"workspace-demo\",\"workspace-second\"]}}}\n",
+  "stdout": "",
+  "stdout_json": null
+}

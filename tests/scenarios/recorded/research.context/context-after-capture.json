@@ -1,0 +1,147 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "research-capture",
+        "--record-json",
+        "{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"A9 search target statement.\",\"concepts\":[\"concept-expected-value\"],\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"record_sha256\":\"2076aa812c8521cb87dc084b0ff46ff314a5eed54454698894d5851723967cc0\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[\"concept-expected-value\"],\"results\":[{\"index\":0,\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"record_sha256\":\"2076aa812c8521cb87dc084b0ff46ff314a5eed54454698894d5851723967cc0\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[\"concept-expected-value\"]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-a35b16308d59e2fa683194c1",
+        "record_sha256": "2076aa812c8521cb87dc084b0ff46ff314a5eed54454698894d5851723967cc0",
+        "replayed": false,
+        "resolved_concepts": [
+          "concept-expected-value"
+        ],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-a35b16308d59e2fa683194c1",
+            "record_sha256": "2076aa812c8521cb87dc084b0ff46ff314a5eed54454698894d5851723967cc0",
+            "resolved_concepts": [
+              "concept-expected-value"
+            ],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 0,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-context",
+        "search target",
+        "--workspace",
+        "workspace-thesis-mle-medical",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v1\",\"status\":\"ok\",\"query\":\"search target\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"status\":\"unavailable\",\"reason\":\"index_missing\",\"scope\":null,\"structure_coverage\":null,\"retrieval_mode\":\"lexical\",\"semantic_index_status\":\"not-requested\",\"items\":[]},\"private_research_observations\":{\"store_available\":true,\"recovery_pending\":false,\"allowed_workspaces\":null,\"workspace\":\"workspace-thesis-mle-medical\",\"items\":[{\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"lifecycle_state\":\"active\",\"canonical_status\":\"unpromoted\",\"material_freshness\":\"current\",\"snippet_locator\":\"physical p. 1\",\"statement\":\"A9 search target statement.\"}]},\"canonical_notes_and_claims\":{\"uncontexted_claim_notes\":0,\"items\":[]},\"coverage_note\":\"buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support\",\"budget\":{\"chars\":6000,\"used\":1438,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0}},\"concept_neighbourhood\":{\"seeds\":[],\"nodes\":[],\"edges\":[],\"paths\":[],\"truncated\":false,\"caps\":{\"max_seeds\":5,\"max_hops\":2,\"max_nodes\":20,\"max_edges\":30},\"use\":\"candidate scoping and reranking only; never evidence of support\"},\"next_commands\":[]}\n",
+      "stdout_json": {
+        "budget": {
+          "chars": 6000,
+          "omitted": {
+            "claims": 0,
+            "neighbourhood_nodes": 0,
+            "observations": 0,
+            "passages": 0
+          },
+          "used": 1438
+        },
+        "canonical_notes_and_claims": {
+          "items": [],
+          "uncontexted_claim_notes": 0
+        },
+        "concept_neighbourhood": {
+          "caps": {
+            "max_edges": 30,
+            "max_hops": 2,
+            "max_nodes": 20,
+            "max_seeds": 5
+          },
+          "edges": [],
+          "nodes": [],
+          "paths": [],
+          "seeds": [],
+          "truncated": false,
+          "use": "candidate scoping and reranking only; never evidence of support"
+        },
+        "contract": "research-context-v1",
+        "coverage_note": "buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support",
+        "next_commands": [],
+        "primary_material_passages": {
+          "items": [],
+          "reason": "index_missing",
+          "retrieval_mode": "lexical",
+          "scope": null,
+          "semantic_index_status": "not-requested",
+          "status": "unavailable",
+          "structure_coverage": null
+        },
+        "private_research_observations": {
+          "allowed_workspaces": null,
+          "items": [
+            {
+              "canonical_status": "unpromoted",
+              "claim_support": "unchecked",
+              "lifecycle_state": "active",
+              "material_freshness": "current",
+              "observation_id": "obs-a35b16308d59e2fa683194c1",
+              "semantic_review": "unreviewed",
+              "snippet_locator": "physical p. 1",
+              "source_ids": [
+                "source-demo-book"
+              ],
+              "statement": "A9 search target statement.",
+              "workspace_id": "workspace-thesis-mle-medical"
+            }
+          ],
+          "recovery_pending": false,
+          "store_available": true,
+          "workspace": "workspace-thesis-mle-medical"
+        },
+        "query": "search target",
+        "schema_version": 1,
+        "snapshot_id": "<FIXTURE_SNAPSHOT>",
+        "status": "ok"
+      },
+      "step": 1,
+      "transport": "cli"
+    }
+  ]
+}

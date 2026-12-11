@@ -29,6 +29,7 @@ HANDSHAKE_ENV = "LOS_RESEARCH_INGRESS_SHA256"
 ALLOWED_OPERATIONS = frozenset({
     "research.capture",
     "research.search",
+    "research.context",
     "research.inspect",
     "research.recover",
 })

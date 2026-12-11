@@ -171,6 +171,12 @@
   reason: "Emits exact-pair release receipt JSON to the explicit --out path."
   witness: external
 
+"tools/retrieval_benchmark.py":
+  effect: tooling
+  destinations: ["<EXPLICIT_OUT_FILE>"]
+  reason: "Writes offline retrieval metrics to a guarded caller-supplied --out path."
+  witness: external
+
 "tools/seal_envelope.py":
   effect: tooling
   destinations: ["<EXPLICIT_OUT_FILE>", "<STATE>/sealed-requests/**"]

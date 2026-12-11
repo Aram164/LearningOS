@@ -1,0 +1,52 @@
+"""Witness direction, curated eligibility and bounds of the concept walk."""
+
+import pytest
+
+from learning_os.derive.concept_graph import (
+    GraphCaps,
+    neighbourhood,
+    resolve_seeds,
+    seeds_in_text,
+)
+
+
+def _edge(source: str, target: str, kind: str = "builds-on", status: str = "active") -> dict:
+    return {"from": source, "to": target, "type": kind, "status": status}
+
+
+def test_graph_walks_both_directions_preserving_the_stored_edge():
+    rows = [_edge("a", "b"), _edge("b", "c", "contrasts-with"), _edge("b", "excluded", status="vetoed")]
+    forward = neighbourhood(rows, ["a"])
+    backward = neighbourhood(rows, ["c"])
+    assert forward.neighbour_ids() == ["b", "c"]
+    assert forward.paths == ["a --[builds-on]--> b", "a --[builds-on]--> b --[contrasts-with]-- c"]
+    assert backward.paths == ["c --[contrasts-with]-- b", "c --[contrasts-with]-- b <--[builds-on]-- a"]
+    assert {"from": "a", "type": "builds-on", "to": "b"} in backward.edges
+    assert "excluded" not in repr(forward.to_dict())
+    assert forward.to_dict() == neighbourhood(rows, ["a"]).to_dict()
+
+
+@pytest.mark.parametrize(("cap", "rows", "seeds", "expected"), [
+    ("max_seeds", [], ["a", "b", "c", "d", "e", "f"], 5),
+    ("max_hops", [_edge("a", "b"), _edge("b", "c"), _edge("c", "d")], ["a"], 2),
+    ("max_nodes", [_edge("a", str(i)) for i in range(30)], ["a"], 20),
+    ("max_edges", [_edge(str(i), str(j)) for i in range(9) for j in range(i + 1, 9)], ["0", "1"], 30),
+])
+def test_caps_are_reported_when_they_truncate(cap, rows, seeds, expected):
+    result = neighbourhood(rows, seeds)
+    assert result.truncated
+    assert getattr(GraphCaps(), cap) == expected
+    actual = {
+        "max_seeds": len(result.seeds), "max_hops": max(node["hop"] for node in result.nodes),
+        "max_nodes": len(result.nodes), "max_edges": len(result.edges),
+    }
+    assert actual[cap] == expected
+
+
+def test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names():
+    concepts = {
+        "concept-probability": {"label": "Probability", "aliases": ["chance"]},
+        "concept-conditional": {"label": "Conditional probability", "aliases": ["chance"]},
+    }
+    assert seeds_in_text(concepts, "What is conditional probability?") == ["concept-conditional"]
+    assert resolve_seeds(concepts, ["chance", "PROBABILITY"]) == (["concept-probability"], ["chance"])

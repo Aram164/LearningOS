@@ -25,13 +25,14 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from multiprocessing import get_context
 from pathlib import Path
 
 import yaml
 
 from learning_os.domain.snapshot import Repo
+from learning_os.store.contracts.write_scopes import WriteScopeError, guard_tool_output_path
 
 SUBGROUPS = ("paraphrase", "exact", "crosslingual", "negative")
 POSITIVE_SUBGROUPS = ("paraphrase", "exact", "crosslingual")
@@ -361,39 +362,15 @@ class World:
 
 
 def source_members(repo: Repo, source_ids: Sequence[str]) -> dict[str, frozenset[str]]:
-    """Each source's PDFs, resolved as material.search --source resolves them.
+    """Invert the shared material ownership index for the requested sources."""
+    from learning_os.store.materials.search_index import material_source_index
 
-    Paths are relative to ``LearningOS/materials`` (what hits report), not to
-    ``repo.materials_root``, which is the ``.flat`` resolution root.
-    """
-    from learning_os.store.fs import iter_non_symlink_files
-    from learning_os.store.materials.resolution import resolve_material_target
-
-    materials_root = Path(repo.materials_root)
-    boundary = Path(repo.learningos_root) / "materials"
-    sources = repo.sources
-    out: dict[str, frozenset[str]] = {}
-    for source_id in sorted(set(source_ids)):
-        material = (sources.get(source_id) or {}).get("material")
-        found: set[str] = set()
-        if isinstance(material, str) and material.strip():
-            try:
-                target = resolve_material_target(
-                    material, resolution_root=materials_root,
-                    boundary_root=boundary).resolve(strict=True)
-            except (OSError, ValueError):
-                target = None
-            if target is not None:
-                files = iter_non_symlink_files(target) if target.is_dir() else [target]
-                root = boundary.resolve()
-                for path in files:
-                    if path.suffix.lower() == ".pdf":
-                        try:
-                            found.add(path.resolve().relative_to(root).as_posix())
-                        except ValueError:
-                            continue
-        out[source_id] = frozenset(found)
-    return out
+    members: dict[str, set[str]] = {source_id: set() for source_id in source_ids}
+    for path, owners in material_source_index(repo).items():
+        for source_id in owners:
+            if source_id in members:
+                members[source_id].add(path)
+    return {source_id: frozenset(paths) for source_id, paths in members.items()}
 
 
 def open_world(repo_root: Path, rows: Sequence[GoldRow]) -> World:
@@ -441,8 +418,48 @@ def arm_lexical(world: World, row: GoldRow, k: int) -> Answer:
     return Answer(_hits_from(result.hits), str(state) if state else None, elapsed)
 
 
+def _with_graph(
+    retrieve: Callable[[World, GoldRow, int], Answer], world: World, row: GoldRow, k: int,
+) -> Answer:
+    from learning_os.derive.concept_graph import concept_names, neighbourhood, seeds_in_text
+
+    started = time.perf_counter()
+    base = retrieve(world, row, k)
+    seeds = seeds_in_text(world.repo.concepts, row.query)
+    if not seeds:
+        return replace(base, latency_ms=(time.perf_counter() - started) * 1000)
+
+    graph = neighbourhood(world.repo.relations, seeds)
+    hits: dict[tuple[str, int], Hit] = {}
+    scores: dict[tuple[str, int], float] = {}
+    base_ranks: dict[tuple[str, int], int] = {}
+
+    def add(answer: Answer, weight: float, *, is_base: bool = False) -> None:
+        for rank, hit in enumerate(answer.hits, 1):
+            key = hit.sha256, hit.page
+            hits.setdefault(key, hit)
+            scores[key] = scores.get(key, 0) + weight / (60 + rank)
+            if is_base:
+                base_ranks[key] = rank
+
+    add(base, 1, is_base=True)
+    for concept_id in graph.neighbour_ids()[:5]:
+        labels = concept_names(world.repo.concepts, concept_id)
+        if labels:
+            add(retrieve(world, replace(row, query=labels[0]), k), 0.5)
+
+    ranked = sorted(hits, key=lambda key: (-scores[key], base_ranks.get(key, 10**9), *key))
+    return Answer(tuple(hits[key] for key in ranked[:k]), base.scope_state,
+                  (time.perf_counter() - started) * 1000)
+
+
+def arm_graph(world: World, row: GoldRow, k: int) -> Answer:
+    return _with_graph(arm_lexical, world, row, k)
+
+
 ARMS: dict[str, Callable[[World, GoldRow, int], Answer]] = {
     "L": arm_lexical,
+    "KG": arm_graph,
 }
 
 
@@ -561,11 +578,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        output = guard_tool_output_path(args.out, repo_root=args.repo_root) if args.out else None
+        if output is not None and output == args.gold.resolve():
+            raise GoldError("--out must be a different file from --gold")
         rows = load_gold(args.gold)
         world = open_world(args.repo_root, rows)
         problems = check_ownership(world, rows)
-    except GoldError as exc:
-        print(f"retrieval_benchmark: {exc}", file=sys.stderr)
+    except (GoldError, WriteScopeError) as exc:
+        detail = "could not validate benchmark inputs or output" if args.aggregate_only else str(exc)
+        print(f"retrieval_benchmark: {detail}", file=sys.stderr)
         return 2
     if problems:
         detail = (f"{len(problems)} gold target(s)" if args.aggregate_only
@@ -575,16 +596,21 @@ def main(argv: list[str] | None = None) -> int:
     arms = args.arm or sorted(ARMS)
     if BASELINE_ARM not in arms:
         arms = [BASELINE_ARM, *arms]
-    results = run_benchmark(arms, args.repo_root, rows, args.k, isolate=not args.no_isolate)
+    try:
+        results = run_benchmark(arms, args.repo_root, rows, args.k, isolate=not args.no_isolate)
+    except Exception:
+        if not args.aggregate_only:
+            raise
+        print("retrieval_benchmark: an arm failed", file=sys.stderr)
+        return 2
     decision = default_decision(results)
     print(render_table(results, decision, k=args.k))
     if not args.aggregate_only:
         print()
         print(render_rows(results))
-    if args.out:
-        args.out.write_text(json.dumps(to_json(results, decision,
-                                               aggregate_only=args.aggregate_only),
-                                       indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if output is not None:
+        output.write_text(json.dumps(to_json(results, decision, aggregate_only=args.aggregate_only),
+                                     indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 0
 
 

@@ -21,6 +21,7 @@ from learning_os.app.handlers import (
     practice,  # noqa: F401  (registration side effect)
     reads,  # noqa: F401  (registration side effect)
     research,  # noqa: F401  (registration side effect)
+    research_context,  # noqa: F401  (registration side effect)
     resume,  # noqa: F401  (registration side effect)
     routes,  # noqa: F401  (registration side effect)
     session,  # noqa: F401  (registration side effect)

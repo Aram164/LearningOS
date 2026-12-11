@@ -198,6 +198,7 @@ queries:
     - a scoped hit names a scope-consistent physical path for material and material_reference, and recommends a span_reference only when a single-file binding resolves to a file inside the requested scope; every binding row names its own physical path, so content-equivalent bindings of other files stay visible as what they are
     - every ok response carries observations_sha256 over the index fingerprint, the query, the filters, the scope member states, the effective allowed and dead digests and the preferred paths; continuing past offset 0 requires it and a changed observation refuses with exit 3 instead of serving a shifted window
     - discloses text-cache freshness (matches_text_cache and changed_shas) and corpus coverage (documents without text, excluded cache entries, unindexed route materials, and scope_complete) on every ok response; reports unavailable only for index_missing, index_corrupt, or index_incompatible
+    - hits carry at most three layout blocks (table, figure, algorithm, statement, heading) on the best page and block_attribution layout-heuristic; ok answers carry structure_coverage over the searched documents; block labels never feed claim admission or evidence status
   plan.template:
     handler: plan_template
     result: plan-template-v1
@@ -285,6 +286,18 @@ queries:
     - returns immutable observation, anchors, lifecycle history, canonical promotion status and live freshness
     - never mutates private store or triggers recovery on read
     - enforces research-observer allowed_workspaces under broker_profile research
+  research.context:
+    handler: research_context
+    cli_command: research-context
+    kind: query
+    result: research-context-v1
+    schema: system/schema/research-context.schema.json
+    invariants:
+    - validates query, budget and registered scope IDs before any search; source and unit constrain primary material passages before ranking
+    - reads private observations only within the research broker's delegated workspaces and the requested workspace; pending recovery yields an empty observation bucket
+    - uses canonical note contexts for workspace scoping and counts claim-owning notes without contexts; computes claim status from admission records and inventory freshness
+    - bounded concept neighbours and query overlap rank candidates only and carry no evidence of scientific support
+    - reports separate groups, deterministic byte-budget omissions and follow-up commands for passages and claims
   claim.check:
     handler: claim_check
     cli_command: claim-check

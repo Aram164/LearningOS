@@ -1,0 +1,563 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-context-v1",
+  "title": "Research context response",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "query",
+    "snapshot_id",
+    "primary_material_passages",
+    "private_research_observations",
+    "canonical_notes_and_claims",
+    "concept_neighbourhood",
+    "budget",
+    "coverage_note",
+    "next_commands"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "research-context-v1"
+    },
+    "status": {
+      "const": "ok"
+    },
+    "query": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "snapshot_id": {
+      "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/snapshot_id"
+    },
+    "primary_material_passages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "scope",
+        "structure_coverage",
+        "retrieval_mode",
+        "semantic_index_status",
+        "items"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/reason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/scope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "structure_coverage": {
+          "anyOf": [
+            {
+              "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/structure_coverage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retrieval_mode": {
+          "enum": [
+            "lexical",
+            "semantic",
+            "hybrid",
+            "lexical-fallback"
+          ]
+        },
+        "semantic_index_status": {
+          "enum": [
+            "not-requested",
+            "current",
+            "missing",
+            "stale",
+            "model-missing",
+            "runtime-missing"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rank",
+              "source_ids",
+              "material",
+              "sha256",
+              "page",
+              "span_pages",
+              "section_title",
+              "snippet",
+              "blocks",
+              "block_attribution",
+              "follow_up"
+            ],
+            "properties": {
+              "rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "source_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "material": {
+                "type": "string"
+              },
+              "sha256": {
+                "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/sha256"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "span_pages": {
+                "type": "string"
+              },
+              "section_title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "snippet": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "blocks": {
+                "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/blocks"
+              },
+              "block_attribution": {
+                "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/block_attribution"
+              },
+              "follow_up": {
+                "type": "string"
+              }
+            }
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "private_research_observations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "store_available",
+        "recovery_pending",
+        "allowed_workspaces",
+        "workspace",
+        "items"
+      ],
+      "properties": {
+        "store_available": {
+          "type": "boolean"
+        },
+        "recovery_pending": {
+          "type": "boolean"
+        },
+        "allowed_workspaces": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "observation_id",
+              "workspace_id",
+              "source_ids",
+              "claim_support",
+              "semantic_review",
+              "lifecycle_state",
+              "canonical_status",
+              "material_freshness",
+              "snippet_locator",
+              "statement"
+            ],
+            "properties": {
+              "observation_id": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/observation_id"
+              },
+              "workspace_id": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/workspace_id"
+              },
+              "source_ids": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/source_ids"
+              },
+              "claim_support": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/claim_support"
+              },
+              "semantic_review": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/semantic_review"
+              },
+              "lifecycle_state": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/lifecycle_state"
+              },
+              "canonical_status": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/canonical_status"
+              },
+              "material_freshness": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/material_freshness"
+              },
+              "snippet_locator": {
+                "$ref": "https://learningos.local/schema/research-search.schema.json#/properties/hits/items/properties/snippet_locator"
+              },
+              "statement": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "canonical_notes_and_claims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uncontexted_claim_notes",
+        "items"
+      ],
+      "properties": {
+        "uncontexted_claim_notes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "note_id",
+              "note_title",
+              "contexts",
+              "claim_id",
+              "statement",
+              "status",
+              "conflicts",
+              "follow_up"
+            ],
+            "properties": {
+              "note_id": {
+                "type": "string"
+              },
+              "note_title": {
+                "type": "string"
+              },
+              "contexts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "claim_id": {
+                "type": "string"
+              },
+              "statement": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "status": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "anchor_verification",
+                  "material_freshness",
+                  "scientific_support",
+                  "assessor_kind",
+                  "semantic_review"
+                ],
+                "properties": {
+                  "anchor_verification": {
+                    "type": "string"
+                  },
+                  "material_freshness": {
+                    "type": "string"
+                  },
+                  "scientific_support": {
+                    "type": "string"
+                  },
+                  "assessor_kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "semantic_review": {
+                    "type": "string"
+                  }
+                }
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "referring_note_id",
+                    "note_id",
+                    "claim_id",
+                    "claim_sha256",
+                    "source_note_revision",
+                    "relation"
+                  ],
+                  "properties": {
+                    "referring_note_id": {
+                      "type": "string"
+                    },
+                    "note_id": {
+                      "type": "string"
+                    },
+                    "claim_id": {
+                      "type": "string"
+                    },
+                    "claim_sha256": {
+                      "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/sha256"
+                    },
+                    "source_note_revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "relation": {
+                      "enum": [
+                        "contradicts"
+                      ]
+                    }
+                  }
+                }
+              },
+              "follow_up": {
+                "type": "string"
+              }
+            }
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "concept_neighbourhood": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seeds",
+        "nodes",
+        "edges",
+        "paths",
+        "truncated",
+        "caps",
+        "use"
+      ],
+      "properties": {
+        "seeds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "concept_id",
+              "hop",
+              "via"
+            ],
+            "properties": {
+              "concept_id": {
+                "type": "string"
+              },
+              "hop": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "maxItems": 20
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "type"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            }
+          },
+          "maxItems": 30
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "caps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_seeds",
+            "max_hops",
+            "max_nodes",
+            "max_edges"
+          ],
+          "properties": {
+            "max_seeds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_hops": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_nodes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_edges": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "use": {
+          "type": "string"
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chars",
+        "used",
+        "omitted"
+      ],
+      "properties": {
+        "chars": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 20000
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "omitted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "passages",
+            "observations",
+            "claims",
+            "neighbourhood_nodes"
+          ],
+          "properties": {
+            "passages": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "observations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "claims": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "neighbourhood_nodes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "coverage_note": {
+      "type": "string"
+    },
+    "next_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5
+    }
+  }
+}

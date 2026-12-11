@@ -1720,6 +1720,31 @@ def _relative_materials_path(materials_root: Path, target: Path) -> str | None:
         return None
 
 
+def material_source_index(repo: Repo) -> dict[str, list[str]]:
+    """Return canonical materials-relative PDF paths and their registered owners."""
+    boundary = repo.learningos_root / "materials"
+    materials_root = boundary.resolve()
+    resolution_root = repo.materials_root
+    owners: dict[str, list[str]] = {}
+    for source_id, source in sorted(repo.sources.items()):
+        material = source.get("material")
+        if not isinstance(material, str) or not material.strip():
+            continue
+        try:
+            target = resolve_material_target(
+                material, resolution_root=resolution_root, boundary_root=boundary,
+            ).resolve(strict=True)
+        except (OSError, ValueError):
+            continue
+        files = iter_non_symlink_files(target) if target.is_dir() else [target]
+        for path in files:
+            if path.suffix.lower() == ".pdf" and path.is_file():
+                relative = _relative_materials_path(materials_root, path)
+                if relative is not None:
+                    owners.setdefault(relative, []).append(source_id)
+    return owners
+
+
 def _member_digest(
     materials_root: Path, relative: str, snap: FileStatSnapshot | None
 ) -> str:

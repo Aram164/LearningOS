@@ -932,6 +932,83 @@ def _broker_delegation_scope(
     return set(cast("list[str]", delegation["allowed_workspaces"]))
 
 
+def _observation_rows(
+    ctx: OpContext,
+    repo: Repo,
+    *,
+    allowed_workspaces: set[str] | None,
+    ws_filter: object,
+    include_archived: bool,
+) -> tuple[str, list[dict[str, object]], int, int]:
+    """Read scoped observations and their shared status without recovering or writing."""
+    store = ResearchStore(ctx.root)
+    with store.locked(create=False, shared=True, recover=False) as present:
+        if not present:
+            return "absent", [], 0, 0
+        if store.has_pending_journal():
+            return "recovery-required", [], 0, 0
+        obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
+
+    links_map = _canonical_obs_links(repo)
+    freshness_cache: dict[str, str] = {}
+    rows: list[dict[str, object]] = []
+    excluded_archived = 0
+
+    for obs in obs_list:
+        obs_id = cast(str, obs["observation_id"])
+        workspace_id = cast(str, obs["workspace_id"])
+        if allowed_workspaces is not None and workspace_id not in allowed_workspaces:
+            continue
+        if ws_filter is not None and workspace_id != ws_filter:
+            continue
+
+        events = lifecycle_by_obs.get(obs_id, [])
+        lifecycle_state, semantic_review = derive_lifecycle_state(events)
+
+        if not include_archived and lifecycle_state in DEFAULT_EXCLUDED_STATES:
+            excluded_archived += 1
+            continue
+
+        concept_ids = list(cast("list[str]", obs["concept_ids"]))
+        anchor_ids = list(cast("list[str]", obs["anchor_ids"]))
+        obs_anchors = [anchors_by_id[aid] for aid in anchor_ids if aid in anchors_by_id]
+        source_ids = sorted({cast(str, a["source_id"]) for a in obs_anchors})
+
+        anchor_freshness: list[str] = []
+        anchor_statuses: list[str] = []
+        for a in obs_anchors:
+            aid = cast(str, a["anchor_id"])
+            if aid not in freshness_cache:
+                f_status, _, _ = _live_anchor_freshness(repo, a)
+                freshness_cache[aid] = f_status
+            anchor_freshness.append(freshness_cache[aid])
+            c_ver = cast("Mapping[str, object]", a["capture_verification"])
+            anchor_statuses.append(cast(str, c_ver["status"]))
+
+        material_freshness = _worst_freshness(anchor_freshness)
+        canonical_status = _canonical_status(links_map.get(obs_id))
+        rows.append({
+            "observation_id": obs_id,
+            "statement": cast(str, obs["statement"]),
+            "workspace_id": workspace_id,
+            "source_ids": source_ids,
+            "material_freshness": material_freshness,
+            "anchor_statuses": sorted(set(anchor_statuses)),
+            "claim_support": "unchecked",
+            "semantic_review": semantic_review,
+            "lifecycle_state": lifecycle_state,
+            "canonical_status": canonical_status,
+            "concepts": concept_ids,
+            "created_at": cast(str, obs["created_at"]),
+            "snippet_locator": store.format_locator_snippet(obs_anchors),
+            "_anchors": obs_anchors,
+            "_conditions": obs.get("conditions") or {},
+            "_limitations": obs["limitations"],
+        })
+
+    return "ok", rows, excluded_archived, unreadable
+
+
 @register("research.search", kind="query", lock="shared", effects=OperationEffects.READ)
 def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
     """Search durable private research observations under shared read lock (zero writes)."""
@@ -1015,59 +1092,58 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         if isinstance(expected_obs, str) and expected_obs.startswith("sha256:")
         else expected_obs
     )
-    store = ResearchStore(ctx.root)
     try:
-        with store.locked(create=False, shared=True, recover=False) as present:
-            if not present:
-                if isinstance(clean_expected, str) and clean_expected and clean_expected != empty_obs_sha:
-                    raise StaleSnapshot(
-                        f"research search results changed since expected_observations {clean_expected!r}",
-                        site="research.search.stale-observations",
-                    )
-                return Result({
-                    "schema_version": 1,
-                    "contract": "research-search-v1",
-                    "status": "ok",
-                    "recovery_pending": False,
-                    "store_available": False,
-                    "remedy": None,
-                    "total_matched": 0,
-                    "returned": 0,
-                    "has_more": False,
-                    "observations_sha256": empty_obs_sha,
-                    "coverage": {
-                        "index_basis": "live-scan",
-                        "excluded_archived_count": 0,
-                        "unreadable_records": 0,
-                    },
-                    "hits": [],
-                })
-            if store.has_pending_journal():
-                return Result({
-                    "schema_version": 1,
-                    "contract": "research-search-v1",
-                    "status": "recovery-required",
-                    "recovery_pending": True,
-                    "store_available": True,
-                    "remedy": ".venv/bin/python tools/los.py research-recover --json",
-                    "total_matched": 0,
-                    "returned": 0,
-                    "has_more": False,
-                    "observations_sha256": empty_obs_sha,
-                    "coverage": {
-                        "index_basis": "live-scan",
-                        "excluded_archived_count": 0,
-                        "unreadable_records": 0,
-                    },
-                    "hits": [],
-                })
-            obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
+        state, rows, excluded_archived, unreadable = _observation_rows(
+            ctx, ctx.repo(), allowed_workspaces=allowed_workspaces, ws_filter=ws_filter,
+            include_archived=bool(req.get("include_archived", False)) or lifecycle_filter is not None,
+        )
     except ResearchStoreError as exc:
         raise ValidationFailed(str(exc), site="research.search.store-unavailable") from exc
 
-    repo = ctx.repo()
-    links_map = _canonical_obs_links(repo)
-    include_archived = bool(req.get("include_archived", False))
+    if state == "absent":
+        if isinstance(clean_expected, str) and clean_expected and clean_expected != empty_obs_sha:
+            raise StaleSnapshot(
+                f"research search results changed since expected_observations {clean_expected!r}",
+                site="research.search.stale-observations",
+            )
+        return Result({
+            "schema_version": 1,
+            "contract": "research-search-v1",
+            "status": "ok",
+            "recovery_pending": False,
+            "store_available": False,
+            "remedy": None,
+            "total_matched": 0,
+            "returned": 0,
+            "has_more": False,
+            "observations_sha256": empty_obs_sha,
+            "coverage": {
+                "index_basis": "live-scan",
+                "excluded_archived_count": 0,
+                "unreadable_records": 0,
+            },
+            "hits": [],
+        })
+    if state == "recovery-required":
+        return Result({
+            "schema_version": 1,
+            "contract": "research-search-v1",
+            "status": "recovery-required",
+            "recovery_pending": True,
+            "store_available": True,
+            "remedy": ".venv/bin/python tools/los.py research-recover --json",
+            "total_matched": 0,
+            "returned": 0,
+            "has_more": False,
+            "observations_sha256": empty_obs_sha,
+            "coverage": {
+                "index_basis": "live-scan",
+                "excluded_archived_count": 0,
+                "unreadable_records": 0,
+            },
+            "hits": [],
+        })
+
     source_filter = req.get("source")
     concept_filter = req.get("concept")
     query_raw = req.get("query")
@@ -1076,76 +1152,33 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         if isinstance(query_raw, str) and query_raw.strip()
         else []
     )
-
-    freshness_cache: dict[str, str] = {}
     matched_hits: list[dict[str, object]] = []
-    excluded_archived = 0
-
-    for obs in obs_list:
-        obs_id = cast(str, obs["observation_id"])
-        workspace_id = cast(str, obs["workspace_id"])
-        if allowed_workspaces is not None and workspace_id not in allowed_workspaces:
+    for row in rows:
+        obs_anchors = cast("list[dict[str, object]]", row.pop("_anchors"))
+        conditions = cast("Mapping[str, object]", row.pop("_conditions"))
+        limitations = cast(str, row.pop("_limitations"))
+        if lifecycle_filter is not None and row["lifecycle_state"] != lifecycle_filter:
             continue
-        if ws_filter is not None and workspace_id != ws_filter:
+        if review_filter is not None and row["semantic_review"] != review_filter:
             continue
-
-        events = lifecycle_by_obs.get(obs_id, [])
-        lifecycle_state, semantic_review = derive_lifecycle_state(events)
-
-        if lifecycle_filter is not None:
-            if lifecycle_state != lifecycle_filter:
-                continue
-        elif not include_archived and lifecycle_state in DEFAULT_EXCLUDED_STATES:
-            excluded_archived += 1
-            continue
-
-        if review_filter is not None and semantic_review != review_filter:
-            continue
-
-        concept_ids = list(cast("list[str]", obs["concept_ids"]))
         if isinstance(concept_filter, str) and concept_filter:
-            if concept_filter not in concept_ids:
+            if concept_filter not in cast("list[str]", row["concepts"]):
                 continue
-
-        anchor_ids = list(cast("list[str]", obs["anchor_ids"]))
-        obs_anchors = [anchors_by_id[aid] for aid in anchor_ids if aid in anchors_by_id]
-        source_ids = sorted({cast(str, a["source_id"]) for a in obs_anchors})
         if isinstance(source_filter, str) and source_filter:
-            if source_filter not in source_ids:
+            if source_filter not in cast("list[str]", row["source_ids"]):
                 continue
-
-        if sha_filter is not None:
-            if not any(a["material_sha256"] == sha_filter for a in obs_anchors):
-                continue
-        if ev_filter is not None:
-            if not any(a["evidence_type"] == ev_filter for a in obs_anchors):
-                continue
-
-        anchor_freshness: list[str] = []
-        anchor_statuses: list[str] = []
-        for a in obs_anchors:
-            aid = cast(str, a["anchor_id"])
-            if aid not in freshness_cache:
-                f_status, _, _ = _live_anchor_freshness(repo, a)
-                freshness_cache[aid] = f_status
-            anchor_freshness.append(freshness_cache[aid])
-            c_ver = cast("Mapping[str, object]", a["capture_verification"])
-            anchor_statuses.append(cast(str, c_ver["status"]))
-
-        material_freshness = _worst_freshness(anchor_freshness)
-        if freshness_filter is not None and material_freshness != freshness_filter:
+        if sha_filter is not None and not any(a["material_sha256"] == sha_filter for a in obs_anchors):
             continue
-
+        if ev_filter is not None and not any(a["evidence_type"] == ev_filter for a in obs_anchors):
+            continue
+        if freshness_filter is not None and row["material_freshness"] != freshness_filter:
+            continue
         if query_terms:
             pieces = [
-                cast(str, obs["statement"]),
-                cast(str, obs["limitations"]),
-                workspace_id,
-                *concept_ids,
-                *source_ids,
+                cast(str, row["statement"]), limitations, cast(str, row["workspace_id"]),
+                *cast("list[str]", row["concepts"]), *cast("list[str]", row["source_ids"]),
             ]
-            cond_obj = cast("Mapping[str, object]", obs.get("conditions") or {})
-            for val in cond_obj.values():
+            for val in conditions.values():
                 if isinstance(val, str):
                     pieces.append(val)
                 elif isinstance(val, list):
@@ -1158,23 +1191,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
             haystack = " ".join(pieces).casefold()
             if not all(term in haystack for term in query_terms):
                 continue
-
-        canonical_status = _canonical_status(links_map.get(obs_id))
-        matched_hits.append({
-            "observation_id": obs_id,
-            "statement": cast(str, obs["statement"]),
-            "workspace_id": workspace_id,
-            "source_ids": source_ids,
-            "material_freshness": material_freshness,
-            "anchor_statuses": sorted(set(anchor_statuses)),
-            "claim_support": "unchecked",
-            "semantic_review": semantic_review,
-            "lifecycle_state": lifecycle_state,
-            "canonical_status": canonical_status,
-            "concepts": concept_ids,
-            "created_at": cast(str, obs["created_at"]),
-            "snippet_locator": store.format_locator_snippet(obs_anchors),
-        })
+        matched_hits.append(row)
 
     matched_hits.sort(
         key=lambda row: (str(row["created_at"]), str(row["observation_id"])),

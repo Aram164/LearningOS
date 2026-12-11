@@ -1009,6 +1009,9 @@ def _is_readonly_other_subprocess(
     head = PurePosixPath(strs[0]).name if strs and strs[0] is not None else None
     if head == "tmutil" and len(strs) == 2 and strs[1] in {"destinationinfo", "latestbackup"}:
         return True
+    if rel == "tools/learning_os/store/materials/evidence_verify.py" \
+            and strs == ["pdftotext", "-layout", "-", "-"]:
+        return True
     if head == "pdftotext" and len(strs) == 7 and strs[1] == "-f" and strs[3] == "-l" and strs[6] == "-":
         return True
     if head == "launchctl" and len(strs) == 3 and strs[1] == "getenv":
@@ -4120,6 +4123,18 @@ def test_static_lint_matches_baseline():
     )["checks"].get(RULE, [])
     failures = scan_tools_census(ROOT, effects_raw, ratchet_entries)
     assert not failures, "\n".join(failures)
+
+
+def test_whole_pdf_layout_only_reads_stdin_and_writes_stdout():
+    rel = "tools/learning_os/store/materials/evidence_verify.py"
+    command = ["pdftotext", "-layout", "-", "-"]
+    assert _is_readonly_other_subprocess(rel, [ast.Constant(arg) for arg in command], {})
+    assert not _is_readonly_other_subprocess(
+        rel, [ast.Constant(arg) for arg in [*command[:-1], "output.txt"]], {},
+    )
+    assert not _is_readonly_other_subprocess(
+        "tools/other.py", [ast.Constant(arg) for arg in command], {},
+    )
 
 
 def _synthetic_effects(tmp_path: Path) -> tuple[Path, dict]:
