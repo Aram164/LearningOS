@@ -93,6 +93,45 @@ def test_every_note_field_reaches_the_projection(repo_root, manifest):
     )
 
 
+def test_concept_registry_fields_project_only_when_authored():
+    """LG-02: the four descriptive fields reach the projection, or nothing does.
+
+    A synthetic registry, because the point is the projection rule, not the
+    authored corpus: a field the registry omits must not be invented as an
+    empty string or an empty list, and a deprecated row keeps the pointer that
+    names its replacement.
+    """
+    from types import SimpleNamespace
+
+    from learning_os.derive.projection.projection.records_knowledge import (
+        project_concepts,
+    )
+
+    binding = {"source_id": "source-a", "material_relpath": "materials/a.pdf",
+               "file_sha256": "a" * 64, "page": 4, "quote": "A short quote."}
+    repo = SimpleNamespace(root=Path("."), concept_origins={}, concepts={
+        "concept-a": {"label": "Alpha", "aliases": ["one"],
+                      "description": "  Short disambiguation.  ",
+                      "domain_hints": ["z-domain", "a-domain", "z-domain"],
+                      "description_evidence": [dict(binding)],
+                      "replaced_by": "concept-b"},
+        "concept-b": {"label": "Beta", "deprecated": True,
+                      "replaced_by": "concept-c"},
+        "concept-c": {"label": "Gamma"},
+    })
+    rows = {row["id"]: row for row in project_concepts(repo)}
+
+    assert rows["concept-a"]["description"] == "Short disambiguation."
+    assert rows["concept-a"]["domain_hints"] == ["a-domain", "z-domain"]
+    assert rows["concept-a"]["description_evidence"] == [binding]
+    assert rows["concept-a"]["replaced_by"] == "concept-b"
+    assert rows["concept-b"]["deprecated"] is True
+    assert rows["concept-b"]["replaced_by"] == "concept-c"
+    assert "description" not in rows["concept-b"]
+    assert set(rows["concept-c"]) == {
+        "id", "type", "title", "path", "aliases", "deprecated"}
+
+
 def test_authored_level_judgments_survive_the_projection(repo_root, manifest):
     """A regression guard with teeth: the count must not silently fall to zero."""
     levels = [
