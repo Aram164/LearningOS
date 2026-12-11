@@ -1454,10 +1454,31 @@ def material_card_settle(ctx: OpContext, req: dict) -> Result:
     return _settle_result(session, settlement, store, known_concepts=known_concepts)
 
 
-def _card_record_sha256(row: dict) -> str:
-    """The digest of the exact stored bytes of one card record."""
-    encoded = json.dumps(row, ensure_ascii=False, sort_keys=True, indent=1) + "\n"
-    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+def _card_record_sha256(store, row: dict) -> str:
+    """The digest of the exact stored bytes of one card record.
+
+    Re-serializing the parsed record would hash what this process would write,
+    not what the store holds: a record that was validly formatted any other way
+    (or re-formatted by hand) hashes differently, and a promotion that cites
+    the digest must cite the bytes that actually exist. The record is re-read
+    through its own exact identity — handle, stored version, material digest —
+    and the read must return the same record the caller was served, so a file
+    replaced between the two reads refuses instead of mixing one record with
+    another's digest.
+    """
+    name = row.get("card")
+    version = row.get("version")
+    digest = row.get("recorded_source_digest")
+    stored = None
+    if (isinstance(name, str) and isinstance(version, int)
+            and not isinstance(version, bool) and isinstance(digest, str)):
+        stored = store.card_version_stored(name, version=version, digest=digest)
+    if stored is None or stored[0] != row:
+        raise ReadingStoreError(
+            f"the reading store returned card {name!r} version {version!r} but "
+            "cannot produce the exact stored record again; the store changed "
+            "under the read")
+    return "sha256:" + hashlib.sha256(stored[1]).hexdigest()
 
 
 @register("material.card.read", kind="query", effects=OperationEffects.READ)
@@ -1517,7 +1538,7 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
         )
     known = set(ctx.repo().concepts)
     served = store.served_card(row, known)
-    served["record_sha256"] = _card_record_sha256(row)
+    served["record_sha256"] = _card_record_sha256(store, row)
     served["settlement"] = settlement
     served["source"] = observe_local_material(
         ctx.root.parent / "materials", str(row.get("material") or ""),

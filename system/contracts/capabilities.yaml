@@ -732,7 +732,8 @@ commands:
     - body bytes are preserved verbatim and must match frozen_input_sha256
     - identical requests replay without a second note; id collision with different analysis refuses
     - concept tags are canonical registry ids — an id or a declared alias is accepted case-insensitively, duplicate spellings collapse, and an unknown or ambiguous spelling refuses the whole save; an omitted concepts list claims nothing
-    - a binding may carry reading_origin (card, version, record_sha256) binding the analysis to one exact private card version — the save verifies that record exists, hashes to the named digest, validates against its schema, agrees with the binding's material, digest and page range, was settled into this note's entry, and that the paraphrase appears verbatim in the body, and otherwise refuses
+    - a binding may carry reading_origin (card, version, record_sha256[, material]) binding the analysis to one exact private card version, and only on a resolved binding — the save refuses unless the named version is stored (never a newer neighbour), its exact stored bytes hash to record_sha256, the record agrees with the binding's material digest and inspected range, that material resolves under the same registered source, the version was settled as 'saved' by the session that wrote or adopted it into the entry that wrote it, and the card's paraphrase stands as its own paragraph in the body; every clause refuses by name
+    - a replay of the committed transaction answers from its receipt, and a semantically identical re-save is recognised before the card is read, so neither depends on the private store still existing
     - saving preserves bytes; it never approves coverage, adopts plans, or records mastery
     payload_records:
       analysis:

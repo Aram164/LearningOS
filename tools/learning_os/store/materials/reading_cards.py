@@ -527,16 +527,30 @@ class ReadingStore:
                     raise ReadingStoreError(
                         f"cannot clean stale reading-store temp file {stale.name}: {exc}") from exc
 
-    def _load(self, path: Path) -> dict[str, object]:
+    def _stored_bytes(self, path: Path) -> bytes:
+        """The exact bytes of one stored record, refusing a symlink first.
+
+        A record's digest is a claim about these bytes, so the one read that
+        decides whether the file is a link is the read that feeds the digest.
+        """
         if path.is_symlink():
             raise ReadingStoreError(f"reading-store record is a symlink: {path}")
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            return path.read_bytes()
+        except OSError as exc:
+            raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
+
+    def _parse_stored(self, path: Path, raw: bytes) -> dict[str, object]:
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
             raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
         if not isinstance(value, dict):
             raise ReadingStoreError(f"reading-store record is not an object: {path}")
         return value
+
+    def _load(self, path: Path) -> dict[str, object]:
+        return self._parse_stored(path, self._stored_bytes(path))
 
     def _validated(self, record: dict[str, object]) -> str:
         from learning_os.store.contracts.json_schema import validate_contract
@@ -617,9 +631,9 @@ class ReadingStore:
                     return row
         return None
 
-    def card_version(self, name: str, *, version: int | None = None,
-                     digest: str | None = None) -> dict[str, object] | None:
-        """One exact stored card version, never a newer substitute.
+    def card_version_path(self, name: str, *, version: int | None = None,
+                          digest: str | None = None) -> Path | None:
+        """The stored file of one exact card version, never a newer substitute.
 
         ``digest`` names the material's full sha256, so a handle whose 16-hex
         prefix was reused by two materials resolves to the one asked for;
@@ -629,6 +643,11 @@ class ReadingStore:
         requested version that is not stored raises instead of degrading to a
         neighbour — a promotion that asks for version 2 and silently reads
         version 3 would bind a claim to bytes nobody reviewed.
+
+        The path is exposed separately from the parsed record so a caller that
+        must hash the stored bytes reads the same file the version names,
+        instead of re-deriving it from a handle and possibly arriving at a
+        neighbour.
         """
         match = CARD_RE.fullmatch(name or "")
         directory = self.root / "cards"
@@ -663,13 +682,34 @@ class ReadingStore:
         versions = sorted(int(found.group(1)) for path in range_dir.iterdir()
                           if (found := _VERSION_RE.fullmatch(path.name)))
         if version is None:
-            return self._load(range_dir / f"v{versions[-1]}.json")
+            return range_dir / f"v{versions[-1]}.json"
         if version not in versions:
             raise ReadingStoreError(
                 f"card {name} has no stored version {version} for digest "
                 f"{matching[0].name[:16]} (stored: "
                 f"{', '.join(str(number) for number in versions)})")
-        return self._load(range_dir / f"v{version}.json")
+        return range_dir / f"v{version}.json"
+
+    def card_version(self, name: str, *, version: int | None = None,
+                     digest: str | None = None) -> dict[str, object] | None:
+        """One exact stored card version's parsed record, or None."""
+        path = self.card_version_path(name, version=version, digest=digest)
+        return self._load(path) if path is not None else None
+
+    def card_version_stored(self, name: str, *, version: int | None = None,
+                            digest: str | None = None
+                            ) -> tuple[dict[str, object], bytes] | None:
+        """One exact card version's record and the bytes it was stored as.
+
+        The pair comes from one read, so a digest computed over ``bytes``
+        describes the same file the record was parsed from even if the file is
+        replaced immediately after.
+        """
+        path = self.card_version_path(name, version=version, digest=digest)
+        if path is None:
+            return None
+        raw = self._stored_bytes(path)
+        return self._parse_stored(path, raw), raw
 
     def settlement(self, name: str, version: int) -> dict[str, object] | None:
         """The settlement that named this exact card version, or None.

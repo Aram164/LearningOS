@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 from pathlib import Path, PurePosixPath
@@ -41,9 +42,16 @@ from learning_os.store.contracts.write_scopes import (
 from learning_os.store.fs import atomic_write_text_exclusive
 from learning_os.store.layout import PathBoundaryError
 from learning_os.store.material_analysis import (
+    BARE_DIGEST_RE,
+    CARD_HANDLE_RE,
+    READING_ORIGIN_FIELDS,
     binding_consistent,
     normalize_binding_spellings,
     observe_local_material,
+)
+from learning_os.store.materials.reading_cards import (
+    ReadingStore,
+    ReadingStoreError,
 )
 from learning_os.store.materials.resolution import (
     MATERIAL_RESOURCE_SUFFIXES,
@@ -331,10 +339,27 @@ def _verify_resolved_material(root: Path, repo, binding: dict) -> None:
             "resolved material is not a materials-relative path: "
             f"{binding.get('material')!r} (expected a path under materials/ "
             "without a leading '/' or '..')")
-    registered = (repo.sources.get(binding.get("source_id")) or {}).get("material")
+    _check_source_owns_material(
+        root, repo, str(binding.get("source_id") or ""),
+        str(binding.get("material") or ""))
+
+
+def _check_source_owns_material(root: Path, repo, source_id: str, material: str,
+                                *, subject: str = "resolved material") -> None:
+    """Refuse a material that is not the source's registered bytes' home.
+
+    Digest agreement says two files hold the same bytes; it says nothing about
+    which source they belong to, and a card or a note that names another
+    source's copy has attributed the observation to the wrong authority even
+    when the hashes match. Ownership is compared as resolved filesystem
+    locations so `.flat` id-aliases match their physical targets.
+    """
+    materials = root.parent / "materials"
+    registered = (repo.sources.get(source_id) or {}).get("material")
     authority = material_uri_authority(registered)
     if authority is None:
-        raise WriteRefused("resolved source registers no local material")
+        raise WriteRefused(
+            f"{subject}: source {source_id!r} registers no local material")
     # A route's locator resolves under the registered URI's authority
     # (`project_material_resource` builds material://AUTHORITY/LOCATOR), so a
     # span `material-span` binds may sit beside the registered file or folder
@@ -344,17 +369,17 @@ def _verify_resolved_material(root: Path, repo, binding: dict) -> None:
         boundary = materials.resolve()
         base = (repo.materials_root / str(registered)[len(MATERIAL_SCHEME):]).resolve()
         scope = (repo.materials_root / authority).resolve()
-        target = (materials / str(binding.get("material"))).resolve()
+        target = (materials / material).resolve()
         base.relative_to(boundary)
         scope.relative_to(boundary)
         target.relative_to(boundary)
     except (OSError, ValueError):
         raise WriteRefused(
-            "resolved material escapes the materials tree") from None
+            f"{subject} escapes the materials tree") from None
     if target != base and base not in target.parents \
             and scope not in target.parents:
         raise WriteRefused(
-            "resolved material is not the source's registered file or "
+            f"{subject} is not the source's registered file or "
             "under its registered directory")
 
 
@@ -420,33 +445,211 @@ def _precheck_analysis(analysis: object, body: bytes) -> dict:
         raise WriteRefused("analysis body does not match frozen_input_sha256")
     if binding["frozen_input_bytes"] != len(body):
         raise WriteRefused("analysis body does not match frozen_input_bytes")
-    _precheck_reading_origin(binding)
+    _check_reading_origin_shape(binding)
     return binding
 
 
-def _precheck_reading_origin(binding: dict) -> None:
-    """Refuse a card-bound origin until the projection contract carries it.
+def _check_reading_origin_shape(binding: dict) -> None:
+    """Refuse a malformed origin before anything reads the store.
 
-    The provenance shape is settled (card handle, stored version, record
-    digest, optional material alias) and ``material.card.read`` can prove every
-    clause of it, but the field must live inside ``material_analysis`` and that
-    record closes its properties: declaring it changes
-    ``system/schema/note.schema.json``, which the published manifest schema
-    ``$ref``s, so the manifest contract moves and every UI-owned copy fails
-    closed. That projection change belongs to the Phase 4 coordination the
-    campaign brief assigns there, not to an independent Core edit — so this
-    gate names the block instead of accepting a binding nothing can verify.
+    The semantic checks — does that card version exist, do its stored bytes
+    hash to the named digest, was it settled, does the paraphrase survive —
+    need the repository and the private store, so they run inside the snapshot
+    guard in ``_resolve_note``. This is only the part decidable from the
+    request: the object is closed, the handle is canonical, the version is a
+    stored-version number and the digest is bare hex (the read's ``sha256:``
+    spelling normalizes earlier, so an operator can paste the served value).
     """
-    if binding.get("reading_origin") is None:
+    origin = binding.get("reading_origin")
+    if origin is None:
         return
-    raise WriteRefused(
-        "analysis binding reading_origin cannot be recorded yet: it needs a "
-        "declared material_analysis property, which moves the published "
-        "manifest contract (system/contracts/manifest-v22.schema.json "
-        "$refs note.schema.json) and therefore every UI-owned copy; the "
-        "projection change is coordinated with Phase 4. The exact card version "
-        "and its record_sha256 remain readable through material-card "
-        "--version/--file-sha256 in the meantime")
+    if not isinstance(origin, dict):
+        raise WriteRefused(
+            "analysis binding reading_origin must be an object "
+            "({card, version, record_sha256, material?})")
+    unknown = set(origin) - READING_ORIGIN_FIELDS
+    if unknown:
+        raise WriteRefused(
+            "reading_origin has unknown fields: " + ", ".join(sorted(unknown))
+            + " (accepted: card, version, record_sha256, material; the binding "
+            "already carries the material digest and inspected range)")
+    card = origin.get("card")
+    if not isinstance(card, str) or not CARD_HANDLE_RE.match(card):
+        raise WriteRefused(
+            "reading_origin.card must be a stored card handle "
+            "(card-<16 hex>-p<start>-<end>), got "
+            f"{card!r}")
+    version = origin.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise WriteRefused(
+            f"reading_origin.version must be a stored version number (1 or "
+            f"greater), got {version!r}")
+    digest = origin.get("record_sha256")
+    if not isinstance(digest, str) or not BARE_DIGEST_RE.match(digest):
+        raise WriteRefused(
+            "reading_origin.record_sha256 must be the bare 64-character sha256 "
+            f"of the card's stored bytes, got {digest!r}")
+    material = origin.get("material")
+    if material is not None and (not isinstance(material, str) or not material.strip()):
+        raise WriteRefused(
+            "reading_origin.material must be a materials-relative path when "
+            f"present, got {material!r}")
+
+
+def _collapsed_paragraphs(body: bytes) -> list[str]:
+    """The body's paragraphs, whitespace-collapsed, in order.
+
+    A paragraph is separated by a blank line. Collapsing runs of whitespace on
+    both sides means a hard-wrapped paragraph compares equal to the same words
+    on one line, so the check does not depend on the author's line width.
+    """
+    text = body.decode("utf-8")
+    return [" ".join(block.split()) for block in re.split(r"\n[ \t]*\n", text)]
+
+
+def _observation_preserved(body: bytes, paraphrase: str) -> bool:
+    """Whether the approved paraphrase stands as its own paragraph."""
+    wanted = " ".join(paraphrase.split())
+    if not wanted:
+        return False
+    return wanted in _collapsed_paragraphs(body)
+
+
+def _settled_entry(store: ReadingStore, card: str, version: int
+                   ) -> dict | None:
+    """The settled entry whose settlement named this exact card version.
+
+    The entry is returned rather than only its settlement block because
+    admission also needs ``adopted_from``: a session that adopted the writing
+    session may legitimately settle that session's card, and only the entry
+    records whether the adoption happened.
+    """
+    for entry in store.entries(settled=True):
+        settlement = entry.get("settlement") or {}
+        if not isinstance(settlement, dict):
+            continue
+        named = settlement.get("card") or {}
+        if isinstance(named, dict) and named.get("card") == card \
+                and named.get("version") == version:
+            return entry
+    return None
+
+
+def _verify_reading_origin(root: Path, repo, binding: dict, body: bytes) -> None:
+    """Verify a promoted analysis's cited reading card, clause by clause.
+
+    Runs only when the save creates a note: a replay of the committed
+    transaction never reaches here (the gateway answers it from its receipt),
+    and a semantically identical re-save of an existing note is answered by
+    `_resolve_note`'s replay branch, so neither depends on the private store
+    still existing. A *different* request reusing the note id collides on the
+    stored metadata before this point.
+
+    Every refusal names the clause that failed, because the operator's next
+    action differs per clause: re-read the source, re-settle the entry, pick
+    the exact version, or reference the right material.
+    """
+    origin = binding.get("reading_origin")
+    if origin is None:
+        return
+    if binding.get("resolution") != "resolved":
+        raise WriteRefused(
+            "a reading origin needs a resolved binding: it claims that the "
+            "card's material still is this source's registered bytes, so a "
+            f"{binding.get('resolution')!r} binding cannot carry one")
+    card = origin["card"]
+    version = origin["version"]
+    store = ReadingStore(root)
+    try:
+        with store.locked(create=False) as exists:
+            if not exists:
+                raise WriteRefused(
+                    "the reading origin cannot be verified: the private "
+                    "reading store is not present, so the cited card has no "
+                    "record to check")
+            stored = store.card_version_stored(
+                card, version=version,
+                digest=str(binding.get("recorded_source_digest") or ""))
+            if stored is None:
+                raise WriteRefused(
+                    f"reading_origin names card {card!r} version {version}, "
+                    "which the private store does not hold")
+            record, raw = stored
+            entry = _settled_entry(store, card, version)
+    except ReadingStoreError as exc:
+        raise WriteRefused(
+            f"the cited reading card does not resolve: {exc}") from exc
+
+    stored_digest = hashlib.sha256(raw).hexdigest()
+    if stored_digest != origin["record_sha256"]:
+        raise WriteRefused(
+            f"reading_origin.record_sha256 is {origin['record_sha256']}, but "
+            f"card {card!r} version {version} stores bytes hashing to "
+            f"{stored_digest}; the note would cite a record nobody can read")
+    if record.get("card") != card or record.get("version") != version:
+        raise WriteRefused(
+            "the stored card record does not name the version that was read")
+    recorded = record.get("recorded_source_digest")
+    if recorded != binding.get("recorded_source_digest"):
+        raise WriteRefused(
+            f"the card was written against material digest {recorded}, but "
+            f"this note binds {binding.get('recorded_source_digest')}; a "
+            "promotion cites the bytes the card actually read")
+    if record.get("inspected_range") != binding.get("inspected_range"):
+        raise WriteRefused(
+            f"the card inspected pages {record.get('inspected_range')}, but "
+            f"this note binds {binding.get('inspected_range')}")
+    card_material = str(record.get("material") or "")
+    _check_source_owns_material(
+        root, repo, str(binding.get("source_id") or ""), card_material,
+        subject="the card's material")
+    alias = origin.get("material")
+    if alias is not None:
+        if alias != card_material:
+            raise WriteRefused(
+                f"reading_origin.material must be the card's own path "
+                f"({card_material!r}), not {alias!r}")
+        if alias == binding.get("material"):
+            raise WriteRefused(
+                "reading_origin.material repeats binding.material; omit it "
+                "when the card and the note name the same path")
+    elif card_material != binding.get("material"):
+        raise WriteRefused(
+            f"the card was written against {card_material!r} but this note "
+            f"binds {binding.get('material')!r}; set reading_origin.material "
+            "to the card's path when the two legitimately differ")
+    if entry is None:
+        raise WriteRefused(
+            f"card {card!r} version {version} was never settled into a saved "
+            "entry; a promotion cites an observation the learner kept, so "
+            "settle it with material-card-settle first")
+    settlement = entry.get("settlement") or {}
+    if settlement.get("outcome") != "saved":
+        raise WriteRefused(
+            f"card {card!r} version {version} was settled as "
+            f"{settlement.get('outcome')!r}, not 'saved'; only a kept card is "
+            "promotable")
+    if settlement.get("covering_card") is not None:
+        raise WriteRefused(
+            "that settlement was covered by another card, so it does not "
+            "stand as its own observation")
+    written = record.get("written") or {}
+    writer = str(written.get("session") or "")
+    settled_by = str(settlement.get("session") or "")
+    adopted = [str(item) for item in entry.get("adopted_from") or []]
+    if settled_by != writer and writer not in adopted:
+        raise WriteRefused(
+            f"card {card!r} was settled by session {settled_by!r}, which "
+            f"neither wrote it ({writer!r}) nor adopted that session; the "
+            "observation is not that session's to promote")
+    if written.get("entry") != entry.get("entry"):
+        raise WriteRefused(
+            "the settled entry is not the entry the card was written from")
+    if not _observation_preserved(body, str(record.get("paraphrase") or "")):
+        raise WriteRefused(
+            "the note body does not preserve the card's observation: the "
+            "approved paraphrase must stand as its own paragraph (the card "
+            "reads: " + repr(str(record.get("paraphrase") or "")) + ")")
 
 
 def _canonical_concept(repo, raw: str) -> str:
@@ -547,6 +750,7 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
         return note_id, path, None
     if not isinstance(analysis.get("title"), str) or not analysis["title"].strip():
         raise WriteRefused("new analyses require a title")
+    _verify_reading_origin(root, repo, binding, body)
     meta = {"id": note_id, "type": "note", "role": "reference",
             "title": analysis["title"], "created": observations.today().isoformat(),
             "state": "rough", "authorship": "operator-drafted",

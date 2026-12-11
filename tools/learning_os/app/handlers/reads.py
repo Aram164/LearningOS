@@ -1054,7 +1054,7 @@ def _use_evidence_from_manifest(manifest: dict) -> dict[str, dict[str, int]]:
 #: Declared-edge fields walked from the record itself, in stable order.
 RELATED_LIST_FIELDS = ("concepts", "sources", "contexts", "notes",
                        "program_ids", "module_ids", "unit_ids", "unit_order",
-                       "related_module_ids")
+                       "related_module_ids", "supersedes")
 RELATED_SCALAR_FIELDS = ("workspace_id", "area_id", "module_id", "unit_id",
                          "current_study_map")
 
