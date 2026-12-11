@@ -26,7 +26,6 @@ from gateway_helpers import (
 from repo_builders import LOS, write_minimal_pdf
 from test_research_memory import (
     BOOK,
-    MLE_PDF,
     OTHER_BOOK,
     SRC,
     _los,
@@ -319,6 +318,8 @@ def test_r2_w21_editing_one_claim_invalidates_only_its_judgment(world, tmp_path)
                            _claim(world, claim_id, "note-claims-editable"),
                            "supports", f"edit-rev-{index}")
         assert reviewed.returncode == 0, reviewed.stdout + reviewed.stderr
+    prior_revision = artifact_revision(world, "note-claims-editable")
+    prior_claim = _claim(world, "claim-one", "note-claims-editable")
     meta, body = _note_meta(world, "note-claims-editable")
     old = "Expected value weights outcomes."
     new = "Expected value weights each outcome by its probability."
@@ -327,6 +328,11 @@ def test_r2_w21_editing_one_claim_invalidates_only_its_judgment(world, tmp_path)
     revised = _revise(world, tmp_path, "note-claims-editable", meta,
                       body.replace(old, new), "edit-statement")
     assert revised.returncode == 0, revised.stdout + revised.stderr
+    stale_review = _review(world, "note-claims-editable", prior_claim, "supports", "pre-edit-review",
+                           extra={"expected_note_revision": prior_revision})
+    assert "is at revision" in _error(stale_review)["message"]
+    stale_digest = _review(world, "note-claims-editable", prior_claim, "supports", "pre-edit-digest")
+    assert "the claim changed since it was shown" in _error(stale_digest)["message"]
     rows = {row["claim_id"]: row["status"]
             for row in _check(world, "--note", "note-claims-editable")["claims"]}
     assert rows["claim-one"]["scientific_support"] == "unchecked"
@@ -390,14 +396,15 @@ def test_r2_w10_w11_review_binds_digests_revision_and_freshness(world, tmp_path)
                          extra={"note_semantic_review": "user-reviewed"})
     assert incomplete.returncode != 0
 
-    # The inventory moves on (the material was re-synced with other bytes).
-    manifest = world / "records" / "materials-manifest.yaml"
-    data = yaml.safe_load(manifest.read_text(encoding="utf-8"))
-    data["files"][BOOK]["sha256"] = "f" * 64
-    manifest.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    # The PDF itself changes after the reviewer has read the pinned evidence.
+    assert _check(world, "--note", NOTE_ID)["claims"][0]["status"]["material_freshness"] == "current"
+    write_minimal_pdf(world.parent / "materials" / BOOK, ["A replacement edition."])
     unacknowledged = _review(world, NOTE_ID, claim, "supports", "stale-1")
     assert unacknowledged.returncode != 0
     assert "acknowledge_stale_material" in _error(unacknowledged)["message"]
+    no_reason = _review(world, NOTE_ID, claim, "supports", "stale-no-reason",
+                        extra={"acknowledge_stale_material": True})
+    assert "acknowledge_stale_material and a rationale" in _error(no_reason)["message"]
     acknowledged = _review(world, NOTE_ID, claim, "supports", "stale-2",
                            extra={"acknowledge_stale_material": True,
                                   "rationale": "Checked the pinned page by hand."})
@@ -623,19 +630,47 @@ def test_r2_w04_to_w07_interpretation_sharing_multisource_and_debate(world, tmp_
     assert (row["status"]["scientific_support"], row["status"]["assessor_kind"]) == (
         "contradicts", "human")
 
-    # W06: one claim, two materials of the registered source; W07: debate by reference.
+    # W06: one claim, two independently registered sources. W07: preserve
+    # the disagreement with the first source as an explicit claim reference.
+    import materials_manifest
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    independent_source = "source-independent-study"
+    independent_pdf = f"{independent_source}/ablation.pdf"
+    independent_quote = "In validation we estimated expected value with uniform weights."
+    materials = world.parent / "materials"
+    write_minimal_pdf(materials / independent_pdf, [independent_quote])
+    (materials / ".flat" / independent_source).symlink_to(Path("..") / independent_source)
+    sources_path = world / "sources/sources.yaml"
+    sources = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    sources["sources"].append({
+        "id": independent_source, "title": "Independent validation study", "type": "paper",
+        "material": f"material://{independent_pdf}",
+    })
+    sources_path.write_text(yaml.safe_dump(sources, sort_keys=False), encoding="utf-8")
+    manifest = materials_manifest.build(materials)
+    manifest["captured"] = "2026-12-11"
+    (world / "records/materials-manifest.yaml").write_text(render_manifest(manifest), encoding="utf-8")
     multi = _create_note(world, tmp_path, "note-claims-synthesis", [
         {"claim_id": "claim-across", "statement": "Both pages discuss validation.",
          "evidence": [_quote_evidence("Second page with validation score 0.8677", page=2),
-                      {"source_id": SRC, "material_relpath": MLE_PDF,
-                       "evidence_type": "numerical-observation", "page": 11,
-                       "metric": "Validation Accuracy", "value_text": "0.8188 -> 0.8677"}]}],
-        claim_refs=[{"note_id": NOTE_ID, "claim_id": "claim-ev-weights",
+                      _quote_evidence(independent_quote, relpath=independent_pdf,
+                                      source_id=independent_source)]},
+        {"claim_id": "claim-uniform-weights", "statement": independent_quote,
+         "evidence": [_quote_evidence(independent_quote, relpath=independent_pdf,
+                                      source_id=independent_source)]},
+    ], claim_refs=[{"note_id": NOTE_ID, "claim_id": "claim-ev-weights",
                      "relation": "contradicts"}])
     assert multi.returncode == 0, multi.stdout + multi.stderr
     synthesis = _check(world, "--note", "note-claims-synthesis")
-    [claim_row] = synthesis["claims"]
-    assert {a["material_relpath"] for a in claim_row["anchors"]} == {BOOK, MLE_PDF}
+    claims = {row["claim_id"]: row for row in synthesis["claims"]}
+    claim_row = claims["claim-across"]
+    assert {a["source_id"] for a in claims["claim-uniform-weights"]["anchors"]} == {independent_source}
+    assert {(a["source_id"], a["material_relpath"]) for a in claim_row["anchors"]} == {
+        (SRC, BOOK), (independent_source, independent_pdf),
+    }
+    assert claim_row["status"]["source_identity"] == "registered-member"
     assert synthesis["claim_refs"] == [{"note_id": NOTE_ID, "claim_id": "claim-ev-weights",
                                         "relation": "contradicts", "status": "current"}]
     cited = next(r for r in _check(world, "--note", NOTE_ID)["claims"]
@@ -679,7 +714,10 @@ def test_r2_w15_w16_w18_canonical_alone_supersession_and_discovery(world, tmp_pa
 
     found = _ok(_los(world, "search", "outcome value by its probability", "--content",
                      "--json"))
-    assert "note-claims-v2" in json.dumps(found)
+    [discovered] = found["items"]
+    assert discovered["id"] == "note-claims-v2"
+    [rediscovered_claim] = _check(world, "--note", discovered["id"])["claims"]
+    assert rediscovered_claim["claim_sha256"] == newer["claim_sha256"]
 
 
 def test_r2_w17_backup_restore_round_trip_keeps_claims_with_or_without_reading_memory(
