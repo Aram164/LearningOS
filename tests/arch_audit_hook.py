@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import threading
 from collections.abc import Mapping
@@ -276,6 +277,21 @@ def _operational_paths(event: str, args, paths: list, mode=None) -> list:
         except (OSError, ValueError, TypeError):
             resolved.append(None)
     return resolved
+
+
+def _anonymous_pipe(fd: int, resolved_path: str | None) -> bool:
+    """Identify a kernel pipe descriptor, leaving named FIFOs attributable."""
+    try:
+        info = os.fstat(fd)
+    except OSError:
+        return False
+    if not stat.S_ISFIFO(info.st_mode):
+        return False
+    if sys.platform.startswith("linux"):
+        return resolved_path == f"pipe:[{info.st_ino}]"
+    if sys.platform == "darwin":
+        return resolved_path is None and info.st_dev == 0 and info.st_nlink == 0
+    return False
 
 
 def _subtree_path(path: str | None) -> str | None:
@@ -586,6 +602,9 @@ def _hook(event: str, args) -> None:
                 record["caller"] = immediate_caller(frames)
             if "paths" in record:
                 record["resolved_paths"] = _operational_paths(event, args, record["paths"], record.get("mode"))
+                if event == "open" and isinstance(record["paths"][0], int):
+                    if _anonymous_pipe(record["paths"][0], record["resolved_paths"][0]):
+                        record["anonymous_pipe"] = True
                 if event in SUBTREE_EVENTS:
                     record["subtree_paths"] = [_subtree_path(p) for p in record["resolved_paths"]]
             with open(_ACTIVE_LOG, "a", encoding="utf-8") as handle:

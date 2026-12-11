@@ -224,6 +224,8 @@ def _violations_in_log(log_path: Path, owners: dict) -> dict[str, list[str]]:
             continue
         if event not in _WRITE_EVENTS:
             continue
+        if event == "open" and record.get("anonymous_pipe") is True:
+            continue  # IPC has no filesystem destination
         if event == "open" and record.get("mode") == "r":
             continue
         binding = worlds.get(pid)
@@ -580,6 +582,8 @@ def _conformance_in_log(
             continue
         if event not in _ALL_PATH_EVENTS and event not in _DESTINATION_EVENTS:
             continue
+        if event == "open" and record.get("anonymous_pipe") is True:
+            continue  # IPC has no filesystem destination
         if event in {"open", "io.open"} and record.get("mode") == "r":
             continue
         binding = worlds.get(record.get("pid"))
@@ -1039,6 +1043,47 @@ def test_preexisting_receipt_cannot_claim_an_engine_write(tmp_path):
 
 def test_unresolved_write_fails_closed(tmp_path):
     assert _signatures(tmp_path, [{"event": "open", "paths": [9], "mode": "w", "writer": "learning_os.store.transactions"}])
+
+
+def test_durable_write_gates_classify_only_anonymous_pipe_descriptors(tmp_path):
+    import arch_audit_hook
+
+    world = tmp_path / "world"
+    state_dir = world / "operations"
+    state_dir.mkdir(parents=True)
+    fifo = state_dir / "named-pipe"
+    os.mkfifo(fifo)
+    fifo_reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    read_fd, write_fd = os.pipe()
+    raw_log = tmp_path / "descriptor-events.jsonl"
+    arch_audit_hook.install(str(raw_log))
+    try:
+        for fd in (write_fd, os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)):
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(b"test")
+    finally:
+        arch_audit_hook.uninstall()
+        os.close(read_fd)
+        os.close(fifo_reader)
+    arch_audit_hook.assert_capture_ok()
+    records = arch_audit_hook.read_log(raw_log)
+    descriptor_events = [record for record in records
+                         if isinstance(record["paths"][0], int)]
+    anonymous, named = descriptor_events
+    assert anonymous["anonymous_pipe"] is True
+    assert "anonymous_pipe" not in named
+    assert named["resolved_paths"] == [str(fifo.resolve())]
+
+    log = _write_log(tmp_path, "ipc", [anonymous], world)
+    assert not _violations_in_log(log, _load_owners())
+    assert not _conformance_in_log(log)[0]
+
+    named["writer"] = "learning_os.store.materials.evidence_verify"
+    for name, record in (("named-fifo", named),
+                         ("unresolved", dict(anonymous, anonymous_pipe=False))):
+        log = _write_log(tmp_path, name, [record], world)
+        assert _violations_in_log(log, _load_owners())
+        assert _conformance_in_log(log)[0]
 
 
 def test_child_captures_only_new_receipt_bytes(tmp_path):
