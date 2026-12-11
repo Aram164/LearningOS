@@ -109,16 +109,23 @@ def seeds_in_text(concepts: Mapping[str, Mapping[str, object]], text: str) -> li
     """
     words = "".join(ch if ch.isalnum() else " " for ch in text.casefold())
     padded = f" {' '.join(words.split())} "
-    candidates: list[tuple[int, str, str]] = []
+    owners: dict[str, set[str]] = {}
     for concept_id, row in concepts.items():
         for name in _names(concept_id, row):
             norm = " ".join("".join(ch if ch.isalnum() else " " for ch in name.casefold()).split())
             if len(norm) >= 3:
-                candidates.append((-len(norm), norm, concept_id))
+                owners.setdefault(norm, set()).add(concept_id)
     found: list[str] = []
-    for _length, norm, concept_id in sorted(candidates):
+    for norm in sorted(owners, key=lambda name: (-len(name), name)):
         token = f" {norm} "
-        if token in padded and concept_id not in found:
+        if token not in padded:
+            continue
+        if len(owners[norm]) != 1:
+            # A shorter name inside an ambiguous alias is ambiguous in this occurrence too.
+            padded = padded.replace(token, " | ")
+            continue
+        [concept_id] = owners[norm]
+        if concept_id not in found:
             found.append(concept_id)
             padded = padded.replace(token, " | ")
     return found

@@ -116,20 +116,25 @@ def test_default_rule_applies_every_protocol_condition():
     assert chosen == "H-RRF" and verdicts[0].promoted
 
     cases = {
-        "recall@10": _result("X", 0.6, 0.9, negatives={"n1", "n2"}),
-        "exact-locator": _result("X", 0.8, 0.88, negatives={"n1", "n2"}),
-        "scoped negative": _result("X", 0.8, 0.9, negatives={"n1"}),
-        "leaks": _result("X", 0.8, 0.9, negatives={"n1", "n2"}, leaked=1),
-        "RSS": _result("X", 0.8, 0.9, negatives={"n1", "n2"}, rss=2560.0),
-        "P95": _result("X", 0.8, 0.9, negatives={"n1", "n2"}, p95=300.0),
+        "recall@10": _result("H-RRF", 0.6, 0.9, negatives={"n1", "n2"}),
+        "exact-locator": _result("H-RRF", 0.8, 0.88, negatives={"n1", "n2"}),
+        "scoped negative": _result("H-RRF", 0.8, 0.9, negatives={"n1"}),
+        "leaks": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, leaked=1),
+        "RSS": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, rss=2560.0),
+        "P95": _result("H-RRF", 0.8, 0.9, negatives={"n1", "n2"}, p95=300.0),
     }
     for needle, cand in cases.items():
-        chosen, (verdict,) = bench.default_decision({"L": base, "X": cand})
+        chosen, (verdict,) = bench.default_decision({"L": base, "H-RRF": cand})
         assert chosen == "L" and not verdict.promoted
         assert any(needle in reason for reason in verdict.failed), (needle, verdict)
 
-    better = _result("D", 0.8, 0.9, negatives={"n1", "n2"})
-    assert bench.default_decision({"L": base, "H-RRF": good, "D": better})[0] == "D"
+    better = _result("H-CC30", 0.8, 0.9, negatives={"n1", "n2"})
+    assert bench.default_decision({"L": base, "H-RRF": good, "H-CC30": better})[0] == "H-CC30"
+    for arm in ("KG", "H-RRF+KG", "D"):
+        diagnostic = _result(arm, 1.0, 1.0, negatives={"n1", "n2"})
+        chosen, _ = bench.default_decision({"L": base, "H-RRF": good, arm: diagnostic})
+        assert chosen == "H-RRF"
+    assert bench.default_decision({"L": base, "H-RRF": good}, k=5)[0] == "L"
 
 
 # ---------------------------------------------------------------------------
@@ -230,14 +235,17 @@ def _gold(world: Path) -> dict[str, object]:
 
 
 @needs_pdftotext
-def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path, capsys):
+def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path, capsys, monkeypatch):
+    from learning_os.store.materials import search_index
+
+    monkeypatch.setattr(search_index, "DEFAULT_RETRIEVAL_MODE", "hybrid")
     gold = tmp_path / "gold.yaml"
     gold.write_text(yaml.safe_dump(_gold(indexed_world), sort_keys=False), encoding="utf-8")
     assert (indexed_world.parent / "materials" / OTHER_BOOK).is_file()
 
     out = tmp_path / "dev.json"
     assert bench.main(["--gold", str(gold), "--repo-root", str(indexed_world),
-                       "--no-isolate", "--out", str(out)]) == 0
+                       "--arm", "L", "--no-isolate", "--out", str(out)]) == 0
     shown = capsys.readouterr().out
     assert "q-table" in shown, "dev mode prints per-row lines"
     result = json.loads(out.read_text(encoding="utf-8"))
@@ -247,10 +255,11 @@ def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path,
     assert lexical["subgroups"]["exact"]["exact_locator_at_1"] == 1.0
     assert (lexical["negatives_passed"], lexical["negatives_n"]) == (2, 2), lexical["rows"]
     assert lexical["leaked_hits"] == 0
+    assert lexical["retrieval_modes"] == ["lexical"]
 
     hidden = tmp_path / "held.json"
     assert bench.main(["--gold", str(gold), "--repo-root", str(indexed_world),
-                       "--aggregate-only", "--out", str(hidden)]) == 0
+                       "--arm", "L", "--aggregate-only", "--out", str(hidden)]) == 0
     shown = capsys.readouterr().out
     for row in _gold(indexed_world)["rows"]:  # type: ignore[union-attr]
         assert row["id"] not in shown and row["query"] not in shown
@@ -259,6 +268,22 @@ def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path,
     assert "rows" not in held["arms"]["L"]
     assert held["arms"]["L"]["peak_rss_mib"] > 0, "the spawned arm reports its own RSS"
     assert "q-table" not in hidden.read_text(encoding="utf-8")
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("arm", ["D", "H-RRF", "H-RRF+KG"])
+def test_benchmark_fails_closed_when_dense_arm_falls_back(indexed_world, arm):
+    rows = bench.parse_gold(_gold(indexed_world))
+    with pytest.raises(RuntimeError, match=r"lexical-fallback \(semantic index: missing\)"):
+        bench.run_arm(arm, indexed_world, rows, 10)
+
+
+def test_scoring_uses_verified_physical_copy():
+    payload = {"sha256": SHA_A, "page": 3, "material": "old.pdf",
+               "material_reference": {"material": "src/a.pdf"}}
+    hits = bench._hits_from([payload])
+    assert bench.exact_locator_at_1(hits, [_target()])
+    assert not bench.exact_locator_at_1(hits, [_target(path="old.pdf")])
 
 
 @needs_pdftotext

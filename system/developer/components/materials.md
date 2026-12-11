@@ -30,6 +30,7 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 ## Invariants
 
 - Search hits carry up to three layout blocks (table, figure, algorithm, statement, heading) on the best page with layout-heuristic attribution. Successful answers report structure coverage over the searched documents. Block labels never feed claim admission or evidence status. Pinning: `tests/test_document_blocks.py`.
+- Both material search channels apply source eligibility and live byte freshness before ranking. Semantic and hybrid requests fall back to lexical retrieval when the local index, model or runtime is unavailable. Successful answers name the effective mode and semantic index status. Pinning: `tests/test_semantic_index.py`.
 
 - A locator must bind its own source bytes; never widen an invalid requested window. Pinning: `tests/test_material_span.py`.
 - The page-text cache that `tools/material_text.py` writes lives in `generated/.text-cache/`, a dot-folder so Obsidian neither loads nor watches its page files (ADR-020, 2026-11-20). The writer, every reader, the search index, the study fence and the validation cache take the name from `TEXT_CACHE_TOP_DIR` (`learning_os.domain.validation`). Pinning: `tests/test_arch_caches.py`.

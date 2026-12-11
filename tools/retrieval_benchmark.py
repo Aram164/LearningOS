@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -33,6 +34,7 @@ import yaml
 
 from learning_os.domain.snapshot import Repo
 from learning_os.store.contracts.write_scopes import WriteScopeError, guard_tool_output_path
+from learning_os.store.materials.search_index import Fusion, RetrievalMode, execute_search
 
 SUBGROUPS = ("paraphrase", "exact", "crosslingual", "negative")
 POSITIVE_SUBGROUPS = ("paraphrase", "exact", "crosslingual")
@@ -179,6 +181,7 @@ class Answer:
     hits: tuple[Hit, ...]
     scope_state: str | None
     latency_ms: float
+    retrieval_mode: RetrievalMode | None = None
 
 
 def _names(hit: Hit, target: Target) -> bool:
@@ -211,6 +214,9 @@ class RowScore:
     leaked: int
     identity_mismatch: int
     latency_ms: float
+    scope_state: str | None = None
+    candidates_returned: int = 0
+    retrieval_mode: RetrievalMode | None = None
 
 
 def score_row(row: GoldRow, answer: Answer, members: Mapping[str, frozenset[str]],
@@ -221,20 +227,22 @@ def score_row(row: GoldRow, answer: Answer, members: Mapping[str, frozenset[str]
               if allowed is not None else 0)
     mismatch = sum(1 for hit in answer.hits[:k] for t in row.targets
                    if hit.sha256 == t.sha256 and hit.material != t.material_relpath)
+    observed = (answer.latency_ms, answer.scope_state, len(answer.hits), answer.retrieval_mode)
     if row.outcome == "hit":
         rank = first_match_rank(answer.hits, row.targets, k)
         locator = exact_locator_at_1(answer.hits, row.targets)
         return RowScore(row.id, row.subgroup, row.outcome, rank, locator,
                         rank is not None and leaked == 0, leaked, mismatch,
-                        answer.latency_ms)
+                        *observed)
     outside = first_match_rank(answer.hits, row.outside, k) is not None
     if row.outcome == "empty-eligible-scope":
         passed = answer.scope_state in EMPTY_SCOPE_STATES and not answer.hits
     else:
-        passed = (answer.scope_state in ELIGIBLE_SCOPE_STATES and leaked == 0
-                  and not outside)
+        # This control verifies eligibility and that the known outside target
+        # stayed outside. It cannot judge scientific relevance of in-scope hits.
+        passed = (answer.scope_state in ELIGIBLE_SCOPE_STATES and leaked == 0 and not outside)
     return RowScore(row.id, row.subgroup, row.outcome, None, False, passed, leaked,
-                    mismatch, answer.latency_ms)
+                    mismatch, *observed)
 
 
 def _percentile(values: Sequence[float], q: float) -> float:
@@ -280,6 +288,9 @@ class ArmResult:
     p95_ms: float
     peak_rss_mib: float
     rows: list[RowScore] = field(default_factory=list)
+    cold_start_ms: float = 0.0
+    retrieval_modes: list[str] = field(default_factory=list)
+    fusion: Fusion | None = None
 
     def negative_passes(self) -> set[str]:
         return {r.id for r in self.rows if r.subgroup == "negative" and r.passed}
@@ -302,6 +313,8 @@ def summarise(arm: str, scores: Sequence[RowScore], peak_rss_mib: float) -> ArmR
         p95_ms=_percentile(latencies, 0.95),
         peak_rss_mib=peak_rss_mib,
         rows=list(scores),
+        retrieval_modes=sorted({s.retrieval_mode for s in scores if s.retrieval_mode is not None}),
+        fusion=HYBRID_FUSIONS.get(arm.removesuffix("+KG")),
     )
 
 
@@ -312,8 +325,8 @@ class Verdict:
     failed: tuple[str, ...]
 
 
-def default_decision(results: Mapping[str, ArmResult],
-                     baseline: str = BASELINE_ARM) -> tuple[str, list[Verdict]]:
+def default_decision(results: Mapping[str, ArmResult], baseline: str = BASELINE_ARM,
+                     *, k: int = DEFAULT_K) -> tuple[str, list[Verdict]]:
     """EVALUATION-PROTOCOL §2.3: a candidate replaces lexical only if it clears all.
 
     Recall@10 strictly above the baseline; Exact-Locator@1 on the exact subgroup
@@ -329,6 +342,10 @@ def default_decision(results: Mapping[str, ArmResult],
             continue
         cand = results[name]
         failed: list[str] = []
+        if name not in HYBRID_FUSIONS:
+            failed.append("diagnostic arm outside the deployable hybrid configurations")
+        if k != DEFAULT_K:
+            failed.append("production decision requires the protocol's top-10 window")
         if not cand.overall.recall_at_10 > base.overall.recall_at_10:
             failed.append("recall@10 does not beat lexical")
         if base_exact - cand.subgroups["exact"].exact_locator_at_1 >= MAX_EXACT_LOCATOR_DROP:
@@ -397,25 +414,35 @@ def _hits_from(payload_hits: Sequence[Mapping[str, object]]) -> tuple[Hit, ...]:
     hits: list[Hit] = []
     for raw in payload_hits:
         pages = raw.get("pages") or []
-        hits.append(Hit(str(raw.get("sha256")), str(raw.get("material")),
+        ref = raw.get("material_reference")
+        if not isinstance(ref, Mapping) or not isinstance(ref.get("material"), str):
+            raise RuntimeError("material.search returned a hit without a verified physical reference")
+        hits.append(Hit(str(raw.get("sha256")), str(ref["material"]),
                         int(str(raw.get("page"))),
                         frozenset(int(str(p)) for p in pages if isinstance(p, int))))
     return tuple(hits)
 
 
-def arm_lexical(world: World, row: GoldRow, k: int) -> Answer:
-    """Arm L: material.search as it ranks today (ADR-020 FTS5, scope before top-k)."""
-    from learning_os.store.materials.search_index import execute_search
-
+def _arm_search(
+    world: World, row: GoldRow, k: int, *, mode: RetrievalMode, fusion: Fusion | None = None,
+) -> Answer:
     started = time.perf_counter()
     result = execute_search(world.repo_root, row.query, limit=k, repo=world.repo,
-                            source_id=row.scope_source)
+                            source_id=row.scope_source, mode=mode, fusion=fusion)
     elapsed = (time.perf_counter() - started) * 1000.0
     if result.status != "ok":
-        raise RuntimeError(f"arm L: material.search is {result.status}: "
+        raise RuntimeError(f"{mode}: material.search is {result.status}: "
                            f"{result.reason}: {result.message}")
+    if result.retrieval_mode != mode:
+        raise RuntimeError(f"{mode}: received {result.retrieval_mode} "
+                           f"(semantic index: {result.semantic_index_status})")
     state = result.scope.get("state") if result.scope else None
-    return Answer(_hits_from(result.hits), str(state) if state else None, elapsed)
+    return Answer(_hits_from(result.hits), str(state) if state else None, elapsed, result.retrieval_mode)
+
+
+def arm_lexical(world: World, row: GoldRow, k: int) -> Answer:
+    """Arm L: the lexical baseline, independent of the product default."""
+    return _arm_search(world, row, k, mode="lexical")
 
 
 def _with_graph(
@@ -430,13 +457,13 @@ def _with_graph(
         return replace(base, latency_ms=(time.perf_counter() - started) * 1000)
 
     graph = neighbourhood(world.repo.relations, seeds)
-    hits: dict[tuple[str, int], Hit] = {}
-    scores: dict[tuple[str, int], float] = {}
-    base_ranks: dict[tuple[str, int], int] = {}
+    hits: dict[tuple[str, str, int], Hit] = {}
+    scores: dict[tuple[str, str, int], float] = {}
+    base_ranks: dict[tuple[str, str, int], int] = {}
 
     def add(answer: Answer, weight: float, *, is_base: bool = False) -> None:
         for rank, hit in enumerate(answer.hits, 1):
-            key = hit.sha256, hit.page
+            key = hit.sha256, hit.material, hit.page
             hits.setdefault(key, hit)
             scores[key] = scores.get(key, 0) + weight / (60 + rank)
             if is_base:
@@ -449,18 +476,29 @@ def _with_graph(
             add(retrieve(world, replace(row, query=labels[0]), k), 0.5)
 
     ranked = sorted(hits, key=lambda key: (-scores[key], base_ranks.get(key, 10**9), *key))
-    return Answer(tuple(hits[key] for key in ranked[:k]), base.scope_state,
-                  (time.perf_counter() - started) * 1000)
+    return replace(base, hits=tuple(hits[key] for key in ranked[:k]),
+                   latency_ms=(time.perf_counter() - started) * 1000)
 
 
 def arm_graph(world: World, row: GoldRow, k: int) -> Answer:
     return _with_graph(arm_lexical, world, row, k)
 
 
+HYBRID_FUSIONS: dict[str, Fusion] = {
+    "H-RRF": ("rrf", 60),
+    "H-CC30": ("convex", 0.3),
+    "H-CC50": ("convex", 0.5),
+    "H-CC70": ("convex", 0.7),
+}
 ARMS: dict[str, Callable[[World, GoldRow, int], Answer]] = {
     "L": arm_lexical,
+    "D": partial(_arm_search, mode="semantic"),
     "KG": arm_graph,
 }
+for _name, _fusion in HYBRID_FUSIONS.items():
+    _retrieve = partial(_arm_search, mode="hybrid", fusion=_fusion)
+    ARMS[_name] = _retrieve
+    ARMS[f"{_name}+KG"] = partial(_with_graph, _retrieve)
 
 
 def _peak_rss_mib() -> float:
@@ -471,8 +509,13 @@ def _peak_rss_mib() -> float:
 def run_arm(arm: str, repo_root: Path, rows: Sequence[GoldRow], k: int) -> ArmResult:
     """Run one arm over every row in this process."""
     world = open_world(repo_root, rows)
-    scores = [score_row(row, ARMS[arm](world, row, k), world.members, k) for row in rows]
-    return summarise(arm, scores, _peak_rss_mib())
+    retrieve = ARMS[arm]
+    warmup = replace(rows[0], query="research material", scope_source=None)
+    cold_start = retrieve(world, warmup, k).latency_ms
+    scores = [score_row(row, retrieve(world, row, k), world.members, k) for row in rows]
+    result = summarise(arm, scores, _peak_rss_mib())
+    result.cold_start_ms = cold_start
+    return result
 
 
 def run_benchmark(arms: Sequence[str], repo_root: Path, rows: Sequence[GoldRow], k: int,
@@ -499,22 +542,28 @@ def _pct(value: float) -> str:
 def render_table(results: Mapping[str, ArmResult], decision: tuple[str, list[Verdict]],
                  *, k: int) -> str:
     lines = [
-        f"| arm | group | n | R@5 | R@{k} | MRR@{k} | Loc@1 | negatives passed | leaked hits "
-        "| P50 ms | P95 ms | peak RSS MiB |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| arm | group | n | R@5 | R@10 | MRR@10 | Loc@1 | scope controls passed | leaked hits "
+        "| P50 ms | P95 ms | cold start ms | peak RSS MiB |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name in sorted(results):
         res = results[name]
         groups = [("all", res.overall), *((g, res.subgroups[g]) for g in POSITIVE_SUBGROUPS)]
         for group, m in groups:
             extra = (f"{res.negatives_passed}/{res.negatives_n} | {res.leaked_hits} | "
-                     f"{res.p50_ms:.1f} | {res.p95_ms:.1f} | {res.peak_rss_mib:.0f}"
-                     if group == "all" else " | | | | ")
+                     f"{res.p50_ms:.1f} | {res.p95_ms:.1f} | {res.cold_start_ms:.1f} | {res.peak_rss_mib:.0f}"
+                     if group == "all" else " | | | | | ")
             lines.append(f"| {name} | {group} | {m.n} | {_pct(m.recall_at_5)} | "
                          f"{_pct(m.recall_at_10)} | {_pct(m.mrr_at_10)} | "
                          f"{_pct(m.exact_locator_at_1)} | {extra} |")
     chosen, verdicts = decision
     lines.append("")
+    lines.append(f"Scored window k={k}. Scope controls measure eligibility and outside-target exclusion only.")
+    for name in sorted(results):
+        result = results[name]
+        modes = ", ".join(result.retrieval_modes)
+        fusion = f", fusion {result.fusion[0]} {result.fusion[1]}" if result.fusion else ""
+        lines.append(f"- {name} actual retrieval: {modes}{fusion}")
     lines.append(f"Default (EVALUATION-PROTOCOL §2.3): **{chosen}**")
     if not verdicts:
         lines.append("- no candidate arm ran; lexical stays the default")
@@ -530,11 +579,12 @@ def render_table(results: Mapping[str, ArmResult], decision: tuple[str, list[Ver
 
 def render_rows(results: Mapping[str, ArmResult]) -> str:
     """Per-row lines for dev tuning; never used with --aggregate-only."""
-    lines = ["| arm | row | subgroup | rank | loc@1 | passed | leaked | ms |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = ["| arm | row | subgroup | expected | scope state | candidates | rank | loc@1 | passed | leaked | ms |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for name in sorted(results):
         for s in results[name].rows:
-            lines.append(f"| {name} | {s.id} | {s.subgroup} | {s.rank or '-'} | "
+            lines.append(f"| {name} | {s.id} | {s.subgroup} | {s.outcome} | "
+                         f"{s.scope_state or '-'} | {s.candidates_returned} | {s.rank or '-'} | "
                          f"{'y' if s.locator else ''} | {'y' if s.passed else 'n'} | "
                          f"{s.leaked} | {s.latency_ms:.1f} |")
     return "\n".join(lines)
@@ -603,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
             raise
         print("retrieval_benchmark: an arm failed", file=sys.stderr)
         return 2
-    decision = default_decision(results)
+    decision = default_decision(results, k=args.k)
     print(render_table(results, decision, k=args.k))
     if not args.aggregate_only:
         print()

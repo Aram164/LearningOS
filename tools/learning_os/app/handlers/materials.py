@@ -2470,6 +2470,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             source_id=source_filter,
             material=material_filter,
             expected_observations_arg=expected_raw,
+            mode=req.get("mode"),
         )
     except ObservationsChanged as exc:
         # The store owns the observation; the operation owns the refusal site,

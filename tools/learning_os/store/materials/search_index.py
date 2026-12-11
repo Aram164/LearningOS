@@ -27,9 +27,10 @@ import stat
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
+from typing import Literal
 
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused
 from learning_os.domain.material_refs import unit_routes
@@ -56,6 +57,19 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
+from learning_os.store.materials.semantic_index import (
+    DensePage,
+    SemanticStatus,
+    open_semantic_index,
+)
+from learning_os.store.materials.semantic_model import QUERY_PREFIX, ModelUnavailable, model_dir
+from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
+
+RetrievalMode = Literal["lexical", "semantic", "hybrid"]
+Fusion = tuple[Literal["rrf", "convex"], float]
+DEFAULT_RETRIEVAL_MODE: RetrievalMode = "lexical"
+FUSION: Fusion = ("rrf", 60)
+_FUSION_K = 50
 
 __all__ = [
     "DEFAULT_SEARCH_LIMIT",
@@ -656,6 +670,7 @@ class SearchHit:
     pages_total: int = 0
     span_pages: str = ""
     blocks: list[dict[str, object]] = field(default_factory=list)
+    channels: list[str] = field(default_factory=lambda: ["lexical"])
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -678,6 +693,7 @@ class SearchHit:
             "span_pages": self.span_pages,
             # R3.1 / D-R3-5: where a label is printed, never which values
             # belong to it; never input to claim admission.
+            "channels": self.channels,
             "blocks": self.blocks,
             "block_attribution": BLOCK_ATTRIBUTION if self.blocks else None,
         }
@@ -699,6 +715,8 @@ class SearchResult:
     scope: dict[str, object] | None = None
     observations_sha256: str | None = None
     structure_coverage: dict[str, object] | None = None
+    retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = "lexical"
+    semantic_index_status: SemanticStatus | Literal["not-requested"] = "not-requested"
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -710,6 +728,8 @@ class SearchResult:
             "hits": self.hits,
         }
         if self.status == "ok":
+            out["retrieval_mode"] = self.retrieval_mode
+            out["semantic_index_status"] = self.semantic_index_status
             out["fingerprint"] = self.fingerprint or ""
             out["freshness"] = self.freshness or {
                 "matches_text_cache": True,
@@ -2165,7 +2185,128 @@ def _observations_digest(observations: Mapping[str, object]) -> str:
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
-def _query_fts_hits(
+@dataclass(frozen=True)
+class _PageCandidate:
+    sha256: str
+    page_no: int
+    score: float
+    rowid: int | None = None
+    fts_expression: str | None = None
+    dense: DensePage | None = None
+
+    @property
+    def key(self) -> tuple[str, int]:
+        return self.sha256, self.page_no
+
+    @property
+    def channels(self) -> list[str]:
+        channels = ["lexical"] if self.rowid is not None else []
+        if self.dense is not None:
+            channels.append("semantic")
+        return channels
+
+
+def _rank_lexical_pages(
+    cur: sqlite3.Cursor,
+    clean_query: str,
+    extra_names: Sequence[str],
+    allowed_shas: set[str] | None,
+    dead_shas: set[str],
+) -> tuple[list[_PageCandidate], bool]:
+    """Run the same tiered lexical scan over the eligible page rows."""
+    where_parts = ["material_fts MATCH ?"]
+    filter_params: list[str] = []
+    if allowed_shas is not None:
+        sorted_allowed = sorted(allowed_shas)
+        where_parts.append(f"sha256 IN ({', '.join('?' for _ in sorted_allowed)})")
+        filter_params.extend(sorted_allowed)
+    if dead_shas:
+        sorted_dead = sorted(dead_shas)
+        where_parts.append(f"sha256 NOT IN ({', '.join('?' for _ in sorted_dead)})")
+        filter_params.extend(sorted_dead)
+
+    rank_sql = (
+        f"SELECT rowid, sha256, page_no, bm25(material_fts) AS score "
+        f"FROM material_fts WHERE {' AND '.join(where_parts)} "
+        f"ORDER BY rank, sha256, page_no LIMIT ?;"
+    )
+
+    ranked: list[_PageCandidate] = []
+    seen: set[tuple[str, int]] = set()
+    for _tier, expression in build_tiered_queries(clean_query, extra_names):
+        cur.execute(rank_sql, (expression, *filter_params, SCAN_PAGE_CAP + 1))
+        for rowid, sha, page, score in cur.fetchall():
+            candidate = _PageCandidate(str(sha), int(page), float(score), int(rowid), expression)
+            if candidate.key in seen:
+                continue
+            if len(ranked) == SCAN_PAGE_CAP:
+                return ranked, True
+            seen.add(candidate.key)
+            ranked.append(candidate)
+    return ranked, False
+
+
+def _normalized_channel(scores: dict[tuple[str, int], float]) -> dict[tuple[str, int], float]:
+    if not scores:
+        return {}
+    low, high = min(scores.values()), max(scores.values())
+    if high == low:
+        return dict.fromkeys(scores, 1.0)
+    return {key: (score - low) / (high - low) for key, score in scores.items()}
+
+
+def _fused_pages(
+    lexical: list[_PageCandidate], dense: list[DensePage], fusion: Fusion,
+) -> list[_PageCandidate]:
+    """Fuse the channel leads, then keep the remaining distinct lexical pages in order."""
+    lex_rank = {page.key: rank for rank, page in enumerate(lexical[:_FUSION_K], 1)}
+    dense_by_key = {(page.sha256, page.page_no): page for page in dense}
+    dense_rank = {key: rank for rank, key in enumerate(dense_by_key, 1)}
+    lex_by_key = {page.key: page for page in lexical}
+    channel_union = lex_rank.keys() | dense_rank.keys()
+
+    method, parameter = fusion
+    if method == "rrf":
+        scores = {
+            key: (1 / (parameter + lex_rank[key]) if key in lex_rank else 0)
+            + (1 / (parameter + dense_rank[key]) if key in dense_rank else 0)
+            for key in channel_union
+        }
+    else:
+        lexical_score = _normalized_channel({key: -lex_by_key[key].score for key in lex_rank})
+        dense_score = _normalized_channel({key: page.score for key, page in dense_by_key.items()})
+        scores = {key: parameter * dense_score.get(key, 0) + (1 - parameter) * lexical_score.get(key, 0)
+                  for key in channel_union}
+    ordered = sorted(channel_union, key=lambda key: (-scores[key], lex_rank.get(key, 10**9), *key))
+    top = [
+        replace(lex_by_key[key], score=scores[key], dense=dense_by_key.get(key))
+        if key in lex_by_key else _PageCandidate(*key, scores[key], dense=dense_by_key[key])
+        for key in ordered
+    ]
+    return top + [page for page in lexical if page.key not in channel_union]
+
+
+def _dense_candidates(
+    repo_root: Path, query: str, allowed: set[str], dead: set[str],
+) -> tuple[SemanticStatus, list[DensePage], str | None]:
+    status, index = open_semantic_index(repo_root)
+    if index is None:
+        return status, [], None
+    try:
+        embedder = query_embedder(model_dir())
+        if not (allowed & index.docs) - dead:
+            return "current", [], index.identity
+        [vector] = embedder.embed([QUERY_PREFIX + query])
+        return "current", index.dense_pages(allowed, dead, vector, k=_FUSION_K), index.identity
+    except ModelUnavailable:
+        return "model-missing", [], None
+    except (RuntimeUnavailable, ImportError):
+        return "runtime-missing", [], None
+    except (OSError, sqlite3.Error, ValueError):
+        return "stale", [], None
+
+
+def _query_hits(
     reader: IndexReader,
     repo_root: Path,
     clean_query: str,
@@ -2182,8 +2323,12 @@ def _query_fts_hits(
     live_paths: Mapping[str, str],
     preferred_paths: Mapping[str, str] | None = None,
     scope_paths: set[str] | None = None,
+    *,
+    retrieval_mode: RetrievalMode | Literal["lexical-fallback"],
+    dense: list[DensePage],
+    fusion: Fusion,
 ) -> tuple[bool, bool, list[dict[str, object]], str]:
-    """Run tiered FTS5 queries, group pages by outline section, page over groups.
+    """Rank eligible pages, group by outline section, and page over groups.
 
     One scan of at most ``SCAN_PAGE_CAP`` candidate pages, whatever the
     window, so groups and their order are identical at every offset. A group
@@ -2213,52 +2358,30 @@ def _query_fts_hits(
     con.set_progress_handler(_progress_handler, step_interval)
     cur = con.cursor()
 
-    where_parts = ["material_fts MATCH ?"]
-    filter_params: list[str] = []
-    if allowed_shas is not None:
-        sorted_allowed = sorted(allowed_shas)
-        where_parts.append(f"sha256 IN ({', '.join('?' for _ in sorted_allowed)})")
-        filter_params.extend(sorted_allowed)
-    if dead_shas:
-        sorted_dead = sorted(dead_shas)
-        where_parts.append(f"sha256 NOT IN ({', '.join('?' for _ in sorted_dead)})")
-        filter_params.extend(sorted_dead)
-
-    rank_sql = (
-        f"SELECT rowid, sha256, page_no, bm25(material_fts) AS score "
-        f"FROM material_fts WHERE {' AND '.join(where_parts)} "
-        f"ORDER BY rank, sha256, page_no LIMIT ?;"
-    )
     snippet_sql = (
         "SELECT snippet(material_fts, 0, '[', ']', ' … ', 20) "
         "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
     )
 
-    raw_candidates: list[tuple[int, str, int, float, str]] = []
-    seen_keys: set[tuple[str, int]] = set()
     block_terms = _content_words(normalize_query_terms(clean_query))
-
     try:
-        for _tier_name, fts_expr in build_tiered_queries(clean_query, extra_names):
-            if len(raw_candidates) > SCAN_PAGE_CAP:
-                break
-            cur.execute(rank_sql, (fts_expr, *filter_params, SCAN_PAGE_CAP + 1))
-            for row in cur.fetchall():
-                rowid, sha, page_no, score = int(row[0]), str(row[1]), int(row[2]), float(row[3])
-                key = (sha, page_no)
-                if key not in seen_keys:
-                    seen_keys.add(key)
-                    raw_candidates.append((rowid, sha, page_no, score, fts_expr))
-                    if len(raw_candidates) > SCAN_PAGE_CAP:
-                        break
-        scan_truncated = len(raw_candidates) > SCAN_PAGE_CAP
-        candidates = raw_candidates[:SCAN_PAGE_CAP]
+        if retrieval_mode == "semantic":
+            candidates = [_PageCandidate(page.sha256, page.page_no, page.score, dense=page) for page in dense]
+            scan_truncated = False
+        else:
+            candidates, scan_truncated = _rank_lexical_pages(
+                cur, clean_query, extra_names, allowed_shas, dead_shas,
+            )
+            if retrieval_mode == "hybrid":
+                candidates = _fused_pages(candidates, dense, fusion)
+                scan_truncated = scan_truncated or len(candidates) > SCAN_PAGE_CAP
+                candidates = candidates[:SCAN_PAGE_CAP]
 
         outlines: dict[str, OutlineRecord] = {}
-        groups: dict[tuple[str, int], list[tuple[int, str, int, float, str]]] = {}
+        groups: dict[tuple[str, int], list[_PageCandidate]] = {}
         located: dict[tuple[str, int], tuple[int | None, str | None]] = {}
         for candidate in candidates:
-            sha, page_no = candidate[1], candidate[2]
+            sha, page_no = candidate.key
             outline = outlines.get(sha)
             if outline is None:
                 outline = load_outline(repo_root, sha)
@@ -2292,10 +2415,16 @@ def _query_fts_hits(
             ordered_keys[offset : offset + limit], start=offset + 1
         ):
             members = groups[group_key]
-            rowid, sha, page_no, score, fts_expr = members[0]
-            cur.execute(snippet_sql, (fts_expr, rowid))
-            snip_row = cur.fetchone()
-            snippet_text = str(snip_row[0]) if snip_row and snip_row[0] is not None else ""
+            best = members[0]
+            sha, page_no = best.key
+            snippet_text = ""
+            if best.rowid is not None:
+                cur.execute(snippet_sql, (best.fts_expression, best.rowid))
+                snip_row = cur.fetchone()
+                if snip_row and snip_row[0] is not None:
+                    snippet_text = str(snip_row[0])
+            elif best.dense is not None:
+                snippet_text = best.dense.snippet(repo_root)
             doc_rec = reader.docs.get(sha)
             material_rel = (
                 (preferred_paths or {}).get(sha)
@@ -2304,13 +2433,13 @@ def _query_fts_hits(
             )
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
-            listed = sorted(member[2] for member in members[:MAX_GROUP_PAGES])
+            listed = sorted(member.page_no for member in members[:MAX_GROUP_PAGES])
             hit = SearchHit(
                 rank=rank_idx,
                 sha256=sha,
                 page=page_no,
                 snippet=snippet_text,
-                score=round(score, 4),
+                score=round(best.score, 4),
                 material=material_rel,
                 title=derive_title_from_material(material_rel, sha),
                 is_mapped=len(sha_bindings) > 0,
@@ -2333,6 +2462,7 @@ def _query_fts_hits(
                 pages_total=len(members),
                 span_pages=span_pages_for(page_no, listed),
                 blocks=hit_blocks(reader.page_blocks(sha, page_no), block_terms),
+                channels=best.channels,
             )
             hits.append(hit.to_dict())
         return has_more, scan_truncated, hits, grouping_digest
@@ -2362,6 +2492,9 @@ def execute_search(
     source_id: str | None = None,
     material: str | None = None,
     expected_observations_arg: str | None = None,
+    *,
+    mode: RetrievalMode | None = None,
+    fusion: Fusion | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -2377,6 +2510,8 @@ def execute_search(
     scope, or the grouping outlines moved in between.
     """
     clean_query = _validate_search_request(query, limit, offset)
+    requested_mode = mode or DEFAULT_RETRIEVAL_MODE
+    fusion = FUSION if fusion is None else fusion
     expected_observations = None
     if offset:
         raw_expected = expected_observations_arg
@@ -2470,7 +2605,23 @@ def execute_search(
                 for sha, rel in preferred_paths.items():
                     live.live_paths[sha] = rel
 
+        retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = requested_mode
+        semantic_status: SemanticStatus | Literal["not-requested"] = "not-requested"
+        dense: list[DensePage] = []
+        semantic_identity = None
+        if requested_mode != "lexical":
+            semantic_status, dense, semantic_identity = _dense_candidates(
+                repo_root, clean_query, set(reader.docs) if allowed_shas is None else allowed_shas,
+                effective_dead,
+            )
+            if semantic_status != "current":
+                retrieval_mode = "lexical-fallback"
+
         observations: dict[str, object] = {
+            "requested_mode": requested_mode,
+            "retrieval_mode": retrieval_mode,
+            "fusion": fusion if requested_mode == "hybrid" else None,
+            "semantic_identity": semantic_identity,
             "fingerprint": reader.meta["fingerprint"],
             "query": clean_query,
             "unit": unit_id or "",
@@ -2514,7 +2665,7 @@ def execute_search(
             grouping_digest = _observations_digest({"groups": []})
         else:
             try:
-                has_more, scan_truncated, hits, grouping_digest = _query_fts_hits(
+                has_more, scan_truncated, hits, grouping_digest = _query_hits(
                     reader=reader,
                     repo_root=repo_root,
                     clean_query=clean_query,
@@ -2531,6 +2682,9 @@ def execute_search(
                     live_paths=live.live_paths,
                     preferred_paths=preferred_paths,
                     scope_paths=scope_paths,
+                    retrieval_mode=retrieval_mode,
+                    dense=dense,
+                    fusion=fusion,
                 )
             except GenerationError as err:
                 return SearchResult(
@@ -2558,6 +2712,8 @@ def execute_search(
             scan_truncated=scan_truncated,
             scope=scope_block,
             observations_sha256=observed_digest,
+            retrieval_mode=retrieval_mode,
+            semantic_index_status=semantic_status,
             # Over the documents this answer searched, not the whole index.
             structure_coverage=reader.structure_coverage(
                 allowed_shas

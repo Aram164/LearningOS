@@ -49,6 +49,36 @@
         "envelope_owned": false
       }
     },
+    "mode": {
+      "type": "string",
+      "description": "retrieval mode (default: configured default)",
+      "x-los-cli": {
+        "flags": [
+          "--mode"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": [
+          "lexical",
+          "semantic",
+          "hybrid"
+        ],
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "enum": [
+        "lexical",
+        "semantic",
+        "hybrid"
+      ]
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,

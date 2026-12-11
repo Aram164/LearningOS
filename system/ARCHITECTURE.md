@@ -232,6 +232,7 @@ repository/
 │   ├── dossiers/           semantic dossiers owned by los dossier
 │   ├── derived-state/      derived state caches owned by learning_os.store.derived
 │   ├── material-search/    SQLite FTS5 index owned by tools/material_search.py
+│   ├── material-semantic/  dense embedding index owned by tools/build_material_semantic_index.py
 │   └── material-outlines/  PDF outline sections owned by tools/material_outline.py
 ├── bases/                  installed Obsidian Bases shelves (ADR-006); gitignored
 ├── boards/                 editable JSON Canvas working boards owned by the UI (P2/P3); gitignored like bases/, included in backups

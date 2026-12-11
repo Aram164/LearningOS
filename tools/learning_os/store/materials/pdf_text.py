@@ -2,11 +2,52 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
-from typing import TYPE_CHECKING
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from pypdf import PdfReader
+
+CACHE_EXTRACTOR = "pdftotext+pypdf"
+
+
+def cache_page_path(cache_dir: Path, sha: str, page: int) -> Path:
+    return cache_dir / sha / f"pp-{page:04d}.txt"
+
+
+def cache_index_path(cache_dir: Path, sha: str) -> Path:
+    return cache_dir / sha / "index.json"
+
+
+def cache_index(cache_dir: Path, sha: str) -> dict[str, object] | None:
+    """Read the index record for the requested cache digest."""
+    try:
+        record: object = json.loads(cache_index_path(Path(cache_dir), sha).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("sha256") != sha:
+        return None
+    return cast("dict[str, object]", record)
+
+
+def page_hashes(
+    cache_dir: Path, sha: str, pages: int, *, validate_utf8: bool = False,
+) -> list[str] | None:
+    """Hash the cached pages in physical order, or reject an unreadable entry."""
+    hashes = []
+    for page in range(1, pages + 1):
+        path = cache_page_path(cache_dir, sha, page)
+        try:
+            data = path.read_bytes()
+            if validate_utf8:
+                data.decode("utf-8")
+        except (OSError, UnicodeError):
+            return None
+        hashes.append(hashlib.sha256(data).hexdigest())
+    return hashes
 
 
 class PDFTextError(ValueError):

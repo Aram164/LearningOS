@@ -4940,6 +4940,23 @@
    },
    {
     "action": "store",
+    "choices": [
+     "hybrid",
+     "lexical",
+     "semantic"
+    ],
+    "default_repr": "None",
+    "dest": "mode",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--mode"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
     "choices": null,
     "default_repr": "None",
     "dest": "module",
@@ -11418,7 +11435,7 @@
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
   "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
-  "material.search.schema.json": "4dfc12a66dbace07e232c3cccc33a4f1679912f06eefc064078c2509861894d3",
+  "material.search.schema.json": "aa93e29bc7b2466af8fd2b474913b7a9543e3676e02939791bd86b2ff7c27604",
   "material.span.schema.json": "3d51722b76fb6d7e999a4a7ee7b4c0a318207c2c8c4e47d21975a88040475244",
   "material.study-span.schema.json": "1319ccf1d553611eb5435fcf06c6984806dd495e4d2729e61e1674973311f262",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",

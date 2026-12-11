@@ -1758,6 +1758,13 @@ class _Visitor(ast.NodeVisitor):
                 primitive = _subprocess_mutation_primitive(self._rel, node, env)
             elif orig_name in _WRITE_HELPERS or func.id in _WRITE_HELPERS:
                 primitive = orig_name if orig_name in _WRITE_HELPERS else func.id
+        if primitive == "sqlite3.connect":
+            database = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "database"), None,
+            )
+            # This exact SQLite database name is process memory, even with URI parsing.
+            if isinstance(database, ast.Constant) and database.value == ":memory:":
+                primitive = None
         if primitive is not None:
             self._record(primitive, node)
         if not getattr(node, "_los_synthetic", False):
@@ -1872,10 +1879,17 @@ def _scan_static_tree(
             )
         for lineno, message in sorted(set(visitor.refusals)):
             unmediated_failures.append(f"A2 {rel}:{lineno}: {message}")
+        read_only_sqlite = (
+            _read_only_sqlite_lines(rel, tree)
+            if rel not in declared and any(sig.endswith("::sqlite3.connect") for sig, _ in visitor.hits)
+            else set()
+        )
         if visitor.hits:
             writer_modules.add(rel)
         if rel not in declared:
             for signature, lineno in visitor.hits:
+                if signature.endswith("::sqlite3.connect") and lineno in read_only_sqlite:
+                    continue
                 undeclared_counts[signature] += 1
                 first_seen.setdefault(signature, (rel, lineno))
 
@@ -3852,6 +3866,28 @@ class _SiteVisitor(_Visitor):
         self.sites.append((primitive, node, self._scope_nodes[-1] if self._scope_nodes else None))
 
 
+def _sqlite_uri_enabled(call: ast.Call) -> bool:
+    return any(kw.arg == "uri" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+               for kw in call.keywords)
+
+
+def _read_only_sqlite_lines(rel: str, tree: ast.Module) -> set[int]:
+    analysis = _ModuleWriteSites(rel, tree, lambda _module: None)
+    visitor = _SiteVisitor(rel)
+    visitor.visit(tree)
+    by_line: dict[int, bool] = {}
+    for primitive, call, scope_node in visitor.sites:
+        if primitive != "sqlite3.connect":
+            continue
+        scope = analysis.expr_scope_of.get(id(call)) or analysis.scopes.get(scope_node, analysis.module)
+        values = analysis.site_values(primitive, call, scope)
+        proven = _sqlite_uri_enabled(call) and bool(values) and all(
+            isinstance(value, _ReadOnlySQLite) for value in values
+        )
+        by_line[call.lineno] = by_line.get(call.lineno, True) and proven
+    return {line for line, proven in by_line.items() if proven}
+
+
 _SUBTREE_WRITE_PRIMITIVES = frozenset({
     "rename", "replace", "os.rename", "os.replace", "os.renames", "rename_noreplace",
     "shutil.move", "shutil.rmtree", "os.rmdir", "rmdir", "os.removedirs",
@@ -3956,10 +3992,7 @@ def check_declared_write_sites(root: Path, effects: dict[str, dict]) -> list[str
                 analysis.scopes.get(scope_node, analysis.module) if scope_node else analysis.module
             )
             for value in analysis.site_values(primitive, call, scope):
-                if isinstance(value, _ReadOnlySQLite) and primitive == "sqlite3.connect" and any(
-                    kw.arg == "uri" and isinstance(kw.value, ast.Constant) and kw.value.value is True
-                    for kw in call.keywords
-                ):
+                if isinstance(value, _ReadOnlySQLite) and primitive == "sqlite3.connect" and _sqlite_uri_enabled(call):
                     continue
                 problem: str | None = None
                 if isinstance(value, _BadTraversal):
@@ -4135,6 +4168,37 @@ def test_whole_pdf_layout_only_reads_stdin_and_writes_stdout():
     assert not _is_readonly_other_subprocess(
         "tools/other.py", [ast.Constant(arg) for arg in command], {},
     )
+
+
+@pytest.mark.parametrize(("database", "writes"), [
+    ('":memory:"', False),
+    ('"db/:memory:"', True),
+    ('"file::memory:"', True),
+    ('path', True),
+])
+def test_sqlite_memory_only_exception_requires_exact_literal(database, writes):
+    visitor = _SiteVisitor("tools/example.py")
+    visitor.visit(ast.parse(f"import sqlite3\nsqlite3.connect(database={database})"))
+    assert bool(visitor.sites) is writes
+
+
+@pytest.mark.parametrize(("mode", "uri", "writes"), [
+    ("ro", True, False),
+    ("ro", False, True),
+    ("rw", True, True),
+    ("rwc", True, True),
+])
+def test_undeclared_sqlite_reader_requires_proved_read_only_uri(tmp_path, mode, uri, writes):
+    module = tmp_path / "tools" / "reader.py"
+    module.parent.mkdir()
+    module.write_text(
+        "import sqlite3\ndef open_db(path):\n"
+        f"    uri = path.resolve().as_uri() + '?mode={mode}'\n"
+        f"    return sqlite3.connect(uri, uri={uri})\n",
+        encoding="utf-8",
+    )
+    failures = scan_tools_census(tmp_path, {}, [])
+    assert bool(failures) is writes, failures
 
 
 def _synthetic_effects(tmp_path: Path) -> tuple[Path, dict]:

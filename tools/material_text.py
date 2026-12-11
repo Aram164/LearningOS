@@ -88,10 +88,16 @@ from learning_os.store.fs import (  # noqa: E402
     atomic_write_bytes_exclusive,
     atomic_write_text_exclusive,
 )
+from learning_os.store.materials.pdf_text import (  # noqa: E402
+    CACHE_EXTRACTOR,
+)
+from learning_os.store.materials.pdf_text import cache_index as cache_index  # noqa: E402
+from learning_os.store.materials.pdf_text import cache_index_path as _index_path  # noqa: E402
+from learning_os.store.materials.pdf_text import page_hashes as _page_hashes  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 CACHE_DIR = REPO / "generated" / TEXT_CACHE_TOP_DIR
-EXTRACTOR = "pdftotext+pypdf"
+EXTRACTOR = CACHE_EXTRACTOR
 
 #: Per-digest derived nodes for the default cache (SPEC §14, D-12): one
 #: node per cached digest, so one material's re-extraction never
@@ -193,41 +199,6 @@ def _stage_extracted_entry(
             staging.unlink(missing_ok=True)
         elif staging.is_dir():
             shutil.rmtree(staging, ignore_errors=True)
-
-
-def _index_path(cache: Path, digest: str) -> Path:
-    return cache / digest / "index.json"
-
-
-def cache_index(cache_dir: Path, digest: str) -> dict | None:
-    """Read a digest's cache index; None when absent, corrupt, or mismatched.
-
-    The one reader for this format — the summary promoter uses it rather
-    than re-parsing, so the two cannot drift apart.
-    """
-    try:
-        record = json.loads(_index_path(Path(cache_dir), digest).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(record, dict) or record.get("sha256") != digest:
-        return None
-    return record
-
-
-def _page_path(cache: Path, digest: str, page: int) -> Path:
-    return cache / digest / f"pp-{page:04d}.txt"
-
-
-def _page_hashes(cache: Path, digest: str, pages: int) -> list[str] | None:
-    """sha256 per page file, in order; None when any page is unreadable."""
-    hashes = []
-    for page in range(1, pages + 1):
-        try:
-            data = _page_path(cache, digest, page).read_bytes()
-        except OSError:
-            return None
-        hashes.append(hashlib.sha256(data).hexdigest())
-    return hashes
 
 
 def _index_valid(cache: Path, digest: str, pages: int) -> bool:

@@ -50,3 +50,7 @@ def test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names():
     }
     assert seeds_in_text(concepts, "What is conditional probability?") == ["concept-conditional"]
     assert resolve_seeds(concepts, ["chance", "PROBABILITY"]) == (["concept-probability"], ["chance"])
+    assert seeds_in_text(concepts, "Chance") == []
+    assert seeds_in_text(concepts, "Chance and conditional probability") == ["concept-conditional"]
+    concepts["concept-probability"]["aliases"].append("Conditional-probability")
+    assert seeds_in_text(concepts, "What is conditional probability?") == []

@@ -1,0 +1,309 @@
+"""Read-only semantic generations over the verified PDF page-text cache."""
+
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import re
+import sqlite3
+import threading
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import groupby
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, Protocol
+
+from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
+from learning_os.store.materials import semantic_chunks as policy
+from learning_os.store.materials import semantic_model as model
+from learning_os.store.materials.pdf_text import (
+    CACHE_EXTRACTOR,
+    cache_index,
+    cache_page_path,
+    page_hashes,
+)
+from learning_os.store.private_journal import canonical_json_bytes
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+SemanticStatus = Literal["current", "missing", "stale", "model-missing", "runtime-missing"]
+GENERATION_PREFIX = f"vec-e5small-{model.MODEL_REVISION[:8]}-"
+VECTOR_BYTES = model.DIM * 4
+_SHA = re.compile(r"[a-f0-9]{64}\Z")
+_GENERATION = re.compile(re.escape(GENERATION_PREFIX) + r"[a-f0-9]{16}\.sqlite3\Z")
+CacheStats = dict[str, tuple[int, int]]
+
+
+class Embedder(policy.TokenCounter, Protocol):
+    def embed(self, texts: Sequence[str]) -> NDArray[np.float32]: ...
+
+
+class HashEmbedder:
+    """Deterministic word-vector stub for tests that do not load model artifacts."""
+
+    def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+        terms = list(re.finditer(r"\S+", text))
+        return list(range(len(terms))), [(match.start(), match.end()) for match in terms]
+
+    def embed(self, texts: Sequence[str]) -> NDArray[np.float32]:
+        import numpy as np
+
+        matrix = np.zeros((len(texts), model.DIM), dtype=np.float32)
+        for row, text in enumerate(texts):
+            for term in re.findall(r"\w+", text.casefold()):
+                if term in {"query", "passage"}:
+                    continue
+                digest = hashlib.sha256(term.encode()).digest()
+                col = int.from_bytes(digest[:4], "little") % model.DIM
+                matrix[row, col] += 1
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        np.divide(matrix, np.maximum(norms, np.float32(1e-12)), out=matrix)
+        return matrix
+
+
+@dataclass(frozen=True)
+class CacheDocument:
+    sha256: str
+    page_count: int
+    pages_sha256_digest: str
+
+
+@dataclass(frozen=True)
+class IndexIdentity:
+    sha256: str
+    model_chunk_sha256: str
+
+    @property
+    def filename(self) -> str:
+        return f"{GENERATION_PREFIX}{self.sha256[:16]}.sqlite3"
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def encoder_policy() -> dict[str, object]:
+    return {
+        "model_id": model.MODEL_ID,
+        "model_sha256": model.MODEL_SHA256,
+        "revision": model.MODEL_REVISION,
+        "tokenizer_sha256": model.TOKENIZER_SHA256,
+        "pooling": model.POOLING,
+        "normalization": model.NORMALIZE,
+        "query_prefix": model.QUERY_PREFIX,
+        "passage_prefix": model.PASSAGE_PREFIX,
+        "max_tokens": model.MAX_TOKENS,
+        "truncation": model.TRUNCATION,
+        "dimension": model.DIM,
+        "chunks": {
+            "version": policy.CHUNK_POLICY_VERSION,
+            "window": policy.WINDOW,
+            "stride": policy.STRIDE,
+            "min_page_tokens": policy.MIN_PAGE_TOKENS,
+            "whitespace": policy.WHITESPACE,
+        },
+    }
+
+
+def index_identity(docs: Sequence[CacheDocument]) -> IndexIdentity:
+    encoder = encoder_policy()
+    members = sorted((doc.sha256, doc.pages_sha256_digest) for doc in docs)
+    return IndexIdentity(_digest({**encoder, "text_cache": _digest(members)}), _digest(encoder))
+
+
+def get_semantic_base_dir(repo_root: Path) -> Path:
+    return repo_root / "generated" / "material-semantic"
+
+
+def text_cache_dir(repo_root: Path) -> Path:
+    return repo_root / "generated" / TEXT_CACHE_TOP_DIR
+
+
+def cache_stats(cache_dir: Path) -> CacheStats:
+    if not cache_dir.is_dir():
+        return {}
+    stats: CacheStats = {}
+    for entry in cache_dir.iterdir():
+        if not _SHA.fullmatch(entry.name) or entry.is_symlink() or not entry.is_dir():
+            continue
+        record = entry / "index.json"
+        try:
+            if record.is_symlink():
+                continue
+            stat = record.stat()
+            stats[entry.name] = (stat.st_size, stat.st_mtime_ns)
+        except OSError:
+            stats[entry.name] = (-1, -1)
+    return stats
+
+
+def cache_documents(cache_dir: Path, stats: Mapping[str, tuple[int, int]]) -> list[CacheDocument]:
+    docs = []
+    for sha in sorted(stats):
+        record = cache_index(cache_dir, sha)
+        if record is None or record.get("extractor") != CACHE_EXTRACTOR:
+            continue
+        count, recorded = record.get("pages"), record.get("pages_sha256")
+        if type(count) is not int or count < 0 or not isinstance(recorded, list):
+            continue
+        hashes = page_hashes(cache_dir, sha, count, validate_utf8=True)
+        if hashes is not None and hashes == recorded:
+            docs.append(CacheDocument(sha, count, _digest(hashes)))
+    return docs
+
+
+def generation_files(base_dir: Path) -> list[Path]:
+    if not base_dir.is_dir() or base_dir.is_symlink():
+        return []
+    files = []
+    for path in base_dir.iterdir():
+        try:
+            if _GENERATION.fullmatch(path.name) and not path.is_symlink() and path.is_file():
+                files.append((path.stat().st_mtime_ns, path.name, path))
+        except FileNotFoundError:
+            # A concurrent publisher may prune the old generation after the listing.
+            continue
+    return [path for _, _, path in sorted(files, reverse=True)]
+
+
+@contextmanager
+def read_generation(path: Path) -> Iterator[sqlite3.Connection]:
+    uri = path.resolve().as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+@dataclass(frozen=True)
+class DensePage:
+    sha256: str
+    page_no: int
+    char_start: int
+    char_end: int
+    score: float
+
+    def snippet(self, repo_root: Path) -> str:
+        path = cache_page_path(text_cache_dir(repo_root), self.sha256, self.page_no)
+        try:
+            text = policy.collapse_page(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            return ""
+        return text[self.char_start:min(self.char_end, self.char_start + 200)]
+
+
+@dataclass(frozen=True)
+class _DocumentMatrix:
+    positions: list[tuple[int, int, int]]
+    vectors: NDArray[np.float32]
+
+
+@dataclass
+class _MatrixCache:
+    scope_by_sha: dict[str, _DocumentMatrix] = field(default_factory=dict)
+    loaded: set[str] = field(default_factory=set)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+@lru_cache(maxsize=1)
+def _matrix_cache(path: Path, mtime_ns: int) -> _MatrixCache:
+    return _MatrixCache()
+
+
+@dataclass(frozen=True)
+class SemanticIndex:
+    path: Path
+    mtime_ns: int
+    identity: str
+    docs: frozenset[str]
+
+    def _matrices(self, allowed: set[str], dead: set[str]) -> list[tuple[str, _DocumentMatrix]]:
+        import numpy as np
+
+        cache = _matrix_cache(self.path, self.mtime_ns)
+        eligible = (allowed & self.docs) - dead
+        with cache.lock:
+            missing = eligible - cache.loaded
+            if missing:
+                # Only eligible rows reach the matrix, including on cold start.
+                with read_generation(self.path) as con:
+                    rows = con.execute(
+                        "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
+                        "WHERE sha256 IN (SELECT value FROM json_each(?)) "
+                        "AND sha256 NOT IN (SELECT value FROM json_each(?)) "
+                        "ORDER BY sha256, page_no, chunk_id",
+                        (json.dumps(sorted(missing)), json.dumps(sorted(dead))),
+                    )
+                    for sha, group in groupby(rows, key=lambda row: str(row[0])):
+                        positions = []
+                        vectors = []
+                        for _, page, start, end, vector in group:
+                            positions.append((int(page), int(start), int(end)))
+                            vectors.append(bytes(vector))
+                        matrix = np.frombuffer(b"".join(vectors), dtype="<f4").reshape(-1, model.DIM)
+                        cache.scope_by_sha[sha] = _DocumentMatrix(positions, matrix)
+                cache.loaded.update(missing)
+            return [(sha, cache.scope_by_sha[sha]) for sha in sorted(eligible)
+                    if sha in cache.scope_by_sha]
+
+    def dense_pages(
+        self, allowed: set[str], dead: set[str], query: NDArray[np.float32], k: int = 50,
+    ) -> list[DensePage]:
+        """Return the best chunk per page from the eligible scope, ranked by cosine."""
+        ranked: list[DensePage] = []
+        for sha, document in self._matrices(allowed, dead):
+            scores = document.vectors @ query
+            for page_no, chunks in groupby(
+                zip(document.positions, scores, strict=True), key=lambda row: row[0][0]
+            ):
+                (_, start, end), score = max(chunks, key=lambda row: row[1])
+                ranked.append(DensePage(sha, page_no, start, end, float(score)))
+        return heapq.nsmallest(k, ranked, key=lambda row: (-row.score, row.sha256, row.page_no))
+
+
+@lru_cache(maxsize=1)
+def _index_header(
+    path: Path, mtime_ns: int,
+) -> tuple[dict[str, str], CacheStats, frozenset[str]]:
+    with read_generation(path) as con:
+        meta = {str(key): str(value) for key, value in con.execute("SELECT key, value FROM meta")}
+        stats = {str(sha): (int(size), int(mtime))
+                 for sha, size, mtime in con.execute("SELECT sha256, size, mtime_ns FROM cache_records")}
+        docs = frozenset(str(sha) for (sha,) in con.execute("SELECT sha256 FROM docs"))
+    return meta, stats, docs
+
+
+@lru_cache(maxsize=1)
+def _changed_identity(
+    cache_dir: Path, stats: tuple[tuple[str, tuple[int, int]], ...], model_chunk: str,
+) -> str:
+    return index_identity(cache_documents(cache_dir, dict(stats))).sha256
+
+
+def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex | None]:
+    """Report observable freshness without rebuilding or mutating the generation."""
+    try:
+        paths = generation_files(get_semantic_base_dir(repo_root))
+        if not paths:
+            return "missing", None
+        path = paths[0]
+        stamp = path.stat().st_mtime_ns
+        meta, recorded, docs = _index_header(path, stamp)
+        identity = meta["identity"]
+        model_chunk = _digest(encoder_policy())
+        if (meta["model_chunk_identity"] != model_chunk or not _SHA.fullmatch(identity)
+                or path.name != f"{GENERATION_PREFIX}{identity[:16]}.sqlite3"):
+            return "stale", None
+        cache_dir = text_cache_dir(repo_root)
+        live = cache_stats(cache_dir)
+        if live != recorded and _changed_identity(cache_dir, tuple(sorted(live.items())), model_chunk) != identity:
+            return "stale", None
+        return "current", SemanticIndex(path, stamp, identity, docs)
+    except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):
+        return "stale", None

@@ -20,6 +20,12 @@
   reason: "Builds and swaps the disposable SQLite FTS5 material search index cache under generated/."
   witness: static-only
 
+"tools/build_material_semantic_index.py":
+  effect: cache
+  destinations: ["generated/material-semantic/**"]
+  reason: "Builds and atomically publishes the dense page-text index."
+  witness: static-only
+
 "tools/build_materials_tree.py":
   effect: operational
   destinations: ["../materials/**"]

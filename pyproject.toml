@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-xdist>=3", "ruff>=0.16", "import-linter>=2.1", "mypy", "types-PyYAML"]
+dev = ["pytest", "pytest-xdist>=3", "ruff>=0.16", "import-linter>=2.1", "mypy", "types-PyYAML", "numpy>=2.5"]
+semantic = ["onnxruntime>=1.32", "tokenizers>=0.23", "numpy>=2.5"]
 
 [project.scripts]
 los = "los:main"
@@ -106,6 +107,10 @@ files = [
   "tools/learning_os/store/materials/evidence_verify.py",
   "tools/learning_os/store/materials/document_blocks.py",
   "tools/learning_os/store/materials/search_index.py",
+  "tools/learning_os/store/materials/semantic_chunks.py",
+  "tools/learning_os/store/materials/semantic_index.py",
+  "tools/learning_os/store/materials/semantic_model.py",
+  "tools/learning_os/store/materials/semantic_runtime.py",
   "tools/learning_os/store/materials/reading_cards.py",
   "tools/learning_os/store/materials/research_store.py",
   "tools/learning_os/app/handlers/research.py",

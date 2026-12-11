@@ -199,6 +199,8 @@ queries:
     - every ok response carries observations_sha256 over the index fingerprint, the query, the filters, the scope member states, the effective allowed and dead digests and the preferred paths; continuing past offset 0 requires it and a changed observation refuses with exit 3 instead of serving a shifted window
     - discloses text-cache freshness (matches_text_cache and changed_shas) and corpus coverage (documents without text, excluded cache entries, unindexed route materials, and scope_complete) on every ok response; reports unavailable only for index_missing, index_corrupt, or index_incompatible
     - hits carry at most three layout blocks (table, figure, algorithm, statement, heading) on the best page and block_attribution layout-heuristic; ok answers carry structure_coverage over the searched documents; block labels never feed claim admission or evidence status
+    - source eligibility and live material freshness constrain both retrieval channels before ranking
+    - explicit semantic and hybrid modes fall back to lexical retrieval when their local index, model or runtime is unavailable; ok answers expose retrieval_mode and semantic_index_status and hits disclose their channels
   plan.template:
     handler: plan_template
     result: plan-template-v1

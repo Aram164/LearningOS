@@ -191,6 +191,9 @@ directories:
       - path: generated/material-search
         rebuildable: false
         purpose: SQLite FTS5 index owned by tools/material_search.py
+      - path: generated/material-semantic
+        rebuildable: false
+        purpose: dense embedding index owned by tools/build_material_semantic_index.py
       - path: generated/material-outlines
         rebuildable: false
         purpose: PDF outline sections owned by tools/material_outline.py

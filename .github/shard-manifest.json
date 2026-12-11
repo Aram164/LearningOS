@@ -125,6 +125,7 @@
    "tests/test_document_blocks.py",
    "tests/test_research_context.py",
    "tests/test_concept_graph.py",
+   "tests/test_semantic_index.py",
    "tests/test_material_text_cache.py",
    "tests/test_materials_catalogue.py",
    "tests/test_migration_lifecycle.py",

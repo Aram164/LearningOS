@@ -64,6 +64,7 @@ GROUPS: dict[str, list[str]] = {
         "test_document_blocks.py",
         "test_research_context.py",
         "test_concept_graph.py",
+        "test_semantic_index.py",
         "test_material_slices.py",
         "test_material_reading_cards.py",
         "test_reading_origin_promotion.py",

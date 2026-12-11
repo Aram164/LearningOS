@@ -37,6 +37,12 @@
     "has_more": {
       "type": "boolean"
     },
+    "retrieval_mode": {
+      "enum": ["lexical", "semantic", "hybrid", "lexical-fallback"]
+    },
+    "semantic_index_status": {
+      "enum": ["not-requested", "current", "missing", "stale", "model-missing", "runtime-missing"]
+    },
     "fingerprint": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
@@ -415,6 +421,7 @@
           "pages",
           "pages_total",
           "span_pages",
+          "channels",
           "blocks",
           "block_attribution"
         ],
@@ -611,6 +618,13 @@
             "type": "string",
             "pattern": "^pdf (p\\. [0-9]+|pp\\. [0-9]+-[0-9]+)$"
           },
+          "channels": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {"enum": ["lexical", "semantic"]}
+          },
           "blocks": {
             "description": "R3.1 / D-R3-5: at most three layout blocks (caption, numbered statement or heading) on the hit's best page that hold a query word. A label says where it is printed, never which values belong to it; never input to claim admission or evidence status.",
             "type": "array",
@@ -653,5 +667,11 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "ok"}}},
+      "then": {"required": ["retrieval_mode", "semantic_index_status"]}
+    }
+  ]
 }
