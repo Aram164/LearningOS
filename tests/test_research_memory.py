@@ -697,13 +697,15 @@ def test_r1_w10_inspect_verify_primary_staleness_and_promotion_linkage(
     _refused(_los(world, "research-inspect", bad_id, "--json"), code=2, needle="unreadable")
     bad_file.unlink()
 
-    # Check promotion map linkage helper directly on in-memory Repo.
-    from learning_os.app.handlers.research import _promoted_obs_map
+    # Check the linkage helpers directly on an in-memory Repo: a binding
+    # declaration references an observation but does not promote it (R2 C02).
+    from learning_os.app.handlers.research import _canonical_obs_links, _promoted_obs_map
 
     repo = load_repo(world)
     first_note = next(iter(repo.notes.values()))
     monkeypatch.setitem(first_note.meta, "material_analysis", {"research_origins": [{"observation_id": obs_id}]})
-    assert _promoted_obs_map(repo) == {obs_id: [first_note.id]}
+    assert _promoted_obs_map(repo) == {}
+    assert _canonical_obs_links(repo) == {obs_id: {"binding-origin": {first_note.id}}}
 
 
 def test_r1_w11_lifecycle_archived_excluded_by_default(world: Path) -> None:

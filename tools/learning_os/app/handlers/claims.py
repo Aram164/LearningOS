@@ -24,7 +24,10 @@ import yaml
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_content_bound_file
 from learning_os.app.handlers._shared import rewrite_frontmatter as _rewrite_frontmatter
-from learning_os.app.note_claim_admission import resolve_claim_drafts
+from learning_os.app.note_claim_admission import (
+    claim_origin_problems,
+    resolve_claim_drafts,
+)
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.claim_epistemics import (
@@ -164,6 +167,22 @@ def _load_draft_file(path: str, digest: object) -> dict[str, object]:
     return data
 
 
+def _claim_schema_problems(root: Path, claims: Sequence[Mapping[str, object]]) -> list[str]:
+    """Validate resolved claims against the note schema's own claim definition."""
+    from learning_os.store.contracts.json_schema import load_definition_validator
+
+    try:
+        validator = load_definition_validator(
+            root / "system/schema/note.schema.json", "claim", format_checker=True)
+    except KeyError:
+        return ["the note schema no longer defines a claim"]
+    problems: list[str] = []
+    for index, claim in enumerate(claims):
+        for error in sorted(validator.iter_errors(claim), key=str):
+            problems.append(f"claims[{index}]: {error.message}")
+    return problems
+
+
 def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str, object]:
     role = str(data.get("role") or "reference")
     binding: dict[str, object] | None = None
@@ -174,7 +193,20 @@ def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str
     except WriteRefused as exc:
         return {"admissible": False, "problems": [str(exc)], "claims": [],
                 "rendered_markdown": None, "canonical_claims": []}
-    problems: list[str] = []
+    # The same pure predicates admission runs: field shape and digests,
+    # relation semantics against the private observation, and the note
+    # schema's own claim definition. The binding was just completed by
+    # resolve_claim_drafts, so the origin declaration check sees the same
+    # record digests the written note will carry. A draft that fails here
+    # would fail at write time; passing here is not a promise about later
+    # source changes.
+    draft_meta: dict[str, object] = {"role": role, "claims": claims}
+    if binding is not None:
+        draft_meta["material_analysis"] = binding
+    problems: list[str] = list(claim_rules.claim_field_problems(
+        draft_meta, binding_required=False))
+    problems.extend(claim_origin_problems(root, binding, claims))
+    problems.extend(_claim_schema_problems(root, claims))
     source_id = data.get("source_id")
     if role == "reference" and source_id is not None:
         for claim in claims:
@@ -253,7 +285,9 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
     if draft is not None and draft["admissible"]:
         next_commands.append(
             "promote a reference note with note-analysis-prepare (claims in the drafts file), "
-            "or create an editable note with note-create carrying the rendered claim blocks")
+            "or create an editable note with note-create carrying the rendered claim blocks; "
+            "the write re-verifies every anchor and origin, so a source change, concurrency "
+            "or missing approval can still refuse it")
     return Result({
         "schema_version": 1,
         "contract": CHECK_CONTRACT,

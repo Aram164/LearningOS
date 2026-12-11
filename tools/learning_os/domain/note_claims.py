@@ -164,6 +164,40 @@ def anchor_digest(anchor: Mapping[str, object]) -> str:
     )
 
 
+def anchor_binding(anchor: Mapping[str, object]) -> dict[str, object]:
+    """Every stored field of an anchor, including the physical path and verifier record.
+
+    ``anchor_sha256`` is the scientific identity and, by R1/R2's accepted
+    decision, excludes ``material_relpath`` and ``admission_verification``.
+    Exempting previously admitted evidence from live re-verification needs
+    more than that identity: it needs the whole binding to be byte-identical,
+    so a changed path or a rewritten verifier record always re-verifies.
+    """
+    return {
+        "anchor_id": anchor.get("anchor_id"),
+        "anchor_sha256": anchor.get("anchor_sha256"),
+        "source_id": anchor.get("source_id"),
+        "material_relpath": anchor.get("material_relpath"),
+        "material_sha256": anchor.get("material_sha256"),
+        "evidence_type": anchor.get("evidence_type"),
+        "normalization_version": anchor.get("normalization_version"),
+        "locator": dict(_mapping(anchor.get("locator"))),
+        "evidence": dict(_mapping(anchor.get("evidence"))),
+        "admission_verification": dict(_mapping(anchor.get("admission_verification"))),
+    }
+
+
+def anchor_binding_bytes(anchor: Mapping[str, object]) -> bytes:
+    """The canonical byte form of :func:`anchor_binding`, for set membership."""
+    return canonical_json_bytes(anchor_binding(anchor))
+
+
+def claim_anchor_bindings(claims: Sequence[Mapping[str, object]]) -> set[bytes]:
+    """Every anchor binding a note's claims carry, in canonical bytes."""
+    return {anchor_binding_bytes(anchor)
+            for claim in claims for anchor in claim_anchors(claim)}
+
+
 def anchor_id_for(digest: str) -> str:
     return "anchor-" + digest[:24]
 
@@ -328,37 +362,49 @@ def append_claims_section(body: str, claims: Sequence[Mapping[str, object]]) -> 
     return body.rstrip() + "\n\n## Claims\n\n" + render_claims_markdown(claims) + "\n"
 
 
-def parse_claim_blocks(body: str) -> tuple[dict[str, list[str]], list[str]]:
-    """``({claim_id: [statement, ...]}, problems)`` from a note body's claim blocks.
+def parse_claim_blocks(
+    body: str,
+) -> tuple[dict[str, list[str]], list[str], set[str]]:
+    """``({claim_id: [statement, ...]}, problems, malformed_ids)`` from a body.
 
-    Each block's first ``> **Statement:** `` line is its statement. A list per
-    id makes a duplicated block visible instead of letting the last one win.
+    A block holds exactly one ``> **Statement:** `` line; every one is
+    counted, so a contradictory second statement is a problem rather than
+    silently ignored. A well-formed block contributes its one statement, so
+    a list per id makes a duplicated block visible instead of letting the
+    last one win. ``malformed_ids`` names blocks that already have a problem
+    of their own, so the caller does not also report them as missing.
     """
     statements: dict[str, list[str]] = {}
     problems: list[str] = []
+    malformed: set[str] = set()
     current: str | None = None
-    statement: str | None = None
+    found: list[str] = []
     for line in body.splitlines():
         begin = _BEGIN_RE.match(line)
         end = _END_RE.match(line)
         if begin:
             if current is not None:
                 problems.append(f"claim block {current} is not closed before {begin.group(1)}")
-            current, statement = begin.group(1), None
+                malformed.add(current)
+            current, found = begin.group(1), []
         elif end:
             if current is None or end.group(1) != current:
                 problems.append(f"claim block end {end.group(1)} has no matching begin")
             else:
-                if statement is None:
-                    problems.append(f"claim block {current} has no statement line")
+                if len(found) != 1:
+                    problems.append(
+                        f"claim block {current} has {len(found)} statement lines; "
+                        "exactly one is required")
+                    malformed.add(current)
                 else:
-                    statements.setdefault(current, []).append(statement)
-            current, statement = None, None
-        elif current is not None and statement is None and line.startswith(STATEMENT_PREFIX):
-            statement = normalize_text(line[len(STATEMENT_PREFIX):])
+                    statements.setdefault(current, []).append(found[0])
+            current, found = None, []
+        elif current is not None and line.startswith(STATEMENT_PREFIX):
+            found.append(normalize_text(line[len(STATEMENT_PREFIX):]))
     if current is not None:
         problems.append(f"claim block {current} is not closed")
-    return statements, problems
+        malformed.add(current)
+    return statements, problems, malformed
 
 
 # ---------------------------------------------------------------------------
@@ -404,14 +450,15 @@ def anchor_problems(anchor: Mapping[str, object], label: str) -> list[str]:
     return problems
 
 
-def claim_problems(meta: Mapping[str, object], body: str) -> list[str]:
-    """Every structural defect of a note's claims, or ``[]``.
+def claim_field_problems(
+    meta: Mapping[str, object], *, binding_required: bool = True
+) -> list[str]:
+    """Every structural defect provable from the frontmatter alone, or ``[]``.
 
-    Checks what the note alone can prove: identities and digests recompute,
-    the statement exists once (rendered into a reference body byte for byte,
-    or equal to its block in an editable note), origins are declared by the
-    binding, and judgments name a well-formed reviewer. Live material bytes,
-    the private store and other notes are checked by their owners.
+    Checks identities and digests recompute, origins are declared by the
+    binding, and judgments and supersession records are well formed. Body
+    text is :func:`claim_body_problems`; live bytes, the private store and
+    other notes are checked by their owners.
     """
     claims = note_claims(meta)
     if "claims" not in meta:
@@ -420,7 +467,8 @@ def claim_problems(meta: Mapping[str, object], body: str) -> list[str]:
     role = meta.get("role", "synthesis")
     if role not in CLAIM_ROLES:
         return [f"role {role!r} cannot own claims (allowed: {', '.join(sorted(CLAIM_ROLES))})"]
-    if role == "reference" and not isinstance(meta.get("material_analysis"), Mapping):
+    if (binding_required and role == "reference"
+            and not isinstance(meta.get("material_analysis"), Mapping)):
         problems.append("a reference note owns claims only through its material_analysis binding")
     seen: set[str] = set()
     origins = research_origin_digests(meta)
@@ -458,6 +506,13 @@ def claim_problems(meta: Mapping[str, object], body: str) -> list[str]:
             if origins.get(obs) != origin.get("observation_record_sha256"):
                 problems.append(f"{label}: origin {obs} is not one of the binding's "
                                 "research_origins at the same record digest")
+        supersedes = claim.get("supersedes_claim")
+        if supersedes is not None and (
+                not isinstance(supersedes, Mapping)
+                or not {"note_id", "claim_id", "claim_sha256"} <= set(supersedes)
+                or set(supersedes) - {"note_id", "claim_id", "claim_sha256", "reason"}):
+            problems.append(f"{label}: supersedes_claim is "
+                            "{note_id, claim_id, claim_sha256[, reason]}")
         for item in assessments(claim):
             kind, method = item.get("reviewer_kind"), item.get("method")
             if kind == "human" and (method != HUMAN_METHOD or item.get("reviewer_id") != HUMAN_REVIEWER_ID):
@@ -466,27 +521,46 @@ def claim_problems(meta: Mapping[str, object], body: str) -> list[str]:
                 problems.append(f"{label}: an agent judgment cannot claim method {method!r}")
             if item.get("assessment_id") != assessment_id_for(item):
                 problems.append(f"{label}: assessment {item.get('assessment_id')} does not match its content")
-    if role == "reference":
+    return problems
+
+
+def claim_body_problems(meta: Mapping[str, object], body: str) -> list[str]:
+    """Every claim-body defect: exactly one block and statement per declared claim.
+
+    Reference and editable notes get the same block rules. A reference note's
+    frozen body must additionally contain its deterministic rendered section
+    once; an extra, repeated or undeclared block is a defect in either role,
+    so a note cannot show a claim its frontmatter does not own.
+    """
+    if "claims" not in meta:
+        return []
+    claims = note_claims(meta)
+    problems: list[str] = []
+    if meta.get("role") == "reference" and claims:
         section = render_claims_markdown(claims)
-        if claims and body.count(section) != 1:
+        if body.count(section) != 1:
             problems.append("the frozen body must contain the rendered claim section "
                             "exactly once (note-analysis-prepare renders it)")
-    else:
-        blocks, block_problems = parse_claim_blocks(body)
-        problems.extend(block_problems)
-        wanted = {str(claim.get("claim_id")): claim.get("statement") for claim in claims}
-        for claim_id, found in blocks.items():
-            if claim_id not in wanted:
-                problems.append(f"the body has a claim block {claim_id} the frontmatter does not declare")
-            elif len(found) != 1:
-                problems.append(f"the body repeats the claim block {claim_id}")
-            elif found[0] != wanted[claim_id]:
-                problems.append(f"claim {claim_id}: the body statement differs from the "
-                                "frontmatter statement")
-        for claim_id in wanted:
-            if claim_id not in blocks:
-                problems.append(f"claim {claim_id} has no claim block in the body")
+    blocks, block_problems, malformed = parse_claim_blocks(body)
+    problems.extend(block_problems)
+    wanted = {str(claim.get("claim_id")): claim.get("statement") for claim in claims}
+    for claim_id, found in blocks.items():
+        if claim_id not in wanted:
+            problems.append(f"the body has a claim block {claim_id} the frontmatter does not declare")
+        elif len(found) != 1:
+            problems.append(f"the body repeats the claim block {claim_id}")
+        elif found[0] != wanted[claim_id]:
+            problems.append(f"claim {claim_id}: the body statement differs from the "
+                            "frontmatter statement")
+    for claim_id in wanted:
+        if claim_id not in blocks and claim_id not in malformed:
+            problems.append(f"claim {claim_id} has no claim block in the body")
     return problems
+
+
+def claim_problems(meta: Mapping[str, object], body: str) -> list[str]:
+    """Every structural defect of a note's claims, or ``[]`` (frontmatter and body)."""
+    return claim_field_problems(meta) + claim_body_problems(meta, body)
 
 
 def semantic_review_display(meta: Mapping[str, object]) -> str:

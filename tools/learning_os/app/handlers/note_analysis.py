@@ -20,6 +20,8 @@ from learning_os.app.gateway import read_structured_file as _read_structured_fil
 from learning_os.app.handlers._shared import NOTES_PREFIX
 from learning_os.app.note_claim_admission import (
     admit_analysis_claims,
+    complete_research_origins,
+    origin_workspaces,
     resolve_claim_drafts,
 )
 from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
@@ -735,6 +737,13 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
     hash, and the stored frontmatter all carry the canonical form.
     """
     binding = _normalize_binding_material_uri(repo, binding)
+    origins = binding.get("research_origins")
+    if origins is not None:
+        # Complete every declaration against the private store, whether or
+        # not the note owns claims: a binding may reference observations that
+        # are not (or not yet) promoted into a claim.
+        completed, _ = complete_research_origins(root, origins)
+        binding["research_origins"] = completed
     analysis["binding"] = binding
     concepts = _canonical_concepts(repo, analysis)
     if concepts is not None:
@@ -782,6 +791,9 @@ def _resolve_note(root: Path, repo, analysis: dict, binding: dict,
             "state": "rough", "authorship": "operator-drafted",
             "semantic_review": "unreviewed",
             "material_analysis": copy.deepcopy(binding)}
+    workspaces = origin_workspaces(root, binding)
+    if workspaces:
+        meta["contexts"] = workspaces
     if concepts:
         meta["concepts"] = list(concepts)
     if analysis.get("claims") is not None:

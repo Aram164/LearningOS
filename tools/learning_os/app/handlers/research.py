@@ -403,30 +403,67 @@ def _raise_for_verify_error(exc: EvidenceVerifyError) -> None:
             raise WriteRefused(exc.message, site="research.capture.material-unsafe-path")
 
 
-def _promoted_obs_map(repo: Repo) -> dict[str, list[str]]:
-    """Canonical notes that promote each private observation (R2 fields).
+def _canonical_obs_links(repo: Repo) -> dict[str, dict[str, set[str]]]:
+    """Canonical relationships per private observation: relation -> note ids.
 
-    A note promotes an observation when its binding declares it in
-    ``material_analysis.research_origins`` or one of its claims names it as
-    ``origin``; both are checked against the store when the note is written.
+    ``binding-origin`` is a note's material-analysis declaration that it
+    references the observation; ``preserves`` and ``derived-from`` are
+    claim-level relationships. Only a claim level is promotion: a binding may
+    cite an observation for an ordinary analysis that owns no claims, and
+    that must not read as a promotion.
     """
-    out: dict[str, list[str]] = {}
+    out: dict[str, dict[str, set[str]]] = {}
+
+    def add(obs_id: object, relation: str, note_id: str) -> None:
+        if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
+            out.setdefault(obs_id, {}).setdefault(relation, set()).add(note_id)
+
     for note_id in sorted(repo.notes):
         meta = repo.notes[note_id].meta
         if not isinstance(meta, Mapping):
             continue
         analysis = meta.get("material_analysis")
         origins = analysis.get("research_origins") if isinstance(analysis, Mapping) else None
-        named = [o.get("observation_id") for o in origins or [] if isinstance(o, Mapping)]
+        for origin in origins if isinstance(origins, list) else []:
+            if isinstance(origin, Mapping):
+                add(origin.get("observation_id"), "binding-origin", note_id)
         claims = meta.get("claims")
         for claim in claims if isinstance(claims, list) else []:
             origin = claim.get("origin") if isinstance(claim, Mapping) else None
             if isinstance(origin, Mapping):
-                named.append(origin.get("observation_id"))
-        for obs_id in named:
-            if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
-                out.setdefault(obs_id, []).append(note_id)
-    return {obs_id: sorted(set(ids)) for obs_id, ids in out.items()}
+                relation = ("preserves" if origin.get("relation") == "preserves"
+                            else "derived-from")
+                add(origin.get("observation_id"), relation, note_id)
+    return out
+
+
+def _promoted_obs_map(repo: Repo) -> dict[str, list[str]]:
+    """Notes that actually preserve each observation as a canonical claim."""
+    return {obs_id: sorted(links["preserves"])
+            for obs_id, links in _canonical_obs_links(repo).items()
+            if links.get("preserves")}
+
+
+def _canonical_status(links: Mapping[str, set[str]] | None) -> str:
+    """The strongest canonical relationship: promotion is claim-level only."""
+    if not links:
+        return "unpromoted"
+    if links.get("preserves"):
+        return "promoted"
+    if links.get("derived-from"):
+        return "derived"
+    return "referenced"
+
+
+def _canonical_link_rows(links: Mapping[str, set[str]] | None) -> list[dict[str, str]]:
+    relations = ("preserves", "derived-from", "binding-origin")
+    return [{"note_id": note_id, "relation": relation}
+            for relation in relations
+            for note_id in sorted((links or {}).get(relation, ()))]
+
+
+def _canonical_links_for(repo: Repo, obs_id: str) -> dict[str, set[str]]:
+    return _canonical_obs_links(repo).get(obs_id, {})
 
 
 def _live_anchor_freshness(
@@ -1029,7 +1066,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         raise ValidationFailed(str(exc), site="research.search.store-unavailable") from exc
 
     repo = ctx.repo()
-    promoted_map = _promoted_obs_map(repo)
+    links_map = _canonical_obs_links(repo)
     include_archived = bool(req.get("include_archived", False))
     source_filter = req.get("source")
     concept_filter = req.get("concept")
@@ -1122,7 +1159,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
             if not all(term in haystack for term in query_terms):
                 continue
 
-        canonical_status = "promoted" if promoted_map.get(obs_id) else "unpromoted"
+        canonical_status = _canonical_status(links_map.get(obs_id))
         matched_hits.append({
             "observation_id": obs_id,
             "statement": cast(str, obs["statement"]),
@@ -1219,6 +1256,7 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                     "occurrence_count": 0,
                     "canonical_status": "unpromoted",
                     "promoted_note_ids": [],
+                    "canonical_links": [],
                     "claim_support": "unchecked",
                     "semantic_review": "unreviewed",
                     "source_identity": [],
@@ -1259,7 +1297,8 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
         raise ValidationFailed(str(exc), site="research.inspect.store-unavailable") from exc
 
     repo = ctx.repo()
-    promoted = _promoted_obs_map(repo).get(obs_id, [])
+    links = _canonical_links_for(repo, obs_id)
+    promoted = sorted(links.get("preserves", set()))
     lifecycle_state, semantic_review = derive_lifecycle_state(events)
 
     source_identities: list[dict[str, object]] = []
@@ -1330,8 +1369,9 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
         "lifecycle_state": lifecycle_state,
         "lifecycle_events": events,
         "occurrence_count": occ_count,
-        "canonical_status": "promoted" if promoted else "unpromoted",
+        "canonical_status": _canonical_status(links),
         "promoted_note_ids": promoted,
+        "canonical_links": _canonical_link_rows(links),
         "claim_support": "unchecked",
         "semantic_review": semantic_review,
         "source_identity": source_identities,

@@ -26,8 +26,11 @@ from gateway_helpers import (
 from repo_builders import LOS, write_minimal_pdf
 from test_research_memory import (
     BOOK,
+    MLE_PDF,
     OTHER_BOOK,
     SRC,
+    WS_DELEGATED,
+    WS_OTHER,
     _los,
     _ok,
     _quote_item,
@@ -112,6 +115,21 @@ def _capture(world: Path, item: dict[str, object] | None = None) -> str:
     res = _ok(_los(world, "research-capture", "--record-json",
                    json.dumps(item or _quote_item()), "--json"))
     return str(res["observation_id"])
+
+
+def _capture_in(world: Path, workspace: str, statement: str) -> str:
+    """Capture one observation in a workspace outside the fixed delegation."""
+    path = world / "system/contracts/delegations/research-observer.yaml"
+    original = path.read_text(encoding="utf-8")
+    delegation = yaml.safe_load(original)
+    path.write_text(yaml.safe_dump(
+        dict(delegation, allowed_workspaces=[WS_DELEGATED, workspace]),
+        sort_keys=False), encoding="utf-8")
+    try:
+        return _capture(world, _quote_item(
+            workspace_id=workspace, statement=statement))
+    finally:
+        path.write_text(original, encoding="utf-8")
 
 
 def _note_meta(world: Path, note_id: str = NOTE_ID) -> tuple[dict, str]:
@@ -781,3 +799,431 @@ def test_r2_validator_catches_hand_edited_claims(world, tmp_path):
         "statement: Expected value weights outcome values."), encoding="utf-8")
     codes = {i.code for i in validate(load_repo(world)) if i.severity == "E"}
     assert "CLAIM-INVALID" in codes
+
+
+# ---------------------------------------------------------------------------
+# C01: physical evidence binding integrity
+# ---------------------------------------------------------------------------
+
+
+EDITABLE_ID = "note-claims-c01"
+EDITABLE_PATH = f"knowledge/notes/mathematics/{EDITABLE_ID}.md"
+
+
+def _editable_claim(world, tmp_path) -> None:
+    created = _create_note(world, tmp_path, EDITABLE_ID, [
+        {"claim_id": "claim-ev-weights", "statement": "Expected value weights outcomes.",
+         "evidence": [_quote_evidence()]}])
+    assert created.returncode == 0, created.stdout + created.stderr
+
+
+def _reference_claim(world, tmp_path, tag: str = "c01") -> str:
+    obs = _capture(world)
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-ev-weights",
+         "origin": {"observation_id": obs, "relation": "preserves"}}], origins=[obs])], tag)
+    return obs
+
+
+def _anchor_view(world: Path, note_id: str = EDITABLE_ID) -> tuple[dict, str]:
+    return _note_meta(world, note_id)
+
+
+def test_r2_c01_changed_material_path_is_reverified(world, tmp_path):
+    """A changed physical binding must not inherit the old anchor's exemption."""
+    _editable_claim(world, tmp_path)
+    before = (world / EDITABLE_PATH).read_bytes()
+
+    # The same bytes under a path that is not a member of the cited source.
+    meta, body = _anchor_view(world)
+    meta["claims"][0]["evidence_anchors"][0]["material_relpath"] = OTHER_BOOK
+    wrong_source = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-wrong-source")
+    assert "source-membership-mismatch" in _error(wrong_source)["message"]
+    assert (world / EDITABLE_PATH).read_bytes() == before
+
+    # The same source, a file whose bytes are not the pinned digest.
+    meta, body = _anchor_view(world)
+    meta["claims"][0]["evidence_anchors"][0]["material_relpath"] = MLE_PDF
+    wrong_bytes = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-wrong-bytes")
+    assert "digest" in _error(wrong_bytes)["message"].lower()
+    assert (world / EDITABLE_PATH).read_bytes() == before
+
+    # Server-owned admission metadata is not a writer's to change.
+    meta, body = _anchor_view(world)
+    meta["claims"][0]["evidence_anchors"][0]["admission_verification"]["checked_at"] = (
+        "2020-01-01T00:00:00Z")
+    metadata = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-metadata")
+    assert "admission metadata" in _error(metadata)["message"]
+    assert (world / EDITABLE_PATH).read_bytes() == before
+
+    # Nor is it excused by moving the physical binding in the same revision.
+    meta, body = _anchor_view(world)
+    anchor = meta["claims"][0]["evidence_anchors"][0]
+    anchor["material_relpath"] = f"{SRC}/book-alias.pdf"
+    anchor["admission_verification"]["checked_at"] = "2020-01-01T00:00:00Z"
+    combined = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-metadata-move")
+    assert "admission metadata" in _error(combined)["message"]
+    assert (world / EDITABLE_PATH).read_bytes() == before
+
+
+def test_r2_c01_unchanged_binding_is_exempt_and_aliases_reverify(world, tmp_path):
+    """An actually unchanged binding keeps its exemption; a byte-identical alias re-verifies."""
+    _editable_claim(world, tmp_path)
+    materials = world.parent / "materials"
+    moved = world.parent / "materials-moved"
+    meta, body = _anchor_view(world)
+    meta["title"] = "Note renamed while materials are away"
+    materials.rename(moved)
+    try:
+        renamed = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-exempt")
+        assert renamed.returncode == 0, (
+            "an unchanged historical anchor must not need live material: "
+            + renamed.stdout + renamed.stderr)
+    finally:
+        moved.rename(materials)
+
+    # A byte-identical path in the same source is a legitimate alias: it is
+    # re-verified rather than exempted, and then accepted.
+    alias_rel = f"{SRC}/book-alias.pdf"
+    alias = materials / alias_rel
+    alias.write_bytes((materials / BOOK).read_bytes())
+    import materials_manifest
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    manifest = materials_manifest.build(materials)
+    manifest["captured"] = "2026-12-11"
+    (world / "records/materials-manifest.yaml").write_text(
+        render_manifest(manifest), encoding="utf-8")
+    meta, body = _anchor_view(world)
+    original_digest = meta["claims"][0]["evidence_anchors"][0]["anchor_sha256"]
+    meta["claims"][0]["evidence_anchors"][0]["material_relpath"] = alias_rel
+    aliased = _revise(world, tmp_path, EDITABLE_ID, meta, body, "c01-alias")
+    assert aliased.returncode == 0, aliased.stdout + aliased.stderr
+    meta, _ = _anchor_view(world)
+    anchor = meta["claims"][0]["evidence_anchors"][0]
+    assert anchor["material_relpath"] == alias_rel
+    assert anchor["anchor_sha256"] == original_digest
+    assert _check(world, "--note", EDITABLE_ID)["claims"][0]["status"][
+        "anchor_verification"] == "text-matched"
+
+
+# ---------------------------------------------------------------------------
+# C02: referenced observations are not promotion
+# ---------------------------------------------------------------------------
+
+
+def _analysis_with_origins_only(world: Path, *, note_id: str, origins: list[str]) -> dict:
+    binding = _binding(world, BOOK, origins=origins)
+    return {
+        "id": note_id, "title": f"Analysis {note_id}",
+        "path": f"knowledge/notes/mathematics/{note_id}.md",
+        "binding": binding,
+        "body": f"# {note_id}\n\nWhat the passage says, in my words.\n",
+    }
+
+
+def test_r2_c02_referenced_origins_are_not_promotion(world, tmp_path):
+    """A binding may cite an observation without promoting a claim; say so."""
+    obs = _capture(world)
+    _promote(world, tmp_path, [_analysis_with_origins_only(
+        world, note_id="note-claims-origin-only", origins=[obs])], "c02-ref")
+    inspect = _ok(_los(world, "research-inspect", obs, "--json"))
+    assert inspect["canonical_status"] == "referenced"
+    assert inspect["promoted_note_ids"] == []
+    assert inspect["canonical_links"] == [
+        {"note_id": "note-claims-origin-only", "relation": "binding-origin"}]
+
+    # The same observation promoted by an actual claim is promotion.
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-ev-weights",
+         "origin": {"observation_id": obs, "relation": "preserves"}}],
+        note_id="note-claims-promoted", origins=[obs])], "c02-promoted")
+    inspect = _ok(_los(world, "research-inspect", obs, "--json"))
+    assert inspect["canonical_status"] == "promoted"
+    assert inspect["promoted_note_ids"] == ["note-claims-promoted"]
+    assert {"note_id": "note-claims-origin-only", "relation": "binding-origin"} in (
+        inspect["canonical_links"])
+
+
+def test_r2_c02_derived_from_is_not_preservation_and_canonical_stands_alone(world, tmp_path):
+    obs = _capture(world)
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-ev-overreach",
+         "statement": "Expected value is the only sound decision rule.",
+         "origin": {"observation_id": obs, "relation": "derived-from"}}],
+        origins=[obs])], "c02-derived")
+    inspect = _ok(_los(world, "research-inspect", obs, "--json"))
+    assert inspect["canonical_status"] == "derived"
+    assert inspect["promoted_note_ids"] == []
+    assert inspect["canonical_links"] == [
+        {"note_id": NOTE_ID, "relation": "derived-from"},
+        {"note_id": NOTE_ID, "relation": "binding-origin"}]
+
+    shutil.rmtree(world.parent / "reading-memory")
+    from learning_os.derive.validation import validate
+    from learning_os.store.loader import load_repo
+
+    assert [i for i in validate(load_repo(world)) if i.severity == "E"] == []
+    assert _check(world, "--note", NOTE_ID)["claims"][0]["status"][
+        "anchor_verification"] == "text-matched"
+
+
+def test_r2_c02_mixed_relations_take_the_strongest_status(world, tmp_path):
+    """One observation cited, derived from and preserved reports all of it."""
+    obs = _capture(world)
+    _promote(world, tmp_path, [_analysis_with_origins_only(
+        world, note_id="note-claims-mix-reference", origins=[obs])], "c02-mix-ref")
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-mix-derived",
+         "statement": "Expected value is the only sound decision rule.",
+         "origin": {"observation_id": obs, "relation": "derived-from"}}],
+        note_id="note-claims-mix-derived", origins=[obs])], "c02-mix-derived")
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-mix-preserves",
+         "origin": {"observation_id": obs, "relation": "preserves"}}],
+        note_id="note-claims-mix-promoted", origins=[obs])], "c02-mix-promoted")
+
+    inspect = _ok(_los(world, "research-inspect", obs, "--json"))
+    assert inspect["canonical_status"] == "promoted"
+    assert inspect["promoted_note_ids"] == ["note-claims-mix-promoted"]
+    links = [(row["note_id"], row["relation"]) for row in inspect["canonical_links"]]
+    assert len(links) == len(set(links))
+    assert set(links) == {
+        ("note-claims-mix-promoted", "preserves"),
+        ("note-claims-mix-derived", "derived-from"),
+        ("note-claims-mix-reference", "binding-origin"),
+        ("note-claims-mix-derived", "binding-origin"),
+        ("note-claims-mix-promoted", "binding-origin"),
+    }
+
+
+# ---------------------------------------------------------------------------
+# C03: complete claim-block validation
+# ---------------------------------------------------------------------------
+
+
+def _claim_block(claim_id: str, statement: str) -> str:
+    return (f"<!-- los-claim:begin id={claim_id} -->\n"
+            f"> **Statement:** {statement}\n"
+            f"<!-- los-claim:end id={claim_id} -->")
+
+
+def test_r2_c03_duplicate_statement_and_extra_blocks_refuse(world, tmp_path):
+    claims = [{"claim_id": "claim-one", "statement": "Expected value weights outcomes.",
+               "evidence": [_quote_evidence()]}]
+    created = _create_note(world, tmp_path, "note-claims-blocks", claims)
+    assert created.returncode == 0, created.stdout + created.stderr
+    meta, body = _note_meta(world, "note-claims-blocks")
+
+    # A second statement line inside the declared block.
+    doubled = body.replace(
+        "> **Statement:** Expected value weights outcomes.",
+        "> **Statement:** Expected value weights outcomes.\n"
+        "> **Statement:** Expected value weights each outcome.")
+    doubled_revise = _revise(world, tmp_path, "note-claims-blocks", meta, doubled, "c03-double")
+    assert "statement lines; exactly one is required" in _error(doubled_revise)["message"]
+
+    # An extra block the frontmatter never declared.
+    extra = body.rstrip("\n") + "\n\n" + _claim_block("claim-extra", "An extra claim.")
+    extra_revise = _revise(world, tmp_path, "note-claims-blocks", meta, extra, "c03-extra")
+    assert "does not declare" in _error(extra_revise)["message"]
+
+    # A block for a declared claim, repeated.
+    repeated = body.rstrip("\n") + "\n\n" + _claim_block(
+        "claim-one", "Expected value weights outcomes.")
+    repeated_revise = _revise(world, tmp_path, "note-claims-blocks", meta, repeated, "c03-repeat")
+    assert "repeats" in _error(repeated_revise)["message"]
+
+
+def test_r2_c03_reference_bodies_get_the_same_block_rules(world, tmp_path):
+    _reference_claim(world, tmp_path, "c03-ref")
+    from learning_os.derive.validation import validate
+    from learning_os.store.loader import load_repo
+
+    path = world / NOTE_PATH
+    original = path.read_text(encoding="utf-8")
+    try:
+        # A second statement inside the rendered claim block.
+        path.write_text(original.replace(
+            "> **Statement:** Expected value weights outcome values by probabilities.",
+            "> **Statement:** Expected value weights outcome values by probabilities.\n"
+            "> **Statement:** A contradictory second statement."),
+            encoding="utf-8")
+        codes = {i.code for i in validate(load_repo(world)) if i.severity == "E"}
+        assert "CLAIM-INVALID" in codes
+
+        # An extra undeclared block after the rendered section.
+        path.write_text(original.rstrip("\n") + "\n\n"
+                        + _claim_block("claim-extra", "An extra claim.") + "\n",
+                        encoding="utf-8")
+        codes = {i.code for i in validate(load_repo(world)) if i.severity == "E"}
+        assert "CLAIM-INVALID" in codes
+    finally:
+        path.write_text(original, encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# C04: draft preflight uses the admission predicates
+# ---------------------------------------------------------------------------
+
+
+def test_r2_c04_draft_rejects_what_admission_rejects(world, tmp_path):
+    obs = _capture(world)
+    reworded = _draft_check(world, tmp_path, {
+        "research_origins": [{"observation_id": obs}],
+        "claims": [{"claim_id": "claim-r", "statement": "A reworded claim that claims to preserve.",
+                    "origin": {"observation_id": obs, "relation": "preserves"}}]}, "c04-preserves")
+    assert reworded["admissible"] is False
+    assert any("preserves" in problem for problem in reworded["problems"])
+
+    unshared = _draft_check(world, tmp_path, {
+        "research_origins": [{"observation_id": obs}],
+        "claims": [{"claim_id": "claim-d", "statement": "An unrelated interpretation.",
+                    "origin": {"observation_id": obs, "relation": "derived-from"},
+                    "evidence": [_quote_evidence(
+                        "Second page with validation score 0.8677", page=2)]}]}, "c04-derived")
+    assert unshared["admissible"] is False
+    assert any("derived-from" in problem for problem in unshared["problems"])
+
+    duplicate = _draft_check(world, tmp_path, {
+        "claims": [
+            {"claim_id": "claim-same", "statement": "Expected value weights outcomes.",
+             "evidence": [_quote_evidence()]},
+            {"claim_id": "claim-same", "statement": "A second statement.",
+             "evidence": [_quote_evidence("Demo study baseline.")]}]}, "c04-duplicate")
+    assert duplicate["admissible"] is False
+    assert any("twice" in problem for problem in duplicate["problems"])
+
+    too_long = _draft_check(world, tmp_path, {
+        "claims": [{"claim_id": "claim-long", "statement": "x" * 2001,
+                    "evidence": [_quote_evidence()]}]}, "c04-schema")
+    assert too_long["admissible"] is False
+    assert too_long["problems"]
+
+
+# ---------------------------------------------------------------------------
+# C05: workspace rediscovery after canonical promotion
+# ---------------------------------------------------------------------------
+
+
+def test_r2_c05_promotion_carries_the_origin_workspace(world, tmp_path):
+    obs = _capture(world)
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-ev-weights",
+         "origin": {"observation_id": obs, "relation": "preserves"}}], origins=[obs])], "c05")
+    meta, _ = _note_meta(world)
+    assert meta["contexts"] == [WS_DELEGATED]
+
+    # A fresh process finds the note by workspace, without its note id.
+    found = _check(world, "--workspace", WS_DELEGATED)
+    assert [row["note_id"] for row in found["claims"]] == [NOTE_ID]
+    elsewhere = _check(world, "--workspace", WS_OTHER)
+    assert elsewhere["claims"] == []
+
+
+def test_r2_c05_multi_origin_promotion_joins_no_workspace_by_itself(world, tmp_path):
+    """Origins from two workspaces must not silently join the note to both."""
+    first = _capture(world)
+    second = _capture_in(world, WS_OTHER, "A second workspace's passage.")
+    _promote(world, tmp_path, [_draft_note(world, [
+        {"claim_id": "claim-mix-first",
+         "origin": {"observation_id": first, "relation": "preserves"}},
+        {"claim_id": "claim-mix-second",
+         "origin": {"observation_id": second, "relation": "preserves"}}],
+        origins=[first, second])], "c05-mixed")
+    meta, body = _note_meta(world)
+    assert "contexts" not in meta
+    assert _check(world, "--workspace", WS_DELEGATED)["claims"] == []
+    assert _check(world, "--workspace", WS_OTHER)["claims"] == []
+
+    # Joining a workspace is deliberate; a governed revise is how a writer does it.
+    meta["contexts"] = [WS_OTHER]
+    revised = _revise(world, tmp_path, NOTE_ID, meta, body, "c05-retag")
+    assert revised.returncode == 0, revised.stdout + revised.stderr
+    found = _check(world, "--workspace", WS_OTHER)
+    assert {row["note_id"] for row in found["claims"]} == {NOTE_ID}
+    # Retagging changes discovery only; both origin declarations survive intact.
+    meta, _ = _note_meta(world)
+    assert [origin["observation_id"] for origin in
+            meta["material_analysis"]["research_origins"]] == [first, second]
+
+
+# ---------------------------------------------------------------------------
+# C06: historical provenance fields
+# ---------------------------------------------------------------------------
+
+
+def test_r2_c06_new_references_must_name_the_real_revision(world, tmp_path):
+    _reference_claim(world, tmp_path, "c06")
+    cited_revision = artifact_revision(world, NOTE_ID)
+    citing = _create_note(world, tmp_path, "note-claims-citing", claim_refs=[
+        {"note_id": NOTE_ID, "claim_id": "claim-ev-weights", "relation": "cites"}])
+    assert citing.returncode == 0, citing.stdout + citing.stderr
+    meta, body = _note_meta(world, "note-claims-citing")
+    assert meta["claim_refs"][0]["source_note_revision"] == cited_revision
+
+    forged = json.loads(json.dumps(meta))
+    forged["claim_refs"].append({
+        "note_id": NOTE_ID, "source_note_revision": cited_revision + 7,
+        "claim_id": "claim-ev-weights",
+        "claim_sha256": meta["claim_refs"][0]["claim_sha256"], "relation": "supports"})
+    refused = _revise(world, tmp_path, "note-claims-citing", forged, body, "c06-revision")
+    assert "revision" in _error(refused)["message"]
+
+    honest = json.loads(json.dumps(meta))
+    honest["claim_refs"].append({
+        "note_id": NOTE_ID, "source_note_revision": cited_revision,
+        "claim_id": "claim-ev-weights",
+        "claim_sha256": meta["claim_refs"][0]["claim_sha256"], "relation": "supports"})
+    accepted = _revise(world, tmp_path, "note-claims-citing", honest, body, "c06-honest")
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+
+
+def test_r2_c06_old_references_stay_historical_and_supersession_is_fixed(world, tmp_path):
+    cited_id = "note-claims-cited"
+    created = _create_note(world, tmp_path, cited_id, [
+        {"claim_id": "claim-cited", "statement": "Expected value weights outcomes.",
+         "evidence": [_quote_evidence()]}])
+    assert created.returncode == 0, created.stdout + created.stderr
+    citing = _create_note(world, tmp_path, "note-claims-history", claim_refs=[
+        {"note_id": cited_id, "claim_id": "claim-cited", "relation": "cites"}])
+    assert citing.returncode == 0, citing.stdout + citing.stderr
+    old = _claim(world, "claim-cited", cited_id)
+    meta, body = _note_meta(world, cited_id)
+    meta["claims"][0]["statement"] = "Expected value weights each outcome value."
+    meta["claims"][0]["claim_sha256"] = claim_rules.claim_digest(meta["claims"][0])
+    changed = _revise(world, tmp_path, cited_id, meta, body.replace(
+        "Expected value weights outcomes.",
+        "Expected value weights each outcome value."), "c06-edit")
+    assert changed.returncode == 0, changed.stdout + changed.stderr
+
+    # The old reference is a historical record: revising the citing note's
+    # title does not re-validate it against the changed claim.
+    citing_meta, citing_body = _note_meta(world, "note-claims-history")
+    citing_meta["title"] = "A renamed synthesis"
+    kept = _revise(world, tmp_path, "note-claims-history", citing_meta, citing_body, "c06-keep")
+    assert kept.returncode == 0, kept.stdout + kept.stderr
+    from learning_os.derive.validation import validate
+    from learning_os.store.loader import load_repo
+
+    warnings = {i.code for i in validate(load_repo(world)) if i.severity == "W"}
+    assert "CLAIM-REF-CHANGED" in warnings
+
+    # Supersession metadata is fixed once written and pinned to the real
+    # superseded digest at creation.
+    newer = _create_note(world, tmp_path, "note-claims-newer", [
+        {"claim_id": "claim-successor", "statement": "Expected value weights outcomes.",
+         "evidence": [_quote_evidence()],
+         "supersedes_claim": {"note_id": cited_id, "claim_id": "claim-cited",
+                              "reason": "Clearer wording."}}])
+    assert newer.returncode == 0, newer.stdout + newer.stderr
+    current = _claim(world, "claim-cited", cited_id)
+    successor_meta, successor_body = _note_meta(world, "note-claims-newer")
+    assert successor_meta["claims"][0]["supersedes_claim"]["claim_sha256"] == (
+        current["claim_sha256"])
+    assert current["claim_sha256"] != old["claim_sha256"]
+    successor_meta["claims"][0]["supersedes_claim"]["claim_sha256"] = "0" * 64
+    tampered = _revise(world, tmp_path, "note-claims-newer", successor_meta,
+                       successor_body, "c06-supersedes")
+    assert "supersess" in _error(tampered)["message"].lower()

@@ -149,6 +149,36 @@ def load_standalone_validator(
     )
 
 
+def load_definition_validator(
+    schema_path: Path,
+    definition: str,
+    *,
+    format_checker: bool = False,
+) -> Draft202012Validator:
+    """Compile the validator for one named ``$defs`` entry of a schema file.
+
+    The entry is wrapped in a document carrying the file's own ``$defs`` (and
+    ``$schema``), so references between definitions keep resolving, and the
+    directory snapshot is the same registry :func:`load_standalone_validator`
+    uses. Raises :class:`KeyError` when the file does not define the entry.
+    """
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    definitions = schema.get("$defs")
+    if not isinstance(definitions, dict) or definition not in definitions:
+        raise KeyError(f"{schema_path.name} defines no $defs.{definition}")
+    document = {
+        "$schema": schema.get(
+            "$schema", "https://json-schema.org/draft/2020-12/schema"),
+        "$defs": definitions,
+        "$ref": f"#/$defs/{definition}",
+    }
+    return _compiled_validator_for_dir(
+        json.dumps(document),
+        _registry_snapshot(schema_path.parent),
+        use_format=format_checker,
+    )
+
+
 def transaction_receipt_errors(
     schema_root: Path,
     receipt: Mapping[str, object],

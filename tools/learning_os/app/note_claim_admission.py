@@ -37,6 +37,7 @@ from learning_os.store.materials.research_store import (
     ResearchStore,
     ResearchStoreError,
 )
+from learning_os.store.revisions import artifact_revision
 
 CLAIM_DRAFT_FIELDS = frozenset({
     "claim_id", "statement", "conditions", "limitations", "origin", "evidence",
@@ -127,6 +128,28 @@ def complete_research_origins(root: Path, drafts: object) -> tuple[list[dict[str
     return completed, loaded
 
 
+def origin_workspaces(root: Path, binding: Mapping[str, object]) -> list[str]:
+    """The one workspace every declared origin belongs to, if there is one.
+
+    Server-derived, never supplied by the writer: a promoted analysis joins
+    the workspace its observation was captured in, so a workspace-scoped
+    reader can find the note without already knowing its id. A note whose
+    origins span several workspaces gets no automatic membership: joining
+    any one of them, or all of them, would make workspace membership an
+    incidental consequence of the origins chosen. The writer retags
+    deliberately through ``note.revise`` instead.
+    """
+    origins = binding.get("research_origins")
+    if not isinstance(origins, list) or not origins:
+        return []
+    loaded = load_observations(
+        root, [str(o.get("observation_id")) for o in origins if isinstance(o, Mapping)])
+    workspaces = {str(observation.get("workspace_id"))
+                  for observation, _ in loaded.values()
+                  if observation.get("workspace_id")}
+    return sorted(workspaces) if len(workspaces) == 1 else []
+
+
 def verify_research_origins(
     root: Path, binding: Mapping[str, object], claims: Sequence[Mapping[str, object]]
 ) -> None:
@@ -171,23 +194,28 @@ def _r1_digest(record: Mapping[str, object]) -> str:
         evidence=evidence if isinstance(evidence, Mapping) else {})
 
 
-def _check_claim_origin(claim: Mapping[str, object], loaded: Loaded) -> None:
+def _claim_origin_problem(claim: Mapping[str, object], loaded: Loaded) -> str | None:
+    """One claim's origin against its private observation, or ``None``.
+
+    Pure over the loaded store: admission raises this message, and the draft
+    preflight reports it, so both answer with the same rule.
+    """
     origin = claim.get("origin")
     if not isinstance(origin, Mapping):
-        return
+        return None
     obs_id = str(origin.get("observation_id"))
     label = f"claim {claim.get('claim_id')}"
     if obs_id not in loaded:
-        raise _refuse(f"{label}: origin {obs_id} is not a research origin of this note")
+        return f"{label}: origin {obs_id} is not a research origin of this note"
     observation, r1_anchors = loaded[obs_id]
     if origin.get("observation_record_sha256") != observation.get("record_sha256"):
-        raise _refuse(f"{label}: origin names a record digest the observation does not have")
+        return f"{label}: origin names a record digest the observation does not have"
     cited = {str(a.get("anchor_id")): a for a in claim_rules.claim_anchors(claim)}
     for anchor_id, anchor in cited.items():
         record = r1_anchors.get(anchor_id)
         if record is not None and anchor.get("anchor_sha256") != _r1_digest(record):
-            raise _refuse(f"{label}: anchor {anchor_id} does not carry the observation's "
-                          "anchor identity")
+            return (f"{label}: anchor {anchor_id} does not carry the observation's "
+                    "anchor identity")
     if origin.get("relation") == "preserves":
         conditions = claim.get("conditions") or {}
         same = (
@@ -197,12 +225,43 @@ def _check_claim_origin(claim: Mapping[str, object], loaded: Loaded) -> None:
             and set(cited) == set(r1_anchors)
         )
         if not same:
-            raise _refuse(
-                f"{label}: a 'preserves' origin keeps the observation's statement, conditions, "
-                "limitations and anchors exactly; use relation 'derived-from' for a new "
-                "interpretation")
+            return (f"{label}: a 'preserves' origin keeps the observation's statement, "
+                    "conditions, limitations and anchors exactly; use relation "
+                    "'derived-from' for a new interpretation")
     elif not set(cited) & set(r1_anchors):
-        raise _refuse(f"{label}: a 'derived-from' claim cites at least one anchor of {obs_id}")
+        return f"{label}: a 'derived-from' claim cites at least one anchor of {obs_id}"
+    return None
+
+
+def _check_claim_origin(claim: Mapping[str, object], loaded: Loaded) -> None:
+    problem = _claim_origin_problem(claim, loaded)
+    if problem is not None:
+        raise _refuse(problem)
+
+
+def claim_origin_problems(
+    root: Path, binding: Mapping[str, object] | None,
+    claims: Sequence[Mapping[str, object]],
+) -> list[str]:
+    """Pure origin problems shared by commit admission and draft preflight.
+
+    A binding may reference observations no claim uses; that is a valid
+    declaration, not an error. Every claim that names an origin must keep
+    the meaning of its relation: ``preserves`` the observation exactly, or
+    ``derived-from`` it with at least one shared anchor.
+    """
+    claimed = [claim for claim in claims if isinstance(claim.get("origin"), Mapping)]
+    if not claimed:
+        return []
+    origins = binding.get("research_origins") if isinstance(binding, Mapping) else None
+    if not origins:
+        return ["a claim names a research origin the binding does not declare"]
+    if not isinstance(origins, list):
+        return ["binding research_origins must be a list"]
+    loaded = load_observations(
+        root, [str(o.get("observation_id")) for o in origins if isinstance(o, Mapping)])
+    return [problem for claim in claimed
+            if (problem := _claim_origin_problem(claim, loaded)) is not None]
 
 
 # ---------------------------------------------------------------------------
@@ -360,10 +419,17 @@ def resolve_claim_drafts(
 
 
 def _reverify(repo: Repo, claims: Sequence[Mapping[str, object]],
-              skip: set[str] | None = None) -> None:
+              unchanged: set[bytes] | None = None) -> None:
+    """Re-verify live bytes unless this exact binding was already admitted.
+
+    The exemption is keyed on the whole stored binding (:func:`anchor_binding`),
+    not on ``anchor_sha256``: the scientific identity deliberately excludes
+    the material path and admission metadata, so only a byte-identical
+    binding proves nothing changed about the physical evidence.
+    """
     for claim in claims:
         for anchor in claim_rules.claim_anchors(claim):
-            if skip and anchor.get("anchor_sha256") in skip:
+            if unchanged is not None and claim_rules.anchor_binding_bytes(anchor) in unchanged:
                 continue
             try:
                 reverify_anchor(repo, anchor)
@@ -434,6 +500,53 @@ def _origins(meta: Mapping[str, object]) -> object:
     return binding.get("research_origins") if isinstance(binding, Mapping) else None
 
 
+def _supersession_problem(repo: Repo, claim: Mapping[str, object]) -> str | None:
+    """A new claim's ``supersedes_claim`` must pin the superseded claim as it is now."""
+    pinned = claim.get("supersedes_claim")
+    if pinned is None:
+        return None
+    label = f"claim {claim.get('claim_id')}"
+    if not isinstance(pinned, Mapping) or not {"note_id", "claim_id", "claim_sha256"} <= set(pinned):
+        return f"{label}: supersedes_claim is {{note_id, claim_id, claim_sha256[, reason]}}"
+    old = _cited_claim(repo, str(pinned.get("note_id")), str(pinned.get("claim_id")))
+    if old is None:
+        return (f"{label}: supersedes_claim names "
+                f"{pinned.get('note_id')}#{pinned.get('claim_id')}, which no note owns")
+    if old.get("claim_sha256") != pinned.get("claim_sha256"):
+        return (f"{label}: supersedes_claim must pin the superseded claim's current "
+                "claim_sha256")
+    reason = pinned.get("reason")
+    if reason is not None and (
+            not isinstance(reason, str) or reason != claim_rules.normalize_text(reason)):
+        return f"{label}: supersedes_claim reason must be normalized text"
+    return None
+
+
+def _as_mapping(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _old_admission_records(
+    claims: Sequence[Mapping[str, object]],
+) -> dict[str, set[bytes]]:
+    """``{anchor_sha256: {canonical admission_verification, ...}}``, historical.
+
+    The scientific identity is the key: ``admission_verification`` is the
+    verifier's record for that identity and is server-owned. A genuine
+    record (for example the same evidence admitted through another alias)
+    is allowed; an invented one is not. Keying on the identity, not the
+    full binding, also refuses a rewritten record in the same revision that
+    changes the physical path.
+    """
+    out: dict[str, set[bytes]] = {}
+    for claim in claims:
+        for anchor in claim_rules.claim_anchors(claim):
+            out.setdefault(str(anchor.get("anchor_sha256")), set()).add(
+                claim_rules.canonical_json_bytes(
+                    _as_mapping(anchor.get("admission_verification"))))
+    return out
+
+
 def admit_revised_claims(repo: Repo, before: Mapping[str, object],
                          after: Mapping[str, object], body: str, *, operation: str) -> None:
     """note.revise on a note that owns (or gains) claims: judgments are append-only."""
@@ -450,6 +563,7 @@ def admit_revised_claims(repo: Repo, before: Mapping[str, object],
             f"{operation}.review-escalation")
     old = {str(c.get("claim_id")): c for c in claim_rules.note_claims(before)}
     new = {str(c.get("claim_id")): c for c in claim_rules.note_claims(after)}
+    historical_admissions = _old_admission_records(list(old.values()))
     for claim_id, claim in old.items():
         recorded = list(claim_rules.assessments(claim))
         if claim_id not in new:
@@ -464,6 +578,18 @@ def admit_revised_claims(repo: Repo, before: Mapping[str, object],
         if new[claim_id].get("origin") != claim.get("origin"):
             raise _refuse(f"claim {claim_id}: its research origin is fixed at promotion",
                           f"{operation}.origin-tamper")
+        if new[claim_id].get("supersedes_claim") != claim.get("supersedes_claim"):
+            raise _refuse(f"claim {claim_id}: its supersession record is fixed at creation",
+                          f"{operation}.supersession-tamper")
+        for anchor in claim_rules.claim_anchors(new[claim_id]):
+            historical = historical_admissions.get(str(anchor.get("anchor_sha256")))
+            current = claim_rules.canonical_json_bytes(
+                _as_mapping(anchor.get("admission_verification")))
+            if historical is not None and current not in historical:
+                raise _refuse(
+                    f"claim {claim_id}: admission metadata is server-owned; a note revision "
+                    "cannot rewrite the verifier's record of an admitted anchor",
+                    f"{operation}.anchor-tamper")
         _no_human_judgment([{"claim_id": claim_id, "assessments": kept[len(recorded):]}],
                            f"{operation}.review-escalation")
     for claim_id, claim in new.items():
@@ -472,11 +598,13 @@ def admit_revised_claims(repo: Repo, before: Mapping[str, object],
         if claim.get("origin") is not None:
             raise _refuse(f"claim {claim_id}: only note.analysis.* may promote a research "
                           "observation (origin)", f"{operation}.origin-tamper")
+        problem = _supersession_problem(repo, claim)
+        if problem is not None:
+            raise _refuse(problem, f"{operation}.supersession-tamper")
         _no_human_judgment([claim], f"{operation}.review-escalation")
     _structural(after, body, f"{operation}.claims-invalid")
-    pinned = {str(a.get("anchor_sha256")) for c in old.values()
-              for a in claim_rules.claim_anchors(c)}
-    _reverify(repo, list(new.values()), skip=pinned)
+    unchanged = claim_rules.claim_anchor_bindings(list(old.values()))
+    _reverify(repo, list(new.values()), unchanged=unchanged)
 
 
 # ---------------------------------------------------------------------------
@@ -526,7 +654,13 @@ def resolve_claim_refs(root: Path, repo: Repo, drafts: object, *, operation: str
 
 def check_new_claim_refs(repo: Repo, before: Mapping[str, object],
                          after: Mapping[str, object], *, operation: str) -> None:
-    """A reference a revision adds must name a claim exactly as it is now."""
+    """A reference a revision adds must name a claim exactly as it is now.
+
+    Old references are historical records: once admitted they are not
+    re-validated, even when the cited claim later moves. A new one supplies
+    the cited note's current revision, and that must be true of the artifact
+    on disk, not just an integer the writer chose.
+    """
     old = before.get("claim_refs")
     refs = after.get("claim_refs")
     if not isinstance(refs, list):
@@ -534,7 +668,15 @@ def check_new_claim_refs(repo: Repo, before: Mapping[str, object],
     for ref in refs:
         if not isinstance(ref, Mapping) or (isinstance(old, list) and ref in old):
             continue
-        cited = _cited_claim(repo, str(ref.get("note_id")), str(ref.get("claim_id")))
+        note_id = str(ref.get("note_id"))
+        cited = _cited_claim(repo, note_id, str(ref.get("claim_id")))
         if cited is None or cited.get("claim_sha256") != ref.get("claim_sha256"):
             raise _refuse(f"claim_ref {ref.get('note_id')}#{ref.get('claim_id')} does not name "
                           "a current claim at that claim_sha256", f"{operation}.claims-invalid")
+        current_revision = artifact_revision(repo.root, note_id)
+        if ref.get("source_note_revision") != current_revision:
+            raise _refuse(
+                f"claim_ref {note_id}#{ref.get('claim_id')} names revision "
+                f"{ref.get('source_note_revision')}, but the cited note is at "
+                f"{current_revision}; resolve the reference again",
+                f"{operation}.claim-ref-revision")

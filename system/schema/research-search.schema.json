@@ -75,7 +75,7 @@
           "lifecycle_state": {
             "enum": ["active", "consolidation-candidate", "superseded", "archived", "rejected"]
           },
-          "canonical_status": {"enum": ["unpromoted", "promoted"]},
+          "canonical_status": {"enum": ["unpromoted", "referenced", "derived", "promoted"]},
           "concepts": {"type": "array", "items": {"type": "string"}},
           "created_at": {"type": "string", "format": "date-time"},
           "snippet_locator": {"type": "string"}

@@ -18,6 +18,7 @@
     "occurrence_count",
     "canonical_status",
     "promoted_note_ids",
+    "canonical_links",
     "claim_support",
     "semantic_review",
     "source_identity",
@@ -38,8 +39,20 @@
     },
     "lifecycle_events": {"type": "array", "items": {"type": "object"}},
     "occurrence_count": {"type": "integer", "minimum": 0},
-    "canonical_status": {"enum": ["unpromoted", "promoted"]},
+    "canonical_status": {"enum": ["unpromoted", "referenced", "derived", "promoted"]},
     "promoted_note_ids": {"type": "array", "items": {"type": "string"}},
+    "canonical_links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["note_id", "relation"],
+        "properties": {
+          "note_id": {"type": "string"},
+          "relation": {"enum": ["preserves", "derived-from", "binding-origin"]}
+        }
+      }
+    },
     "claim_support": {"const": "unchecked"},
     "semantic_review": {"enum": ["unreviewed", "reviewed-private"]},
     "source_identity": {
