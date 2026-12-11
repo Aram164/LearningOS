@@ -204,16 +204,19 @@ def _body(paraphrase: str = PARAPHRASE, *, extra: str = "") -> bytes:
 
 def _save(root: Path, body: bytes, binding: dict, key: str, *,
           note_id: str = NOTE_ID, path: str = NOTE_PATH,
-          title: str = "Promoted reading card") -> subprocess.CompletedProcess:
+          title: str = "Promoted reading card",
+          concepts: list[str] | None = None) -> subprocess.CompletedProcess:
     binding = dict(binding)
     binding["frozen_input_sha256"] = hashlib.sha256(body).hexdigest()
     binding["frozen_input_bytes"] = len(body)
     body_file = root / f"body-{key}.bin"
     body_file.write_bytes(body)
+    analysis = {"id": note_id, "title": title, "path": path, "binding": binding}
+    if concepts is not None:
+        analysis["concepts"] = concepts
     return approved_v2_cli(
         root, "note-analysis-save",
-        "--analysis", json.dumps({"id": note_id, "title": title,
-                                  "path": path, "binding": binding}),
+        "--analysis", json.dumps(analysis),
         "--body-file", str(body_file),
         "--body-file-sha256", file_sha256(body_file),
         artifact_ids=[note_id], idempotency_key=key,
@@ -756,12 +759,12 @@ def test_a_correction_is_a_new_analysis_that_supersedes_the_old_note(world):
 
 # --------------------------------------------------------------------------- 14
 
-def test_a_promoted_note_backs_up_and_restores_without_the_reading_store(world, tmp_path):
-    """Witness 14 — backup and restore of promoted knowledge."""
+def test_a_promoted_note_is_in_the_backup_and_reads_without_the_reading_store(world, tmp_path):
+    """Witness 14 — backup inclusion and reads independent of the private store."""
     card = _keep_card(world)
     _ok(_save(world, _body(), _binding(world, _card_read(world, card["card"], version=1)),
               "backup"))
-    ui = world.parent / "obsidian-ui"
+    ui = world.with_name("obsidian-ui")
     (ui / "plugin").mkdir(parents=True, exist_ok=True)
     for name in ("main.js", "styles.css", "manifest.json", "build-info.json"):
         (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")
@@ -843,6 +846,91 @@ def test_a_fresh_session_rediscovers_the_promoted_note_without_its_id(world):
     context = _ok(_los(world, "material-context", "--material", BOOK))
     assert any(item["id"] == NOTE_ID and item["origin"] == "analysis-note"
                for item in context["items"])
+
+
+# --------------------------------------------------------------------------- 17
+
+def test_a_promoted_note_restores_into_a_fresh_repository_without_reading_memory(
+        world, tmp_path):
+    """Witness 17 — genuine restoration of promoted knowledge.
+
+    Witness 14 proves the note is in the backup and readable after the private
+    store is deleted in place. This one proves the other half an operator asks
+    about: the three backed-up roots copied to a different tree still verify,
+    open under the current rules, keep their receipts byte-identical, and let a
+    fresh session rediscover the analysis, its origin, frozen body and concept
+    backlink while the reading store does not exist.
+    """
+    card = _keep_card(world)
+    _ok(_save(world, _body(), _binding(world, _card_read(world, card["card"], version=1)),
+              "restore", concepts=["concept-variance"]))
+    origin = _stored_note(world)["material_analysis"]["reading_origin"]
+
+    ui = world.with_name("obsidian-ui")
+    (ui / "plugin").mkdir(parents=True, exist_ok=True)
+    for name in ("main.js", "styles.css", "manifest.json", "build-info.json"):
+        (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")
+    (ui / "plugin-assets.json").write_text(json.dumps({
+        "schema_version": 1, "type": "learningos-ui-plugin-assets",
+        "shipped": ["main.js", "styles.css", "manifest.json", "build-info.json"],
+        "vault_owned": ["data.json"],
+    }), encoding="utf-8")
+
+    _ok(_los(world, "backup-manifest", "--out", str(tmp_path / "manifest.json")))
+
+    restore = tmp_path / "restore"
+    shutil.copytree(world, restore / "repository")
+    shutil.copytree(world.parent / "materials", restore / "materials")
+    shutil.copytree(ui, restore / "obsidian-ui")
+    shutil.copytree(world.parent / "reading-memory", restore / "reading-memory")
+    restored = restore / "repository"
+
+    def receipts() -> dict[str, str]:
+        return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted((restored / "operations" / "transactions")
+                                   .glob("transaction-*.yaml"))}
+
+    receipts_before = receipts()
+    assert receipts_before, "the promotion committed no receipt to carry over"
+    note_before = (restored / NOTE_PATH).read_bytes()
+
+    verified = _ok(_los(world, "backup-verify",
+                        "--manifest", str(tmp_path / "manifest.json"),
+                        "--restored-core", str(restored),
+                        "--restored-ui", str(restore / "obsidian-ui"),
+                        "--restored-materials", str(restore / "materials"),
+                        "--checksums-only"))
+    assert verified["ok"] is True, verified
+    assert verified["checked"] >= 1
+
+    validated = _los(restored, "validate")
+    assert validated.returncode == 0, validated.stdout + validated.stderr
+    assert "0 error(s)" in validated.stdout, validated.stdout
+    generated = _los(restored, "generate")
+    assert generated.returncode == 0, generated.stdout + generated.stderr
+    assert (restored / NOTE_PATH).read_bytes() == note_before, (
+        "validation or projection rewrote the promoted note")
+    assert receipts() == receipts_before, "the restored receipt chain moved"
+
+    # The restored host has no private reading store from this point on.
+    shutil.rmtree(restore / "reading-memory")
+    assert not (restore / "reading-memory").exists()
+
+    found = _ok(_los(restored, "search", "--type", "note", "--content", "plain words"))
+    assert NOTE_ID in [item["id"] for item in found["items"]], found
+    context = _ok(_los(restored, "material-context", "--material", BOOK))
+    assert any(item["id"] == NOTE_ID and item["origin"] == "analysis-note"
+               for item in context["items"]), context
+
+    restored_meta = _stored_note(restored)
+    assert restored_meta["material_analysis"]["reading_origin"] == origin
+    assert restored_meta["concepts"] == ["concept-variance"]
+    frozen = restored_meta["material_analysis"]
+    tail = (restored / NOTE_PATH).read_bytes()[-frozen["frozen_input_bytes"]:]
+    assert hashlib.sha256(tail).hexdigest() == frozen["frozen_input_sha256"]
+
+    related = _ok(_los(restored, "related", "concept-variance"))
+    assert any(item["id"] == NOTE_ID for item in related["items"]), related
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
