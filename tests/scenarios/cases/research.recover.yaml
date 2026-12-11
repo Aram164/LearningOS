@@ -1,0 +1,12 @@
+operation: research.recover
+fixture: rich_world_research
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: recover-noop
+    kind: success
+    transport: cli
+    argv: [research-recover, --json]
+    expect: {site: null}
+untriggered:
+  - {site: research.recover.delegation-refused, reason: fixture-inexpressible}
+  - {site: research.recover.store-unavailable, reason: os-error-only}

@@ -1,0 +1,29 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-search-v1\",\"status\":\"ok\",\"recovery_pending\":false,\"store_available\":false,\"remedy\":null,\"total_matched\":0,\"returned\":0,\"has_more\":false,\"observations_sha256\":\"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"coverage\":{\"index_basis\":\"live-scan\",\"excluded_archived_count\":0,\"unreadable_records\":0},\"hits\":[]}\n",
+  "stdout_json": {
+    "contract": "research-search-v1",
+    "coverage": {
+      "excluded_archived_count": 0,
+      "index_basis": "live-scan",
+      "unreadable_records": 0
+    },
+    "has_more": false,
+    "hits": [],
+    "observations_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "recovery_pending": false,
+    "remedy": null,
+    "returned": 0,
+    "schema_version": 1,
+    "status": "ok",
+    "store_available": false,
+    "total_matched": 0
+  }
+}

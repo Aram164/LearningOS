@@ -138,22 +138,52 @@ def test_frozen_reading_memory_still_validates(version, repo_root, tmp_path):
     """
     from learning_os.store.contracts.json_schema import validate_contract
     from learning_os.store.materials.reading_cards import SCHEMA_NAME, ReadingStore
+    from learning_os.store.materials.research_store import (
+        ANCHOR_SCHEMA,
+        LIFECYCLE_SCHEMA,
+        OBSERVATION_SCHEMA,
+        RUNTIME_SCHEMA,
+        ResearchStore,
+    )
 
     root = _materialise(version, repo_root, tmp_path)
     store = root.parent / "reading-memory"
     records = 0
     for path in sorted(store.rglob("*.json")):
-        validate_contract(repo_root, SCHEMA_NAME, json.loads(path.read_text(encoding="utf-8")),
-                          label=f"{version} {path.relative_to(store)}")
+        rel = path.relative_to(store).as_posix()
+        if rel.startswith("research/"):
+            if rel.startswith("research/anchors/"):
+                schema = ANCHOR_SCHEMA
+            elif rel.startswith("research/observations/"):
+                schema = OBSERVATION_SCHEMA
+            else:
+                schema = RUNTIME_SCHEMA
+            validate_contract(repo_root, schema, json.loads(path.read_text(encoding="utf-8")),
+                              label=f"{version} {rel}")
+        else:
+            validate_contract(repo_root, SCHEMA_NAME, json.loads(path.read_text(encoding="utf-8")),
+                              label=f"{version} {rel}")
         records += 1
     for path in sorted(store.rglob("*.jsonl")):
+        rel = path.relative_to(store).as_posix()
+        if rel.startswith("research/"):
+            schema = LIFECYCLE_SCHEMA if rel.startswith("research/lifecycle/") else RUNTIME_SCHEMA
+        else:
+            schema = SCHEMA_NAME
         for line in path.read_text(encoding="utf-8").splitlines():
-            validate_contract(repo_root, SCHEMA_NAME, json.loads(line),
-                              label=f"{version} {path.relative_to(store)}")
+            if not line.strip():
+                continue
+            validate_contract(repo_root, schema, json.loads(line),
+                              label=f"{version} {rel}")
             records += 1
     assert records, f"{version} freezes no reading-memory records"
     reader = ReadingStore(root)
     assert reader.entries() and reader.entries(settled=True) and reader.all_cards()
+    if (store / "research").is_dir():
+        research = ResearchStore(root)
+        with research.locked(create=False, shared=True, recover=False):
+            obs_list, _, _, unreadable = research.scan_observations()
+        assert obs_list and unreadable == 0
 
 
 def test_frozen_ui_and_keeper_receipts_accept_historical_and_current_evidence(repo_root):

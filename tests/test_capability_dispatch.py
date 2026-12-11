@@ -100,7 +100,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     from learning_os.store.contracts.payloads import all_payload_schemas
 
     published = sorted((repo_root / SCHEMA_DIR).glob("*.schema.json"))
-    assert len(published) == 51
+    assert len(published) == 53
     before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
               for path in published}
     work = tmp_path / "repo"
@@ -114,8 +114,8 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     corrupted["properties"]["text"]["type"] = "integer"
     corrupted_path.write_text(json.dumps(corrupted), encoding="utf-8")
     drifted = all_payload_schemas(
-        work, command_definitions(work), payload_records=resolve_all(work))
-    assert len(drifted) == 51
+        work, command_definitions(work, include_private=True), payload_records=resolve_all(work))
+    assert len(drifted) == 53
     on_disk = json.loads(
         (repo_root / SCHEMA_DIR / "capture.create.schema.json").read_text(
             encoding="utf-8"))
@@ -123,7 +123,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     assert drifted["capture.create"]["properties"]["text"]["type"] == "integer"
     # Restore: the committed tree derives exactly the published bytes.
     restored = all_payload_schemas(
-        repo_root, _definitions(repo_root),
+        repo_root, command_definitions(repo_root, include_private=True),
         payload_records=resolve_all(repo_root))
     for name, schema in restored.items():
         assert json.loads(

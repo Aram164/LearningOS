@@ -275,3 +275,13 @@ tasks:
     scope:
       - system/OPERATOR.md
       - system/WORKFLOWS.md#33-verify-and-export-a-practice-item
+
+  - id: capture-research-observations
+    task: Capture and inspect private research observations
+    entry_read: '`capabilities research.capture --json`, then `research-search` or `research-inspect`'
+    procedures:
+      - label: Capture, search, inspect, and recover
+        target: system/procedures/research-observations.md#capture-search-inspect-and-recover-observations
+    scope:
+      - system/OPERATOR.md
+      - system/WORKFLOWS.md#25b-save-a-batch-of-source-analyses

@@ -1,0 +1,28 @@
+operation: research.search
+fixture: rich_world_research
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: search-empty
+    kind: success
+    transport: cli
+    argv: [research-search, --json]
+    expect: {site: null}
+  - id: search-after-capture
+    kind: sequence
+    steps:
+      - {transport: cli, argv: [research-capture, --record-json, '{"workspace_id":"workspace-thesis-mle-medical","statement":"A9 search target statement.","concepts":["concept-expected-value"],"evidence":[{"source_id":"source-demo-book","material_relpath":"source-demo-book/book.pdf","evidence_type":"text-quote","page_start":1,"page_end":1,"exact_quote":"Fixture book for source-demo-book"}]}', --json]}
+      - {transport: cli, argv: [research-search, "search target", --workspace, workspace-thesis-mle-medical, --json]}
+    expect: {exit: 0}
+  - id: bad-request
+    kind: refusal
+    transport: cli
+    argv: [research-search, --limit, "0", --json]
+    expect: {site: research.search.bad-request}
+  - id: stale-observations
+    kind: refusal
+    transport: cli
+    argv: [research-search, --expected-observations, "0000000000000000000000000000000000000000000000000000000000000000", --json]
+    expect: {site: research.search.stale-observations}
+untriggered:
+  - {site: research.search.workspace-not-delegated, reason: fixture-inexpressible}
+  - {site: research.search.store-unavailable, reason: os-error-only}

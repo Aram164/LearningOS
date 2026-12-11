@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/research.inspect",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["observation"],
+  "properties": {
+    "observation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "research observation identifier (obs-<24hex>) to inspect in full",
+      "x-los-cli": {
+        "flags": [],
+        "position": 0,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "OBSERVATION_ID",
+        "required": true,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "verify_primary": {
+      "type": "boolean",
+      "description": "re-verify pinned bytes, SHA-256, and PDF evidence against live materials on disk",
+      "x-los-cli": {
+        "flags": ["--verify-primary"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "no-op: this command always prints JSON",
+      "x-los-cli": {
+        "flags": ["--json"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "research-inspect",
+    "help": "inspect one private research observation, its evidence anchors, lifecycle events, and live source state",
+    "description": null,
+    "epilog": null,
+    "mutually_exclusive": [],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:research.inspect",
+    "parser_factory": false
+  }
+}

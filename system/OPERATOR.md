@@ -92,6 +92,7 @@ always names its file. Fix the defect; do not route around the guard.
 | Turn the semester (24), promote a Master's module (27) | none — stop and ask | none: these two have no executable transcript, and the scope authority they need does not exist in a checkout (boundary 18) |
 | Open and refresh a managed Atlas board | `capabilities atlas.context --json` | [Refresh a working board](procedures/refresh-an-atlas-board.md#open-close-and-refresh-the-board) |
 | Verify and export a practice item | `capabilities practice.context --json`, then `capabilities practice.verification.record --json` | [Inspect and deliver the reviewed item](procedures/export-verified-practice.md#check-apply-and-sync) |
+| Capture and inspect private research observations | `capabilities research.capture --json`, then `research-search` or `research-inspect` | [Capture, search, inspect, and recover](procedures/research-observations.md#capture-search-inspect-and-recover-observations) |
 
 `capabilities NAME --json` takes a capability, a CLI command, or a task.
 `capabilities resume --json` and `capabilities resume.read --json` answer the
@@ -330,6 +331,10 @@ Procedure: [unit workflow](procedures/unit-workflow.md).
 ### Shelving and session closure
 
 Procedure: [shelving and session closure](procedures/shelving-session-closure.md).
+
+### Research observations (private memory)
+
+Procedure: [research observations](procedures/research-observations.md).
 
 ## Capture routing
 

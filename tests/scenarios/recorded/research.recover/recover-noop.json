@@ -1,0 +1,21 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-recover-v1\",\"status\":\"ok\",\"store_available\":false,\"replayed_journals\":[],\"removed_temp_files\":[],\"recovered_observation_ids\":[],\"recovery_pending_after\":false}\n",
+  "stdout_json": {
+    "contract": "research-recover-v1",
+    "recovered_observation_ids": [],
+    "recovery_pending_after": false,
+    "removed_temp_files": [],
+    "replayed_journals": [],
+    "schema_version": 1,
+    "status": "ok",
+    "store_available": false
+  }
+}

@@ -264,6 +264,26 @@ queries:
     - read-only; writes zero canonical repository files
     - reports replacement problems, shadow validation errors, required override decisions, expected_revisions, and diff without aborting replacement discovery
     - unit.map.import --check and apply remain fail-closed when preflight or shadow checks fail
+  research.search:
+    handler: research_search
+    cli_command: research-search
+    kind: query
+    result: research-search-v1
+    schema: system/schema/research-search.schema.json
+    invariants:
+    - reads only LearningOS/reading-memory/research/ under shared flock with zero writes or journal recovery
+    - returns explicit recovery-required state when uncommitted journals exist
+    - enforces research-observer allowed_workspaces under broker_profile research
+  research.inspect:
+    handler: research_inspect
+    cli_command: research-inspect
+    kind: query
+    result: research-inspect-v1
+    schema: system/schema/research-inspect.schema.json
+    invariants:
+    - returns immutable observation, anchors, lifecycle history, canonical promotion status and live freshness
+    - never mutates private store or triggers recovery on read
+    - enforces research-observer allowed_workspaces under broker_profile research
 commands:
   ability.candidate.append:
     handler: ability_candidate_append
@@ -1362,3 +1382,32 @@ domain_capabilities:
     invariants:
     - complete-current-route-coverage
     - approved-whole-unit-delivery
+private_commands:
+  research.capture:
+    handler: research_capture
+    cli_command: research-capture
+    kind: command
+    writes:
+    - ../reading-memory/research/**
+    admission: standing-delegation
+    delegation: system/contracts/delegations/research-observer.yaml
+    result: research-capture-v1
+    schema: system/schema/research-capture.schema.json
+    invariants:
+    - never mutates Core canonical files (DATA_ROOTS) or learner competence ledgers
+    - requires active research-observer delegation within granted..expires and workspace scope
+    - verifies source membership, single-read SHA-256, physical pages and narrow quote/token match
+    - never sets claim_support != 'unchecked' or semantic_review != 'unreviewed'
+  research.recover:
+    handler: research_recover
+    cli_command: research-recover
+    kind: command
+    writes:
+    - ../reading-memory/research/**
+    admission: standing-delegation
+    delegation: system/contracts/delegations/research-observer.yaml
+    result: research-recover-v1
+    schema: system/schema/research-recover.schema.json
+    invariants:
+    - replays interrupted research store journals idempotently under exclusive flock
+    - never mutates Core canonical files (DATA_ROOTS)

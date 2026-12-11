@@ -14,6 +14,7 @@ GATEWAY_SCHEMA_VERSION = 2
 INGRESS_CLI = "cli"
 INGRESS_UI = "ui-ingress"
 INGRESS_KEEPER = "keeper-broker"
+INGRESS_RESEARCH_BROKER = "research-broker"
 KEEPER_CAPABILITY = "concept.relations.change"
 KEEPER_CHANNEL = "system-task"
 GATEWAY_CHANNELS = frozenset({"ui", "codex", "operator", "system-task"})
@@ -138,6 +139,46 @@ _CURRENT_REQUEST: contextvars.ContextVar[GatewayRequestContext | None] = (
 _VERIFIED_SNAPSHOT: contextvars.ContextVar[tuple[str, str | None] | None] = (
     contextvars.ContextVar("learningos_verified_gateway_snapshot", default=None)
 )
+
+
+@dataclass(frozen=True)
+class ResearchBrokerContext:
+    """Broker-stamped ingress identity for confined ``--profile research`` runs."""
+
+    ingress: str
+    broker_profile: str
+    channel: str
+    session_id: str
+
+
+_CURRENT_RESEARCH_BROKER: contextvars.ContextVar[ResearchBrokerContext | None] = (
+    contextvars.ContextVar("learningos_research_broker", default=None)
+)
+
+
+def current_research_broker() -> ResearchBrokerContext | None:
+    return _CURRENT_RESEARCH_BROKER.get()
+
+
+@contextlib.contextmanager
+def research_broker_context(
+    *,
+    session_id: str,
+    broker_profile: str = "research",
+    channel: str = KEEPER_CHANNEL,
+) -> Iterator[None]:
+    """Attach confined broker identity inside ``research_ingress`` after FIFO verification."""
+    ctx = ResearchBrokerContext(
+        ingress=INGRESS_RESEARCH_BROKER,
+        broker_profile=broker_profile,
+        channel=channel,
+        session_id=session_id,
+    )
+    token = _CURRENT_RESEARCH_BROKER.set(ctx)
+    try:
+        yield
+    finally:
+        _CURRENT_RESEARCH_BROKER.reset(token)
 
 
 def current_gateway_request() -> GatewayRequestContext | None:

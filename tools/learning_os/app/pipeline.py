@@ -79,6 +79,7 @@ from learning_os.store.contracts.gateway import (
     INGRESS_CLI,
     GatewayRequestContext,
     current_gateway_request,
+    current_research_broker,
     gateway_request_context,
     verified_gateway_snapshot,
 )
@@ -311,7 +312,9 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
     properties = schema.get("properties", {})
     req = {key: value for key, value in vars(args).items() if key in properties}
     checking = req.get("check") is True
-    ctx = OpContext(root=root, operation=operation, channel="operator",
+    research_broker = current_research_broker()
+    channel = research_broker.channel if research_broker is not None else "operator"
+    ctx = OpContext(root=root, operation=operation, channel=channel,
         invocation="check" if checking else _KIND_TO_INVOCATION.get(getattr(args, "_operation_kind", entry.kind), "command"),
         gateway=None)
     commit, receipt, replayed = "none", None, False

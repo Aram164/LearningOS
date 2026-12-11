@@ -34,6 +34,10 @@ from learning_os.domain.snapshot import Note, Repo
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+from learning_os.store.materials.evidence_verify import (
+    EvidenceVerifyError,
+    read_pinned_bytes_at_path,
+)
 from learning_os.store.materials.resolution import parse_material_uri
 
 SIDECAR_REL = "knowledge/practice-index.yaml"
@@ -438,23 +442,14 @@ def _pinned_page(data: bytes, digest: str, page: int, *,
 
 def _pinned_material_bytes(repo: Repo, relative: str
                            ) -> tuple[bytes, str] | None:
-    """The exact bytes of one materials-relative PDF and their digest.
-
-    One read: the bytes that are hashed are the bytes the caller extracts, so
-    a file swapped after the digest check cannot be verified as one version and
-    quoted as another. Resolution keeps the practice rule — every hop stays
-    inside ``materials/``, ``.flat`` aliases included — through the shared
-    :func:`material_file`, never the canonical-path grammar of the reading
-    store.
-    """
+    """The exact bytes of one materials-relative PDF and their digest via shared single-read primitive."""
     path = material_file(repo, relative)
     if path is None:
         return None
     try:
-        data = path.read_bytes()
-    except OSError:
+        return read_pinned_bytes_at_path(path)
+    except EvidenceVerifyError:
         return None
-    return data, hashlib.sha256(data).hexdigest()
 
 
 def _registered_is_file(repo: Repo, registered_path: str) -> bool:

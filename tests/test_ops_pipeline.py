@@ -2310,6 +2310,13 @@ def test_registry_has_no_unknown_effects_and_matches_catalogue_writes():
                 f"{cap_name} declares writes in capabilities.yaml "
                 f"but has effects={REGISTRY[cap_name].effects!r}"
             )
+    for cap_name, spec in (catalogue.get("private_commands") or {}).items():
+        if not isinstance(spec, dict) or not spec.get("writes"):
+            continue
+        assert cap_name in REGISTRY, f"private writer {cap_name} missing from REGISTRY"
+        assert REGISTRY[cap_name].effects == OperationEffects.PRIVATE_MEMORY_WRITE, (
+            f"{cap_name} is in private_commands but has effects={REGISTRY[cap_name].effects!r}"
+        )
 
 
 def test_canonical_write_without_proposal_or_dispatch_fails_closed(pipe, mini_repo):

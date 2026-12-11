@@ -19,9 +19,9 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 71
-schema_fingerprint: sha256:fe1d7e58530317fed4fe76a733bbd56f601854d377821f0849b68e4b95aa0c43
-record_schemas: 39
+contract_version: 72
+schema_fingerprint: sha256:ef7fada026724cb7f561f85928999e5606bd9a0848c5c8c06484c7ce86688fe9
+record_schemas: 43
 history:
 - version: 1
   adopted: '2026-08-07'
@@ -512,3 +512,9 @@ history:
     existing records remain valid and no migration is required'
   migration: null
   fixture: tests/fixtures/formats/v71/
+- version: 72
+  adopted: '2026-12-11'
+  note: 'R1: add private research observation memory record schemas (research-anchor,
+    research-observation, research-lifecycle-event, research-runtime-record)'
+  migration: null
+  fixture: tests/fixtures/formats/v72/

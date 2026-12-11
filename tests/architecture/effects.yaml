@@ -341,10 +341,10 @@
   reason: "Provides low-level O_EXCL|O_NOFOLLOW temp-file and atomic-replace helpers invoked by declared callers."
   witness: helper
 
-"tools/learning_os/store/materials/reading_cards.py":
+"tools/learning_os/store/private_journal.py":
   effect: operational
   destinations: ["../reading-memory/**"]
-  reason: "Persists private reading-card memory and journals in the external sibling reading-memory/ store."
+  reason: "Shared authority-constrained atomic journal persistence for ../reading-memory/."
   witness: external
 
 "tools/learning_os/store/materials/search_index.py":

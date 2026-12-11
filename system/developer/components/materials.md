@@ -10,6 +10,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/material_analysis.py`
 - `tools/learning_os/store/material_observations.py`
 - `tools/learning_os/store/observations.py`
+- `tools/learning_os/store/private_journal.py`
 
 ## Entry points
 

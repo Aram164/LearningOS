@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-recover.schema.json",
+  "title": "Research recover response",
+  "description": "Response returned by research.recover (los research-recover).",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "store_available",
+    "replayed_journals",
+    "removed_temp_files",
+    "recovered_observation_ids",
+    "recovery_pending_after"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "contract": {"const": "research-recover-v1"},
+    "status": {"const": "ok"},
+    "store_available": {"type": "boolean"},
+    "replayed_journals": {"type": "array", "items": {"type": "string"}},
+    "removed_temp_files": {"type": "array", "items": {"type": "string"}},
+    "recovered_observation_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^obs-[0-9a-f]{24}$"}
+    },
+    "recovery_pending_after": {"type": "boolean"}
+  }
+}

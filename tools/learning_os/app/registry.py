@@ -16,6 +16,7 @@ class OperationEffects(StrEnum):
     DERIVED_WRITE = "derived-write"
     CANONICAL_WRITE = "canonical-write"
     OPERATIONAL_WRITE = "operational-write"
+    PRIVATE_MEMORY_WRITE = "private-memory-write"
     UNKNOWN = "unknown"
 
 

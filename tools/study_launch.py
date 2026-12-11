@@ -1590,12 +1590,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--profile",
-        choices=("study", "keeper"),
+        choices=("study", "keeper", "research"),
         default="study",
         help=(
             "study (default): a learner study session; keeper: a confined Atlas "
             "Keeper run that may write only concept.relations.change as system-task "
-            "and keeps no reading memory (ADR-024)"
+            "and keeps no reading memory (ADR-024); research: a confined R1 "
+            "research observation session writing only private reading-memory/research/"
         ),
     )
     parser.add_argument(
@@ -1632,9 +1633,11 @@ def launch_study(
 ) -> int:
     """Start the host study broker, execute ``command`` inside Seatbelt, and reap session state.
 
-    ``profile`` selects the broker policy (2B): ``study`` records the session
+    ``profile`` selects the broker policy (2B / R1): ``study`` records the session
     in the private reading store; ``keeper`` is an Atlas Keeper run, which
-    keeps no reading memory (ADR-021) and writes only as ``system-task``.
+    keeps no reading memory (ADR-021) and writes only as ``system-task``;
+    ``research`` runs confined research observation capture/search/inspect/recover
+    against ``reading-memory/research/`` without reading-card sessions.
 
     ``runtime`` names the agent CLI ``command`` starts (``None`` for
     ``--cmd``). It selects the runtime state the profile allows, and for

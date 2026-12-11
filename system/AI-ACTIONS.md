@@ -119,7 +119,7 @@ operations:
 | `system/contracts/capabilities.yaml` | the write scope each domain capability may touch |
 
 <!-- los:generated name=capability-count -->
-51 write capabilities, 26 queries
+51 write capabilities, 28 queries
 <!-- /los:generated -->
 
 All three are read by the core. The interface renders a projection of them and

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capabilities/research.capture.schema.json",
+  "title": "payload for capability research.capture",
+  "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "draft": {
+      "type": "string",
+      "minLength": 1,
+      "description": "path to a JSON draft carrying one research observation item or an items[] batch"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,95}$",
+      "description": "optional caller retry key for exact idempotent request replay without duplicate occurrences"
+    },
+    "record_json": {
+      "type": "string",
+      "minLength": 1,
+      "description": "inline JSON observation draft or '-' to read draft JSON from stdin"
+    },
+    "session": {
+      "type": "string",
+      "description": "calling session identifier (stamped by broker in --profile research; optional local operator CLI session)"
+    }
+  },
+  "oneOf": [
+    {
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "draft"
+            ]
+          },
+          {
+            "required": [
+              "record_json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "draft"
+      ]
+    },
+    {
+      "required": [
+        "record_json"
+      ]
+    }
+  ]
+}

@@ -264,7 +264,10 @@ def test_inventory_digest_representations():
             assert "pattern" not in node, row
             assert validator.is_valid("sha256:" + "ab" * 32) is True, row
             assert validator.is_valid("ab" * 32) is True, row
-        elif key == ("material.card.read", "/properties/file_sha256"):
+        elif key in (
+            ("material.card.read", "/properties/file_sha256"),
+            ("research.search", "/properties/material_sha256"),
+        ):
             assert node.get("pattern") == "^(sha256:)?[a-f0-9]{64}$", row
             assert validator.is_valid("sha256:" + "ab" * 32), row
             assert validator.is_valid("ab" * 32), row

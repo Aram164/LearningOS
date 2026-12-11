@@ -35,25 +35,20 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import fcntl
 import hashlib
 import json
-import os
 import re
-import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard, cast
 
 from learning_os.store import observations
-from learning_os.store.contracts.write_scopes import (
-    WriteScopeError,
-    guard_tool_output_path,
-    path_segment,
-    relative_path,
+from learning_os.store.contracts.write_scopes import path_segment
+from learning_os.store.private_journal import (
+    PrivateJournalError,
+    PrivateJournalStore,
 )
-from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.study_fence import READING_MEMORY_DIRNAME as STORE_DIRNAME
 
 #: The stored-data schema every record validates against before it is written (C6).
@@ -89,9 +84,6 @@ LABEL_MAX = 160
 REASON_MIN, REASON_MAX = 5, 300
 MAX_POINTERS = 20
 MAX_CONCEPTS = 12
-
-_DIR_MODE = 0o700
-_FILE_MODE = 0o600
 
 
 class ReadingStoreError(Exception):
@@ -319,45 +311,32 @@ class ReadingStore:
 
     def __init__(self, core_root: Path, *, root: Path | None = None) -> None:
         self.core_root = Path(core_root).resolve()
-        if root is None:
-            self.root = store_root(self.core_root)
-        else:
-            # An explicit store root comes from the caller: refuse canonical
-            # data and symlinked paths before any write can use it.
-            try:
-                explicit_root = guard_tool_output_path(root, allow_existing_dir=True)
-            except WriteScopeError as exc:
-                raise ReadingStoreError(f"the reading store root is refused: {exc}") from exc
-            self.root = explicit_root
+        try:
+            self._journal = PrivateJournalStore(
+                self.core_root,
+                allowed_subtrees=("cards", "pending", "settled", "sessions", "log"),
+                root=root,
+                is_private_authority_root=(root is not None),
+                recover_on_read=True,
+            )
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(f"the reading store root is refused: {exc}") from exc
+        self.root = self._journal.root
         self._locked = False
 
     # ------------------------------------------------------------------ files
 
     def _check_root(self) -> None:
         try:
-            st = os.lstat(self.root)
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            raise ReadingStoreError(f"the reading store is unreadable: {self.root}: {exc}") from exc
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-            raise ReadingStoreError(
-                f"the reading store must be a real directory, not a link or file: {self.root}")
+            self._journal.check_root()
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
 
     def _ensure_dirs(self) -> None:
-        self._check_root()
         try:
-            for path in (self.root, self.root / "cards", self.root / "pending", self.root / "settled",
-                         self.root / "sessions", self.root / "log", self.root / ".journal"):
-                with contextlib.suppress(FileExistsError):
-                    os.mkdir(path, _DIR_MODE)
-                st = os.lstat(path)
-                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-                    raise ReadingStoreError(f"the reading store holds a non-directory at {path}")
-                if stat.S_IMODE(st.st_mode) & 0o077:
-                    os.chmod(path, _DIR_MODE)
-        except OSError as exc:
-            raise ReadingStoreError(f"the reading store cannot be created: {self.root}: {exc}") from exc
+            self._journal.ensure_dirs()
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
 
     def exists(self) -> bool:
         self._check_root()
@@ -369,176 +348,71 @@ class ReadingStore:
         if self._locked:
             yield True
             return
-        if create:
-            self._ensure_dirs()
-        elif not self.exists():
-            yield False
-            return
         try:
-            descriptor = os.open(self.root / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
-                                 _FILE_MODE)
-        except OSError as exc:
-            raise ReadingStoreError(f"the reading store cannot be locked: {exc}") from exc
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            self._locked = True
-            self._recover()
-            yield True
-        finally:
-            self._locked = False
-            with contextlib.suppress(OSError):
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
-            os.close(descriptor)
-
-    def _fsync_dir(self, path: Path) -> None:
-        with contextlib.suppress(OSError):
-            descriptor = os.open(path, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            with self._journal.locked(create=create, shared=False, recover=False) as present:
+                if not present:
+                    yield False
+                    return
+                self._locked = True
+                try:
+                    self._recover()
+                    yield True
+                finally:
+                    self._locked = False
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
 
     def _write_file(self, path: Path, data: bytes) -> None:
-        path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
         try:
-            if path.read_bytes() == data:
-                return
-        except FileNotFoundError:
-            pass
-        # Stage temp files in .journal so crash leftovers stay out of backup_manifest roots.
-        journal_dir = self.root / ".journal"
-        journal_dir.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
-        temp = journal_dir / f".{path.name}.tmp-{os.getpid()}"
-        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, _FILE_MODE)
-        try:
-            try:
-                view = memoryview(data)
-                written = 0
-                while written < len(view):
-                    written += os.write(descriptor, view[written:])
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-            os.replace(temp, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                temp.unlink()
-            raise
-        self._fsync_dir(journal_dir)
-        self._fsync_dir(path.parent)
+            rel = path.relative_to(self.root).as_posix()
+            self._journal.write_file_bytes(rel, data)
+        except (ValueError, PrivateJournalError) as exc:
+            raise ReadingStoreError(f"the reading store cannot be written: {exc}") from exc
 
     def _repair_log_tail(self, path: Path) -> None:
-        """Truncate a torn JSONL tail to its last complete newline (fsync).
-
-        A crash mid-append leaves partial bytes after the last newline, which
-        key-based dedupe would silently skip forever; nothing else truncates
-        them. Appends run under the store lock, so repairing here is safe.
-        """
+        """Truncate a torn JSONL tail to its last complete newline (fsync)."""
         try:
-            descriptor = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            return
-        except OSError as exc:
+            rel = path.relative_to(self.root).as_posix()
+            self._journal.repair_log_tail(rel)
+        except (ValueError, PrivateJournalError) as exc:
             raise ReadingStoreError(f"the reading log is unreadable: {path}: {exc}") from exc
-        try:
-            size = os.fstat(descriptor).st_size
-            if size == 0:
-                return
-            data = b""
-            while len(data) < size:
-                chunk = os.read(descriptor, size - len(data))
-                if not chunk:
-                    break
-                data += chunk
-            if data.endswith(b"\n"):
-                return
-            os.ftruncate(descriptor, data.rfind(b"\n") + 1)
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
 
     def _append_line(self, path: Path, line: dict[str, object], key: str) -> None:
-        path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
-        self._repair_log_tail(path)
-        with contextlib.suppress(FileNotFoundError):
-            for existing in path.read_text(encoding="utf-8").splitlines():
-                with contextlib.suppress(ValueError):
-                    if json.loads(existing).get("key") == key:
-                        return
-        record = dict(line, key=key)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, _FILE_MODE)
         try:
-            os.write(descriptor, _canonical(record) + b"\n")
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+            rel = path.relative_to(self.root).as_posix()
+            self._journal.append_jsonl_line(rel, line, key, strict_existing=False)
+        except (ValueError, PrivateJournalError) as exc:
+            raise ReadingStoreError(f"the reading log is unreadable: {path}: {exc}") from exc
 
-    def _apply(self, operations: list[dict[str, object]]) -> None:
-        for operation in operations:
-            path = self.root / relative_path(cast(str, operation["path"]))
-            if operation["op"] == "write":
-                self._write_file(path, cast(str, operation["data"]).encode("utf-8"))
-            elif operation["op"] == "delete":
-                with contextlib.suppress(FileNotFoundError):
-                    path.unlink()
-            elif operation["op"] == "append":
-                self._append_line(path, cast("dict[str, object]", operation["line"]),
-                                  cast(str, operation["key"]))
-            else:
-                raise ReadingStoreError(f"unknown journal operation: {operation['op']!r}")
+    def _apply(self, operations: Sequence[Mapping[str, object]]) -> None:
+        try:
+            self._journal.apply_operations(operations)
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(f"the reading store cannot be written: {exc}") from exc
 
-    def _commit(self, operations: list[dict[str, object]]) -> None:
+    def _commit(self, operations: Sequence[dict[str, object]]) -> None:
         """Apply several file changes as one update (journal, then apply, then drop)."""
         if not operations:
             return
         if not self._locked:
             raise ReadingStoreError("store writes need the store lock")
-        payload = _canonical({"operations": operations})
-        journal = self.root / ".journal" / f"{hashlib.sha256(payload).hexdigest()[:20]}.json"
         try:
-            self._write_file(journal, payload)
-            self._apply(operations)
-            journal.unlink()
-            self._fsync_dir(journal.parent)
-        except OSError as exc:
+            self._journal.commit(operations, apply_fn=self._apply)
+        except PrivateJournalError as exc:
             raise ReadingStoreError(f"the reading store cannot be written: {exc}") from exc
 
     def _recover(self) -> None:
-        directory = self.root / ".journal"
-        if directory.is_dir():
-            for path in sorted(directory.glob("*.json")):
-                try:
-                    operations = json.loads(path.read_text(encoding="utf-8"))["operations"]
-                    self._apply(operations)
-                    path.unlink()
-                except (OSError, ValueError, KeyError, TypeError) as exc:
-                    raise ReadingStoreError(
-                        f"the reading store holds an unreadable journal {path.name}: {exc}") from exc
-        for tree in (directory, self.root / "cards", self.root / "pending", self.root / "settled",
-                     self.root / "sessions", self.root / "log"):
-            if not tree.is_dir():
-                continue
-            for stale in iter_non_symlink_files(tree):
-                if not (stale.name.startswith(".") and ".tmp-" in stale.name):
-                    continue
-                try:
-                    stale.unlink()
-                except OSError as exc:
-                    raise ReadingStoreError(
-                        f"cannot clean stale reading-store temp file {stale.name}: {exc}") from exc
+        try:
+            self._journal.recover_pending(apply_fn=self._apply)
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
 
     def _stored_bytes(self, path: Path) -> bytes:
-        """The exact bytes of one stored record, refusing a symlink first.
-
-        A record's digest is a claim about these bytes, so the one read that
-        decides whether the file is a link is the read that feeds the digest.
-        """
-        if path.is_symlink():
-            raise ReadingStoreError(f"reading-store record is a symlink: {path}")
+        """The exact bytes of one stored record, refusing a symlink first."""
         try:
-            return path.read_bytes()
-        except OSError as exc:
-            raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
+            return self._journal.read_file_bytes(path)
+        except PrivateJournalError as exc:
+            raise ReadingStoreError(str(exc)) from exc
 
     def _parse_stored(self, path: Path, raw: bytes) -> dict[str, object]:
         try:

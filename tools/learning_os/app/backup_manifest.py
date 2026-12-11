@@ -27,6 +27,15 @@ from learning_os.store.contracts.write_scopes import (
     path_segment,
 )
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError, store_root
+from learning_os.store.materials.research_store import (
+    ANCHOR_SCHEMA,
+    LIFECYCLE_SCHEMA,
+    OBSERVATION_SCHEMA,
+    RUNTIME_SCHEMA,
+    ResearchStore,
+    ResearchStoreError,
+)
+from learning_os.store.private_journal import PrivateJournalError, parse_strict_json_object
 
 #: The private reading store (ADR-021): a backup root only while it exists.
 READING_MEMORY = "reading-memory"
@@ -697,53 +706,68 @@ def build_backup_manifest(
                 if label == READING_MEMORY
                 else contextlib.nullcontext(True)
             ):
-                core_skip = {PLUGIN_STATE_PATH} if (skip_plugin_state and label == "core") else None
-                admitted_before = _admitted_paths(
-                    authority, declared, excluded, skip_paths=core_skip)
-                if label == "ui":
-                    shipped_before = read_shipped_assets(authority)
-                if label == "materials":
-                    aliases_before = _materials_aliases(authority, excluded)
-                for rel in sorted(admitted_before):
-                    entry, identity = _inventory_file(label, rel, authority / rel)
-                    entries[(label, rel)] = entry
-                    observed_stats[rel] = identity
-                if label == "ui":
-                    for name in shipped_before or []:
-                        path = _inside(authority, f"plugin/{name}")
-                        if not _admit_file(authority, path, excluded):
-                            raise BackupManifestError(
-                                f"declared plugin asset cannot be backed up: plugin/{name}"
-                            )
-                        rel = path.relative_to(authority).as_posix()
-                        entry, identity = _inventory_file(label, rel, path)
+                research_store = (
+                    ResearchStore(root, root=authority, is_private_authority_root=True)
+                    if label == READING_MEMORY
+                    else None
+                )
+                with (
+                    research_store.locked(create=False, shared=True, recover=False)
+                    if research_store is not None
+                    else contextlib.nullcontext(False)
+                ) as research_present:
+                    if research_store is not None and research_present and research_store.has_pending_journal():
+                        raise BackupManifestError(
+                            "BACKUP_PENDING_RECOVERY: reading-memory/research holds uncommitted "
+                            "journal entries; run `los research-recover` before creating a backup"
+                        )
+                    core_skip = {PLUGIN_STATE_PATH} if (skip_plugin_state and label == "core") else None
+                    admitted_before = _admitted_paths(
+                        authority, declared, excluded, skip_paths=core_skip)
+                    if label == "ui":
+                        shipped_before = read_shipped_assets(authority)
+                    if label == "materials":
+                        aliases_before = _materials_aliases(authority, excluded)
+                    for rel in sorted(admitted_before):
+                        entry, identity = _inventory_file(label, rel, authority / rel)
                         entries[(label, rel)] = entry
                         observed_stats[rel] = identity
-                # Stable-source check: the Core operator lock cannot
-                # serialize external writers, so prove the inventoried
-                # set and every hashed file's identity still hold before
-                # any success result can be built from these digests.
-                if _admitted_paths(
-                    authority, declared, excluded, skip_paths=core_skip
-                ) != admitted_before:
-                    raise _changed_during_inventory(label, "file set changed")
-                if label == "ui" and read_shipped_assets(authority) != shipped_before:
-                    raise _changed_during_inventory(label, "plugin assets changed")
-                if label == "materials":
-                    aliases_after = _materials_aliases(authority, excluded)
-                    if aliases_after != aliases_before:
-                        raise _changed_during_inventory(label, "materials aliases changed")
-                    verified_aliases = aliases_after
-                for rel, identity in observed_stats.items():
-                    try:
-                        current = _stat_identity(authority / rel)
-                    except OSError as exc:
-                        raise _changed_during_inventory(
-                            label, f"{rel} became unreadable") from exc
-                    if current != identity:
-                        raise _changed_during_inventory(label, f"{rel} changed")
-                    recorded_identities.append((label, authority, rel, identity))
-        except ReadingStoreError as exc:
+                    if label == "ui":
+                        for name in shipped_before or []:
+                            path = _inside(authority, f"plugin/{name}")
+                            if not _admit_file(authority, path, excluded):
+                                raise BackupManifestError(
+                                    f"declared plugin asset cannot be backed up: plugin/{name}"
+                                )
+                            rel = path.relative_to(authority).as_posix()
+                            entry, identity = _inventory_file(label, rel, path)
+                            entries[(label, rel)] = entry
+                            observed_stats[rel] = identity
+                    # Stable-source check: the Core operator lock cannot
+                    # serialize external writers, so prove the inventoried
+                    # set and every hashed file's identity still hold before
+                    # any success result can be built from these digests.
+                    if _admitted_paths(
+                        authority, declared, excluded, skip_paths=core_skip
+                    ) != admitted_before:
+                        raise _changed_during_inventory(label, "file set changed")
+                    if label == "ui" and read_shipped_assets(authority) != shipped_before:
+                        raise _changed_during_inventory(label, "plugin assets changed")
+                    if label == "materials":
+                        aliases_after = _materials_aliases(authority, excluded)
+                        if aliases_after != aliases_before:
+                            raise _changed_during_inventory(label, "materials aliases changed")
+                        verified_aliases = aliases_after
+                    for rel, identity in observed_stats.items():
+                        try:
+                            current = _stat_identity(authority / rel)
+                        except OSError as exc:
+                            raise _changed_during_inventory(
+                                label, f"{rel} became unreadable") from exc
+                        if current != identity:
+                            raise _changed_during_inventory(label, f"{rel} changed")
+                        recorded_identities.append((label, authority, rel, identity))
+        except (ReadingStoreError, ResearchStoreError) as exc:
             raise BackupManifestError(
                 f"reading store lock failed during backup manifest: {exc}"
             ) from exc
@@ -951,6 +975,32 @@ def verify_backup_manifest(
         listed = {row["path"] for row in rows if row["root"] == label}
         for relative in sorted(_admitted_paths(authority, declared, excluded) - listed):
             issues.append({"root": label, "path": relative, "issue": "unaccounted"})
+    rm_authority = authorities[READING_MEMORY]
+    if (rm_authority / "research").is_dir():
+        for row in rows:
+            if row["root"] != READING_MEMORY or not row["path"].startswith("research/"):
+                continue
+            rpath = _inside(rm_authority, row["path"])
+            if not rpath.is_file() or rpath.is_symlink():
+                continue
+            rel = row["path"]
+            try:
+                raw = rpath.read_bytes()
+                if rel.endswith(".jsonl"):
+                    schema = LIFECYCLE_SCHEMA if rel.startswith("research/lifecycle/") else RUNTIME_SCHEMA
+                    for line in raw.decode("utf-8").splitlines():
+                        if line.strip():
+                            validate_contract(root, schema, parse_strict_json_object(line.encode("utf-8")), label=rel)
+                else:
+                    if rel.startswith("research/anchors/"):
+                        schema = ANCHOR_SCHEMA
+                    elif rel.startswith("research/observations/"):
+                        schema = OBSERVATION_SCHEMA
+                    else:
+                        schema = RUNTIME_SCHEMA
+                    validate_contract(root, schema, parse_strict_json_object(raw), label=rel)
+            except (OSError, UnicodeDecodeError, ValueError, PrivateJournalError):
+                issues.append({"root": READING_MEMORY, "path": rel, "issue": "research-record-invalid"})
     plugin_declared = manifest.get("plugin_state")
     if isinstance(plugin_declared, dict) and plugin_declared.get("coverage") == "excluded-by-operator":
         if ("core", PLUGIN_STATE_PATH) in set(identities):

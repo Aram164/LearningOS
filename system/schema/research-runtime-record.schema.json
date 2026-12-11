@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-runtime-record.schema.json",
+  "title": "Research store runtime record",
+  "description": "Operational records stored in LearningOS/reading-memory/research/{occurrences,sessions,idempotency} for session quotas, semantic rediscovery accounting, and exact idempotency replay.",
+  "x-governs": "record",
+  "type": "object",
+  "required": ["record", "schema_version"],
+  "properties": {
+    "record": {"enum": ["session", "occurrence", "idempotency"]},
+    "schema_version": {"const": 1}
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/session"},
+    {"$ref": "#/$defs/occurrence"},
+    {"$ref": "#/$defs/idempotency"}
+  ],
+  "$defs": {
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record",
+        "schema_version",
+        "session_id",
+        "new_observations",
+        "occurrences",
+        "updated_at"
+      ],
+      "properties": {
+        "record": {"const": "session"},
+        "schema_version": {"const": 1},
+        "session_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{3,63}$"},
+        "new_observations": {"type": "integer", "minimum": 0},
+        "occurrences": {"type": "integer", "minimum": 0},
+        "updated_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "occurrence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record",
+        "schema_version",
+        "occurrence_id",
+        "observation_id",
+        "anchor_ids",
+        "workspace_id",
+        "seen_at",
+        "session_id",
+        "duplicate_of_existing",
+        "material_relpaths",
+        "runtime_provenance",
+        "key"
+      ],
+      "properties": {
+        "record": {"const": "occurrence"},
+        "schema_version": {"const": 1},
+        "occurrence_id": {"type": "string", "pattern": "^occ-[0-9a-f]{24}$"},
+        "observation_id": {"type": "string", "pattern": "^obs-[0-9a-f]{24}$"},
+        "anchor_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {"type": "string", "pattern": "^anchor-[0-9a-f]{24}$"}
+        },
+        "workspace_id": {
+          "type": "string",
+          "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "seen_at": {"type": "string", "format": "date-time"},
+        "session_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{3,63}$"},
+        "duplicate_of_existing": {"type": "boolean"},
+        "material_relpaths": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "runtime_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ingress",
+            "broker_profile",
+            "channel",
+            "session_id",
+            "delegation_sha256",
+            "recorded_at"
+          ],
+          "properties": {
+            "ingress": {"enum": ["cli", "research-broker"]},
+            "broker_profile": {"type": ["string", "null"], "enum": ["research", null]},
+            "channel": {"enum": ["operator", "system-task"]},
+            "session_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{3,63}$"},
+            "delegation_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "recorded_at": {"type": "string", "format": "date-time"}
+          }
+        },
+        "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "idempotency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record",
+        "schema_version",
+        "idempotency_key",
+        "payload_sha256",
+        "created_at",
+        "response"
+      ],
+      "properties": {
+        "record": {"const": "idempotency"},
+        "schema_version": {"const": 1},
+        "idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,95}$"},
+        "payload_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "created_at": {"type": "string", "format": "date-time"},
+        "response": {"type": "object"}
+      }
+    }
+  }
+}

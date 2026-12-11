@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/research.capture",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "draft": {
+      "type": "string",
+      "minLength": 1,
+      "description": "path to a JSON draft carrying one research observation item or an items[] batch",
+      "x-los-cli": {
+        "flags": ["--draft"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "PATH",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "record_json": {
+      "type": "string",
+      "minLength": 1,
+      "description": "inline JSON observation draft or '-' to read draft JSON from stdin",
+      "x-los-cli": {
+        "flags": ["--record-json"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "JSON",
+        "required": false,
+        "stdin": true,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,95}$",
+      "description": "optional caller retry key for exact idempotent request replay without duplicate occurrences",
+      "x-los-cli": {
+        "flags": ["--idempotency-key"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "KEY",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "session": {
+      "type": "string",
+      "description": "calling session identifier (stamped by broker in --profile research; optional local operator CLI session)",
+      "x-los-cli": {
+        "flags": ["--session"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SESSION",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "no-op: this command always prints JSON",
+      "x-los-cli": {
+        "flags": ["--json"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "research-capture",
+    "help": "capture verified research observations into private memory under standing delegation",
+    "description": null,
+    "epilog": null,
+    "mutually_exclusive": [
+      {
+        "required": false,
+        "dests": ["draft", "record_json"]
+      }
+    ],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:research.capture",
+    "parser_factory": false
+  }
+}

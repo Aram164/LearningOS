@@ -59,7 +59,9 @@ def _without_stage6_choice(actual: dict) -> dict:
                          "unit-map-import-preview", "practice-context",
                          "practice-verification-record", "materials-manifest-sync",
                          "ui-capability", "concept-create",
-                         "source-topics-revise"):
+                         "source-topics-revise", "research-capture",
+                         "research-search", "research-inspect",
+                         "research-recover"):
                 actual["error"][key] = (
                     actual["error"][key]
                     .replace(f",{verb}", "")
@@ -102,7 +104,7 @@ def test_cli_operations_lists_every_cli_primary():
     # the verb catalogue uses the same explicit declaration boundary.
     catalog_commands = {
         row["cli_command"]
-        for section in ("queries", "commands", "internal_commands")
+        for section in ("queries", "commands", "internal_commands", "private_commands")
         for row in catalog.get(section, {}).values()
         if row.get("cli_command")
     }
@@ -568,7 +570,9 @@ def test_generated_parser_matches_baseline_structure():
                   "unit-map-import-preview", "practice-context",
                   "practice-verification-record", "materials-manifest-sync",
                   "ui-capability", "concept-create",
-                  "source-topics-revise"):
+                  "source-topics-revise", "research-capture",
+                  "research-search", "research-inspect",
+                  "research-recover"):
         assert added in live["subparsers"]
         live["order"].remove(added)
         live["subparsers"].pop(added)

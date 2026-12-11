@@ -1,0 +1,25 @@
+# Aram's standing policy delegation for private research observation capture (R1).
+#
+# Constrains private research observation capture (and confined `research`
+# broker read/inspect/recover operations) to active dates, allowed channels,
+# allowed workspace IDs, batch limits, and per-session quotas.
+#
+# To suspend every research-observer capture immediately, set
+# `status: suspended`. Enforced live at admission by
+# `learning_os.app.handlers.research`.
+schema_version: 1
+delegate: research-observer
+granted_by: aram
+granted: 2026-12-11
+expires: 2027-06-30
+status: active
+capability: research.capture
+allowed_channels:
+  - operator
+  - system-task
+allowed_workspaces:
+  - workspace-thesis-mle-medical
+max_per_batch: 10
+max_per_session: 50
+max_occurrences_per_session: 200
+max_payload_bytes: 32768

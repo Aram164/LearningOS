@@ -114,6 +114,38 @@ KEEPER_ALLOWED_COMMANDS: frozenset[str] = KEEPER_READ_COMMANDS | frozenset({"cap
 
 KEEPER_WRITE_CAPABILITIES: frozenset[str] = frozenset({KEEPER_CAPABILITY})
 
+# Confined research observer profile (R1-F01): started with
+# `study_launch.py --profile research`. Permits read/material context queries
+# plus `research-{capture,search,inspect,recover}` routed through
+# `research_ingress`, while denying Core canonical writes and reading-memory
+# card settlement.
+RESEARCH_READ_COMMANDS: frozenset[str] = frozenset({
+    "bootstrap",
+    "capabilities",
+    "inspect",
+    "related",
+    "semantic",
+    "note-read",
+    "material-search",
+    "material-span",
+    "material-context",
+    "study-sequence",
+    "status",
+})
+
+RESEARCH_INGRESS_COMMANDS: frozenset[str] = frozenset({
+    "research-capture",
+    "research-search",
+    "research-inspect",
+    "research-recover",
+})
+
+RESEARCH_ALLOWED_COMMANDS: frozenset[str] = (
+    RESEARCH_READ_COMMANDS | RESEARCH_INGRESS_COMMANDS
+)
+
+RESEARCH_WRITE_CAPABILITIES: frozenset[str] = frozenset()
+
 # Capabilities whose sealing replaces/revises existing records and therefore
 # require a reviewed check record before a one-call submit. The set is
 # declared with the admission policies (app/admission.py), which the
@@ -127,6 +159,10 @@ __all__ = [
     "KEEPER_ALLOWED_COMMANDS",
     "KEEPER_READ_COMMANDS",
     "KEEPER_WRITE_CAPABILITIES",
+    "RESEARCH_ALLOWED_COMMANDS",
+    "RESEARCH_INGRESS_COMMANDS",
+    "RESEARCH_READ_COMMANDS",
+    "RESEARCH_WRITE_CAPABILITIES",
     "REVIEWED_SEALING_CAPABILITIES",
     "requires_reviewed_seal",
     "SESSION_COMMANDS",

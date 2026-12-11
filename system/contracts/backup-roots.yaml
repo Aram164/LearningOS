@@ -117,6 +117,12 @@ roots:
       - settled
       - sessions
       - log
+      - research/anchors
+      - research/observations
+      - research/lifecycle
+      - research/occurrences
+      - research/idempotency
+      - research/sessions
     files: []
 excluded_names:
   - .DS_Store

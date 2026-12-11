@@ -205,8 +205,9 @@ def _catalog_capabilities(
     dict[str, dict[str, object]],
     dict[str, dict[str, object]],
     dict[str, dict[str, object]],
+    dict[str, dict[str, object]],
 ]:
-    """Capability rows by id, split into public queries, public commands and internal."""
+    """Capability rows by id, split into queries, commands, internal, and private commands."""
     def section(name: str) -> dict[str, dict[str, object]]:
         rows = catalogue.get(name)
         if not isinstance(rows, dict):
@@ -217,7 +218,12 @@ def _catalog_capabilities(
                 out[key] = {str(k): v for k, v in value.items()}
         return out
 
-    return section("queries"), section("commands"), section("internal_commands")
+    return (
+        section("queries"),
+        section("commands"),
+        section("internal_commands"),
+        section("private_commands"),
+    )
 
 
 def build_verb_catalogue(root: Path) -> VerbCatalogue:
@@ -239,13 +245,13 @@ def build_verb_catalogue(root: Path) -> VerbCatalogue:
     invocations: dict[str, dict[str, object]] = {}
     request_operations = _request_operations(root, invocations)
     parser_commands = set(request_operations)
-    queries, commands, internal = _catalog_capabilities(catalogue)
+    queries, commands, internal, private = _catalog_capabilities(catalogue)
     public = {**queries, **commands}
     warnings: list[str] = []
 
     # verb -> (capability id, declared kind) from the capability catalogue.
     catalog_verbs: dict[str, tuple[str, str]] = {}
-    for name, row in {**public, **internal}.items():
+    for name, row in {**public, **internal, **private}.items():
         command = row.get("cli_command")
         if not isinstance(command, str) or not command:
             continue
@@ -297,7 +303,7 @@ def build_verb_catalogue(root: Path) -> VerbCatalogue:
     # name a `capabilities NAME` entry read expands.
     task_verbs: dict[str, list[str]] = {}
     expansions: list[tuple[str, str]] = []
-    known = {*public, *internal, *request_operations, *tasks}
+    known = {*public, *internal, *private, *request_operations, *tasks}
     for task in tasks.values():
         for verb in entry_read_verbs(task.entry_read):
             task_verbs.setdefault(verb, []).append(task.id)
@@ -320,8 +326,18 @@ def build_verb_catalogue(root: Path) -> VerbCatalogue:
         writes: bool | None
         if verb in catalog_verbs:
             capability, kind = catalog_verbs[verb]
-            surface = "internal" if capability in internal else "catalog"
-            writes = True if capability in commands or capability in internal else False
+            if capability in internal:
+                surface = "internal"
+                writes = True
+            elif capability in private:
+                surface = "private"
+                writes = False
+            elif capability in commands:
+                surface = "catalog"
+                writes = True
+            else:
+                surface = "catalog"
+                writes = False
         elif verb in operation_verbs:
             operation_name, kind = operation_verbs[verb]
             capability = operations[operation_name].capability

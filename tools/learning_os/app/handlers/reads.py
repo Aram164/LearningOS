@@ -846,6 +846,7 @@ def _capabilities(root: Path) -> dict:
         "operator_contract": "system/OPERATOR.md",
         "queries": catalogue.get("queries", {}),
         "commands": catalogue.get("commands", {}),
+        "private_commands": catalogue.get("private_commands", {}),
         "rules": {
             "canonical_writes_are_transactional": True,
             "successful_writes_have_receipts": True,
@@ -945,22 +946,22 @@ def capabilities(ctx: OpContext, req: dict) -> Result:
             # The sections the task binds, inline and bounded, so the entry
             # read is the reading instead of a list of documents to open.
             payload["read"] = task_reading(root, task.procedures, task.scope)
-            for key in ("queries", "commands"):
+            for key in ("queries", "commands", "private_commands"):
                 payload[key] = {}
             return Result(payload, human_view={"branch": "name"})
         capability = row.capability
         section = next(
-            (key for key in ("queries", "commands") if capability in payload[key]),
+            (key for key in ("queries", "commands", "private_commands") if capability in payload[key]),
             None,
         )
         if section is None:
-            for key in ("queries", "commands"):
+            for key in ("queries", "commands", "private_commands"):
                 payload[key] = {}
         else:
             definition = payload[section][capability]
-            for key in ("queries", "commands"):
+            for key in ("queries", "commands", "private_commands"):
                 payload[key] = {capability: definition} if key == section else {}
-            if section == "commands":
+            if section in ("commands", "private_commands"):
                 relative = f"system/schema/capabilities/{capability}.schema.json"
                 try:
                     schema = json.loads(read_text_inside(root, root / relative))
@@ -994,7 +995,7 @@ def capabilities(ctx: OpContext, req: dict) -> Result:
         return Result(payload,
                       human_view={"branch": "name"})
     if compact:
-        for key in ("queries", "commands"):
+        for key in ("queries", "commands", "private_commands"):
             payload[key] = sorted(payload[key])
         # Task-first discovery: the router that says what each task's entry
         # read is comes before the command/query/verb inventories it indexes.

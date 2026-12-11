@@ -25,7 +25,7 @@ from learning_os.store.fs import atomic_write_text_exclusive  # noqa: E402
 
 def _build_schemas(root: Path) -> dict:
     return all_payload_schemas(
-        root, command_definitions(root),
+        root, command_definitions(root, include_private=True),
         payload_records=resolve_all(root))
 
 

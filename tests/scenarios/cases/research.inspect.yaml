@@ -1,0 +1,24 @@
+operation: research.inspect
+fixture: rich_world_research
+observations: {now: "2026-12-11T12:00:00+01:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: inspect-valid
+    kind: sequence
+    steps:
+      - {transport: cli, argv: [research-capture, --record-json, '{"workspace_id":"workspace-thesis-mle-medical","statement":"A9 inspect target.","evidence":[{"source_id":"source-demo-book","material_relpath":"source-demo-book/book.pdf","evidence_type":"text-quote","page_start":1,"page_end":1,"exact_quote":"Fixture book for source-demo-book"}]}', --json]}
+      - {transport: cli, argv: [research-inspect, obs-84f31f53983481d236625be3, --verify-primary, --json]}
+    expect: {exit: 0}
+  - id: bad-observation
+    kind: refusal
+    transport: cli
+    argv: [research-inspect, not-an-obs, --json]
+    expect: {site: research.inspect.bad-observation}
+  - id: unknown-observation
+    kind: refusal
+    transport: cli
+    argv: [research-inspect, obs-000000000000000000000000, --json]
+    expect: {site: research.inspect.unknown-observation}
+untriggered:
+  - {site: research.inspect.workspace-not-delegated, reason: fixture-inexpressible}
+  - {site: research.inspect.corrupt-record, reason: fixture-inexpressible}
+  - {site: research.inspect.store-unavailable, reason: os-error-only}

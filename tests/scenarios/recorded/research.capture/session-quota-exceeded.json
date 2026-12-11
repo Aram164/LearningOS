@@ -1,0 +1,876 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"items\":[{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q01\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q02\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q03\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q04\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q05\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q06\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q07\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q08\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q09\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q10\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-c66d9e89dc84879de957dec7\",\"record_sha256\":\"75c2fc37713d53c121ce68df537aef750917527b3b0cbf3cdec77d2f68ac4b8f\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-c66d9e89dc84879de957dec7\",\"record_sha256\":\"75c2fc37713d53c121ce68df537aef750917527b3b0cbf3cdec77d2f68ac4b8f\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":1,\"observation_id\":\"obs-a0b428309d07f0b931f8f890\",\"record_sha256\":\"8605f381262d3cf5cf01065f1c89c9724762183a884b9bd66c0832adaf5f2ca6\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":2,\"observation_id\":\"obs-969175e8586fd2cd29c8d5d9\",\"record_sha256\":\"9ef68d15fa47e9d2028db9eb7d81f43a3b1f2374457108a90ba761fce44ac3ae\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":3,\"observation_id\":\"obs-c7ef4da51e5c2ee4287e81fe\",\"record_sha256\":\"dc54ef892874197622941dfdf5480ed738c6f0d7beed0604caf5f056b3f3bcb8\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":4,\"observation_id\":\"obs-846aea0e31eef1b5a16ddf0a\",\"record_sha256\":\"4bcbaa3ebe7920fa0069afedca7a7375aeba93f80b645bb9dfcbb03a0fb2ba78\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":5,\"observation_id\":\"obs-485b362ca5b930963212127e\",\"record_sha256\":\"2690180bfba5cd6980c2251a47d4d822a921095023d670100d396ba7202e4a05\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":6,\"observation_id\":\"obs-cb6d16a46e1f2396185eefe9\",\"record_sha256\":\"21dc9fc532d2e9b335e9ca9c994e3723f57bb2ffabe7ddd545c55a072752184e\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":7,\"observation_id\":\"obs-2d5af31167049b25067c3618\",\"record_sha256\":\"4ab118a7cb91bdbdfef59291efe2fe0aa70fdcc4d572ab077b9314ae01e33ce1\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":8,\"observation_id\":\"obs-aff862e0134f150be4eae02b\",\"record_sha256\":\"9d1d80ce634a61ce13430513fb2a775b753c1362fc520862b35df926182861e4\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":9,\"observation_id\":\"obs-cdbb386be73dd6871da408b6\",\"record_sha256\":\"1755b67f92880967cc8ce95722050bd68a32e5db9d30a62f79b7a7445bb1616f\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-c66d9e89dc84879de957dec7",
+        "record_sha256": "75c2fc37713d53c121ce68df537aef750917527b3b0cbf3cdec77d2f68ac4b8f",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-c66d9e89dc84879de957dec7",
+            "record_sha256": "75c2fc37713d53c121ce68df537aef750917527b3b0cbf3cdec77d2f68ac4b8f",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 1,
+            "observation_id": "obs-a0b428309d07f0b931f8f890",
+            "record_sha256": "8605f381262d3cf5cf01065f1c89c9724762183a884b9bd66c0832adaf5f2ca6",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 2,
+            "observation_id": "obs-969175e8586fd2cd29c8d5d9",
+            "record_sha256": "9ef68d15fa47e9d2028db9eb7d81f43a3b1f2374457108a90ba761fce44ac3ae",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 3,
+            "observation_id": "obs-c7ef4da51e5c2ee4287e81fe",
+            "record_sha256": "dc54ef892874197622941dfdf5480ed738c6f0d7beed0604caf5f056b3f3bcb8",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 4,
+            "observation_id": "obs-846aea0e31eef1b5a16ddf0a",
+            "record_sha256": "4bcbaa3ebe7920fa0069afedca7a7375aeba93f80b645bb9dfcbb03a0fb2ba78",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 5,
+            "observation_id": "obs-485b362ca5b930963212127e",
+            "record_sha256": "2690180bfba5cd6980c2251a47d4d822a921095023d670100d396ba7202e4a05",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 6,
+            "observation_id": "obs-cb6d16a46e1f2396185eefe9",
+            "record_sha256": "21dc9fc532d2e9b335e9ca9c994e3723f57bb2ffabe7ddd545c55a072752184e",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 7,
+            "observation_id": "obs-2d5af31167049b25067c3618",
+            "record_sha256": "4ab118a7cb91bdbdfef59291efe2fe0aa70fdcc4d572ab077b9314ae01e33ce1",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 8,
+            "observation_id": "obs-aff862e0134f150be4eae02b",
+            "record_sha256": "9d1d80ce634a61ce13430513fb2a775b753c1362fc520862b35df926182861e4",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 9,
+            "observation_id": "obs-cdbb386be73dd6871da408b6",
+            "record_sha256": "1755b67f92880967cc8ce95722050bd68a32e5db9d30a62f79b7a7445bb1616f",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 0,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"items\":[{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q11\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q12\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q13\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q14\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q15\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q16\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q17\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q18\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q19\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q20\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-84f3540fd017980c6acb1fa9\",\"record_sha256\":\"300d9acf55fc2034ea72d163803c9cf2592ec07e25739c6411f26076caab01ee\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-84f3540fd017980c6acb1fa9\",\"record_sha256\":\"300d9acf55fc2034ea72d163803c9cf2592ec07e25739c6411f26076caab01ee\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":1,\"observation_id\":\"obs-03cd09923ccabc9f67c12402\",\"record_sha256\":\"14bf4584de25bec6da7dd2a3ab5dc3ad641ebe8c0dfacefeb1e55391e1f3e824\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":2,\"observation_id\":\"obs-7635c132b992191c527db4d2\",\"record_sha256\":\"8dab94c707906b5e1ce088a99144943097774e1b232434241c287822cfd8a221\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":3,\"observation_id\":\"obs-a3cd9c28638ccba41378408c\",\"record_sha256\":\"d7574d4dd213a0e864af45fee4b50075882fd9588c58fbeedd5a39cbf42bb1e2\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":4,\"observation_id\":\"obs-b9a35dd3c2d88eb9c96c81a9\",\"record_sha256\":\"1b04aa448cbe3df58a4ac1f91db4861a97eeb2898bed1b9f1ac88679d06a16ce\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":5,\"observation_id\":\"obs-bef1a176c76acf8357b9ba21\",\"record_sha256\":\"4c94825b12925d2d9de62e902ec67808dd02568a9b3b8113af1d79f8b391eabf\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":6,\"observation_id\":\"obs-6e78fa20120b7a1befa0a04a\",\"record_sha256\":\"befd7468989ab2d620dd5d9bd9020de21791e7de91b61bfeb71d5a1d9bd0abf2\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":7,\"observation_id\":\"obs-b700a56cd4b7d391724378d1\",\"record_sha256\":\"303ae353dd14ce7d2aa9db0103ccac94283a947e6d9117d9cee34e188a126810\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":8,\"observation_id\":\"obs-150d858ab41031b8880315d2\",\"record_sha256\":\"7ab4efda8a7ab8018541d029a6a55ce7413b60fee6b90a82c612fa7b949acf5c\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":9,\"observation_id\":\"obs-44f922ab28796071d750e985\",\"record_sha256\":\"3f48d7e87484d3875d30e86f1bf4071729e79018a60846d330c541791cda57f2\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-84f3540fd017980c6acb1fa9",
+        "record_sha256": "300d9acf55fc2034ea72d163803c9cf2592ec07e25739c6411f26076caab01ee",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-84f3540fd017980c6acb1fa9",
+            "record_sha256": "300d9acf55fc2034ea72d163803c9cf2592ec07e25739c6411f26076caab01ee",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 1,
+            "observation_id": "obs-03cd09923ccabc9f67c12402",
+            "record_sha256": "14bf4584de25bec6da7dd2a3ab5dc3ad641ebe8c0dfacefeb1e55391e1f3e824",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 2,
+            "observation_id": "obs-7635c132b992191c527db4d2",
+            "record_sha256": "8dab94c707906b5e1ce088a99144943097774e1b232434241c287822cfd8a221",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 3,
+            "observation_id": "obs-a3cd9c28638ccba41378408c",
+            "record_sha256": "d7574d4dd213a0e864af45fee4b50075882fd9588c58fbeedd5a39cbf42bb1e2",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 4,
+            "observation_id": "obs-b9a35dd3c2d88eb9c96c81a9",
+            "record_sha256": "1b04aa448cbe3df58a4ac1f91db4861a97eeb2898bed1b9f1ac88679d06a16ce",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 5,
+            "observation_id": "obs-bef1a176c76acf8357b9ba21",
+            "record_sha256": "4c94825b12925d2d9de62e902ec67808dd02568a9b3b8113af1d79f8b391eabf",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 6,
+            "observation_id": "obs-6e78fa20120b7a1befa0a04a",
+            "record_sha256": "befd7468989ab2d620dd5d9bd9020de21791e7de91b61bfeb71d5a1d9bd0abf2",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 7,
+            "observation_id": "obs-b700a56cd4b7d391724378d1",
+            "record_sha256": "303ae353dd14ce7d2aa9db0103ccac94283a947e6d9117d9cee34e188a126810",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 8,
+            "observation_id": "obs-150d858ab41031b8880315d2",
+            "record_sha256": "7ab4efda8a7ab8018541d029a6a55ce7413b60fee6b90a82c612fa7b949acf5c",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 9,
+            "observation_id": "obs-44f922ab28796071d750e985",
+            "record_sha256": "3f48d7e87484d3875d30e86f1bf4071729e79018a60846d330c541791cda57f2",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 1,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"items\":[{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q21\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q22\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q23\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q24\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q25\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q26\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q27\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q28\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q29\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q30\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-11650868ade8b7bc07115e76\",\"record_sha256\":\"ab1d2c50ebe75570a6db66ac250c38024cc9109f80a384f91cdc39aa303f4cb3\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-11650868ade8b7bc07115e76\",\"record_sha256\":\"ab1d2c50ebe75570a6db66ac250c38024cc9109f80a384f91cdc39aa303f4cb3\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":1,\"observation_id\":\"obs-155ee1c1b07e06832316ca5d\",\"record_sha256\":\"e58c8a0a5e5c5e0301b7fabeaeb99d7b4fbf3c24464b60fbbad0e2917a423992\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":2,\"observation_id\":\"obs-4667259bcaf8eb9247690496\",\"record_sha256\":\"f4ab13d870842d99011d5cd728b37e0383553a7e94920fe71e90454436fb80fa\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":3,\"observation_id\":\"obs-06a375d288ba932daac1ef44\",\"record_sha256\":\"31d7268aa0ba64bfba414546065b2a9ce3d8706de81a994d598c4e9da000e474\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":4,\"observation_id\":\"obs-9788a84f142b9354612d07a5\",\"record_sha256\":\"6960b674d7c34290616a212b39cc864dd204ec6b93e8934ad838061244eee6d1\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":5,\"observation_id\":\"obs-0d82657d83ac16d067c54ac0\",\"record_sha256\":\"1bd0b4e1f56858c5475a9d0adc33657780dbe870ae8d7791b66321796cd8d567\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":6,\"observation_id\":\"obs-d379362d55198b79c4c3b63d\",\"record_sha256\":\"e543f6c944cf9e1143b5a0403c66ebcfb26fca7a4e86eb9c808a47aba5b11bb3\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":7,\"observation_id\":\"obs-9893c7f5ab17ffdd7c99df66\",\"record_sha256\":\"7c0ef2d864b14cadc2f56ad7450be11f548e9a1485b2243ebb51021d4e50c788\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":8,\"observation_id\":\"obs-b8b1f7402fc908fb39a9f8f2\",\"record_sha256\":\"50f865374d3652245a5d24e0dafbd548c1a9e2287ff52a01ab3dd9c84151bc18\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":9,\"observation_id\":\"obs-b6137796096cfe07ad234fa4\",\"record_sha256\":\"f0a08355e695faf6b12b420eaaa4c355701b94a25c874feadad5af43e8759fd5\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-11650868ade8b7bc07115e76",
+        "record_sha256": "ab1d2c50ebe75570a6db66ac250c38024cc9109f80a384f91cdc39aa303f4cb3",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-11650868ade8b7bc07115e76",
+            "record_sha256": "ab1d2c50ebe75570a6db66ac250c38024cc9109f80a384f91cdc39aa303f4cb3",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 1,
+            "observation_id": "obs-155ee1c1b07e06832316ca5d",
+            "record_sha256": "e58c8a0a5e5c5e0301b7fabeaeb99d7b4fbf3c24464b60fbbad0e2917a423992",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 2,
+            "observation_id": "obs-4667259bcaf8eb9247690496",
+            "record_sha256": "f4ab13d870842d99011d5cd728b37e0383553a7e94920fe71e90454436fb80fa",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 3,
+            "observation_id": "obs-06a375d288ba932daac1ef44",
+            "record_sha256": "31d7268aa0ba64bfba414546065b2a9ce3d8706de81a994d598c4e9da000e474",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 4,
+            "observation_id": "obs-9788a84f142b9354612d07a5",
+            "record_sha256": "6960b674d7c34290616a212b39cc864dd204ec6b93e8934ad838061244eee6d1",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 5,
+            "observation_id": "obs-0d82657d83ac16d067c54ac0",
+            "record_sha256": "1bd0b4e1f56858c5475a9d0adc33657780dbe870ae8d7791b66321796cd8d567",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 6,
+            "observation_id": "obs-d379362d55198b79c4c3b63d",
+            "record_sha256": "e543f6c944cf9e1143b5a0403c66ebcfb26fca7a4e86eb9c808a47aba5b11bb3",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 7,
+            "observation_id": "obs-9893c7f5ab17ffdd7c99df66",
+            "record_sha256": "7c0ef2d864b14cadc2f56ad7450be11f548e9a1485b2243ebb51021d4e50c788",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 8,
+            "observation_id": "obs-b8b1f7402fc908fb39a9f8f2",
+            "record_sha256": "50f865374d3652245a5d24e0dafbd548c1a9e2287ff52a01ab3dd9c84151bc18",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 9,
+            "observation_id": "obs-b6137796096cfe07ad234fa4",
+            "record_sha256": "f0a08355e695faf6b12b420eaaa4c355701b94a25c874feadad5af43e8759fd5",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 2,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"items\":[{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q31\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q32\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q33\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q34\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q35\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q36\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q37\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q38\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q39\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q40\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-d76b8ca4de76def7ae9585df\",\"record_sha256\":\"1982e9f3cb15d102af99a92d143985654974d7acbd4bd4503e9bbb794efee4bb\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-d76b8ca4de76def7ae9585df\",\"record_sha256\":\"1982e9f3cb15d102af99a92d143985654974d7acbd4bd4503e9bbb794efee4bb\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":1,\"observation_id\":\"obs-769e43f478f5a93b80868ec1\",\"record_sha256\":\"c0a93fec49e3a3fe2a6e1387945346854a27776b7c13c25b0c7b88ea882a7300\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":2,\"observation_id\":\"obs-228a45341201c353f93c04a9\",\"record_sha256\":\"9b8e0b30add927cf1b7f9bff1255042885a3a446444630a2de1cdbaa92c763c2\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":3,\"observation_id\":\"obs-0e39ef2bb140276335dc6334\",\"record_sha256\":\"d5c58392b43a688b5a7f351632546245094c80c1920a888489f5825cb0670603\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":4,\"observation_id\":\"obs-9c5981dc09cd6e843202b34c\",\"record_sha256\":\"3867ef614f47e3748454958215afcbe2c4e25817419640fe040e3afbb42afb73\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":5,\"observation_id\":\"obs-e505289774035b05f9f0309d\",\"record_sha256\":\"1415afca098d8ca06cc10e9549ef437b264b6d163d22508b8bea9bceaac19a88\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":6,\"observation_id\":\"obs-1e9561c527a1bd7346b6c3fc\",\"record_sha256\":\"fa95a4a65c67959605c15e00e6b8292a44a5919784e9620ef0a837135471aef9\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":7,\"observation_id\":\"obs-68be0053a72a3cea6778e0db\",\"record_sha256\":\"885aa8c8dcacba2780a96204701ccf5fadf6cfd018ccf0ec099da2ed622a5cb4\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":8,\"observation_id\":\"obs-f9d816bacd63d58733fb727d\",\"record_sha256\":\"4697983080a746fd9ed07dd9b81839969f045a0716441bb6e7b83f439fb823ed\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":9,\"observation_id\":\"obs-772a6be42109d2f2f1fa0d2a\",\"record_sha256\":\"75e6a500c3b912ab3dead8c209e142a50de236dab8c0c7e07e3cdfe324d3a0fe\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-d76b8ca4de76def7ae9585df",
+        "record_sha256": "1982e9f3cb15d102af99a92d143985654974d7acbd4bd4503e9bbb794efee4bb",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-d76b8ca4de76def7ae9585df",
+            "record_sha256": "1982e9f3cb15d102af99a92d143985654974d7acbd4bd4503e9bbb794efee4bb",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 1,
+            "observation_id": "obs-769e43f478f5a93b80868ec1",
+            "record_sha256": "c0a93fec49e3a3fe2a6e1387945346854a27776b7c13c25b0c7b88ea882a7300",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 2,
+            "observation_id": "obs-228a45341201c353f93c04a9",
+            "record_sha256": "9b8e0b30add927cf1b7f9bff1255042885a3a446444630a2de1cdbaa92c763c2",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 3,
+            "observation_id": "obs-0e39ef2bb140276335dc6334",
+            "record_sha256": "d5c58392b43a688b5a7f351632546245094c80c1920a888489f5825cb0670603",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 4,
+            "observation_id": "obs-9c5981dc09cd6e843202b34c",
+            "record_sha256": "3867ef614f47e3748454958215afcbe2c4e25817419640fe040e3afbb42afb73",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 5,
+            "observation_id": "obs-e505289774035b05f9f0309d",
+            "record_sha256": "1415afca098d8ca06cc10e9549ef437b264b6d163d22508b8bea9bceaac19a88",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 6,
+            "observation_id": "obs-1e9561c527a1bd7346b6c3fc",
+            "record_sha256": "fa95a4a65c67959605c15e00e6b8292a44a5919784e9620ef0a837135471aef9",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 7,
+            "observation_id": "obs-68be0053a72a3cea6778e0db",
+            "record_sha256": "885aa8c8dcacba2780a96204701ccf5fadf6cfd018ccf0ec099da2ed622a5cb4",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 8,
+            "observation_id": "obs-f9d816bacd63d58733fb727d",
+            "record_sha256": "4697983080a746fd9ed07dd9b81839969f045a0716441bb6e7b83f439fb823ed",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 9,
+            "observation_id": "obs-772a6be42109d2f2f1fa0d2a",
+            "record_sha256": "75e6a500c3b912ab3dead8c209e142a50de236dab8c0c7e07e3cdfe324d3a0fe",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 3,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"items\":[{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q41\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q42\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q43\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q44\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q45\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q46\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q47\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q48\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q49\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]},{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q50\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-0e88361cffd387c7653fa289\",\"record_sha256\":\"7d7b50e8874f9fbaf5119c38f8f2ccc5b733f368bbda6b1b82bef0875eed03f1\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-0e88361cffd387c7653fa289\",\"record_sha256\":\"7d7b50e8874f9fbaf5119c38f8f2ccc5b733f368bbda6b1b82bef0875eed03f1\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":1,\"observation_id\":\"obs-b25ee8599f97f0461cf926de\",\"record_sha256\":\"0ee3e5c605d3a01a489cc315ab73d4620b5a2cbeeaffa89be486d0e41cf86bf0\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":2,\"observation_id\":\"obs-3f3bdcfc3f78669f55828b74\",\"record_sha256\":\"ead25745f228ae7ed265e7628a143040eb96895650c9b252afd14d90c35f2437\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":3,\"observation_id\":\"obs-660400afbb66dcb8e792c6fd\",\"record_sha256\":\"c363b9fda1c5191abad51297435b3bdee64deac08bde2ca3ad38798efc8fcbce\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":4,\"observation_id\":\"obs-0aa6a4fe93ea0db1aba27036\",\"record_sha256\":\"8096ddadc3a6aba7d845c82377da697605d98ee529d8979cc4fa56fba66ed5da\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":5,\"observation_id\":\"obs-08e82617407c1d7a8a13ea03\",\"record_sha256\":\"51e56899490baddadf772faaec70184f7556e297cdb71e1239e206bed08b7762\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":6,\"observation_id\":\"obs-58ed7f619bc2d2328ccf7101\",\"record_sha256\":\"7079c133e4f29ed4d14a319ab004e0017922fc87ff6699c50567f544ccf46510\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":7,\"observation_id\":\"obs-a43e0aa7c278cf24fbc8fa96\",\"record_sha256\":\"722845b0fda2289c4d38ced821b996397527bbcb0351ba578671ea4fc8fb7164\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":8,\"observation_id\":\"obs-6883cef3364d20a2a9c8b763\",\"record_sha256\":\"6ee30476e2b681ed0c84b24caa4f96f9e62b7d32fd649f0707f46ee4294e8868\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]},{\"index\":9,\"observation_id\":\"obs-717260fa5ec9ec1620e127ce\",\"record_sha256\":\"bd3de17545d9a789f8c34641a80f452472c75e5d38e05f43f396fd6ce4c413c4\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-0e88361cffd387c7653fa289",
+        "record_sha256": "7d7b50e8874f9fbaf5119c38f8f2ccc5b733f368bbda6b1b82bef0875eed03f1",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-0e88361cffd387c7653fa289",
+            "record_sha256": "7d7b50e8874f9fbaf5119c38f8f2ccc5b733f368bbda6b1b82bef0875eed03f1",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 1,
+            "observation_id": "obs-b25ee8599f97f0461cf926de",
+            "record_sha256": "0ee3e5c605d3a01a489cc315ab73d4620b5a2cbeeaffa89be486d0e41cf86bf0",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 2,
+            "observation_id": "obs-3f3bdcfc3f78669f55828b74",
+            "record_sha256": "ead25745f228ae7ed265e7628a143040eb96895650c9b252afd14d90c35f2437",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 3,
+            "observation_id": "obs-660400afbb66dcb8e792c6fd",
+            "record_sha256": "c363b9fda1c5191abad51297435b3bdee64deac08bde2ca3ad38798efc8fcbce",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 4,
+            "observation_id": "obs-0aa6a4fe93ea0db1aba27036",
+            "record_sha256": "8096ddadc3a6aba7d845c82377da697605d98ee529d8979cc4fa56fba66ed5da",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 5,
+            "observation_id": "obs-08e82617407c1d7a8a13ea03",
+            "record_sha256": "51e56899490baddadf772faaec70184f7556e297cdb71e1239e206bed08b7762",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 6,
+            "observation_id": "obs-58ed7f619bc2d2328ccf7101",
+            "record_sha256": "7079c133e4f29ed4d14a319ab004e0017922fc87ff6699c50567f544ccf46510",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 7,
+            "observation_id": "obs-a43e0aa7c278cf24fbc8fa96",
+            "record_sha256": "722845b0fda2289c4d38ced821b996397527bbcb0351ba578671ea4fc8fb7164",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 8,
+            "observation_id": "obs-6883cef3364d20a2a9c8b763",
+            "record_sha256": "6ee30476e2b681ed0c84b24caa4f96f9e62b7d32fd649f0707f46ee4294e8868",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          },
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 9,
+            "observation_id": "obs-717260fa5ec9ec1620e127ce",
+            "record_sha256": "bd3de17545d9a789f8c34641a80f452472c75e5d38e05f43f396fd6ce4c413c4",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 4,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-capture",
+        "--session",
+        "sess-a9-quota-test",
+        "--record-json",
+        "{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"q51\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 2,
+      "idempotency_changed": {},
+      "outcome": "refused",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "{\"error\":{\"code\":\"OUT_OF_SCOPE\",\"message\":\"research session quota exceeded (50 + 1 > 50)\",\"retryable\":false,\"details\":{}}}\n",
+      "stdout": "",
+      "stdout_json": null,
+      "step": 5,
+      "transport": "cli"
+    }
+  ]
+}

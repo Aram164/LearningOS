@@ -104,7 +104,7 @@ def test_cli_binding_count_and_inventory_agree():
     aliases = _aliases()
     cases = {p.name[: -len(".yaml")] for p in CASES_DIR.glob("*.yaml")}
     with_cli = [op for op, data in primaries.items() if "x-los-cli-command" in data]
-    assert len(with_cli) == 104, len(with_cli)  # 102 prior + concept.create + source.topics.revise
+    assert len(with_cli) == 108, len(with_cli)  # 104 prior + 4 research.* ops
     assert len(with_cli) == len(primaries), (len(with_cli), len(primaries))
     assert len(aliases) == 0, len(aliases)
     union = set(primaries) | set(aliases)

@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-anchor.schema.json",
+  "title": "Research evidence anchor record",
+  "description": "Immutable content-addressed evidence anchor stored in LearningOS/reading-memory/research/anchors/. Binds one registered source and material SHA-256 plus normalized locator and evidence payload to a mechanical verification status at capture.",
+  "x-governs": "record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "anchor_id",
+    "record_sha256",
+    "source_id",
+    "material_relpath",
+    "material_sha256",
+    "evidence_type",
+    "normalization_version",
+    "locator",
+    "evidence",
+    "capture_verification"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "anchor_id": {"type": "string", "pattern": "^anchor-[0-9a-f]{24}$"},
+    "record_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "source_id": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "material_relpath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!materials/)(?!\\.flat/)(?!.*/\\.flat/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "evidence_type": {
+      "enum": ["text-quote", "numerical-observation", "table-observation"]
+    },
+    "normalization_version": {"enum": ["nfc-ws-v1"]},
+    "locator": {"type": "object"},
+    "evidence": {"type": "object"},
+    "capture_verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "extractor", "manifest_status_at_capture", "verified_at"],
+      "properties": {
+        "status": {
+          "enum": ["text-matched", "page-token-matched", "table-tokens-matched"]
+        },
+        "extractor": {"type": "string", "minLength": 1},
+        "manifest_status_at_capture": {
+          "enum": ["current", "stale", "uninventoried"]
+        },
+        "verified_at": {"type": "string", "format": "date-time"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"evidence_type": {"const": "text-quote"}}},
+      "then": {
+        "properties": {
+          "locator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "page_start", "page_end"],
+            "properties": {
+              "kind": {"const": "pdf-pages"},
+              "page_start": {"type": "integer", "minimum": 1},
+              "page_end": {"type": "integer", "minimum": 1}
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["exact_quote", "quote_sha256"],
+            "properties": {
+              "exact_quote": {"type": "string", "minLength": 1, "maxLength": 4000},
+              "quote_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"evidence_type": {"const": "numerical-observation"}}},
+      "then": {
+        "properties": {
+          "locator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "page"],
+            "properties": {
+              "kind": {"const": "pdf-page"},
+              "page": {"type": "integer", "minimum": 1}
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["metric", "value_text", "unit", "condition"],
+            "properties": {
+              "metric": {"type": "string", "minLength": 1, "maxLength": 160},
+              "value_text": {"type": "string", "minLength": 1, "maxLength": 80},
+              "unit": {"type": "string", "maxLength": 60},
+              "condition": {"type": "string", "maxLength": 400}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"evidence_type": {"const": "table-observation"}}},
+      "then": {
+        "properties": {
+          "locator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "page", "table_label"],
+            "properties": {
+              "kind": {"const": "pdf-table-cell"},
+              "page": {"type": "integer", "minimum": 1},
+              "table_label": {"type": "string", "minLength": 1, "maxLength": 120}
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "table_label",
+              "caption",
+              "row_key",
+              "column_key",
+              "value_text",
+              "unit",
+              "dataset",
+              "condition"
+            ],
+            "properties": {
+              "table_label": {"type": "string", "minLength": 1, "maxLength": 120},
+              "caption": {"type": "string", "maxLength": 400},
+              "row_key": {"type": "string", "minLength": 1, "maxLength": 160},
+              "column_key": {"type": "string", "minLength": 1, "maxLength": 160},
+              "value_text": {"type": "string", "minLength": 1, "maxLength": 120},
+              "unit": {"type": "string", "maxLength": 60},
+              "dataset": {"type": "string", "maxLength": 160},
+              "condition": {"type": "string", "maxLength": 400}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

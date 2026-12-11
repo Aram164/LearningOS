@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-search.schema.json",
+  "title": "Research search response",
+  "description": "Response returned by research.search (los research-search).",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "recovery_pending",
+    "store_available",
+    "total_matched",
+    "returned",
+    "has_more",
+    "observations_sha256",
+    "coverage",
+    "hits"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "contract": {"const": "research-search-v1"},
+    "status": {"enum": ["ok", "recovery-required"]},
+    "recovery_pending": {"type": "boolean"},
+    "store_available": {"type": "boolean"},
+    "remedy": {"type": ["string", "null"]},
+    "total_matched": {"type": "integer", "minimum": 0},
+    "returned": {"type": "integer", "minimum": 0},
+    "has_more": {"type": "boolean"},
+    "observations_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index_basis", "excluded_archived_count", "unreadable_records"],
+      "properties": {
+        "index_basis": {"const": "live-scan"},
+        "excluded_archived_count": {"type": "integer", "minimum": 0},
+        "unreadable_records": {"type": "integer", "minimum": 0}
+      }
+    },
+    "hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "observation_id",
+          "statement",
+          "workspace_id",
+          "source_ids",
+          "material_freshness",
+          "anchor_statuses",
+          "claim_support",
+          "semantic_review",
+          "lifecycle_state",
+          "canonical_status",
+          "concepts",
+          "created_at",
+          "snippet_locator"
+        ],
+        "properties": {
+          "observation_id": {"type": "string", "pattern": "^obs-[0-9a-f]{24}$"},
+          "statement": {"type": "string"},
+          "workspace_id": {"type": "string"},
+          "source_ids": {"type": "array", "items": {"type": "string"}},
+          "material_freshness": {"enum": ["current", "stale", "missing", "uninventoried", "unknown"]},
+          "anchor_statuses": {
+            "type": "array",
+            "items": {"enum": ["text-matched", "page-token-matched", "table-tokens-matched"]}
+          },
+          "claim_support": {"const": "unchecked"},
+          "semantic_review": {"enum": ["unreviewed", "reviewed-private"]},
+          "lifecycle_state": {
+            "enum": ["active", "consolidation-candidate", "superseded", "archived", "rejected"]
+          },
+          "canonical_status": {"enum": ["unpromoted", "promoted"]},
+          "concepts": {"type": "array", "items": {"type": "string"}},
+          "created_at": {"type": "string", "format": "date-time"},
+          "snippet_locator": {"type": "string"}
+        }
+      }
+    }
+  }
+}

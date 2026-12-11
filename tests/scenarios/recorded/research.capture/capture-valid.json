@@ -1,0 +1,47 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-2f0dd5bf021307ada1f9c99d\",\"record_sha256\":\"cdbd0bef417b2dd349fd663da95274bd96993737022e7ad2207daeb129211e8b\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[\"concept-expected-value\"],\"results\":[{\"index\":0,\"observation_id\":\"obs-2f0dd5bf021307ada1f9c99d\",\"record_sha256\":\"cdbd0bef417b2dd349fd663da95274bd96993737022e7ad2207daeb129211e8b\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[\"concept-expected-value\"]}]}\n",
+  "stdout_json": {
+    "anchor_ids": [
+      "anchor-0207cf20d1c9079923f2b789"
+    ],
+    "anchor_status": "text-matched",
+    "claim_support": "unchecked",
+    "contract": "research-capture-v1",
+    "duplicate": false,
+    "observation_id": "obs-2f0dd5bf021307ada1f9c99d",
+    "record_sha256": "cdbd0bef417b2dd349fd663da95274bd96993737022e7ad2207daeb129211e8b",
+    "replayed": false,
+    "resolved_concepts": [
+      "concept-expected-value"
+    ],
+    "results": [
+      {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "deduped_in_batch": false,
+        "duplicate": false,
+        "index": 0,
+        "observation_id": "obs-2f0dd5bf021307ada1f9c99d",
+        "record_sha256": "cdbd0bef417b2dd349fd663da95274bd96993737022e7ad2207daeb129211e8b",
+        "resolved_concepts": [
+          "concept-expected-value"
+        ],
+        "source_id": "source-demo-book"
+      }
+    ],
+    "schema_version": 1,
+    "semantic_review": "unreviewed",
+    "source_id": "source-demo-book",
+    "status": "captured"
+  }
+}

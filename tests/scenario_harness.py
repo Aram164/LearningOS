@@ -155,7 +155,7 @@ def _build_fixture(name: str, container: Path) -> Path:
     if name not in {
         "rich_world", "rich_world_warning_debt", "rich_world_structural",
         "rich_world_duplicate_shelving", "rich_world_practice",
-        "rich_world_topics",
+        "rich_world_topics", "rich_world_research",
     }:
         raise ValueError(f"unknown scenario fixture: {name}")
     # The world spans the repository root and its sibling materials tree
@@ -217,6 +217,22 @@ def _build_fixture(name: str, container: Path) -> Path:
                     {"id": "topic-statistics", "title": "Statistics", "domain": "thematic-group-mathematics"},
                 ]
             }, sort_keys=False),
+            encoding="utf-8",
+        )
+    if name == "rich_world_research":
+        ws = root / "work/active/workspace-thesis-mle-medical"
+        ws.mkdir(parents=True, exist_ok=True)
+        (ws / "CONTEXT.md").write_text(
+            "---\n"
+            "id: workspace-thesis-mle-medical\n"
+            "type: workspace\n"
+            "title: Thesis MLE medical research workspace\n"
+            "created: 2026-12-11\n"
+            "status: active\n"
+            "concepts: [concept-expected-value]\n"
+            "notes: [note-demo]\n"
+            "---\n\n"
+            "# Thesis MLE medical research workspace\n",
             encoding="utf-8",
         )
     return root

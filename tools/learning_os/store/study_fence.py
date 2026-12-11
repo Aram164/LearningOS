@@ -46,6 +46,7 @@ EXTERNAL_INPUT_PATH_KEYS: frozenset[str] = frozenset({
     "content_file",
     "attachment",
     "items_file",
+    "draft",
     "drafts",
     "review_report",
 })

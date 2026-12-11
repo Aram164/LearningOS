@@ -542,3 +542,10 @@ fields:
   pointer: /properties/unit_id
   kind: unit
   lookup: true
+- operation: research.search
+  pointer: /properties/material_sha256
+  kind: digest
+  lookup: false
+  decision: 'R1 research observation memory (research-observer): optional filter matching
+    recorded anchor material_sha256 in bare 64-hex or sha256:-prefixed form; compares digests
+    without looking up canonical artifacts'

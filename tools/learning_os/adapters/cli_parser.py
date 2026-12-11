@@ -144,6 +144,10 @@ _SUBCOMMAND_ORDER = (
     "operations",
     "concept-create",
     "source-topics-revise",
+    "research-capture",
+    "research-search",
+    "research-inspect",
+    "research-recover",
 )
 
 _PLACEHOLDER_MARK = "(no description in the parser yet)"

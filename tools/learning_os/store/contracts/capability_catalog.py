@@ -96,6 +96,25 @@ def _validate_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
             raise CapabilityCatalogError(f"{label} has an invalid write scope: {exc}") from exc
 
 
+def _validate_private_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
+    """Validate private-memory write scopes under ``../reading-memory/research/``."""
+    allowed_prefix = "../reading-memory/research"
+    for value in writes:
+        if not value or "\\" in value or "\x00" in value or any(ch.isspace() for ch in value):
+            raise CapabilityCatalogError(f"{label} has an invalid private write scope: {value!r}")
+        if value != allowed_prefix and not value.startswith(f"{allowed_prefix}/"):
+            raise CapabilityCatalogError(
+                f"{label} private write scope must remain inside {allowed_prefix}/**: {value!r}"
+            )
+        suffix = value[len("../reading-memory/"):]
+        try:
+            normalize_scope_pattern(suffix)
+        except WriteScopeError as exc:
+            raise CapabilityCatalogError(
+                f"{label} has an invalid private write scope: {exc}"
+            ) from exc
+
+
 _CATALOG_CACHE: dict[str, tuple[dict, tuple[tuple[str, str], ...]]] = {}
 
 
@@ -131,7 +150,7 @@ def load_capability_catalog(root: Path) -> dict:
         raise CapabilityCatalogError(
             "capability catalogue must declare contract learningos-capabilities schema_version 1"
         )
-    for section in ("queries", "commands", "internal_commands"):
+    for section in ("queries", "commands", "internal_commands", "private_commands"):
         rows = data.get(section, {}) or {}
         if not isinstance(rows, dict):
             raise CapabilityCatalogError(f"capability catalogue {section} must be a mapping")
@@ -162,6 +181,41 @@ def load_capability_catalog(root: Path) -> dict:
                     if not schema_path.is_file():
                         raise CapabilityCatalogError(
                             f"query {name} schema does not exist: {schema}"
+                        )
+            elif section == "private_commands":
+                writes = _string_list(
+                    row.get("writes"), label=f"capability {name} writes", required=True
+                )
+                _validate_private_write_scopes(writes, label=f"capability {name}")
+                admission = row.get("admission")
+                if admission is not None and admission not in (
+                    "direct-user-gesture",
+                    "standing-delegation",
+                ):
+                    raise CapabilityCatalogError(
+                        f"private command {name} declares unknown admission {admission!r}"
+                    )
+                cli_command = row.get("cli_command")
+                if not isinstance(cli_command, str) or not cli_command.strip():
+                    raise CapabilityCatalogError(
+                        f"private command {name} has no CLI command"
+                    )
+                schema = row.get("schema")
+                if schema is not None:
+                    if not isinstance(schema, str) or not schema.strip():
+                        raise CapabilityCatalogError(
+                            f"private command {name} has an invalid schema path"
+                        )
+                    schema_path = (root / schema).resolve()
+                    try:
+                        schema_path.relative_to(root.resolve())
+                    except ValueError as exc:
+                        raise CapabilityCatalogError(
+                            f"private command {name} schema escapes the repository"
+                        ) from exc
+                    if not schema_path.is_file():
+                        raise CapabilityCatalogError(
+                            f"private command {name} schema does not exist: {schema}"
                         )
             else:
                 writes = _string_list(
@@ -258,12 +312,19 @@ def load_capability_catalog(root: Path) -> dict:
     return data
 
 
-def command_definitions(root: Path, *, include_internal: bool = False) -> dict[str, CapabilityDefinition]:
+def command_definitions(
+    root: Path,
+    *,
+    include_internal: bool = False,
+    include_private: bool = False,
+) -> dict[str, CapabilityDefinition]:
     data = load_capability_catalog(root)
     definitions: dict[str, CapabilityDefinition] = {}
     sections = [("commands", False)]
     if include_internal:
         sections.append(("internal_commands", True))
+    if include_private:
+        sections.append(("private_commands", False))
     for section, internal in sections:
         for name, row in (data.get(section, {}) or {}).items():
             definitions[name] = CapabilityDefinition(

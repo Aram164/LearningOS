@@ -534,6 +534,14 @@
     "cli_command": "practice-context",
     "handler": "practice_context"
    },
+   "research.inspect": {
+    "cli_command": "research-inspect",
+    "handler": "research_inspect"
+   },
+   "research.search": {
+    "cli_command": "research-search",
+    "handler": "research_search"
+   },
    "runtime.session": {
     "cli_command": null,
     "handler": "runtime_session"
@@ -7467,6 +7475,384 @@
     "type": "int"
    }
   ],
+  "research-capture": [
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "draft",
+    "metavar": "PATH",
+    "nargs": null,
+    "option_strings": [
+     "--draft"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "idempotency_key",
+    "metavar": "KEY",
+    "nargs": null,
+    "option_strings": [
+     "--idempotency-key"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "record_json",
+    "metavar": "JSON",
+    "nargs": null,
+    "option_strings": [
+     "--record-json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "session",
+    "metavar": "SESSION",
+    "nargs": null,
+    "option_strings": [
+     "--session"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
+  "research-inspect": [
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "observation",
+    "metavar": "OBSERVATION_ID",
+    "nargs": null,
+    "option_strings": [],
+    "required": true,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "verify_primary",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--verify-primary"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
+  "research-recover": [
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
+  "research-search": [
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "query",
+    "metavar": "QUERY",
+    "nargs": "?",
+    "option_strings": [],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "concept",
+    "metavar": "CONCEPT",
+    "nargs": null,
+    "option_strings": [
+     "--concept"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "numerical-observation",
+     "table-observation",
+     "text-quote"
+    ],
+    "default_repr": "None",
+    "dest": "evidence_type",
+    "metavar": "TYPE",
+    "nargs": null,
+    "option_strings": [
+     "--evidence-type"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_observations",
+    "metavar": "SHA",
+    "nargs": null,
+    "option_strings": [
+     "--expected-observations"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "current",
+     "missing",
+     "stale",
+     "uninventoried",
+     "unknown"
+    ],
+    "default_repr": "None",
+    "dest": "freshness",
+    "metavar": "STATUS",
+    "nargs": null,
+    "option_strings": [
+     "--freshness"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "include_archived",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--include-archived"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "active",
+     "archived",
+     "consolidation-candidate",
+     "rejected",
+     "superseded"
+    ],
+    "default_repr": "None",
+    "dest": "lifecycle",
+    "metavar": "STATE",
+    "nargs": null,
+    "option_strings": [
+     "--lifecycle"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "20",
+    "dest": "limit",
+    "metavar": "N",
+    "nargs": null,
+    "option_strings": [
+     "--limit"
+    ],
+    "required": false,
+    "type": "int"
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "material_sha256",
+    "metavar": "HEX64",
+    "nargs": null,
+    "option_strings": [
+     "--material-sha256"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "0",
+    "dest": "offset",
+    "metavar": "M",
+    "nargs": null,
+    "option_strings": [
+     "--offset"
+    ],
+    "required": false,
+    "type": "int"
+   },
+   {
+    "action": "store",
+    "choices": [
+     "reviewed-private",
+     "unreviewed"
+    ],
+    "default_repr": "None",
+    "dest": "review_status",
+    "metavar": "STATUS",
+    "nargs": null,
+    "option_strings": [
+     "--review-status"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "source",
+    "metavar": "SOURCE_ID",
+    "nargs": null,
+    "option_strings": [
+     "--source"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "workspace",
+    "metavar": "WS_ID",
+    "nargs": null,
+    "option_strings": [
+     "--workspace"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "resume": [
    {
     "action": "help",
@@ -10648,6 +11034,10 @@
   "projection.observe.schema.json": "6c846a118a81d9bbb7f8153007542f3587b50ef90ee23b80cd0d59e837c8abe6",
   "related.read.schema.json": "f2cc3a2dfb29d5259e3e92e61bd3138de7bd78395d765bf61a417312508bb10c",
   "repository.validate.schema.json": "ae2e47618d9bd5229f6bedeb2a6b45db14b15fb8e71fe117e7ac8f94278f03bd",
+  "research.capture.schema.json": "aa18f826317fc0fd8a2b3ca8fe7eaa189d48f8092baedeb365106fd2557b0a81",
+  "research.inspect.schema.json": "ce3fe696d085197b92768db6e1494f46d557bdfb95b91a2e0d48b73426ae81b6",
+  "research.recover.schema.json": "f71d52910e336eae8855202fa7beaa5eec7858107e0bdf35550da245d9e04158",
+  "research.search.schema.json": "ce336e039c149406ab3d41f49481c7bc6da3de7e1cb82d33e8639065540b36d8",
   "resume.read.schema.json": "c98347af052f60fa31c6ce2b86c2784427c24b81952b7c2cc386b54060425f73",
   "review.apply.schema.json": "756fa765f842b035c3818fe32f0132d7a1a7bf7708ed48459576046188cd61b1",
   "review.prepare.schema.json": "2981bf0a3879aeda9253b905b637abcc3b2fab631459e6d50ebdb8f538290fa4",

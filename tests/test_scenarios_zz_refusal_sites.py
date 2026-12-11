@@ -3786,6 +3786,215 @@ _PROOF_FNS.update({
 })
 
 
+def _pin_research_now(tmp_path: Path, monkeypatch) -> None:
+    obs = tmp_path / "research-obs.json"
+    obs.write_text(json.dumps({"now": "2026-12-11T12:00:00+01:00"}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs))
+
+
+def _research_draft(workspace_id: str = "workspace-thesis-mle-medical") -> str:
+    return json.dumps({
+        "workspace_id": workspace_id,
+        "statement": "A9 proof statement.",
+        "evidence": [{
+            "source_id": "source-demo-book",
+            "material_relpath": "source-demo-book/book.pdf",
+            "evidence_type": "text-quote",
+            "page_start": 1,
+            "page_end": 1,
+            "exact_quote": "Fixture book for source-demo-book",
+        }],
+    })
+
+
+def _prove_research_capture_delegation_invalid(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Malformed research delegation refuses (fixture-inexpressible)."""
+    root = _a9_world("research.capture", "capture-valid", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    (root / "system/contracts/delegations/research-observer.yaml").write_text(
+        "schema_version: 1\n", encoding="utf-8",
+    )
+    outcome, lines = _a9_run_cli(
+        root, "research.capture",
+        ["research-capture", "--record-json", _research_draft(), "--json"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.capture", "kind": "failure",
+                      "site": "research.capture.delegation-invalid",
+                      "class": "OutOfScope", "exit_code": None}]
+
+
+def _prove_research_capture_store_unavailable(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Unwritable reading-memory/ prevents capture (os-error-only)."""
+    root = _a9_world("research.capture", "capture-valid", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
+    outcome, lines = _a9_run_cli(
+        root, "research.capture",
+        ["research-capture", "--record-json", _research_draft(), "--json"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.capture", "kind": "failure",
+                      "site": "research.capture.store-unavailable",
+                      "class": "ValidationFailed", "exit_code": None}]
+
+
+def _prove_research_search_workspace_not_delegated(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Restricted research broker refuses un-delegated workspace search (fixture-inexpressible)."""
+    from learning_os.store.contracts.gateway import research_broker_context
+
+    root = _a9_world("research.search", "search-empty", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    with research_broker_context(session_id=_STUDY_S1):
+        outcome, lines = _a9_run_cli(
+            root, "research.search",
+            ["research-search", "--workspace", "workspace-demo", "--json"],
+            tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.search", "kind": "failure",
+                      "site": "research.search.workspace-not-delegated",
+                      "class": "OutOfScope", "exit_code": None}]
+
+
+def _prove_research_search_store_unavailable(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Corrupted reading-memory path refuses search (os-error-only)."""
+    root = _a9_world("research.search", "search-empty", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
+    outcome, lines = _a9_run_cli(
+        root, "research.search", ["research-search", "--json"], tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.search", "kind": "failure",
+                      "site": "research.search.store-unavailable",
+                      "class": "ValidationFailed", "exit_code": None}]
+
+
+def _prove_research_inspect_workspace_not_delegated(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Restricted research broker refuses inspecting an outside observation (fixture-inexpressible)."""
+    import yaml
+
+    from learning_os.store.contracts.gateway import research_broker_context
+
+    root = _a9_world("research.capture", "capture-valid", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    del_path = root / "system/contracts/delegations/research-observer.yaml"
+    original = yaml.safe_load(del_path.read_text(encoding="utf-8"))
+    expanded = dict(original, allowed_workspaces=["workspace-thesis-mle-medical", "workspace-demo"])
+    del_path.write_text(yaml.safe_dump(expanded, sort_keys=False), encoding="utf-8")
+    outcome, _ = _a9_run_cli(
+        root, "research.capture",
+        ["research-capture", "--record-json", _research_draft("workspace-demo"), "--json"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is True
+    obs_id = outcome.payload["observation_id"]
+    del_path.write_text(yaml.safe_dump(original, sort_keys=False), encoding="utf-8")
+    (tmp_path / "second").mkdir()
+    with research_broker_context(session_id=_STUDY_S1):
+        insp_out, lines = _a9_run_cli(
+            root, "research.inspect",
+            ["research-inspect", obs_id, "--json"],
+            tmp_path / "second", monkeypatch)
+    assert insp_out.ok is False and insp_out.exit_code == 2
+    assert lines == [{"operation": "research.inspect", "kind": "failure",
+                      "site": "research.inspect.workspace-not-delegated",
+                      "class": "OutOfScope", "exit_code": None}]
+
+
+def _prove_research_inspect_corrupt_record(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Corrupted observation JSON fails integrity check on inspect (fixture-inexpressible)."""
+    root = _a9_world("research.capture", "capture-valid", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    obs_id = "obs-111111111111111111111111"
+    obs_dir = root.parent / "reading-memory/research/observations"
+    obs_dir.mkdir(parents=True)
+    (obs_dir / f"{obs_id}.json").write_text('{"bad": NaN}', encoding="utf-8")
+    outcome, lines = _a9_run_cli(
+        root, "research.inspect", ["research-inspect", obs_id, "--json"], tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.inspect", "kind": "failure",
+                      "site": "research.inspect.corrupt-record",
+                      "class": "ValidationFailed", "exit_code": None}]
+
+
+def _prove_research_inspect_store_unavailable(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Corrupted reading-memory path refuses inspect (os-error-only)."""
+    root = _a9_world("research.inspect", "bad-observation", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
+    outcome, lines = _a9_run_cli(
+        root, "research.inspect",
+        ["research-inspect", "obs-000000000000000000000000", "--json"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.inspect", "kind": "failure",
+                      "site": "research.inspect.store-unavailable",
+                      "class": "ValidationFailed", "exit_code": None}]
+
+
+def _prove_research_recover_delegation_refused(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Suspended delegation refuses restricted research broker recover (fixture-inexpressible)."""
+    import yaml
+
+    from learning_os.store.contracts.gateway import research_broker_context
+
+    root = _a9_world("research.recover", "recover-noop", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    del_path = root / "system/contracts/delegations/research-observer.yaml"
+    suspended = dict(yaml.safe_load(del_path.read_text(encoding="utf-8")), status="suspended")
+    del_path.write_text(yaml.safe_dump(suspended, sort_keys=False), encoding="utf-8")
+    with research_broker_context(session_id=_STUDY_S1):
+        outcome, lines = _a9_run_cli(
+            root, "research.recover", ["research-recover", "--json"], tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.recover", "kind": "failure",
+                      "site": "research.recover.delegation-refused",
+                      "class": "OutOfScope", "exit_code": None}]
+
+
+def _prove_research_recover_store_unavailable(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """Corrupted reading-memory path refuses recover (os-error-only)."""
+    root = _a9_world("research.recover", "recover-noop", tmp_path).root
+    _pin_research_now(tmp_path, monkeypatch)
+    (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
+    outcome, lines = _a9_run_cli(
+        root, "research.recover", ["research-recover", "--json"], tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == [{"operation": "research.recover", "kind": "failure",
+                      "site": "research.recover.store-unavailable",
+                      "class": "ValidationFailed", "exit_code": None}]
+
+
+_PROOF_FNS.update({
+    "research.capture.delegation-invalid": _prove_research_capture_delegation_invalid,
+    "research.capture.store-unavailable": _prove_research_capture_store_unavailable,
+    "research.search.workspace-not-delegated": _prove_research_search_workspace_not_delegated,
+    "research.search.store-unavailable": _prove_research_search_store_unavailable,
+    "research.inspect.workspace-not-delegated": _prove_research_inspect_workspace_not_delegated,
+    "research.inspect.corrupt-record": _prove_research_inspect_corrupt_record,
+    "research.inspect.store-unavailable": _prove_research_inspect_store_unavailable,
+    "research.recover.delegation-refused": _prove_research_recover_delegation_refused,
+    "research.recover.store-unavailable": _prove_research_recover_store_unavailable,
+})
+
+
 @pytest.mark.parametrize("site", sorted(_PROOF_FNS))
 def test_proof_untriggered_site(mini_repo, tmp_path, monkeypatch, site):
     _PROOF_FNS[site](mini_repo, tmp_path, monkeypatch)

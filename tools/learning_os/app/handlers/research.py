@@ -1,0 +1,1273 @@
+"""Handlers for private research observation memory (R1).
+
+Operations registered here write exclusively to ``<LearningOS>/reading-memory/research/``
+via ``ResearchStore`` (`PRIVATE_MEMORY_WRITE`) or read under shared ``ResearchStore``
+locks (`READ`) without mutating disk state:
+- ``research.capture``
+- ``research.search``
+- ``research.inspect``
+- ``research.recover``
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import os
+import stat
+import sys
+from collections.abc import Mapping, Sequence
+from datetime import date
+from pathlib import Path
+from typing import cast
+
+import yaml
+
+from learning_os.app.context import OpContext
+from learning_os.app.gateway import read_content_bound_file
+from learning_os.app.proposal import Result
+from learning_os.app.registry import OperationEffects, register
+from learning_os.domain.failures import (
+    IdempotencyConflict,
+    NotFound,
+    OutOfScope,
+    StaleSnapshot,
+    ValidationFailed,
+    WriteRefused,
+)
+from learning_os.domain.relations import normalize_quote
+from learning_os.domain.snapshot import Repo
+from learning_os.store import observations
+from learning_os.store.contracts.gateway import (
+    INGRESS_CLI,
+    ResearchBrokerContext,
+    current_research_broker,
+)
+from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+from learning_os.store.materials.evidence_verify import (
+    EvidenceVerifyError,
+    PinnedMaterial,
+    manifest_freshness_status,
+    read_pinned_bytes_at_path,
+    read_pinned_material,
+    resolve_material_in_tree,
+    verify_pdf_evidence,
+    verify_source_membership,
+)
+from learning_os.store.materials.research_store import (
+    DEFAULT_EXCLUDED_STATES,
+    DIGEST_RE,
+    NORMALIZATION_VERSION,
+    OBS_ID_RE,
+    VALID_EVIDENCE_TYPES,
+    WORKSPACE_ID_RE,
+    ResearchCollisionError,
+    ResearchCorruptRecordError,
+    ResearchIdempotencyConflictError,
+    ResearchQuotaExceededError,
+    ResearchStore,
+    ResearchStoreError,
+    canonical_anchor_payload,
+    derive_lifecycle_state,
+    normalize_ws,
+    valid_idempotency_key,
+    valid_session_id,
+)
+from learning_os.store.private_journal import (
+    PrivateJournalError,
+    canonical_json_bytes,
+    parse_strict_json_object,
+)
+
+DELEGATION_RELPATH = "system/contracts/delegations/research-observer.yaml"
+_DELEGATION_KEYS = frozenset({
+    "schema_version",
+    "delegate",
+    "granted_by",
+    "granted",
+    "expires",
+    "status",
+    "capability",
+    "allowed_channels",
+    "allowed_workspaces",
+    "max_per_batch",
+    "max_per_session",
+    "max_occurrences_per_session",
+    "max_payload_bytes",
+})
+_FORBIDDEN_CALLER_KEYS = frozenset({
+    "runtime_provenance",
+    "claim_support",
+    "scientific_support",
+    "semantic_review",
+    "canonical_status",
+    "capture_verification",
+    "record_sha256",
+    "delegation_sha256",
+    "broker_profile",
+    "channel",
+    "ingress",
+    "observation_id",
+    "anchor_id",
+    "anchor_ids",
+    "anchor_status",
+    "created_at",
+    "captured_at",
+})
+_TOP_BATCH_KEYS = frozenset({"items", "idempotency_key"})
+_ITEM_KEYS = frozenset({
+    "workspace_id",
+    "statement",
+    "evidence",
+    "conditions",
+    "limitations",
+    "concepts",
+    "supersedes",
+    "caller_metadata",
+})
+_SINGLE_DRAFT_KEYS = _ITEM_KEYS | {"idempotency_key"}
+_CONDITION_KEYS = frozenset({"dataset", "split", "model", "budget", "assumptions", "notes"})
+_CALLER_META_KEYS = frozenset({"agent_label", "task_ref"})
+_EVIDENCE_COMMON_KEYS = frozenset({
+    "source_id",
+    "material_relpath",
+    "expected_material_sha256",
+    "evidence_type",
+})
+_EVIDENCE_KEYS_BY_TYPE: dict[str, frozenset[str]] = {
+    "text-quote": _EVIDENCE_COMMON_KEYS | {"page_start", "page_end", "exact_quote"},
+    "numerical-observation": _EVIDENCE_COMMON_KEYS | {"page", "metric", "value_text", "unit", "condition"},
+    "table-observation": _EVIDENCE_COMMON_KEYS | {
+        "page",
+        "table_label",
+        "caption",
+        "row_key",
+        "column_key",
+        "value_text",
+        "unit",
+        "dataset",
+        "condition",
+    },
+}
+MAX_EVIDENCE_PER_ITEM = 8
+MAX_SEARCH_LIMIT = 50
+_VALID_EVIDENCE_FILTER = frozenset(VALID_EVIDENCE_TYPES)
+_VALID_LIFECYCLE_FILTER = frozenset({
+    "active",
+    "consolidation-candidate",
+    "superseded",
+    "archived",
+    "rejected",
+})
+_VALID_FRESHNESS_FILTER = frozenset({"current", "stale", "missing", "uninventoried", "unknown"})
+_VALID_REVIEW_FILTER = frozenset({"unreviewed", "reviewed-private"})
+
+
+def _read_delegation(
+    root: Path,
+    *,
+    channel: str,
+    now: dt.datetime,
+) -> tuple[dict[str, object] | None, str | None, str | None, str | None]:
+    """Load and validate ``research-observer.yaml`` -> ``(policy, sha256, err_kind, err_msg)``."""
+    path = root / DELEGATION_RELPATH
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, None, "invalid", f"research delegation missing: {DELEGATION_RELPATH}"
+    except OSError as exc:
+        return None, None, "invalid", f"research delegation unreadable: {exc}"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None, None, "invalid", f"research delegation must be a regular non-symlink file: {DELEGATION_RELPATH}"
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as exc:
+        return None, None, "invalid", f"cannot open research delegation: {exc}"
+    try:
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
+
+    try:
+        data = yaml.load(raw.decode("utf-8"), Loader=UniqueKeySafeLoader)
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        return None, None, "invalid", f"research delegation is malformed YAML: {exc}"
+
+    if not isinstance(data, dict) or set(data) != _DELEGATION_KEYS:
+        return None, None, "invalid", f"{DELEGATION_RELPATH} does not declare the exact delegation fields"
+    if (
+        type(data.get("schema_version")) is not int
+        or data["schema_version"] != 1
+        or data.get("delegate") != "research-observer"
+        or data.get("capability") != "research.capture"
+        or not isinstance(data.get("granted_by"), str)
+        or not data["granted_by"].strip()
+        or type(data.get("granted")) is not date
+        or type(data.get("expires")) is not date
+        or not isinstance(data.get("status"), str)
+    ):
+        return None, None, "invalid", f"{DELEGATION_RELPATH} has malformed delegation metadata"
+
+    for int_key, min_val in (
+        ("max_per_batch", 1),
+        ("max_per_session", 1),
+        ("max_occurrences_per_session", 0),
+        ("max_payload_bytes", 1024),
+    ):
+        val = data.get(int_key)
+        if type(val) is not int or val < min_val:
+            return None, None, "invalid", f"{DELEGATION_RELPATH} invalid {int_key}: {val!r}"
+
+    channels = data.get("allowed_channels")
+    workspaces = data.get("allowed_workspaces")
+    if (
+        not isinstance(channels, list)
+        or not channels
+        or not all(isinstance(c, str) and c for c in channels)
+        or not isinstance(workspaces, list)
+        or not all(isinstance(w, str) and w for w in workspaces)
+    ):
+        return None, None, "invalid", f"{DELEGATION_RELPATH} has invalid allowed_channels or allowed_workspaces"
+
+    if data["status"] != "active":
+        return None, None, "inactive", f"research delegation status is {data['status']!r}"
+    today = now.date()
+    granted = cast(date, data["granted"])
+    expires = cast(date, data["expires"])
+    if not granted <= today <= expires:
+        return None, None, "inactive", f"research delegation active window {granted}..{expires} excludes {today}"
+    if channel not in channels:
+        return None, None, "inactive", f"channel {channel!r} is not permitted by research delegation"
+
+    return {str(k): v for k, v in data.items()}, hashlib.sha256(raw).hexdigest(), None, None
+
+
+def _identity_for_call(
+    ctx: OpContext,
+    broker: ResearchBrokerContext | None,
+    requested_session: object,
+) -> tuple[str, str | None, str, str]:
+    """Return ``(ingress, broker_profile, channel, session_id)``."""
+    if broker is not None:
+        if requested_session is not None and requested_session != broker.session_id:
+            raise WriteRefused(
+                "--session cannot differ from broker-stamped session_id",
+                site="research.capture.bad-draft",
+            )
+        return broker.ingress, broker.broker_profile, broker.channel, broker.session_id
+    if requested_session is None:
+        session_id = "operator-cli"
+    else:
+        if not valid_session_id(requested_session):
+            raise WriteRefused(
+                f"invalid --session value: {requested_session!r}",
+                site="research.capture.bad-draft",
+            )
+        session_id = cast(str, requested_session)
+    return INGRESS_CLI, None, ctx.channel, session_id
+
+
+def _load_capture_draft_bytes(req: Mapping[str, object]) -> bytes:
+    draft = req.get("draft")
+    record_json = req.get("record_json")
+    if draft is not None and record_json is not None:
+        raise WriteRefused(
+            "provide either --draft or --record-json, never both",
+            site="research.capture.bad-draft",
+        )
+    if draft is None and record_json is None:
+        raise WriteRefused(
+            "research-capture requires --draft PATH or --record-json JSON",
+            site="research.capture.bad-draft",
+        )
+    if draft is not None:
+        if not isinstance(draft, str) or not draft:
+            raise WriteRefused("invalid --draft path", site="research.capture.bad-draft")
+        _, raw_bytes = read_content_bound_file(draft, label="research draft")
+        return raw_bytes
+    text = cast(str, record_json)
+    if text == "-":
+        return sys.stdin.read().encode("utf-8")
+    return text.encode("utf-8")
+
+
+def _resolve_concepts(repo: Repo, raw_concepts: object) -> list[str]:
+    if raw_concepts is None:
+        return []
+    if not isinstance(raw_concepts, list) or len(raw_concepts) > 16:
+        raise WriteRefused(
+            "concepts must be a list of at most 16 items",
+            site="research.capture.bad-draft",
+        )
+    by_folded: dict[str, list[str]] = {}
+    for cid, meta in repo.concepts.items():
+        by_folded.setdefault(normalize_quote(cid).casefold(), []).append(cid)
+        title = meta.get("title") if isinstance(meta, Mapping) else None
+        if isinstance(title, str) and title.strip():
+            by_folded.setdefault(normalize_quote(title).casefold(), []).append(cid)
+        aliases = meta.get("aliases") if isinstance(meta, Mapping) else None
+        if isinstance(aliases, list):
+            for alias in aliases:
+                if isinstance(alias, str) and alias.strip():
+                    by_folded.setdefault(normalize_quote(alias).casefold(), []).append(cid)
+
+    resolved: list[str] = []
+    for raw in raw_concepts:
+        if not isinstance(raw, str) or not raw.strip():
+            raise WriteRefused(
+                "each concept entry must be a non-empty string",
+                site="research.capture.concept-unknown",
+            )
+        if raw in repo.concepts:
+            resolved.append(raw)
+            continue
+        candidates = sorted(set(by_folded.get(normalize_quote(raw).casefold(), [])))
+        if len(candidates) == 1:
+            resolved.append(candidates[0])
+        elif len(candidates) > 1:
+            raise WriteRefused(
+                f"ambiguous concept reference {raw!r}: {candidates}",
+                site="research.capture.concept-unknown",
+            )
+        else:
+            raise NotFound(
+                "concept",
+                raw,
+                sorted(repo.concepts),
+                site="research.capture.concept-unknown",
+            )
+    return sorted(set(resolved))
+
+
+def _raise_for_verify_error(exc: EvidenceVerifyError) -> None:
+    # A9's static AST census requires each refusal site string literal at its raise statement.
+    match exc.reason:
+        case "source-unknown":
+            raise WriteRefused(exc.message, site="research.capture.source-unknown")
+        case "source-membership-mismatch":
+            raise WriteRefused(exc.message, site="research.capture.source-membership-mismatch")
+        case "material-missing":
+            raise WriteRefused(exc.message, site="research.capture.material-missing")
+        case "material-sha-mismatch":
+            raise WriteRefused(exc.message, site="research.capture.material-sha-mismatch")
+        case "page-out-of-bounds":
+            raise WriteRefused(exc.message, site="research.capture.page-out-of-bounds")
+        case "quote-mismatch":
+            raise WriteRefused(exc.message, site="research.capture.quote-mismatch")
+        case "value-not-found":
+            raise WriteRefused(exc.message, site="research.capture.value-not-found")
+        case "table-token-mismatch":
+            raise WriteRefused(exc.message, site="research.capture.table-token-mismatch")
+        case _:
+            raise WriteRefused(exc.message, site="research.capture.material-unsafe-path")
+
+
+def _promoted_obs_map(repo: Repo) -> dict[str, list[str]]:
+    """Scan Core canonical notes for any promoted links to private observations."""
+    out: dict[str, list[str]] = {}
+    for note_id in sorted(repo.notes):
+        meta = repo.notes[note_id].meta
+        analysis = meta.get("material_analysis") if isinstance(meta, Mapping) else None
+        if isinstance(analysis, Mapping):
+            origin = analysis.get("research_origin")
+            if isinstance(origin, Mapping):
+                obs_id = origin.get("observation_id")
+                if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
+                    out.setdefault(obs_id, []).append(note_id)
+        claims = meta.get("claims") if isinstance(meta, Mapping) else None
+        if isinstance(claims, list):
+            for claim in claims:
+                if not isinstance(claim, Mapping):
+                    continue
+                anchors = claim.get("evidence_anchors")
+                if isinstance(anchors, list):
+                    for anchor in anchors:
+                        if isinstance(anchor, Mapping):
+                            origin = anchor.get("research_origin")
+                            if isinstance(origin, Mapping):
+                                obs_id = origin.get("observation_id")
+                                if isinstance(obs_id, str) and OBS_ID_RE.fullmatch(obs_id):
+                                    out.setdefault(obs_id, []).append(note_id)
+    return {obs_id: sorted(set(ids)) for obs_id, ids in out.items()}
+
+
+def _live_anchor_freshness(
+    repo: Repo,
+    anchor: Mapping[str, object],
+) -> tuple[str, str, str | None]:
+    """Compute ``(freshness_status, source_identity_status, observed_sha256)`` without mutating."""
+    source_id = cast(str, anchor["source_id"])
+    relpath = cast(str, anchor["material_relpath"])
+    recorded_sha = cast(str, anchor["material_sha256"])
+
+    materials_dir = repo.learningos_root / "materials"
+    try:
+        physical_path, canonical_rel = resolve_material_in_tree(materials_dir, relpath)
+        content, observed_sha = read_pinned_bytes_at_path(physical_path)
+    except EvidenceVerifyError as exc:
+        src_status = "unregistered" if source_id not in repo.sources else "mismatch"
+        if exc.reason == "material-missing":
+            return "missing", src_status, None
+        return "stale", src_status, None
+
+    del content  # digest only here
+    try:
+        verify_source_membership(repo, source_id, physical_path)
+        src_status = "registered-member"
+    except EvidenceVerifyError as exc:
+        src_status = "unregistered" if exc.reason == "source-unknown" else "mismatch"
+
+    if observed_sha != recorded_sha:
+        return "stale", src_status, observed_sha
+    manifest_status = manifest_freshness_status(repo, canonical_rel, observed_sha)
+    if manifest_status == "stale":
+        return "stale", src_status, observed_sha
+    if manifest_status == "uninventoried":
+        return "uninventoried", src_status, observed_sha
+    return "current", src_status, observed_sha
+
+
+def _worst_freshness(statuses: Sequence[str]) -> str:
+    for candidate in ("missing", "stale", "uninventoried", "current"):
+        if candidate in statuses:
+            return candidate
+    return "unknown"
+
+
+@register("research.capture", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
+def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Capture one or more verified research observations into private memory."""
+    now = observations.now()
+    broker = current_research_broker()
+    ingress, broker_profile, effective_channel, session_id = _identity_for_call(
+        ctx, broker, req.get("session")
+    )
+
+    delegation, delegation_sha, err_kind, err_msg = _read_delegation(
+        ctx.root, channel=effective_channel, now=now
+    )
+    if err_kind == "invalid":
+        raise OutOfScope(err_msg or "invalid delegation", site="research.capture.delegation-invalid")
+    if err_kind == "inactive":
+        raise OutOfScope(err_msg or "inactive delegation", site="research.capture.delegation-inactive")
+    assert delegation is not None and delegation_sha is not None
+
+    try:
+        raw_bytes = _load_capture_draft_bytes(req)
+    except WriteRefused as exc:
+        if exc.site is None:
+            raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
+        raise
+
+    max_bytes = cast(int, delegation["max_payload_bytes"])
+    if len(raw_bytes) > max_bytes:
+        raise WriteRefused(
+            f"research capture draft ({len(raw_bytes)} bytes) exceeds max_payload_bytes ({max_bytes})",
+            site="research.capture.bad-draft",
+        )
+
+    try:
+        draft_obj = parse_strict_json_object(raw_bytes, source_label="research draft")
+    except PrivateJournalError as exc:
+        raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
+
+    forbidden_top = sorted(_FORBIDDEN_CALLER_KEYS & set(draft_obj))
+    if forbidden_top:
+        raise WriteRefused(
+            f"caller payload may not supply server-owned field(s): {', '.join(forbidden_top)}",
+            site="research.capture.bad-draft",
+        )
+
+    cli_idem = req.get("idempotency_key")
+    draft_idem = draft_obj.get("idempotency_key")
+    if cli_idem is not None and draft_idem is not None and cli_idem != draft_idem:
+        raise WriteRefused(
+            "--idempotency-key disagrees with draft idempotency_key",
+            site="research.capture.bad-draft",
+        )
+    idem_key_raw = cli_idem if cli_idem is not None else draft_idem
+    idem_key: str | None = None
+    if idem_key_raw is not None:
+        if not valid_idempotency_key(idem_key_raw):
+            raise WriteRefused(
+                f"invalid idempotency_key {idem_key_raw!r}",
+                site="research.capture.bad-draft",
+            )
+        idem_key = cast(str, idem_key_raw)
+
+    if "items" in draft_obj:
+        extra_top = sorted(set(draft_obj) - _TOP_BATCH_KEYS)
+        if extra_top:
+            raise WriteRefused(
+                f"batch draft contains unexpected top-level keys: {', '.join(extra_top)}",
+                site="research.capture.bad-draft",
+            )
+        items_raw = draft_obj["items"]
+        if not isinstance(items_raw, list) or not items_raw:
+            raise WriteRefused(
+                "batch draft 'items' must be a non-empty JSON array",
+                site="research.capture.bad-draft",
+            )
+    else:
+        extra_top = sorted(set(draft_obj) - _SINGLE_DRAFT_KEYS)
+        if extra_top:
+            raise WriteRefused(
+                f"draft contains unknown key(s): {', '.join(extra_top)}",
+                site="research.capture.bad-draft",
+            )
+        items_raw = [{k: v for k, v in draft_obj.items() if k != "idempotency_key"}]
+
+    max_batch = cast(int, delegation["max_per_batch"])
+    if len(items_raw) > max_batch:
+        raise OutOfScope(
+            f"batch item count ({len(items_raw)}) exceeds delegation max_per_batch ({max_batch})",
+            site="research.capture.batch-limit-exceeded",
+        )
+
+    repo = ctx.repo()
+    allowed_workspaces = set(cast("list[str]", delegation["allowed_workspaces"]))
+    pinned_cache: dict[tuple[str, str, str | None], PinnedMaterial] = {}
+    prepared_items: list[dict[str, object]] = []
+
+    for idx, raw_item in enumerate(items_raw):
+        if not isinstance(raw_item, Mapping):
+            raise WriteRefused(
+                f"items[{idx}] must be a JSON object",
+                site="research.capture.bad-draft",
+            )
+        forbidden_item = sorted(_FORBIDDEN_CALLER_KEYS & set(raw_item))
+        if forbidden_item:
+            raise WriteRefused(
+                f"items[{idx}] contains forbidden server-owned field(s): {', '.join(forbidden_item)}",
+                site="research.capture.bad-draft",
+            )
+        unknown_item = sorted(set(raw_item) - _ITEM_KEYS)
+        if unknown_item:
+            raise WriteRefused(
+                f"items[{idx}] has unknown field(s): {', '.join(unknown_item)}",
+                site="research.capture.bad-draft",
+            )
+
+        workspace_id = raw_item.get("workspace_id")
+        if not isinstance(workspace_id, str) or WORKSPACE_ID_RE.fullmatch(workspace_id) is None:
+            raise WriteRefused(
+                f"items[{idx}] invalid workspace_id: {workspace_id!r}",
+                site="research.capture.workspace-unknown",
+            )
+        if workspace_id not in repo.workspaces:
+            raise NotFound(
+                "workspace",
+                workspace_id,
+                sorted(repo.workspaces),
+                site="research.capture.workspace-unknown",
+            )
+        if workspace_id not in allowed_workspaces:
+            raise OutOfScope(
+                f"workspace {workspace_id!r} is outside research-observer allowed_workspaces",
+                site="research.capture.workspace-not-delegated",
+            )
+
+        statement = raw_item.get("statement")
+        if not isinstance(statement, str) or not normalize_ws(statement) or len(statement) > 2000:
+            raise WriteRefused(
+                f"items[{idx}] statement must be 1..2000 non-whitespace characters",
+                site="research.capture.bad-draft",
+            )
+
+        limitations_raw = raw_item.get("limitations", "")
+        if limitations_raw is None:
+            limitations_raw = ""
+        if not isinstance(limitations_raw, str) or len(limitations_raw) > 1200:
+            raise WriteRefused(
+                f"items[{idx}] limitations must be a string up to 1200 chars",
+                site="research.capture.bad-draft",
+            )
+
+        cond_raw = raw_item.get("conditions")
+        if cond_raw is not None:
+            if not isinstance(cond_raw, Mapping) or (set(cond_raw) - _CONDITION_KEYS):
+                raise WriteRefused(
+                    f"items[{idx}] conditions has invalid shape or unknown keys",
+                    site="research.capture.bad-draft",
+                )
+
+        meta_raw = raw_item.get("caller_metadata")
+        if meta_raw is not None:
+            if not isinstance(meta_raw, Mapping) or (set(meta_raw) - _CALLER_META_KEYS):
+                raise WriteRefused(
+                    f"items[{idx}] caller_metadata has invalid shape or unknown keys",
+                    site="research.capture.bad-draft",
+                )
+
+        supersedes = raw_item.get("supersedes")
+        if supersedes is not None and (
+            not isinstance(supersedes, str) or OBS_ID_RE.fullmatch(supersedes) is None
+        ):
+            raise WriteRefused(
+                f"items[{idx}] supersedes must be obs-<24hex> or null",
+                site="research.capture.bad-draft",
+            )
+
+        concept_ids = _resolve_concepts(repo, raw_item.get("concepts"))
+
+        ev_list = raw_item.get("evidence")
+        if not isinstance(ev_list, list) or not 1 <= len(ev_list) <= MAX_EVIDENCE_PER_ITEM:
+            raise WriteRefused(
+                f"items[{idx}] evidence must contain 1..{MAX_EVIDENCE_PER_ITEM} anchor specs",
+                site="research.capture.bad-draft",
+            )
+
+        prepared_anchors: list[dict[str, object]] = []
+        for a_idx, ev in enumerate(ev_list):
+            if not isinstance(ev, Mapping):
+                raise WriteRefused(
+                    f"items[{idx}].evidence[{a_idx}] must be an object",
+                    site="research.capture.bad-draft",
+                )
+            etype = ev.get("evidence_type")
+            if not isinstance(etype, str) or etype not in _EVIDENCE_KEYS_BY_TYPE:
+                raise WriteRefused(
+                    f"items[{idx}].evidence[{a_idx}] unsupported evidence_type: {etype!r}",
+                    site="research.capture.bad-draft",
+                )
+            unknown_ev = sorted(set(ev) - _EVIDENCE_KEYS_BY_TYPE[etype])
+            if unknown_ev:
+                raise WriteRefused(
+                    f"items[{idx}].evidence[{a_idx}] unexpected field(s): {', '.join(unknown_ev)}",
+                    site="research.capture.bad-draft",
+                )
+            source_id = ev.get("source_id")
+            material_relpath = ev.get("material_relpath")
+            if not isinstance(source_id, str) or not source_id:
+                raise WriteRefused(
+                    f"items[{idx}].evidence[{a_idx}] missing source_id",
+                    site="research.capture.source-unknown",
+                )
+            if not isinstance(material_relpath, str) or not material_relpath:
+                raise WriteRefused(
+                    f"items[{idx}].evidence[{a_idx}] missing material_relpath",
+                    site="research.capture.material-unsafe-path",
+                )
+            expected_sha_raw = ev.get("expected_material_sha256")
+            expected_sha: str | None = None
+            if expected_sha_raw is not None:
+                if not isinstance(expected_sha_raw, str) or DIGEST_RE.fullmatch(expected_sha_raw) is None:
+                    raise WriteRefused(
+                        f"items[{idx}].evidence[{a_idx}] expected_material_sha256 must be 64 lowercase hex",
+                        site="research.capture.material-sha-mismatch",
+                    )
+                expected_sha = expected_sha_raw
+
+            cache_key = (source_id, material_relpath, expected_sha)
+            pinned_found = pinned_cache.get(cache_key)
+            if pinned_found is None:
+                try:
+                    pinned = read_pinned_material(
+                        repo,
+                        source_id=source_id,
+                        material_relpath=material_relpath,
+                        expected_sha256=expected_sha,
+                    )
+                except EvidenceVerifyError as exc:
+                    _raise_for_verify_error(exc)
+                pinned_cache[cache_key] = pinned
+            else:
+                pinned = pinned_found
+
+            try:
+                anchor_status, canonical_locator, canonical_evidence, extractor = verify_pdf_evidence(
+                    pinned.content,
+                    evidence_type=etype,
+                    spec=ev,
+                )
+            except EvidenceVerifyError as exc:
+                _raise_for_verify_error(exc)
+
+            # Confirm canonical helper agrees cleanly
+            locator_check, evidence_check = canonical_anchor_payload(
+                evidence_type=etype,
+                spec=ev,
+            )
+            assert canonical_locator == locator_check and canonical_evidence == evidence_check
+
+            prepared_anchors.append({
+                "source_id": source_id,
+                "material_relpath": pinned.canonical_relpath,
+                "material_sha256": pinned.sha256,
+                "evidence_type": etype,
+                "normalization_version": NORMALIZATION_VERSION,
+                "locator": canonical_locator,
+                "evidence": canonical_evidence,
+                "capture_verification": {
+                    "status": anchor_status,
+                    "extractor": extractor,
+                    "manifest_status_at_capture": pinned.manifest_status,
+                },
+            })
+
+        prepared_items.append({
+            "workspace_id": workspace_id,
+            "statement": statement,
+            "conditions": cond_raw,
+            "limitations": limitations_raw,
+            "concept_ids": concept_ids,
+            "supersedes": supersedes,
+            "caller_metadata": meta_raw,
+            "anchors": prepared_anchors,
+        })
+
+    payload_sha256 = hashlib.sha256(
+        canonical_json_bytes({"items": items_raw})
+    ).hexdigest()
+    runtime_prov: dict[str, object] = {
+        "ingress": ingress,
+        "broker_profile": broker_profile,
+        "channel": effective_channel,
+        "session_id": session_id,
+        "delegation_sha256": delegation_sha,
+    }
+
+    store = ResearchStore(ctx.root)
+    try:
+        with store.locked(create=True, shared=False, recover=True):
+            result_payload = store.capture_batch(
+                prepared_items=prepared_items,
+                runtime_provenance=runtime_prov,
+                session_id=session_id,
+                max_per_session=cast(int, delegation["max_per_session"]),
+                max_occurrences_per_session=cast(int, delegation["max_occurrences_per_session"]),
+                now=now,
+                idempotency_key=idem_key,
+                payload_sha256=payload_sha256,
+            )
+    except ResearchIdempotencyConflictError as exc:
+        raise IdempotencyConflict(str(exc), site="research.capture.idempotency-conflict") from exc
+    except ResearchQuotaExceededError as exc:
+        raise OutOfScope(str(exc), site="research.capture.session-quota-exceeded") from exc
+    except (ResearchCollisionError, ResearchCorruptRecordError, ResearchStoreError) as exc:
+        raise ValidationFailed(str(exc), site="research.capture.store-unavailable") from exc
+
+    return Result(result_payload)
+
+
+def _broker_delegation_scope(
+    root: Path,
+    broker: ResearchBrokerContext | None,
+    *,
+    now: dt.datetime,
+    denied_site: str,
+) -> set[str] | None:
+    """When invoked via restricted ``research`` broker, return active ``allowed_workspaces``."""
+    if broker is None:
+        return None
+    delegation, _, err_kind, err_msg = _read_delegation(
+        root, channel=broker.channel, now=now
+    )
+    if err_kind is not None or delegation is None:
+        raise OutOfScope(err_msg or "research delegation unavailable", site=denied_site)
+    return set(cast("list[str]", delegation["allowed_workspaces"]))
+
+
+@register("research.search", kind="query", lock="shared", effects=OperationEffects.READ)
+def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Search durable private research observations under shared read lock (zero writes)."""
+    now = observations.now()
+    broker = current_research_broker()
+    allowed_workspaces = _broker_delegation_scope(
+        ctx.root,
+        broker,
+        now=now,
+        denied_site="research.search.workspace-not-delegated",
+    )
+
+    ws_filter = req.get("workspace")
+    if ws_filter is not None:
+        if not isinstance(ws_filter, str) or not ws_filter.strip():
+            raise WriteRefused("invalid --workspace filter", site="research.search.bad-request")
+        if allowed_workspaces is not None and ws_filter not in allowed_workspaces:
+            raise OutOfScope(
+                f"workspace {ws_filter!r} is outside research broker allowed_workspaces",
+                site="research.search.workspace-not-delegated",
+            )
+
+    limit_raw = req.get("limit", 20)
+    offset_raw = req.get("offset", 0)
+    if (
+        type(limit_raw) is not int
+        or not 1 <= limit_raw <= MAX_SEARCH_LIMIT
+        or type(offset_raw) is not int
+        or offset_raw < 0
+    ):
+        raise WriteRefused(
+            f"limit must be 1..{MAX_SEARCH_LIMIT} and offset >= 0",
+            site="research.search.bad-request",
+        )
+
+    sha_filter_raw = req.get("material_sha256")
+    sha_filter: str | None = None
+    if sha_filter_raw is not None:
+        if not isinstance(sha_filter_raw, str):
+            raise WriteRefused("invalid --material-sha256", site="research.search.bad-request")
+        bare = sha_filter_raw[len("sha256:"):] if sha_filter_raw.startswith("sha256:") else sha_filter_raw
+        if DIGEST_RE.fullmatch(bare) is None:
+            raise WriteRefused(
+                "material_sha256 must be 64 lowercase hex digits",
+                site="research.search.bad-request",
+            )
+        sha_filter = bare
+
+    ev_filter = req.get("evidence_type")
+    if ev_filter is not None and ev_filter not in _VALID_EVIDENCE_FILTER:
+        raise WriteRefused(
+            f"invalid --evidence-type {ev_filter!r}",
+            site="research.search.bad-request",
+        )
+
+    lifecycle_filter = req.get("lifecycle")
+    if lifecycle_filter is not None and lifecycle_filter not in _VALID_LIFECYCLE_FILTER:
+        raise WriteRefused(
+            f"invalid --lifecycle {lifecycle_filter!r}",
+            site="research.search.bad-request",
+        )
+
+    freshness_filter = req.get("freshness")
+    if freshness_filter is not None and freshness_filter not in _VALID_FRESHNESS_FILTER:
+        raise WriteRefused(
+            f"invalid --freshness {freshness_filter!r}",
+            site="research.search.bad-request",
+        )
+
+    review_filter = req.get("review_status")
+    if review_filter is not None and review_filter not in _VALID_REVIEW_FILTER:
+        raise WriteRefused(
+            f"invalid --review-status {review_filter!r}",
+            site="research.search.bad-request",
+        )
+
+    empty_obs_sha = hashlib.sha256(canonical_json_bytes([])).hexdigest()
+    expected_obs = req.get("expected_observations")
+    clean_expected = (
+        expected_obs[len("sha256:"):]
+        if isinstance(expected_obs, str) and expected_obs.startswith("sha256:")
+        else expected_obs
+    )
+    store = ResearchStore(ctx.root)
+    try:
+        with store.locked(create=False, shared=True, recover=False) as present:
+            if not present:
+                if isinstance(clean_expected, str) and clean_expected and clean_expected != empty_obs_sha:
+                    raise StaleSnapshot(
+                        f"research search results changed since expected_observations {clean_expected!r}",
+                        site="research.search.stale-observations",
+                    )
+                return Result({
+                    "schema_version": 1,
+                    "contract": "research-search-v1",
+                    "status": "ok",
+                    "recovery_pending": False,
+                    "store_available": False,
+                    "remedy": None,
+                    "total_matched": 0,
+                    "returned": 0,
+                    "has_more": False,
+                    "observations_sha256": empty_obs_sha,
+                    "coverage": {
+                        "index_basis": "live-scan",
+                        "excluded_archived_count": 0,
+                        "unreadable_records": 0,
+                    },
+                    "hits": [],
+                })
+            if store.has_pending_journal():
+                return Result({
+                    "schema_version": 1,
+                    "contract": "research-search-v1",
+                    "status": "recovery-required",
+                    "recovery_pending": True,
+                    "store_available": True,
+                    "remedy": ".venv/bin/python tools/los.py research-recover --json",
+                    "total_matched": 0,
+                    "returned": 0,
+                    "has_more": False,
+                    "observations_sha256": empty_obs_sha,
+                    "coverage": {
+                        "index_basis": "live-scan",
+                        "excluded_archived_count": 0,
+                        "unreadable_records": 0,
+                    },
+                    "hits": [],
+                })
+            obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
+    except ResearchStoreError as exc:
+        raise ValidationFailed(str(exc), site="research.search.store-unavailable") from exc
+
+    repo = ctx.repo()
+    promoted_map = _promoted_obs_map(repo)
+    include_archived = bool(req.get("include_archived", False))
+    source_filter = req.get("source")
+    concept_filter = req.get("concept")
+    query_raw = req.get("query")
+    query_terms = (
+        [tok for tok in normalize_ws(query_raw).casefold().split() if tok]
+        if isinstance(query_raw, str) and query_raw.strip()
+        else []
+    )
+
+    freshness_cache: dict[str, str] = {}
+    matched_hits: list[dict[str, object]] = []
+    excluded_archived = 0
+
+    for obs in obs_list:
+        obs_id = cast(str, obs["observation_id"])
+        workspace_id = cast(str, obs["workspace_id"])
+        if allowed_workspaces is not None and workspace_id not in allowed_workspaces:
+            continue
+        if ws_filter is not None and workspace_id != ws_filter:
+            continue
+
+        events = lifecycle_by_obs.get(obs_id, [])
+        lifecycle_state, semantic_review = derive_lifecycle_state(events)
+
+        if lifecycle_filter is not None:
+            if lifecycle_state != lifecycle_filter:
+                continue
+        elif not include_archived and lifecycle_state in DEFAULT_EXCLUDED_STATES:
+            excluded_archived += 1
+            continue
+
+        if review_filter is not None and semantic_review != review_filter:
+            continue
+
+        concept_ids = list(cast("list[str]", obs["concept_ids"]))
+        if isinstance(concept_filter, str) and concept_filter:
+            if concept_filter not in concept_ids:
+                continue
+
+        anchor_ids = list(cast("list[str]", obs["anchor_ids"]))
+        obs_anchors = [anchors_by_id[aid] for aid in anchor_ids if aid in anchors_by_id]
+        source_ids = sorted({cast(str, a["source_id"]) for a in obs_anchors})
+        if isinstance(source_filter, str) and source_filter:
+            if source_filter not in source_ids:
+                continue
+
+        if sha_filter is not None:
+            if not any(a["material_sha256"] == sha_filter for a in obs_anchors):
+                continue
+        if ev_filter is not None:
+            if not any(a["evidence_type"] == ev_filter for a in obs_anchors):
+                continue
+
+        anchor_freshness: list[str] = []
+        anchor_statuses: list[str] = []
+        for a in obs_anchors:
+            aid = cast(str, a["anchor_id"])
+            if aid not in freshness_cache:
+                f_status, _, _ = _live_anchor_freshness(repo, a)
+                freshness_cache[aid] = f_status
+            anchor_freshness.append(freshness_cache[aid])
+            c_ver = cast("Mapping[str, object]", a["capture_verification"])
+            anchor_statuses.append(cast(str, c_ver["status"]))
+
+        material_freshness = _worst_freshness(anchor_freshness)
+        if freshness_filter is not None and material_freshness != freshness_filter:
+            continue
+
+        if query_terms:
+            pieces = [
+                cast(str, obs["statement"]),
+                cast(str, obs["limitations"]),
+                workspace_id,
+                *concept_ids,
+                *source_ids,
+            ]
+            cond_obj = cast("Mapping[str, object]", obs.get("conditions") or {})
+            for val in cond_obj.values():
+                if isinstance(val, str):
+                    pieces.append(val)
+                elif isinstance(val, list):
+                    pieces.extend(str(item) for item in val)
+            for a in obs_anchors:
+                ev_obj = cast("Mapping[str, object]", a.get("evidence") or {})
+                for val in ev_obj.values():
+                    if isinstance(val, str):
+                        pieces.append(val)
+            haystack = " ".join(pieces).casefold()
+            if not all(term in haystack for term in query_terms):
+                continue
+
+        canonical_status = "promoted" if promoted_map.get(obs_id) else "unpromoted"
+        matched_hits.append({
+            "observation_id": obs_id,
+            "statement": cast(str, obs["statement"]),
+            "workspace_id": workspace_id,
+            "source_ids": source_ids,
+            "material_freshness": material_freshness,
+            "anchor_statuses": sorted(set(anchor_statuses)),
+            "claim_support": "unchecked",
+            "semantic_review": semantic_review,
+            "lifecycle_state": lifecycle_state,
+            "canonical_status": canonical_status,
+            "concepts": concept_ids,
+            "created_at": cast(str, obs["created_at"]),
+            "snippet_locator": store.format_locator_snippet(obs_anchors),
+        })
+
+    matched_hits.sort(
+        key=lambda row: (str(row["created_at"]), str(row["observation_id"])),
+        reverse=True,
+    )
+    observations_sha256 = hashlib.sha256(canonical_json_bytes(matched_hits)).hexdigest()
+    expected_obs = req.get("expected_observations")
+    if isinstance(expected_obs, str) and expected_obs:
+        clean_expected = (
+            expected_obs[len("sha256:"):] if expected_obs.startswith("sha256:") else expected_obs
+        )
+        if clean_expected != observations_sha256:
+            raise StaleSnapshot(
+                f"research search results changed since expected_observations {clean_expected!r}",
+                site="research.search.stale-observations",
+            )
+
+    paged = matched_hits[offset_raw : offset_raw + limit_raw]
+    return Result({
+        "schema_version": 1,
+        "contract": "research-search-v1",
+        "status": "ok",
+        "recovery_pending": False,
+        "store_available": True,
+        "remedy": None,
+        "total_matched": len(matched_hits),
+        "returned": len(paged),
+        "has_more": (offset_raw + len(paged)) < len(matched_hits),
+        "observations_sha256": observations_sha256,
+        "coverage": {
+            "index_basis": "live-scan",
+            "excluded_archived_count": excluded_archived,
+            "unreadable_records": unreadable,
+        },
+        "hits": paged,
+    })
+
+
+@register("research.inspect", kind="query", lock="shared", effects=OperationEffects.READ)
+def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Inspect one private research observation, its anchors, lifecycle, and live material state."""
+    now = observations.now()
+    broker = current_research_broker()
+    allowed_workspaces = _broker_delegation_scope(
+        ctx.root,
+        broker,
+        now=now,
+        denied_site="research.inspect.workspace-not-delegated",
+    )
+
+    obs_id = req.get("observation")
+    if not isinstance(obs_id, str) or OBS_ID_RE.fullmatch(obs_id) is None:
+        raise WriteRefused(
+            f"invalid observation identifier: {obs_id!r} (expected obs-<24hex>)",
+            site="research.inspect.bad-observation",
+        )
+
+    store = ResearchStore(ctx.root)
+    try:
+        with store.locked(create=False, shared=True, recover=False) as present:
+            if not present:
+                raise NotFound(
+                    "observation",
+                    obs_id,
+                    (),
+                    site="research.inspect.unknown-observation",
+                )
+            if store.has_pending_journal():
+                return Result({
+                    "schema_version": 1,
+                    "contract": "research-inspect-v1",
+                    "status": "recovery-required",
+                    "recovery_pending": True,
+                    "remedy": ".venv/bin/python tools/los.py research-recover --json",
+                    "observation": None,
+                    "anchors": [],
+                    "lifecycle_state": None,
+                    "lifecycle_events": [],
+                    "occurrence_count": 0,
+                    "canonical_status": "unpromoted",
+                    "promoted_note_ids": [],
+                    "claim_support": "unchecked",
+                    "semantic_review": "unreviewed",
+                    "source_identity": [],
+                    "material_freshness": "unknown",
+                    "primary_checks": [],
+                    "next_commands": [".venv/bin/python tools/los.py research-recover --json"],
+                })
+            obs_path = store.root / "observations" / f"{obs_id}.json"
+            if not obs_path.exists() and not obs_path.is_symlink():
+                candidates = [
+                    p.stem
+                    for p in sorted((store.root / "observations").glob("obs-*.json"))
+                    if p.is_file() and not p.is_symlink()
+                ][:50]
+                raise NotFound(
+                    "observation",
+                    obs_id,
+                    candidates,
+                    site="research.inspect.unknown-observation",
+                )
+            obs = store.read_observation(obs_id)
+            if allowed_workspaces is not None and obs["workspace_id"] not in allowed_workspaces:
+                raise OutOfScope(
+                    f"observation {obs_id} belongs to workspace {obs['workspace_id']!r} "
+                    "outside research broker allowed_workspaces",
+                    site="research.inspect.workspace-not-delegated",
+                )
+            anchors = [
+                store.read_anchor(aid) for aid in cast("list[str]", obs["anchor_ids"])
+            ]
+            events = store.read_lifecycle(obs_id)
+            occ_count = store.count_occurrences(obs_id)
+    except ResearchCorruptRecordError as exc:
+        raise ValidationFailed(str(exc), site="research.inspect.corrupt-record") from exc
+    except ResearchStoreError as exc:
+        raise ValidationFailed(str(exc), site="research.inspect.store-unavailable") from exc
+
+    repo = ctx.repo()
+    promoted = _promoted_obs_map(repo).get(obs_id, [])
+    lifecycle_state, semantic_review = derive_lifecycle_state(events)
+
+    source_identities: list[dict[str, object]] = []
+    freshness_list: list[str] = []
+    primary_checks: list[dict[str, object]] = []
+    verify_primary = bool(req.get("verify_primary", False))
+
+    for anchor in anchors:
+        freshness, src_status, observed_sha = _live_anchor_freshness(repo, anchor)
+        freshness_list.append(freshness)
+        source_identities.append({
+            "anchor_id": anchor["anchor_id"],
+            "source_id": anchor["source_id"],
+            "material_relpath": anchor["material_relpath"],
+            "expected_sha256": anchor["material_sha256"],
+            "observed_sha256": observed_sha,
+            "source_identity": src_status,
+            "material_freshness": freshness,
+        })
+        if verify_primary:
+            anchor_id = cast(str, anchor["anchor_id"])
+            try:
+                pinned = read_pinned_material(
+                    repo,
+                    source_id=cast(str, anchor["source_id"]),
+                    material_relpath=cast(str, anchor["material_relpath"]),
+                    expected_sha256=cast(str, anchor["material_sha256"]),
+                )
+                etype = cast(str, anchor["evidence_type"])
+                locator = cast("Mapping[str, object]", anchor["locator"])
+                evidence = cast("Mapping[str, object]", anchor["evidence"])
+                spec: dict[str, object] = dict(evidence)
+                if etype == "text-quote":
+                    spec["page_start"] = locator["page_start"]
+                    spec["page_end"] = locator["page_end"]
+                else:
+                    spec["page"] = locator["page"]
+                status, _, _, extractor = verify_pdf_evidence(
+                    pinned.content, evidence_type=etype, spec=spec
+                )
+                primary_checks.append({
+                    "anchor_id": anchor_id,
+                    "ok": True,
+                    "status": status,
+                    "extractor": extractor,
+                    "observed_sha256": pinned.sha256,
+                })
+            except EvidenceVerifyError as exc:
+                primary_checks.append({
+                    "anchor_id": anchor_id,
+                    "ok": False,
+                    "reason": exc.reason,
+                    "detail": exc.message,
+                })
+
+    next_cmds = [
+        f".venv/bin/python tools/los.py research-inspect {obs_id} --verify-primary --json",
+        ".venv/bin/python tools/los.py note-analysis-prepare --json",
+    ]
+    return Result({
+        "schema_version": 1,
+        "contract": "research-inspect-v1",
+        "status": "ok",
+        "recovery_pending": False,
+        "remedy": None,
+        "observation": obs,
+        "anchors": anchors,
+        "lifecycle_state": lifecycle_state,
+        "lifecycle_events": events,
+        "occurrence_count": occ_count,
+        "canonical_status": "promoted" if promoted else "unpromoted",
+        "promoted_note_ids": promoted,
+        "claim_support": "unchecked",
+        "semantic_review": semantic_review,
+        "source_identity": source_identities,
+        "material_freshness": _worst_freshness(freshness_list),
+        "primary_checks": primary_checks,
+        "next_commands": next_cmds,
+    })
+
+
+@register("research.recover", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
+def research_recover(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Complete any interrupted research-store journal recovery cleanly under LOCK_EX."""
+    del req  # no parameters beyond optional --json
+    now = observations.now()
+    broker = current_research_broker()
+    allowed_workspaces = _broker_delegation_scope(
+        ctx.root,
+        broker,
+        now=now,
+        denied_site="research.recover.delegation-refused",
+    )
+
+    store = ResearchStore(ctx.root)
+    try:
+        with store.locked(create=False, shared=False, recover=False) as present:
+            if not present:
+                return Result({
+                    "schema_version": 1,
+                    "contract": "research-recover-v1",
+                    "status": "ok",
+                    "store_available": False,
+                    "replayed_journals": [],
+                    "removed_temp_files": [],
+                    "recovered_observation_ids": [],
+                    "recovery_pending_after": False,
+                })
+            replayed, removed, recovered_obs = store.recover()
+            if allowed_workspaces is not None:
+                filtered_obs: list[str] = []
+                for obs_id in recovered_obs:
+                    try:
+                        obs = store.read_observation(obs_id)
+                    except ResearchStoreError:
+                        continue
+                    if obs.get("workspace_id") in allowed_workspaces:
+                        filtered_obs.append(obs_id)
+                recovered_obs = filtered_obs
+            pending_after = store.has_pending_journal()
+    except ResearchStoreError as exc:
+        raise ValidationFailed(str(exc), site="research.recover.store-unavailable") from exc
+
+    return Result({
+        "schema_version": 1,
+        "contract": "research-recover-v1",
+        "status": "ok",
+        "store_available": True,
+        "replayed_journals": replayed,
+        "removed_temp_files": removed,
+        "recovered_observation_ids": recovered_obs,
+        "recovery_pending_after": pending_after,
+    })

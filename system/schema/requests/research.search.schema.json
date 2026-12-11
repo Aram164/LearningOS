@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/requests/research.search",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "query": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "optional search query terms matched across observation statements, conditions, limitations, and excerpts",
+      "x-los-cli": {
+        "flags": [],
+        "position": 0,
+        "action": "store",
+        "nargs": "?",
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "QUERY",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "source": {
+      "type": "string",
+      "description": "optional filter restricting hits to observations grounded in this source id",
+      "x-los-cli": {
+        "flags": ["--source"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SOURCE_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "concept": {
+      "type": "string",
+      "description": "optional filter restricting hits to observations linked to this concept id",
+      "x-los-cli": {
+        "flags": ["--concept"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "CONCEPT",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "workspace": {
+      "type": "string",
+      "description": "optional workspace id filter (must lie inside allowed_workspaces under --profile research)",
+      "x-los-cli": {
+        "flags": ["--workspace"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "WS_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "material_sha256": {
+      "type": "string",
+      "pattern": "^(sha256:)?[a-f0-9]{64}$",
+      "description": "optional 64-hex material digest filter (with or without sha256: prefix)",
+      "x-los-cli": {
+        "flags": ["--material-sha256"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "HEX64",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      },
+      "x-los-id-kind": "digest",
+      "x-los-lookup": false
+    },
+    "evidence_type": {
+      "type": "string",
+      "enum": ["text-quote", "numerical-observation", "table-observation"],
+      "description": "optional filter by evidence anchor type",
+      "x-los-cli": {
+        "flags": ["--evidence-type"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["text-quote", "numerical-observation", "table-observation"],
+        "metavar": "TYPE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "lifecycle": {
+      "type": "string",
+      "enum": ["active", "consolidation-candidate", "superseded", "archived", "rejected"],
+      "description": "optional lifecycle state filter",
+      "x-los-cli": {
+        "flags": ["--lifecycle"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["active", "consolidation-candidate", "superseded", "archived", "rejected"],
+        "metavar": "STATE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "freshness": {
+      "type": "string",
+      "enum": ["current", "stale", "missing", "uninventoried", "unknown"],
+      "description": "optional material freshness filter",
+      "x-los-cli": {
+        "flags": ["--freshness"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["current", "stale", "missing", "uninventoried", "unknown"],
+        "metavar": "STATUS",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "review_status": {
+      "type": "string",
+      "enum": ["unreviewed", "reviewed-private"],
+      "description": "optional private review state filter",
+      "x-los-cli": {
+        "flags": ["--review-status"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": ["unreviewed", "reviewed-private"],
+        "metavar": "STATUS",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "include_archived": {
+      "type": "boolean",
+      "description": "include archived and rejected observations normally omitted by default",
+      "x-los-cli": {
+        "flags": ["--include-archived"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "maximum number of observation hits to return (default 20, max 50)",
+      "x-los-cli": {
+        "flags": ["--limit"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": 20,
+        "type": "int",
+        "choices": null,
+        "metavar": "N",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "number of matching hits to skip for deterministic paging",
+      "x-los-cli": {
+        "flags": ["--offset"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": 0,
+        "type": "int",
+        "choices": null,
+        "metavar": "M",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "expected_observations": {
+      "type": "string",
+      "description": "observations_sha256 from the first page to pin paginated reads cleanly",
+      "x-los-cli": {
+        "flags": ["--expected-observations"],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SHA",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "json": {
+      "type": "boolean",
+      "description": "no-op: this command always prints JSON",
+      "x-los-cli": {
+        "flags": ["--json"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    }
+  },
+  "x-los-cli-command": {
+    "name": "research-search",
+    "help": "search private research observations without mutating disk or reading unrecovered state",
+    "description": null,
+    "epilog": null,
+    "mutually_exclusive": [],
+    "defaults": {},
+    "handler": "learning_os.adapters.cli.invoke:research.search",
+    "parser_factory": false
+  }
+}

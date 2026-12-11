@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from learning_os.adapters import cli_parser, keeper_ingress
+from learning_os.adapters import cli_parser, keeper_ingress, research_ingress
 from learning_os.adapters.process_group import terminate_process_group
 from learning_os.adapters.seal_parser import (
     SEAL_GUARDS_STDIN_ENV,
@@ -37,6 +37,9 @@ from learning_os.adapters.seal_parser import (
 from learning_os.adapters.study_policies import (
     KEEPER_ALLOWED_COMMANDS,
     KEEPER_WRITE_CAPABILITIES,
+    RESEARCH_ALLOWED_COMMANDS,
+    RESEARCH_INGRESS_COMMANDS,
+    RESEARCH_WRITE_CAPABILITIES,
     STUDY_ALLOWED_COMMANDS,
     STUDY_COMMANDS,
     STUDY_PREFLIGHT_COMMANDS,
@@ -168,9 +171,9 @@ def _validate_keeper_envelope_origin(
 
 ALLOWED_HOOK_EVENTS: frozenset[str] = frozenset({"session-start", "stop"})
 
-#: Launch profiles (2B): `study` is a learner session; `keeper` is a
-#: confined Atlas Keeper run (ADR-024) with its own policy and channel.
-PROFILES = frozenset({"study", "keeper"})
+#: Launch profiles (2B / R1): `study` is a learner session; `keeper` is a
+#: confined Atlas Keeper run (ADR-024); `research` is a confined R1 observer run.
+PROFILES = frozenset({"study", "keeper", "research"})
 
 
 @dataclass(frozen=True)
@@ -430,6 +433,12 @@ class StudyBroker:
             self._preflight_commands: dict[str, str] = {}
             self._session_commands: frozenset[str] = frozenset()
             self._validate_origin = _validate_keeper_envelope_origin
+        elif profile == "research":
+            self._allowed_commands = RESEARCH_ALLOWED_COMMANDS
+            self._allowed_capabilities = RESEARCH_WRITE_CAPABILITIES
+            self._preflight_commands = {}
+            self._session_commands = frozenset({"research-capture"})
+            self._validate_origin = _validate_keeper_envelope_origin
         else:
             self._allowed_commands = ALLOWED_LOS_COMMANDS
             self._allowed_capabilities = ALLOWED_CAPABILITIES
@@ -530,8 +539,9 @@ class StudyBroker:
         }
         env.pop(GATE_SOCK_ENV, None)
         env.pop(STUDY_STAGED_MANIFEST_ENV, None)
-        # Only _run_keeper sets the Keeper handshake, per call.
+        # Only per-call ingress helpers set handshake env vars.
         env.pop(keeper_ingress.HANDSHAKE_ENV, None)
+        env.pop(research_ingress.HANDSHAKE_ENV, None)
         for obs_key in [k for k in env if k.startswith("LOS_OBSERVATIONS")]:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id
@@ -576,6 +586,26 @@ class StudyBroker:
             cwd=cwd,
             stdin_data=keeper_ingress.request_text(token, tool, argv, stdin_data),
             extra_env={**(extra_env or {}), keeper_ingress.HANDSHAKE_ENV: digest},
+        )
+
+    def _run_research(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        stdin_data: str | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> BrokerResult:
+        """Run one research operation through the confined research ingress (R1-F01)."""
+        token, digest = research_ingress.new_handshake()
+        cmd = [str(self.python_executable), "-I", "-m", research_ingress.MODULE]
+        return self._run_command(
+            cmd,
+            cwd=cwd,
+            stdin_data=research_ingress.request_text(
+                token, argv, stdin_data, session_id=self.session_id
+            ),
+            extra_env={**(extra_env or {}), research_ingress.HANDSHAKE_ENV: digest},
         )
 
     def _run_command(
@@ -854,6 +884,43 @@ class StudyBroker:
         except WriteRefused as exc:
             return _refuse(str(exc))
 
+        if self.profile == "research" and target_cmd in RESEARCH_INGRESS_COMMANDS:
+            if target_cmd == "research-capture":
+                if getattr(ns, "record_json", None) == "-":
+                    if stdin_text is None:
+                        return _refuse("study broker: --record-json - requires draft JSON input")
+                    child_stdin = stdin_text
+                draft_val = getattr(ns, "draft", None)
+                if isinstance(draft_val, str):
+                    with tempfile.TemporaryDirectory(
+                        prefix="los-req-", dir=self._stage_base(),
+                    ) as stage_tmp:
+                        stage_dir = Path(os.path.realpath(stage_tmp))
+                        stager = RequestInputStager(
+                            core_root=self.core_root,
+                            scratch_dir=self.scratch_dir,
+                            cwd=cwd,
+                            stage_dir=stage_dir,
+                        )
+                        try:
+                            stager.stage_path(
+                                draft_val, label="--draft", allow_core=True
+                            )
+                        except WriteRefused as exc:
+                            return _refuse(str(exc))
+                        manifest_env = stager.manifest_env()
+                        return self._run_research(
+                            rewritten,
+                            cwd=cwd,
+                            stdin_data=child_stdin,
+                            extra_env=manifest_env or None,
+                        )
+            return self._run_research(
+                rewritten,
+                cwd=cwd,
+                stdin_data=child_stdin,
+            )
+
         return self._run_core(
             self.core_root / "tools" / "los.py",
             rewritten,
@@ -862,6 +929,8 @@ class StudyBroker:
         )
 
     def _handle_seal(self, req: dict[str, object]) -> BrokerResult:
+        if self.profile == "research":
+            return _refuse("study broker: seal_envelope is not allowed in research mode")
         raw_argv = req.get("argv")
         if not isinstance(raw_argv, list) or not all(isinstance(x, str) for x in raw_argv):
             return _refuse("study broker: argv must be a list of strings")
@@ -1086,7 +1155,7 @@ class StudyBroker:
         if tool == "seal_envelope":
             return self._handle_seal(req)
         if tool == "study_hook":
-            if self.profile == "keeper":
+            if self.profile in ("keeper", "research"):
                 return _refuse("study broker: reading-memory hooks are only available in study mode")
             return self._handle_study_hook(req)
         return _refuse(f"study broker: unsupported tool {tool!r}")
@@ -1368,6 +1437,9 @@ def dispatch_los_via_socket(sock_path: str, argv: list[str]) -> int:
     )
     if subcmd == "capability" and ns is not None:
         if getattr(ns, "payload_file", None) == "-":
+            stdin_text = sys.stdin.read()
+    elif subcmd == "research-capture" and ns is not None:
+        if getattr(ns, "record_json", None) == "-":
             stdin_text = sys.stdin.read()
     try:
         resp = send_broker_request(

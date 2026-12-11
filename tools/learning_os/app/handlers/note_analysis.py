@@ -22,7 +22,6 @@ from learning_os.app.proposal import ResponsePayload, Result, TransactionProposa
 from learning_os.app.registry import OperationEffects, register
 from learning_os.domain import ids
 from learning_os.domain.failures import WriteRefused
-from learning_os.domain.material_refs import unit_routes
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note as _analysis_render_exact_note
 from learning_os.store.contracts.batch_notes import (
@@ -41,7 +40,7 @@ from learning_os.store.contracts.write_scopes import (
     path_segment,
 )
 from learning_os.store.fs import atomic_write_text_exclusive
-from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
+from learning_os.store.layout import PathBoundaryError
 from learning_os.store.material_analysis import (
     BARE_DIGEST_RE,
     CARD_HANDLE_RE,
@@ -49,6 +48,12 @@ from learning_os.store.material_analysis import (
     binding_consistent,
     normalize_binding_spellings,
     observe_local_material,
+)
+from learning_os.store.materials.evidence_verify import (
+    EvidenceVerifyError,
+)
+from learning_os.store.materials.evidence_verify import (
+    check_promotion_material as _shared_check_promotion_material,
 )
 from learning_os.store.materials.reading_cards import (
     ReadingStore,
@@ -59,7 +64,6 @@ from learning_os.store.materials.resolution import (
     MATERIAL_SCHEME,
     material_uri_authority,
     resolve_material_target,
-    resolve_route_material_files,
 )
 from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
@@ -390,38 +394,19 @@ def _check_source_owns_material(root: Path, repo, source_id: str, material: str,
 def _check_promotion_material(root: Path, repo, source_id: str,
                               card_material: str, binding_material: str) -> None:
     """Bind the kept card to the live file and its exact source membership."""
-    materials = (root.parent / "materials").resolve()
     try:
-        card_path = resolve_symlinks_inside(materials, card_material)
-        binding_path = resolve_symlinks_inside(materials, binding_material)
-    except (OSError, PathBoundaryError):
-        raise WriteRefused("the card and binding must resolve to the same physical file") from None
-    if card_path != binding_path:
-        raise WriteRefused("the card and binding must resolve to the same physical file")
-
-    registered = (repo.sources.get(source_id) or {}).get("material")
-    if material_uri_authority(registered):
-        try:
-            base = resolve_material_target(
-                registered, resolution_root=repo.materials_root, boundary_root=materials,
-            )
-        except (OSError, PathBoundaryError):
-            base = None
-        if base is not None and (card_path == base or base in card_path.parents):
-            return
-    location_cache: dict = {}
-    for unit in repo.units.values():
-        source_map = repo.module_source_maps.get(unit.module_id, {})
-        for route in unit_routes(source_map, unit.module_id, unit.id):
-            if route.get("source_id") != source_id:
-                continue
-            if any(file.path.resolve() == card_path for file in
-                   resolve_route_material_files(repo, route, location_cache=location_cache)):
-                return
-    raise WriteRefused(
-        "the card's material is not the source's registered file, "
-        "a member of its registered directory, or a file named by one of its routes"
-    )
+        _shared_check_promotion_material(
+            root, repo, source_id, card_material, binding_material
+        )
+    except EvidenceVerifyError as exc:
+        if exc.reason == "material-unsafe-path":
+            raise WriteRefused(
+                "the card and binding must resolve to the same physical file"
+            ) from None
+        raise WriteRefused(
+            "the card's material is not the source's registered file, "
+            "a member of its registered directory, or a file named by one of its routes"
+        ) from None
 
 
 def _precheck_analysis(analysis: object, body: bytes) -> dict:

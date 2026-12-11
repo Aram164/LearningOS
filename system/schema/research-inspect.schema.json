@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-inspect.schema.json",
+  "title": "Research inspect response",
+  "description": "Response returned by research.inspect (los research-inspect).",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "recovery_pending",
+    "observation",
+    "anchors",
+    "lifecycle_state",
+    "lifecycle_events",
+    "occurrence_count",
+    "canonical_status",
+    "promoted_note_ids",
+    "claim_support",
+    "semantic_review",
+    "source_identity",
+    "material_freshness",
+    "next_commands"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "contract": {"const": "research-inspect-v1"},
+    "status": {"enum": ["ok", "recovery-required"]},
+    "recovery_pending": {"type": "boolean"},
+    "remedy": {"type": ["string", "null"]},
+    "observation": {"type": ["object", "null"]},
+    "anchors": {"type": "array", "items": {"type": "object"}},
+    "lifecycle_state": {
+      "type": ["string", "null"],
+      "enum": ["active", "consolidation-candidate", "superseded", "archived", "rejected", null]
+    },
+    "lifecycle_events": {"type": "array", "items": {"type": "object"}},
+    "occurrence_count": {"type": "integer", "minimum": 0},
+    "canonical_status": {"enum": ["unpromoted", "promoted"]},
+    "promoted_note_ids": {"type": "array", "items": {"type": "string"}},
+    "claim_support": {"const": "unchecked"},
+    "semantic_review": {"enum": ["unreviewed", "reviewed-private"]},
+    "source_identity": {
+      "type": "array",
+      "items": {"type": "object"}
+    },
+    "material_freshness": {"enum": ["current", "stale", "missing", "uninventoried", "unknown"]},
+    "primary_checks": {"type": "array", "items": {"type": "object"}},
+    "next_commands": {"type": "array", "items": {"type": "string"}}
+  }
+}

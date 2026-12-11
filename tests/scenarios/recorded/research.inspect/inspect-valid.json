@@ -1,0 +1,184 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "research-capture",
+        "--record-json",
+        "{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"A9 inspect target.\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"record_sha256\":\"7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"record_sha256\":\"7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-84f31f53983481d236625be3",
+        "record_sha256": "7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-84f31f53983481d236625be3",
+            "record_sha256": "7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 0,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-inspect",
+        "obs-84f31f53983481d236625be3",
+        "--verify-primary",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-inspect-v1\",\"status\":\"ok\",\"recovery_pending\":false,\"remedy\":null,\"observation\":{\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"caller_metadata\":{},\"concept_ids\":[],\"conditions\":{},\"created_at\":\"2026-12-11T11:00:00Z\",\"limitations\":\"\",\"observation_id\":\"obs-84f31f53983481d236625be3\",\"record_sha256\":\"7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761\",\"runtime_provenance\":{\"broker_profile\":null,\"channel\":\"operator\",\"delegation_sha256\":\"aec13fa7a7d6e9dff74c24289b745bad39892661d4330673f338c7df4981f6d1\",\"ingress\":\"cli\",\"recorded_at\":\"2026-12-11T11:00:00Z\",\"session_id\":\"operator-cli\"},\"schema_version\":1,\"statement\":\"A9 inspect target.\",\"supersedes\":null,\"workspace_id\":\"workspace-thesis-mle-medical\"},\"anchors\":[{\"anchor_id\":\"anchor-0207cf20d1c9079923f2b789\",\"capture_verification\":{\"extractor\":\"pypdf\",\"manifest_status_at_capture\":\"current\",\"status\":\"text-matched\",\"verified_at\":\"2026-12-11T11:00:00Z\"},\"evidence\":{\"exact_quote\":\"Fixture book for source-demo-book\",\"quote_sha256\":\"72263cf2ca9ed9c8e9aaa7598b77e64a6c284dba69945490626f59b24c9bd248\"},\"evidence_type\":\"text-quote\",\"locator\":{\"kind\":\"pdf-pages\",\"page_end\":1,\"page_start\":1},\"material_relpath\":\"source-demo-book/book.pdf\",\"material_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"normalization_version\":\"nfc-ws-v1\",\"record_sha256\":\"c544b6011dad2c62d1cd98b06491cdbd0af80164540dc01ebdbca7a454e98f24\",\"schema_version\":1,\"source_id\":\"source-demo-book\"}],\"lifecycle_state\":\"active\",\"lifecycle_events\":[{\"actor_kind\":\"human\",\"event_id\":\"evt-ef68c6acb0e37e2852702cf3\",\"event_type\":\"created\",\"key\":\"evt-ef68c6acb0e37e2852702cf3\",\"note\":null,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"occurred_at\":\"2026-12-11T11:00:00Z\",\"runtime_provenance\":{\"broker_profile\":null,\"channel\":\"operator\",\"delegation_sha256\":\"aec13fa7a7d6e9dff74c24289b745bad39892661d4330673f338c7df4981f6d1\",\"ingress\":\"cli\",\"recorded_at\":\"2026-12-11T11:00:00Z\",\"session_id\":\"operator-cli\"},\"schema_version\":1,\"target_obs_id\":null}],\"occurrence_count\":1,\"canonical_status\":\"unpromoted\",\"promoted_note_ids\":[],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"source_identity\":[{\"anchor_id\":\"anchor-0207cf20d1c9079923f2b789\",\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"expected_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"observed_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"source_identity\":\"registered-member\",\"material_freshness\":\"current\"}],\"material_freshness\":\"current\",\"primary_checks\":[{\"anchor_id\":\"anchor-0207cf20d1c9079923f2b789\",\"ok\":true,\"status\":\"text-matched\",\"extractor\":\"pypdf\",\"observed_sha256\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\"}],\"next_commands\":[\".venv/bin/python tools/los.py research-inspect obs-84f31f53983481d236625be3 --verify-primary --json\",\".venv/bin/python tools/los.py note-analysis-prepare --json\"]}\n",
+      "stdout_json": {
+        "anchors": [
+          {
+            "anchor_id": "anchor-0207cf20d1c9079923f2b789",
+            "capture_verification": {
+              "extractor": "pypdf",
+              "manifest_status_at_capture": "current",
+              "status": "text-matched",
+              "verified_at": "2026-12-11T11:00:00Z"
+            },
+            "evidence": {
+              "exact_quote": "Fixture book for source-demo-book",
+              "quote_sha256": "72263cf2ca9ed9c8e9aaa7598b77e64a6c284dba69945490626f59b24c9bd248"
+            },
+            "evidence_type": "text-quote",
+            "locator": {
+              "kind": "pdf-pages",
+              "page_end": 1,
+              "page_start": 1
+            },
+            "material_relpath": "source-demo-book/book.pdf",
+            "material_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "normalization_version": "nfc-ws-v1",
+            "record_sha256": "c544b6011dad2c62d1cd98b06491cdbd0af80164540dc01ebdbca7a454e98f24",
+            "schema_version": 1,
+            "source_id": "source-demo-book"
+          }
+        ],
+        "canonical_status": "unpromoted",
+        "claim_support": "unchecked",
+        "contract": "research-inspect-v1",
+        "lifecycle_events": [
+          {
+            "actor_kind": "human",
+            "event_id": "evt-ef68c6acb0e37e2852702cf3",
+            "event_type": "created",
+            "key": "evt-ef68c6acb0e37e2852702cf3",
+            "note": null,
+            "observation_id": "obs-84f31f53983481d236625be3",
+            "occurred_at": "2026-12-11T11:00:00Z",
+            "runtime_provenance": {
+              "broker_profile": null,
+              "channel": "operator",
+              "delegation_sha256": "aec13fa7a7d6e9dff74c24289b745bad39892661d4330673f338c7df4981f6d1",
+              "ingress": "cli",
+              "recorded_at": "2026-12-11T11:00:00Z",
+              "session_id": "operator-cli"
+            },
+            "schema_version": 1,
+            "target_obs_id": null
+          }
+        ],
+        "lifecycle_state": "active",
+        "material_freshness": "current",
+        "next_commands": [
+          ".venv/bin/python tools/los.py research-inspect obs-84f31f53983481d236625be3 --verify-primary --json",
+          ".venv/bin/python tools/los.py note-analysis-prepare --json"
+        ],
+        "observation": {
+          "anchor_ids": [
+            "anchor-0207cf20d1c9079923f2b789"
+          ],
+          "caller_metadata": {},
+          "concept_ids": [],
+          "conditions": {},
+          "created_at": "2026-12-11T11:00:00Z",
+          "limitations": "",
+          "observation_id": "obs-84f31f53983481d236625be3",
+          "record_sha256": "7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761",
+          "runtime_provenance": {
+            "broker_profile": null,
+            "channel": "operator",
+            "delegation_sha256": "aec13fa7a7d6e9dff74c24289b745bad39892661d4330673f338c7df4981f6d1",
+            "ingress": "cli",
+            "recorded_at": "2026-12-11T11:00:00Z",
+            "session_id": "operator-cli"
+          },
+          "schema_version": 1,
+          "statement": "A9 inspect target.",
+          "supersedes": null,
+          "workspace_id": "workspace-thesis-mle-medical"
+        },
+        "occurrence_count": 1,
+        "primary_checks": [
+          {
+            "anchor_id": "anchor-0207cf20d1c9079923f2b789",
+            "extractor": "pypdf",
+            "observed_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "ok": true,
+            "status": "text-matched"
+          }
+        ],
+        "promoted_note_ids": [],
+        "recovery_pending": false,
+        "remedy": null,
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_identity": [
+          {
+            "anchor_id": "anchor-0207cf20d1c9079923f2b789",
+            "expected_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "material_freshness": "current",
+            "material_relpath": "source-demo-book/book.pdf",
+            "observed_sha256": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6",
+            "source_id": "source-demo-book",
+            "source_identity": "registered-member"
+          }
+        ],
+        "status": "ok"
+      },
+      "step": 1,
+      "transport": "cli"
+    }
+  ]
+}
