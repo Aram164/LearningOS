@@ -55,14 +55,44 @@ def project_notes(repo: Repo) -> list[dict]:
 
 
 def project_concepts(repo: Repo) -> list[dict]:
+    """One row per registered concept: identity first, then what it can say.
+
+    Identity, label, aliases and lifecycle are required and always present, so a
+    consumer can render a concept it knows nothing else about. The four
+    descriptive fields are optional in the registry, so they are emitted only
+    when the registry actually holds them — a projected ``description: ""`` or
+    an empty ``domain_hints`` list would be a claim the registry never made, and
+    a consumer cannot tell it from one it did.
+
+    The registry stays the authority: descriptions are bounded at 300
+    characters by its own schema, evidence rows are its own ``evidence_binding``
+    shape, and this projection adds a normalization (sorted, de-duplicated hints)
+    but no fact. No explanation text, no second knowledge graph.
+    """
     records = []
     for cid in sorted(repo.concepts):
         c = repo.concepts[cid]
-        records.append({
+        row = {
             "id": cid, "type": "concept", "title": c.get("label", ""),
             "path": str(repo.concept_origins.get(cid, "").relative_to(repo.root))
             if repo.concept_origins.get(cid) else "knowledge/concepts.yaml",
             "aliases": sorted(c.get("aliases", []) or []),
             "deprecated": bool(c.get("deprecated", False)),
-        })
+        }
+        description = c.get("description")
+        if isinstance(description, str) and description.strip():
+            row["description"] = description.strip()
+        hints = c.get("domain_hints")
+        if isinstance(hints, list):
+            normalized = sorted({hint.strip() for hint in hints
+                                 if isinstance(hint, str) and hint.strip()})
+            if normalized:
+                row["domain_hints"] = normalized
+        evidence = c.get("description_evidence")
+        if isinstance(evidence, list) and evidence:
+            row["description_evidence"] = [dict(item) for item in evidence]
+        replaced_by = c.get("replaced_by")
+        if isinstance(replaced_by, str) and replaced_by:
+            row["replaced_by"] = replaced_by
+        records.append(row)
     return records
