@@ -261,7 +261,7 @@ $ los capabilities --compact --json | $LOS_REPO/.venv/bin/python -c 'import json
 
 ```scrut
 $ los capabilities note.create --json | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); c = d["commands"]["note.create"]; print(c["handler"], c["cli_command"], ",".join(c["writes"]), ",".join(c["payload_records"]["note"]["accepted"]), ",".join(c["payload_records"]["note"]["required"]))'
-note_create note-create knowledge/notes/** id,title,path,role,concepts,sources,contexts,supersedes id,title,path
+note_create note-create knowledge/notes/** id,title,path,role,concepts,sources,contexts,supersedes,claims,claim_refs id,title,path
 ```
 
 ## Fetch one definition by the command the operator writes
