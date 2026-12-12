@@ -111,6 +111,8 @@ files = [
   "tools/learning_os/store/materials/semantic_index.py",
   "tools/learning_os/store/materials/semantic_model.py",
   "tools/learning_os/store/materials/semantic_runtime.py",
+  "tools/learning_os/store/materials/semantic_verify.py",
+  "tools/learning_os/store/materials/presentation.py",
   "tools/learning_os/store/materials/reading_cards.py",
   "tools/learning_os/store/materials/research_store.py",
   "tools/learning_os/app/handlers/research.py",
