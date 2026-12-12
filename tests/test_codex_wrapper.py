@@ -12,6 +12,8 @@ from learning_os.adapters import obsidian_chat
 
 class Result:
     returncode = 0
+    stdout = ""
+    stderr = ""
 
 
 @pytest.mark.parametrize("prompt", [
@@ -30,7 +32,13 @@ def test_legacy_prompt_always_uses_read_only_codex(monkeypatch, prompt):
     assert len(calls) == 1
     cmd, kwargs = calls[0]
     assert 'sandbox_mode="read-only"' in cmd
+    assert 'approval_policy="never"' in cmd
+    assert 'web_search="disabled"' in cmd
+    assert set(obsidian_chat.DEPUTY_FEATURES) <= set(cmd)
+    assert "--ephemeral" in cmd
+    assert "--output-schema" not in cmd
     assert kwargs["input"] == prompt
+    assert set(kwargs["env"]) == {"HOME", "PATH", "LANG", "TERM", "TMPDIR", "USER", "LOGNAME"}
 
 
 class _FakeCompleted:

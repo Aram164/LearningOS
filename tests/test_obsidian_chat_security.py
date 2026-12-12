@@ -5,7 +5,6 @@ import json
 import signal
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import codex_obsidian
@@ -59,12 +58,10 @@ def _record_fake_codex(monkeypatch, *, result=0):
         return subprocess.CompletedProcess(argv, result)
 
     def run_session(root, argv, env, prompt, stderr_path, on_thread):
-        obsidian_chat.snapshot_tree(root)
         calls.append((argv, prompt))
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
         on_thread("83fecf57-abe3-4662-aba2-78cf843114f1")
-        obsidian_chat.snapshot_tree(root)
         return result, "Answer"
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", run)
@@ -124,34 +121,24 @@ def test_every_turn_kind_is_read_only(monkeypatch, tmp_path, kind, message, expe
         assert calls == []
 
 
-def test_nonzero_codex_exit_runs_after_check_and_leaves_no_approved_state(monkeypatch, tmp_path):
-    calls = _record_fake_codex(monkeypatch, result=1)
-    observed = []
-
-    def snapshot(root):
-        observed.append(root)
-        return {}
-
-    monkeypatch.setattr(obsidian_chat, "snapshot_tree", snapshot)
-    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(tmp_path / "chat-state"))
-    assert _run_protocol(monkeypatch, tmp_path, _request(tmp_path, message="explain")) == 1
-    assert observed == [tmp_path, tmp_path]
-    assert len(calls) == 1
-    assert not (tmp_path / "chat-state" / "proposals").exists()
-
-
 @pytest.mark.parametrize("model_exit", [0, 1])
 def test_canonical_change_is_reported_on_exit_0_and_exit_1(
     monkeypatch, mini_repo, tmp_path, capsys, model_exit,
 ):
     subprocess.run(["git", "init", "-q"], cwd=mini_repo, check=True)
-    fake = Path(__file__).parent / "fixtures" / "fake_codex.py"
+    fake = tmp_path / "fake-codex"
+    log = tmp_path / "codex.jsonl"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        "with Path('records/modules.yaml').open('a') as target:\n"
+        "    target.write('\\n')\n"
+        f"Path({str(log)!r}).write_text('fixture turn\\n')\n"
+        f"raise SystemExit({model_exit})\n",
+    )
+    fake.chmod(0o700)
     monkeypatch.setenv("LEARNINGOS_CODEX_BIN", str(fake))
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(tmp_path / "chat-state"))
-    log = tmp_path / "codex.jsonl"
-    monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
-    monkeypatch.setenv("FAKE_CODEX_ACTION", "printf '\\n' >> records/modules.yaml")
-    monkeypatch.setenv("FAKE_CODEX_EXIT", str(model_exit))
     calls = []
     run = subprocess.run
 
@@ -160,8 +147,11 @@ def test_canonical_change_is_reported_on_exit_0_and_exit_1(
         return run(argv, **kwargs)
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", record)
+    config = mini_repo / ".codex"
+    config.mkdir(exist_ok=True)
+    (config / "config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
     monkeypatch.setattr(codex_obsidian, "ROOT", mini_repo)
-    assert codex_obsidian.main(["explain"]) == model_exit
+    assert codex_obsidian.main(["explain"]) == (model_exit or 2)
     output = capsys.readouterr()
     for channel in (output.out, output.err):
         assert "LearningOS: files changed while the agent ran: records/modules.yaml" in channel

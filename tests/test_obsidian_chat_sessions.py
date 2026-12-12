@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import signal
+import stat
 import subprocess
 import sys
 import time
@@ -27,6 +29,7 @@ from learning_os.adapters.obsidian_chat import (
     render_brief,
     resolve_scope,
     save_map,
+    write_private,
 )
 from learning_os.domain.snapshot import StudyMap, Unit
 
@@ -39,7 +42,7 @@ def standin(tmp_path):
     log = tmp_path / "child-calls.jsonl"
     state = tmp_path / "state"
     source = f"""#!{sys.executable}
-import json, os, sys, time, uuid
+import json, os, pathlib, subprocess, sys, time, uuid
 argv = sys.argv[1:]
 prompt = sys.stdin.read()
 thread = argv[-2] if argv[1] == "resume" else str(uuid.uuid4())
@@ -48,8 +51,18 @@ with open({str(log)!r}, "a") as out:
 print(json.dumps({{"type": "thread.started", "thread_id": thread}}), flush=True)
 if "wait for the test" in prompt:
     time.sleep(1.0)
+if "modify fixture" in prompt:
+    pathlib.Path("protected.md").write_text("changed")
+if "make git unavailable" in prompt:
+    pathlib.Path(".git").rename(".git-fixture-offline")
+if "start sleeper" in prompt:
+    descendant = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    pathlib.Path({str(tmp_path / "sleeper.pid")!r}).write_text(str(descendant.pid))
+    time.sleep(30)
 item = {{"type": "agent_message", "text": json.dumps({{"answer_markdown": "Answer", "proposal": None}})}}
 print(json.dumps({{"type": "item.completed", "item": item}}), flush=True)
+if "exit with failure" in prompt:
+    sys.exit(7)
 """
     binary.write_text(source)
     binary.chmod(0o700)
@@ -59,7 +72,7 @@ print(json.dumps({{"type": "item.completed", "item": item}}), flush=True)
         "OPENAI_CONFIG_MARKER": "should-not-pass",
     }
 
-    def invoke(request):
+    def invoke(request, *, model_timeout=None, cancel=False):
         payload = {
             "protocol": PROTOCOL, "chat_id": request.chat_id, "resume": request.resume,
             "nonce": request.nonce, "user_message": request.user_message,
@@ -67,12 +80,31 @@ print(json.dumps({{"type": "item.completed", "item": item}}), flush=True)
             "plugin": {"version": "1.5.3", "patch": "learningos-chat-patch/1"},
         }
         code = ("import sys; from pathlib import Path; import codex_obsidian; "
+                "from learning_os.adapters import obsidian_chat; "
+                f"obsidian_chat._TURN_TIMEOUT = {model_timeout or 600!r}; "
                 "codex_obsidian.ROOT = Path(sys.argv[1]); "
                 "sys.exit(codex_obsidian.main(['--protocol', 'learningos-chat/1']))")
-        return subprocess.run(
-            [sys.executable, "-B", "-c", code, str(request.context.vault_path)],
-            text=True, input=json.dumps(payload) + "\n", env=env, capture_output=True, timeout=15,
-        )
+        cmd = [sys.executable, "-B", "-c", code, str(request.context.vault_path)]
+        raw = json.dumps(payload) + "\n"
+        if not cancel:
+            return subprocess.run(cmd, text=True, input=raw, env=env, capture_output=True, timeout=15)
+        with subprocess.Popen(cmd, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env) as controller:
+            assert controller.stdin is not None
+            controller.stdin.write(raw)
+            controller.stdin.close()
+            controller.stdin = None
+            deadline = time.monotonic() + 5
+            while not (tmp_path / "sleeper.pid").is_file() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            try:
+                assert (tmp_path / "sleeper.pid").is_file()
+                controller.send_signal(signal.SIGTERM)
+                out, err = controller.communicate(timeout=10)
+            finally:
+                if controller.poll() is None:
+                    controller.kill()
+            return subprocess.CompletedProcess(cmd, controller.returncode, out, err)
 
     return invoke, log, state
 
@@ -118,6 +150,10 @@ def test_first_then_resumed_argv(vault, standin):
         assert 'sandbox_mode="read-only"' in call["argv"]
         assert 'approval_policy="never"' in call["argv"]
         assert "--last" not in call["argv"]
+        assert "--ignore-user-config" in call["argv"]
+        assert "--ignore-rules" in call["argv"]
+        assert 'web_search="disabled"' in call["argv"]
+        assert set(obsidian_chat.DEPUTY_FEATURES) <= set(call["argv"])
         # macOS may add this locale marker during exec.
         assert set(call["env"]) - {"__CF_USER_TEXT_ENCODING"} <= {
             "HOME", "PATH", "LANG", "TERM", "TMPDIR", "USER", "LOGNAME",
@@ -144,7 +180,7 @@ def test_resume_unknown_or_creating_is_refused(vault, standin):
 def test_web_switch_and_resumed_brief(vault, standin, config, expected):
     invoke, log, state = standin
     if config is not None:
-        state.mkdir()
+        state.mkdir(mode=0o700)
         (state / "config.json").write_text(config)
     first = _request(vault)
     assert invoke(first).returncode == 0
@@ -229,6 +265,52 @@ def test_same_chat_id_other_vault_is_unknown(vault, standin, tmp_path):
     assert len(_calls(log)) == 1
 
 
+@pytest.mark.parametrize("exit_message", ["", " exit with failure"])
+def test_real_protocol_withholds_answer_after_fixture_change(vault, standin, exit_message):
+    invoke, _, state = standin
+    (vault / "protected.md").write_text("original")
+    result = invoke(_request(vault, message="modify fixture" + exit_message))
+    assert result.returncode == 2, result.stderr
+    assert "files changed while the agent ran: protected.md" in result.stderr
+    assert "Answer" not in result.stdout
+    assert not (state / "proposals").exists()
+
+
+def test_real_protocol_withholds_answer_when_post_status_is_unavailable(vault, standin):
+    invoke, _, state = standin
+    result = invoke(_request(vault, message="make git unavailable"))
+    assert result.returncode == 2
+    assert "git status exited" in result.stderr
+    assert "Answer" not in result.stdout
+    assert not (state / "proposals").exists()
+
+
+@pytest.mark.parametrize(("cancel", "mutated", "exit_code"), [
+    (False, False, 124), (True, False, 143), (False, True, 2), (True, True, 2),
+])
+def test_protocol_cleans_up_descendants_on_timeout_or_cancellation(
+    vault, standin, tmp_path, cancel, mutated, exit_code,
+):
+    invoke, _, _ = standin
+    (vault / "protected.md").write_text("original")
+    request = _request(vault, message="start sleeper" + (" and modify fixture" if mutated else ""))
+    result = invoke(request, model_timeout=1.5 if not cancel else None, cancel=cancel)
+    pid = int((tmp_path / "sleeper.pid").read_text())
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        status = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], text=True,
+                                capture_output=True, timeout=2).stdout.strip()
+        if not status or status.startswith("Z"):
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(pid, signal.SIGKILL)
+        pytest.fail("the fixture descendant was still running after the protocol turn")
+    assert result.returncode == exit_code, result.stderr
+    if mutated:
+        assert "files changed while the agent ran: protected.md" in result.stderr
+
+
 def test_concurrent_message_refused_and_dead_lock_taken_over(vault, standin):
     invoke, log, state = standin
     request = _request(vault)
@@ -256,11 +338,16 @@ def test_separate_chats_and_reset(vault, standin):
         assert not running.done()
         assert running.result().returncode == 0
     assert _map(state, a)["thread_id"] != _map(state, b)["thread_id"]
+    for folder in (state, state / "chats", state / "locks", state / "turns", state / "turns" / a.key):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    for path in (state / "chats" / f"{a.key}.json", *list((state / "turns" / a.key).iterdir())):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     proposal_id = "prop-reset"
     proposals = state / "proposals"
-    proposals.mkdir()
     proposal_file = proposals / f"{proposal_id}.json"
-    proposal_file.write_text(json.dumps({"chat_key": a.key, "state": "presented", "history": []}))
+    write_private(proposal_file, json.dumps({"chat_key": a.key, "state": "presented", "history": []}).encode())
+    assert stat.S_IMODE(proposals.stat().st_mode) == 0o700
+    assert stat.S_IMODE(proposal_file.stat().st_mode) == 0o600
     save_map(state, a.key, replace(ChatMap(**_map(state, a)), pending_proposal_id=proposal_id))
     assert invoke(_request(vault, a.chat_id, resume=True, message="/reset")).returncode == 0
     reset = _map(state, a)

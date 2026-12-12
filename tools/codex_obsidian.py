@@ -14,8 +14,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from learning_os.adapters.obsidian_chat import (  # noqa: E402
     PROTOCOL,
+    ChatRefusal,
     ChatRequestError,
+    chat_state_dir,
+    codex_argv,
+    codex_env,
     handle_chat,
+    load_chat_config,
     read_request,
     run_model_turn,
 )
@@ -65,10 +70,13 @@ def main(argv: list[str] | None = None) -> int:
         print("learningos-codex: Codex CLI not found", file=sys.stderr)
         return 2
 
-    cmd = [binary, "exec", "--ephemeral", "--color", "never", "--ignore-user-config", "--ignore-rules",
-           "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"',
-           "-C", str(ROOT), "-"]
-    return run_model_turn(ROOT, cmd, prompt)
+    try:
+        env = codex_env(binary)
+        cmd = codex_argv(binary, ROOT, None, None, load_chat_config(chat_state_dir()))
+    except (ChatRefusal, ValueError, OSError) as exc:
+        print(f"LearningOS: {exc}", file=sys.stderr)
+        return 2
+    return run_model_turn(ROOT, cmd, prompt, env)
 
 
 if __name__ == "__main__":

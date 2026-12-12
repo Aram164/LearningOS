@@ -22,6 +22,7 @@ import selectors
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,7 @@ import time
 import tomllib
 import unicodedata
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -54,6 +55,7 @@ DEPUTY_FEATURES = (
 )
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_NOTE_BYTES = 200_000
+_TURN_TIMEOUT = 600.0
 _CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
 _UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
@@ -126,10 +128,20 @@ def chat_state_dir() -> Path:
             else Path.home() / ".local/state/learningos/obsidian-chat")
 
 
+def private_directory(path: Path) -> Path:
+    directory = guard_tool_output_path(path, allow_existing_dir=True)
+    if not directory.parent.exists():
+        private_directory(directory.parent)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ChatRefusal(f"The chat directory must be owned by this user with mode 0700: {directory}")
+    return directory
+
+
 def write_private(path: Path, data: bytes) -> None:
     target = guard_tool_output_path(path)
-    directory = guard_tool_output_path(path.parent, allow_existing_dir=True)
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    directory = private_directory(path.parent)
     fd, name = tempfile.mkstemp(dir=directory, prefix=f".{target.name}.")
     temporary = Path(name)
     try:
@@ -200,10 +212,9 @@ def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
 def chat_lock(state_dir: Path, key: str) -> Iterator[None]:
     # Keep one inode for the lock's lifetime. Unlinking or replacing it could
     # let another controller acquire a second lock before this turn finishes.
-    directory = guard_tool_output_path(state_dir, allow_existing_dir=True)
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-    path = directory / "locks" / path_segment(f"{key}.lock")
-    path.parent.mkdir(mode=0o700, exist_ok=True)
+    directory = private_directory(state_dir)
+    locks = private_directory(directory / "locks")
+    path = locks / path_segment(f"{key}.lock")
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(fd, "r+b", buffering=0) as lock:
         try:
@@ -359,7 +370,7 @@ def resolve_scope(root: Path, active_file_path: str | None, user_message: str = 
     return Scope("unit", module, unit_id, source="path", ambiguities=detail)
 
 
-def load_chat_config(state_dir: Path, key: str) -> bool:
+def load_chat_config(state_dir: Path, key: str | None = None) -> bool:
     path = (state_dir / "config.json" if "LEARNINGOS_CHAT_STATE_DIR" in os.environ
             else Path.home() / ".config/learningos/obsidian-chat.json")
     try:
@@ -371,7 +382,8 @@ def load_chat_config(state_dir: Path, key: str) -> bool:
     except FileNotFoundError:
         return False
     except (OSError, ValueError, RecursionError):
-        chat_event(state_dir, key, "config-refused")
+        if key is not None:
+            chat_event(state_dir, key, "config-refused")
         return False
     return bool(config.get("web_search", False))
 
@@ -529,7 +541,7 @@ def codex_env(binary: str) -> dict[str, str]:
 
 
 def codex_argv(
-    binary: str, root: Path, thread_id: str | None, schema_path: Path, web: bool = False,
+    binary: str, root: Path, thread_id: str | None, schema_path: Path | None, web: bool = False,
 ) -> list[str]:
     with (root / ".codex/config.toml").open("rb") as stream:
         settings = tomllib.load(stream)
@@ -540,17 +552,21 @@ def codex_argv(
         raise ChatRefusal("The LearningOS Codex model configuration is invalid.")
     web_mode = "live" if web else "disabled"
     common = [
-        "--json", "--ignore-user-config", "--ignore-rules",
+        "--ignore-user-config", "--ignore-rules",
         "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"',
         "-c", f'web_search="{web_mode}"',
     ]
     for feature in DEPUTY_FEATURES:
         common.extend(("--disable", feature))
-    common.extend(("-m", model, "-c", f'model_reasoning_effort="{effort}"',
-                   "--output-schema", str(schema_path)))
+    common.extend(("-m", model, "-c", f'model_reasoning_effort="{effort}"'))
+    if schema_path is None:
+        if thread_id is not None:
+            raise ValueError("the ephemeral launcher cannot resume a saved thread")
+        return [binary, "exec", "--ephemeral", "--color", "never", *common, "-C", str(root), "-"]
+    structured = ["--json", *common, "--output-schema", str(schema_path)]
     if thread_id is None:
-        return [binary, "exec", *common, "-C", str(root), "-"]
-    return [binary, "exec", "resume", *common, thread_id, "-"]
+        return [binary, "exec", *structured, "-C", str(root), "-"]
+    return [binary, "exec", "resume", *structured, thread_id, "-"]
 
 
 def sandbox_markers_present(env: dict[str, str]) -> bool:
@@ -609,7 +625,7 @@ def _read_events(
                 if event.get("type") == "item.completed" and isinstance(item, dict):
                     if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
                         answer = item["text"]
-    raise subprocess.TimeoutExpired("codex", 600)
+    raise subprocess.TimeoutExpired("codex", _TURN_TIMEOUT)
 
 
 def _run_session_child(
@@ -617,25 +633,39 @@ def _run_session_child(
     stderr_path: Path, on_thread: Callable[[object], None],
 ) -> tuple[int, str]:
     target = guard_tool_output_path(stderr_path)
-    directory = guard_tool_output_path(stderr_path.parent, allow_existing_dir=True)
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    directory = private_directory(stderr_path.parent)
     stderr_fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    deadline = time.monotonic() + 600
+    deadline = time.monotonic() + _TURN_TIMEOUT
     with os.fdopen(stderr_fd, "wb") as error_log, tempfile.TemporaryFile(
         dir=directory,
     ) as input_file:
         input_file.write(prompt.encode("utf-8", "replace"))
         input_file.seek(0)
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=input_file, stdout=subprocess.PIPE,
-                              stderr=error_log) as child:
+                              stderr=error_log, start_new_session=True) as child:
+            exited = False
             try:
                 assert child.stdout is not None
                 answer = _read_events(child.stdout, deadline, on_thread)
-                return child.wait(timeout=max(0, deadline - time.monotonic())), answer
+                # Keep the group leader unreaped until after cleanup, even
+                # when it has already exited and another child is still alive.
+                while not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(cmd, _TURN_TIMEOUT)
+                    time.sleep(0.01)
+                exited = True
             finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait(timeout=5)
+                try:
+                    with suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
+                except PermissionError:
+                    # Darwin may return EPERM when the only member left
+                    # is the exited group leader, which is still unreaped.
+                    if not exited:
+                        raise
+                finally:
+                    status = child.wait(timeout=5)
+            return status, answer
 
 
 def run_session_turn(
@@ -734,7 +764,8 @@ def handle_chat(
                     print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
                           flush=True)
 
-            stderr_path = state_dir / "turns" / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
+            turns = private_directory(state_dir / "turns")
+            stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
             status, answer = run_session_turn(
                 root, cmd, env, prompt, stderr_path, on_thread,
             )
@@ -895,7 +926,7 @@ def _interrupt_on_term(_signum: int, _frame: FrameType | None) -> None:
     raise _TurnTerminated
 
 
-def run_model_turn(root: Path, cmd: list[str], prompt: str) -> int:
+def run_model_turn(root: Path, cmd: list[str], prompt: str, env: dict[str, str] | None = None) -> int:
     try:
         before = snapshot_tree(root)
     except GitStatusError as exc:
@@ -905,9 +936,15 @@ def run_model_turn(root: Path, cmd: list[str], prompt: str) -> int:
 
     previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
     status_known = True
+    answer = ""
     try:
-        status = subprocess.run(cmd, cwd=root, timeout=600, input=prompt,
-                                encoding="utf-8", errors="replace").returncode
+        result = subprocess.run(cmd, cwd=root, timeout=_TURN_TIMEOUT, input=prompt,
+                                capture_output=True, env=env or codex_env(cmd[0]),
+                                encoding="utf-8", errors="replace")
+        status = result.returncode
+        answer = result.stdout or ""
+        if result.stderr:
+            print(result.stderr, end="", file=sys.stderr)
     except subprocess.TimeoutExpired as exc:
         print(f"learningos-codex: Codex timed out after {exc.timeout}s", file=sys.stderr)
         status = 124
@@ -922,6 +959,7 @@ def run_model_turn(root: Path, cmd: list[str], prompt: str) -> int:
         try:
             changed = tree_diff(before, snapshot_tree(root))
             if changed:
+                status_known = False
                 notice = "LearningOS: files changed while the agent ran: " + ", ".join(sorted(changed))
                 print(notice)
                 print(notice, file=sys.stderr)
@@ -932,4 +970,6 @@ def run_model_turn(root: Path, cmd: list[str], prompt: str) -> int:
             print(notice, file=sys.stderr)
         finally:
             signal.signal(signal.SIGTERM, previous_handler)
+    if status_known and status == 0:
+        print(answer, end="", flush=True)
     return status if status_known or status != 0 else 2

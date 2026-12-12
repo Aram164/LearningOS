@@ -11,11 +11,14 @@ from pathlib import Path
 import pytest
 from repo_builders import LOS, add_curriculum, run_los
 
+from learning_os.app import lock
 from learning_os.app.lock import (
     LOS_DEFER_RECOVERY_ENV,
     LOS_PROJECTION_REFRESH_ENV,
     _operator_lock_path,
 )
+from learning_os.app.projection import fresh_manifest_and_repo
+from learning_os.domain.failures import WriteRefused
 
 
 @pytest.fixture
@@ -94,6 +97,31 @@ def test_chat_preflight_publishes_stale_projection_but_defers_recovery(published
     assert result.returncode == 2, result.stderr
     assert "recovery-required:" in result.stderr
     assert _tree_digests(root) == tree
+
+
+def test_chat_preflight_rechecks_for_journal_after_lock_escalation(published_repo, monkeypatch):
+    root = published_repo
+    with (root / "records" / "modules.yaml").open("a") as record:
+        record.write("\n")
+    monkeypatch.setenv(LOS_DEFER_RECOVERY_ENV, "1")
+    monkeypatch.setenv(LOS_PROJECTION_REFRESH_ENV, "1")
+    journal = root / "operations" / "transactions" / ".inflight" / "tx-race" / "intent.json"
+    acquire = lock._acquire_flock
+
+    def publish_during_escalation(fd, *, exclusive, lock_path, timeout):
+        if exclusive:
+            journal.parent.mkdir(parents=True)
+            journal.write_text('{"paths": []}')
+        return acquire(fd, exclusive=exclusive, lock_path=lock_path, timeout=timeout)
+
+    before = _tree_digests(root)
+    monkeypatch.setattr(lock, "_acquire_flock", publish_during_escalation)
+    with pytest.raises(WriteRefused, match="recovery-required"):
+        fresh_manifest_and_repo(root)
+    after = _tree_digests(root)
+    assert journal.read_text() == '{"paths": []}'
+    assert after.pop(journal.relative_to(root))
+    assert after == before
 
 
 def test_write_on_readonly_lock_still_refuses(published_repo, tmp_path):
