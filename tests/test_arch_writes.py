@@ -382,8 +382,8 @@ _DELEGATED_LAUNCHER_TOKEN = "<DELEGATED_GATEWAY_LAUNCHER>"
 _PINNED_PLACEHOLDER_OWNERS = {
     "<GIT_INDEX_AND_COMMIT>": frozenset({"tools/learning_os/app/session.py"}),
     "<DELEGATED_GATEWAY_LAUNCHER>": frozenset({
-        "tools/agent_run.py", "tools/codex_obsidian.py", "tools/study_launch.py",
-        "tools/learning_os/adapters/study_broker.py",
+        "tools/agent_run.py", "tools/study_launch.py",
+        "tools/learning_os/adapters/study_broker.py", "tools/learning_os/adapters/obsidian_chat.py",
     }),
     # Phase A closed the Bar 4 v2 NF-5 exception. Keep the token reserved.
     "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset(),
@@ -3834,7 +3834,8 @@ class _ModuleWriteSites:
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/study_launch.py", "launch_study", "[str(effective_sandbox), '-f', str(sb_path), *command]"):
                 _DELEGATED_LAUNCHER_TOKEN,
-            ("tools/codex_obsidian.py", "main", "cmd"): _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/obsidian_chat.py", "run_model_turn", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))
         if token is not None:
@@ -5013,7 +5014,7 @@ def test_census_bar4_v2_pins_placeholders_that_would_bless_new_writers(tmp_path:
 
 def test_codex_launcher_declares_only_delegated_subprocess_authority():
     effects = _load_effects_yaml()
-    declaration = effects["tools/codex_obsidian.py"]
+    declaration = effects["tools/learning_os/adapters/obsidian_chat.py"]
     assert _DELEGATED_LAUNCHER_TOKEN in declaration["destinations"]
     assert "<AGENT_WORKSPACE_WRITE_LAUNCHER>" not in declaration["destinations"]
     assert not _PINNED_PLACEHOLDER_OWNERS["<AGENT_WORKSPACE_WRITE_LAUNCHER>"]

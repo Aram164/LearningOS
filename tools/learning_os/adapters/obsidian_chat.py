@@ -13,10 +13,19 @@ requests at ingress.
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
+import subprocess
+import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from types import FrameType
 from typing import BinaryIO
+
+from learning_os.store.fingerprint import DATA_ROOTS
+from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
 
 PROTOCOL = "learningos-chat/1"
 _PATCH = "learningos-chat-patch/1"
@@ -151,3 +160,189 @@ def model_prompt(request: ChatRequest) -> str:
     if context.selection:
         lines.extend(("", "Selection from the open note:", context.selection))
     return "\n".join(lines)
+
+
+def controller_message(message: str) -> bool:
+    """Keep controller commands on the trusted side of the process boundary."""
+    normalized = " ".join(unicodedata.normalize("NFKC", message).casefold().split())
+    if normalized.endswith((".", "!")):
+        normalized = normalized[:-1]
+    return (normalized.startswith("log:")
+            or normalized in {"/reset", "yes", "ja", "approve", "apply", "no", "nein"}
+            or re.fullmatch(r"(?:yes|ja) [a-hj-np-z2-9]{4}", normalized) is not None)
+
+
+class GitStatusError(Exception):
+    """Repository status could not be established.
+
+    Every caller must treat this as a safety failure, not as "nothing is
+    dirty" — unknown is never clean.
+    """
+
+
+def dirty_paths(root: Path) -> set[str]:
+    """Every path git considers dirty, including a rename's source and destination.
+
+    ``-z`` is not a formatting nicety here: the quoted line form the wrapper
+    used to parse renders a rename as ``R  old -> new`` and gives no
+    unambiguous way to split "old" from "new" when either name contains
+    literal " -> " or embedded quoting, and it discarded "old" outright. NUL
+    output instead gives one unquoted path per record, with rename and copy
+    records carrying the source as a *second* NUL-terminated field
+    immediately after the destination — both are folded into the returned
+    set, so an out-of-scope source can never hide behind an in-scope
+    destination.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."],
+            cwd=root, capture_output=True, timeout=30,
+            env={
+                k: v for k, v in os.environ.items()
+                if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+            } | {"GIT_OPTIONAL_LOCKS": "0"})
+    except subprocess.TimeoutExpired as exc:
+        raise GitStatusError(f"git status timed out: {exc}") from exc
+    except OSError as exc:
+        raise GitStatusError(f"git status could not be run: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip() or "no output"
+        raise GitStatusError(f"git status exited {proc.returncode}: {detail}")
+
+    raw = proc.stdout
+    if raw.endswith(b"\0"):
+        raw = raw[:-1]
+    records = raw.split(b"\0") if raw else []
+
+    def decoded(token: bytes) -> str:
+        try:
+            return token.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitStatusError(
+                f"git status produced an undecodable record: {token!r}"
+            ) from exc
+
+    paths: set[str] = set()
+    index = 0
+    while index < len(records):
+        record = decoded(records[index])
+        index += 1
+        # Porcelain: two status characters, one space, then the path. Anything
+        # shorter or missing that separator is not a record this wrapper
+        # understands.
+        if len(record) < 4 or record[2] != " ":
+            raise GitStatusError(f"git status produced a record this wrapper cannot parse: {record!r}")
+        status, path = record[:2], record[3:]
+        if not path:
+            raise GitStatusError(f"git status produced a record this wrapper cannot parse: {record!r}")
+        paths.add(path)
+        if "R" in status or "C" in status:
+            # Rename/copy records carry their source as the next NUL-terminated
+            # field. A record ending the stream with no source field left is a
+            # truncated record, not an ordinary one, and must not be silently
+            # treated as if it named no source at all.
+            if index >= len(records):
+                raise GitStatusError(
+                    f"git status truncated the rename/copy source for: {record!r}"
+                )
+            source = decoded(records[index])
+            index += 1
+            if not source:
+                raise GitStatusError(
+                    f"git status produced an empty rename/copy source for: {record!r}"
+                )
+            paths.add(source)
+    return paths
+
+
+def file_digest(root: Path, relative: str) -> str | None:
+    """sha256 of a checkout file, ``None`` when absent, a marker for a symlink."""
+    path = root / relative
+    try:
+        if path.is_symlink():
+            return f"symlink:{os.readlink(path)}"
+        return sha256_file(path) if path.is_file() else None
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise GitStatusError(f"cannot read {relative}: {exc}") from exc
+
+
+def receipt_index(root: Path) -> tuple[set[str], dict[str, tuple[str | None, str]]]:
+    """Ids of every receipt, and each path's last committed write."""
+    receipts, _malformed = load_receipts(root)
+    last, _skipped = last_writes(receipts)
+    return {str(receipt.get("id", "")) for receipt in receipts}, last
+
+
+def unreceipted_changes(root: Path, changed: set[str], receipts_before: set[str]) -> set[str]:
+    """Changed canonical paths no receipt committed during the run accounts for."""
+    _ids, last = receipt_index(root)
+    missing: set[str] = set()
+    for relative in changed:
+        if relative.split("/", 1)[0] not in DATA_ROOTS:
+            continue
+        entry = last.get(relative)
+        if entry is None or entry[1] in receipts_before or entry[0] != file_digest(root, relative):
+            missing.add(relative)
+    return missing
+
+
+TreeState = dict[str, str | None]
+
+
+def snapshot_tree(root: Path) -> TreeState:
+    return {path: file_digest(root, path) for path in dirty_paths(root)}
+
+
+def tree_diff(before: TreeState, after: TreeState) -> set[str]:
+    changed = {path for path in before.keys() & after.keys() if before[path] != after[path]}
+    return (before.keys() ^ after.keys()) | changed
+
+
+class _TurnTerminated(KeyboardInterrupt):
+    pass
+
+
+def _interrupt_on_term(_signum: int, _frame: FrameType | None) -> None:
+    raise _TurnTerminated
+
+
+def run_model_turn(root: Path, cmd: list[str], prompt: str) -> int:
+    try:
+        before = snapshot_tree(root)
+    except GitStatusError as exc:
+        print(f"learningos-codex: cannot establish repository status before launching Codex ({exc})",
+              file=sys.stderr)
+        return 2
+
+    previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
+    status_known = True
+    try:
+        status = subprocess.run(cmd, cwd=root, timeout=600, input=prompt,
+                                encoding="utf-8", errors="replace").returncode
+    except subprocess.TimeoutExpired as exc:
+        print(f"learningos-codex: Codex timed out after {exc.timeout}s", file=sys.stderr)
+        status = 124
+    except _TurnTerminated:
+        status = 143
+    except KeyboardInterrupt:
+        status = 130
+    except OSError as exc:
+        print(f"learningos-codex: Codex could not be started ({exc})", file=sys.stderr)
+        status = 2
+    finally:
+        try:
+            changed = tree_diff(before, snapshot_tree(root))
+            if changed:
+                notice = "LearningOS: files changed while the agent ran: " + ", ".join(sorted(changed))
+                print(notice)
+                print(notice, file=sys.stderr)
+        except GitStatusError as exc:
+            status_known = False
+            notice = f"LearningOS: cannot prove the turn wrote nothing ({exc})"
+            print(notice)
+            print(notice, file=sys.stderr)
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
+    return status if status_known or status != 0 else 2

@@ -44,12 +44,12 @@
   reason: "Merges CI witness audit logs into a scratch verification directory."
   witness: external
 
-"tools/codex_obsidian.py":
+"tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
   destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**"]
-  reason: "The Obsidian chat controller delegates read-only model execution to Codex and governed writes to the LearningOS gateway."
+  reason: "Launches Codex read-only and compares checkout status before and after the model invocation."
   witness: external
-  contract: "Phase A, learningos-chat/1: every model turn runs read-only and authorization belongs to the controller."
+  contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
 "tools/compare_world.py":
   effect: tooling
