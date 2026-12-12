@@ -104,6 +104,7 @@ __all__ = [
     "build_tiered_queries",
     "check_index_integrity",
     "compute_text_cache_fingerprint",
+    "content_words",
     "derive_title_from_material",
     "execute_search",
     "expand_query_names",
@@ -283,7 +284,7 @@ def normalize_query_terms(raw_query: str) -> list[str]:
     return [w for w in clean.split() if len(w) > 0]
 
 
-def _content_words(words: Sequence[str]) -> list[str]:
+def content_words(words: Sequence[str]) -> list[str]:
     """Stopword-filtered words, or all words when every one is a stopword."""
     content = [w for w in words if w not in STOPWORDS]
     return content if content else list(words)
@@ -321,7 +322,7 @@ def build_tiered_queries(
 
     # Tier 2: Content terms AND (one conjunction per name, alternatives ORed)
     conjunctions = [
-        " AND ".join(f'"{sanitize_fts5_term(w)}"' for w in _content_words(name))
+        " AND ".join(f'"{sanitize_fts5_term(w)}"' for w in content_words(name))
         for name in names
     ]
     if len(conjunctions) == 1:
@@ -330,9 +331,9 @@ def build_tiered_queries(
         tiers.append(("conjunction", " OR ".join(f"({c})" for c in conjunctions)))
 
     # Tier 3: Content terms OR (if more than 1 term) — the query's own words
-    content_words = _content_words(words)
-    if len(content_words) > 1:
-        escaped_or_terms = [f'"{sanitize_fts5_term(w)}"' for w in content_words]
+    own_words = content_words(words)
+    if len(own_words) > 1:
+        escaped_or_terms = [f'"{sanitize_fts5_term(w)}"' for w in own_words]
         tiers.append(("disjunction", " OR ".join(escaped_or_terms)))
 
     return tiers
@@ -2363,7 +2364,7 @@ def _query_hits(
         "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
     )
 
-    block_terms = _content_words(normalize_query_terms(clean_query))
+    block_terms = content_words(normalize_query_terms(clean_query))
     try:
         if retrieval_mode == "semantic":
             candidates = [_PageCandidate(page.sha256, page.page_no, page.score, dense=page) for page in dense]

@@ -1,5 +1,6 @@
 """Witness separate scoped reads and deterministic context budgeting."""
 
+import hashlib
 import json
 import shlex
 import shutil
@@ -12,6 +13,7 @@ import yaml
 from test_research_memory import (
     BOOK,
     NOW,
+    OTHER_BOOK,
     SRC,
     WS_DELEGATED,
     WS_OTHER,
@@ -58,16 +60,26 @@ def _read(world: Path, *flags: str) -> dict:
     return answer
 
 
-def _add_claim(world: Path, slug: str, contexts: list[str], refs: list[dict] | None = None) -> str:
+def _digest(slug: str) -> str:
+    return hashlib.sha256(slug.encode()).hexdigest()
+
+
+def _add_claim(
+    world: Path, slug: str, contexts: list[str], refs: list[dict] | None = None, **fields: object,
+) -> str:
     note_id = f"note-context-{slug}"
     path = world / "knowledge/notes/mathematics" / f"{note_id}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
+    claim = {
+        "claim_id": f"claim-{slug}", "statement": f"Expected value in {slug}.",
+        "claim_sha256": _digest(slug), **fields,
+    }
     meta = {
         "id": note_id,
         "type": "note",
         "title": f"Expected value {slug}",
         "contexts": contexts,
-        "claims": [{"claim_id": f"claim-{slug}", "statement": f"Expected value in {slug}."}],
+        "claims": [claim],
     }
     if refs:
         meta["claim_refs"] = refs
@@ -122,7 +134,7 @@ def test_context_keeps_passages_observations_and_claims_separate(indexed_world):
     _add_claim(world, "independent", [])
     other = _add_claim(world, "other", [WS_OTHER], [{
         "note_id": authorized, "claim_id": "claim-delegated", "relation": "contradicts",
-        "source_note_revision": 0, "claim_sha256": "0" * 64,
+        "source_note_revision": 0, "claim_sha256": _digest("delegated"),
     }])
 
     answer = _read(world, "--workspace", WS_DELEGATED, "--source", SRC, "--concept", CONCEPT)
@@ -134,16 +146,22 @@ def test_context_keeps_passages_observations_and_claims_separate(indexed_world):
     [claim] = answer["canonical_notes_and_claims"]["items"]
     assert claim["note_id"] == authorized
     assert claim["contexts"] == [WS_DELEGATED]
-    assert claim["conflicts"][0]["referring_note_id"] == other
+    assert [(row["referring_note_id"], row["status"]) for row in claim["conflicts"]] == [(other, "current")]
+    assert claim["historical_conflicts"] == []
     assert claim["follow_up"] == f"claim-check --note {authorized}"
+    assert answer["canonical_notes_and_claims"]["verification_basis"] == (
+        "stored-admission-records-and-inventory-freshness"
+    )
     assert answer["canonical_notes_and_claims"]["uncontexted_claim_notes"] == 1
     assert answer["concept_neighbourhood"]["seeds"] == [CONCEPT]
     passages = answer["primary_material_passages"]
     assert passages["scope"]["source_id"] == SRC
     best = passages["items"][0]
     assert best["material"] == BOOK and best["source_ids"] == [SRC]
+    assert (best["verified_material"], best["navigation"]) == (BOOK, "verified-path")
     assert best["follow_up"] == (
-        f'material-span --material "{BOOK}" --pages "pdf p. 1" --extract --layout --file-sha256 {best["sha256"]}'
+        f'material-span --material "{BOOK}" --pages "pdf p. 1" --extract --layout'
+        f' --file-sha256 sha256:{best["sha256"]}'
     )
     assert _ok(_los(world, *shlex.split(best["follow_up"]), "--json"))
     assert best["follow_up"] in answer["next_commands"]
@@ -158,11 +176,17 @@ def test_context_budget_is_deterministic_and_accounts_for_omissions(indexed_worl
     for number in range(5):
         _add_claim(indexed_world, f"extra-{number}", [])
     _capture(indexed_world)
-    full = _read(indexed_world)
-    flags = ("--budget-chars", "1300")
+    full = _read(indexed_world, "--budget-chars", "20000")
+    assert set(full["budget"]["omitted"].values()) == {0}
+    floor = _read(indexed_world, "--budget-chars", "1000")["budget"]
+    assert floor["overflow"] is True
+    limit = floor["used_bytes"] + 300
+    assert len(canonical_json_bytes(full)) > limit
+    flags = ("--budget-chars", str(limit))
     trimmed = _read(indexed_world, *flags)
     assert trimmed == _read(indexed_world, *flags)
-    assert trimmed["budget"]["used"] == len(canonical_json_bytes(trimmed)) <= 1300
+    assert trimmed["budget"]["used_bytes"] == len(canonical_json_bytes(trimmed)) <= limit
+    assert trimmed["budget"]["limit_bytes"] == limit and trimmed["budget"]["overflow"] is False
     for key, bucket in (
         ("passages", "primary_material_passages"),
         ("observations", "private_research_observations"),
@@ -186,3 +210,87 @@ def test_pending_recovery_is_visible_without_recovering(world):
     assert payload["private_research_observations"]["recovery_pending"]
     assert payload["private_research_observations"]["items"] == []
     assert journal.read_text(encoding="utf-8") == '{"operations":[]}'
+
+
+def test_context_keeps_historical_contradictions_out_of_current_ones(indexed_world):
+    world = indexed_world
+    target = _add_claim(world, "target", [])
+    pin = {"note_id": target, "claim_id": "claim-target", "relation": "contradicts", "source_note_revision": 0}
+    current = _add_claim(world, "current", [], [{**pin, "claim_sha256": _digest("target")}])
+    changed = _add_claim(world, "changed", [], [{**pin, "claim_sha256": _digest("before-edit")}])
+    _add_claim(world, "dangling", [], [{
+        **pin, "claim_id": "claim-removed", "claim_sha256": _digest("removed"),
+    }])
+
+    items = _read(world)["canonical_notes_and_claims"]["items"]
+    [claim] = [item for item in items if item["note_id"] == target]
+    assert [(row["referring_note_id"], row["status"]) for row in claim["conflicts"]] == [(current, "current")]
+    assert [(row["referring_note_id"], row["status"]) for row in claim["historical_conflicts"]] == [
+        (changed, "changed"),
+    ]
+    assert "claim-removed" not in json.dumps(items)
+
+
+def test_passage_follow_up_opens_the_verified_copy_or_discloses_none(indexed_world):
+    world = indexed_world
+    materials = world.parent / "materials"
+    book_sha = hashlib.sha256((materials / BOOK).read_bytes()).hexdigest()
+    assert hashlib.sha256((materials / OTHER_BOOK).read_bytes()).hexdigest() == book_sha
+    (materials / BOOK).unlink()
+
+    answer = _read(world)
+    passages = answer["primary_material_passages"]
+    [best] = [item for item in passages["items"] if (item["sha256"], item["page"]) == (book_sha, 1)]
+    assert (best["verified_material"], best["navigation"]) == (OTHER_BOOK, "verified-path")
+    assert f'--material "{OTHER_BOOK}"' in best["follow_up"]
+    opened = _ok(_los(world, *shlex.split(best["follow_up"]), "--json"))
+    assert "Expected value weights outcomes" in json.dumps(opened)
+    assert passages["freshness"] == {"matches_text_cache": True, "changed_documents": 0}
+    assert passages["scan_truncated"] is False
+    assert passages["coverage"]["documents_indexed"] >= 1
+
+    materials.rename(world.parent / "materials-away")
+    unverified = _read(world)["primary_material_passages"]["items"]
+    assert unverified and all(
+        (item["verified_material"], item["navigation"], item["follow_up"]) == (None, "no-verified-path", None)
+        for item in unverified
+    )
+    assert not any(command.startswith("material-span") for command in _read(world)["next_commands"])
+
+
+def test_previews_mark_truncation_keep_qualifications_and_count_unreadable_records(indexed_world):
+    world = indexed_world
+    long_statement = "Expected value weights outcome values by probabilities. " + "x" * 300
+    conditions = {"dataset": "synthetic book", "assumptions": ["finite support"]}
+    observation_id = _capture(world, statement=long_statement, conditions=conditions)
+    _add_claim(world, "qualified", [], limitations="Holds for finite support. " + "y" * 300)
+    bad = ResearchStore(world).root / "observations" / f"obs-{'f' * 24}.json"
+    bad.write_text('{"corrupt": NaN}', encoding="utf-8")
+
+    answer = _read(world)
+    private = answer["private_research_observations"]
+    assert private["unreadable_records"] == 1
+    [observation] = private["items"]
+    assert observation["statement"] == long_statement[:300]
+    assert observation["truncated"] == ["statement"] and observation["inspect_required"] is True
+    assert observation["qualifications"] == {
+        "conditions": conditions, "limitations": "Bounded synthetic test excerpt.",
+    }
+    assert observation["follow_up"] == f"research-inspect {observation_id}"
+    assert observation["follow_up"] in answer["next_commands"]
+    assert _ok(_los(world, *shlex.split(observation["follow_up"]), "--json"))["observation"]["statement"] == long_statement
+    [claim] = answer["canonical_notes_and_claims"]["items"]
+    assert claim["truncated"] == ["limitations"] and claim["inspect_required"] is True
+    assert claim["qualifications"]["conditions"] is None
+    assert len(claim["qualifications"]["limitations"]) == 300
+
+
+def test_budget_counts_serialized_utf8_bytes_and_reports_overflow(world):
+    query = "ä" * 500
+    answer = _ok(_los(world, "research-context", query, "--budget-chars", "1000", "--json"))
+    validate_contract(ROOT, "research-context.schema.json", answer)
+    serialized = canonical_json_bytes(answer)
+    assert answer["budget"]["used_bytes"] == len(serialized) > 1000
+    assert len(serialized.decode("utf-8")) < len(serialized)
+    assert answer["budget"]["overflow"] is True
+    assert answer["query"] == query

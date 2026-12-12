@@ -914,7 +914,7 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
     return Result(result_payload)
 
 
-def _broker_delegation_scope(
+def broker_delegation_scope(
     root: Path,
     broker: ResearchBrokerContext | None,
     *,
@@ -932,7 +932,7 @@ def _broker_delegation_scope(
     return set(cast("list[str]", delegation["allowed_workspaces"]))
 
 
-def _observation_rows(
+def observation_rows(
     ctx: OpContext,
     repo: Repo,
     *,
@@ -1014,7 +1014,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
     """Search durable private research observations under shared read lock (zero writes)."""
     now = observations.now()
     broker = current_research_broker()
-    allowed_workspaces = _broker_delegation_scope(
+    allowed_workspaces = broker_delegation_scope(
         ctx.root,
         broker,
         now=now,
@@ -1093,7 +1093,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         else expected_obs
     )
     try:
-        state, rows, excluded_archived, unreadable = _observation_rows(
+        state, rows, excluded_archived, unreadable = observation_rows(
             ctx, ctx.repo(), allowed_workspaces=allowed_workspaces, ws_filter=ws_filter,
             include_archived=bool(req.get("include_archived", False)) or lifecycle_filter is not None,
         )
@@ -1235,7 +1235,7 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
     """Inspect one private research observation, its anchors, lifecycle, and live material state."""
     now = observations.now()
     broker = current_research_broker()
-    allowed_workspaces = _broker_delegation_scope(
+    allowed_workspaces = broker_delegation_scope(
         ctx.root,
         broker,
         now=now,
@@ -1404,7 +1404,7 @@ def research_recover(ctx: OpContext, req: dict[str, object]) -> Result:
     del req  # no parameters beyond optional --json
     now = observations.now()
     broker = current_research_broker()
-    allowed_workspaces = _broker_delegation_scope(
+    allowed_workspaces = broker_delegation_scope(
         ctx.root,
         broker,
         now=now,

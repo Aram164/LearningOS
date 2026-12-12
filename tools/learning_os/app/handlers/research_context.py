@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from typing import cast
 
 from learning_os.app.context import OpContext
-from learning_os.app.handlers.research import _broker_delegation_scope, _observation_rows
+from learning_os.app.handlers.claims import ref_status
+from learning_os.app.handlers.research import broker_delegation_scope, observation_rows
 from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.claim_epistemics import claim_status, inventory_freshness
@@ -19,7 +20,7 @@ from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_research_broker
 from learning_os.store.materials.search_index import (
     MAX_QUERY_TERMS,
-    _content_words,
+    content_words,
     execute_search,
     material_source_index,
     normalize_query_terms,
@@ -28,6 +29,8 @@ from learning_os.store.private_journal import canonical_json_bytes
 
 _LIMIT = 8
 _BUDGET_DEFAULT = 6000
+_TEXT_CHARS = 300
+_CONDITIONS_BYTES = 600
 _DENIED_SITE = "research.context.workspace-not-delegated"
 _OBSERVATION_FIELDS = (
     "observation_id", "workspace_id", "source_ids", "claim_support", "semantic_review",
@@ -37,10 +40,80 @@ _CLAIM_STATUS_FIELDS = (
     "anchor_verification", "material_freshness", "scientific_support", "assessor_kind",
     "semantic_review",
 )
+# F02: context never re-reads PDFs; claim-check --note does.
+VERIFICATION_BASIS = "stored-admission-records-and-inventory-freshness"
+COVERAGE_NOTE = (
+    "buckets are separate epistemic sources; similarity and graph neighbours are never "
+    "evidence of support. Claim status comes from stored admission records and inventory "
+    "freshness, not from re-reading PDFs; run a claim's follow_up for live verification. "
+    "An item with inspect_required lost statement or qualification text to the preview "
+    "limits; read it in full before relying on it."
+)
 
 
 def _overlap(terms: set[str], text: str) -> float:
     return len(terms.intersection(normalize_query_terms(text))) / len(terms)
+
+
+def _preview(text: str, field: str, truncated: list[str]) -> str:
+    if len(text) <= _TEXT_CHARS:
+        return text
+    truncated.append(field)
+    return text[:_TEXT_CHARS]
+
+
+def _qualified(statement: str, conditions: object, limitations: object) -> dict[str, object]:
+    """F05: a statement preview with its qualifications, and what the preview cut."""
+    truncated: list[str] = []
+    preview = _preview(statement, "statement", truncated)
+    kept: dict[str, object] | None = None
+    if isinstance(conditions, Mapping) and conditions:
+        kept = dict(conditions)
+        if len(canonical_json_bytes(kept)) > _CONDITIONS_BYTES:
+            kept = None
+            truncated.append("conditions")
+    limits = None
+    if isinstance(limitations, str) and limitations:
+        limits = _preview(limitations, "limitations", truncated)
+    return {
+        "statement": preview,
+        "qualifications": {"conditions": kept, "limitations": limits},
+        "truncated": truncated,
+        "inspect_required": bool(truncated),
+    }
+
+
+def _compact_coverage(answer: Mapping[str, object]) -> dict[str, object] | None:
+    coverage = answer.get("coverage")
+    if not isinstance(coverage, Mapping) or not coverage:
+        return None
+    counts = ("documents_without_text", "excluded_cache_entries", "unindexed_route_materials")
+    return {
+        **{key: coverage[key] for key in (
+            "documents_indexed", "documents_total", "pages_indexed", "pages_total",
+            "pages_without_text", "scope_complete",
+        )},
+        **{key: len(cast("list[object]", coverage[key])) for key in counts},
+    }
+
+
+def _compact_freshness(answer: Mapping[str, object]) -> dict[str, object] | None:
+    freshness = answer.get("freshness")
+    if not isinstance(freshness, Mapping):
+        return None
+    return {
+        "matches_text_cache": freshness["matches_text_cache"],
+        "changed_documents": len(cast("list[str]", freshness["changed_shas"])),
+    }
+
+
+def _passage_follow_up(reference: Mapping[str, object]) -> str:
+    """F03: open the page through the path this search verified, pinned to its bytes."""
+    quoted_path = re.sub(r'([\\`"$])', r"\\\1", str(reference["material"]))
+    return (
+        f'material-span --material "{quoted_path}" --pages "{reference["pages"]}"'
+        f' --extract --layout --file-sha256 {reference["file_sha256"]}'
+    )
 
 
 def _passages(
@@ -52,23 +125,22 @@ def _passages(
     owners = material_source_index(repo) if result.hits else {}
     for hit in result.hits:
         material = str(hit["material"])
-        quoted_path = re.sub(r'([\\`"$])', r"\\\1", material)
         section = cast("Mapping[str, object] | None", hit.get("section"))
+        reference = cast("Mapping[str, object] | None", hit.get("material_reference"))
         items.append({
             "rank": hit["rank"],
             "source_ids": owners.get(material, []),
             "material": material,
+            "verified_material": str(reference["material"]) if reference else None,
+            "navigation": "verified-path" if reference else "no-verified-path",
             "sha256": hit["sha256"],
             "page": hit["page"],
             "span_pages": hit["span_pages"],
             "section_title": section.get("title") if section else None,
-            "snippet": str(hit["snippet"])[:300],
+            "snippet": str(hit["snippet"])[:_TEXT_CHARS],
             "blocks": hit["blocks"],
             "block_attribution": hit["block_attribution"],
-            "follow_up": (
-                f'material-span --material "{quoted_path}" --pages "pdf p. {hit["page"]}"'
-                f' --extract --layout --file-sha256 {hit["sha256"]}'
-            ),
+            "follow_up": _passage_follow_up(reference) if reference else None,
         })
     return {
         "status": result.status,
@@ -77,6 +149,9 @@ def _passages(
         "structure_coverage": result.structure_coverage,
         "retrieval_mode": answer.get("retrieval_mode", "lexical"),
         "semantic_index_status": answer.get("semantic_index_status", "not-requested"),
+        "freshness": _compact_freshness(answer),
+        "coverage": _compact_coverage(answer),
+        "scan_truncated": answer.get("scan_truncated"),
         "items": items,
     }, items
 
@@ -88,7 +163,7 @@ def _observations(
     allowed_workspaces: set[str] | None,
     workspace: str | None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
-    state, rows, _, _ = _observation_rows(
+    state, rows, _, unreadable = observation_rows(
         ctx, repo, allowed_workspaces=allowed_workspaces, ws_filter=workspace,
         include_archived=False,
     )
@@ -103,20 +178,26 @@ def _observations(
             ranked.append((-score, str(row["observation_id"]), row))
     ranked.sort(key=lambda hit: hit[:2])
     items = [
-        {**{key: row[key] for key in _OBSERVATION_FIELDS}, "statement": str(row["statement"])[:300]}
+        {
+            **{key: row[key] for key in _OBSERVATION_FIELDS},
+            **_qualified(str(row["statement"]), row["_conditions"], row["_limitations"]),
+            "follow_up": f"research-inspect {row['observation_id']}",
+        }
         for _, _, row in ranked[:_LIMIT]
     ]
     return {
         "store_available": state != "absent",
         "recovery_pending": state == "recovery-required",
+        "unreadable_records": unreadable,
         "allowed_workspaces": sorted(allowed_workspaces) if allowed_workspaces is not None else None,
         "workspace": workspace,
         "items": items,
     }, items
 
 
-def _conflicts(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]]:
-    conflicts: dict[tuple[str, str], list[dict[str, object]]] = {}
+def _contradictions(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]]:
+    """Every cross-note contradicts reference, with R2's digest applicability (F01)."""
+    found: dict[tuple[str, str], list[dict[str, object]]] = {}
     for note_id, note in sorted(repo.notes.items()):
         refs = note.meta.get("claim_refs")
         for ref in refs if isinstance(refs, list) else []:
@@ -127,9 +208,9 @@ def _conflicts(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]]:
             target_note, target_claim = ref.get("note_id"), ref.get("claim_id")
             if not isinstance(target_note, str) or not isinstance(target_claim, str):
                 continue
-            target = target_note, target_claim
-            conflicts.setdefault(target, []).append({**ref, "referring_note_id": note_id})
-    return conflicts
+            row = {**ref, "referring_note_id": note_id, "status": ref_status(repo, ref)["status"]}
+            found.setdefault((target_note, target_claim), []).append(row)
+    return found
 
 
 def _claims(
@@ -156,22 +237,38 @@ def _claims(
             if score:
                 ranked.append((-score, claim_id, note_id, title, contexts, claim))
     ranked.sort(key=lambda hit: hit[:3])
-    conflicts = _conflicts(repo) if ranked else {}
+    contradictions = _contradictions(repo) if ranked else {}
     items: list[dict[str, object]] = []
     for _, claim_id, note_id, title, contexts, claim in ranked[:_LIMIT]:
         fresh = [inventory_freshness(repo, anchor) for anchor in claim_anchors(claim)]
         status = claim_status(repo.notes[note_id].meta, claim, freshness=fresh)
+        refs = contradictions.get((note_id, claim_id), [])
         items.append({
             "note_id": note_id,
             "note_title": title,
             "contexts": contexts,
             "claim_id": claim_id,
-            "statement": str(claim["statement"])[:300],
+            **_qualified(str(claim["statement"]), claim.get("conditions"), claim.get("limitations")),
             "status": {key: status[key] for key in _CLAIM_STATUS_FIELDS},
-            "conflicts": conflicts.get((note_id, claim_id), []),
+            "conflicts": [ref for ref in refs if ref["status"] == "current"],
+            "historical_conflicts": [ref for ref in refs if ref["status"] != "current"],
             "follow_up": f"claim-check --note {note_id}",
         })
-    return {"uncontexted_claim_notes": uncontexted, "items": items}, items
+    return {
+        "verification_basis": VERIFICATION_BASIS,
+        "uncontexted_claim_notes": uncontexted,
+        "items": items,
+    }, items
+
+
+def _measure(payload: dict[str, object], budget: dict[str, object]) -> int:
+    """Serialized UTF-8 bytes of the payload, including its own used_bytes field."""
+    budget["used_bytes"] = 0
+    size = len(canonical_json_bytes(payload))
+    while size != budget["used_bytes"]:
+        budget["used_bytes"] = size
+        size = len(canonical_json_bytes(payload))
+    return size
 
 
 def _apply_budget(
@@ -180,23 +277,20 @@ def _apply_budget(
     private: list[dict[str, object]],
     claims: list[dict[str, object]],
     graph: Neighbourhood,
-    chars: int,
+    limit: int,
 ) -> None:
     ordered = {"claims": claims, "observations": private, "passages": passages}
     omitted = {**dict.fromkeys(ordered, 0), "neighbourhood_nodes": 0}
-    budget = {"chars": chars, "used": 0, "omitted": omitted}
+    budget: dict[str, object] = {"limit_bytes": limit, "used_bytes": 0, "overflow": False, "omitted": omitted}
     payload["budget"] = budget
     while True:
         payload["concept_neighbourhood"] = graph.to_dict()
         payload["next_commands"] = list(dict.fromkeys(
-            str(item["follow_up"]) for item in [*passages, *claims]
+            [str(item["follow_up"]) for item in passages if item["follow_up"] is not None]
+            + [str(item["follow_up"]) for item in claims]
+            + [str(item["follow_up"]) for item in private if item["inspect_required"]]
         ))[:5]
-        budget["used"] = 0
-        size = len(canonical_json_bytes(payload))
-        while size != budget["used"]:
-            budget["used"] = size
-            size = len(canonical_json_bytes(payload))
-        if size <= chars:
+        if _measure(payload, budget) <= limit:
             return
         largest = max(ordered, key=lambda bucket: len(ordered[bucket]))
         if ordered[largest]:
@@ -209,7 +303,9 @@ def _apply_budget(
             graph.truncated = True
             omitted["neighbourhood_nodes"] += 1
         else:
-            # Mandatory context and explicit seeds can themselves exceed the budget.
+            # F06: mandatory context and explicit seeds alone exceed the budget.
+            budget["overflow"] = True
+            _measure(payload, budget)
             return
 
 
@@ -230,7 +326,7 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
     budget = req.get("budget_chars", _BUDGET_DEFAULT)
     if type(budget) is not int or not 1000 <= budget <= 20000:
         raise WriteRefused(
-            "budget_chars must be an integer in 1000..20000",
+            "budget_chars must be an integer byte count in 1000..20000",
             site="research.context.bad-budget",
             exit_code=2,
         )
@@ -252,7 +348,7 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         raise NotFound(
             "concept", concept, repo.concepts, site="research.context.unknown-concept", exit_code=2,
         )
-    allowed_workspaces = _broker_delegation_scope(
+    allowed_workspaces = broker_delegation_scope(
         ctx.root, current_research_broker(), now=observations.now(), denied_site=_DENIED_SITE,
     )
     if workspace is not None and allowed_workspaces is not None and workspace not in allowed_workspaces:
@@ -262,7 +358,7 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
             exit_code=2,
         )
 
-    terms = set(_content_words(normalized))
+    terms = set(content_words(normalized))
     primary, passages = _passages(ctx, repo, query, unit, source)
     private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace)
     canonical, claims = _claims(repo, terms, workspace)
@@ -278,10 +374,7 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         "primary_material_passages": primary,
         "private_research_observations": private,
         "canonical_notes_and_claims": canonical,
-        "coverage_note": (
-            "buckets are separate epistemic sources; similarity and graph neighbours are never "
-            "evidence of support"
-        ),
+        "coverage_note": COVERAGE_NOTE,
     }
     _apply_budget(payload, passages, observation_items, claims, graph, budget)
     return Result(payload)

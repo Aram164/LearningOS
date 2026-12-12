@@ -62,7 +62,7 @@ COVERAGE_NOTE = (
 # ---------------------------------------------------------------------------
 
 
-def _ref_status(repo: Repo, ref: Mapping[str, object]) -> dict[str, object]:
+def ref_status(repo: Repo, ref: Mapping[str, object]) -> dict[str, object]:
     note = repo.notes.get(str(ref.get("note_id")))
     cited = None
     if note is not None:
@@ -261,7 +261,7 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
             raise NotFound("note", note_id, tuple(sorted(repo.notes))[:50],
                            site="claim.check.unknown-note")
         claims = _check_note(repo, note)
-        refs = [_ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
+        refs = [ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                 if isinstance(ref, Mapping)]
     elif scope == "workspace":
         workspace_id = str(req["workspace"])
@@ -272,7 +272,7 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
             note = repo.notes[note_id]
             if workspace_id in (note.meta.get("contexts") or []):
                 claims.extend(_check_note(repo, note))
-                refs.extend(_ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
+                refs.extend(ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                             if isinstance(ref, Mapping))
     else:
         data = _load_draft_file(str(req["draft"]), req.get("draft_sha256"))

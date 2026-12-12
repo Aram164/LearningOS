@@ -46,6 +46,9 @@
         "structure_coverage",
         "retrieval_mode",
         "semantic_index_status",
+        "freshness",
+        "coverage",
+        "scan_truncated",
         "items"
       ],
       "properties": {
@@ -112,6 +115,8 @@
               "rank",
               "source_ids",
               "material",
+              "verified_material",
+              "navigation",
               "sha256",
               "page",
               "span_pages",
@@ -134,6 +139,18 @@
               },
               "material": {
                 "type": "string"
+              },
+              "verified_material": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "navigation": {
+                "enum": [
+                  "verified-path",
+                  "no-verified-path"
+                ]
               },
               "sha256": {
                 "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/sha256"
@@ -162,11 +179,103 @@
                 "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/block_attribution"
               },
               "follow_up": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
           "maxItems": 8
+        },
+        "freshness": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "matches_text_cache",
+                "changed_documents"
+              ],
+              "properties": {
+                "matches_text_cache": {
+                  "type": "boolean"
+                },
+                "changed_documents": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "documents_indexed",
+                "documents_total",
+                "pages_indexed",
+                "pages_total",
+                "pages_without_text",
+                "scope_complete",
+                "documents_without_text",
+                "excluded_cache_entries",
+                "unindexed_route_materials"
+              ],
+              "properties": {
+                "documents_indexed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "documents_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages_indexed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages_without_text": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "documents_without_text": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "excluded_cache_entries": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unindexed_route_materials": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "scope_complete": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scan_truncated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },
@@ -176,6 +285,7 @@
       "required": [
         "store_available",
         "recovery_pending",
+        "unreadable_records",
         "allowed_workspaces",
         "workspace",
         "items"
@@ -186,6 +296,10 @@
         },
         "recovery_pending": {
           "type": "boolean"
+        },
+        "unreadable_records": {
+          "type": "integer",
+          "minimum": 0
         },
         "allowed_workspaces": {
           "anyOf": [
@@ -221,7 +335,11 @@
               "canonical_status",
               "material_freshness",
               "snippet_locator",
-              "statement"
+              "statement",
+              "qualifications",
+              "truncated",
+              "inspect_required",
+              "follow_up"
             ],
             "properties": {
               "observation_id": {
@@ -254,6 +372,18 @@
               "statement": {
                 "type": "string",
                 "maxLength": 300
+              },
+              "qualifications": {
+                "$ref": "#/$defs/qualifications"
+              },
+              "truncated": {
+                "$ref": "#/$defs/truncated"
+              },
+              "inspect_required": {
+                "type": "boolean"
+              },
+              "follow_up": {
+                "type": "string"
               }
             }
           },
@@ -265,10 +395,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "verification_basis",
         "uncontexted_claim_notes",
         "items"
       ],
       "properties": {
+        "verification_basis": {
+          "const": "stored-admission-records-and-inventory-freshness"
+        },
         "uncontexted_claim_notes": {
           "type": "integer",
           "minimum": 0
@@ -284,8 +418,12 @@
               "contexts",
               "claim_id",
               "statement",
+              "qualifications",
+              "truncated",
+              "inspect_required",
               "status",
               "conflicts",
+              "historical_conflicts",
               "follow_up"
             ],
             "properties": {
@@ -307,6 +445,15 @@
               "statement": {
                 "type": "string",
                 "maxLength": 300
+              },
+              "qualifications": {
+                "$ref": "#/$defs/qualifications"
+              },
+              "truncated": {
+                "$ref": "#/$defs/truncated"
+              },
+              "inspect_required": {
+                "type": "boolean"
               },
               "status": {
                 "type": "object",
@@ -340,41 +487,42 @@
                 }
               },
               "conflicts": {
+                "description": "contradicts references pinned to this claim's current claim_sha256",
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "referring_note_id",
-                    "note_id",
-                    "claim_id",
-                    "claim_sha256",
-                    "source_note_revision",
-                    "relation"
-                  ],
-                  "properties": {
-                    "referring_note_id": {
-                      "type": "string"
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/contradiction"
                     },
-                    "note_id": {
-                      "type": "string"
-                    },
-                    "claim_id": {
-                      "type": "string"
-                    },
-                    "claim_sha256": {
-                      "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/sha256"
-                    },
-                    "source_note_revision": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "relation": {
-                      "enum": [
-                        "contradicts"
-                      ]
+                    {
+                      "properties": {
+                        "status": {
+                          "const": "current"
+                        }
+                      }
                     }
-                  }
+                  ]
+                }
+              },
+              "historical_conflicts": {
+                "description": "contradicts references pinned to an earlier claim_sha256; history, not a current contradiction",
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/contradiction"
+                    },
+                    {
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "changed",
+                            "missing"
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               },
               "follow_up": {
@@ -505,19 +653,23 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "chars",
-        "used",
+        "limit_bytes",
+        "used_bytes",
+        "overflow",
         "omitted"
       ],
       "properties": {
-        "chars": {
+        "limit_bytes": {
           "type": "integer",
           "minimum": 1000,
           "maximum": 20000
         },
-        "used": {
+        "used_bytes": {
           "type": "integer",
           "minimum": 1
+        },
+        "overflow": {
+          "type": "boolean"
         },
         "omitted": {
           "type": "object",
@@ -547,7 +699,8 @@
             }
           }
         }
-      }
+      },
+      "description": "Serialized UTF-8 bytes of this whole answer (canonical compact JSON); overflow is true when the mandatory fields alone exceed limit_bytes after every optional item was omitted."
     },
     "coverage_note": {
       "type": "string"
@@ -558,6 +711,115 @@
         "type": "string"
       },
       "maxItems": 5
+    }
+  },
+  "$defs": {
+    "qualifications": {
+      "description": "Conditions and limitations kept beside the statement preview; null when the record has none or they did not fit (then truncated names them).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conditions",
+        "limitations"
+      ],
+      "properties": {
+        "conditions": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dataset": {
+                  "type": "string"
+                },
+                "split": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "budget": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "assumptions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limitations": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        }
+      }
+    },
+    "truncated": {
+      "description": "Fields the preview cut, in statement, conditions, limitations order.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "statement",
+          "conditions",
+          "limitations"
+        ]
+      }
+    },
+    "contradiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "referring_note_id",
+        "note_id",
+        "claim_id",
+        "claim_sha256",
+        "source_note_revision",
+        "relation",
+        "status"
+      ],
+      "properties": {
+        "referring_note_id": {
+          "type": "string"
+        },
+        "note_id": {
+          "type": "string"
+        },
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_sha256": {
+          "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/sha256"
+        },
+        "source_note_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "relation": {
+          "enum": [
+            "contradicts"
+          ]
+        },
+        "status": {
+          "enum": [
+            "current",
+            "changed",
+            "missing"
+          ]
+        }
+      }
     }
   }
 }

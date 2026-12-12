@@ -297,9 +297,9 @@ queries:
     invariants:
     - validates query, budget and registered scope IDs before any search; source and unit constrain primary material passages before ranking
     - reads private observations only within the research broker's delegated workspaces and the requested workspace; pending recovery yields an empty observation bucket
-    - uses canonical note contexts for workspace scoping and counts claim-owning notes without contexts; computes claim status from admission records and inventory freshness
+    - uses canonical note contexts for workspace scoping and counts claim-owning notes without contexts; computes claim status from stored admission records and inventory freshness without opening a PDF, and reports contradictions pinned to a claim's current digest apart from historical ones
     - bounded concept neighbours and query overlap rank candidates only and carry no evidence of scientific support
-    - reports separate groups, deterministic byte-budget omissions and follow-up commands for passages and claims
+    - reports separate groups, material freshness and coverage, unreadable private records, truncated previews with their qualifications, deterministic serialized-UTF-8 byte-budget omissions with explicit overflow, and follow-up commands; passage follow-ups open only a material path this search verified
   claim.check:
     handler: claim_check
     cli_command: claim-check
