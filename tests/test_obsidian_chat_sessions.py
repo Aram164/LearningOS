@@ -9,11 +9,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from repo_builders import add_curriculum, run_los
 
+from learning_os.adapters import obsidian_chat
 from learning_os.adapters.obsidian_chat import (
     PROTOCOL,
     ChatContext,
@@ -26,6 +28,7 @@ from learning_os.adapters.obsidian_chat import (
     resolve_scope,
     save_map,
 )
+from learning_os.domain.snapshot import StudyMap, Unit
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
@@ -179,6 +182,40 @@ def test_brief_size_commands_delta_and_scope_cases(mini_repo):
         if path:
             assert "If you are reading a PDF, name it" in brief
         prior = inputs
+
+
+@pytest.mark.parametrize(("message", "expected", "ambiguity"), [
+    ("Explain module-probability", ("module-probability", None, None), None),
+    ("Explain unit-bayes", ("module-probability", "unit-bayes", None), None),
+    ("Explain stage-priors", ("module-probability", "unit-bayes", "stage-priors"), None),
+    ("Explain module-analysis unit-bayes", (None, None, None), "belongs to module-probability"),
+    ("Explain unit-derivatives stage-priors", (None, None, None), "lacks stage-priors"),
+    ("Explain stage-missing", (None, None, None), "No current study map"),
+    ("Explain module-missing", (None, None, None), "Unknown module"),
+    ("Explain unit-missing", (None, None, None), "Unknown unit"),
+    ("Compare unit-derivatives and unit-bayes", (None, None, None), "Several unit ids"),
+    ("Explain stage-shared", (None, None, None), "several current owners"),
+])
+def test_explicit_scope_uses_current_owners(tmp_path, monkeypatch, message, expected, ambiguity):
+    note = "curriculum/modules/module-analysis/units/unit-derivatives/stages/stage-chain/notes.md"
+    records = [
+        ("module-analysis", "unit-derivatives", "map-first", "stage-chain", note),
+        ("module-probability", "unit-bayes", "map-second", "stage-priors", "other.md"),
+    ]
+    repo = SimpleNamespace(modules={module: object() for module, *_ in records}, units={}, study_maps={})
+    for module, unit, map_id, stage, path in records:
+        repo.units[unit] = Unit(unit, tmp_path, {"current_study_map": map_id}, module)
+        repo.study_maps[map_id] = StudyMap(map_id, tmp_path, {"stages": [
+            {"id": stage, "working_note": path}, {"id": "stage-shared"},
+        ]}, module, unit)
+    monkeypatch.setattr(obsidian_chat, "load_repo", lambda root: repo)
+    scope = resolve_scope(tmp_path, note, message)
+    assert scope.source == "message"
+    assert (scope.module_id, scope.unit_id, scope.stage_id) == expected
+    if ambiguity:
+        assert ambiguity in " ".join(scope.ambiguities)
+    else:
+        assert scope.ambiguities == ()
 
 
 def test_same_chat_id_other_vault_is_unknown(vault, standin, tmp_path):

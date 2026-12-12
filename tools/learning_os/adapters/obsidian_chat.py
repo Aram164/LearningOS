@@ -38,6 +38,7 @@ from typing import IO, BinaryIO
 from uuid import uuid4
 
 from learning_os.app.lock import LOS_DEFER_RECOVERY_ENV, LOS_PROJECTION_REFRESH_ENV
+from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.fs import sync_directory
@@ -281,56 +282,81 @@ def named_ids(message: str) -> set[str]:
     return set(_IDENTIFIER.findall(message))
 
 
-def resolve_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
-    match = _UNIT_PATH.match(active_file_path or "")
-    module, unit = match.groups() if match else (None, None)
-    stage = None
-    source = "path" if active_file_path else "default"
+def _current_stages(repo: Repo, unit: Unit) -> list[dict[str, object]]:
+    map_id = unit.data.get("current_study_map")
+    current = repo.study_maps.get(map_id) if isinstance(map_id, str) else None
+    if current is None or current.unit_id != unit.id or current.module_id != unit.module_id:
+        return []
+    return [row for row in current.data.get("stages", []) if isinstance(row, dict)]
+
+
+def _message_scope(repo: Repo, named: set[str]) -> Scope:
+    explicit: dict[str, str] = {}
     ambiguities: list[str] = []
-    named = named_ids(user_message)
-    overrides: dict[str, str] = {}
-    for kind in ("module", "unit", "stage"):
-        ids = sorted(value for value in named if value.startswith(kind + "-"))
+    for level in ("module", "unit", "stage"):
+        ids = sorted(value for value in named if value.startswith(level + "-"))
         if len(ids) == 1:
-            overrides[kind] = ids[0]
+            explicit[level] = ids[0]
         elif ids:
-            ambiguities.append(f"Several {kind} ids named: {', '.join(ids)}")
-    if overrides:
-        source = "message"
-        module = overrides.get("module", module)
-        unit = overrides.get("unit", unit)
-        stage = overrides.get("stage")
-    if unit or stage:
-        try:
-            repo = load_repo(root)
-        except (OSError, ValueError):
-            ambiguities.append("The current study map could not be read.")
-        else:
-            if stage and "unit" not in overrides:
-                owners = [candidate for candidate in repo.units.values()
-                          if (study_map := repo.study_maps.get(candidate.data.get("current_study_map") or ""))
-                          and any(row.get("id") == stage for row in study_map.data.get("stages", []))]
-                if len(owners) == 1:
-                    unit = owners[0].id
-                elif len(owners) > 1:
-                    ambiguities.append("Several current study maps contain the named stage.")
-            if unit and unit not in repo.units:
-                ambiguities.append(f"Unknown unit: {unit}")
-                unit = stage = None
-            elif unit:
-                record = repo.units[unit]
-                module = record.module_id
-                current = repo.study_maps.get(record.data.get("current_study_map") or "")
-                stages = current.data.get("stages", []) if current else []
-                if stage is None and not overrides and active_file_path:
-                    matches = [row["id"] for row in stages if row.get("working_note") == active_file_path]
-                    if len(matches) == 1:
-                        stage = matches[0]
-                        source = "working-note"
-                    elif matches:
-                        ambiguities.append("Several stages use this note: " + ", ".join(sorted(matches)))
-    kind = "stage" if stage else "unit" if unit else "note" if active_file_path else "none"
-    return Scope(kind, module, unit, stage, source, tuple(ambiguities))
+            ambiguities.append(f"Several {level} ids named: {', '.join(ids)}")
+    if ambiguities:
+        return Scope(source="message", ambiguities=tuple(ambiguities))
+
+    module, unit_id, stage = (explicit.get(level) for level in ("module", "unit", "stage"))
+    if module and module not in repo.modules:
+        return Scope(source="message", ambiguities=(f"Unknown module: {module}",))
+    unit = repo.units.get(unit_id) if unit_id else None
+    if unit_id and unit is None:
+        return Scope(source="message", ambiguities=(f"Unknown unit: {unit_id}",))
+    if unit and module and unit.module_id != module:
+        return Scope(source="message", ambiguities=(f"{unit.id} belongs to {unit.module_id}, not {module}.",))
+    if stage and unit is None:
+        owners = [
+            record for record in repo.units.values()
+            if (not module or record.module_id == module)
+            and any(row.get("id") == stage for row in _current_stages(repo, record))
+        ]
+        if not owners:
+            return Scope(source="message", ambiguities=(f"No current study map in scope contains {stage}.",))
+        if len(owners) > 1:
+            choices = ", ".join(sorted(record.id for record in owners))
+            return Scope(source="message", ambiguities=(f"{stage} has several current owners: {choices}.",))
+        unit = owners[0]
+    if stage and unit and not any(row.get("id") == stage for row in _current_stages(repo, unit)):
+        return Scope(source="message", ambiguities=(f"The current study map for {unit.id} lacks {stage}.",))
+    if unit:
+        return Scope("stage" if stage else "unit", unit.module_id, unit.id, stage, "message")
+    return Scope("module", module, source="message")
+
+
+def resolve_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
+    named = named_ids(user_message)
+    inherited = _UNIT_PATH.match(active_file_path or "")
+    if not named and inherited is None:
+        return Scope("note", source="path") if active_file_path else Scope()
+    try:
+        repo = load_repo(root)
+    except (OSError, ValueError):
+        notice = ("The current study map could not be read.",)
+        if named or inherited is None:
+            return Scope(source="message", ambiguities=notice)
+        module, unit_id = inherited.groups()
+        return Scope("unit", module, unit_id, source="path", ambiguities=notice)
+    if named:
+        return _message_scope(repo, named)
+    assert inherited is not None
+    module, unit_id = inherited.groups()
+    unit = repo.units.get(unit_id)
+    if unit is None or unit.module_id != module:
+        return Scope("note", source="path", ambiguities=(f"The note path does not identify a current unit: {unit_id}.",))
+    matches = [
+        stage_id for row in _current_stages(repo, unit)
+        if row.get("working_note") == active_file_path and isinstance(stage_id := row.get("id"), str)
+    ]
+    if len(matches) == 1:
+        return Scope("stage", module, unit_id, matches[0], "working-note")
+    detail = ("Several stages use this note: " + ", ".join(sorted(matches)),) if matches else ()
+    return Scope("unit", module, unit_id, source="path", ambiguities=detail)
 
 
 def load_chat_config(state_dir: Path, key: str) -> bool:
