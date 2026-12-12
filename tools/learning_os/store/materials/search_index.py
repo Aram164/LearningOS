@@ -67,8 +67,11 @@ from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, que
 
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
 Fusion = tuple[Literal["rrf", "convex"], float]
+# R3 freeze (r3-benchmark/FROZEN.md): H-CC30 won the dev comparison on MRR@10
+# at tied Recall@10. The default mode stays lexical unless the held-out
+# decision promotes hybrid.
 DEFAULT_RETRIEVAL_MODE: RetrievalMode = "lexical"
-FUSION: Fusion = ("rrf", 60)
+FUSION: Fusion = ("convex", 0.3)
 _FUSION_K = 50
 
 __all__ = [
