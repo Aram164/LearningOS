@@ -136,8 +136,12 @@ def test_failed_and_clipped_extractions_open_no_entry_and_return_no_text(world, 
     assert out_of_range.returncode == 0, out_of_range.stderr
     data = json.loads(out_of_range.stdout)
     _validate_study(data, world, compact=bool(flags))
-    assert data["span"]["spans"][0]["extraction"] == "unreadable"
+    span, = data["span"]["spans"]
+    assert span["extraction"] == "unreadable" and "excerpt" not in span
+    assert span["requested_pages"] == span["pages_outside_file"] == {"ranges": [[99, 99]], "count": 1}
+    assert span["page_total"] == 12 and span["pages_unselected"] == 0
     assert data["study"]["reads"] == [] and data["study"]["open_entries"] == []
+    assert _store(world).entries() == []
 
 
 def test_the_study_read_nests_the_unchanged_material_span_answer(world):

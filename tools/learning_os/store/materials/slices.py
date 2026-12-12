@@ -347,6 +347,14 @@ class SlicePart:
     requested_ranges: tuple[tuple[int, int], ...] = ()
 
 
+class PDFExcerptUnavailable(SliceResolutionError):
+    """The PDF and page selection were observed, but no excerpt can be served."""
+
+    def __init__(self, route_id: str, reason: str, part: SlicePart):
+        super().__init__(route_id, reason)
+        self.part = part
+
+
 @dataclass(frozen=True)
 class MaterialSlice:
     """One route's bounded readable material plus the binding metadata."""
@@ -452,7 +460,7 @@ def parse_explicit_page_ranges(locator: str) -> list[tuple[int, int]]:
 def _select_pages(total: int, requested: list[tuple[int, int]]) -> tuple[tuple[int, ...], str]:
     """Clamp requested (or default) pages to ``MAX_SLICE_PAGES`` with a status."""
     if total < 1:
-        return (), "complete"
+        return (), "out-of-range" if requested else "complete"
     if not requested:
         selected = list(range(1, min(total, MAX_SLICE_PAGES) + 1))
         status = "complete" if total <= MAX_SLICE_PAGES else "truncated"
@@ -504,29 +512,25 @@ def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
                         total: int, pages: tuple[int, ...], status: str,
                         file_sha256: str, *,
                         requested_ranges: Sequence[tuple[int, int]] = ()) -> SlicePart:
+    selection = SlicePart(
+        material_uri=material_uri, kind="pdf", pages=pages, page_total=total,
+        status=status, file_sha256=file_sha256, requested_ranges=tuple(requested_ranges),
+    )
     if status == "out-of-range":
-        raise SliceResolutionError(route_id, f"requested locator pages are outside this {total}-page file")
+        raise PDFExcerptUnavailable(
+            route_id, f"requested locator pages are outside this {total}-page file", selection)
     raw: list[tuple[int, str]] = []
     for page in pages:
         try:
             text = pdf_page_text(reader, page)
         except PDFTextError as exc:
-            raise SliceResolutionError(route_id, str(exc)) from exc
+            observed = replace(selection, page_texts=(*raw, (page, "")))
+            raise PDFExcerptUnavailable(route_id, str(exc), observed) from exc
         raw.append((page, text))
+    observed = replace(selection, page_texts=tuple(raw))
     if not any(text.strip() for _, text in raw):
-        raise SliceResolutionError(route_id, "its file yields no extractable text")
-    chunks = [_page_chunk(page, text) for page, text in raw]
-    return SlicePart(
-        material_uri=material_uri,
-        kind="pdf",
-        pages=pages,
-        page_total=total,
-        status=status,
-        text="".join(chunks),
-        file_sha256=file_sha256,
-        page_texts=tuple(raw),
-        requested_ranges=tuple(requested_ranges),
-    )
+        raise PDFExcerptUnavailable(route_id, "its file yields no extractable text", observed)
+    return replace(observed, text="".join(_page_chunk(page, text) for page, text in raw))
 
 
 def pdf_part_from_bytes(label: str, content: bytes,

@@ -80,6 +80,7 @@ from learning_os.store.materials.search_index import ObservationsChanged
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
     MAX_SLICE_PAGES,
+    PDFExcerptUnavailable,
     SlicePart,
     SliceResolutionError,
     describe_layout_delivery,
@@ -875,15 +876,21 @@ def _material_analysis_refs(root, repo, relative) -> dict:
             "analysis_notes_truncated": len(refs) > MAX_MATERIAL_NOTES}
 
 
-def _span_excerpt(part: SlicePart) -> dict:
+def _span_excerpt(part: SlicePart, *, unavailable: str | None = None) -> dict:
     excerpt = part.text[:MAX_EXCERPT]
-    details = {
-        "extraction": part.status, "excerpt": excerpt,
-        "excerpt_truncated": len(part.text) > MAX_EXCERPT,
-        "pages": list(part.pages), "page_total": part.page_total,
-    }
+    details: dict
+    if unavailable is None:
+        details = {
+            "extraction": part.status, "excerpt": excerpt,
+            "excerpt_truncated": len(part.text) > MAX_EXCERPT,
+        }
+    else:
+        details = {"extraction": "unreadable", "reason": unavailable}
+    details.update({"pages": list(part.pages), "page_total": part.page_total})
     if part.kind == "pdf":
-        details.update(describe_page_delivery(part))
+        details.update(describe_page_delivery(part, 0 if unavailable is not None else MAX_EXCERPT))
+        if unavailable is not None:
+            details["excerpt_complete"] = False
         if part.requested_ranges:
             details.update(describe_page_request(
                 part.requested_ranges, part.page_total, part.pages))
@@ -961,6 +968,8 @@ def _material_form_span(ctx, req) -> Result:
     try:
         part = pdf_part_from_bytes(relative, content, parsed)
         entry.update(_span_excerpt(part))
+    except PDFExcerptUnavailable as exc:
+        entry.update(_span_excerpt(exc.part, unavailable=exc.reason))
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
     if req.get("layout") and entry.get("pages"):
@@ -1131,8 +1140,12 @@ def material_span(ctx: OpContext, req: dict) -> Result:
             }
             if req.get("extract"):
                 try:
-                    part = _read_part(route["id"], resolved, route.get("locator", ""),
-                                      pages=explicit_pages)
+                    unavailable = None
+                    try:
+                        part = _read_part(route["id"], resolved, route.get("locator", ""),
+                                          pages=explicit_pages)
+                    except PDFExcerptUnavailable as exc:
+                        part, unavailable = exc.part, str(exc)
                     observed = part.file_sha256
                     if observed == entry["file_sha256"]:
                         observed = sha256_file(path)
@@ -1140,7 +1153,7 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                         if pinned is not None:
                             _refuse_changed(ctx, f"route {route['id']}'s file", pinned, observed)
                         raise SliceResolutionError(route["id"], "file changed during inspection")
-                    entry.update(_span_excerpt(part))
+                    entry.update(_span_excerpt(part, unavailable=unavailable))
                 except (SliceResolutionError, OSError, UnicodeError) as exc:
                     entry.update({"extraction": "unreadable", "reason": str(exc)})
             spans.append(entry)

@@ -200,14 +200,18 @@ For either span form, `pages` lists the physical PDF pages selected.
 `excerpt_complete` says whether the excerpt delivered every readable selected
 page. For an explicit `--pages` or a route locator with page ranges,
 `requested_pages`, `pages_outside_file` and `pages_unselected` show how that
-selection relates to the request. Check `next_action` when a page was cut or
-fell outside the file or page limit.
+selection relates to the request. A request wholly beyond the file reports
+`extraction: unreadable` with the same request fields and the known page
+count. Check `next_action` when a page was cut or fell outside the file or
+page limit.
 
 Use `--layout` with the direct `material-span --material` form outside the
 study profile. Layout text is attributed to the selected physical pages
 and has its own `layout_pages_delivered`, `layout_pages_partially_delivered`
-and `layout_pages_unreadable` lists. A timeout or unattributable extraction
-sets `layout_extraction: unavailable`. The study profile rewrites extraction
+and `layout_pages_unreadable` lists. The layout extractor can still return
+attributed text for a valid selection when the flattened excerpt is
+unreadable. A timeout or unattributable extraction sets
+`layout_extraction: unavailable`. The study profile rewrites extraction
 requests to `material-study-span`, whose request supports the flattened
 excerpt only.
 

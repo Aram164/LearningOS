@@ -1098,6 +1098,69 @@ def test_route_form_discloses_a_partially_out_of_range_request(mini_repo, flags,
     assert "past this 30-page file" in payload["next_action"]
 
 
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("reader_error", [False, True], ids=["empty-excerpt", "reader-error"])
+def test_layout_can_succeed_without_a_flattened_excerpt(mini_repo, monkeypatch, compact, reader_error):
+    import hashlib
+    import shutil
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_span
+    from learning_os.store.materials import slices
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext missing")
+    add_curriculum(mini_repo)
+    relative = "_unsorted/layout-only.pdf"
+    pdf = _material_pdf(mini_repo, relative, ["Other page", "Independent layout evidence"])
+    pinned = "sha256:" + hashlib.sha256(pdf.read_bytes()).hexdigest()
+
+    def no_flattened_text(reader, page):
+        assert page == 2
+        if reader_error:
+            raise slices.PDFTextError("Flattened reader failed on physical page 2")
+        return ""
+
+    monkeypatch.setattr(slices, "pdf_page_text", no_flattened_text)
+    ctx = OpContext(root=mini_repo, operation="material.span", channel="cli",
+                    invocation="query", gateway=None)
+    payload = material_span(ctx, {
+        "material": relative, "pages": "pdf p. 2", "extract": True,
+        "layout": True, "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(payload, compact=compact)
+    span, = payload["spans"]
+    assert span["extraction"] == "unreadable" and "excerpt" not in span
+    assert span["pages"] == span["pages_unreadable"] == [2]
+    assert span["page_total"] == 2 and span["file_sha256"] == pinned
+    assert span["pages_delivered"] == span["pages_partially_delivered"] == []
+    assert span["excerpt_complete"] is False
+    assert span["layout_extraction"] == "pdftotext-layout" and span["layout_pages_delivered"] == [2]
+    assert "Independent layout evidence" in span["layout_text"]
+    assert "Other page" not in span["layout_text"]
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+@pytest.mark.parametrize("material_form", [False, True], ids=["route", "material"])
+def test_entirely_out_of_range_request_keeps_structured_fulfillment(mini_repo, flags, material_form):
+    route_id = _thirty_page_deck(mini_repo)
+    form = ("--material", "demo/lecture-01.pdf", "--layout") if material_form else ("unit-demo-l01", route_id)
+    result = run_los(mini_repo, "material-span", *form, "--extract",
+                     "--pages", "pdf pp. 31-33, 1000000000", *flags)
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    _validate_span(payload, compact=bool(flags))
+    span, = payload["spans"]
+    asked = {"ranges": [[31, 33], [1000000000, 1000000000]], "count": 4}
+    assert span["extraction"] == "unreadable" and "outside this 30-page file" in span["reason"]
+    assert span["page_total"] == 30 and span["pages"] == []
+    assert span["requested_pages"] == span["pages_outside_file"] == asked
+    assert span["pages_unselected"] == 0
+    assert span["pages_delivered"] == span["pages_partially_delivered"] == []
+    assert "excerpt" not in span and "layout_text" not in span
+    assert "4 requested page(s) lie past this 30-page file" in payload["next_action"]
+
+
 @pytest.mark.parametrize("material_form", [False, True], ids=["route", "material"])
 def test_compact_span_projects_the_same_exact_evidence(mini_repo, material_form):
     route_id = _thirty_page_deck(mini_repo)
