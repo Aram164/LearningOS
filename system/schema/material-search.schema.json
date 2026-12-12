@@ -43,6 +43,7 @@
     "semantic_index_status": {
       "enum": ["not-requested", "current", "missing", "stale", "model-missing", "runtime-missing"]
     },
+    "semantic": {"$ref": "#/$defs/semantic"},
     "fingerprint": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
@@ -672,6 +673,66 @@
     {
       "if": {"properties": {"status": {"const": "ok"}}},
       "then": {"required": ["retrieval_mode", "semantic_index_status"]}
+    },
+    {"$ref": "#/$defs/semanticAnswer"}
+  ],
+  "$defs": {
+    "semantic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested_mode"],
+      "properties": {
+        "requested_mode": {"enum": ["semantic", "hybrid"]},
+        "coverage": {
+          "type": "object",
+          "description": "Coverage over the live lexical documents in the requested scope. Short pages normally have no vectors.",
+          "additionalProperties": false,
+          "required": ["documents_in_scope", "documents_embedded", "pages_in_scope", "pages_embedded"],
+          "properties": {
+            "documents_in_scope": {"type": "integer", "minimum": 0},
+            "documents_embedded": {"type": "integer", "minimum": 0},
+            "pages_in_scope": {"type": "integer", "minimum": 0},
+            "pages_embedded": {"type": "integer", "minimum": 0}
+          }
+        },
+        "integrity": {
+          "type": "object",
+          "description": "Dense candidate pages checked before fusion, pages dropped with rejected documents, and offline verification of this generation.",
+          "additionalProperties": false,
+          "required": ["candidates_checked", "candidates_rejected", "offline"],
+          "properties": {
+            "candidates_checked": {"type": "integer", "minimum": 0, "maximum": 50},
+            "candidates_rejected": {"type": "integer", "minimum": 0, "maximum": 50},
+            "offline": {"enum": ["verified", "unverified", "failed"]}
+          }
+        }
+      }
+    },
+    "semanticAnswer": {
+      "allOf": [
+        {
+          "if": {
+            "required": ["retrieval_mode"],
+            "properties": {"retrieval_mode": {"enum": ["semantic", "hybrid", "lexical-fallback"]}}
+          },
+          "then": {"required": ["semantic"]}
+        },
+        {
+          "if": {
+            "required": ["semantic_index_status"],
+            "properties": {"semantic_index_status": {"const": "current"}}
+          },
+          "then": {
+            "required": ["semantic"],
+            "properties": {"semantic": {"required": ["coverage", "integrity"]}}
+          },
+          "else": {
+            "properties": {
+              "semantic": {"not": {"anyOf": [{"required": ["coverage"]}, {"required": ["integrity"]}]}}
+            }
+          }
+        }
+      ]
     }
-  ]
+  }
 }

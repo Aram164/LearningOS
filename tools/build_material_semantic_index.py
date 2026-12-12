@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calibrate or publish the local semantic index for the page-text cache."""
+"""Report, verify, calibrate or publish the local semantic index."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import os
 import random
 import resource
 import sqlite3
+import subprocess
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -19,10 +20,15 @@ from itertools import batched
 from pathlib import Path
 
 from learning_os.store.contracts.write_scopes import path_segment, scoped_write_target
-from learning_os.store.fs import exclusive_temp_path, sync_directory, sync_fd
+from learning_os.store.fs import (
+    atomic_write_text_exclusive,
+    clean_git_env,
+    exclusive_temp_path,
+    sync_directory,
+    sync_fd,
+)
 from learning_os.store.materials import semantic_model as model
-from learning_os.store.materials.pdf_text import cache_page_path
-from learning_os.store.materials.semantic_chunks import Chunk, chunks_in_page
+from learning_os.store.materials.semantic_chunks import Chunk
 from learning_os.store.materials.semantic_index import (
     VECTOR_BYTES,
     CacheDocument,
@@ -31,12 +37,26 @@ from learning_os.store.materials.semantic_index import (
     cache_documents,
     cache_stats,
     generation_files,
+    generation_metadata,
     get_semantic_base_dir,
     index_identity,
+    offline_verification,
+    open_semantic_index,
     read_generation,
     text_cache_dir,
+    verification_path,
 )
-from learning_os.store.materials.semantic_runtime import OnnxE5Embedder, RuntimeUnavailable
+from learning_os.store.materials.semantic_runtime import (
+    E5TokenCounter,
+    OnnxE5Embedder,
+    RuntimeUnavailable,
+)
+from learning_os.store.materials.semantic_verify import (
+    VerificationReport,
+    document_chunks,
+    reusable_rows,
+    verify_generation,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BATCH_SIZE = 32
@@ -81,10 +101,8 @@ def _corpus(repo_root: Path) -> tuple[Path, dict[str, tuple[int, int]], list[Cac
 def _document_chunks(
     cache_dir: Path, doc: CacheDocument, embedder: Embedder,
 ) -> Iterator[tuple[str, int, Chunk]]:
-    for page in range(1, doc.page_count + 1):
-        text = cache_page_path(cache_dir, doc.sha256, page).read_text(encoding="utf-8")
-        for chunk in chunks_in_page(text, embedder):
-            yield doc.sha256, page, chunk
+    for page, chunk in document_chunks(cache_dir, doc, embedder):
+        yield doc.sha256, page, chunk
 
 
 def _embed_batch(
@@ -183,7 +201,7 @@ def _create_database(
     previous: sqlite3.Connection | None,
     previous_docs: dict[str, str],
 ) -> dict[str, int]:
-    chunks = reused_docs = reused_chunks = 0
+    chunks = reused_docs = reused_chunks = reuse_rejected_docs = 0
     with closing(sqlite3.connect(temp_path)) as con:
         con.execute("PRAGMA journal_mode = OFF")
         con.execute("PRAGMA synchronous = OFF")
@@ -193,15 +211,14 @@ def _create_database(
         for doc in docs:
             con.execute("INSERT INTO docs VALUES (?,?)", (doc.sha256, doc.pages_sha256_digest))
             if previous is not None and previous_docs.get(doc.sha256) == doc.pages_sha256_digest:
-                rows = previous.execute(
-                    "SELECT sha256, page_no, char_start, char_end, vec FROM chunks "
-                    "WHERE sha256 = ? ORDER BY page_no, chunk_id", (doc.sha256,)
-                )
-                copied = con.executemany(_INSERT_CHUNK, rows).rowcount
-                chunks += copied
-                reused_chunks += copied
-                reused_docs += 1
-                continue
+                rows = reusable_rows(previous, cache_dir, doc, embedder)
+                if rows is not None:
+                    con.executemany(_INSERT_CHUNK, rows)
+                    chunks += len(rows)
+                    reused_chunks += len(rows)
+                    reused_docs += 1
+                    continue
+                reuse_rejected_docs += 1
             stream = _document_chunks(cache_dir, doc, embedder)
             for batch in batched(stream, batch_size):
                 con.executemany(_INSERT_CHUNK, _embed_batch(batch, embedder))
@@ -209,14 +226,79 @@ def _create_database(
         con.execute(_CHUNKS_INDEX)
         metrics = {
             "chunks": chunks, "documents": len(docs), "reused_docs": reused_docs,
-            "reused_chunks": reused_chunks,
+            "reused_chunks": reused_chunks, "reuse_rejected_docs": reuse_rejected_docs,
         }
         meta = {**metrics, "identity": identity.sha256, "model_chunk_identity": identity.model_chunk_sha256}
         con.executemany("INSERT INTO meta VALUES (?,?)", [(key, str(value)) for key, value in meta.items()])
         con.commit()
-        if con.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-            raise ValueError("new semantic index did not pass SQLite's integrity check")
     return metrics
+
+
+def _failed_checks(report: VerificationReport) -> list[str]:
+    return [name for name, result in report["checks"].items() if not result["ok"]]
+
+
+def _record_verification(
+    repo_root: Path, path: Path, stat: os.stat_result, report: VerificationReport,
+) -> None:
+    core_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, env=clean_git_env(),
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    sidecar = scoped_write_target(repo_root, verification_path(path), ("generated/material-semantic/**",))
+    payload = {
+        **report, "core_sha": core_sha, "generation_size": stat.st_size,
+        "generation_mtime_ns": stat.st_mtime_ns,
+    }
+    atomic_write_text_exclusive(
+        sidecar, json.dumps(payload, indent=2, sort_keys=True) + "\n",
+        boundary=repo_root, error_factory=OSError,
+    )
+
+
+def _status(repo_root: Path) -> tuple[int, dict[str, object]]:
+    status, index = open_semantic_index(repo_root)
+    paths = generation_files(get_semantic_base_dir(repo_root))
+    if not paths:
+        return 2, {"semantic_index_status": "missing", "offline": "unverified"}
+    path = paths[0]
+    result: dict[str, object] = {
+        "semantic_index_status": status, "path": str(path), "offline": "unverified",
+    }
+    try:
+        stat = path.stat()
+        result["size_bytes"] = stat.st_size
+        if status == "current" and (index is None or index.path != path or index.mtime_ns != stat.st_mtime_ns):
+            status = "stale"
+            result["semantic_index_status"] = status
+        meta = generation_metadata(path)
+        identity = meta["identity"]
+        result.update(
+            identity=identity,
+            documents=int(meta["documents"]), chunks=int(meta["chunks"]),
+            offline=offline_verification(path, identity),
+        )
+    except (OSError, sqlite3.Error, KeyError, ValueError):
+        result["semantic_index_status"] = "stale"
+        return 1, result
+    return (0 if status == "current" and result["offline"] == "verified" else 1), result
+
+
+def _verify(repo_root: Path, directory: Path) -> tuple[int, dict[str, object]]:
+    paths = generation_files(get_semantic_base_dir(repo_root))
+    if not paths:
+        return 2, {"semantic_index_status": "missing"}
+    path = paths[0]
+    before = path.stat()
+    counter = E5TokenCounter(directory)
+    report = verify_generation(path, text_cache_dir(repo_root), counter)
+    after = path.stat()
+    if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+        after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns
+    ):
+        raise ValueError("semantic generation changed during verification; retry")
+    _record_verification(repo_root, path, after, report)
+    return (0 if report["all_ok"] else 1), {"path": str(path), **report, "failed_checks": _failed_checks(report)}
 
 
 def build_index(
@@ -225,6 +307,7 @@ def build_index(
     *,
     batch_size: int = DEFAULT_BATCH_SIZE,
     force: bool = False,
+    clean: bool = False,
 ) -> tuple[Path, dict[str, object]]:
     """Verify inputs, reuse exact document chunks and atomically publish a generation."""
     started = time.perf_counter()
@@ -248,7 +331,7 @@ def build_index(
         target = base_dir / path_segment(identity.filename)
         if target.is_symlink():
             raise ValueError(f"semantic index target is a symlink: {target}")
-        if target.is_file() and not force:
+        if target.is_file() and not (force or clean) and offline_verification(target, identity.sha256) != "failed":
             try:
                 with read_generation(target) as con:
                     meta = dict(con.execute("SELECT key, value FROM meta"))
@@ -266,22 +349,29 @@ def build_index(
         os.close(fd)
         try:
             with ExitStack() as previous_files:
-                previous, previous_docs = _previous_generation(base_dir, identity, previous_files)
+                previous, previous_docs = (None, {}) if clean else _previous_generation(
+                    base_dir, identity, previous_files,
+                )
                 metrics = _create_database(
                     temp_path, cache_dir, stats, docs, identity, embedder, batch_size, previous, previous_docs,
                 )
+            report = verify_generation(temp_path, cache_dir, embedder, published_name=target.name)
+            if not report["all_ok"]:
+                raise ValueError(f"new semantic index failed verification: {', '.join(_failed_checks(report))}")
             if cache_stats(cache_dir) != stats:
                 raise ValueError("text cache changed during the semantic build")
             with temp_path.open("rb") as stream:
                 sync_fd(stream.fileno())
             os.replace(temp_path, target)
             sync_directory(base_dir)
+            _record_verification(repo_root, target, target.stat(), report)
         finally:
             temp_path.unlink(missing_ok=True)
 
         for older in generation_files(base_dir):
             if older != target:
                 (base_dir / path_segment(older.name)).unlink(missing_ok=True)
+                (base_dir / path_segment(verification_path(older).name)).unlink(missing_ok=True)
         return target, {
             **metrics, "identity": identity.sha256,
             "seconds": round(time.perf_counter() - started, 2),
@@ -305,27 +395,41 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-dir", type=Path, default=None)
     parser.add_argument("--batch-size", type=_positive, default=DEFAULT_BATCH_SIZE)
     parser.add_argument("--threads", type=_positive, default=DEFAULT_THREADS)
-    parser.add_argument("--force", action="store_true", help="republish even if the current index matches")
-    parser.add_argument("--calibrate", type=_positive, metavar="N", help="measure N chunks without publishing")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--force", action="store_true", help="republish even if current, reusing verified rows")
+    action.add_argument("--clean", action="store_true", help="rebuild without reusing any previous generation rows")
+    action.add_argument("--status", action="store_true", help="read generation identity, counts and verification state")
+    action.add_argument("--verify", action="store_true", help="verify the newest generation offline and record the result")
+    action.add_argument("--calibrate", type=_positive, metavar="N", help="measure N chunks without publishing")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    directory = (args.model_dir or model.model_dir()).resolve()
     try:
+        if args.status:
+            code, result = _status(args.root.resolve())
+            print(json.dumps({"action": "status", **result}, sort_keys=True))
+            return code
+        directory = (args.model_dir or model.model_dir()).resolve()
+        if args.verify:
+            code, result = _verify(args.root.resolve(), directory)
+            print(json.dumps({"action": "verify", **result}, sort_keys=True))
+            return code
         model.verify_model_dir(directory, full=True)
         embedder = OnnxE5Embedder(directory, threads=args.threads)
         if args.calibrate is not None:
             result = calibrate(args.root, embedder, sample_size=args.calibrate, batch_size=args.batch_size)
             print(json.dumps({"action": "calibrate", **result}, sort_keys=True))
         else:
-            path, result = build_index(args.root, embedder, batch_size=args.batch_size, force=args.force)
+            path, result = build_index(
+                args.root, embedder, batch_size=args.batch_size, force=args.force, clean=args.clean,
+            )
             print(json.dumps({"action": "build", "path": str(path), **result}, sort_keys=True))
     except BuildBusy as exc:
         print(f"semantic index: {exc}", file=sys.stderr)
         return 3
-    except (OSError, sqlite3.Error, RuntimeUnavailable, ValueError) as exc:
+    except (OSError, sqlite3.Error, RuntimeUnavailable, subprocess.CalledProcessError, ValueError) as exc:
         print(f"semantic index: {exc}", file=sys.stderr)
         return 1
     return 0

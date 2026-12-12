@@ -20,6 +20,7 @@ from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_research_broker
 from learning_os.store.materials.search_index import (
     MAX_QUERY_TERMS,
+    RetrievalMode,
     content_words,
     execute_search,
     material_source_index,
@@ -118,8 +119,11 @@ def _passage_follow_up(reference: Mapping[str, object]) -> str:
 
 def _passages(
     ctx: OpContext, repo: Repo, query: str, unit: str | None, source: str | None,
+    mode: RetrievalMode | None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
-    result = execute_search(ctx.root, query, limit=_LIMIT, unit_id=unit, repo=repo, source_id=source)
+    result = execute_search(
+        ctx.root, query, limit=_LIMIT, unit_id=unit, repo=repo, source_id=source, mode=mode,
+    )
     answer = result.to_dict()
     items: list[dict[str, object]] = []
     owners = material_source_index(repo) if result.hits else {}
@@ -149,6 +153,8 @@ def _passages(
         "structure_coverage": result.structure_coverage,
         "retrieval_mode": answer.get("retrieval_mode", "lexical"),
         "semantic_index_status": answer.get("semantic_index_status", "not-requested"),
+        **({"requested_mode": result.semantic["requested_mode"], "semantic": result.semantic}
+           if result.semantic is not None else {}),
         "freshness": _compact_freshness(answer),
         "coverage": _compact_coverage(answer),
         "scan_truncated": answer.get("scan_truncated"),
@@ -359,7 +365,8 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         )
 
     terms = set(content_words(normalized))
-    primary, passages = _passages(ctx, repo, query, unit, source)
+    mode = cast("RetrievalMode | None", req.get("mode"))
+    primary, passages = _passages(ctx, repo, query, unit, source, mode)
     private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace)
     canonical, claims = _claims(repo, terms, workspace)
     seeds = [concept] if concept is not None else []

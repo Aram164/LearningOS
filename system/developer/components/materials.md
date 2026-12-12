@@ -31,6 +31,7 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 
 - Search hits carry up to three layout blocks (table, figure, algorithm, statement, heading) on the best page with layout-heuristic attribution. Successful answers report structure coverage over the searched documents. Block labels never feed claim admission or evidence status. Pinning: `tests/test_document_blocks.py`.
 - Both material search channels apply source eligibility and live byte freshness before ranking. Semantic and hybrid requests fall back to lexical retrieval when the local index, model or runtime is unavailable. Successful answers name the effective mode and semantic index status. Pinning: `tests/test_semantic_index.py`.
+- Both material retrieval entry points disclose the requested non-lexical mode. When the semantic index is current, the answer reports embedded documents and pages over the live lexical scope, candidate checks and rejections, and offline verification. Pages below the chunk policy's token minimum normally have no vectors. A failed candidate page hash or document hash-list binding drops that document from the dense channel for the answer. Lexical hits use the text already stored in the FTS index. Pinning: `tests/test_semantic_index.py`, `tests/test_research_context.py`.
 
 - A locator must bind its own source bytes; never widen an invalid requested window. Pinning: `tests/test_material_span.py`.
 - The page-text cache that `tools/material_text.py` writes lives in `generated/.text-cache/`, a dot-folder so Obsidian neither loads nor watches its page files (ADR-020, 2026-11-20). The writer, every reader, the search index, the study fence and the validation cache take the name from `TEXT_CACHE_TOP_DIR` (`learning_os.domain.validation`). Pinning: `tests/test_arch_caches.py`.
@@ -45,6 +46,14 @@ and inclusive, on the exact `material://` file. A declared locator line span
 also bounds the quote. PDF evidence keeps its page fields; timestamped
 transcripts keep their window, video identity and grid checks and cannot use
 line ranges. All forms bind the registered digest and reject changed bytes.
+
+**Semantic index maintenance**
+
+Use `.venv/bin/python tools/build_material_semantic_index.py --status` to see the generation path, size, counts, identity freshness and offline verification. It loads no model and does no SQLite integrity check. Exit 0 means current and verified, 1 means stale, unverified or failed verification, and 2 means missing or invalid usage.
+
+Run `--verify` to check the newest generation against the verified page-text cache with the pinned tokenizer. It checks SQLite integrity, model and chunk identity, document membership, chunk layout, orphan rows, counts and vector validity without ONNX inference. The sidecar binds the result to the generation identity, file size and modification time. Re-run verification if you suspect damage that preserves these file stats.
+
+For a stale generation, refresh the text cache if needed, then run the ordinary build to reuse valid rows and embed changed documents. `--force` republishes even when the generation is current and still reuses verified rows. Use `--clean` when you need to re-embed every document. Every new generation must pass verification before publication. Search never rebuilds an index automatically.
 
 ## Pinning tests
 

@@ -51,7 +51,7 @@
     },
     "mode": {
       "type": "string",
-      "description": "retrieval mode (default: configured default)",
+      "description": "retrieval mode (default: configured default). Lexical tends to suit exact numbers, tables, equations, titles and names. Hybrid tends to suit exploratory or paraphrased wording and needs a current local semantic index.",
       "x-los-cli": {
         "flags": [
           "--mode"

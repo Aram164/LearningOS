@@ -39,6 +39,14 @@
     "primary_material_passages": {
       "type": "object",
       "additionalProperties": false,
+      "allOf": [
+        {"$ref": "https://learningos.local/schema/material-search.schema.json#/$defs/semanticAnswer"},
+        {
+          "if": {"required": ["requested_mode"]},
+          "then": {"required": ["semantic"]},
+          "else": {"not": {"required": ["semantic"]}}
+        }
+      ],
       "required": [
         "status",
         "reason",
@@ -106,6 +114,8 @@
             "runtime-missing"
           ]
         },
+        "requested_mode": {"enum": ["semantic", "hybrid"]},
+        "semantic": {"$ref": "https://learningos.local/schema/material-search.schema.json#/$defs/semantic"},
         "items": {
           "type": "array",
           "items": {

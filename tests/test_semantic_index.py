@@ -7,14 +7,19 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import build_material_search_index
 import build_material_semantic_index as builder
+import jsonschema
 import material_text
 import numpy as np
 import pytest
-from test_research_memory import BOOK, MLE_PDF, _setup_world
+from test_material_search import _validate_response
+from test_research_memory import BOOK, MLE_PDF, SRC, _setup_world
 
 from learning_os.store.materials import search_index as search
 from learning_os.store.materials import semantic_chunks as chunks
@@ -149,6 +154,8 @@ def test_reuses_exact_document_vectors_and_prunes_after_publication(cache):
     assert changed.encoded == 1
     assert metrics["reused_docs"] == 1 and metrics["reused_chunks"] == 1
     assert first != second and second.is_file() and not first.exists()
+    assert not semantic.verification_path(first).exists()
+    assert semantic.verification_path(second).is_file()
     assert semantic.open_semantic_index(cache)[0] == "current"
 
 
@@ -192,6 +199,185 @@ def test_semantic_unavailability_returns_the_same_lexical_hits(status, indexed_w
     assert fallback.retrieval_mode == "lexical-fallback"
     assert fallback.semantic_index_status == status
     assert fallback.observations_sha256 != lexical.observations_sha256
+    assert fallback.semantic == {"requested_mode": "hybrid"}
+    _validate_response(fallback.to_dict())
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+def test_coverage_counts_lexical_scope_and_embedded_pages(indexed_world, monkeypatch, mode):
+    root = indexed_world
+    cache_dir = semantic.text_cache_dir(root)
+    book_sha = hashlib.sha256((root.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    book_cache = cache_dir / book_sha
+    (book_cache / "pp-0003.txt").write_text("short page", encoding="utf-8")
+    record = book_cache / "index.json"
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    payload["pages_sha256"][2] = hashlib.sha256(b"short page").hexdigest()
+    record.write_text(json.dumps(payload), encoding="utf-8")
+    mle_sha = hashlib.sha256((root.parent / "materials" / MLE_PDF).read_bytes()).hexdigest()
+    (cache_dir / mle_sha / "pp-0011.txt").write_text("unverified cache entry", encoding="utf-8")
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+
+    answer = search.execute_search(root, "expected value", mode=mode, source_id=SRC).to_dict()
+    _validate_response(answer)
+    assert answer["semantic_index_status"] == "current"
+    assert answer["semantic"]["requested_mode"] == mode
+    assert answer["semantic"]["coverage"] == {
+        "documents_in_scope": 2, "documents_embedded": 1, "pages_in_scope": 15, "pages_embedded": 1,
+    }
+    scoped = search.execute_search(root, "expected value", mode=mode, material=MLE_PDF).to_dict()
+    _validate_response(scoped)
+    assert scoped["semantic"]["coverage"] == {
+        "documents_in_scope": 1, "documents_embedded": 0, "pages_in_scope": 12, "pages_embedded": 0,
+    }
+    lexical = search.execute_search(root, "expected value", mode="lexical", source_id=SRC).to_dict()
+    _validate_response(lexical)
+    assert "semantic" not in lexical
+    del answer["semantic"]
+    with pytest.raises(jsonschema.ValidationError):
+        _validate_response(answer)
+
+
+@pytest.mark.parametrize("rewrite_page_hash", [False, True])
+def test_changed_page_drops_its_entire_dense_document(indexed_world, monkeypatch, rewrite_page_hash):
+    root = indexed_world
+    embedder = HashEmbedder()
+    sha = hashlib.sha256((root.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    cache_dir = semantic.text_cache_dir(root) / sha
+    page = cache_dir / "pp-0001.txt"
+    original_hash = hashlib.sha256(page.read_bytes()).hexdigest()
+    long_page = page.read_bytes() + b" This fixture supplies enough tokens for another embedded page."
+    page.write_bytes(long_page)
+    index_record = cache_dir / "index.json"
+    long_hash = hashlib.sha256(long_page).hexdigest()
+    index_record.write_text(index_record.read_text().replace(original_hash, long_hash))
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    query = "expected value weights outcomes"
+    lexical = search.execute_search(root, query, mode="lexical", material=BOOK)
+    hybrid = search.execute_search(root, query, mode="hybrid", material=BOOK)
+    assert lexical.hits[0]["page"] == 1
+    assert hybrid.semantic["integrity"]["candidates_checked"] > 1
+    new_text = b"Edited cache text that was never embedded"
+    page.write_bytes(new_text)
+    if rewrite_page_hash:
+        stat = index_record.stat()
+        updated = index_record.read_text().replace(long_hash, hashlib.sha256(new_text).hexdigest())
+        index_record.write_text(updated)
+        os.utime(index_record, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    after = search.execute_search(root, query, mode="hybrid", material=BOOK)
+    assert after.semantic_index_status == "current"
+    assert after.semantic["integrity"] == {
+        "candidates_checked": hybrid.semantic["integrity"]["candidates_checked"],
+        "candidates_rejected": hybrid.semantic["integrity"]["candidates_checked"],
+        "offline": "verified",
+    }
+    assert after.hits and [
+        (hit["page"], hit["snippet"], hit["channels"]) for hit in after.hits
+    ] == [(hit["page"], hit["snippet"], ["lexical"]) for hit in lexical.hits]
+    assert after.observations_sha256 != hybrid.observations_sha256
+    _validate_response(after.to_dict())
+
+
+@pytest.mark.parametrize(("damage", "failed_check"), [
+    ("UPDATE chunks SET vec = ? WHERE chunk_id = 1", "vector_finite"),
+    ("UPDATE chunks SET vec = zeroblob(1536) WHERE chunk_id = 1", "vector_normalized"),
+    ("DELETE FROM chunks WHERE chunk_id = 1", "chunk_completeness_and_offsets"),
+    (f"UPDATE chunks SET sha256 = '{'c' * 64}' WHERE chunk_id = 1", "no_orphan_chunks"),
+    ("UPDATE chunks SET char_start = char_start + 1 WHERE chunk_id = 1", "chunk_completeness_and_offsets"),
+    (f"DELETE FROM docs WHERE sha256 = '{SHA_A}'", "document_membership"),
+])
+def test_verify_names_corrupt_generation_checks(cache, monkeypatch, capsys, damage, failed_check):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    intact = path.rename(cache.parent / path.name)
+    shutil.copyfile(intact, path)
+    with sqlite3.connect(path) as con:
+        args = (np.full(model.DIM, np.nan, dtype="<f4").tobytes(),) if "?" in damage else ()
+        con.execute(damage, args)
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(cache), "--verify"]) == 1
+    verify = json.loads(capsys.readouterr().out)
+    assert failed_check in verify["failed_checks"]
+    assert builder.main(["--root", str(cache), "--status"]) == 1
+    assert json.loads(capsys.readouterr().out)["offline"] == "failed"
+
+
+def test_reuse_rejects_bad_rows_and_clean_skips_valid_previous(cache, monkeypatch, capsys):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    with sqlite3.connect(path) as con:
+        con.execute("UPDATE chunks SET vec = zeroblob(1536) WHERE chunk_id = 1")
+    embedder = _CountingEmbedder()
+    rebuilt, result = builder.build_index(cache, embedder, force=True)
+    assert rebuilt == path
+    assert result["reuse_rejected_docs"] == result["reused_docs"] == embedder.encoded == 1
+    flags = ["--root", str(cache)]
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main([*flags, "--verify"]) == 0
+    assert json.loads(capsys.readouterr().out)["all_ok"]
+    monkeypatch.setattr(model, "verify_model_dir", lambda *_args, **_kwargs: None)
+    fresh = _CountingEmbedder()
+    monkeypatch.setattr(builder, "OnnxE5Embedder", lambda *_args, **_kwargs: fresh)
+    assert builder.main([*flags, "--clean"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["reused_docs"] == report["reuse_rejected_docs"] == 0
+    assert fresh.encoded == 2
+
+
+def test_failed_build_verification_preserves_the_old_generation(cache, monkeypatch):
+    first, _ = builder.build_index(cache, HashEmbedder())
+    sidecar = semantic.verification_path(first)
+    original = first.read_bytes(), sidecar.read_bytes()
+    _cache_page(cache, SHA_B, "another research result evaluates different methods on validation data")
+    embed_batch = builder._embed_batch
+
+    def unnormalized(batch, embedder):
+        return [(sha, page, start, end, bytes(len(vec))) for sha, page, start, end, vec
+                in embed_batch(batch, embedder)]
+
+    monkeypatch.setattr(builder, "_embed_batch", unnormalized)
+    with pytest.raises(ValueError, match="vector_normalized"):
+        builder.build_index(cache, HashEmbedder())
+    assert set(first.parent.iterdir()) == {first, sidecar, first.parent / ".build.lock"}
+    assert (first.read_bytes(), sidecar.read_bytes()) == original
+
+
+def test_status_and_verify_run_without_onnxruntime(cache):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    semantic.verification_path(path).unlink()
+    script = """
+import sys
+import build_material_semantic_index as builder
+from learning_os.store.materials.semantic_index import HashEmbedder
+builder.E5TokenCounter = lambda _: HashEmbedder()
+code = builder.main(sys.argv[1:])
+assert "onnxruntime" not in sys.modules
+raise SystemExit(code)
+"""
+    env = dict(os.environ, PYTHONPATH=str(Path(builder.__file__).parent))
+    for action, expected_code in [("--status", 1), ("--verify", 0), ("--status", 0)]:
+        proc = subprocess.run(
+            [sys.executable, "-c", script, "--root", str(cache), action],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        assert proc.returncode == expected_code, proc.stderr
+        output = json.loads(proc.stdout)
+        assert output["path"] == str(path)
+    assert output["offline"] == "verified" and output["documents"] == output["chunks"] == 2
+    assert output["size_bytes"] == path.stat().st_size
+
+
+def test_status_missing_stale_and_usage_exit_codes(cache, tmp_path, capsys):
+    assert builder.main(["--root", str(tmp_path / "empty"), "--status"]) == 2
+    assert json.loads(capsys.readouterr().out)["semantic_index_status"] == "missing"
+    builder.build_index(cache, HashEmbedder())
+    _cache_page(cache, SHA_A, "a different source exhibits previously undocumented outcome shifts")
+    assert builder.main(["--root", str(cache), "--status"]) == 1
+    assert json.loads(capsys.readouterr().out)["semantic_index_status"] == "stale"
+    with pytest.raises(SystemExit) as exc:
+        builder.main(["--status", "--clean"])
+    assert exc.value.code == 2
 
 
 def test_dense_only_live_scope_and_chunk_snippets(indexed_world, monkeypatch):

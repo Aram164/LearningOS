@@ -46,20 +46,24 @@ def _pinned_digest(path: Path, stat_key: tuple[int, int, int, int, int]) -> str:
     return _digest(path)
 
 
+def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> None:
+    try:
+        stat = path.stat()
+        if not path.is_file() or stat.st_size != size:
+            raise ModelUnavailable(f"{path.name}: expected {size} bytes, found {stat.st_size}")
+        key = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        actual = _digest(path) if full else _pinned_digest(path, key)
+    except OSError as exc:
+        raise ModelUnavailable(f"{path.name}: {exc}") from exc
+    if actual != expected:
+        raise ModelUnavailable(f"{path.name}: SHA-256 does not match the pinned artifact")
+
+
+def verify_tokenizer(directory: Path, full: bool = False) -> None:
+    _verify_artifact((directory / TOKENIZER_NAME).resolve(), TOKENIZER_SIZE, TOKENIZER_SHA256, full)
+
+
 def verify_model_dir(directory: Path, full: bool = False) -> None:
     """Check sizes and verify SHA-256 on first use and after artifact changes."""
-    for name, size, expected in (
-        (MODEL_NAME, MODEL_SIZE, MODEL_SHA256),
-        (TOKENIZER_NAME, TOKENIZER_SIZE, TOKENIZER_SHA256),
-    ):
-        path = (directory / name).resolve()
-        try:
-            stat = path.stat()
-            if not path.is_file() or stat.st_size != size:
-                raise ModelUnavailable(f"{name}: expected {size} bytes, found {stat.st_size}")
-            key = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            actual = _digest(path) if full else _pinned_digest(path, key)
-        except OSError as exc:
-            raise ModelUnavailable(f"{name}: {exc}") from exc
-        if actual != expected:
-            raise ModelUnavailable(f"{name}: SHA-256 does not match the pinned artifact")
+    _verify_artifact((directory / MODEL_NAME).resolve(), MODEL_SIZE, MODEL_SHA256, full)
+    verify_tokenizer(directory, full)

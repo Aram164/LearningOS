@@ -60,7 +60,9 @@ from learning_os.store.materials.resolution import (
 from learning_os.store.materials.semantic_index import (
     DensePage,
     SemanticStatus,
+    offline_verification,
     open_semantic_index,
+    verify_dense_pages,
 )
 from learning_os.store.materials.semantic_model import QUERY_PREFIX, ModelUnavailable, model_dir
 from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
@@ -721,6 +723,7 @@ class SearchResult:
     structure_coverage: dict[str, object] | None = None
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = "lexical"
     semantic_index_status: SemanticStatus | Literal["not-requested"] = "not-requested"
+    semantic: dict[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -751,6 +754,8 @@ class SearchResult:
         else:
             out["reason"] = self.reason
             out["message"] = self.message
+        if self.semantic is not None:
+            out["semantic"] = self.semantic
         return out
 
 
@@ -2292,22 +2297,41 @@ def _fused_pages(
 
 def _dense_candidates(
     repo_root: Path, query: str, allowed: set[str], dead: set[str],
-) -> tuple[SemanticStatus, list[DensePage], str | None]:
+    lexical_docs: Mapping[str, DocRecord],
+) -> tuple[SemanticStatus, list[DensePage], str | None, dict[str, object]]:
     status, index = open_semantic_index(repo_root)
     if index is None:
-        return status, [], None
+        return status, [], None, {}
     try:
         embedder = query_embedder(model_dir())
-        if not (allowed & index.docs) - dead:
-            return "current", [], index.identity
-        [vector] = embedder.embed([QUERY_PREFIX + query])
-        return "current", index.dense_pages(allowed, dead, vector, k=_FUSION_K), index.identity
+        eligible = allowed - dead
+        candidates: list[DensePage] = []
+        if eligible & index.docs.keys():
+            [vector] = embedder.embed([QUERY_PREFIX + query])
+            candidates = index.dense_pages(allowed, dead, vector, k=_FUSION_K)
+        dense = verify_dense_pages(get_text_cache_dir(repo_root), candidates, index.docs)
+        scoped_docs = eligible & lexical_docs.keys()
+        embedded_pages = index.embedded_pages()
+        embedded_counts = [embedded_pages.get(sha, 0) for sha in scoped_docs]
+        return "current", dense, index.identity, {
+            "coverage": {
+                "documents_in_scope": len(scoped_docs),
+                "documents_embedded": sum(count > 0 for count in embedded_counts),
+                "pages_in_scope": sum(lexical_docs[sha].pages_indexed for sha in scoped_docs),
+                "pages_embedded": sum(embedded_counts),
+            },
+            "integrity": {
+                "candidates_checked": len(candidates),
+                "candidates_rejected": len(candidates) - len(dense),
+                "offline": offline_verification(index.path, index.identity),
+            },
+        }
     except ModelUnavailable:
-        return "model-missing", [], None
+        return "model-missing", [], None, {}
     except (RuntimeUnavailable, ImportError):
-        return "runtime-missing", [], None
+        return "runtime-missing", [], None, {}
     except (OSError, sqlite3.Error, ValueError):
-        return "stale", [], None
+        return "stale", [], None, {}
 
 
 def _query_hits(
@@ -2428,7 +2452,7 @@ def _query_hits(
                 if snip_row and snip_row[0] is not None:
                     snippet_text = str(snip_row[0])
             elif best.dense is not None:
-                snippet_text = best.dense.snippet(repo_root)
+                snippet_text = best.dense.snippet
             doc_rec = reader.docs.get(sha)
             material_rel = (
                 (preferred_paths or {}).get(sha)
@@ -2515,6 +2539,7 @@ def execute_search(
     """
     clean_query = _validate_search_request(query, limit, offset)
     requested_mode = mode or DEFAULT_RETRIEVAL_MODE
+    semantic: dict[str, object] = {"requested_mode": requested_mode}
     fusion = FUSION if fusion is None else fusion
     expected_observations = None
     if offset:
@@ -2556,6 +2581,7 @@ def execute_search(
             reason=err.reason,
             message=err.message,
             query=clean_query,
+            semantic=semantic if requested_mode != "lexical" else None,
         )
 
     try:
@@ -2614,10 +2640,11 @@ def execute_search(
         dense: list[DensePage] = []
         semantic_identity = None
         if requested_mode != "lexical":
-            semantic_status, dense, semantic_identity = _dense_candidates(
+            semantic_status, dense, semantic_identity, detail = _dense_candidates(
                 repo_root, clean_query, set(reader.docs) if allowed_shas is None else allowed_shas,
-                effective_dead,
+                effective_dead, reader.docs,
             )
+            semantic.update(detail)
             if semantic_status != "current":
                 retrieval_mode = "lexical-fallback"
 
@@ -2650,6 +2677,11 @@ def execute_search(
             "expansion": [list(names), list(expanded_concepts)],
             "routes": sorted(live.route_sha_to_path.items()),
         }
+        if requested_mode != "lexical":
+            observations["dense_candidates"] = [
+                (page.sha256, page.page_no, page.char_start, page.char_end, page.score)
+                for page in dense
+            ]
 
         freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
         coverage = _build_coverage_block(
@@ -2696,6 +2728,7 @@ def execute_search(
                     reason=err.reason,
                     message=err.message,
                     query=clean_query,
+                    semantic={"requested_mode": requested_mode} if requested_mode != "lexical" else None,
                 )
 
         observations["grouping"] = grouping_digest
@@ -2718,6 +2751,7 @@ def execute_search(
             observations_sha256=observed_digest,
             retrieval_mode=retrieval_mode,
             semantic_index_status=semantic_status,
+            semantic=semantic if requested_mode != "lexical" else None,
             # Over the documents this answer searched, not the whole index.
             structure_coverage=reader.structure_coverage(
                 allowed_shas

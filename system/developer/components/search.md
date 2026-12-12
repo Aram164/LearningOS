@@ -28,7 +28,10 @@ Used by: `operation-handlers`.
 materials only; video transcripts, notebooks and scanned pages are not
 searched. `--source` and `--material` narrow that search to one registered
 source or one PDF, ranking only inside the scope and reporting what the scope
-could not cover. The learner's own notes are searched over their full bodies with
+could not cover. Both `material-search` and `research-context` accept `--mode`
+for material passage retrieval. Non-lexical requests disclose the requested mode
+and, when current, the semantic scope coverage and integrity described in
+[materials](materials.md). The learner's own notes are searched over their full bodies with
 `search QUERY --type note --content`.
 
 ## Pinning tests

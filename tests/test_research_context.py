@@ -7,11 +7,13 @@ import shutil
 from pathlib import Path
 
 import build_material_search_index as builder
+import build_material_semantic_index as semantic_builder
 import material_text
 import pytest
 import yaml
 from test_research_memory import (
     BOOK,
+    MLE_PDF,
     NOW,
     OTHER_BOOK,
     SRC,
@@ -27,8 +29,10 @@ from learning_os.app.context import OpContext
 from learning_os.app.handlers.research_context import research_context
 from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.gateway import research_broker_context
-from learning_os.store.contracts.json_schema import validate_contract
+from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
+from learning_os.store.materials import search_index
 from learning_os.store.materials.research_store import ResearchStore
+from learning_os.store.materials.semantic_index import HashEmbedder, text_cache_dir
 from learning_os.store.private_journal import canonical_json_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +62,52 @@ def _read(world: Path, *flags: str) -> dict:
     answer = _ok(_los(world, "research-context", QUERY, *flags, "--json"))
     validate_contract(ROOT, "research-context.schema.json", answer)
     return answer
+
+
+def test_context_default_and_explicit_lexical_are_byte_identical(indexed_world):
+    default = _los(indexed_world, "research-context", QUERY, "--json")
+    lexical = _los(indexed_world, "research-context", QUERY, "--mode", "lexical", "--json")
+    answer = _ok(default)
+    assert _ok(lexical) == answer
+    assert lexical.stdout == default.stdout
+    validate_contract(ROOT, "research-context.schema.json", answer)
+    bucket = answer["primary_material_passages"]
+    assert bucket["retrieval_mode"] == "lexical"
+    assert "semantic" not in bucket and "requested_mode" not in bucket
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+def test_context_nonlexical_passages_use_the_requested_mode(indexed_world, monkeypatch, mode):
+    embedder = HashEmbedder()
+    semantic_builder.build_index(indexed_world, embedder)
+    monkeypatch.setattr(search_index, "query_embedder", lambda _: embedder)
+    ctx = OpContext(indexed_world, "research.context", "cli", "query", None)
+    answer = research_context(ctx, {"query": QUERY, "mode": mode, "source": SRC}).payload
+    bucket = answer["primary_material_passages"]
+    assert bucket["retrieval_mode"] == mode and bucket["requested_mode"] == mode
+    assert bucket["semantic_index_status"] == "current"
+    assert bucket["semantic"]["requested_mode"] == mode
+    assert bucket["semantic"]["coverage"]["documents_in_scope"] == 2
+    assert bucket["semantic"]["integrity"]["offline"] == "verified"
+    assert {item["material"] for item in bucket["items"]} == {BOOK, MLE_PDF}
+    validate_contract(ROOT, "research-context.schema.json", answer)
+    del bucket["semantic"]
+    with pytest.raises(ContractValidationError):
+        validate_contract(ROOT, "research-context.schema.json", answer)
+
+
+@pytest.mark.parametrize("status", ["missing", "stale"])
+def test_context_hybrid_falls_back_to_the_lexical_passages(indexed_world, status):
+    if status == "stale":
+        semantic_builder.build_index(indexed_world, HashEmbedder())
+        next(text_cache_dir(indexed_world).glob("*/index.json")).write_text("{}", encoding="utf-8")
+    flags = ("--source", SRC, "--budget-chars", "20000")
+    lexical = _read(indexed_world, *flags)["primary_material_passages"]
+    hybrid = _read(indexed_world, *flags, "--mode", "hybrid")["primary_material_passages"]
+    assert hybrid["items"] and hybrid["items"] == lexical["items"]
+    assert hybrid["retrieval_mode"] == "lexical-fallback"
+    assert hybrid["semantic_index_status"] == status
+    assert hybrid["semantic"] == {"requested_mode": "hybrid"}
 
 
 def _digest(slug: str) -> str:

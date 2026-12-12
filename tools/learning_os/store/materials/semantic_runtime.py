@@ -15,6 +15,7 @@ from learning_os.store.materials.semantic_model import (
     TOKENIZER_NAME,
     TRUNCATION,
     verify_model_dir,
+    verify_tokenizer,
 )
 
 if TYPE_CHECKING:
@@ -24,6 +25,24 @@ if TYPE_CHECKING:
 
 class RuntimeUnavailable(RuntimeError):
     """Optional dependencies are missing or the model could not run."""
+
+
+class E5TokenCounter:
+    """Count pinned E5 tokens and offsets without loading the inference runtime."""
+
+    def __init__(self, directory: Path) -> None:
+        verify_tokenizer(directory)
+        try:
+            tokenizers = importlib.import_module("tokenizers")
+            self.tokenizer = tokenizers.Tokenizer.from_file(str(directory / TOKENIZER_NAME))
+            self.tokenizer.no_truncation()
+            self.tokenizer.no_padding()
+        except Exception as exc:
+            raise RuntimeUnavailable(f"cannot initialize E5 tokenizer: {exc}") from exc
+
+    def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+        encoding = self.tokenizer.encode(text, add_special_tokens=False)
+        return cast("list[int]", encoding.ids), cast("list[tuple[int, int]]", encoding.offsets)
 
 
 class OnnxE5Embedder:
@@ -41,9 +60,7 @@ class OnnxE5Embedder:
                 raise RuntimeUnavailable("E5 tokenizer has no padding token")
             self.tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
             # Offset counting must see page tokens beyond the inference window.
-            self.counter = tokenizers.Tokenizer.from_file(tokenizer_path)
-            self.counter.no_truncation()
-            self.counter.no_padding()
+            self.counter = E5TokenCounter(directory)
             options = ort.SessionOptions()
             options.intra_op_num_threads = threads
             self.session = ort.InferenceSession(
@@ -57,8 +74,7 @@ class OnnxE5Embedder:
             raise RuntimeUnavailable(f"cannot initialize E5: {exc}") from exc
 
     def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
-        encoding = self.counter.encode(text, add_special_tokens=False)
-        return cast("list[int]", encoding.ids), cast("list[tuple[int, int]]", encoding.offsets)
+        return self.counter.encode(text)
 
     def embed(self, texts: Sequence[str]) -> NDArray[np.float32]:
         numpy = self.numpy

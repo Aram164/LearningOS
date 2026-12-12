@@ -10,7 +10,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 SemanticStatus = Literal["current", "missing", "stale", "model-missing", "runtime-missing"]
+OfflineVerification = Literal["verified", "unverified", "failed"]
 GENERATION_PREFIX = f"vec-e5small-{model.MODEL_REVISION[:8]}-"
 VECTOR_BYTES = model.DIM * 4
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
@@ -157,6 +158,17 @@ def cache_documents(cache_dir: Path, stats: Mapping[str, tuple[int, int]]) -> li
     return docs
 
 
+def bound_page_hashes(cache_dir: Path, sha: str, pages_digest: str) -> list[str] | None:
+    record = cache_index(cache_dir, sha)
+    if record is None or record.get("extractor") != CACHE_EXTRACTOR:
+        return None
+    hashes = record.get("pages_sha256")
+    if (not isinstance(hashes, list) or type(record.get("pages")) is not int
+            or record["pages"] != len(hashes) or _digest(hashes) != pages_digest):
+        return None
+    return hashes
+
+
 def generation_files(base_dir: Path) -> list[Path]:
     if not base_dir.is_dir() or base_dir.is_symlink():
         return []
@@ -181,6 +193,31 @@ def read_generation(path: Path) -> Iterator[sqlite3.Connection]:
         con.close()
 
 
+def verification_path(generation: Path) -> Path:
+    identity_prefix = generation.stem.removeprefix(GENERATION_PREFIX)
+    return generation.with_name(f"verified-{identity_prefix}.json")
+
+
+def offline_verification(generation: Path, identity: str) -> OfflineVerification:
+    sidecar = verification_path(generation)
+    try:
+        if sidecar.is_symlink():
+            return "unverified"
+        result = json.loads(sidecar.read_text(encoding="utf-8"))
+        stat = generation.stat()
+    except (OSError, ValueError):
+        return "unverified"
+    if (not isinstance(result, dict) or result.get("identity") != identity
+            or result.get("generation_size") != stat.st_size
+            or result.get("generation_mtime_ns") != stat.st_mtime_ns):
+        return "unverified"
+    if result.get("all_ok") is True:
+        return "verified"
+    if result.get("all_ok") is False:
+        return "failed"
+    return "unverified"
+
+
 @dataclass(frozen=True)
 class DensePage:
     sha256: str
@@ -188,14 +225,46 @@ class DensePage:
     char_start: int
     char_end: int
     score: float
+    verified_text: str = field(default="", repr=False, compare=False)
 
-    def snippet(self, repo_root: Path) -> str:
-        path = cache_page_path(text_cache_dir(repo_root), self.sha256, self.page_no)
-        try:
-            text = policy.collapse_page(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError):
-            return ""
+    @property
+    def snippet(self) -> str:
+        text = policy.collapse_page(self.verified_text)
         return text[self.char_start:min(self.char_end, self.char_start + 200)]
+
+
+def _verified_page_text(
+    cache_dir: Path, candidate: DensePage, hashes: list[str] | None,
+) -> str | None:
+    if hashes is None or not 1 <= candidate.page_no <= len(hashes):
+        return None
+    path = cache_page_path(cache_dir, candidate.sha256, candidate.page_no)
+    try:
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != hashes[candidate.page_no - 1]:
+            return None
+        return data.decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def verify_dense_pages(
+    cache_dir: Path, candidates: Sequence[DensePage], document_digests: Mapping[str, str],
+) -> list[DensePage]:
+    """Drop every candidate from a rejected document and reuse the exact verified snippet bytes."""
+    hashes: dict[str, list[str] | None] = {}
+    rejected: set[str] = set()
+    verified = []
+    for candidate in candidates:
+        sha = candidate.sha256
+        if sha not in hashes:
+            hashes[sha] = bound_page_hashes(cache_dir, sha, document_digests[sha])
+        text = _verified_page_text(cache_dir, candidate, hashes[sha])
+        if text is None:
+            rejected.add(sha)
+            continue
+        verified.append(replace(candidate, verified_text=text))
+    return [candidate for candidate in verified if candidate.sha256 not in rejected]
 
 
 @dataclass(frozen=True)
@@ -221,13 +290,16 @@ class SemanticIndex:
     path: Path
     mtime_ns: int
     identity: str
-    docs: frozenset[str]
+    docs: Mapping[str, str]
+
+    def embedded_pages(self) -> Mapping[str, int]:
+        return _embedded_pages(self.path, self.mtime_ns)
 
     def _matrices(self, allowed: set[str], dead: set[str]) -> list[tuple[str, _DocumentMatrix]]:
         import numpy as np
 
         cache = _matrix_cache(self.path, self.mtime_ns)
-        eligible = (allowed & self.docs) - dead
+        eligible = (allowed & self.docs.keys()) - dead
         with cache.lock:
             missing = eligible - cache.loaded
             if missing:
@@ -270,13 +342,24 @@ class SemanticIndex:
 @lru_cache(maxsize=1)
 def _index_header(
     path: Path, mtime_ns: int,
-) -> tuple[dict[str, str], CacheStats, frozenset[str]]:
+) -> tuple[dict[str, str], CacheStats, dict[str, str]]:
     with read_generation(path) as con:
         meta = {str(key): str(value) for key, value in con.execute("SELECT key, value FROM meta")}
         stats = {str(sha): (int(size), int(mtime))
                  for sha, size, mtime in con.execute("SELECT sha256, size, mtime_ns FROM cache_records")}
-        docs = frozenset(str(sha) for (sha,) in con.execute("SELECT sha256 FROM docs"))
+        docs = dict(con.execute("SELECT sha256, pages_sha256_digest FROM docs"))
     return meta, stats, docs
+
+
+@lru_cache(maxsize=1)
+def _embedded_pages(path: Path, mtime_ns: int) -> dict[str, int]:
+    with read_generation(path) as con:
+        return dict(con.execute("SELECT sha256, COUNT(DISTINCT page_no) FROM chunks GROUP BY sha256"))
+
+
+def generation_metadata(path: Path) -> Mapping[str, str]:
+    meta, _, _ = _index_header(path, path.stat().st_mtime_ns)
+    return meta
 
 
 @lru_cache(maxsize=1)

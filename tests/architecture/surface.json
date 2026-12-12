@@ -7948,6 +7948,23 @@
    },
    {
     "action": "store",
+    "choices": [
+     "hybrid",
+     "lexical",
+     "semantic"
+    ],
+    "default_repr": "None",
+    "dest": "mode",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--mode"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
     "choices": null,
     "default_repr": "None",
     "dest": "source",
@@ -11435,7 +11452,7 @@
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
   "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
-  "material.search.schema.json": "aa93e29bc7b2466af8fd2b474913b7a9543e3676e02939791bd86b2ff7c27604",
+  "material.search.schema.json": "71e20728293ea9fe143ec93d6237782d29ffa82656b2756bc0b9693c206a7753",
   "material.span.schema.json": "3d51722b76fb6d7e999a4a7ee7b4c0a318207c2c8c4e47d21975a88040475244",
   "material.study-span.schema.json": "1319ccf1d553611eb5435fcf06c6984806dd495e4d2729e61e1674973311f262",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",
@@ -11467,7 +11484,7 @@
   "related.read.schema.json": "f2cc3a2dfb29d5259e3e92e61bd3138de7bd78395d765bf61a417312508bb10c",
   "repository.validate.schema.json": "ae2e47618d9bd5229f6bedeb2a6b45db14b15fb8e71fe117e7ac8f94278f03bd",
   "research.capture.schema.json": "aa18f826317fc0fd8a2b3ca8fe7eaa189d48f8092baedeb365106fd2557b0a81",
-  "research.context.schema.json": "3ac1d2980728fef71b5d3e59cfe0daa55b12a852c5a41f29ddd0a1bb383f1d95",
+  "research.context.schema.json": "4306ed1fff3c78936fdc16f4aa73ac8ebc1a563b040ec386b87054ced9c20e1b",
   "research.inspect.schema.json": "ce3fe696d085197b92768db6e1494f46d557bdfb95b91a2e0d48b73426ae81b6",
   "research.recover.schema.json": "f71d52910e336eae8855202fa7beaa5eec7858107e0bdf35550da245d9e04158",
   "research.search.schema.json": "ce336e039c149406ab3d41f49481c7bc6da3de7e1cb82d33e8639065540b36d8",

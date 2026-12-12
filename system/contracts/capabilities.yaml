@@ -183,7 +183,7 @@ queries:
     - read-only; touches no repository file and mutates no canonical data
     - queries a disposable, self-describing read-only index of the page-text cache opened in mode=ro
     - normalizes queries with Unicode NFC and casefold before tokenization; refuses empty, punctuation-only, overlong (>500 chars or >32 terms), and out-of-range offset/limit requests
-    - ranks candidates deterministically by BM25 tier (exact phrase, stopword-filtered AND, stopword-filtered OR) and breaks ties by (rank, sha256, page_no); reports has_more pagination
+    - lexical ranks candidates deterministically by BM25 tier (exact phrase, stopword-filtered AND, stopword-filtered OR) and breaks ties by (rank, sha256, page_no); reports has_more pagination
     - a query equal to a registered concept label or alias also searches that concept's other registered names in the phrase and AND tiers, ranked together, and reports them in expansion
     - groups candidate pages by the PDF outline section that owns them (digest-keyed generated/material-outlines/ cache); a document's pages without a section form one explicit unsectioned group with its reason; each hit is one group at its best page, listing its matched pages and a span_pages range of at most 20 pages
     - limit and offset count groups over one fixed scan of at most 1000 candidate pages, so a group never moves between result pages; scan_truncated reports a capped scan
@@ -198,6 +198,7 @@ queries:
     - a scoped hit names a scope-consistent physical path for material and material_reference, and recommends a span_reference only when a single-file binding resolves to a file inside the requested scope; every binding row names its own physical path, so content-equivalent bindings of other files stay visible as what they are
     - every ok response carries observations_sha256 over the index fingerprint, the query, the filters, the scope member states, the effective allowed and dead digests and the preferred paths; continuing past offset 0 requires it and a changed observation refuses with exit 3 instead of serving a shifted window
     - discloses text-cache freshness (matches_text_cache and changed_shas) and corpus coverage (documents without text, excluded cache entries, unindexed route materials, and scope_complete) on every ok response; reports unavailable only for index_missing, index_corrupt, or index_incompatible
+    - mode accepts lexical, semantic and hybrid; unavailable semantic retrieval falls back to lexical with its status; non-lexical requests disclose semantic scope coverage and candidate and offline integrity when the semantic index is current
     - hits carry at most three layout blocks (table, figure, algorithm, statement, heading) on the best page and block_attribution layout-heuristic; ok answers carry structure_coverage over the searched documents; block labels never feed claim admission or evidence status
     - source eligibility and live material freshness constrain both retrieval channels before ranking
     - explicit semantic and hybrid modes fall back to lexical retrieval when their local index, model or runtime is unavailable; ok answers expose retrieval_mode and semantic_index_status and hits disclose their channels
@@ -296,6 +297,7 @@ queries:
     schema: system/schema/research-context.schema.json
     invariants:
     - validates query, budget and registered scope IDs before any search; source and unit constrain primary material passages before ranking
+    - mode controls primary material passages as in material-search; non-lexical requests disclose the requested mode, lexical fallback status when needed, and semantic scope coverage and integrity when the semantic index is current
     - reads private observations only within the research broker's delegated workspaces and the requested workspace; pending recovery yields an empty observation bucket
     - uses canonical note contexts for workspace scoping and counts claim-owning notes without contexts; computes claim status from stored admission records and inventory freshness without opening a PDF, and reports contradictions pinned to a claim's current digest apart from historical ones
     - bounded concept neighbours and query overlap rank candidates only and carry no evidence of scientific support
