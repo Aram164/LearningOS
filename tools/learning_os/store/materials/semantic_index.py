@@ -10,7 +10,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import groupby
 from pathlib import Path
@@ -35,6 +35,7 @@ SemanticStatus = Literal["current", "missing", "stale", "model-missing", "runtim
 OfflineVerification = Literal["verified", "unverified", "failed"]
 GENERATION_PREFIX = f"vec-e5small-{model.MODEL_REVISION[:8]}-"
 VECTOR_BYTES = model.DIM * 4
+VERIFIER_POLICY_VERSION = "semantic-verification-v1"
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _GENERATION = re.compile(re.escape(GENERATION_PREFIX) + r"[a-f0-9]{16}\.sqlite3\Z")
 CacheStats = dict[str, tuple[int, int]]
@@ -198,18 +199,40 @@ def verification_path(generation: Path) -> Path:
     return generation.with_name(f"verified-{identity_prefix}.json")
 
 
-def offline_verification(generation: Path, identity: str) -> OfflineVerification:
+@dataclass(frozen=True)
+class GenerationStat:
+    generation_device: int
+    generation_inode: int
+    generation_size: int
+    generation_mtime_ns: int
+    generation_ctime_ns: int
+
+    @classmethod
+    def read(cls, path: Path) -> GenerationStat:
+        stat = path.stat()
+        return cls(stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def offline_verification(
+    generation: Path, identity: str, expected_stat: GenerationStat | None = None,
+) -> OfflineVerification:
+    """Report a prior verification bound to the current file stat and policy."""
     sidecar = verification_path(generation)
     try:
         if sidecar.is_symlink():
             return "unverified"
         result = json.loads(sidecar.read_text(encoding="utf-8"))
-        stat = generation.stat()
+        stat = GenerationStat.read(generation)
     except (OSError, ValueError):
         return "unverified"
+    if expected_stat is not None and stat != expected_stat:
+        return "unverified"
     if (not isinstance(result, dict) or result.get("identity") != identity
-            or result.get("generation_size") != stat.st_size
-            or result.get("generation_mtime_ns") != stat.st_mtime_ns):
+            or result.get("verifier_policy_version") != VERIFIER_POLICY_VERSION
+            or any(result.get(key) != value for key, value in asdict(stat).items())):
+        return "unverified"
+    digest = result.get("generation_sha256")
+    if not isinstance(digest, str) or not _SHA.fullmatch(digest):
         return "unverified"
     if result.get("all_ok") is True:
         return "verified"
@@ -250,7 +273,7 @@ def _verified_page_text(
 
 def verify_dense_pages(
     cache_dir: Path, candidates: Sequence[DensePage], document_digests: Mapping[str, str],
-) -> list[DensePage]:
+) -> tuple[list[DensePage], int]:
     """Drop every candidate from a rejected document and reuse the exact verified snippet bytes."""
     hashes: dict[str, list[str] | None] = {}
     rejected: set[str] = set()
@@ -264,7 +287,7 @@ def verify_dense_pages(
             rejected.add(sha)
             continue
         verified.append(replace(candidate, verified_text=text))
-    return [candidate for candidate in verified if candidate.sha256 not in rejected]
+    return [candidate for candidate in verified if candidate.sha256 not in rejected], len(rejected)
 
 
 @dataclass(frozen=True)
@@ -281,24 +304,24 @@ class _MatrixCache:
 
 
 @lru_cache(maxsize=1)
-def _matrix_cache(path: Path, mtime_ns: int) -> _MatrixCache:
+def _matrix_cache(path: Path, generation_stat: GenerationStat) -> _MatrixCache:
     return _MatrixCache()
 
 
 @dataclass(frozen=True)
 class SemanticIndex:
     path: Path
-    mtime_ns: int
+    generation_stat: GenerationStat
     identity: str
     docs: Mapping[str, str]
 
     def embedded_pages(self) -> Mapping[str, int]:
-        return _embedded_pages(self.path, self.mtime_ns)
+        return _embedded_pages(self.path, self.generation_stat)
 
     def _matrices(self, allowed: set[str], dead: set[str]) -> list[tuple[str, _DocumentMatrix]]:
         import numpy as np
 
-        cache = _matrix_cache(self.path, self.mtime_ns)
+        cache = _matrix_cache(self.path, self.generation_stat)
         eligible = (allowed & self.docs.keys()) - dead
         with cache.lock:
             missing = eligible - cache.loaded
@@ -341,7 +364,7 @@ class SemanticIndex:
 
 @lru_cache(maxsize=1)
 def _index_header(
-    path: Path, mtime_ns: int,
+    path: Path, generation_stat: GenerationStat,
 ) -> tuple[dict[str, str], CacheStats, dict[str, str]]:
     with read_generation(path) as con:
         meta = {str(key): str(value) for key, value in con.execute("SELECT key, value FROM meta")}
@@ -352,13 +375,13 @@ def _index_header(
 
 
 @lru_cache(maxsize=1)
-def _embedded_pages(path: Path, mtime_ns: int) -> dict[str, int]:
+def _embedded_pages(path: Path, generation_stat: GenerationStat) -> dict[str, int]:
     with read_generation(path) as con:
         return dict(con.execute("SELECT sha256, COUNT(DISTINCT page_no) FROM chunks GROUP BY sha256"))
 
 
 def generation_metadata(path: Path) -> Mapping[str, str]:
-    meta, _, _ = _index_header(path, path.stat().st_mtime_ns)
+    meta, _, _ = _index_header(path, GenerationStat.read(path))
     return meta
 
 
@@ -376,7 +399,7 @@ def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex 
         if not paths:
             return "missing", None
         path = paths[0]
-        stamp = path.stat().st_mtime_ns
+        stamp = GenerationStat.read(path)
         meta, recorded, docs = _index_header(path, stamp)
         identity = meta["identity"]
         model_chunk = _digest(encoder_policy())
@@ -386,6 +409,8 @@ def open_semantic_index(repo_root: Path) -> tuple[SemanticStatus, SemanticIndex 
         cache_dir = text_cache_dir(repo_root)
         live = cache_stats(cache_dir)
         if live != recorded and _changed_identity(cache_dir, tuple(sorted(live.items())), model_chunk) != identity:
+            return "stale", None
+        if GenerationStat.read(path) != stamp:
             return "stale", None
         return "current", SemanticIndex(path, stamp, identity, docs)
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError):

@@ -177,6 +177,125 @@ def test_contended_build_returns_exit_3(cache, monkeypatch):
     assert semantic.generation_files(base) == []
 
 
+def test_standalone_verify_contends_on_the_build_lock(cache, monkeypatch):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    sidecar = semantic.verification_path(path)
+    original = sidecar.read_bytes()
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: pytest.fail("verify loaded past the build lock"))
+    with (path.parent / ".build.lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert builder.main(["--root", str(cache), "--verify"]) == 3
+    assert sidecar.read_bytes() == original
+
+
+@pytest.mark.parametrize("change", ["policy", "digest", "identity", "same-mtime-edit", "same-name-replacement"])
+def test_verification_record_binds_policy_and_database_identity(cache, change):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    sidecar = semantic.verification_path(path)
+    recorded = json.loads(sidecar.read_text())
+    stat = path.stat()
+    expected_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert recorded["generation_sha256"] == expected_digest
+    assert recorded["verifier_policy_version"] == semantic.VERIFIER_POLICY_VERSION
+    assert recorded["generation_inode"] == stat.st_ino
+    assert recorded["generation_device"] == stat.st_dev
+    assert recorded["generation_ctime_ns"] == stat.st_ctime_ns
+    assert semantic.offline_verification(path, metrics["identity"]) == "verified"
+
+    if change == "same-name-replacement":
+        replacement = path.with_suffix(".replacement")
+        shutil.copy2(path, replacement)
+        replacement.replace(path)
+        assert path.stat().st_ino != stat.st_ino
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest
+    elif change == "same-mtime-edit":
+        with sqlite3.connect(path) as con:
+            con.execute("UPDATE chunks SET vec = zeroblob(1536) WHERE chunk_id = 1")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        assert path.stat().st_ctime_ns != stat.st_ctime_ns
+        assert hashlib.sha256(path.read_bytes()).hexdigest() != expected_digest
+    else:
+        key, value = {
+            "policy": ("verifier_policy_version", "other-policy"),
+            "digest": ("generation_sha256", None),
+            "identity": ("identity", SHA_A),
+        }[change]
+        recorded[key] = value
+        sidecar.write_text(json.dumps(recorded))
+    assert path.stat().st_size == stat.st_size and path.stat().st_mtime_ns == stat.st_mtime_ns
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+    code, status = builder._status(cache)
+    assert code == 1 and status["offline"] == "unverified"
+    assert status["semantic_index_status"] == "current"
+
+
+def test_verify_holds_the_lock_through_sidecar_publication(cache, monkeypatch):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    select_generation = builder.generation_files
+    write_sidecar = builder.atomic_write_text_exclusive
+
+    def assert_locked():
+        with (path.parent / ".build.lock").open("rb") as contender:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def select_under_lock(base_dir):
+        assert_locked()
+        return select_generation(base_dir)
+
+    def write_under_lock(*args, **kwargs):
+        assert_locked()
+        return write_sidecar(*args, **kwargs)
+
+    monkeypatch.setattr(builder, "generation_files", select_under_lock)
+    monkeypatch.setattr(builder, "atomic_write_text_exclusive", write_under_lock)
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(cache), "--verify"]) == 0
+
+
+def test_interrupted_publication_cannot_reuse_same_name_verification(cache, monkeypatch):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    sidecar = semantic.verification_path(path)
+    original = sidecar.read_bytes()
+    old_stat = path.stat()
+
+    def interrupt_sidecar(_path, *_args, **_kwargs):
+        assert path.stat().st_ino != old_stat.st_ino
+        os.utime(path, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "atomic_write_text_exclusive", interrupt_sidecar)
+        with pytest.raises(KeyboardInterrupt):
+            builder.build_index(cache, HashEmbedder(), clean=True)
+    assert semantic.generation_files(path.parent) == [path]
+    assert sidecar.read_bytes() == original
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(cache), "--verify"]) == 0
+    assert semantic.offline_verification(path, metrics["identity"]) == "verified"
+
+
+def test_verify_refuses_database_replaced_during_its_checks(cache, monkeypatch):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    sidecar = semantic.verification_path(path)
+    original = sidecar.read_bytes()
+    verify = builder.verify_generation
+
+    def replace_after_checks(generation, *args, **kwargs):
+        report = verify(generation, *args, **kwargs)
+        replacement = generation.with_suffix(".replacement")
+        shutil.copy2(generation, replacement)
+        replacement.replace(generation)
+        return report
+
+    monkeypatch.setattr(builder, "verify_generation", replace_after_checks)
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(cache), "--verify"]) == 1
+    assert sidecar.read_bytes() == original
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+
+
 @pytest.mark.parametrize("status", ["missing", "stale", "model-missing", "runtime-missing"])
 def test_semantic_unavailability_returns_the_same_lexical_hits(status, indexed_world, monkeypatch):
     root = indexed_world
@@ -272,6 +391,7 @@ def test_changed_page_drops_its_entire_dense_document(indexed_world, monkeypatch
     assert after.semantic["integrity"] == {
         "candidates_checked": hybrid.semantic["integrity"]["candidates_checked"],
         "candidates_rejected": hybrid.semantic["integrity"]["candidates_checked"],
+        "documents_rejected": 1,
         "offline": "verified",
     }
     assert after.hits and [
@@ -279,6 +399,55 @@ def test_changed_page_drops_its_entire_dense_document(indexed_world, monkeypatch
     ] == [(hit["page"], hit["snippet"], ["lexical"]) for hit in lexical.hits]
     assert after.observations_sha256 != hybrid.observations_sha256
     _validate_response(after.to_dict())
+
+
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+def test_failed_offline_verification_prevents_dense_scoring(indexed_world, monkeypatch, mode):
+    root = indexed_world
+    path, _ = builder.build_index(root, HashEmbedder())
+    with sqlite3.connect(path) as con:
+        con.execute("UPDATE chunks SET vec = zeroblob(1536) WHERE chunk_id = 1")
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(root), "--verify"]) == 1
+    monkeypatch.setattr(search, "query_embedder", lambda _: pytest.fail("opened model for known-invalid index"))
+    monkeypatch.setattr(semantic.SemanticIndex, "dense_pages", lambda *_a, **_kw: pytest.fail("scored invalid index"))
+    lexical = search.execute_search(root, "expected value", mode="lexical")
+    after = search.execute_search(root, "expected value", mode=mode)
+    assert after.retrieval_mode == "lexical-fallback" and after.hits == lexical.hits
+    assert after.semantic_index_status == "current"
+    assert after.semantic["fallback_reason"] == "verification-failed"
+    assert after.semantic["integrity"] == {
+        "candidates_checked": 0, "candidates_rejected": 0, "documents_rejected": 0, "offline": "failed",
+    }
+    _validate_response(after.to_dict())
+
+
+def test_unverified_generation_still_supports_dense_retrieval(indexed_world, monkeypatch):
+    embedder = HashEmbedder()
+    path, _ = builder.build_index(indexed_world, embedder)
+    semantic.verification_path(path).unlink()
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    result = search.execute_search(indexed_world, "expected value", mode="hybrid")
+    assert result.retrieval_mode == "hybrid"
+    assert result.semantic["integrity"]["offline"] == "unverified"
+    assert result.semantic["integrity"]["candidates_checked"] > 0
+    _validate_response(result.to_dict())
+
+
+@pytest.mark.parametrize("shape, value", [((2, model.DIM), 1), ((1, model.DIM - 1), 1),
+                                          ((1, model.DIM), np.nan), ((1, model.DIM), np.inf)])
+def test_bad_query_vectors_fall_back_before_dense_scoring(indexed_world, monkeypatch, shape, value):
+    root = indexed_world
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(embedder, "embed", lambda _texts: np.full(shape, value, dtype=np.float32))
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    monkeypatch.setattr(semantic.SemanticIndex, "dense_pages", lambda *_a, **_kw: pytest.fail("scored invalid vector"))
+    answer = search.execute_search(root, "expected value", mode="hybrid")
+    assert answer.retrieval_mode == "lexical-fallback" and answer.semantic_index_status == "current"
+    assert answer.semantic["fallback_reason"] == "invalid-query-embedding"
+    assert answer.semantic["integrity"]["candidates_checked"] == 0
+    _validate_response(answer.to_dict())
 
 
 @pytest.mark.parametrize(("damage", "failed_check"), [

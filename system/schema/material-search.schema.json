@@ -683,9 +683,13 @@
       "required": ["requested_mode"],
       "properties": {
         "requested_mode": {"enum": ["semantic", "hybrid"]},
+        "fallback_reason": {
+          "enum": ["verification-failed", "invalid-query-embedding"],
+          "description": "Why dense retrieval was excluded despite an available generation."
+        },
         "coverage": {
           "type": "object",
-          "description": "Coverage over the live lexical documents in the requested scope. Short pages normally have no vectors.",
+          "description": "Nominal generation coverage over live lexical-indexed documents in scope. It includes documents whose candidates were rejected. Short pages normally have no vectors.",
           "additionalProperties": false,
           "required": ["documents_in_scope", "documents_embedded", "pages_in_scope", "pages_embedded"],
           "properties": {
@@ -697,12 +701,13 @@
         },
         "integrity": {
           "type": "object",
-          "description": "Dense candidate pages checked before fusion, pages dropped with rejected documents, and offline verification of this generation.",
+          "description": "Dense candidate pages checked before fusion, pages and documents rejected by those checks, and previous offline verification of this generation.",
           "additionalProperties": false,
-          "required": ["candidates_checked", "candidates_rejected", "offline"],
+          "required": ["candidates_checked", "candidates_rejected", "documents_rejected", "offline"],
           "properties": {
             "candidates_checked": {"type": "integer", "minimum": 0, "maximum": 50},
             "candidates_rejected": {"type": "integer", "minimum": 0, "maximum": 50},
+            "documents_rejected": {"type": "integer", "minimum": 0, "maximum": 50},
             "offline": {"enum": ["verified", "unverified", "failed"]}
           }
         }

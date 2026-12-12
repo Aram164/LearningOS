@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, closing
+from dataclasses import asdict, replace
 from itertools import batched
 from pathlib import Path
 
@@ -28,11 +29,14 @@ from learning_os.store.fs import (
     sync_fd,
 )
 from learning_os.store.materials import semantic_model as model
-from learning_os.store.materials.semantic_chunks import Chunk
+from learning_os.store.materials.resolution import sha256_file
+from learning_os.store.materials.semantic_chunks import Chunk, TokenCounter
 from learning_os.store.materials.semantic_index import (
     VECTOR_BYTES,
+    VERIFIER_POLICY_VERSION,
     CacheDocument,
     Embedder,
+    GenerationStat,
     IndexIdentity,
     cache_documents,
     cache_stats,
@@ -238,22 +242,49 @@ def _failed_checks(report: VerificationReport) -> list[str]:
     return [name for name, result in report["checks"].items() if not result["ok"]]
 
 
+def _acquire_generation_lock(repo_root: Path, base_dir: Path) -> int:
+    lock_path = scoped_write_target(repo_root, base_dir / ".build.lock", ("generated/material-semantic/**",))
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException as exc:
+        os.close(lock_fd)
+        if isinstance(exc, OSError) and exc.errno in {errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES}:
+            raise BuildBusy(f"another semantic index operation holds {lock_path}") from exc
+        raise
+    return lock_fd
+
+
+def _verify_database(
+    path: Path, cache_dir: Path, counter: TokenCounter, *, published_name: str | None = None,
+) -> tuple[VerificationReport, GenerationStat, str]:
+    before = GenerationStat.read(path)
+    report = verify_generation(path, cache_dir, counter, published_name=published_name)
+    digest = sha256_file(path).removeprefix("sha256:")
+    if GenerationStat.read(path) != before:
+        raise ValueError("semantic generation changed during verification; retry")
+    return report, before, digest
+
+
 def _record_verification(
-    repo_root: Path, path: Path, stat: os.stat_result, report: VerificationReport,
-) -> None:
+    repo_root: Path, path: Path, stat: GenerationStat, report: VerificationReport, digest: str,
+) -> dict[str, object]:
     core_sha = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, env=clean_git_env(),
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     sidecar = scoped_write_target(repo_root, verification_path(path), ("generated/material-semantic/**",))
     payload = {
-        **report, "core_sha": core_sha, "generation_size": stat.st_size,
-        "generation_mtime_ns": stat.st_mtime_ns,
+        **report, **asdict(stat), "core_sha": core_sha, "generation_sha256": digest,
+        "verifier_policy_version": VERIFIER_POLICY_VERSION,
     }
+    if GenerationStat.read(path) != stat:
+        raise ValueError("semantic generation changed before recording verification; retry")
     atomic_write_text_exclusive(
         sidecar, json.dumps(payload, indent=2, sort_keys=True) + "\n",
         boundary=repo_root, error_factory=OSError,
     )
+    return payload
 
 
 def _status(repo_root: Path) -> tuple[int, dict[str, object]]:
@@ -266,9 +297,9 @@ def _status(repo_root: Path) -> tuple[int, dict[str, object]]:
         "semantic_index_status": status, "path": str(path), "offline": "unverified",
     }
     try:
-        stat = path.stat()
-        result["size_bytes"] = stat.st_size
-        if status == "current" and (index is None or index.path != path or index.mtime_ns != stat.st_mtime_ns):
+        stat = GenerationStat.read(path)
+        result["size_bytes"] = stat.generation_size
+        if status == "current" and (index is None or index.path != path or index.generation_stat != stat):
             status = "stale"
             result["semantic_index_status"] = status
         meta = generation_metadata(path)
@@ -276,7 +307,7 @@ def _status(repo_root: Path) -> tuple[int, dict[str, object]]:
         result.update(
             identity=identity,
             documents=int(meta["documents"]), chunks=int(meta["chunks"]),
-            offline=offline_verification(path, identity),
+            offline=offline_verification(path, identity, stat),
         )
     except (OSError, sqlite3.Error, KeyError, ValueError):
         result["semantic_index_status"] = "stale"
@@ -285,20 +316,21 @@ def _status(repo_root: Path) -> tuple[int, dict[str, object]]:
 
 
 def _verify(repo_root: Path, directory: Path) -> tuple[int, dict[str, object]]:
-    paths = generation_files(get_semantic_base_dir(repo_root))
-    if not paths:
+    base_dir = get_semantic_base_dir(repo_root)
+    if not base_dir.is_dir():
         return 2, {"semantic_index_status": "missing"}
-    path = paths[0]
-    before = path.stat()
-    counter = E5TokenCounter(directory)
-    report = verify_generation(path, text_cache_dir(repo_root), counter)
-    after = path.stat()
-    if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
-        after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns
-    ):
-        raise ValueError("semantic generation changed during verification; retry")
-    _record_verification(repo_root, path, after, report)
-    return (0 if report["all_ok"] else 1), {"path": str(path), **report, "failed_checks": _failed_checks(report)}
+    lock_fd = _acquire_generation_lock(repo_root, base_dir)
+    try:
+        paths = generation_files(base_dir)
+        if not paths:
+            return 2, {"semantic_index_status": "missing"}
+        path = paths[0]
+        counter = E5TokenCounter(directory)
+        report, stat, digest = _verify_database(path, text_cache_dir(repo_root), counter)
+        payload = _record_verification(repo_root, path, stat, report, digest)
+    finally:
+        os.close(lock_fd)
+    return (0 if report["all_ok"] else 1), {"path": str(path), **payload, "failed_checks": _failed_checks(report)}
 
 
 def build_index(
@@ -316,28 +348,22 @@ def build_index(
         repo_root, get_semantic_base_dir(repo_root), ("generated/material-semantic/**",)
     )
     base_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = base_dir / ".build.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    lock_fd = _acquire_generation_lock(repo_root, base_dir)
     try:
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            if exc.errno in {errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES}:
-                raise BuildBusy(f"another semantic index builder holds {lock_path}") from exc
-            raise
-
         cache_dir, stats, docs = _corpus(repo_root)
         identity = index_identity(docs)
         target = base_dir / path_segment(identity.filename)
         if target.is_symlink():
             raise ValueError(f"semantic index target is a symlink: {target}")
-        if target.is_file() and not (force or clean) and offline_verification(target, identity.sha256) != "failed":
+        offline = offline_verification(target, identity.sha256)
+        if target.is_file() and not (force or clean) and offline != "failed":
             try:
                 with read_generation(target) as con:
                     meta = dict(con.execute("SELECT key, value FROM meta"))
                 if meta.get("identity") == identity.sha256:
                     return target, {
                         "identity": identity.sha256, "unchanged": True, "chunks": int(meta["chunks"]),
+                        "offline": offline,
                         "documents": len(docs), "seconds": round(time.perf_counter() - started, 2),
                         "size_mib": round(target.stat().st_size / MIB, 2),
                         "peak_rss_mib": round(_peak_rss_mib(), 2),
@@ -355,16 +381,22 @@ def build_index(
                 metrics = _create_database(
                     temp_path, cache_dir, stats, docs, identity, embedder, batch_size, previous, previous_docs,
                 )
-            report = verify_generation(temp_path, cache_dir, embedder, published_name=target.name)
+            report, stat, digest = _verify_database(temp_path, cache_dir, embedder, published_name=target.name)
             if not report["all_ok"]:
                 raise ValueError(f"new semantic index failed verification: {', '.join(_failed_checks(report))}")
             if cache_stats(cache_dir) != stats:
                 raise ValueError("text cache changed during the semantic build")
             with temp_path.open("rb") as stream:
                 sync_fd(stream.fileno())
+            if GenerationStat.read(temp_path) != stat:
+                raise ValueError("temporary generation changed before publication")
             os.replace(temp_path, target)
             sync_directory(base_dir)
-            _record_verification(repo_root, target, target.stat(), report)
+            published = GenerationStat.read(target)
+            # Rename may update ctime. The verified inode and other stat fields must survive publication.
+            if replace(published, generation_ctime_ns=stat.generation_ctime_ns) != stat:
+                raise ValueError("verified generation changed during publication")
+            _record_verification(repo_root, target, published, report, digest)
         finally:
             temp_path.unlink(missing_ok=True)
 
@@ -398,7 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--force", action="store_true", help="republish even if current, reusing verified rows")
     action.add_argument("--clean", action="store_true", help="rebuild without reusing any previous generation rows")
-    action.add_argument("--status", action="store_true", help="read generation identity, counts and verification state")
+    action.add_argument("--status", action="store_true", help="read generation identity, counts and prior verification")
     action.add_argument("--verify", action="store_true", help="verify the newest generation offline and record the result")
     action.add_argument("--calibrate", type=_positive, metavar="N", help="measure N chunks without publishing")
     return parser

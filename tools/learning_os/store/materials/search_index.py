@@ -59,12 +59,18 @@ from learning_os.store.materials.resolution import (
 )
 from learning_os.store.materials.semantic_index import (
     DensePage,
+    GenerationStat,
     SemanticStatus,
     offline_verification,
     open_semantic_index,
     verify_dense_pages,
 )
-from learning_os.store.materials.semantic_model import QUERY_PREFIX, ModelUnavailable, model_dir
+from learning_os.store.materials.semantic_model import (
+    DIM,
+    QUERY_PREFIX,
+    ModelUnavailable,
+    model_dir,
+)
 from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
 
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
@@ -2302,18 +2308,33 @@ def _dense_candidates(
     status, index = open_semantic_index(repo_root)
     if index is None:
         return status, [], None, {}
+    offline = offline_verification(index.path, index.identity, index.generation_stat)
+    fallback_reason = "verification-failed" if offline == "failed" else None
     try:
-        embedder = query_embedder(model_dir())
         eligible = allowed - dead
         candidates: list[DensePage] = []
-        if eligible & index.docs.keys():
-            [vector] = embedder.embed([QUERY_PREFIX + query])
-            candidates = index.dense_pages(allowed, dead, vector, k=_FUSION_K)
-        dense = verify_dense_pages(get_text_cache_dir(repo_root), candidates, index.docs)
+        if fallback_reason is None:
+            embedder = query_embedder(model_dir())
+            if eligible & index.docs.keys():
+                import numpy as np
+
+                encoded = embedder.embed([QUERY_PREFIX + query])
+                if (not isinstance(encoded, np.ndarray) or encoded.shape != (1, DIM)
+                        or not np.issubdtype(encoded.dtype, np.floating)
+                        or not np.isfinite(encoded).all()):
+                    fallback_reason = "invalid-query-embedding"
+                elif GenerationStat.read(index.path) != index.generation_stat:
+                    return "stale", [], None, {}
+                else:
+                    candidates = index.dense_pages(allowed, dead, encoded[0], k=_FUSION_K)
+        dense, documents_rejected = verify_dense_pages(get_text_cache_dir(repo_root), candidates, index.docs)
         scoped_docs = eligible & lexical_docs.keys()
         embedded_pages = index.embedded_pages()
+        if GenerationStat.read(index.path) != index.generation_stat:
+            return "stale", [], None, {}
         embedded_counts = [embedded_pages.get(sha, 0) for sha in scoped_docs]
         return "current", dense, index.identity, {
+            **({"fallback_reason": fallback_reason} if fallback_reason else {}),
             "coverage": {
                 "documents_in_scope": len(scoped_docs),
                 "documents_embedded": sum(count > 0 for count in embedded_counts),
@@ -2323,7 +2344,8 @@ def _dense_candidates(
             "integrity": {
                 "candidates_checked": len(candidates),
                 "candidates_rejected": len(candidates) - len(dense),
-                "offline": offline_verification(index.path, index.identity),
+                "documents_rejected": documents_rejected,
+                "offline": offline,
             },
         }
     except ModelUnavailable:
@@ -2331,7 +2353,7 @@ def _dense_candidates(
     except (RuntimeUnavailable, ImportError):
         return "runtime-missing", [], None, {}
     except (OSError, sqlite3.Error, ValueError):
-        return "stale", [], None, {}
+        return "stale", [], None, {"fallback_reason": fallback_reason} if fallback_reason else {}
 
 
 def _query_hits(
@@ -2645,7 +2667,7 @@ def execute_search(
                 effective_dead, reader.docs,
             )
             semantic.update(detail)
-            if semantic_status != "current":
+            if semantic_status != "current" or "fallback_reason" in detail:
                 retrieval_mode = "lexical-fallback"
 
         observations: dict[str, object] = {
