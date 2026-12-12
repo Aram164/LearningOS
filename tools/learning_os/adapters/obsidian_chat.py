@@ -24,6 +24,12 @@ _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_NOTE_BYTES = 200_000
 _CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
+MARKER_RE = re.compile(
+    r"\[LearningOS capability:(?P<action>[a-z-]+)\s+"
+    r"module=(?P<module>module-[a-z0-9-]+)\s+"
+    r"unit=(?P<unit>unit-[a-z0-9-]+)"
+    r"(?:\s+stage=(?P<stage>stage-[a-z0-9-]+))?\]"
+)
 
 
 class ChatRequestError(ValueError):
@@ -46,6 +52,25 @@ class ChatRequest:
     nonce: str
     user_message: str
     context: ChatContext
+
+
+@dataclass(frozen=True)
+class CapabilityHint:
+    action: str
+    module: str
+    unit: str
+    stage: str | None
+
+
+def parse_capability_hint(user_message: str) -> CapabilityHint | None:
+    """Read an optional scope hint from the protocol's user message."""
+    match = MARKER_RE.search(user_message)
+    if match is None:
+        return None
+    action, module, unit, stage = match.groups()
+    if action.startswith("stage-") and stage is None:
+        return None
+    return CapabilityHint(action, module, unit, stage)
 
 
 def _read_context(value: object, root: Path) -> ChatContext:

@@ -215,6 +215,7 @@
    "tests/test_observation_gesture.py",
    "tests/test_observations.py",
    "tests/test_obsidian_chat_protocol.py",
+   "tests/test_obsidian_chat_security.py",
    "tests/test_operator_lock.py",
    "tests/test_operator_lock_readonly.py",
    "tests/test_perimeter.py",

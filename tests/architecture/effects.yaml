@@ -46,10 +46,10 @@
 
 "tools/codex_obsidian.py":
   effect: operational
-  destinations: ["<AGENT_WORKSPACE_WRITE_LAUNCHER>", "<DELEGATED_GATEWAY_LAUNCHER>"]
-  reason: "Agentic Copilot adapter. For a named capability prompt it launches Codex with --sandbox workspace-write over the checkout, which can edit canonical files directly; after the run it refuses to validate or publish unless every changed canonical path is covered by a transaction receipt committed during the run. It then delegates validation and projection refresh to tools/los.py."
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**"]
+  reason: "The Obsidian chat controller delegates read-only model execution to Codex and governed writes to the LearningOS gateway."
   witness: external
-  contract: "Recorded 2A exception (Bar 4 v2 NF-5): 2A detects unreceipted direct edits after the fact; Package 2B (seatbelt-macos direct-write denial, broker confinement) owns preventing them."
+  contract: "Phase A, learningos-chat/1: every model turn runs read-only and authorization belongs to the controller."
 
 "tools/compare_world.py":
   effect: tooling

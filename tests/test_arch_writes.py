@@ -377,7 +377,6 @@ _ALLOWED_PLACEHOLDER_TOKENS = frozenset({
     "<AGENT_WORKSPACE_WRITE_LAUNCHER>",
 })
 _DELEGATED_LAUNCHER_TOKEN = "<DELEGATED_GATEWAY_LAUNCHER>"
-_AGENT_WORKSPACE_WRITE_TOKEN = "<AGENT_WORKSPACE_WRITE_LAUNCHER>"
 # Placeholders a declaration alone must not grant (Bar 4 v2 NF-4): each names
 # the only modules allowed to declare it.
 _PINNED_PLACEHOLDER_OWNERS = {
@@ -386,8 +385,8 @@ _PINNED_PLACEHOLDER_OWNERS = {
         "tools/agent_run.py", "tools/codex_obsidian.py", "tools/study_launch.py",
         "tools/learning_os/adapters/study_broker.py",
     }),
-    # Recorded exception (Bar 4 v2 NF-5): detection lands in 2A, confinement in 2B.
-    "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset({"tools/codex_obsidian.py"}),
+    # Phase A closed the Bar 4 v2 NF-5 exception. Keep the token reserved.
+    "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset(),
 }
 # Bar 4 v3 N-2: openers whose mode or flags decide whether they write. A
 # ``functools.partial`` over one is refused where it is built: a call-time
@@ -3835,13 +3834,7 @@ class _ModuleWriteSites:
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/study_launch.py", "launch_study", "[str(effective_sandbox), '-f', str(sb_path), *command]"):
                 _DELEGATED_LAUNCHER_TOKEN,
-            # Bar 4 v2 NF-5: Codex with --sandbox workspace-write can edit the
-            # checkout directly; the gateway does not mediate it.
-            ("tools/codex_obsidian.py", "main", "cmd"): _AGENT_WORKSPACE_WRITE_TOKEN,
-            ("tools/codex_obsidian.py", "main", "[python_binary(), str(ROOT / 'tools' / 'los.py'), 'validate']"):
-                _DELEGATED_LAUNCHER_TOKEN,
-            ("tools/codex_obsidian.py", "main", "[python_binary(), str(ROOT / 'tools' / 'los.py'), 'generate']"):
-                _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/codex_obsidian.py", "main", "cmd"): _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))
         if token is not None:
@@ -5018,12 +5011,12 @@ def test_census_bar4_v2_pins_placeholders_that_would_bless_new_writers(tmp_path:
     assert any("<AGENT_WORKSPACE_WRITE_LAUNCHER> is reserved" in f for f in failures), failures
 
 
-def test_codex_launcher_is_declared_as_agent_workspace_write():
-    """NF-5: the Codex workspace-write launch is not a gateway delegate."""
+def test_codex_launcher_declares_only_delegated_subprocess_authority():
     effects = _load_effects_yaml()
     declaration = effects["tools/codex_obsidian.py"]
-    assert "<AGENT_WORKSPACE_WRITE_LAUNCHER>" in declaration["destinations"]
-    assert "2B" in declaration["contract"]
+    assert _DELEGATED_LAUNCHER_TOKEN in declaration["destinations"]
+    assert "<AGENT_WORKSPACE_WRITE_LAUNCHER>" not in declaration["destinations"]
+    assert not _PINNED_PLACEHOLDER_OWNERS["<AGENT_WORKSPACE_WRITE_LAUNCHER>"]
 
 
 # ---- 2A re-entry (REENTRY-CRITIQUE rev 2): census unit tests -------------

@@ -1,24 +1,10 @@
 #!/usr/bin/env python3
-"""Scoped safety wrapper for Agentic Copilot's generic CLI adapter.
-
-General conversation is read-only. A write sandbox is available only to a
-named LearningOS gateway capability carrying explicit module/unit context.
-Before and after the action the wrapper verifies that no unrelated authored
-path is dirty; shelving additionally permits the two approval-gated knowledge
-destinations. The old broad markers remain exported but fail closed.
-
-The workspace-write sandbox cannot stop Codex from editing canonical files
-directly, so after the run every changed canonical path must be covered by a
-transaction receipt committed during the run, with matching bytes; otherwise
-the wrapper refuses to validate or publish. This detects an unmediated edit;
-confining the sandbox so it cannot happen is Package 2B's (Seatbelt/broker).
-"""
+"""Read-only Codex entry point for Agentic Copilot."""
 
 from __future__ import annotations
 
 import argparse
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -36,22 +22,6 @@ from learning_os.adapters.obsidian_chat import (  # noqa: E402
 from learning_os.store.fingerprint import DATA_ROOTS  # noqa: E402
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file  # noqa: E402
 
-# v1 compatibility constants: these strings no longer grant write access.
-OPERATIONAL = "[LearningOS approved operational write]"
-SHELVING = "[LearningOS approved shelving apply]"
-
-CAPABILITY_RE = re.compile(
-    r"\[LearningOS capability:(?P<action>[a-z-]+)\s+"
-    r"module=(?P<module>module-[a-z0-9-]+)\s+"
-    r"unit=(?P<unit>unit-[a-z0-9-]+)"
-    r"(?:\s+stage=(?P<stage>stage-[a-z0-9-]+))?\]"
-)
-WRITE_CAPABILITIES = {
-    "unit-map-import", "unit-source-selection", "stage-note", "stage-progress", "stage-attach",
-    "source-feedback", "detour-create", "detour-resolve",
-    "shelving-prepare", "shelving-apply",
-}
-
 
 def codex_binary() -> str | None:
     configured = os.environ.get("LEARNINGOS_CODEX_BIN")
@@ -63,29 +33,6 @@ def codex_binary() -> str | None:
     ]
     return next((candidate for candidate in candidates
                  if candidate and Path(candidate).is_file()), None)
-
-
-def python_binary() -> str:
-    venv = ROOT / ".venv" / "bin" / "python"
-    return str(venv) if venv.is_file() else sys.executable
-
-
-def parse_capability(prompt: str) -> dict | None:
-    match = CAPABILITY_RE.search(prompt)
-    if not match or match.group("action") not in WRITE_CAPABILITIES:
-        return None
-    data = match.groupdict()
-    if data["action"].startswith("stage-") and not data.get("stage"):
-        return None
-    return data
-
-
-def allowed_prefixes(capability: dict) -> tuple[str, ...]:
-    unit_prefix = (f"curriculum/modules/{capability['module']}/units/"
-                   f"{capability['unit']}/")
-    if capability["action"] == "shelving-apply":
-        return unit_prefix, "knowledge/notes/", "knowledge/garden/"
-    return (unit_prefix,)
 
 
 class GitStatusError(Exception):
@@ -171,12 +118,6 @@ def dirty_paths() -> set[str]:
     return paths
 
 
-def outside_scope(paths: set[str], prefixes: tuple[str, ...]) -> set[str]:
-    return {path for path in paths
-            if Path(path).suffix.lower() != ".canvas"
-            and not any(path.startswith(prefix) for prefix in prefixes)}
-
-
 def file_digest(relative: str) -> str | None:
     """sha256 of a checkout file, ``None`` when absent, a marker for a symlink."""
     path = ROOT / relative
@@ -225,99 +166,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"LearningOS: {exc}")
             return 2
         prompt = model_prompt(request)
-        capability = None
     else:
         args = build_parser().parse_args(argv)
         if args.prompt is None or not args.prompt.strip():
             print("learningos-codex: expected one prompt argument", file=sys.stderr)
             return 2
         prompt = args.prompt
-        capability = parse_capability(prompt)
     binary = codex_binary()
     if binary is None:
         print("learningos-codex: Codex CLI not found", file=sys.stderr)
         return 2
 
-    approved_write = capability is not None
-    prefixes = allowed_prefixes(capability) if capability else ()
-    if capability:
-        try:
-            before = dirty_paths()
-        except GitStatusError as exc:
-            print(f"learningos-codex: cannot establish repository status before "
-                  f"launching Codex ({exc}); refusing to start — review the working "
-                  "tree manually", file=sys.stderr)
-            return 2
-        unrelated = outside_scope(before, prefixes)
-        if unrelated:
-            print("learningos-codex: refusing scoped write while unrelated changes exist: "
-                  + ", ".join(sorted(unrelated)), file=sys.stderr)
-            return 2
-        before_digests = {path: file_digest(path) for path in before}
-        receipts_before, _last = receipt_index()
-
     cmd = [binary, "exec", "--ephemeral", "--color", "never",
-           "--sandbox", "workspace-write" if approved_write else "read-only",
-           "-C", str(ROOT)]
-    guarded_prompt = prompt
-    if capability:
-        guarded_prompt += ("\n\nUse only tools/los.py capability '" + capability["action"]
-                           + "' for module " + capability["module"]
-                           + ", unit " + capability["unit"]
-                           + (", stage " + capability["stage"] if capability.get("stage") else "")
-                           + ". Do not write any other path.")
-    cmd.append("-" if protocol_mode else guarded_prompt)
-
+           "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"',
+           "-C", str(ROOT), "-"]
     try:
-        result = subprocess.run(cmd, cwd=ROOT, timeout=600,
-                                input=guarded_prompt if protocol_mode else None,
-                                encoding="utf-8", errors="replace")
+        return subprocess.run(cmd, cwd=ROOT, timeout=600, input=prompt,
+                              encoding="utf-8", errors="replace").returncode
     except subprocess.TimeoutExpired as exc:
         print(f"learningos-codex: Codex timed out after {exc.timeout}s", file=sys.stderr)
-        return 124
-    if result.returncode != 0 or not approved_write:
-        return result.returncode
-
-    try:
-        after = dirty_paths()
-    except GitStatusError as exc:
-        print(f"learningos-codex: cannot establish repository status after Codex ran "
-              f"({exc}); refusing to validate or publish — the diff cannot be proven "
-              "bounded, review the working tree manually", file=sys.stderr)
-        return 2
-
-    escaped = outside_scope(after, prefixes)
-    if escaped:
-        print("learningos-codex: scoped action changed files outside its capability: "
-              + ", ".join(sorted(escaped)), file=sys.stderr)
-        return 1
-
-    changed = {path for path in after
-               if path not in before_digests or before_digests[path] != file_digest(path)}
-    direct = unreceipted_changes(changed, receipts_before)
-    if direct:
-        print("learningos-codex: Codex changed canonical files without a transaction "
-              "receipt (direct edits bypass the gateway); refusing to validate or "
-              "publish — review or revert: " + ", ".join(sorted(direct)), file=sys.stderr)
-        return 1
-
-    try:
-        validate = subprocess.run(
-            [python_binary(), str(ROOT / "tools" / "los.py"), "validate"],
-            cwd=ROOT, timeout=300)
-    except subprocess.TimeoutExpired as exc:
-        print(f"learningos-codex: validation timed out after {exc.timeout}s", file=sys.stderr)
-        return 124
-    if validate.returncode != 0:
-        print("learningos-codex: authored changes remain for review; validation failed",
-              file=sys.stderr)
-        return validate.returncode
-    try:
-        return subprocess.run(
-            [python_binary(), str(ROOT / "tools" / "los.py"), "generate"],
-            cwd=ROOT, timeout=300).returncode
-    except subprocess.TimeoutExpired as exc:
-        print(f"learningos-codex: generation timed out after {exc.timeout}s", file=sys.stderr)
         return 124
 
 

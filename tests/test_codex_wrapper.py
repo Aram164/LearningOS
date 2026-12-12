@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,73 +23,23 @@ class Result:
     returncode = 0
 
 
-def test_ordinary_chat_is_read_only(monkeypatch):
+@pytest.mark.parametrize("prompt", [
+    "Explain this stage.",
+    "[LearningOS approved operational write] Create the approved path.",
+    "[LearningOS approved shelving apply] Apply shelving.",
+    "[LearningOS capability:stage-note module=module-demo unit=unit-demo-l01 stage=stage-demo] Save the note.",
+])
+def test_legacy_prompt_always_uses_read_only_codex(monkeypatch, prompt):
     wrapper = load_wrapper()
     calls = []
     monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
     monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), "Explain this stage."])
-    assert wrapper.main() == 0
+                        lambda cmd, **kwargs: calls.append((cmd, kwargs)) or Result())
+    assert wrapper.main([prompt]) == 0
     assert len(calls) == 1
-    assert calls[0][calls[0].index("--sandbox") + 1] == "read-only"
-
-
-def test_legacy_operational_marker_fails_closed_to_read_only(monkeypatch):
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    prompt = f"{wrapper.OPERATIONAL} Create the approved path."
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), prompt])
-    assert wrapper.main() == 0
-    assert len(calls) == 1
-    assert calls[0][calls[0].index("--sandbox") + 1] == "read-only"
-
-
-def test_scoped_capability_grants_write_and_forces_validation(monkeypatch):
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    monkeypatch.setattr(wrapper, "dirty_paths", lambda: set())
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    prompt = ("[LearningOS capability:stage-note module=module-demo "
-              "unit=unit-demo-l01 stage=stage-demo] Save the note.")
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), prompt])
-    assert wrapper.main() == 0
-    assert calls[0][calls[0].index("--sandbox") + 1] == "workspace-write"
-    assert "module-demo" in calls[0][-1]
-    assert calls[1][-1] == "validate"
-    assert calls[2][-1] == "generate"
-
-
-def test_capability_scope_allows_only_unit_and_approved_shelving_destinations():
-    wrapper = load_wrapper()
-    cap = wrapper.parse_capability(
-        "[LearningOS capability:shelving-apply module=module-demo unit=unit-demo-l01]")
-    prefixes = wrapper.allowed_prefixes(cap)
-    assert wrapper.outside_scope({
-        "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml",
-        "knowledge/garden/idea.md",
-        "Untitled 37.canvas",
-        "records/modules.yaml",
-    }, prefixes) == {"records/modules.yaml"}
-
-
-def test_legacy_write_markers_remain_distinct_and_fail_closed():
-    wrapper = load_wrapper()
-    assert wrapper.SHELVING != wrapper.OPERATIONAL
-
-
-# ============================================================================
-# Phase 3 — the wrapper fails closed on every Git status failure
-# (release-hardening 2026-08-29)
-# ============================================================================
-
-_SCOPED_PROMPT = ("[LearningOS capability:stage-note module=module-demo "
-                  "unit=unit-demo-l01 stage=stage-demo] Save the note.")
+    cmd, kwargs = calls[0]
+    assert 'sandbox_mode="read-only"' in cmd
+    assert kwargs["input"] == prompt
 
 
 class _FakeCompleted:
@@ -144,89 +93,6 @@ def test_dirty_paths_raises_on_malformed_status_line(monkeypatch):
         wrapper.dirty_paths()
 
 
-def test_preflight_git_failure_never_launches_codex(monkeypatch):
-    wrapper = load_wrapper()
-    codex_calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-
-    def fake_dirty_paths():
-        raise wrapper.GitStatusError("git status exited 128: fatal: not a git repository")
-    monkeypatch.setattr(wrapper, "dirty_paths", fake_dirty_paths)
-
-    def fake_run(cmd, **kwargs):
-        codex_calls.append(cmd)
-        return Result()
-    monkeypatch.setattr(wrapper.subprocess, "run", fake_run)
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-
-    assert wrapper.main() == 2
-    assert codex_calls == [], "a preflight status failure must never launch Codex"
-
-
-def test_postflight_git_failure_never_runs_validation_or_generation(monkeypatch):
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-
-    dirty_path_results = iter([set()])
-
-    def fake_dirty_paths():
-        try:
-            return next(dirty_path_results)
-        except StopIteration:
-            raise wrapper.GitStatusError("git status timed out") from None
-    monkeypatch.setattr(wrapper, "dirty_paths", fake_dirty_paths)
-
-    def fake_run(cmd, **kwargs):
-        calls.append(cmd)
-        return Result()
-    monkeypatch.setattr(wrapper.subprocess, "run", fake_run)
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-
-    assert wrapper.main() == 2
-    # Exactly one subprocess call: the Codex run itself. Validation and
-    # generation must never follow an unknown post-run repository state.
-    assert len(calls) == 1
-    assert calls[0][-1] != "validate"
-    assert calls[0][-1] != "generate"
-
-
-def test_ordinary_clean_scoped_write_still_succeeds(monkeypatch):
-    """The fail-closed change must not regress the ordinary bounded-write path."""
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    monkeypatch.setattr(wrapper, "dirty_paths", lambda: set())
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 0
-    assert calls[1][-1] == "validate"
-    assert calls[2][-1] == "generate"
-
-
-def test_ordinary_bounded_dirty_write_still_succeeds(monkeypatch):
-    """A dirty path inside the capability's own unit scope is not a failure."""
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    monkeypatch.setattr(
-        wrapper, "dirty_paths",
-        lambda: {"curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"},
-    )
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 0
-    assert calls[1][-1] == "validate"
-    assert calls[2][-1] == "generate"
-
-
-# ============================================================================
-# Phase 4 — a rename's source is not allowed to hide behind its destination
-# (release-hardening 2026-08-29)
-# ============================================================================
-
 def test_dirty_paths_reports_both_sides_of_a_rename(tmp_path, monkeypatch):
     """A rename's source must never hide behind its destination.
 
@@ -257,127 +123,27 @@ def test_dirty_paths_reports_both_sides_of_a_rename(tmp_path, monkeypatch):
     assert "curriculum/modules/module-demo/units/unit-demo-l01/critical.yaml" in paths
 
 
-def _sequenced_dirty_paths(monkeypatch, wrapper, *, before, after):
-    results = iter([before, after])
-    monkeypatch.setattr(wrapper, "dirty_paths", lambda: next(results))
-
-
-def test_outside_to_inside_rename_is_refused(monkeypatch):
-    """Renaming an out-of-scope file into scope must still be refused.
-
-    Before the fix, the destination alone fell inside the capability's unit
-    prefix and the source was silently dropped, so this escape passed the
-    post-flight scope check.
-    """
+def test_new_receipt_can_cover_both_sides_of_a_rename(monkeypatch):
     wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    _sequenced_dirty_paths(
-        monkeypatch, wrapper,
-        before=set(),
-        after={
-            "records/critical.yaml",
-            "curriculum/modules/module-demo/units/unit-demo-l01/critical.yaml",
-        },
-    )
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 1
-    assert len(calls) == 1, "validation/generation must not run after a scope escape"
+    base = "curriculum/modules/module-demo/units/unit-demo-l01"
+    old, new = f"{base}/old.yaml", f"{base}/new.yaml"
+    monkeypatch.setattr(wrapper, "receipt_index", lambda: (
+        {"transaction-a", "transaction-b"},
+        {old: (None, "transaction-b"), new: ("ab" * 32, "transaction-b")},
+    ))
+    monkeypatch.setattr(wrapper, "file_digest", {old: None, new: "ab" * 32}.get)
+    assert wrapper.unreceipted_changes({old, new}, {"transaction-a"}) == set()
 
 
-def test_inside_to_outside_rename_is_refused(monkeypatch):
-    """Renaming a capability-owned file out of scope must be refused."""
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    _sequenced_dirty_paths(
-        monkeypatch, wrapper,
-        before=set(),
-        after={
-            "curriculum/modules/module-demo/units/unit-demo-l01/old.yaml",
-            "knowledge/notes/leaked.md",
-        },
-    )
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 1
-    assert len(calls) == 1
-
-
-_UNIT = "curriculum/modules/module-demo/units/unit-demo-l01"
-
-
-def _receipts(monkeypatch, wrapper, *, before, after, digests):
-    """Receipt ledger before and after the Codex run, and current file bytes."""
-    states = iter([before, after])
-    monkeypatch.setattr(wrapper, "receipt_index", lambda: next(states))
-    monkeypatch.setattr(wrapper, "file_digest", lambda path: digests.get(path))
-
-
-def test_inside_to_inside_rename_remains_allowed_when_receipted(monkeypatch):
-    """A rename inside the unit scope that a new receipt records is fine.
-
-    Bar 4 v2 NF-5: this test used to pass the same rename with no receipt at
-    all, which is an unmediated canonical write; it now has to be receipted.
-    """
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    _sequenced_dirty_paths(
-        monkeypatch, wrapper,
-        before=set(),
-        after={f"{_UNIT}/old.yaml", f"{_UNIT}/new.yaml"},
-    )
-    _receipts(
-        monkeypatch, wrapper,
-        before=({"transaction-a"}, {}),
-        after=({"transaction-a", "transaction-b"},
-               {f"{_UNIT}/old.yaml": (None, "transaction-b"),
-                f"{_UNIT}/new.yaml": ("ab" * 32, "transaction-b")}),
-        digests={f"{_UNIT}/new.yaml": "ab" * 32},
-    )
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 0
-    assert calls[1][-1] == "validate"
-    assert calls[2][-1] == "generate"
-
-
-@pytest.mark.parametrize(("ledger_after", "digests"), [
-    pytest.param(({"transaction-a"}, {}), {f"{_UNIT}/note.md": "cd" * 32}, id="no-receipt"),
-    pytest.param(({"transaction-a"}, {f"{_UNIT}/note.md": ("cd" * 32, "transaction-a")}),
-                 {f"{_UNIT}/note.md": "cd" * 32}, id="only-an-older-receipt"),
-    pytest.param(({"transaction-a", "transaction-b"}, {f"{_UNIT}/note.md": ("ee" * 32, "transaction-b")}),
-                 {f"{_UNIT}/note.md": "cd" * 32}, id="receipt-for-other-bytes"),
+@pytest.mark.parametrize("last_write", [
+    None,
+    ("cd" * 32, "transaction-a"),
+    ("ee" * 32, "transaction-b"),
 ])
-def test_direct_canonical_edit_without_a_new_receipt_is_refused(monkeypatch, ledger_after, digests):
-    """Bar 4 v2 NF-5: an in-scope edit Codex made directly never reaches validate/generate."""
+def test_direct_canonical_edit_without_a_matching_new_receipt_is_uncovered(monkeypatch, last_write):
     wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    _sequenced_dirty_paths(monkeypatch, wrapper, before=set(), after={f"{_UNIT}/note.md"})
-    _receipts(monkeypatch, wrapper, before=({"transaction-a"}, {}), after=ledger_after, digests=digests)
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 1
-    assert len(calls) == 1, "validation/generation must not run after an unreceipted edit"
-
-
-def test_unchanged_preexisting_dirty_path_needs_no_receipt(monkeypatch):
-    """A path already dirty before the run, with unchanged bytes, is not Codex's edit."""
-    wrapper = load_wrapper()
-    calls = []
-    monkeypatch.setattr(wrapper, "codex_binary", lambda: "/fake/codex")
-    dirty = {f"{_UNIT}/study-map.yaml"}
-    _sequenced_dirty_paths(monkeypatch, wrapper, before=dirty, after=dirty)
-    _receipts(monkeypatch, wrapper, before=(set(), {}), after=(set(), {}),
-              digests={f"{_UNIT}/study-map.yaml": "aa" * 32})
-    monkeypatch.setattr(wrapper.subprocess, "run",
-                        lambda cmd, **kwargs: calls.append(cmd) or Result())
-    monkeypatch.setattr(sys, "argv", [str(WRAPPER), _SCOPED_PROMPT])
-    assert wrapper.main() == 0
+    path = "curriculum/modules/module-demo/units/unit-demo-l01/note.md"
+    ledger = {} if last_write is None else {path: last_write}
+    monkeypatch.setattr(wrapper, "receipt_index", lambda: ({"transaction-a", "transaction-b"}, ledger))
+    monkeypatch.setattr(wrapper, "file_digest", lambda relative: "cd" * 32)
+    assert wrapper.unreceipted_changes({path}, {"transaction-a"}) == {path}
