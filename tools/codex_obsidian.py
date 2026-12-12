@@ -27,6 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+from learning_os.adapters.obsidian_chat import (  # noqa: E402
+    PROTOCOL,
+    ChatRequestError,
+    model_prompt,
+    read_request,
+)
 from learning_os.store.fingerprint import DATA_ROOTS  # noqa: E402
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file  # noqa: E402
 
@@ -210,18 +216,28 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.prompt is None or not args.prompt.strip():
-        print("learningos-codex: expected one prompt argument", file=sys.stderr)
-        return 2
+    argv = sys.argv[1:] if argv is None else argv
+    protocol_mode = argv == ["--protocol", PROTOCOL]
+    if protocol_mode:
+        try:
+            request = read_request(sys.stdin.buffer, root=ROOT)
+        except ChatRequestError as exc:
+            print(f"LearningOS: {exc}")
+            return 2
+        prompt = model_prompt(request)
+        capability = None
+    else:
+        args = build_parser().parse_args(argv)
+        if args.prompt is None or not args.prompt.strip():
+            print("learningos-codex: expected one prompt argument", file=sys.stderr)
+            return 2
+        prompt = args.prompt
+        capability = parse_capability(prompt)
     binary = codex_binary()
     if binary is None:
         print("learningos-codex: Codex CLI not found", file=sys.stderr)
         return 2
 
-    prompt = args.prompt
-    capability = parse_capability(prompt)
     approved_write = capability is not None
     prefixes = allowed_prefixes(capability) if capability else ()
     if capability:
@@ -250,10 +266,12 @@ def main(argv: list[str] | None = None) -> int:
                            + ", unit " + capability["unit"]
                            + (", stage " + capability["stage"] if capability.get("stage") else "")
                            + ". Do not write any other path.")
-    cmd.append(guarded_prompt)
+    cmd.append("-" if protocol_mode else guarded_prompt)
 
     try:
-        result = subprocess.run(cmd, cwd=ROOT, timeout=600)
+        result = subprocess.run(cmd, cwd=ROOT, timeout=600,
+                                input=guarded_prompt if protocol_mode else None,
+                                encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired as exc:
         print(f"learningos-codex: Codex timed out after {exc.timeout}s", file=sys.stderr)
         return 124
