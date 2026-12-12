@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import errno
 import fcntl
 import hashlib
 import json
 import math
 import os
+import stat
 import sys
 import tempfile
 import time
@@ -21,12 +23,17 @@ from learning_os.store.session_ledger import process_state_dir as _process_state
 from learning_os.store.transactions import reconcile_inflight_transactions
 
 #: Roots locked by this context: ``((root_key, mode, handle), ...)`` with
-#: mode ``"shared"``, ``"exclusive"``, or ``"released"`` after a failed
-#: escalation. Immutable tuples, never mutated in
+#: mode ``"shared"``, ``"shared-readonly"``, ``"exclusive"``, or ``"released"``
+#: after a failed escalation. Immutable tuples, never mutated in
 #: place: escalation replaces the whole value, and the owning scope's reset
 #: still restores the pre-scope value afterwards.
 _HELD_OPERATOR_LOCKS: contextvars.ContextVar[tuple] = (
     contextvars.ContextVar("learningos_held_operator_locks", default=())
+)
+
+_READ_ONLY_READER = (
+    "read-only-reader: this read needs the projection refreshed or crash recovery run, "
+    "which this sandboxed process cannot do; run `los inspect <any id>` outside the sandbox, then retry"
 )
 
 
@@ -204,6 +211,8 @@ def escalate_operator_lock(root: Path) -> bool:
     mode, handle = entry
     if mode == "exclusive":
         return False
+    if mode == "shared-readonly":
+        raise WriteRefused(_READ_ONLY_READER)
     if mode == "released":
         raise WriteRefused("operator lock is no longer held after a failed escalation")
     # Invalidate re-entrancy before dropping SH. If acquisition, holder
@@ -245,8 +254,9 @@ def operator_lock(root: Path, *, shared: bool = False):
     would garble it) nor run crash recovery (it writes); when a published
     crash journal is present the acquisition escalates to exclusive
     immediately, so every read still observes post-recovery state. The
-    wait announcement and `--lock-timeout` semantics are identical for
-    both modes, and re-entrancy is unchanged.
+    read-only fallback takes the same shared lock and refuses escalation.
+    The wait announcement and `--lock-timeout` semantics are identical
+    for all modes.
     """
     if defer_recovery() and not shared:
         raise WriteRefused("recovery-required: exclusive operation deferred in worker mode")
@@ -256,15 +266,33 @@ def operator_lock(root: Path, *, shared: bool = False):
         held_mode, _ = entry
         if held_mode == "released":
             raise WriteRefused("operator lock is no longer held after a failed escalation")
-        if not shared and held_mode == "shared":
+        if not shared and held_mode in {"shared", "shared-readonly"}:
             escalate_operator_lock(root)
         yield
         return
     lock_path = _operator_lock_path(root)
     timeout = _lock_timeout_seconds()
+    mode = "shared" if shared else "exclusive"
     try:
-        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666)
-        handle = os.fdopen(fd, "a+", encoding="utf-8")
+        try:
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666)
+        except OSError as exc:
+            if not shared or not (isinstance(exc, PermissionError)
+                                  or exc.errno in {errno.EACCES, errno.EPERM, errno.EROFS}):
+                raise
+            # Inspect the opened inode. Non-blocking open avoids hanging on
+            # a FIFO before we can reject non-regular files.
+            fd = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise exc
+                handle = os.fdopen(fd, "r", encoding="utf-8")
+            except BaseException:
+                os.close(fd)
+                raise
+            mode = "shared-readonly"
+        else:
+            handle = os.fdopen(fd, "a+", encoding="utf-8")
     except OSError as exc:
         raise WriteRefused(
             f"operator lock is not writable: {lock_path}: "
@@ -272,7 +300,6 @@ def operator_lock(root: Path, *, shared: bool = False):
     with handle:
         _acquire_flock(handle, exclusive=not shared, lock_path=lock_path,
                        timeout=timeout)
-        mode = "shared" if shared else "exclusive"
         if not shared:
             _write_holder(handle)
             reconcile_inflight_transactions(root)
@@ -280,7 +307,7 @@ def operator_lock(root: Path, *, shared: bool = False):
             _HELD_OPERATOR_LOCKS.get() + ((root_key, mode, handle),))
         try:
             if shared and _has_armed_inflight(root):
-                if defer_recovery():
+                if mode != "shared-readonly" and defer_recovery():
                     raise WriteRefused(
                         "recovery-required: a published crash journal awaits "
                         "foreground recovery; worker deferred")

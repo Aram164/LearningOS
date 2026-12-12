@@ -26,7 +26,8 @@ A test file belongs to the subsystem it pins, not the harness it uses:
 CLI-driven write-path tests are `gateway`, while CLI-driven plan, material or
 dossier tests stay with their area. The `contracts` group includes the UI
 contract mirror (`test_contract_differential`, `test_release_pair_receipt`);
-the paired recovery driver (`test_ui_gateway_recovery`) is `gateway`.
+the paired recovery driver (`test_ui_gateway_recovery`) and read-only operator
+lock checks (`test_operator_lock_readonly`) are `gateway`.
 
 ## Running
 

@@ -215,6 +215,7 @@
    "tests/test_observation_gesture.py",
    "tests/test_observations.py",
    "tests/test_operator_lock.py",
+   "tests/test_operator_lock_readonly.py",
    "tests/test_perimeter.py",
    "tests/test_phase4_hardening.py",
    "tests/test_plan_resume.py",
