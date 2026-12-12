@@ -76,6 +76,28 @@ def test_context_default_and_explicit_lexical_are_byte_identical(indexed_world):
     assert "semantic" not in bucket and "requested_mode" not in bucket
 
 
+def test_context_uses_one_registry_walk_and_keeps_exact_and_folder_owners(indexed_world, monkeypatch):
+    sources_path = indexed_world / "sources/sources.yaml"
+    sources = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    sources["sources"].append({
+        **sources["sources"][0], "id": "source-exact", "material": f"material://{BOOK}",
+    })
+    sources_path.write_text(yaml.safe_dump(sources, sort_keys=False), encoding="utf-8")
+    walk = search_index._registered_pdf_claims
+    calls = []
+
+    def observe(repo):
+        calls.append(repo)
+        return walk(repo)
+
+    monkeypatch.setattr(search_index, "_registered_pdf_claims", observe)
+    ctx = OpContext(indexed_world, "research.context", "cli", "query", None)
+    answer = research_context(ctx, {"query": QUERY, "source": SRC}).payload
+    best = answer["primary_material_passages"]["items"][0]
+    assert best["material"] == BOOK and best["source_ids"] == [SRC, "source-exact"]
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 def test_context_nonlexical_passages_use_the_requested_mode(indexed_world, monkeypatch, mode):
     embedder = HashEmbedder()
@@ -306,6 +328,35 @@ def test_passage_follow_up_opens_the_verified_copy_or_discloses_none(indexed_wor
         for item in unverified
     )
     assert not any(command.startswith("material-span") for command in _read(world)["next_commands"])
+
+
+def test_search_bibliography_follows_the_verified_copy_when_the_indexed_path_is_stale(indexed_world):
+    world = indexed_world
+    sources_path = world / "sources/sources.yaml"
+    sources = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    source = sources["sources"][0]
+    source["material"] = f"material://{BOOK}"
+    materials = world.parent / "materials"
+    (materials / ".flat/source-copy").symlink_to("../source-other", target_is_directory=True)
+    sources["sources"].append({
+        **source, "id": "source-copy", "title": "Registered Copy", "material": "material://source-copy/copy.pdf",
+    })
+    sources_path.write_text(yaml.safe_dump(sources, sort_keys=False), encoding="utf-8")
+    sha = hashlib.sha256((materials / BOOK).read_bytes()).hexdigest()
+
+    before = search_index.execute_search(world, QUERY)
+    original = next(hit for hit in before.hits if hit["sha256"] == sha)
+    assert original["bibliographic"]["source_ids"] == [SRC]
+
+    (materials / BOOK).write_bytes((materials / MLE_PDF).read_bytes())
+    after = search_index.execute_search(world, QUERY)
+    hit = next(hit for hit in after.hits if hit["sha256"] == sha)
+    assert hit["material"] == original["material"] == BOOK
+    assert hit["material_reference"]["material"] == OTHER_BOOK
+    assert hit["material_reference"]["file_sha256"] == f"sha256:{sha}"
+    assert hit["bibliographic"]["source_ids"] == ["source-copy"]
+    assert hit["title"] == "Registered Copy"
+    assert before.observations_sha256 != after.observations_sha256
 
 
 def test_previews_mark_truncation_keep_qualifications_and_count_unreadable_records(indexed_world):

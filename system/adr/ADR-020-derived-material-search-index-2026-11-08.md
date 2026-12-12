@@ -224,3 +224,65 @@ extraction is added.
 - One rebuild of this index. Its fingerprint covers record contents, not the
   path, but freshness compares each `index.json`'s size and mtime.
 - One reconciliation in Obsidian of the files that left the vault.
+
+## 2026-12-12: research-facing answers — compact form, registry identity, exact pages
+
+Three read-side changes from the R3E review. None touches embeddings, ranking,
+pagination or scope semantics; the index is still a pure function of the text
+cache.
+
+**`--compact` is a second presentation, not a second answer.** The request
+contract gained `compact`; the response is `material-search-compact-v1`,
+declared in `system/schema/material-search-compact.schema.json` and produced by
+`store/materials/presentation.py` from one finished `material-search-v1`
+payload. Ordered hits, `material`, `page`, digests, `has_more`,
+`observations_sha256`, `scope` and the semantic disclosure are the full
+answer's; curriculum bindings, route references, matched-page lists and block
+annotations are dropped because an agent reading for research cannot use them
+and pays for them. Reason: the v1 hit object is closed with 20 required fields,
+so a trimmed hit cannot validate as v1 — a separate contract is the only way to
+offer less without weakening one. Study cards and the study summary pass
+through unchanged: a session asked for them, so dropping them would change the
+answer, not its size. Measured on the fixture world at the default window, the
+compact JSON is over 40% smaller per response; at one hit the saving is ~38%
+because fixed overhead dominates.
+
+For exact evidence reads, `material-span-compact-v1` keeps the
+materials-relative file, digest, text, page selection and delivery disclosures.
+The full span is the default and also carries analysis references and
+navigation metadata. `material-study-span-compact-v1` references the compact
+span and the same study block as the full contract. The handler projects it
+after reading-memory gating and settlement checks. A covered span requested
+with `--omit-covered-text` reports the omission and zero pages delivered in
+its flattened excerpt.
+
+**A hit's title comes from the registry when a source owns that exact file.**
+`bibliography_index(repo)` maps every materials-relative PDF to the sources
+whose `material` claims it, from the registry alone — not from curriculum
+routes, so an unrouted PDF still carries its identity. A source naming the
+exact file projects `title`, `authors`, `year`, `organization` into the hit's
+`bibliographic` object with `material_binding: exact-file` and
+`metadata_basis: registered-source` (registered, never claimed independently
+verified). A folder source owns every PDF under it but projects no title;
+several exact-file owners project none either, and `material_binding` names the
+case. When the index path is stale, the registry lookup follows the copy
+verified for the hit digest. `title` itself keeps its name, type and position and now holds the
+registered title when one applies, so existing consumers are unaffected. The
+identity map's digest joins `observations_sha256`: a registry edit between
+pages refuses the continuation instead of relabelling a hit. Search and
+research context derive their respective bibliography and owner lists from
+one registry walk in the request. Research context includes the folder
+owners for a path even when a single exact-file owner supplied its title.
+
+**Layout extraction reads exactly the selected pages, and an extract names the
+pages it delivered.** `pdf_layout_renderings` attributes one form-feed-terminated
+rendering to each selected page. It calls `pdftotext -layout -f a -l b` per
+contiguous run and retries malformed runs one page at a time under the same
+attribution rule. Failed attribution and timeouts make the layout view
+unavailable. The flattened excerpt and the layout view each use a 6,000-character
+budget and report separate full, partial and unreadable page lists. Blank
+chunks consume their share of each budget. Material and route spans with known
+page ranges report the requested pages, pages outside the file and pages
+dropped at the 20-page ceiling. The full response retains its v1 schema.
+Layout is available on direct material-form spans outside the study-profile
+rewrite.

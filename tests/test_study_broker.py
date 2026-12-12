@@ -431,16 +431,17 @@ def test_material_span_rewrite_session_pinning_and_adopt(tmp_path: Path) -> None
     assert "--extract" in cmd
     assert cmd[-2:] == ["--session", SESSION]
 
-    # material-span --extract --omit-covered-text forwards cleanly through material-study-span.
+    # Both presentation flags survive the rewrite to material-study-span.
     res_omit = broker.handle_request({
         "tool": "los",
         "argv": [
             "material-span", "--material", BOOK, "--pages", "pdf p. 1",
-            "--extract", "--omit-covered-text",
+            "--extract", "--compact", "--omit-covered-text",
         ],
         "cwd": str(core),
     })
     assert res_omit.exit_code == 0, res_omit.stderr
+    assert "--compact" in runner.calls[-1][0]
     assert "--omit-covered-text" in runner.calls[-1][0]
     assert "material-study-span" in runner.calls[-1][0]
 

@@ -566,3 +566,27 @@ approvals:
   - {key: "request_schemas.material.search.schema.json", change: changed, plan_ref: "outputs/2026-12-11-learningos-research-driven-development/R3R-PLAN.md D5, A5 and A8", pre_approved_by: "Aram 2026-12-12: 'R3R Stage A+ (A1–A11) only, then stop and report.'"}
   - {key: "request_schemas.research.context.schema.json", change: changed, plan_ref: "outputs/2026-12-11-learningos-research-driven-development/R3R-PLAN.md D4–D5, A2, A5 and A8", pre_approved_by: "Aram 2026-12-12: 'R3R Stage A+ (A1–A11) only, then stop and report.'"}
   - {key: "cli.research-context", change: changed, plan_ref: "outputs/2026-12-11-learningos-research-driven-development/R3R-PLAN.md D4, A2 and A8", pre_approved_by: "Aram 2026-12-12: 'R3R Stage A+ (A1–A11) only, then stop and report.'"}
+  - key: cli.material-search
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md F16 (compact search flag)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: request_schemas.material.search.schema.json
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md F16 (compact search request field)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: cli.material-span
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md D5 and F16 (compact span flag)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: request_schemas.material.span.schema.json
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md D5 and F16 (compact span request field)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: cli.material-study-span
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md D7 and F16 (compact study span flag)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: request_schemas.material.study-span.schema.json
+    change: changed
+    plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md D7 and F16 (compact study span request field)"
+    pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"

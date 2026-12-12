@@ -19,7 +19,7 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-study-span-v1\",\"span\":{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-span-v1\",\"unit_id\":null,\"module_id\":null,\"route_id\":null,\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"locator\":null,\"url\":null,\"availability\":\"local-observed\",\"next_action\":null,\"bindings\":[{\"module\":\"module-demo\",\"unit\":\"unit-demo-l01\",\"route\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"bindings_total\":1,\"analysis_refs\":{\"analysis_notes\":[],\"analysis_notes_total\":0,\"analysis_notes_truncated\":false},\"spans\":[{\"material_uri\":null,\"material\":\"source-demo-book/lecture-01.pdf\",\"format\":\"pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"extraction\":\"complete\",\"binding\":{\"resolution\":\"resolved\",\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"recorded_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"live_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\"},\"excerpt\":\"--- PDF p.2 ---\\nExpected value, page 2 of 24: probability weights every outcome\\n\",\"excerpt_truncated\":false,\"pages\":[2],\"page_total\":24}],\"expansion\":null},\"study\":{\"session\":\"11111111-1111-4111-8111-111111111111\",\"reads\":[{\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"state\":\"opened\",\"entry\":\"rd-a4b88dcaf74944c1\",\"covered_by\":[]}],\"memory\":[],\"open_entries\":[{\"entry\":\"rd-a4b88dcaf74944c1\",\"state\":\"open\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"session\":\"11111111-1111-4111-8111-111111111111\"}],\"limit\":4,\"next_action\":\"Before the turn ends, settle each open entry (1 of at most 4): save a card or dismiss it. Allowed card kinds: intuition, visual, statement, derivation, proof, worked-example, exercises, solutions, application, overview. Card rules: paraphrase 20-800 chars, every listed kind must appear in pointers[].kind and every pointer's kind must appear in kinds (matched sets), page within range, and label 1-160 chars. Commands:\\n.venv/bin/python tools/los.py material-card-settle rd-a4b88dcaf74944c1 --card '{\\\"paraphrase\\\": \\\"<what these pages do, in your words>\\\", \\\"kinds\\\": [\\\"<kind>\\\"], \\\"pointers\\\": [{\\\"page\\\": <page>, \\\"kind\\\": \\\"<kind>\\\", \\\"label\\\": \\\"<what is there>\\\"}]}'\\nOr dismiss that entry:\\n.venv/bin/python tools/los.py material-card-settle rd-a4b88dcaf74944c1 --dismiss irrelevant --reason '<why>'\"}}\n",
+      "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-study-span-v1\",\"span\":{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-span-v1\",\"unit_id\":null,\"module_id\":null,\"route_id\":null,\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"locator\":null,\"url\":null,\"availability\":\"local-observed\",\"next_action\":null,\"bindings\":[{\"module\":\"module-demo\",\"unit\":\"unit-demo-l01\",\"route\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"bindings_total\":1,\"analysis_refs\":{\"analysis_notes\":[],\"analysis_notes_total\":0,\"analysis_notes_truncated\":false},\"spans\":[{\"material_uri\":null,\"material\":\"source-demo-book/lecture-01.pdf\",\"format\":\"pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"extraction\":\"complete\",\"binding\":{\"resolution\":\"resolved\",\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"recorded_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"live_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\"},\"excerpt\":\"--- PDF p.2 ---\\nExpected value, page 2 of 24: probability weights every outcome\\n\",\"excerpt_truncated\":false,\"pages\":[2],\"page_total\":24,\"pages_delivered\":[2],\"pages_partially_delivered\":[],\"pages_unreadable\":[],\"excerpt_complete\":true,\"requested_pages\":{\"ranges\":[[2,2]],\"count\":1},\"pages_outside_file\":{\"ranges\":[],\"count\":0},\"pages_unselected\":0}],\"expansion\":null},\"study\":{\"session\":\"11111111-1111-4111-8111-111111111111\",\"reads\":[{\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"state\":\"opened\",\"entry\":\"rd-a4b88dcaf74944c1\",\"covered_by\":[]}],\"memory\":[],\"open_entries\":[{\"entry\":\"rd-a4b88dcaf74944c1\",\"state\":\"open\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"session\":\"11111111-1111-4111-8111-111111111111\"}],\"limit\":4,\"next_action\":\"Before the turn ends, settle each open entry (1 of at most 4): save a card or dismiss it. Allowed card kinds: intuition, visual, statement, derivation, proof, worked-example, exercises, solutions, application, overview. Card rules: paraphrase 20-800 chars, every listed kind must appear in pointers[].kind and every pointer's kind must appear in kinds (matched sets), page within range, and label 1-160 chars. Commands:\\n.venv/bin/python tools/los.py material-card-settle rd-a4b88dcaf74944c1 --card '{\\\"paraphrase\\\": \\\"<what these pages do, in your words>\\\", \\\"kinds\\\": [\\\"<kind>\\\"], \\\"pointers\\\": [{\\\"page\\\": <page>, \\\"kind\\\": \\\"<kind>\\\", \\\"label\\\": \\\"<what is there>\\\"}]}'\\nOr dismiss that entry:\\n.venv/bin/python tools/los.py material-card-settle rd-a4b88dcaf74944c1 --dismiss irrelevant --reason '<why>'\"}}\n",
       "stdout_json": {
         "contract": "material-study-span-v1",
         "schema_version": 1,
@@ -60,6 +60,7 @@
                 "source_id": "source-demo-book"
               },
               "excerpt": "--- PDF p.2 ---\nExpected value, page 2 of 24: probability weights every outcome\n",
+              "excerpt_complete": true,
               "excerpt_truncated": false,
               "extraction": "complete",
               "file_sha256": "sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5",
@@ -69,7 +70,26 @@
               "page_total": 24,
               "pages": [
                 2
-              ]
+              ],
+              "pages_delivered": [
+                2
+              ],
+              "pages_outside_file": {
+                "count": 0,
+                "ranges": []
+              },
+              "pages_partially_delivered": [],
+              "pages_unreadable": [],
+              "pages_unselected": 0,
+              "requested_pages": {
+                "count": 1,
+                "ranges": [
+                  [
+                    2,
+                    2
+                  ]
+                ]
+              }
             }
           ],
           "unit_id": null,
@@ -191,7 +211,7 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-study-span-v1\",\"span\":{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-span-v1\",\"unit_id\":null,\"module_id\":null,\"route_id\":null,\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"locator\":null,\"url\":null,\"availability\":\"local-observed\",\"next_action\":null,\"bindings\":[{\"module\":\"module-demo\",\"unit\":\"unit-demo-l01\",\"route\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"bindings_total\":1,\"analysis_refs\":{\"analysis_notes\":[],\"analysis_notes_total\":0,\"analysis_notes_truncated\":false},\"spans\":[{\"material_uri\":null,\"material\":\"source-demo-book/lecture-01.pdf\",\"format\":\"pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"extraction\":\"complete\",\"binding\":{\"resolution\":\"resolved\",\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"recorded_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"live_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\"},\"excerpt_truncated\":false,\"pages\":[2],\"page_total\":24,\"excerpt_omitted\":\"covered\"}],\"expansion\":null},\"study\":{\"session\":\"22222222-2222-4222-8222-222222222222\",\"reads\":[{\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"state\":\"covered\",\"entry\":null,\"covered_by\":[\"card-395ded80ff4a721e-p2-2\"]}],\"memory\":[{\"kind\":\"card\",\"card\":\"card-395ded80ff4a721e-p2-2\",\"version\":1,\"pages\":\"pdf p. 2\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"kinds\":[\"statement\"],\"paraphrase\":\"Introduces the lecture topic and states the first definition.\",\"concepts\":[],\"dangling_concepts\":[],\"review\":\"unreviewed\",\"coverage_evidence\":false,\"pointers\":[{\"kind\":\"statement\",\"label\":\"first definition\",\"page\":2}],\"written\":{\"at\":\"2026-10-01T09:00:00+02:00\",\"entry\":\"rd-a4b88dcaf74944c1\",\"session\":\"11111111-1111-4111-8111-111111111111\"}}],\"open_entries\":[],\"limit\":4,\"next_action\":null}}\n",
+      "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-study-span-v1\",\"span\":{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"material-span-v1\",\"unit_id\":null,\"module_id\":null,\"route_id\":null,\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"locator\":null,\"url\":null,\"availability\":\"local-observed\",\"next_action\":null,\"bindings\":[{\"module\":\"module-demo\",\"unit\":\"unit-demo-l01\",\"route\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"bindings_total\":1,\"analysis_refs\":{\"analysis_notes\":[],\"analysis_notes_total\":0,\"analysis_notes_truncated\":false},\"spans\":[{\"material_uri\":null,\"material\":\"source-demo-book/lecture-01.pdf\",\"format\":\"pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"extraction\":\"complete\",\"binding\":{\"resolution\":\"resolved\",\"source_id\":\"source-demo-book\",\"material\":\"source-demo-book/lecture-01.pdf\",\"recorded_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"live_source_digest\":\"395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\"},\"excerpt_truncated\":false,\"pages\":[2],\"page_total\":24,\"pages_delivered\":[],\"pages_partially_delivered\":[],\"pages_unreadable\":[],\"excerpt_complete\":false,\"requested_pages\":{\"ranges\":[[2,2]],\"count\":1},\"pages_outside_file\":{\"ranges\":[],\"count\":0},\"pages_unselected\":0,\"excerpt_omitted\":\"covered\"}],\"expansion\":null},\"study\":{\"session\":\"22222222-2222-4222-8222-222222222222\",\"reads\":[{\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"pages\":\"pdf p. 2\",\"state\":\"covered\",\"entry\":null,\"covered_by\":[\"card-395ded80ff4a721e-p2-2\"]}],\"memory\":[{\"kind\":\"card\",\"card\":\"card-395ded80ff4a721e-p2-2\",\"version\":1,\"pages\":\"pdf p. 2\",\"material\":\"source-demo-book/lecture-01.pdf\",\"file_sha256\":\"sha256:395ded80ff4a721e2a91f400a3c6a3abd1f8d37e3c7f70b5ef42fa30d5264ea5\",\"kinds\":[\"statement\"],\"paraphrase\":\"Introduces the lecture topic and states the first definition.\",\"concepts\":[],\"dangling_concepts\":[],\"review\":\"unreviewed\",\"coverage_evidence\":false,\"pointers\":[{\"kind\":\"statement\",\"label\":\"first definition\",\"page\":2}],\"written\":{\"at\":\"2026-10-01T09:00:00+02:00\",\"entry\":\"rd-a4b88dcaf74944c1\",\"session\":\"11111111-1111-4111-8111-111111111111\"}}],\"open_entries\":[],\"limit\":4,\"next_action\":null}}\n",
       "stdout_json": {
         "contract": "material-study-span-v1",
         "schema_version": 1,
@@ -231,6 +251,7 @@
                 "resolution": "resolved",
                 "source_id": "source-demo-book"
               },
+              "excerpt_complete": false,
               "excerpt_omitted": "covered",
               "excerpt_truncated": false,
               "extraction": "complete",
@@ -241,7 +262,24 @@
               "page_total": 24,
               "pages": [
                 2
-              ]
+              ],
+              "pages_delivered": [],
+              "pages_outside_file": {
+                "count": 0,
+                "ranges": []
+              },
+              "pages_partially_delivered": [],
+              "pages_unreadable": [],
+              "pages_unselected": 0,
+              "requested_pages": {
+                "count": 1,
+                "ranges": [
+                  [
+                    2,
+                    2
+                  ]
+                ]
+              }
             }
           ],
           "unit_id": null,

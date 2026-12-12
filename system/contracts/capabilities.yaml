@@ -41,6 +41,11 @@ queries:
     - the material form reports the routes whose resolved files are that exact file, and a null source id unless they name exactly one source
     - --file-sha256 refuses with exit 3 when the opened file's bytes no longer hash to the pinned digest; the route form pins only a single-file route
     - --layout (material form only) adds a layout-preserving view of the same pages from the same opened bytes, or says it is unavailable; it never substitutes flattened text for it
+    - --layout renders exactly the selected physical pages, one pdftotext call per contiguous run when it can be attributed; every run and single-page retry must return one form-feed-terminated rendering per requested page, and a timeout or unattributable retry makes the layout view unavailable
+    - pages_delivered, pages_partially_delivered, pages_unreadable and excerpt_complete describe the flattened excerpt; full and partial deliveries are disjoint, and blank page chunks consume the excerpt budget
+    - layout_pages_delivered, layout_pages_partially_delivered and layout_pages_unreadable describe layout_text under its own 6,000-character budget
+    - both material and route extracts with an explicit or locator-derived PDF range report requested_pages, pages_outside_file and pages_unselected; next_action discloses pages beyond the file or the 20-page ceiling
+    - --compact selects the material-span-compact-v1 evidence-reading projection (system/schema/material-span-compact.schema.json), keeping file identity, delivered text and extraction disclosures
   material.study-span:
     handler: material_study_span
     cli_command: material-study-span
@@ -49,7 +54,8 @@ queries:
     schema: system/schema/material-study-span.schema.json
     invariants:
     - effects derived-write to the private reading store beside the repository (LearningOS/reading-memory/, ADR-021); never a repository, inventory or manifest write
-    - nests the unchanged material-span-v1 answer for the same request under span (unless --omit-covered-text omits covered spans' repeated primary excerpt after computing digests); Obsidian's material-span is not routed here
+    - nests material-span-v1 under span by default; --omit-covered-text removes a covered span's repeated excerpt after computing digests and reports empty delivered-page lists and excerpt_complete false
+    - --compact selects material-study-span-compact-v1 (system/schema/material-study-span-compact.schema.json) after reading-memory gating, observation recording and covered-text omission; the full study block and cards accompany the compact span
     - requires the hook-injected --session; a missing or malformed session refuses
     - a PDF span that no current card or settled dismissal of the same digest contains persists an open reading entry before any text returns; if the entry cannot be persisted the read refuses
     - a span inside one of the session's pending entries, or covered, opens nothing; a clipped, truncated or non-PDF extraction returns no text and opens nothing
@@ -193,6 +199,9 @@ queries:
     - --material accepts exactly the spelling material-span --material accepts (one canonical materials-root-relative PDF path, no .flat alias, no traversal or symlink component) and refuses unknown, unsafe or absent paths before the index is opened
     - --source and --material intersect by physical identity — the material must be one of the source's own member paths, so a byte-identical file registered to another source is an empty intersection rather than a match; unit and module narrow by digest inside the same SQL filter before LIMIT
     - eligibility is one digest-level fact (the index has text for these bytes or it does not); a live file whose bytes the index holds is searchable whichever path it sits at, a digest stops being dead when a scope verifies a live file holding it, and only searchable digests become candidates
+    - a hit's title and its bibliographic object come from the source registry when exactly one source's material names the PDF verified for the hit digest, including a verified alternate copy when the index path is stale; metadata_basis registered-source states the provenance, and only an exact-file binding projects title, authors, year and organization
+    - a registry edit that changes a reported identity changes the observations digest, so a continuation past offset 0 refuses rather than relabelling a hit between pages
+    - --compact returns the same answer in material-search-compact-v1 (system/schema/material-search-compact.schema.json), with identical ordered hits, material identities and physical pages and fewer navigation fields; it is a presentation of the same operation, never a second search, and study cards or a study summary a session attached are never dropped
     - a valid but empty intersection answers with zero hits, a scope state, and zero indexed_documents, never an unrestricted search; an unknown source refuses like an unknown unit
     - a scoped response adds one bounded scope object (source_id, material, state, requested/indexed document counts, up to 20 unindexed rows with reasons, unavailable_reason, one explanation) only when a scope was requested; coverage keeps the index's global totals and scope_complete states completeness of the requested scope
     - a scoped hit names a scope-consistent physical path for material and material_reference, and recommends a span_reference only when a single-file binding resolves to a file inside the requested scope; every binding row names its own physical path, so content-equivalent bindings of other files stay visible as what they are

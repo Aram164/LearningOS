@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -340,6 +340,11 @@ class SlicePart:
     status: str = "complete"
     text: str = ""
     file_sha256: str = ""
+    #: ``(page, raw text)`` per selected page, in selection order. The joined
+    #: ``text`` is these pages' chunks; keeping them lets a caller say which
+    #: pages a bounded excerpt actually delivered (R3E-03b).
+    page_texts: tuple[tuple[int, str], ...] = ()
+    requested_ranges: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -453,14 +458,17 @@ def _select_pages(total: int, requested: list[tuple[int, int]]) -> tuple[tuple[i
         status = "complete" if total <= MAX_SLICE_PAGES else "truncated"
         return tuple(selected), status
     wanted: list[int] = []
+    seen: set[int] = set()
     for start, end in requested:
         for page in range(start, min(end, total) + 1):
-            if page not in wanted:
-                wanted.append(page)
-    if requested and not wanted:
+            if page in seen:
+                continue
+            if len(wanted) == MAX_SLICE_PAGES:
+                return tuple(wanted), "range-truncated"
+            seen.add(page)
+            wanted.append(page)
+    if not wanted:
         return (), "out-of-range"
-    if len(wanted) > MAX_SLICE_PAGES:
-        return tuple(wanted[:MAX_SLICE_PAGES]), "range-truncated"
     return tuple(wanted), "complete"
 
 
@@ -484,12 +492,18 @@ def _read_pdf_part(route_id: str, material_uri: str, path: Path, locator: str,
     requested = parse_locator_page_ranges(locator) if pages is None else pages
     selected, status = _select_pages(total, requested)
     return _pdf_part_for_pages(route_id, material_uri, reader, total, selected, status,
-                               sha256_bytes(content))
+                               sha256_bytes(content), requested_ranges=requested)
+
+
+def _page_chunk(page: int, text: str) -> str:
+    """One page's contribution to a part's joined text."""
+    return f"--- PDF p.{page} ---\n{text.strip()}\n"
 
 
 def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
                         total: int, pages: tuple[int, ...], status: str,
-                        file_sha256: str) -> SlicePart:
+                        file_sha256: str, *,
+                        requested_ranges: Sequence[tuple[int, int]] = ()) -> SlicePart:
     if status == "out-of-range":
         raise SliceResolutionError(route_id, f"requested locator pages are outside this {total}-page file")
     raw: list[tuple[int, str]] = []
@@ -501,7 +515,7 @@ def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
         raw.append((page, text))
     if not any(text.strip() for _, text in raw):
         raise SliceResolutionError(route_id, "its file yields no extractable text")
-    chunks = [f"--- PDF p.{page} ---\n{text.strip()}\n" for page, text in raw]
+    chunks = [_page_chunk(page, text) for page, text in raw]
     return SlicePart(
         material_uri=material_uri,
         kind="pdf",
@@ -510,6 +524,8 @@ def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
         status=status,
         text="".join(chunks),
         file_sha256=file_sha256,
+        page_texts=tuple(raw),
+        requested_ranges=tuple(requested_ranges),
     )
 
 
@@ -530,7 +546,99 @@ def pdf_part_from_bytes(label: str, content: bytes,
             label, f"its file cannot be parsed as PDF: {exc}") from exc
     selected, status = _select_pages(total, pages)
     return _pdf_part_for_pages(label, "", reader, total, selected, status,
-                               sha256_bytes(content))
+                               sha256_bytes(content), requested_ranges=pages)
+
+
+def merge_page_ranges(ranges: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Merge one-based page ranges into sorted, non-overlapping runs."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted((min(a, b), max(a, b)) for a, b in ranges):
+        start = max(1, start)
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def describe_page_request(
+    ranges: Sequence[tuple[int, int]], page_total: int | None, selected: Sequence[int]
+) -> dict[str, object]:
+    """What was asked for, what the file holds, and what the cap dropped.
+
+    R3E-03b: a request clipped to the file's last page, or capped at
+    ``MAX_SLICE_PAGES``, is partial fulfilment and must say so. Counts are
+    arithmetic over merged ranges; no requested page list is ever expanded,
+    so an absurd range costs nothing.
+    """
+    merged = merge_page_ranges(ranges)
+    requested = sum(end - start + 1 for start, end in merged)
+    total = 0 if page_total is None else max(0, int(page_total))
+    inside = [(start, min(end, total)) for start, end in merged if start <= total]
+    outside = [(max(start, total + 1), end) for start, end in merged if end > total]
+    inside_count = sum(end - start + 1 for start, end in inside)
+    return {
+        "requested_pages": {
+            "ranges": [[start, end] for start, end in merged],
+            "count": requested,
+        },
+        "pages_outside_file": {
+            "ranges": [[start, end] for start, end in outside],
+            "count": sum(end - start + 1 for start, end in outside),
+        },
+        "pages_unselected": max(0, inside_count - len(set(selected))),
+    }
+
+
+def _page_delivery(
+    chunks: Iterable[tuple[int, str, int | None]], budget: int
+) -> tuple[list[int], list[int], list[int]]:
+    """Classify a prefix of rendered chunks using each page's first text offset."""
+    delivered: list[int] = []
+    partial: list[int] = []
+    unreadable: list[int] = []
+    offset = 0
+    for page, chunk, text_start in chunks:
+        start = offset
+        offset += len(chunk)
+        if text_start is None:
+            unreadable.append(page)
+        elif offset <= budget:
+            delivered.append(page)
+        elif start + text_start < budget:
+            partial.append(page)
+    return delivered, partial, unreadable
+
+
+def describe_page_delivery(part: SlicePart, budget: int = MAX_EXCERPT) -> dict[str, object]:
+    """Report the flattened excerpt's complete, cut, and textless pages."""
+    chunks = []
+    for page, text in part.page_texts:
+        chunk = _page_chunk(page, text)
+        chunks.append((page, chunk, chunk.index("\n") + 1 if text.strip() else None))
+    delivered, partial, unreadable = _page_delivery(chunks, budget)
+    return {
+        "pages_delivered": delivered,
+        "pages_partially_delivered": partial,
+        "pages_unreadable": unreadable,
+        "excerpt_complete": len(delivered) + len(unreadable) == len(part.pages),
+    }
+
+
+def describe_layout_delivery(
+    renderings: Sequence[tuple[int, str]], budget: int = MAX_EXCERPT
+) -> dict[str, object]:
+    """Report delivery over raw layout pages, including whitespace and page breaks."""
+    chunks = []
+    for page, chunk in renderings:
+        visible = chunk.lstrip()
+        chunks.append((page, chunk, len(chunk) - len(visible) if visible else None))
+    delivered, partial, unreadable = _page_delivery(chunks, budget)
+    return {
+        "layout_pages_delivered": delivered,
+        "layout_pages_partially_delivered": partial,
+        "layout_pages_unreadable": unreadable,
+    }
 
 
 def _read_text_part(route_id: str, material_uri: str, path: Path) -> SlicePart:

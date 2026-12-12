@@ -65,9 +65,16 @@ def world(mini_repo: Path) -> Path:
     return mini_repo
 
 
-def _read(root: Path, session: str, pages: str, *, now: str = NOW, material: str = BOOK):
+SPAN_FLAGS = [
+    pytest.param((), id="full"),
+    pytest.param(("--compact",), id="compact"),
+]
+
+
+def _read(root: Path, session: str, pages: str, *flags: str,
+          now: str = NOW, material: str = BOOK):
     return _los(root, "material-study-span", "--material", material, "--pages", pages,
-                "--extract", "--session", session, now=now)
+                "--extract", "--session", session, *flags, now=now)
 
 
 def _card(start: int, end: int, kind: str = "statement") -> str:
@@ -89,8 +96,9 @@ def _store(root: Path) -> ReadingStore:
     return ReadingStore(root)
 
 
-def _validate_study(payload: dict, root: Path) -> None:
-    validate_contract(Path(__file__).resolve().parents[1], "material-study-span.schema.json", payload)
+def _validate_study(payload: dict, root: Path, *, compact: bool = False) -> None:
+    schema = "material-study-span-compact.schema.json" if compact else "material-study-span.schema.json"
+    validate_contract(Path(__file__).resolve().parents[1], schema, payload)
 
 
 # ---- capture -------------------------------------------------------------------------
@@ -116,17 +124,18 @@ def test_capture_persists_the_entry_before_text_and_refuses_when_it_cannot(world
     assert "must be a real directory" in message
 
 
-def test_failed_and_clipped_extractions_open_no_entry_and_return_no_text(world):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_failed_and_clipped_extractions_open_no_entry_and_return_no_text(world, flags):
     long_pages = world.parent / "materials" / "_unsorted/review/long.pdf"
     write_minimal_pdf(long_pages, ["Bayes " * 700 for _ in range(3)])
-    message = _refused(_read(world, A, "pdf pp. 1-3", material="_unsorted/review/long.pdf"),
+    message = _refused(_read(world, A, "pdf pp. 1-3", *flags, material="_unsorted/review/long.pdf"),
                        "does not fit one excerpt")
     assert '--pages "pdf p. 1"' in message
     assert _store(world).entries() == []
-    out_of_range = _los(world, "material-study-span", "--material", BOOK, "--pages", "pdf p. 99",
-                        "--extract", "--session", A)
+    out_of_range = _read(world, A, "pdf p. 99", *flags)
     assert out_of_range.returncode == 0, out_of_range.stderr
     data = json.loads(out_of_range.stdout)
+    _validate_study(data, world, compact=bool(flags))
     assert data["span"]["spans"][0]["extraction"] == "unreadable"
     assert data["study"]["reads"] == [] and data["study"]["open_entries"] == []
 
@@ -138,11 +147,30 @@ def test_the_study_read_nests_the_unchanged_material_span_answer(world):
     assert plain["contract"] == "material-span-v1" and "study" not in plain
 
 
-def test_a_discontiguous_selection_refuses_one_read_per_contiguous_range(world):
-    message = _refused(_read(world, A, "pdf pp. 2 and 4"), "discontiguous")
+def test_compact_study_read_uses_the_same_pending_entry_and_full_excerpt_digest(world):
+    compact = _ok(_read(world, A, "pdf p. 4", "--compact"))
+    _validate_study(compact, world, compact=True)
+    [opened] = compact["study"]["reads"]
+    assert opened["state"] == "opened"
+    [pending] = _store(world).entries()
+    assert pending["entry"] == opened["entry"]
+    full = _ok(_read(world, A, "pdf p. 4"))
+    _validate_study(full, world)
+    assert compact["study"] == {
+        **full["study"], "reads": [{**full["study"]["reads"][0], "state": "opened"}],
+    }
+    compact_span, = compact["span"]["spans"]
+    full_span, = full["span"]["spans"]
+    assert compact_span["excerpt"] == full_span["excerpt"]
+    assert pending["text_sha256"] == hashlib.sha256(full_span["excerpt"].encode()).hexdigest()
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_a_discontiguous_selection_refuses_one_read_per_contiguous_range(world, flags):
+    message = _refused(_read(world, A, "pdf pp. 2 and 4", *flags), "discontiguous")
     assert '--pages "pdf p. 2"' in message and '--pages "pdf p. 4"' in message
     # Multi-page runs are named whole, not by their first page.
-    runs = _refused(_read(world, A, "pdf pp. 2-3 and 5-6"), "discontiguous")
+    runs = _refused(_read(world, A, "pdf pp. 2-3 and 5-6", *flags), "discontiguous")
     assert '--pages "pdf pp. 2-3"' in runs and '--pages "pdf pp. 5-6"' in runs
     assert _store(world).entries() == []
 
@@ -170,16 +198,17 @@ def test_a_fifth_span_refuses_while_four_pending_spans_stay_readable(world):
 # ---- overdue, Stop and adoption -----------------------------------------------------
 
 
-def test_stop_marks_open_entries_overdue_and_new_spans_refuse_afterwards(world):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_stop_marks_open_entries_overdue_and_new_spans_refuse_afterwards(world, flags):
     entry = _entry(_ok(_read(world, A, "pdf p. 6")))
     store = _store(world)
     asks = [store.stop(A, continuing=index > 0) for index in range(3)]
     assert [decision.block for decision in asks] == [True, True, False]
     assert [decision.asked for decision in asks[:2]] == [1, 2]
     assert [row["entry"] for row in asks[2].overdue] == [entry]
-    message = _refused(_read(world, A, "pdf p. 7", now=NOW), "overdue reading entries")
+    message = _refused(_read(world, A, "pdf p. 7", *flags, now=NOW), "overdue reading entries")
     assert entry in message and "material-card-settle " + entry in message
-    reread = _ok(_read(world, A, "pdf p. 6"))
+    reread = _ok(_read(world, A, "pdf p. 6", *flags))
     assert reread["study"]["reads"][0]["state"] == "pending"
     _ok(_settle(world, A, entry, "--card", _card(6, 6)))
     _ok(_read(world, A, "pdf p. 7"))
@@ -292,12 +321,13 @@ def test_an_adopted_entry_refuses_a_card_until_every_page_is_observed(world):
                           "material-reading-card.schema.json", line)
 
 
-def test_a_superset_read_observes_an_adopted_entry(world):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_a_superset_read_observes_an_adopted_entry(world, flags):
     entry = _entry(_ok(_read(world, A, "pdf pp. 4-6")))
     _end_and_adopt(world, A, B)
     # The adopted overdue entry does not block an overlapping read of the same digest;
     # that read opens its own entry and observes only the adopted entry's pages.
-    wide = _ok(_read(world, B, "pdf pp. 3-7"))
+    wide = _ok(_read(world, B, "pdf pp. 3-7", *flags))
     assert wide["study"]["reads"][0]["state"] == "opened"
     observed = [json.loads(line) for line in
                 (store_root(world) / "log" / f"{B}.jsonl").read_text().splitlines()][-1]
@@ -336,15 +366,18 @@ def _outcomes(path: Path) -> list[str]:
     return [json.loads(line)["outcome"] for line in path.read_text().splitlines()]
 
 
-def test_omitted_and_ordinary_reads_record_no_observation(world):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_omitted_and_ordinary_reads_record_no_observation(world, flags):
     single = _entry(_ok(_read(world, A, "pdf p. 5")))
     _ok(_settle(world, A, single, "--card", _card(5, 5)))
     entry = _entry(_ok(_read(world, A, "pdf pp. 4-6")))  # the p. 5 card does not contain it
     assert _log_outcomes(world, A) == ["saved"], "a non-adopted read writes no observation"
     _end_and_adopt(world, A, B)
-    omitted = _ok(_los(world, "material-study-span", "--material", BOOK, "--pages", "pdf p. 5",
-                       "--extract", "--omit-covered-text", "--session", B))
-    assert omitted["span"]["spans"][0]["excerpt_omitted"] == "covered"
+    omitted = _ok(_read(world, B, "pdf p. 5", "--omit-covered-text", *flags))
+    _validate_study(omitted, world, compact=bool(flags))
+    span, = omitted["span"]["spans"]
+    assert span["excerpt_omitted"] == "covered"
+    assert "excerpt" not in span and span["pages_delivered"] == []
     assert _log_outcomes(world, B) == ["adopted"], "an omitted excerpt is not an observation"
     _refused(_settle(world, B, entry, "--card", _card(4, 6)), "(missing: pdf pp. 4-6)")
     # An unreadable extraction delivers no text and records nothing either.
@@ -1012,31 +1045,33 @@ def test_reading_store_never_imports_or_acquires_operator_lock():
                 assert node.id not in {"operator_lock", "_operator_lock", "escalate_operator_lock"}, py_path
 
 
-def test_omit_covered_text_strips_only_covered_excerpts(world):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_omit_covered_text_strips_only_covered_excerpts(world, flags):
     first = _ok(_read(world, A, "pdf p. 2"))
     entry = _entry(first)
     assert "excerpt" in first["span"]["spans"][0]
     _ok(_settle(world, A, entry, "--card", _card(2, 2)))
 
     # On an already-covered span, --omit-covered-text omits raw excerpt text while serving the card.
-    covered = _ok(_los(
-        world, "material-study-span", "--material", BOOK, "--pages", "pdf p. 2",
-        "--extract", "--omit-covered-text", "--session", B,
-    ))
+    covered = _ok(_read(world, B, "pdf p. 2", "--omit-covered-text", *flags))
+    _validate_study(covered, world, compact=bool(flags))
     assert covered["study"]["reads"][0]["state"] == "covered"
     span = covered["span"]["spans"][0]
     assert "excerpt" not in span
     assert span["excerpt_omitted"] == "covered"
+    assert span["pages_delivered"] == span["pages_partially_delivered"] == []
+    assert span["excerpt_complete"] is False
     assert [item["kind"] for item in covered["study"]["memory"]] == ["card"]
+    if flags:
+        full = _ok(_read(world, B, "pdf p. 2", "--omit-covered-text"))
+        assert covered["study"] == full["study"]
 
     # On an uncovered span, --omit-covered-text still returns the excerpt needed to write a card.
-    uncovered = _ok(_los(
-        world, "material-study-span", "--material", BOOK, "--pages", "pdf p. 4",
-        "--extract", "--omit-covered-text", "--session", B,
-    ))
+    uncovered = _ok(_read(world, B, "pdf p. 4", "--omit-covered-text", *flags))
     assert uncovered["study"]["reads"][0]["state"] == "opened"
     assert "excerpt" in uncovered["span"]["spans"][0]
     assert "excerpt_omitted" not in uncovered["span"]["spans"][0]
+    assert uncovered["span"]["spans"][0]["pages_delivered"] == [4]
 
 
 def test_comma_separated_discontiguous_pages_refuse_fail_closed_in_study(world):

@@ -18,8 +18,14 @@ from repo_builders import (
 )
 
 from learning_os.domain.material_refs import unit_routes
+from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.loader import load_repo
 from learning_os.store.materials.slices import SliceResolutionError, _read_pdf_part
+
+SPAN_FLAGS = [
+    pytest.param((), id="full"),
+    pytest.param(("--compact",), id="compact"),
+]
 
 
 def _route(root: Path) -> str:
@@ -80,6 +86,7 @@ def test_pages_flag_reads_past_the_default_twenty_page_bound(mini_repo: Path):
     assert default_span["extraction"] == "truncated"
     assert default_span["pages"] == list(range(1, 21))
     assert "TARGET-25" not in default_span["excerpt"]
+    assert "requested_pages" not in default_span
     explicit = run_los(mini_repo, "material-span", "unit-demo-l01",
                        route_id, "--extract", "--pages", "pdf pp. 21-26")
     assert explicit.returncode == 0, explicit.stderr
@@ -102,6 +109,8 @@ def test_pages_flag_keeps_the_cap_and_the_out_of_range_refusal(mini_repo: Path):
     span = json.loads(capped.stdout)["spans"][0]
     assert span["extraction"] == "range-truncated"
     assert span["pages"] == list(range(1, 21))
+    assert span["pages_unselected"] == 5
+    assert "20-page ceiling" in json.loads(capped.stdout)["next_action"]
     beyond = run_los(mini_repo, "material-span", "unit-demo-l01",
                      route_id, "--extract", "--pages", "pp. 31-40")
     assert beyond.returncode == 0, beyond.stderr
@@ -128,6 +137,8 @@ def test_pages_flag_parses_comma_separated_pages_instead_of_dropping_tail(mini_r
     assert span["pages"] == [1, 4]
     assert "--- PDF p.1 ---" in span["excerpt"]
     assert "--- PDF p.4 ---" in span["excerpt"]
+    assert "--- PDF p.2 ---" not in span["excerpt"] and "--- PDF p.3 ---" not in span["excerpt"]
+    assert span["requested_pages"] == {"ranges": [[1, 1], [4, 4]], "count": 2}
 
 
 def test_pages_digest_recheck_still_refuses_changed_bytes(mini_repo, monkeypatch):
@@ -159,7 +170,37 @@ def test_pages_digest_recheck_still_refuses_changed_bytes(mini_repo, monkeypatch
     assert "file changed during inspection" in span["reason"]
 
 
-def test_markdown_span_reports_physical_lines_of_displayed_excerpt(mini_repo: Path):
+def test_pinned_route_never_returns_text_from_a_file_swapped_and_restored(mini_repo, monkeypatch):
+    import argparse
+    import hashlib
+
+    from learning_os.app.handlers import materials
+    from learning_os.app.pipeline import run_cli
+
+    route_id = _thirty_page_deck(mini_repo)
+    path = mini_repo.parent / "materials/demo/lecture-01.pdf"
+    original = path.read_bytes()
+    pinned = "sha256:" + hashlib.sha256(original).hexdigest()
+    read_part = materials._read_part
+
+    def swapped(*args, **kwargs):
+        write_minimal_pdf(path, ["different bytes"])
+        try:
+            return read_part(*args, **kwargs)
+        finally:
+            path.write_bytes(original)
+
+    monkeypatch.setattr(materials, "_read_part", swapped)
+    result = run_cli(mini_repo, "material.span", argparse.Namespace(
+        root=str(mini_repo), unit_id="unit-demo-l01", route_id=route_id, extract=True,
+        pages="pdf p. 1", file_sha256=pinned, compact=True,
+    ))
+    assert result.exit_code == 3 and result.stdout == ""
+    assert "changed since the reference was made" in result.stderr
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_markdown_span_reports_physical_lines_of_displayed_excerpt(mini_repo: Path, flags):
     add_curriculum(mini_repo)
     _add_material_overview(mini_repo)
     source_path = mini_repo / "sources/sources.yaml"
@@ -175,9 +216,13 @@ def test_markdown_span_reports_physical_lines_of_displayed_excerpt(mini_repo: Pa
     material.write_text("# Section 1\n\nFirst point\nSecond point\n", encoding="utf-8")
 
     result = run_los(mini_repo, "material-span", "unit-demo-l01", _route(mini_repo),
-                     "--extract")
+                     "--extract", *flags)
     assert result.returncode == 0, result.stderr
-    span = json.loads(result.stdout)["spans"][0]
+    data = json.loads(result.stdout)
+    _validate_span(data, compact=bool(flags))
+    span = data["spans"][0]
+    if flags:
+        assert span["material"] == "demo/lecture-01.md"
     assert span["inspected_range_unit"] == "line"
     assert span["inspected_range"] == {"start": 1, "end": 4}
 
@@ -579,12 +624,9 @@ def _site(root: Path, req: dict) -> str:
     return caught.value.site
 
 
-def _validate_span(payload: dict) -> None:
-    import jsonschema
-
-    schema = json.loads((Path(__file__).resolve().parents[1]
-                         / "system/schema/material-span.schema.json").read_text(encoding="utf-8"))
-    jsonschema.validate(payload, schema)
+def _validate_span(payload: dict, *, compact: bool = False) -> None:
+    schema = "material-span-compact.schema.json" if compact else "material-span.schema.json"
+    validate_contract(Path(__file__).resolve().parents[1], schema, payload)
 
 
 def test_material_form_reads_an_unrouted_pdf_page(mini_repo: Path):
@@ -652,17 +694,19 @@ def test_material_form_names_the_routes_that_bind_the_file(mini_repo: Path):
     "_unsorted//notes.pdf", "./_unsorted/notes.pdf", "_unsorted\\notes.pdf",
     ".flat/source-demo-book/notes.pdf", "_unsorted/notes.txt",
 ])
-def test_material_form_refuses_paths_outside_the_physical_tree(mini_repo, relative):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_material_form_refuses_paths_outside_the_physical_tree(mini_repo, relative, flags):
     add_curriculum(mini_repo)
     _material_pdf(mini_repo, "_unsorted/notes.pdf", ["a", "b"])
-    result = _material_span(mini_repo, relative)
+    result = _material_span(mini_repo, relative, *flags)
     assert result.returncode == 2, result.stdout
     assert result.stdout == ""
     assert _site(mini_repo, {"material": relative, "pages": "pdf p. 1",
-                             "extract": True}) == "material.span.bad-material"
+                             "extract": True, "compact": bool(flags)}) == "material.span.bad-material"
 
 
-def test_material_form_refuses_links_below_the_root_but_not_a_linked_root(mini_repo, tmp_path):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_material_form_refuses_links_below_the_root_but_not_a_linked_root(mini_repo, tmp_path, flags):
     add_curriculum(mini_repo)
     _material_pdf(mini_repo, "_unsorted/notes.pdf", ["a", "naive Bayes"])
     materials = mini_repo.parent / "materials"
@@ -670,7 +714,7 @@ def test_material_form_refuses_links_below_the_root_but_not_a_linked_root(mini_r
     (materials / "_unsorted" / "linked.pdf").symlink_to(materials / "_unsorted" / "notes.pdf")
     (materials / "_unsorted" / "folder.pdf").mkdir()
     for relative in ("linked-dir/notes.pdf", "_unsorted/linked.pdf", "_unsorted/folder.pdf"):
-        assert _material_span(mini_repo, relative).returncode == 2, relative
+        assert _material_span(mini_repo, relative, *flags).returncode == 2, relative
         assert _site(mini_repo, {"material": relative, "pages": "pdf p. 1",
                                  "extract": True}) == "material.span.bad-material"
     assert _site(mini_repo, {"material": "_unsorted/absent.pdf", "pages": "pdf p. 1",
@@ -680,7 +724,7 @@ def test_material_form_refuses_links_below_the_root_but_not_a_linked_root(mini_r
     real = tmp_path / "real-materials"
     materials.rename(real)
     materials.symlink_to(real, target_is_directory=True)
-    linked_root = _material_span(mini_repo, "_unsorted/notes.pdf")
+    linked_root = _material_span(mini_repo, "_unsorted/notes.pdf", *flags)
     assert linked_root.returncode == 0, linked_root.stderr
     assert "naive Bayes" in json.loads(linked_root.stdout)["spans"][0]["excerpt"]
 
@@ -704,7 +748,8 @@ def test_material_span_refuses_mixed_or_incomplete_forms(mini_repo, req):
     assert _site(mini_repo, req) == "material.span.bad-form"
 
 
-def test_a_stale_pin_refuses_changed_bytes_with_exit_3(mini_repo: Path):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_a_stale_pin_refuses_changed_bytes_with_exit_3(mini_repo: Path, flags):
     """A reference from an earlier search never reads bytes that changed since."""
     import hashlib
 
@@ -712,29 +757,31 @@ def test_a_stale_pin_refuses_changed_bytes_with_exit_3(mini_repo: Path):
     path = _material_pdf(mini_repo, "_unsorted/notes.pdf", ["a", "naive Bayes"])
     pinned = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     write_minimal_pdf(path, ["a", "replaced after the search"])
-    stale = _material_span(mini_repo, "_unsorted/notes.pdf", "--file-sha256", pinned)
+    stale = _material_span(mini_repo, "_unsorted/notes.pdf", "--file-sha256", pinned, *flags)
     assert stale.returncode == 3, stale.stdout
     assert stale.stdout == ""
     assert "changed since the reference was made" in stale.stderr
     assert _site(mini_repo, {"material": "_unsorted/notes.pdf", "pages": "pdf p. 2",
-                             "extract": True, "file_sha256": pinned}) == "material.span.file-changed"
+                             "extract": True, "file_sha256": pinned,
+                             "compact": bool(flags)}) == "material.span.file-changed"
 
 
-def test_route_form_pin_reads_a_single_file_route_and_refuses_a_changed_one(mini_repo):
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_route_form_pin_reads_a_single_file_route_and_refuses_a_changed_one(mini_repo, flags):
     import hashlib
 
     route_id = _thirty_page_deck(mini_repo)
     path = mini_repo.parent / "materials/demo/lecture-01.pdf"
     pinned = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     plain = run_los(mini_repo, "material-span", "unit-demo-l01", route_id,
-                    "--extract", "--pages", "pdf p. 25")
+                    "--extract", "--pages", "pdf p. 25", *flags)
     pinned_run = run_los(mini_repo, "material-span", "unit-demo-l01", route_id,
-                         "--extract", "--pages", "pdf p. 25", "--file-sha256", pinned)
+                         "--extract", "--pages", "pdf p. 25", "--file-sha256", pinned, *flags)
     assert pinned_run.returncode == 0, pinned_run.stderr
     # The pin changes nothing about the answer; it only adds the refusal.
     assert json.loads(pinned_run.stdout) == json.loads(plain.stdout)
     wrong = run_los(mini_repo, "material-span", "unit-demo-l01", route_id,
-                    "--extract", "--file-sha256", "sha256:" + "0" * 64)
+                    "--extract", "--file-sha256", "sha256:" + "0" * 64, *flags)
     assert wrong.returncode == 3 and wrong.stdout == ""
 
 
@@ -783,3 +830,296 @@ def test_material_form_binds_routes_reaching_file_via_in_tree_source_symlink(min
     assert payload["bindings_total"] == 1
     assert payload["bindings"][0]["route"] == _route(mini_repo)
     assert shared_pdf.is_file()
+
+
+# ---- R3E-03: exact selection and delivered-page disclosure --------------------
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_layout_view_reads_exactly_the_selected_pages(mini_repo: Path, flags):
+    """A discontiguous request extracts those pages, never the interval.
+
+    R3E-03a: layout extraction used ``min(pages)..max(pages)``, so requesting
+    physical pages 1 and 4 read pages 2 and 3 as well, and a two-page request
+    over a long file paid for every page between them.
+    """
+    import shutil
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext missing")
+    add_curriculum(mini_repo)
+    _material_pdf(mini_repo, "_unsorted/gaps.pdf",
+                  ["alpha one", "beta two", "gamma three", "delta four"])
+    result = _material_span(mini_repo, "_unsorted/gaps.pdf",
+                            "--layout", *flags, pages="pdf pp. 1, 4")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    _validate_span(data, compact=bool(flags))
+    span = data["spans"][0]
+    assert span["pages"] == [1, 4]
+    assert span["layout_extraction"] == "pdftotext-layout"
+    layout = span["layout_text"]
+    assert "alpha one" in layout and "delta four" in layout
+    assert "beta two" not in layout and "gamma three" not in layout
+    assert "beta two" not in span["excerpt"] and "gamma three" not in span["excerpt"]
+    assert span["pages_delivered"] == span["layout_pages_delivered"] == [1, 4]
+    assert span["pages_partially_delivered"] == span["layout_pages_partially_delivered"] == []
+
+
+def test_layout_rendering_uses_one_process_per_contiguous_run(mini_repo, monkeypatch):
+    """The run is rendered once, not once per page (R3E-03a cost).
+
+    Two requested pages in two runs cost two ``pdftotext`` invocations; a
+    one-page run keeps the historical per-page call. Before the fix, pages 1
+    and 4 cost four invocations and pages 1-4 cost four.
+    """
+    import shutil
+
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext missing")
+    from learning_os.store.materials import evidence_verify
+
+    calls: list[list[str]] = []
+    real_run = evidence_verify.subprocess.run
+
+    def counting(argv, *args, **kwargs):
+        calls.append(list(argv))
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(evidence_verify.subprocess, "run", counting)
+    add_curriculum(mini_repo)
+    pdf = _material_pdf(mini_repo, "_unsorted/runs.pdf",
+                        ["one", "two", "three", "four"])
+    content = pdf.read_bytes()
+
+    assert evidence_verify.pdf_layout_text(content, [1, 4]) is not None
+    assert len(calls) == 2
+
+    calls.clear()
+    assert evidence_verify.pdf_layout_text(content, [2, 3]) is not None
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_material_form_discloses_the_pages_the_excerpt_delivered(mini_repo: Path, flags):
+    """Selected pages and delivered pages are different statements.
+
+    R3E-03b: six pages were selected and one 6,000-character excerpt was
+    returned; nothing said that only the first pages reached the caller, so a
+    later selected page could be cited without its text ever being read.
+    """
+    add_curriculum(mini_repo)
+    _material_pdf(mini_repo, "_unsorted/dense.pdf",
+                  [f"marker{n} " + "z" * 1800 for n in range(1, 7)])
+    result = _material_span(mini_repo, "_unsorted/dense.pdf", *flags, pages="pdf pp. 1-6")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    span = data["spans"][0]
+    assert span["pages"] == [1, 2, 3, 4, 5, 6]
+    assert span["excerpt_truncated"] is True
+    assert span["excerpt_complete"] is False
+    assert span["pages_delivered"] == [1, 2, 3]
+    assert span["pages_partially_delivered"] == [4]
+    assert span["pages_unreadable"] == []
+    assert span["requested_pages"] == {"ranges": [[1, 6]], "count": 6}
+    assert span["pages_unselected"] == 0
+    assert "need a narrower request" in data["next_action"]
+    # The disclosure matches the text: no marker from an undelivered page.
+    assert "marker5" not in span["excerpt"] and "marker6" not in span["excerpt"]
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+def test_material_form_discloses_a_request_past_the_file_end(mini_repo: Path, flags):
+    """A request clipped to the file's last page is partial fulfilment."""
+    add_curriculum(mini_repo)
+    _material_pdf(mini_repo, "_unsorted/short.pdf",
+                  [f"page {n}" for n in range(1, 31)])
+    result = _material_span(mini_repo, "_unsorted/short.pdf", *flags, pages="pdf pp. 29-31")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    span = data["spans"][0]
+    assert span["pages"] == [29, 30]
+    assert span["requested_pages"] == {"ranges": [[29, 31]], "count": 3}
+    assert span["pages_outside_file"] == {"ranges": [[31, 31]], "count": 1}
+    assert "past this 30-page file" in data["next_action"]
+
+
+def test_material_form_discloses_pages_dropped_by_the_page_ceiling(mini_repo: Path):
+    """The 20-page cap is reported as dropped pages, not as a silent trim."""
+    add_curriculum(mini_repo)
+    _material_pdf(mini_repo, "_unsorted/wide.pdf",
+                  [f"page {n}" for n in range(1, 31)])
+    result = _material_span(mini_repo, "_unsorted/wide.pdf", pages="pdf pp. 1-30")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    span = data["spans"][0]
+    assert span["requested_pages"] == {"ranges": [[1, 30]], "count": 30}
+    assert span["pages_unselected"] == 10
+    assert "20-page ceiling" in data["next_action"]
+
+
+def test_page_delivery_never_calls_a_blank_page_delivered():
+    """A selected page with no extractable text is unreadable, not delivered."""
+    from learning_os.store.materials.slices import SlicePart, describe_page_delivery
+
+    part = SlicePart(
+        material_uri="", kind="pdf", pages=(1, 2, 3), page_total=3,
+        text="", page_texts=((1, "alpha"), (2, "   "), (3, "gamma")),
+    )
+    report = describe_page_delivery(part)
+    assert report["pages_delivered"] == [1, 3]
+    assert report["pages_unreadable"] == [2]
+    assert report["pages_partially_delivered"] == []
+    assert report["excerpt_complete"] is True
+
+
+def test_blank_page_chunk_consumes_budget_before_the_next_pages_text():
+    from learning_os.store.materials.slices import SlicePart, describe_page_delivery
+
+    part = SlicePart(
+        material_uri="", kind="pdf", pages=(1, 2, 3), page_total=3,
+        page_texts=((1, "alpha"), (2, ""), (3, "gamma")),
+    )
+    budget = len("--- PDF p.1 ---\nalpha\n--- PDF p.2 ---\n\n--- PDF p.3 ---\n")
+    assert describe_page_delivery(part, budget) == {
+        "pages_delivered": [1], "pages_partially_delivered": [],
+        "pages_unreadable": [2], "excerpt_complete": False,
+    }
+    assert describe_page_delivery(part, budget + 1)["pages_partially_delivered"] == [3]
+    assert describe_page_delivery(part, budget + len("gamma\n"))["pages_delivered"] == [1, 3]
+
+
+@pytest.mark.parametrize("outputs, pages, expected", [
+    ([b"unterminated"], [1], None),
+    ([b"first\fextra\f"], [1], None),
+    ([b"first\fsecond", b""], [1, 2], None),
+    ([b"merged\f", b"first\f", b"second\fextra\f"], [1, 2], None),
+    ([b"merged\f", b"first\f", b"\f"], [1, 2], ((1, "first\f"), (2, "\f"))),
+])
+def test_layout_requires_attribution_for_runs_and_fallbacks(monkeypatch, outputs, pages, expected):
+    import subprocess
+
+    from learning_os.store.materials import evidence_verify
+
+    remaining = iter(outputs)
+
+    def fake_run(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 0, stdout=next(remaining))
+
+    monkeypatch.setattr(evidence_verify.subprocess, "run", fake_run)
+    assert evidence_verify.pdf_layout_renderings(b"pinned bytes", pages) == expected
+    assert next(remaining, None) is None
+
+
+@pytest.mark.parametrize("pages", [[1], [1, 2]])
+def test_layout_timeout_on_a_single_page_or_fallback_is_unavailable(monkeypatch, pages):
+    import subprocess
+
+    from learning_os.store.materials import evidence_verify
+
+    def fake_run(argv, **kwargs):
+        first, last = argv[3], argv[5]
+        if first != last:
+            return subprocess.CompletedProcess(argv, 0, stdout=b"malformed run\f")
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(evidence_verify.subprocess, "run", fake_run)
+    assert evidence_verify.pdf_layout_renderings(b"pinned bytes", pages) is None
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("timeout", [False, True])
+def test_layout_delivery_is_independent_of_the_excerpt(mini_repo, monkeypatch, compact, timeout):
+    import subprocess
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_span
+    from learning_os.store.materials import evidence_verify
+    from learning_os.store.materials.slices import MAX_EXCERPT
+
+    add_curriculum(mini_repo)
+    relative = "_unsorted/views.pdf"
+    exact = _material_pdf(mini_repo, relative, ["flat one", "", "flat three", "flat four"]).read_bytes()
+    real_run = subprocess.run
+
+    def fake_run(argv, *args, **kwargs):
+        if argv[0] != "pdftotext":
+            return real_run(argv, *args, **kwargs)
+        assert argv[1:6] == ["-layout", "-f", "1", "-l", "4"]
+        assert kwargs["input"] == exact
+        if timeout:
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        rendered = "layout one\f\n \f" + "third page " * 900 + "\ffourth\f"
+        return subprocess.CompletedProcess(argv, 0, stdout=rendered.encode())
+
+    monkeypatch.setattr(evidence_verify.subprocess, "run", fake_run)
+    ctx = OpContext(root=mini_repo, operation="material.span", channel="cli",
+                    invocation="query", gateway=None)
+    payload = material_span(ctx, {
+        "material": relative, "pages": "pdf pp. 1-4", "extract": True,
+        "layout": True, "compact": compact,
+    }).payload
+    _validate_span(payload, compact=compact)
+    span, = payload["spans"]
+    assert "flat four" in span["excerpt"] and span["excerpt_complete"]
+    assert span["pages_delivered"] == [1, 3, 4]
+    assert span["pages_unreadable"] == [2]
+    if timeout:
+        assert span["layout_extraction"] == "unavailable"
+        assert "layout_text" not in span and "layout_pages_delivered" not in span
+    else:
+        assert len(span["layout_text"]) == MAX_EXCERPT and "fourth" not in span["layout_text"]
+        assert span["layout_truncated"] and span["layout_pages_delivered"] == [1]
+        assert span["layout_pages_unreadable"] == [2]
+        assert span["layout_pages_partially_delivered"] == [3]
+        assert "The layout view delivered pages [1] in full." in payload["next_action"]
+
+
+@pytest.mark.parametrize("flags", SPAN_FLAGS)
+@pytest.mark.parametrize("authored", [False, True], ids=["explicit", "locator"])
+def test_route_form_discloses_a_partially_out_of_range_request(mini_repo, flags, authored):
+    _thirty_page_deck(mini_repo)
+    selection = "pdf pp. 29-31"
+    if authored:
+        map_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+        source_map = yaml.safe_load(map_path.read_text(encoding="utf-8"))
+        source_map["sources"][0]["unit_routes"][0]["locator"] = f"lecture-01.pdf, {selection}"
+        write_yaml(map_path, source_map)
+    pages = () if authored else ("--pages", selection)
+    result = run_los(mini_repo, "material-span", "unit-demo-l01", _route(mini_repo),
+                     "--extract", *pages, *flags)
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    _validate_span(payload, compact=bool(flags))
+    span, = payload["spans"]
+    assert span["pages"] == span["pages_delivered"] == [29, 30]
+    assert span["requested_pages"] == {"ranges": [[29, 31]], "count": 3}
+    assert span["pages_outside_file"] == {"ranges": [[31, 31]], "count": 1}
+    assert "past this 30-page file" in payload["next_action"]
+
+
+@pytest.mark.parametrize("material_form", [False, True], ids=["route", "material"])
+def test_compact_span_projects_the_same_exact_evidence(mini_repo, material_form):
+    route_id = _thirty_page_deck(mini_repo)
+    relative = "demo/lecture-01.pdf"
+    form = ("--material", relative) if material_form else ("unit-demo-l01", route_id)
+    args = ("material-span", *form, "--extract", "--pages", "pdf pp. 24-26")
+    full = run_los(mini_repo, *args)
+    compact = run_los(mini_repo, *args, "--compact")
+    assert full.returncode == compact.returncode == 0, full.stderr + compact.stderr
+    full_payload, compact_payload = json.loads(full.stdout), json.loads(compact.stdout)
+    _validate_span(full_payload)
+    _validate_span(compact_payload, compact=True)
+    assert len(compact.stdout.encode()) < len(full.stdout.encode())
+    full_span, = full_payload["spans"]
+    compact_span, = compact_payload["spans"]
+    assert full_span["binding"]["material"] == relative
+    assert compact_span == {
+        **{key: value for key, value in full_span.items() if key not in {"binding", "material_uri"}},
+        "material": relative,
+    }
+    assert compact_payload == {
+        **{key: value for key, value in full_payload.items()
+           if key not in {"analysis_refs", "bindings", "bindings_total", "expansion"}},
+        "contract": "material-span-compact-v1", "spans": [compact_span],
+    }

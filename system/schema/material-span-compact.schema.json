@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/material-span-compact-v1",
+  "title": "Material span evidence-reading projection",
+  "description": "The material.span answer for evidence reading. Keeps pinned file identity, excerpt and delivery details and omits analysis and navigation metadata.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "snapshot_id", "contract", "unit_id", "module_id", "route_id", "source_id", "locator", "url", "availability", "next_action", "spans"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "contract": {"const": "material-span-compact-v1"},
+    "unit_id": {"type": ["string", "null"]},
+    "module_id": {"type": ["string", "null"]},
+    "route_id": {"type": ["string", "null"]},
+    "source_id": {"type": ["string", "null"]},
+    "material": {"type": "string", "minLength": 1},
+    "locator": {"type": ["string", "null"]},
+    "url": {"type": ["string", "null"]},
+    "availability": {"enum": ["local-observed", "local-unavailable", "remote-unobserved", "unavailable"]},
+    "next_action": {"type": ["string", "null"]},
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["material", "format", "file_sha256", "extraction"],
+        "properties": {
+          "material": {"type": "string", "minLength": 1},
+          "format": {"type": "string", "minLength": 1},
+          "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+          "extraction": {"enum": ["not-requested", "unreadable", "complete", "truncated", "range-truncated"]},
+          "reason": {"type": "string"},
+          "excerpt": {"type": "string", "maxLength": 6000},
+          "excerpt_truncated": {"type": "boolean"},
+          "excerpt_omitted": {"const": "covered"},
+          "pages": {"$ref": "#/$defs/page_list"},
+          "page_total": {"type": ["integer", "null"], "minimum": 0},
+          "pages_delivered": {"$ref": "#/$defs/page_list"},
+          "pages_partially_delivered": {"$ref": "#/$defs/page_list", "maxItems": 1},
+          "pages_unreadable": {"$ref": "#/$defs/page_list"},
+          "excerpt_complete": {"type": "boolean"},
+          "requested_pages": {"$ref": "#/$defs/page_request"},
+          "pages_outside_file": {"$ref": "#/$defs/page_request"},
+          "pages_unselected": {"type": "integer", "minimum": 0},
+          "layout_extraction": {"enum": ["pdftotext-layout", "unavailable"]},
+          "layout_text": {"type": "string", "maxLength": 6000},
+          "layout_truncated": {"type": "boolean"},
+          "layout_pages_delivered": {"$ref": "#/$defs/page_list"},
+          "layout_pages_partially_delivered": {"$ref": "#/$defs/page_list", "maxItems": 1},
+          "layout_pages_unreadable": {"$ref": "#/$defs/page_list"},
+          "inspected_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start", "end"],
+            "properties": {
+              "start": {"type": "integer", "minimum": 1},
+              "end": {"type": "integer", "minimum": 1}
+            }
+          },
+          "inspected_range_unit": {"const": "line"}
+        },
+        "if": {"required": ["excerpt_omitted"]},
+        "then": {
+          "not": {"required": ["excerpt"]},
+          "required": ["pages_delivered", "pages_partially_delivered", "excerpt_complete"],
+          "properties": {
+            "pages_delivered": {"const": []},
+            "pages_partially_delivered": {"const": []},
+            "excerpt_complete": {"const": false}
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {"if": {"required": ["material"]},
+     "then": {"properties": {"unit_id": {"const": null}, "module_id": {"const": null}, "route_id": {"const": null}}},
+     "else": {"properties": {"unit_id": {"type": "string"}, "module_id": {"type": "string"}, "route_id": {"type": "string"}, "source_id": {"type": "string"}}}}
+  ],
+  "$defs": {
+    "page_list": {
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {"type": "integer", "minimum": 1}
+    },
+    "page_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ranges", "count"],
+      "properties": {
+        "ranges": {
+          "type": "array",
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}}
+        },
+        "count": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

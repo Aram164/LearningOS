@@ -4873,6 +4873,19 @@
     "type": null
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "compact",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--compact"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -5045,6 +5058,19 @@
     "type": null
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "compact",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--compact"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -5196,6 +5222,19 @@
     "metavar": null,
     "nargs": "?",
     "option_strings": [],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "compact",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--compact"
+    ],
     "required": false,
     "type": null
    },
@@ -11452,9 +11491,9 @@
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
   "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
-  "material.search.schema.json": "71e20728293ea9fe143ec93d6237782d29ffa82656b2756bc0b9693c206a7753",
-  "material.span.schema.json": "3d51722b76fb6d7e999a4a7ee7b4c0a318207c2c8c4e47d21975a88040475244",
-  "material.study-span.schema.json": "1319ccf1d553611eb5435fcf06c6984806dd495e4d2729e61e1674973311f262",
+  "material.search.schema.json": "747bb720cfe5391a214752a1dc33a322b2ae832a205267337ffa3c6c81a8f892",
+  "material.span.schema.json": "d28ab4e8d5eb29b7bb08dac17947da4dcc82bc913f1c2c086f7c67443691d946",
+  "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",
   "module.attempt.record.schema.json": "def44a95750a94e5fa986aa5eda0922daccf56be5e41651b6cbc29d0a1af0c56",
   "module.create.schema.json": "02b73b8c4600f234426dfb360dd9d3a2676a71d6c7ee55a7f6c8cbceb6b6b18f",

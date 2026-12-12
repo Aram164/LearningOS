@@ -18,12 +18,12 @@ from learning_os.domain.note_claims import claim_anchors, note_claims
 from learning_os.domain.snapshot import Repo
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_research_broker
+from learning_os.store.materials.presentation import compact_coverage, compact_freshness
 from learning_os.store.materials.search_index import (
     MAX_QUERY_TERMS,
     RetrievalMode,
     content_words,
     execute_search,
-    material_source_index,
     normalize_query_terms,
 )
 from learning_os.store.private_journal import canonical_json_bytes
@@ -84,30 +84,6 @@ def _qualified(statement: str, conditions: object, limitations: object) -> dict[
     }
 
 
-def _compact_coverage(answer: Mapping[str, object]) -> dict[str, object] | None:
-    coverage = answer.get("coverage")
-    if not isinstance(coverage, Mapping) or not coverage:
-        return None
-    counts = ("documents_without_text", "excluded_cache_entries", "unindexed_route_materials")
-    return {
-        **{key: coverage[key] for key in (
-            "documents_indexed", "documents_total", "pages_indexed", "pages_total",
-            "pages_without_text", "scope_complete",
-        )},
-        **{key: len(cast("list[object]", coverage[key])) for key in counts},
-    }
-
-
-def _compact_freshness(answer: Mapping[str, object]) -> dict[str, object] | None:
-    freshness = answer.get("freshness")
-    if not isinstance(freshness, Mapping):
-        return None
-    return {
-        "matches_text_cache": freshness["matches_text_cache"],
-        "changed_documents": len(cast("list[str]", freshness["changed_shas"])),
-    }
-
-
 def _passage_follow_up(reference: Mapping[str, object]) -> str:
     """F03: open the page through the path this search verified, pinned to its bytes."""
     quoted_path = re.sub(r'([\\`"$])', r"\\\1", str(reference["material"]))
@@ -126,14 +102,13 @@ def _passages(
     )
     answer = result.to_dict()
     items: list[dict[str, object]] = []
-    owners = material_source_index(repo) if result.hits else {}
     for hit in result.hits:
         material = str(hit["material"])
         section = cast("Mapping[str, object] | None", hit.get("section"))
         reference = cast("Mapping[str, object] | None", hit.get("material_reference"))
         items.append({
             "rank": hit["rank"],
-            "source_ids": owners.get(material, []),
+            "source_ids": result.source_owners.get(material, []),
             "material": material,
             "verified_material": str(reference["material"]) if reference else None,
             "navigation": "verified-path" if reference else "no-verified-path",
@@ -155,8 +130,8 @@ def _passages(
         "semantic_index_status": answer.get("semantic_index_status", "not-requested"),
         **({"requested_mode": result.semantic["requested_mode"], "semantic": result.semantic}
            if result.semantic is not None else {}),
-        "freshness": _compact_freshness(answer),
-        "coverage": _compact_coverage(answer),
+        "freshness": compact_freshness(answer),
+        "coverage": compact_coverage(answer),
         "scan_truncated": answer.get("scan_truncated"),
         "items": items,
     }, items

@@ -16,7 +16,7 @@ import os
 import re
 import stat
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
@@ -394,49 +394,93 @@ def read_pinned_material(
     )
 
 
-def _extract_page_layout_fallback(content: bytes, page: int, *,
-                                  keep_layout: bool = False) -> str | None:
-    """Optional in-memory pdftotext fallback over pinned bytes when installed.
-
-    ``keep_layout`` adds ``-layout``: each line keeps its horizontal place, so
-    tables printed side by side stay apart (R2-F03).
-    """
+def _pdftotext_range(
+    content: bytes, first: int, last: int, *, keep_layout: bool = False
+) -> str | None:
+    """Run the optional extractor on pinned bytes for one physical range."""
     try:
         proc = subprocess.run(
             ["pdftotext", *(["-layout"] if keep_layout else []),
-             "-f", str(page), "-l", str(page), "-", "-"],
+             "-f", str(first), "-l", str(last), "-", "-"],
             input=content,
             capture_output=True,
-            timeout=15,
+            timeout=15 * (last - first + 1),
             check=False,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
         return None
     return proc.stdout.decode("utf-8", errors="replace")
 
 
-def pdf_layout_text(content: bytes, first: int, last: int) -> str | None:
-    """Layout-preserving text of physical pages ``first..last`` of pinned bytes.
+def _extract_page_layout_fallback(content: bytes, page: int) -> str | None:
+    """Optional single-page fallback for flattened evidence checks."""
+    return _pdftotext_range(content, page, page)
 
-    Read from stdin, never from a path. None when pdftotext is absent or fails
-    on any page: the caller then reports the layout view as unavailable rather
-    than substituting flattened text.
-    """
+
+def _contiguous_runs(ordered: Sequence[int]) -> list[tuple[int, int]]:
+    """Coalesce sorted page numbers into inclusive ``(first, last)`` runs."""
+    runs: list[tuple[int, int]] = []
+    for page in ordered:
+        if runs and page == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], page)
+        else:
+            runs.append((page, page))
+    return runs
+
+
+def _layout_run(content: bytes, first: int, last: int) -> list[str] | None:
+    """Attribute a layout run only if each requested page has its own form feed."""
+    text = _pdftotext_range(content, first, last, keep_layout=True)
+    if text is None:
+        return None
+    rendered = text.split("\f")
+    if rendered[-1] == "" and len(rendered) == last - first + 2:
+        return [page + "\f" for page in rendered[:-1]]
+    if first == last:
+        return None
+
+    # Retry a malformed run one page at a time under the same attribution rule.
     pages = []
     for page in range(first, last + 1):
-        text = _extract_page_layout_fallback(content, page, keep_layout=True)
-        if text is None:
+        rendered_page = _layout_run(content, page, page)
+        if rendered_page is None:
             return None
-        pages.append(text)
-    return "".join(pages)
+        pages.extend(rendered_page)
+    return pages
+
+
+def pdf_layout_renderings(
+    content: bytes, pages: Sequence[int]
+) -> tuple[tuple[int, str], ...] | None:
+    """Layout pages from pinned bytes, in physical order with their form feeds.
+
+    Contiguous selections share one subprocess. If any page fails to render
+    or cannot be attributed, the entire layout view is unavailable.
+    """
+    ordered = sorted({int(page) for page in pages if int(page) >= 1})
+    if not ordered:
+        return None
+    rendered: list[tuple[int, str]] = []
+    for first, last in _contiguous_runs(ordered):
+        chunks = _layout_run(content, first, last)
+        if chunks is None:
+            return None
+        rendered.extend(zip(range(first, last + 1), chunks, strict=True))
+    return tuple(rendered)
+
+
+def pdf_layout_text(content: bytes, pages: Sequence[int]) -> str | None:
+    """Join the attributed layout renderings without changing their bytes."""
+    rendered = pdf_layout_renderings(content, pages)
+    return "".join(text for _, text in rendered) if rendered is not None else None
 
 
 def pdf_layout_pages(content: bytes, *, timeout: float = 600.0) -> list[str] | None:
     """Layout-preserving text of every physical page, from one pdftotext run.
 
-    The same extractor and flags as :func:`pdf_layout_text`, read from stdin,
+    The same extractor and flags as :func:`pdf_layout_renderings`, read from stdin,
     but one process for the whole document: the per-page form pipes the whole
     file once per page, which is quadratic over a corpus. Pages are split on
     pdftotext's form feeds; ``pages[0]`` is physical page 1. None when

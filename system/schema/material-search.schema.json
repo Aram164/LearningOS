@@ -451,6 +451,41 @@
           "title": {
             "type": "string"
           },
+          "bibliographic": {
+            "type": ["object", "null"],
+            "description": "Registered source identity for the physical PDF verified for this hit digest. A single exact-file owner supplies title, authors, year and organization. A folder claim or several owners disclose source_ids with no bibliographic metadata. Null when there is no verified PDF owner.",
+            "additionalProperties": false,
+            "required": [
+              "source_ids",
+              "material_binding",
+              "metadata_basis",
+              "title",
+              "authors",
+              "year",
+              "organization"
+            ],
+            "properties": {
+              "source_ids": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {"type": "string", "minLength": 1}
+              },
+              "material_binding": {
+                "enum": ["exact-file", "folder", "multiple-sources"]
+              },
+              "metadata_basis": {
+                "enum": ["registered-source"]
+              },
+              "title": {"type": ["string", "null"]},
+              "authors": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {"type": "string"}
+              },
+              "year": {"type": ["integer", "null"], "minimum": 1800, "maximum": 2100},
+              "organization": {"type": ["string", "null"]}
+            }
+          },
           "is_mapped": {
             "type": "boolean"
           },

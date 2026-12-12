@@ -50,7 +50,12 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, normalize_
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.material_analysis import observe_local_material
-from learning_os.store.materials.evidence_verify import pdf_layout_text
+from learning_os.store.materials.evidence_verify import pdf_layout_renderings
+from learning_os.store.materials.presentation import (
+    COMPACT_STUDY_SPAN_CONTRACT,
+    compact_search_payload,
+    compact_span_payload,
+)
 from learning_os.store.materials.reading_cards import (
     MAX_OPEN_ENTRIES,
     Read,
@@ -75,7 +80,11 @@ from learning_os.store.materials.search_index import ObservationsChanged
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
     MAX_SLICE_PAGES,
+    SlicePart,
     SliceResolutionError,
+    describe_layout_delivery,
+    describe_page_delivery,
+    describe_page_request,
     parse_explicit_page_ranges,
     parse_locator_page_ranges,
     pdf_part_from_bytes,
@@ -866,6 +875,57 @@ def _material_analysis_refs(root, repo, relative) -> dict:
             "analysis_notes_truncated": len(refs) > MAX_MATERIAL_NOTES}
 
 
+def _span_excerpt(part: SlicePart) -> dict:
+    excerpt = part.text[:MAX_EXCERPT]
+    details = {
+        "extraction": part.status, "excerpt": excerpt,
+        "excerpt_truncated": len(part.text) > MAX_EXCERPT,
+        "pages": list(part.pages), "page_total": part.page_total,
+    }
+    if part.kind == "pdf":
+        details.update(describe_page_delivery(part))
+        if part.requested_ranges:
+            details.update(describe_page_request(
+                part.requested_ranges, part.page_total, part.pages))
+    elif excerpt:
+        # Text bindings cite one-based physical lines, including a cut final line.
+        last_line = excerpt.count("\n") + (not excerpt.endswith("\n"))
+        details["inspected_range_unit"] = "line"
+        details["inspected_range"] = {"start": 1, "end": last_line}
+    return details
+
+
+def _partial_span_notice(entry: dict) -> str:
+    if entry.get("format") != "pdf":
+        return ""
+    notes = []
+    for label, prefix, truncated in (
+        ("The flattened excerpt", "", "excerpt_truncated"),
+        ("The layout view", "layout_", "layout_truncated"),
+    ):
+        partial = entry.get(f"{prefix}pages_partially_delivered")
+        if partial:
+            notes.append(
+                f"{label} delivered pages {entry[f'{prefix}pages_delivered']} in full. "
+                f"Cut-off pages {partial} need a narrower request."
+            )
+        elif entry.get(truncated):
+            notes.append(f"{label} reached the {MAX_EXCERPT}-character limit. Request fewer pages.")
+    outside = entry.get("pages_outside_file", {}).get("count", 0)
+    if outside:
+        notes.append(f"{outside} requested page(s) lie past this {entry['page_total']}-page file.")
+    if entry.get("pages_unselected"):
+        notes.append(
+            f"{entry['pages_unselected']} in-file page(s) were dropped at the {MAX_SLICE_PAGES}-page ceiling."
+        )
+    return " ".join(notes)
+
+
+def _span_result(payload: dict, snapshot: str, *, compact: bool) -> Result:
+    answer = {"schema_version": 1, "snapshot_id": snapshot, **payload}
+    return Result(compact_span_payload(answer) if compact else answer)
+
+
 def _material_form_span(ctx, req) -> Result:
     """``material-span --material RELPATH --pages … --extract``: no unit, no route."""
     root = ctx.root
@@ -900,22 +960,19 @@ def _material_form_span(ctx, req) -> Result:
                          "live_source_digest": bare}}
     try:
         part = pdf_part_from_bytes(relative, content, parsed)
-        excerpt = part.text[:MAX_EXCERPT]
-        entry.update({"extraction": part.status, "excerpt": excerpt,
-                      "excerpt_truncated": len(part.text) > MAX_EXCERPT,
-                      "pages": list(part.pages), "page_total": part.page_total})
+        entry.update(_span_excerpt(part))
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
     if req.get("layout") and entry.get("pages"):
-        # R2-F03: a layout view for table and figure evidence, from the same
-        # opened bytes; flattened tokens cannot tell side-by-side tables apart.
-        layout = pdf_layout_text(content, min(entry["pages"]), max(entry["pages"]))
-        if layout is None:
+        renderings = pdf_layout_renderings(content, entry["pages"])
+        if renderings is None:
             entry["layout_extraction"] = "unavailable"
         else:
+            layout = "".join(text for _, text in renderings)
             entry.update({"layout_extraction": "pdftotext-layout",
                           "layout_text": layout[:MAX_EXCERPT],
                           "layout_truncated": len(layout) > MAX_EXCERPT})
+            entry.update(describe_layout_delivery(renderings))
     next_action = None
     if entry.get("excerpt_truncated") or entry.get("extraction") == "range-truncated":
         next_action = (
@@ -924,6 +981,9 @@ def _material_form_span(ctx, req) -> Result:
             f"Rerun material-span --material {relative!r} with fewer --pages, "
             "e.g. one page at a time."
         )
+    notice = _partial_span_notice(entry)
+    if notice:
+        next_action = f"{next_action} {notice}" if next_action else notice
     payload = {
         "contract": "material-span-v1", "unit_id": None, "module_id": None,
         "route_id": None, "source_id": source_id, "material": relative,
@@ -936,7 +996,7 @@ def _material_form_span(ctx, req) -> Result:
         "expansion": None,
     }
     _snapshot(root, snapshot)
-    return Result({"schema_version": 1, "snapshot_id": snapshot, **payload})
+    return _span_result(payload, snapshot, compact=bool(req.get("compact")))
 
 
 @register("material.span", kind="query", effects=OperationEffects.READ)
@@ -1073,20 +1133,14 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                 try:
                     part = _read_part(route["id"], resolved, route.get("locator", ""),
                                       pages=explicit_pages)
-                    if sha256_file(path) != entry["file_sha256"]:
+                    observed = part.file_sha256
+                    if observed == entry["file_sha256"]:
+                        observed = sha256_file(path)
+                    if observed != entry["file_sha256"]:
+                        if pinned is not None:
+                            _refuse_changed(ctx, f"route {route['id']}'s file", pinned, observed)
                         raise SliceResolutionError(route["id"], "file changed during inspection")
-                    excerpt = part.text[:MAX_EXCERPT]
-                    entry.update({"extraction": part.status,
-                                  "excerpt": excerpt,
-                                  "excerpt_truncated": len(part.text) > MAX_EXCERPT,
-                                  "pages": list(part.pages),
-                                  "page_total": part.page_total})
-                    if part.kind == "text" and excerpt:
-                        # Text bindings cite physical, one-based file lines,
-                        # including a partly displayed final line.
-                        last_line = excerpt.count("\n") + (not excerpt.endswith("\n"))
-                        entry["inspected_range_unit"] = "line"
-                        entry["inspected_range"] = {"start": 1, "end": last_line}
+                    entry.update(_span_excerpt(part))
                 except (SliceResolutionError, OSError, UnicodeError) as exc:
                     entry.update({"extraction": "unreadable", "reason": str(exc)})
             spans.append(entry)
@@ -1106,6 +1160,12 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                 f"then rerun material-span {unit.id} {route['id']}{placement_flags} "
                 '--extract --pages "<the hit\'s span_reference pages>".'
             )
+        for span in spans:
+            notice = _partial_span_notice(span)
+            if notice:
+                if len(spans) > 1:
+                    notice = f"Partial delivery for {span['binding']['material']!r}. {notice}"
+                next_action = f"{next_action} {notice}" if next_action else notice
         payload = {
             "contract": "material-span-v1", "unit_id": unit.id,
             "module_id": unit.module_id, "route_id": route["id"],
@@ -1124,10 +1184,7 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                 "--extract", "--expected-snapshot", snapshot),
         }
         _snapshot(root, snapshot)
-        return Result(
-            {"schema_version": 1, "snapshot_id": snapshot, **payload},
-
-        )
+        return _span_result(payload, snapshot, compact=bool(req.get("compact")))
     except StaleSnapshot as exc:
         raise StaleSnapshot(
             str(exc), site=f"{ctx.operation}.stale-snapshot",
@@ -1268,7 +1325,7 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
             site=f"{ctx.operation}.needs-extract", prefixed=True, exit_code=2)
     span_req = {
         key: value for key, value in req.items()
-        if key not in ("session", "omit_covered_text")
+        if key not in ("session", "omit_covered_text", "compact")
     }
     omit_covered = bool(req.get("omit_covered_text"))
     payload = material_span(ctx, span_req).payload
@@ -1308,7 +1365,10 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
     for state, described_read, span_ref in zip(admission.states, described, span_refs, strict=True):
         if omit_covered and state["state"] == "covered":
             span_ref.pop("excerpt", None)
-            span_ref["excerpt_omitted"] = "covered"
+            span_ref.update({
+                "excerpt_omitted": "covered", "excerpt_complete": False,
+                "pages_delivered": [], "pages_partially_delivered": [],
+            })
         read = state["read"]
         for note in _exact_notes(ctx.root, repo, read):
             if ("note", note["note_id"]) not in seen:
@@ -1374,9 +1434,11 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
             f"{MAX_OPEN_ENTRIES}): save a card or dismiss it. {treatment_kinds_hint()} "
             "Commands:\n"
             + join_settle_commands(str(row["entry"]) for row in open_rows[:MAX_OPEN_ENTRIES]))
+    compact = bool(req.get("compact"))
     return Result({
         "schema_version": 1, "snapshot_id": payload["snapshot_id"],
-        "contract": "material-study-span-v1", "span": payload,
+        "contract": COMPACT_STUDY_SPAN_CONTRACT if compact else "material-study-span-v1",
+        "span": compact_span_payload(payload) if compact else payload,
         "study": {"session": session, "reads": rows, "memory": memory,
                   "open_entries": open_rows, "limit": MAX_OPEN_ENTRIES,
                   "next_action": next_action},
@@ -2483,6 +2545,10 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     payload["snapshot_id"] = snapshot_val
     if session is not None:
         _study_hit_cards(ctx, repo, session, payload, query_terms=terms)
+    if req.get("compact"):
+        # R3E-01: the same answer in the research-facing presentation; cards
+        # and the study summary above travel through unchanged.
+        payload = compact_search_payload(payload)
 
     return Result(payload)
 

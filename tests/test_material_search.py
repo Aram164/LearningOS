@@ -1895,3 +1895,257 @@ def test_continuation_is_bound_to_harvested_grouping(world: Path) -> None:
     with pytest.raises(StaleSnapshot):
         execute_search(world, "Expected", limit=2, offset=2,
                        expected_observations_arg=digest)
+
+
+# ---- R3E-02: registry-backed bibliographic identity -------------------------
+
+
+def _set_source_material(world: Path, material: str, **extra: object) -> None:
+    registry_path = world / "sources/sources.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    registry["sources"][0]["material"] = material
+    registry["sources"][0].update(extra)
+    write_yaml(registry_path, registry)
+
+
+@needs_pdftotext
+def test_hit_projects_the_registered_identity_of_the_exact_file(world: Path) -> None:
+    """A source that names this exact PDF supplies its title, authors and year."""
+    _set_source_material(world, "material://source-demo-book/lecture-01.pdf", year=2009)
+    result = execute_search(world, "Chebyshev", limit=5, repo=load_repo(world))
+    assert result.status == "ok" and result.hits
+    hit = result.hits[0]
+    assert hit["material"] == "source-demo-book/lecture-01.pdf"
+    # "Demo Book", not the filename-derived "Lecture 01".
+    assert hit["title"] == "Demo Book"
+    assert hit["bibliographic"] == {
+        "source_ids": ["source-demo-book"],
+        "material_binding": "exact-file",
+        "metadata_basis": "registered-source",
+        "title": "Demo Book",
+        "authors": ["A. Author"],
+        "year": 2009,
+        "organization": None,
+    }
+    _validate_response({**result.to_dict(), "snapshot_id": DUMMY_SNAPSHOT})
+
+
+@needs_pdftotext
+def test_folder_registration_never_lends_its_title_to_a_file_inside_it(world: Path) -> None:
+    """A folder source owns the file; its title describes the folder (R3E-02)."""
+    _set_source_material(world, "material://source-demo-book/")
+    result = execute_search(world, "Chebyshev", limit=5, repo=load_repo(world))
+    hit = result.hits[0]
+    assert hit["title"] == "Lecture 01"
+    assert hit["bibliographic"]["material_binding"] == "folder"
+    assert hit["bibliographic"]["source_ids"] == ["source-demo-book"]
+    assert hit["bibliographic"]["title"] is None
+    assert hit["bibliographic"]["authors"] == []
+
+
+@needs_pdftotext
+def test_two_exact_file_owners_disclose_the_ambiguity(world: Path) -> None:
+    """Two sources naming the same exact PDF project no metadata at all."""
+    import copy as _copy
+
+    registry_path = world / "sources/sources.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    registry["sources"][0]["material"] = "material://source-demo-book/lecture-01.pdf"
+    rival = _copy.deepcopy(registry["sources"][0])
+    rival["id"] = "source-rival"
+    rival["title"] = "Rival Book"
+    # A second source naming the same physical file: the file itself is
+    # claimed twice, which is what "ambiguous identity" means.
+    rival["material"] = "material://source-demo-book/lecture-01.pdf"
+    registry["sources"].append(rival)
+    write_yaml(registry_path, registry)
+    result = execute_search(world, "Chebyshev", limit=5, repo=load_repo(world))
+    hit = result.hits[0]
+    assert hit["title"] == "Lecture 01"
+    assert hit["bibliographic"]["material_binding"] == "multiple-sources"
+    assert hit["bibliographic"]["source_ids"] == ["source-demo-book", "source-rival"]
+    assert hit["bibliographic"]["title"] is None
+    assert hit["bibliographic"]["authors"] == []
+
+
+@needs_pdftotext
+def test_exact_file_identity_takes_precedence_over_a_folder_and_keeps_missing_authors(world):
+    registry_path = world / "sources/sources.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    folder = registry["sources"][0]
+    folder["material"] = "material://source-demo-book/"
+    exact = {**folder, "id": "source-exact", "title": "Registered Paper",
+             "material": "material://source-demo-book/lecture-01.pdf",
+             "year": 2025, "organization": "Example University"}
+    exact.pop("authors", None)
+    registry["sources"].append(exact)
+    write_yaml(registry_path, registry)
+
+    hit = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world)).hits[0]
+    assert hit["title"] == "Registered Paper"
+    assert hit["bibliographic"] == {
+        "source_ids": ["source-exact"], "material_binding": "exact-file",
+        "metadata_basis": "registered-source", "title": "Registered Paper",
+        "authors": [], "year": 2025, "organization": "Example University",
+    }
+
+
+@needs_pdftotext
+def test_bibliography_ignores_stale_exact_paths_and_discloses_ambiguous_folders(world):
+    registry_path = world / "sources/sources.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    first = registry["sources"][0]
+    first["material"] = "material://source-demo-book/"
+    registry["sources"].extend([
+        {**first, "id": "source-folder", "title": "Other Folder"},
+        {**first, "id": "source-stale", "title": "Stale Title",
+         "material": "material://source-demo-book/renamed.pdf"},
+    ])
+    write_yaml(registry_path, registry)
+    repo = load_repo(world)
+    assert "source-demo-book/renamed.pdf" not in search_index.bibliography_index(repo)
+    hit = execute_search(world, "Chebyshev", limit=1, repo=repo).hits[0]
+    assert hit["title"] == "Lecture 01"
+    assert hit["bibliographic"] == {
+        "source_ids": ["source-demo-book", "source-folder"], "material_binding": "multiple-sources",
+        "metadata_basis": "registered-source", "title": None, "authors": [],
+        "year": None, "organization": None,
+    }
+    scoped = execute_search(world, "Chebyshev", source_id="source-stale", repo=repo)
+    assert scoped.status == "ok" and scoped.hits == []
+
+
+@needs_pdftotext
+def test_continuation_is_bound_to_the_bibliographic_identity(world: Path) -> None:
+    """A registry title edit between pages refuses the shift, never relabels it."""
+    from learning_os.store.materials.search_index import ObservationsChanged
+
+    _set_source_material(world, "material://source-demo-book/lecture-01.pdf")
+    first = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world))
+    _set_source_material(
+        world, "material://source-demo-book/lecture-01.pdf", title="Retitled Book")
+    second = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world))
+    assert second.hits[0]["title"] == "Retitled Book"
+    assert second.observations_sha256 != first.observations_sha256
+    with pytest.raises(ObservationsChanged):
+        execute_search(
+            world, "Chebyshev", limit=1, offset=1, repo=load_repo(world),
+            expected_observations_arg=first.observations_sha256,
+        )
+
+
+# ---- R3E-01: compact research presentation ---------------------------------
+
+COMPACT_SCHEMA = json.loads(
+    (REPO_ROOT / "system" / "schema" / "material-search-compact.schema.json")
+    .read_text(encoding="utf-8"))
+
+
+def _search_payload(world: Path, **request: object) -> dict[str, object]:
+    ctx = OpContext(root=world, operation="material.search", channel="cli",
+                    invocation="query", gateway=None)
+    outcome = REGISTRY["material.search"].handler(ctx, {"query": "Chebyshev", "limit": 5, **request})
+    return dict(outcome.payload)
+
+
+@needs_pdftotext
+def test_compact_is_a_presentation_of_the_same_answer(world: Path) -> None:
+    """Same ordered hits, identities and pages; a smaller contract."""
+    full = _search_payload(world)
+    compact = _search_payload(world, compact=True)
+    jsonschema.validate(compact, COMPACT_SCHEMA)
+    assert compact["contract"] == "material-search-compact-v1"
+    assert full["contract"] == "material-search-v1"
+    assert [(h["rank"], h["material"], h["page"]) for h in compact["hits"]] == [
+        (h["rank"], h["material"], h["page"]) for h in full["hits"]]
+    for key in ("has_more", "scope", "observations_sha256", "retrieval_mode",
+                "semantic_index_status", "snapshot_id"):
+        assert compact.get(key) == full.get(key)
+    assert compact["observations_sha256"] == full["observations_sha256"]
+    assert compact["coverage"]["scope_complete"] == full["coverage"]["scope_complete"]
+    assert compact["freshness"]["matches_text_cache"] == full["freshness"]["matches_text_cache"]
+
+
+@needs_pdftotext
+def test_compact_drops_navigation_bookkeeping_and_keeps_the_evidence(world: Path) -> None:
+    """The omitted fields are re-derivable; the kept ones open the page."""
+    full = _search_payload(world)
+    compact = _search_payload(world, compact=True)
+    dropped = {"sha256", "score", "is_mapped", "bindings", "bindings_total",
+               "span_reference", "pages", "pages_total", "blocks", "block_attribution"}
+    assert dropped.isdisjoint(compact["hits"][0])
+    assert dropped.issubset(full["hits"][0])
+    hit = compact["hits"][0]
+    assert hit["material_reference"]["file_sha256"] == full["hits"][0]["material_reference"]["file_sha256"]
+    assert hit["span_pages"] == full["hits"][0]["span_pages"]
+    if hit["section"] is None:
+        assert hit["unsectioned"] and full["hits"][0]["section"] is None
+    else:
+        assert set(hit["section"]) == {"title", "start_page", "end_page"}
+    assert hit["bibliographic"] == full["hits"][0]["bibliographic"]
+    assert compact["structure_coverage"] == full.get("structure_coverage")
+    assert "fingerprint" not in compact
+
+
+@needs_pdftotext
+def test_compact_response_is_materially_smaller(world: Path) -> None:
+    """The accepted target is at least 40% smaller, measured per response.
+
+    Measured at the default ``limit`` of 8 by repeating the fixture's one real
+    hit: with a single hit the fixed per-response overhead dominates and the
+    saving is about 38%, which is why the target is stated over a window of
+    hits rather than over one.
+    """
+    from learning_os.store.materials.presentation import compact_search_payload
+
+    full = _search_payload(world)
+    full["hits"] = [
+        {**full["hits"][0], "rank": rank} for rank in range(1, 9)
+    ]
+    compact = compact_search_payload({**full, "hits": full["hits"]})
+    full_bytes = len(json.dumps(full, ensure_ascii=False))
+    compact_bytes = len(json.dumps(compact, ensure_ascii=False))
+    assert compact_bytes <= 0.6 * full_bytes, (compact_bytes, full_bytes)
+
+
+def test_compact_presentation_keeps_study_cards_and_the_summary() -> None:
+    """A session's cards are contextual content, not presentation overhead."""
+    from learning_os.store.materials.presentation import compact_search_payload
+
+    payload = {
+        "schema_version": 1, "contract": "material-search-v1", "status": "ok",
+        "query": "q", "has_more": False, "snapshot_id": "sha256:" + "1" * 64,
+        "retrieval_mode": "lexical", "semantic_index_status": "not-requested",
+        "fingerprint": "0" * 64, "observations_sha256": "sha256:" + "2" * 64,
+        "freshness": {"matches_text_cache": True, "changed_shas": []},
+        "coverage": {"documents_indexed": 1, "documents_total": 1, "pages_indexed": 1,
+                     "pages_total": 1, "pages_without_text": 0, "scope_complete": True,
+                     "documents_without_text": [], "excluded_cache_entries": [],
+                     "unindexed_route_materials": []},
+        "scope": {"state": "indexed"}, "expansion": None, "scan_truncated": False,
+        "study": {"session": "s", "cards": 1},
+        "hits": [{"rank": 1, "page": 2, "material": "m.pdf", "title": "M",
+                  "bibliographic": None, "snippet": "s", "span_pages": "pdf p. 2",
+                  "section": None, "unsectioned": "no-outline", "channels": ["lexical"],
+                  "material_reference": None, "cards": [{"card_id": "c1"}]}],
+    }
+    compact = compact_search_payload(payload)
+    assert compact["hits"][0]["cards"] == [{"card_id": "c1"}]
+    assert compact["study"] == {"session": "s", "cards": 1}
+
+
+def test_compact_presentation_keeps_an_unavailable_answer_explained() -> None:
+    """A failed search says why in the compact contract too."""
+    from learning_os.store.materials.presentation import compact_search_payload
+
+    compact = compact_search_payload({
+        "schema_version": 1, "contract": "material-search-v1", "status": "unavailable",
+        "query": "q", "has_more": False, "snapshot_id": "sha256:" + "1" * 64,
+        "reason": "index_missing", "message": "rebuild it", "hits": [],
+        "study": {"session": "s", "cards": 0},
+    })
+    assert (compact["status"], compact["reason"], compact["message"]) == (
+        "unavailable", "index_missing", "rebuild it")
+    assert compact["hits"] == []
+    assert compact["study"] == {"session": "s", "cards": 0}
+    jsonschema.validate(compact, COMPACT_SCHEMA)

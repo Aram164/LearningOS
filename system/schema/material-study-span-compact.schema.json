@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/material-study-span-compact-v1",
+  "title": "Compact material study read response",
+  "description": "The compact material span after reading-memory gating and covered-text omission, with the full study block and cards.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "snapshot_id", "contract", "span", "study"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "contract": {"const": "material-study-span-compact-v1"},
+    "span": {"$ref": "https://learningos.local/schema/material-span-compact.schema.json"},
+    "study": {"$ref": "https://learningos.local/schema/material-study-span.schema.json#/properties/study"}
+  }
+}

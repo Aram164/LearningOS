@@ -164,6 +164,53 @@ about the corpus. An unindexed scope is a build problem, not a missing fact:
 rebuild the text cache and index the way the section above does before
 concluding the paper says nothing.
 
+### Read a paper without navigation overhead
+
+`--compact` returns the same answer as `material-search-compact-v1`: identical
+ordered hits, material paths and physical pages, without curriculum bindings,
+route references, matched-page lists or block annotations. Use it when the
+question is what a paper says rather than where a unit sits: it keeps the
+snippet, `span_pages`, `material_reference`, `coverage`, `scope`, `freshness`,
+the semantic disclosure and `observations_sha256`, so continuation and
+evidence reads are unchanged. Study cards and the `study` summary a session
+attached are never dropped.
+
+A hit's `bibliographic` object carries the registered identity of the exact PDF
+verified for its digest, including the copy in `material_reference` when the
+indexed path is stale. `title`, `authors`, `year` and `organization` are filled
+from the registry when exactly one source's `material` names that file.
+`material_binding` says `exact-file`,
+`folder` or `multiple-sources`; a folder source never lends its title to one
+file inside it, and registered metadata is not independently verified
+publication data. Cite the identity, but read the page for the claim.
+
+Use `material-span --compact` for the `material-span-compact-v1` evidence-reading
+projection. It includes the materials-relative path, pinned digest, text and
+delivery fields for each span. The default `material-span-v1` also includes
+analysis references and navigation metadata. In a study read, `--compact` gives
+`material-study-span-compact-v1` after reading-memory gating and settlement
+checks, with the full `study` block and cards. With `--omit-covered-text`, a
+covered span retains its page selection and sets `excerpt_omitted: covered`,
+empty excerpt delivery lists and `excerpt_complete: false`.
+
+For either span form, `pages` lists the physical PDF pages selected.
+`pages_delivered` lists full page chunks in the flattened `excerpt`,
+`pages_partially_delivered` identifies a page whose text was cut, and
+`pages_unreadable` names the selected pages with no extractable text.
+`excerpt_complete` says whether the excerpt delivered every readable selected
+page. For an explicit `--pages` or a route locator with page ranges,
+`requested_pages`, `pages_outside_file` and `pages_unselected` show how that
+selection relates to the request. Check `next_action` when a page was cut or
+fell outside the file or page limit.
+
+Use `--layout` with the direct `material-span --material` form outside the
+study profile. Layout text is attributed to the selected physical pages
+and has its own `layout_pages_delivered`, `layout_pages_partially_delivered`
+and `layout_pages_unreadable` lists. A timeout or unattributable extraction
+sets `layout_extraction: unavailable`. The study profile rewrites extraction
+requests to `material-study-span`, whose request supports the flattened
+excerpt only.
+
 ### Example: study request over a lecture PDF with reading-memory settlement and reuse
 
 Learner request: *"In `unit-demo-l01`, where does the lecture present the Chebyshev deviation bound, and what is on the next page before the worked example?"*

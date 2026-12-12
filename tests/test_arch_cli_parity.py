@@ -618,10 +618,14 @@ def test_generated_parser_matches_baseline_structure():
     material_actions = expected["subparsers"]["material-span"]["actions"]
     extract_idx = next(i for i, a in enumerate(material_actions) if a["dest"] == "extract")
     layout_action = copy.deepcopy(material_actions[extract_idx])
-    layout_schema = json.loads((REQUESTS_DIR / "material.span.schema.json").read_text(encoding="utf-8"))
+    span_schema = json.loads((REQUESTS_DIR / "material.span.schema.json").read_text(encoding="utf-8"))
     layout_action.update(option_strings=["--layout"], dest="layout",
-                         help=layout_schema["properties"]["layout"]["description"])
+                         help=span_schema["properties"]["layout"]["description"])
     material_actions.insert(extract_idx + 1, layout_action)
+    compact_action = copy.deepcopy(material_actions[extract_idx])
+    compact_action.update(option_strings=["--compact"], dest="compact",
+                          help=span_schema["properties"]["compact"]["description"])
+    material_actions.insert(extract_idx + 2, compact_action)
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -768,7 +772,7 @@ def test_corpus_parity():
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if argv and argv[0] == "material-span":
             if "namespace" in recorded:
-                recorded["namespace"]["layout"] = False
+                recorded["namespace"].update(layout=False, compact=False)
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
@@ -823,7 +827,8 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
     command = argv[0] if argv else ""
     additions = {"goal": {"authorize": False, "audit_file": None},
                  "route-patch": {"claim_evidence": None},
-                 "material-span": {"material": None, "file_sha256": None, "layout": False},
+                 "material-span": {"material": None, "file_sha256": None,
+                                   "layout": False, "compact": False},
                  # Plan C: the hook-injected study scope.
                  "material-context": {"session": None},
                  # R07: canonical-only degraded backup flag.
@@ -878,6 +883,19 @@ def test_research_context_surface_parses_all_declared_options():
     assert parsed.budget_chars == 1000 and parsed.json
     assert parser.parse_args(["research-context", "expected value"]).budget_chars == 6000
     assert _run(parser, ["research-context"])["error"]["exit"] == 2
+
+
+@pytest.mark.parametrize("argv", [
+    ["material-search", "expected value"],
+    ["material-span", "unit-demo-l01", "route-demo"],
+    ["material-study-span", "unit-demo-l01", "route-demo", "--extract"],
+])
+def test_r3e_compact_flags_are_opt_in(argv):
+    import los
+
+    parser = los.build_parser()
+    assert _run(parser, argv)["namespace"]["compact"] is False
+    assert _run(parser, [*argv, "--compact"])["namespace"]["compact"] is True
 
 
 def test_actual_old_source_supplement_parity():

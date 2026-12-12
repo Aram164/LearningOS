@@ -155,6 +155,27 @@
         "envelope_owned": false
       }
     },
+    "compact": {
+      "type": "boolean",
+      "description": "return material-study-span-compact-v1 with a compact evidence-reading span, after reading-memory gating and any covered-text omission; the study block is unchanged",
+      "x-los-cli": {
+        "flags": [
+          "--compact"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "pages": {
       "type": "string",
       "description": "with --extract on a PDF: explicit page ranges in the locator house style (e.g. \"pdf pp. 21-26\"); replaces the route locator's page selection for this call, still capped at 20 pages per call",

@@ -674,6 +674,9 @@ class SearchHit:
     is_mapped: bool
     bindings: list[dict[str, object]]
     bindings_total: int
+    #: Registered source identity for this exact file, or ``None`` when no
+    #: source claims it and when only a folder owns it (R3E-02).
+    bibliographic: dict[str, object] | None = None
     span_reference: dict[str, object] | None = None
     material_reference: dict[str, object] | None = None
     section: dict[str, object] | None = None
@@ -693,6 +696,7 @@ class SearchHit:
             "score": self.score,
             "material": self.material,
             "title": self.title,
+            "bibliographic": self.bibliographic,
             "is_mapped": self.is_mapped,
             "bindings": self.bindings,
             "bindings_total": self.bindings_total,
@@ -730,6 +734,9 @@ class SearchResult:
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = "lexical"
     semantic_index_status: SemanticStatus | Literal["not-requested"] = "not-requested"
     semantic: dict[str, object] | None = None
+    # Internal to the request. Research context needs all registry owners of
+    # each hit path, even when one exact-file owner supplies its bibliography.
+    source_owners: dict[str, list[str]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -1755,12 +1762,71 @@ def _relative_materials_path(materials_root: Path, target: Path) -> str | None:
         return None
 
 
-def material_source_index(repo: Repo) -> dict[str, list[str]]:
-    """Return canonical materials-relative PDF paths and their registered owners."""
+@dataclass(frozen=True)
+class BibliographicIdentity:
+    """Registered bibliographic metadata projected onto one physical PDF.
+
+    ``material_binding`` says how the owning source's ``material`` names this
+    file: ``exact-file`` (the source names this exact PDF), ``folder`` (the
+    source names the folder the file sits in) or ``multiple-sources`` (several
+    sources claim it and none is the exact file). Only ``exact-file`` projects
+    title, authors, year and organization: a lecture slide does not inherit a
+    textbook's identity because they share a registered folder, and registered
+    metadata is not independently verified publication metadata
+    (``metadata_basis`` says so).
+    """
+
+    source_ids: tuple[str, ...]
+    material_binding: str
+    title: str | None = None
+    authors: tuple[str, ...] = ()
+    year: int | None = None
+    organization: str | None = None
+    metadata_basis: str = "registered-source"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "source_ids": list(self.source_ids),
+            "material_binding": self.material_binding,
+            "metadata_basis": self.metadata_basis,
+            "title": self.title,
+            "authors": list(self.authors),
+            "year": self.year,
+            "organization": self.organization,
+        }
+
+
+def _source_identity(
+    source_id: str, source: Mapping[str, object], binding: str
+) -> BibliographicIdentity:
+    """One source's registered metadata, projected only when it names the file."""
+    exact = binding == "exact-file"
+    raw_authors = source.get("authors")
+    authors = tuple(
+        str(author) for author in raw_authors
+        if isinstance(author, str) and author.strip()
+    ) if isinstance(raw_authors, list) else ()
+    raw_year = source.get("year")
+    title = source.get("title")
+    organization = source.get("organization")
+    return BibliographicIdentity(
+        source_ids=(source_id,),
+        material_binding=binding,
+        title=str(title) if exact and isinstance(title, str) and title else None,
+        authors=authors if exact else (),
+        year=raw_year if exact and isinstance(raw_year, int) else None,
+        organization=(
+            str(organization) if exact and isinstance(organization, str) else None
+        ),
+    )
+
+
+def _registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
+    """Observe the source registry's exact-file and folder claims once."""
     boundary = repo.learningos_root / "materials"
     materials_root = boundary.resolve()
     resolution_root = repo.materials_root
-    owners: dict[str, list[str]] = {}
+    claims: dict[str, list[tuple[str, str]]] = {}
     for source_id, source in sorted(repo.sources.items()):
         material = source.get("material")
         if not isinstance(material, str) or not material.strip():
@@ -1771,13 +1837,58 @@ def material_source_index(repo: Repo) -> dict[str, list[str]]:
             ).resolve(strict=True)
         except (OSError, ValueError):
             continue
-        files = iter_non_symlink_files(target) if target.is_dir() else [target]
+        is_folder = target.is_dir()
+        binding = "folder" if is_folder else "exact-file"
+        files = iter_non_symlink_files(target) if is_folder else [target]
         for path in files:
             if path.suffix.lower() == ".pdf" and path.is_file():
                 relative = _relative_materials_path(materials_root, path)
                 if relative is not None:
-                    owners.setdefault(relative, []).append(source_id)
-    return owners
+                    claims.setdefault(relative, []).append((source_id, binding))
+    return claims
+
+
+def bibliography_index(
+    repo: Repo, *, claims: Mapping[str, Sequence[tuple[str, str]]] | None = None
+) -> dict[str, BibliographicIdentity]:
+    """Project registered PDF identities independently of curriculum routes."""
+    if claims is None:
+        claims = _registered_pdf_claims(repo)
+    index: dict[str, BibliographicIdentity] = {}
+    for relative, owners in claims.items():
+        exact = [source_id for source_id, binding in owners if binding == "exact-file"]
+        if len(exact) == 1:
+            index[relative] = _source_identity(
+                exact[0], repo.sources[exact[0]], "exact-file"
+            )
+        elif len(exact) > 1:
+            index[relative] = BibliographicIdentity(
+                source_ids=tuple(sorted(exact)), material_binding="multiple-sources",
+            )
+        else:
+            folder_ids = tuple(sorted({source_id for source_id, _ in owners}))
+            index[relative] = BibliographicIdentity(
+                source_ids=folder_ids,
+                material_binding="folder" if len(folder_ids) == 1 else "multiple-sources",
+                metadata_basis="registered-source",
+            )
+    return index
+
+
+def _canonical_material_key(repo_root: Path, relative: str) -> str:
+    """Resolve a route path to the physical path the registry claims."""
+    materials_root = (repo_root.parent / "materials").resolve()
+    try:
+        target = (materials_root / relative).resolve(strict=True)
+        return target.relative_to(materials_root).as_posix()
+    except (OSError, ValueError):
+        return relative
+
+
+def material_source_index(repo: Repo) -> dict[str, list[str]]:
+    """Return canonical materials-relative PDF paths and their registered owners."""
+    return {path: [source_id for source_id, _ in claims]
+            for path, claims in _registered_pdf_claims(repo).items()}
 
 
 def _member_digest(
@@ -2377,6 +2488,7 @@ def _query_hits(
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"],
     dense: list[DensePage],
     fusion: Fusion,
+    bibliography: Mapping[str, BibliographicIdentity] | None = None,
 ) -> tuple[bool, bool, list[dict[str, object]], str]:
     """Rank eligible pages, group by outline section, and page over groups.
 
@@ -2484,6 +2596,15 @@ def _query_hits(
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
             listed = sorted(member.page_no for member in members[:MAX_GROUP_PAGES])
+            reference = _material_reference(sha, page_no, live_paths)
+            identity_path = str(reference["material"]) if reference else route_sha_to_path.get(sha)
+            identity = None
+            if bibliography and identity_path:
+                # The index's display path can now hold different bytes. Use
+                # the copy verified for the hit digest to attribute its metadata.
+                identity = bibliography.get(identity_path) or bibliography.get(
+                    _canonical_material_key(repo_root, identity_path)
+                )
             hit = SearchHit(
                 rank=rank_idx,
                 sha256=sha,
@@ -2491,7 +2612,12 @@ def _query_hits(
                 snippet=snippet_text,
                 score=round(best.score, 4),
                 material=material_rel,
-                title=derive_title_from_material(material_rel, sha),
+                title=(
+                    identity.title
+                    if identity is not None and identity.title
+                    else derive_title_from_material(material_rel, sha)
+                ),
+                bibliographic=identity.to_dict() if identity is not None else None,
                 is_mapped=len(sha_bindings) > 0,
                 bindings=[b.to_dict() for b in sha_bindings[:MAX_BINDINGS_RETURNED]],
                 bindings_total=len(sha_bindings),
@@ -2503,7 +2629,7 @@ def _query_hits(
                     module_id=module_id,
                     scope_paths=scope_paths,
                 ),
-                material_reference=_material_reference(sha, page_no, live_paths),
+                material_reference=reference,
                 section=(
                     outlines[sha].sections[index].to_dict() if index is not None else None
                 ),
@@ -2585,6 +2711,10 @@ def execute_search(
         expected_observations = raw_expected.strip()
     loaded_repo = _load_and_validate_repo(
         repo_root, repo, unit_id, module_id, source_id=source_id
+    )
+    source_claims = _registered_pdf_claims(loaded_repo) if loaded_repo is not None else {}
+    bibliography = (
+        bibliography_index(loaded_repo, claims=source_claims) if loaded_repo is not None else {}
     )
     if material is not None:
         _verify_material_present(repo_root.parent / "materials", material)
@@ -2698,7 +2828,20 @@ def execute_search(
             # hit reports. Both belong to what the caller observed.
             "expansion": [list(names), list(expanded_concepts)],
             "routes": sorted(live.route_sha_to_path.items()),
+            # A registry edit rewrites the label a hit reports without moving
+            # a byte, exactly as a route rename does; a page continued past
+            # offset 0 must be bound to the identity the first page used.
+            "bibliography": _observations_digest(
+                {path: record.to_dict() for path, record in bibliography.items()}
+            ),
         }
+        alternate_paths = {
+            sha: path for sha, path in live.live_paths.items()
+            if (doc := reader.docs.get(sha)) is not None
+            and path != doc.material and path != (preferred_paths or {}).get(sha)
+        }
+        if alternate_paths:
+            observations["bibliographic_paths"] = sorted(alternate_paths.items())
         if requested_mode != "lexical":
             observations["dense_candidates"] = [
                 (page.sha256, page.page_no, page.char_start, page.char_end, page.score)
@@ -2743,6 +2886,7 @@ def execute_search(
                     retrieval_mode=retrieval_mode,
                     dense=dense,
                     fusion=fusion,
+                    bibliography=bibliography,
                 )
             except GenerationError as err:
                 return SearchResult(
@@ -2774,6 +2918,11 @@ def execute_search(
             retrieval_mode=retrieval_mode,
             semantic_index_status=semantic_status,
             semantic=semantic if requested_mode != "lexical" else None,
+            source_owners={
+                path: [source_id for source_id, _ in source_claims[path]]
+                for path in {str(hit["material"]) for hit in hits}
+                if path in source_claims
+            },
             # Over the documents this answer searched, not the whole index.
             structure_coverage=reader.structure_coverage(
                 allowed_shas
