@@ -3836,6 +3836,8 @@ class _ModuleWriteSites:
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat.py", "run_model_turn", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/obsidian_chat.py", "_run_session_child", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))
         if token is not None:

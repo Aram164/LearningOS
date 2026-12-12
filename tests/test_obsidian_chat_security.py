@@ -22,6 +22,14 @@ from learning_os.adapters.obsidian_chat import (
 MARKER = "[LearningOS capability:stage-progress module=module-x unit=unit-y stage=stage-z]"
 
 
+@pytest.fixture(autouse=True)
+def isolate_chat(monkeypatch, tmp_path):
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(tmp_path / "chat-state"))
+    config = tmp_path / ".codex"
+    config.mkdir()
+    (config / "config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
+
+
 def _request(root, *, message, note=None, selection=None, resume=False):
     return json.dumps({
         "protocol": PROTOCOL,
@@ -50,7 +58,17 @@ def _record_fake_codex(monkeypatch, *, result=0):
         calls.append((argv, kwargs["input"]))
         return subprocess.CompletedProcess(argv, result)
 
+    def run_session(root, argv, env, prompt, stderr_path, on_thread):
+        obsidian_chat.snapshot_tree(root)
+        calls.append((argv, prompt))
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.touch()
+        on_thread("83fecf57-abe3-4662-aba2-78cf843114f1")
+        obsidian_chat.snapshot_tree(root)
+        return result, "Answer"
+
     monkeypatch.setattr(obsidian_chat.subprocess, "run", run)
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", run_session)
     return calls
 
 
@@ -70,7 +88,6 @@ def test_marker_in_note_text_or_selection_is_ignored(monkeypatch, tmp_path):
     [(argv, prompt)] = calls
     _assert_read_only(argv)
     assert prompt.count(MARKER) == 2
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_marker_in_user_message_is_hint_only(monkeypatch, tmp_path):
@@ -84,14 +101,13 @@ def test_marker_in_user_message_is_hint_only(monkeypatch, tmp_path):
     [(argv, prompt)] = calls
     _assert_read_only(argv)
     assert MARKER in prompt
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(("kind", "message", "expected"), [
     ("first", "explain the definition", 0),
-    ("resume", "give another example", 2),
-    ("first", "log: finished exercise 4", 2),
-    ("first", "Ja!", 2),
+    ("resume", "give another example", 0),
+    ("first", "log: finished exercise 4", 0),
+    ("first", "Ja!", 0),
     ("legacy", MARKER, 0),
 ])
 def test_every_turn_kind_is_read_only(monkeypatch, tmp_path, kind, message, expected):
@@ -101,7 +117,7 @@ def test_every_turn_kind_is_read_only(monkeypatch, tmp_path, kind, message, expe
     else:
         raw = _request(tmp_path, message=message, resume=kind == "resume")
         assert _run_protocol(monkeypatch, tmp_path, raw) == expected
-    if expected == 0:
+    if kind == "legacy" or message == "explain the definition":
         [(argv, _)] = calls
         _assert_read_only(argv)
     else:
@@ -121,7 +137,7 @@ def test_nonzero_codex_exit_runs_after_check_and_leaves_no_approved_state(monkey
     assert _run_protocol(monkeypatch, tmp_path, _request(tmp_path, message="explain")) == 1
     assert observed == [tmp_path, tmp_path]
     assert len(calls) == 1
-    assert list(tmp_path.iterdir()) == []
+    assert not (tmp_path / "chat-state" / "proposals").exists()
 
 
 @pytest.mark.parametrize("model_exit", [0, 1])
@@ -144,7 +160,8 @@ def test_canonical_change_is_reported_on_exit_0_and_exit_1(
         return run(argv, **kwargs)
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", record)
-    assert _run_protocol(monkeypatch, mini_repo, _request(mini_repo, message="explain")) == model_exit
+    monkeypatch.setattr(codex_obsidian, "ROOT", mini_repo)
+    assert codex_obsidian.main(["explain"]) == model_exit
     output = capsys.readouterr()
     for channel in (output.out, output.err):
         assert "LearningOS: files changed while the agent ran: records/modules.yaml" in channel
@@ -189,7 +206,8 @@ def test_unknown_git_status_fails_closed(monkeypatch, tmp_path, capsys, fail_bef
         return {}
 
     monkeypatch.setattr(obsidian_chat, "snapshot_tree", snapshot)
-    assert _run_protocol(monkeypatch, tmp_path, _request(tmp_path, message="explain")) == 2
+    monkeypatch.setattr(codex_obsidian, "ROOT", tmp_path)
+    assert codex_obsidian.main(["explain"]) == 2
     output = capsys.readouterr()
     if fail_before:
         assert calls == []

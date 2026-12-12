@@ -15,8 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from learning_os.adapters.obsidian_chat import (  # noqa: E402
     PROTOCOL,
     ChatRequestError,
-    controller_message,
-    model_prompt,
+    handle_chat,
     read_request,
     run_model_turn,
 )
@@ -52,13 +51,7 @@ def main(argv: list[str] | None = None) -> int:
         except ChatRequestError as exc:
             print(f"LearningOS: {exc}")
             return 2
-        if controller_message(request.user_message):
-            print("LearningOS: controller actions are unavailable in this build")
-            return 2
-        if request.resume:
-            print("LearningOS: no saved conversation is available for this chat")
-            return 2
-        prompt = model_prompt(request)
+        return handle_chat(ROOT, request, codex_binary)
     else:
         args = build_parser().parse_args(argv)
         if args.prompt is None or not args.prompt.strip():

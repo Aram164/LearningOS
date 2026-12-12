@@ -175,6 +175,7 @@ GROUPS: dict[str, list[str]] = {
         "test_observations.py",
         "test_obsidian_chat_protocol.py",
         "test_obsidian_chat_security.py",
+        "test_obsidian_chat_sessions.py",
         "test_operator_lock.py",
         "test_operator_lock_readonly.py",
         "test_operator_discovery.py",

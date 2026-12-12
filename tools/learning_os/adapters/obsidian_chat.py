@@ -12,23 +12,42 @@ requests at ingress.
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import os
+import pwd
 import re
+import selectors
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+import time
+import tomllib
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from types import FrameType
-from typing import BinaryIO
+from typing import IO, BinaryIO
+from uuid import uuid4
 
+from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
+from learning_os.store.fs import sync_directory
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
 
 PROTOCOL = "learningos-chat/1"
 _PATCH = "learningos-chat-patch/1"
+_MAP_SCHEMA = "learningos-chat-map/1"
+DEPUTY_FEATURES = (
+    "computer_use", "browser_use", "browser_use_external", "in_app_browser",
+    "apps", "plugins", "hooks", "goals", "multi_agent",
+)
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_NOTE_BYTES = 200_000
 _CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -43,6 +62,10 @@ MARKER_RE = re.compile(
 
 class ChatRequestError(ValueError):
     """The ingress object cannot be admitted as a chat message."""
+
+
+class ChatRefusal(Exception):
+    """A user-facing refusal from the chat controller."""
 
 
 @dataclass(frozen=True)
@@ -61,6 +84,174 @@ class ChatRequest:
     nonce: str
     user_message: str
     context: ChatContext
+
+    @property
+    def key(self) -> str:
+        return hashlib.sha256(f"{self.context.vault_path}\0{self.chat_id}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ChatMap:
+    vault_path: str
+    chat_id: str
+    state: str
+    created_at: str
+    updated_at: str
+    thread_id: str | None = None
+    turns: int = 0
+    brief_sha256: str | None = None
+    last_brief_inputs: dict[str, str] | None = None
+    pending_proposal_id: str | None = None
+    schema: str = _MAP_SCHEMA
+
+    @classmethod
+    def new(cls, request: ChatRequest) -> ChatMap:
+        now = utc_now()
+        return cls(str(request.context.vault_path), request.chat_id, "creating", now, now)
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def chat_state_dir() -> Path:
+    directory = os.environ.get("LEARNINGOS_CHAT_STATE_DIR")
+    return (guard_tool_output_path(directory, allow_existing_dir=True) if directory
+            else Path.home() / ".local/state/learningos/obsidian-chat")
+
+
+def write_private(path: Path, data: bytes) -> None:
+    target = guard_tool_output_path(path)
+    directory = guard_tool_output_path(path.parent, allow_existing_dir=True)
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=directory, prefix=f".{target.name}.")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        sync_directory(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def save_map(state_dir: Path, key: str, chat: ChatMap) -> None:
+    path = state_dir / "chats" / path_segment(f"{key}.json")
+    write_private(path, (json.dumps(asdict(chat), sort_keys=True) + "\n").encode())
+
+
+def chat_event(state_dir: Path, key: str, event: str, detail: str = "") -> None:
+    data = {"at": utc_now(), "chat_key": key, "event": event, "detail": detail}
+    path = guard_tool_output_path(state_dir / "log.jsonl")
+    fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "ab") as stream:
+        stream.write((json.dumps(data, sort_keys=True) + "\n").encode())
+
+
+def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
+    path = state_dir / "chats" / path_segment(f"{request.key}.json")
+    try:
+        data = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (ValueError, RecursionError):
+        data = None
+    try:
+        if not isinstance(data, dict):
+            raise TypeError("expected a chat map object")
+        chat = ChatMap(**data)
+        if (
+            chat.schema != _MAP_SCHEMA or chat.vault_path != str(request.context.vault_path)
+            or chat.chat_id != request.chat_id or chat.state not in ("creating", "ready", "reset")
+            or type(chat.turns) is not int or chat.turns < 0
+            or not isinstance(chat.created_at, str) or not isinstance(chat.updated_at, str)
+        ):
+            raise ValueError("invalid chat map")
+        if chat.state == "ready":
+            if not isinstance(chat.thread_id, str) or not _CHAT_ID.fullmatch(chat.thread_id):
+                raise ValueError("invalid saved thread")
+        elif chat.thread_id is not None:
+            raise ValueError("unexpected saved thread")
+        if chat.last_brief_inputs is not None and (
+            not isinstance(chat.last_brief_inputs, dict)
+            or any(not isinstance(value, str) for value in chat.last_brief_inputs.values())
+        ):
+            raise ValueError("invalid saved brief")
+        if chat.pending_proposal_id is not None and (
+            not isinstance(chat.pending_proposal_id, str)
+            or not re.fullmatch(r"prop-[a-zA-Z0-9-]{1,100}", chat.pending_proposal_id)
+        ):
+            raise ValueError("invalid saved proposal")
+        return chat
+    except (TypeError, ValueError):
+        chat_event(state_dir, request.key, "map-corrupt")
+        return None
+
+
+@contextmanager
+def chat_lock(state_dir: Path, key: str) -> Iterator[None]:
+    # Keep one inode for the lock's lifetime. Unlinking or replacing it could
+    # let another controller acquire a second lock before this turn finishes.
+    directory = guard_tool_output_path(state_dir, allow_existing_dir=True)
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    path = directory / "locks" / path_segment(f"{key}.lock")
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "r+b", buffering=0) as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ChatRefusal("This chat is busy. Wait for its current message to finish.") from exc
+        previous = lock.read(4096)
+        if previous:
+            write_private(path.with_suffix(f".lock.stale-{time.time_ns()}"), previous)
+            chat_event(state_dir, key, "lock-takeover")
+        lock.seek(0)
+        lock.truncate()
+        lock.write(json.dumps({"pid": os.getpid(), "started_at": utc_now()}).encode())
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            lock.truncate()
+
+
+def start_turn(request: ChatRequest, chat: ChatMap | None) -> ChatMap:
+    if chat is None:
+        if request.resume:
+            raise ChatRefusal("I don't know this chat. Start a new chat, or paste a chat id from this vault.")
+        return ChatMap.new(request)
+    if chat.state == "creating":
+        raise ChatRefusal("This chat's first message did not finish. Type /reset to start it again.")
+    if not request.resume:
+        raise ChatRefusal("This chat already has a conversation. Send the message again.")
+    if chat.state == "reset":
+        print("Started a fresh conversation in this chat.", flush=True)
+        return replace(chat, state="creating", updated_at=utc_now())
+    return chat
+
+
+def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> None:
+    current = chat or ChatMap.new(request)
+    if current.pending_proposal_id:
+        path = state_dir / "proposals" / path_segment(f"{current.pending_proposal_id}.json")
+        try:
+            proposal = json.loads(path.read_bytes())
+        except (FileNotFoundError, ValueError, RecursionError):
+            proposal = None
+        if (isinstance(proposal, dict) and proposal.get("chat_key") == request.key
+                and proposal.get("state") in ("drafted", "validated", "checked", "presented")):
+            proposal["state"] = "reset"
+            history = proposal.get("history")
+            if isinstance(history, list):
+                history.append({"state": "reset", "at": utc_now()})
+            write_private(path, (json.dumps(proposal, sort_keys=True) + "\n").encode())
+    save_map(state_dir, request.key, replace(
+        current, state="reset", thread_id=None, updated_at=utc_now(), brief_sha256=None,
+        last_brief_inputs=None, pending_proposal_id=None,
+    ))
 
 
 @dataclass(frozen=True)
@@ -170,6 +361,218 @@ def controller_message(message: str) -> bool:
     return (normalized.startswith("log:")
             or normalized in {"/reset", "yes", "ja", "approve", "apply", "no", "nein"}
             or re.fullmatch(r"(?:yes|ja) [a-hj-np-z2-9]{4}", normalized) is not None)
+
+
+def codex_env(binary: str) -> dict[str, str]:
+    account = pwd.getpwuid(os.getuid())
+    node = shutil.which("node")
+    if node is None:
+        raise ChatRefusal("Codex needs node on this machine.")
+    paths = ["/usr/bin", "/bin", "/usr/sbin", "/sbin",
+             str(Path(node).resolve().parent), str(Path(binary).parent)]
+    return {
+        "HOME": account.pw_dir,
+        "PATH": os.pathsep.join(dict.fromkeys(paths)),
+        "LANG": "en_US.UTF-8",
+        "TERM": os.environ.get("TERM", "xterm-256color"),
+        "TMPDIR": tempfile.gettempdir(),
+        "USER": account.pw_name,
+        "LOGNAME": account.pw_name,
+    }
+
+
+def codex_argv(
+    binary: str, root: Path, thread_id: str | None, schema_path: Path, web: bool = False,
+) -> list[str]:
+    with (root / ".codex/config.toml").open("rb") as stream:
+        settings = tomllib.load(stream)
+    model, effort = settings.get("model"), settings.get("model_reasoning_effort")
+    if not isinstance(model, str) or not model or not isinstance(effort, str) or effort not in {
+        "none", "minimal", "low", "medium", "high", "xhigh", "max",
+    }:
+        raise ChatRefusal("The LearningOS Codex model configuration is invalid.")
+    web_mode = "live" if web else "disabled"
+    common = [
+        "--json", "--ignore-user-config", "--ignore-rules",
+        "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"',
+        "-c", f'web_search="{web_mode}"',
+    ]
+    for feature in DEPUTY_FEATURES:
+        common.extend(("--disable", feature))
+    common.extend(("-m", model, "-c", f'model_reasoning_effort="{effort}"',
+                   "--output-schema", str(schema_path)))
+    if thread_id is None:
+        return [binary, "exec", *common, "-C", str(root), "-"]
+    return [binary, "exec", "resume", *common, thread_id, "-"]
+
+
+def sandbox_markers_present(env: dict[str, str]) -> bool:
+    return "CODEX_SANDBOX" in env or "CODEX_SANDBOX_NETWORK_DISABLED" in env
+
+
+def _read_events(
+    stdout: IO[bytes], deadline: float, on_thread: Callable[[object], None],
+) -> str:
+    partial = b""
+    answer = ""
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdout, selectors.EVENT_READ)
+        while selector.select(max(0, deadline - time.monotonic())):
+            data = os.read(stdout.fileno(), 65_536)
+            if not data:
+                return answer
+            lines = (partial + data).split(b"\n")
+            partial = lines.pop()
+            if len(partial) > 8 * 1024 * 1024 or time.monotonic() >= deadline:
+                break
+            for line in lines:
+                try:
+                    event = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "thread.started":
+                    on_thread(event.get("thread_id"))
+                item = event.get("item")
+                if event.get("type") == "item.completed" and isinstance(item, dict):
+                    if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+                        answer = item["text"]
+    raise subprocess.TimeoutExpired("codex", 600)
+
+
+def _run_session_child(
+    root: Path, cmd: list[str], env: dict[str, str], prompt: str,
+    stderr_path: Path, on_thread: Callable[[object], None],
+) -> tuple[int, str]:
+    target = guard_tool_output_path(stderr_path)
+    directory = guard_tool_output_path(stderr_path.parent, allow_existing_dir=True)
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    stderr_fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    deadline = time.monotonic() + 600
+    with os.fdopen(stderr_fd, "wb") as error_log, tempfile.TemporaryFile(
+        dir=directory,
+    ) as input_file:
+        input_file.write(prompt.encode("utf-8", "replace"))
+        input_file.seek(0)
+        with subprocess.Popen(cmd, cwd=root, env=env, stdin=input_file, stdout=subprocess.PIPE,
+                              stderr=error_log) as child:
+            try:
+                assert child.stdout is not None
+                answer = _read_events(child.stdout, deadline, on_thread)
+                return child.wait(timeout=max(0, deadline - time.monotonic())), answer
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
+def run_session_turn(
+    root: Path, cmd: list[str], env: dict[str, str], prompt: str, stderr_path: Path,
+    on_thread: Callable[[object], None],
+) -> tuple[int, str]:
+    before = snapshot_tree(root)
+    previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
+    try:
+        try:
+            status, answer = _run_session_child(root, cmd, env, prompt, stderr_path, on_thread)
+        except subprocess.TimeoutExpired:
+            print("LearningOS: Codex timed out.", file=sys.stderr)
+            status, answer = 124, ""
+        except _TurnTerminated:
+            status, answer = 143, ""
+        except KeyboardInterrupt:
+            status, answer = 130, ""
+    finally:
+        try:
+            changed = tree_diff(before, snapshot_tree(root))
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
+        if changed:
+            raise GitStatusError("files changed while the agent ran: " + ", ".join(sorted(changed)))
+    return status, answer
+
+
+def show_model_answer(raw: str) -> None:
+    try:
+        answer = json.loads(raw)
+    except (ValueError, RecursionError):
+        answer = None
+    if isinstance(answer, dict) and isinstance(answer.get("answer_markdown"), str):
+        raw = answer["answer_markdown"]
+    print(raw.replace("<<<", "‹‹‹") or "(no answer text)", flush=True)
+
+
+def handle_chat(
+    root: Path, request: ChatRequest, find_binary: Callable[[], str | None],
+) -> int:
+    try:
+        if sandbox_markers_present(dict(os.environ)):
+            raise ChatRefusal("The chat controller must run outside the model sandbox.")
+        state_dir = chat_state_dir()
+        with chat_lock(state_dir, request.key):
+            saved = load_map(state_dir, request)
+            if request.user_message.strip().lower() == "/reset":
+                reset_chat(state_dir, request, saved)
+                print("Reset. The next message starts a fresh conversation.")
+                return 0
+            if controller_message(request.user_message):
+                print("There is no checked change to apply. Chat submissions are unavailable in this build.")
+                return 0
+            if saved is None and not request.resume and (
+                state_dir / "chats" / f"{request.key}.json"
+            ).exists():
+                raise ChatRefusal("The saved conversation is unreadable. Type /reset to start it again.")
+            chat = start_turn(request, saved)
+            binary = find_binary()
+            if binary is None:
+                raise ChatRefusal("Codex CLI not found.")
+            env = codex_env(binary)
+            schema_path = state_dir / "answer.schema.json"
+            source_schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
+            write_private(schema_path, source_schema.read_bytes())
+            expected_thread = chat.thread_id
+            cmd = codex_argv(binary, root, expected_thread, schema_path)
+            chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
+            if expected_thread is None:
+                save_map(state_dir, request.key, chat)
+            saw_thread = False
+
+            def on_thread(thread_id: object) -> None:
+                nonlocal chat, saw_thread
+                if not isinstance(thread_id, str) or not _CHAT_ID.fullmatch(thread_id):
+                    raise ChatRefusal("Codex returned an invalid conversation id.")
+                if chat.thread_id and chat.thread_id != thread_id:
+                    chat_event(state_dir, request.key, "thread-mismatch")
+                    raise ChatRefusal("Codex returned a different conversation. This answer was withheld.")
+                saw_thread = True
+                if chat.state == "creating":
+                    chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
+                    save_map(state_dir, request.key, chat)
+                    print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
+                          flush=True)
+
+            stderr_path = state_dir / "turns" / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
+            status, answer = run_session_turn(
+                root, cmd, env, model_prompt(request), stderr_path, on_thread,
+            )
+            if status != 0:
+                detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                print(f"LearningOS: the Codex turn ended with exit {status}.\n{detail}", file=sys.stderr)
+                return status
+            if not saw_thread:
+                print("LearningOS: Codex did not confirm the conversation id.")
+                return 2
+            if expected_thread is not None:
+                save_map(state_dir, request.key, chat)
+            show_model_answer(answer)
+            return 0
+    except ChatRefusal as exc:
+        print(f"LearningOS: {exc}")
+        return 0
+    except (OSError, ValueError, GitStatusError) as exc:
+        print(f"LearningOS: cannot keep chat state or verify the turn ({exc}).", file=sys.stderr)
+        return 2
 
 
 class GitStatusError(Exception):

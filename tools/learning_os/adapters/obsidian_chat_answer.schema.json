@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer_markdown", "proposal"],
+  "properties": {
+    "answer_markdown": {"type": "string"},
+    "proposal": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["capability", "payload_json", "rationale"],
+          "properties": {
+            "capability": {
+              "type": "string",
+              "enum": ["stage.progress.update", "learner.stage-result.append", "stage.note.write"]
+            },
+            "payload_json": {"type": "string", "maxLength": 65536},
+            "rationale": {"type": "string", "maxLength": 1000}
+          }
+        }
+      ]
+    }
+  }
+}

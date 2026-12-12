@@ -46,8 +46,8 @@
 
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
-  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**"]
-  reason: "Launches Codex read-only and compares checkout status before and after the model invocation."
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Launches Codex read-only, compares the checkout around each turn, and saves per-chat state in its private directory or guarded test scratch."
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
