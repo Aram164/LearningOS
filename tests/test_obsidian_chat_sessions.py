@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -11,13 +12,18 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from repo_builders import add_curriculum, run_los
 
 from learning_os.adapters.obsidian_chat import (
     PROTOCOL,
     ChatContext,
     ChatMap,
     ChatRequest,
+    _brief_inputs,
+    brief_delta,
     chat_lock,
+    render_brief,
+    resolve_scope,
     save_map,
 )
 
@@ -35,7 +41,7 @@ argv = sys.argv[1:]
 prompt = sys.stdin.read()
 thread = argv[-2] if argv[1] == "resume" else str(uuid.uuid4())
 with open({str(log)!r}, "a") as out:
-    out.write(json.dumps({{"argv": argv, "env": sorted(os.environ), "thread": thread}}) + "\\n")
+    out.write(json.dumps({{"argv": argv, "env": sorted(os.environ), "thread": thread, "prompt": prompt}}) + "\\n")
 print(json.dumps({{"type": "thread.started", "thread_id": thread}}), flush=True)
 if "wait for the test" in prompt:
     time.sleep(1.0)
@@ -126,6 +132,53 @@ def test_resume_unknown_or_creating_is_refused(vault, standin):
     assert interrupted.returncode == 0
     assert "first message did not finish" in interrupted.stdout
     assert not _calls(log)
+
+
+@pytest.mark.parametrize(("config", "expected"), [
+    (None, "disabled"), ('{"schema":"learningos-chat-config/1","web_search":false}', "disabled"),
+    ('{"schema":"learningos-chat-config/1","web_search":true}', "live"), ("invalid", "disabled"),
+])
+def test_web_switch_and_resumed_brief(vault, standin, config, expected):
+    invoke, log, state = standin
+    if config is not None:
+        state.mkdir()
+        (state / "config.json").write_text(config)
+    first = _request(vault)
+    assert invoke(first).returncode == 0
+    assert invoke(_request(vault, first.chat_id, resume=True)).returncode == 0
+    a, b = _calls(log)
+    assert f'web_search="{expected}"' in a["argv"]
+    assert f'web_search="{expected}"' in b["argv"]
+    assert f"Web search is {'ON' if expected == 'live' else 'OFF'}" in a["prompt"]
+    assert "Web search is" not in b["prompt"]
+    if config == "invalid":
+        assert "config-refused" in (state / "log.jsonl").read_text()
+
+
+def test_brief_size_commands_delta_and_scope_cases(mini_repo):
+    add_curriculum(mini_repo)
+    unit_dir = "curriculum/modules/module-demo/units/unit-demo-l01"
+    note = unit_dir + "/stages/stage-demo/notes.md"
+    result = run_los(mini_repo, "capabilities", "--compact", "--json")
+    assert result.returncode == 0, result.stderr
+    verbs = json.loads(result.stdout)["verbs"]
+    prior = None
+    for path, kind in [(None, "none"), (note, "stage"), (unit_dir + "/a.md", "unit"),
+                       ("unrelated.md", "note")]:
+        scope = resolve_scope(mini_repo, path)
+        assert scope.kind == kind
+        inputs = _brief_inputs(scope, path, False, "")
+        brief = render_brief(mini_repo, inputs)
+        assert len(brief.encode()) <= 4096
+        commands = set(re.findall(r"\.venv/bin/los['\"]? ([a-z-]+)", brief))
+        assert commands == {"material-search", "research-context", "material-span", "inspect", "bootstrap"}
+        assert commands <= set(verbs)
+        assert brief_delta(inputs, inputs) == ""
+        if prior is not None:
+            assert brief_delta(prior, inputs) == "Scope: " + inputs["scope"]
+        if path:
+            assert "If you are reading a PDF, name it" in brief
+        prior = inputs
 
 
 def test_same_chat_id_other_vault_is_unknown(vault, standin, tmp_path):

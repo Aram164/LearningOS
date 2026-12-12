@@ -61,6 +61,7 @@ def scoped_lock_timeout(seconds: float | None):
 #: Cancellable read workers set this so they defer canonical recovery (D09):
 #: they must report recovery-required instead of reconciling transactions.
 LOS_DEFER_RECOVERY_ENV = "LOS_WORKER_DEFER_RECOVERY"
+LOS_PROJECTION_REFRESH_ENV = "LOS_WORKER_PROJECTION_REFRESH"
 
 
 def defer_recovery() -> bool:
@@ -193,7 +194,7 @@ def _has_armed_inflight(root: Path) -> bool:
         return False
 
 
-def escalate_operator_lock(root: Path) -> bool:
+def escalate_operator_lock(root: Path, *, for_projection: bool = False) -> bool:
     """Drop a held shared lock and take the exclusive one; True when it dropped.
 
     Never upgrades in place: the shared lock is released first, then the
@@ -218,7 +219,8 @@ def escalate_operator_lock(root: Path) -> bool:
     # Invalidate re-entrancy before dropping SH. If acquisition, holder
     # publication, or recovery fails, an outer caller that catches the
     # exception must never mistake this scope for a still-held read lock.
-    if defer_recovery():
+    deferred = defer_recovery()
+    if deferred and not (for_projection and os.environ.get(LOS_PROJECTION_REFRESH_ENV) == "1"):
         raise WriteRefused("recovery-required: lock escalation deferred in worker mode")
     _HELD_OPERATOR_LOCKS.set(tuple(
         (key, "released" if key == root_key else held_mode, held_handle)
@@ -228,8 +230,14 @@ def escalate_operator_lock(root: Path) -> bool:
     _acquire_flock(handle, exclusive=True,
                    lock_path=_operator_lock_path(root),
                    timeout=_lock_timeout_seconds())
-    _write_holder(handle)
-    reconcile_inflight_transactions(root)
+    if deferred:
+        # Recheck under EX. A writer may have armed a journal while the
+        # projection caller dropped its shared lock to acquire this one.
+        if _has_armed_inflight(root):
+            raise WriteRefused("recovery-required: a published crash journal awaits foreground recovery")
+    else:
+        _write_holder(handle)
+        reconcile_inflight_transactions(root)
     _HELD_OPERATOR_LOCKS.set(tuple(
         (key, "exclusive" if key == root_key else held_mode, held_handle)
         for key, held_mode, held_handle in _HELD_OPERATOR_LOCKS.get()

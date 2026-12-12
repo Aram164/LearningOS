@@ -19,6 +19,8 @@ reads unless that entry fails or the task crosses the scope it declares.
 Code, architecture, contract, test and documentation changes still start
 at `system/DEVELOPER.md` and inspect code as that route requires.
 
+In the Obsidian chat, use the controller's brief as your entry and consult OPERATOR.md when its routes do not fit.
+
 No agent has a standing role here: Aram assigns planning, reviewing and
 implementing per task. Workspace-wide guidance for plans and reviews is in
 `AGENTS.md` at the `semestercontext/` root.

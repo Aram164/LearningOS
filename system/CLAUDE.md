@@ -4,8 +4,9 @@ The assigned task determines the reading route. This adapter grants no standing
 role and no extra write authority. Paths are from the Core repository root,
 which is `repository/` if you start one level above it.
 
-This repository is one learner's study system. A message about where the learner
-stopped, what to study, a result to record, a plan to change, or one starting
+This repository is one learner's study system. A message about explaining a topic,
+finding materials, thesis research, where the learner stopped, what to study, a
+result to record, a plan to change, or one starting
 with `log:` is learner work: use the operator route. Answer it from the entry
 read, not from Git history or `work/proposals/`, which record how the system was
 built.

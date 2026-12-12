@@ -257,7 +257,7 @@ def fresh_manifest_and_repo(
         # shared lock was down), then build. Never upgrade in place. When
         # the caller already held the lock exclusive, nothing dropped and
         # the snapshot above is still the same instant — no re-hash.
-        dropped = _escalate_operator_lock(root)
+        dropped = _escalate_operator_lock(root, for_projection=True)
         if dropped:
             live = f"sha256:{canonical_fingerprint(root)}"
         reused = _try_reuse_manifest(root, live, restamp=restamp)

@@ -11,7 +11,11 @@ from pathlib import Path
 import pytest
 from repo_builders import LOS, add_curriculum, run_los
 
-from learning_os.app.lock import _operator_lock_path
+from learning_os.app.lock import (
+    LOS_DEFER_RECOVERY_ENV,
+    LOS_PROJECTION_REFRESH_ENV,
+    _operator_lock_path,
+)
 
 
 @pytest.fixture
@@ -69,6 +73,27 @@ def test_armed_inflight_refuses_with_read_only_reader(published_repo):
     journal.mkdir(parents=True)
     (journal / "intent.json").write_text('{"paths": []}', encoding="utf-8")
     _assert_readonly_refusal(published_repo)
+
+
+def test_chat_preflight_publishes_stale_projection_but_defers_recovery(published_repo, monkeypatch):
+    root = published_repo
+    with (root / "records" / "modules.yaml").open("a") as record:
+        record.write("\n")
+    manifest = root / "generated" / "manifest.json"
+    before = manifest.read_bytes()
+    monkeypatch.setenv(LOS_DEFER_RECOVERY_ENV, "1")
+    monkeypatch.setenv(LOS_PROJECTION_REFRESH_ENV, "1")
+    result = run_los(root, "inspect", "stage-demo")
+    assert result.returncode == 0, result.stderr
+    assert manifest.read_bytes() != before
+    journal = root / "operations" / "transactions" / ".inflight" / "tx-crashed"
+    journal.mkdir(parents=True)
+    (journal / "intent.json").write_text('{"paths": []}')
+    tree = _tree_digests(root)
+    result = run_los(root, "inspect", "stage-demo")
+    assert result.returncode == 2, result.stderr
+    assert "recovery-required:" in result.stderr
+    assert _tree_digests(root) == tree
 
 
 def test_write_on_readonly_lock_still_refuses(published_repo, tmp_path):

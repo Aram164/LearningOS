@@ -19,6 +19,7 @@ import os
 import pwd
 import re
 import selectors
+import shlex
 import shutil
 import signal
 import subprocess
@@ -36,9 +37,11 @@ from types import FrameType
 from typing import IO, BinaryIO
 from uuid import uuid4
 
+from learning_os.app.lock import LOS_DEFER_RECOVERY_ENV, LOS_PROJECTION_REFRESH_ENV
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.fs import sync_directory
+from learning_os.store.loader import load_repo
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
 
 PROTOCOL = "learningos-chat/1"
@@ -52,6 +55,8 @@ _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _MAX_NOTE_BYTES = 200_000
 _CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
+_UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
+_IDENTIFIER = re.compile(r"(?<![a-zA-Z0-9-])(?:module|unit|stage)-[a-z0-9-]+(?![a-zA-Z0-9-])")
 MARKER_RE = re.compile(
     r"\[LearningOS capability:(?P<action>[a-z-]+)\s+"
     r"module=(?P<module>module-[a-z0-9-]+)\s+"
@@ -262,6 +267,122 @@ class CapabilityHint:
     stage: str | None
 
 
+@dataclass(frozen=True)
+class Scope:
+    kind: str = "none"
+    module_id: str | None = None
+    unit_id: str | None = None
+    stage_id: str | None = None
+    source: str = "default"
+    ambiguities: tuple[str, ...] = ()
+
+
+def named_ids(message: str) -> set[str]:
+    return set(_IDENTIFIER.findall(message))
+
+
+def resolve_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
+    match = _UNIT_PATH.match(active_file_path or "")
+    module, unit = match.groups() if match else (None, None)
+    stage = None
+    source = "path" if active_file_path else "default"
+    ambiguities: list[str] = []
+    named = named_ids(user_message)
+    overrides: dict[str, str] = {}
+    for kind in ("module", "unit", "stage"):
+        ids = sorted(value for value in named if value.startswith(kind + "-"))
+        if len(ids) == 1:
+            overrides[kind] = ids[0]
+        elif ids:
+            ambiguities.append(f"Several {kind} ids named: {', '.join(ids)}")
+    if overrides:
+        source = "message"
+        module = overrides.get("module", module)
+        unit = overrides.get("unit", unit)
+        stage = overrides.get("stage")
+    if unit or stage:
+        try:
+            repo = load_repo(root)
+        except (OSError, ValueError):
+            ambiguities.append("The current study map could not be read.")
+        else:
+            if stage and "unit" not in overrides:
+                owners = [candidate for candidate in repo.units.values()
+                          if (study_map := repo.study_maps.get(candidate.data.get("current_study_map") or ""))
+                          and any(row.get("id") == stage for row in study_map.data.get("stages", []))]
+                if len(owners) == 1:
+                    unit = owners[0].id
+                elif len(owners) > 1:
+                    ambiguities.append("Several current study maps contain the named stage.")
+            if unit and unit not in repo.units:
+                ambiguities.append(f"Unknown unit: {unit}")
+                unit = stage = None
+            elif unit:
+                record = repo.units[unit]
+                module = record.module_id
+                current = repo.study_maps.get(record.data.get("current_study_map") or "")
+                stages = current.data.get("stages", []) if current else []
+                if stage is None and not overrides and active_file_path:
+                    matches = [row["id"] for row in stages if row.get("working_note") == active_file_path]
+                    if len(matches) == 1:
+                        stage = matches[0]
+                        source = "working-note"
+                    elif matches:
+                        ambiguities.append("Several stages use this note: " + ", ".join(sorted(matches)))
+    kind = "stage" if stage else "unit" if unit else "note" if active_file_path else "none"
+    return Scope(kind, module, unit, stage, source, tuple(ambiguities))
+
+
+def load_chat_config(state_dir: Path, key: str) -> bool:
+    path = (state_dir / "config.json" if "LEARNINGOS_CHAT_STATE_DIR" in os.environ
+            else Path.home() / ".config/learningos/obsidian-chat.json")
+    try:
+        config = json.loads(path.read_bytes())
+        if (not isinstance(config, dict) or set(config) - {"schema", "web_search"}
+                or config.get("schema") != "learningos-chat-config/1"
+                or not isinstance(config.get("web_search", False), bool)):
+            raise ValueError("invalid chat configuration")
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, RecursionError):
+        chat_event(state_dir, key, "config-refused")
+        return False
+    return bool(config.get("web_search", False))
+
+
+def _brief_inputs(
+    scope: Scope, active_file_path: str | None, web: bool, preflight: str,
+) -> dict[str, str]:
+    evidence = ("Scope comes from " + json.dumps(active_file_path, ensure_ascii=False)
+                if active_file_path else "No note is open. Start with bootstrap --brief.")
+    if active_file_path:
+        evidence = evidence[:420] + ". If you are reading a PDF, name it."
+    ids = ", ".join(value[:100] for value in (scope.module_id, scope.unit_id, scope.stage_id) if value)
+    ambiguity = " ".join(scope.ambiguities)[:380]
+    return {
+        "scope": " ".join(part for part in (f"{evidence} ({scope.source})", ids, ambiguity) if part),
+        "web": ("Web search is ON. Mark web findings as outside the library." if web
+                else "Web search is OFF. State the limitation if a question needs the web."),
+        "preflight": preflight[:240],
+    }
+
+
+def render_brief(root: Path, inputs: dict[str, str]) -> str:
+    template = Path(__file__).with_name("obsidian_chat_brief.md").read_text(encoding="utf-8")
+    los = shlex.quote(str(root / ".venv/bin/los"))
+    brief = template.format(los=los, **inputs)
+    if len(brief.encode()) > 4096:
+        brief = template.format(los=los, **(inputs | {"preflight": "", "scope": inputs["scope"][:400]}))
+    if len(brief.encode()) > 4096:
+        raise ChatRefusal("The operational brief is too large for this vault path.")
+    return brief
+
+
+def brief_delta(previous: dict[str, str], current: dict[str, str]) -> str:
+    return "\n".join(f"{key.title()}: {value or '(cleared)'}"
+                     for key, value in current.items() if previous.get(key) != value)
+
+
 def parse_capability_hint(user_message: str) -> CapabilityHint | None:
     """Read an optional scope hint from the protocol's user message."""
     match = MARKER_RE.search(user_message)
@@ -410,6 +531,30 @@ def sandbox_markers_present(env: dict[str, str]) -> bool:
     return "CODEX_SANDBOX" in env or "CODEX_SANDBOX_NETWORK_DISABLED" in env
 
 
+def projection_preflight(root: Path, scope: Scope, env: dict[str, str]) -> str:
+    los = root / ".venv/bin/los"
+    if not los.is_file():
+        return "LearningOS preflight is unavailable in this vault."
+    target = scope.stage_id or scope.unit_id or scope.module_id
+    cmd = [str(los), "inspect", target] if target else [str(los), "bootstrap", "--brief"]
+    try:
+        result = subprocess.run(
+            cmd, cwd=root, env=env | {
+                LOS_DEFER_RECOVERY_ENV: "1", LOS_PROJECTION_REFRESH_ENV: "1",
+            },
+            capture_output=True, timeout=60, encoding="utf-8", errors="replace",
+        )
+    except subprocess.TimeoutExpired:
+        return "LearningOS projection preflight timed out. Some reads may need a refresh."
+    except OSError:
+        return "LearningOS projection preflight could not start."
+    if result.returncode == 0:
+        return ""
+    if "recovery-required:" in result.stderr:
+        return "A pending LearningOS transaction needs foreground recovery before some reads can proceed."
+    return "LearningOS projection preflight did not finish. Check the first read before relying on its results."
+
+
 def _read_events(
     stdout: IO[bytes], deadline: float, on_thread: Callable[[object], None],
 ) -> str:
@@ -528,11 +673,22 @@ def handle_chat(
             if binary is None:
                 raise ChatRefusal("Codex CLI not found.")
             env = codex_env(binary)
+            scope = resolve_scope(root, request.context.active_file_path, request.user_message)
+            web = load_chat_config(state_dir, request.key)
+            began = time.monotonic()
+            preflight = projection_preflight(root, scope, env)
+            chat_event(state_dir, request.key, "preflight_ms", str(round((time.monotonic() - began) * 1000)))
+            inputs = _brief_inputs(scope, request.context.active_file_path, web, preflight)
+            if chat.last_brief_inputs is None:
+                context = render_brief(root, inputs)
+            else:
+                context = brief_delta(chat.last_brief_inputs, inputs)
+            prompt = (context + "\n\n" if context else "") + model_prompt(request)
             schema_path = state_dir / "answer.schema.json"
             source_schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
             write_private(schema_path, source_schema.read_bytes())
             expected_thread = chat.thread_id
-            cmd = codex_argv(binary, root, expected_thread, schema_path)
+            cmd = codex_argv(binary, root, expected_thread, schema_path, web)
             chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
             if expected_thread is None:
                 save_map(state_dir, request.key, chat)
@@ -554,7 +710,7 @@ def handle_chat(
 
             stderr_path = state_dir / "turns" / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
             status, answer = run_session_turn(
-                root, cmd, env, model_prompt(request), stderr_path, on_thread,
+                root, cmd, env, prompt, stderr_path, on_thread,
             )
             if status != 0:
                 detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
@@ -563,8 +719,10 @@ def handle_chat(
             if not saw_thread:
                 print("LearningOS: Codex did not confirm the conversation id.")
                 return 2
-            if expected_thread is not None:
-                save_map(state_dir, request.key, chat)
+            save_map(state_dir, request.key, replace(
+                chat, last_brief_inputs=inputs,
+                brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
+            ))
             show_model_answer(answer)
             return 0
     except ChatRefusal as exc:
