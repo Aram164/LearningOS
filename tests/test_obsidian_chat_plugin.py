@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -61,6 +62,23 @@ def plugin_fixture(tmp_path, monkeypatch):
         monkeypatch.setattr(ocp, "PATCHED_SHA256", patched_sha)
     (plugin_dir / "main.js").write_bytes(pristine)
     return plugin_dir, pristine, pristine_sha, patched_sha
+
+
+def test_pinned_digests_are_valid_sha256_and_match_real_bundle(tmp_path):
+    """B1: pinned digests are 64 lowercase hex chars and match real 1.5.3 bytes when present."""
+    assert re.fullmatch(r"[0-9a-f]{64}", ocp.PRISTINE_SHA256)
+    assert re.fullmatch(r"[0-9a-f]{64}", ocp.PATCHED_SHA256)
+    assert ocp.PRISTINE_SHA256 != ocp.PATCHED_SHA256
+    if LIVE_MAIN_JS.is_file() and _digest(LIVE_MAIN_JS.read_bytes()) == ocp.PRISTINE_SHA256:
+        plugin_dir = tmp_path / "real-plugin"
+        plugin_dir.mkdir()
+        (plugin_dir / "main.js").write_bytes(LIVE_MAIN_JS.read_bytes())
+        assert _digest(ocp.patch_bytes((plugin_dir / "main.js").read_bytes())) == ocp.PATCHED_SHA256
+        assert ocp.main(["install", "--plugin-dir", str(plugin_dir)]) == 0
+        assert ocp.main(["status", "--plugin-dir", str(plugin_dir)]) == 0
+        assert _digest((plugin_dir / "main.js").read_bytes()) == ocp.PATCHED_SHA256
+        assert ocp.main(["remove", "--plugin-dir", str(plugin_dir)]) == 0
+        assert _digest((plugin_dir / "main.js").read_bytes()) == ocp.PRISTINE_SHA256
 
 
 def test_patch_line_budget_under_60(tmp_path):
@@ -153,20 +171,15 @@ def test_remove_restores_and_refuses_unknown(plugin_fixture):
     assert ocp.main(["remove", "--plugin-dir", str(plugin_dir)]) != 0
 
 
-@pytest.mark.parametrize("binary", [
-    "/vault/tools/codex_obsidian.py",
-    "/vault/tools/claude_obsidian.py",
-    "/vault/tools/gemini_obsidian.py",
-])
-def test_patched_adapter_emits_protocol(plugin_fixture, binary):
-    """P-6: patched GenericCliAdapter emits learningos-chat/1 on stdin without prompt in argv."""
+def test_patched_adapter_emits_protocol(plugin_fixture):
+    """P-6: patched GenericCliAdapter emits learningos-chat/1 on stdin for codex_obsidian.py only."""
     if shutil.which("node") is None:
         pytest.skip("node executable unavailable")
     plugin_dir, _, _, _ = plugin_fixture
     assert ocp.main(["install", "--plugin-dir", str(plugin_dir)]) == 0
     proc = subprocess.run(
         ["node", str(RUNNER), str(plugin_dir / "main.js"), "spawn"],
-        env=os.environ | {"LEARNINGOS_TEST_BINARY": binary},
+        env=os.environ | {"LEARNINGOS_TEST_BINARY": "/vault/tools/codex_obsidian.py"},
         capture_output=True, text=True, check=True, timeout=15,
     )
     spawned = json.loads(proc.stdout)
@@ -179,3 +192,24 @@ def test_patched_adapter_emits_protocol(plugin_fixture, binary):
     assert payload["user_message"] == "hi"
     assert payload["context"]["active_file_text"] == "x"
     assert len(payload["nonce"]) == 43
+
+
+@pytest.mark.parametrize("binary", [
+    "/vault/tools/claude_obsidian.py",
+    "/vault/tools/gemini_obsidian.py",
+    "/vault/tools/learningos_chat.py",
+])
+def test_patched_adapter_leaves_unimplemented_binaries_generic(plugin_fixture, binary):
+    """Q2 / §3.3: only codex_obsidian.py enters learningos-chat/1; other names stay generic."""
+    if shutil.which("node") is None:
+        pytest.skip("node executable unavailable")
+    plugin_dir, _, _, _ = plugin_fixture
+    assert ocp.main(["install", "--plugin-dir", str(plugin_dir)]) == 0
+    proc = subprocess.run(
+        ["node", str(RUNNER), str(plugin_dir / "main.js"), "spawn"],
+        env=os.environ | {"LEARNINGOS_TEST_BINARY": binary},
+        capture_output=True, text=True, check=True, timeout=15,
+    )
+    spawned = json.loads(proc.stdout)
+    assert "--protocol" not in spawned["args"]
+    assert "stdinData" not in spawned

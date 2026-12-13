@@ -13,7 +13,7 @@ from learning_os.store.fs import atomic_write_bytes_exclusive
 from learning_os.store.transactions import atomic_write_bytes
 
 PRISTINE_SHA256 = "76aeb229b1cf2551dcdeac517a383c380a25476c3e463b89dcf09cae871b0ee4"
-PATCHED_SHA256 = "7ba392302dec1fa0874935dcbd95971212e55a5354acd750066f7327f"
+PATCHED_SHA256 = "4408c84347154c57cee438354579b3a8de62e2fb38b9a00885a1fb2c771d4503"
 ROOT = Path(__file__).resolve().parent.parent
 _ADAPTER = b"var GenericCliAdapter = class {"
 _SPAWN = b"\n  buildSpawnArgs(opts) {\n"

@@ -37,7 +37,13 @@ class ProviderConfig:
 
 
 class ChatProvider(Protocol):
-    """Minimal provider boundary for Obsidian chat backends."""
+    """Minimal plumbing boundary for Obsidian chat backends.
+
+    This protocol abstracts binary discovery, launch flags, session IDs, and
+    output parsing. It does not itself supply filesystem or network
+    confinement: any future provider must bring its own inherited OS sandbox
+    verified by equivalents of spike tests S-1 through S-5 before enablement.
+    """
 
     name: str
 
@@ -61,7 +67,7 @@ class ChatProvider(Protocol):
         schema_path: Path | None,
         web: bool = False,
     ) -> list[str]:
-        """Build the read-only, policy-confined provider command argv."""
+        """Build the provider command argv (must enforce inherited OS sandbox where supported)."""
         ...
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:

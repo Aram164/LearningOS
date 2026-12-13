@@ -1,4 +1,4 @@
-    if (["codex_obsidian.py", "claude_obsidian.py", "gemini_obsidian.py", "learningos_chat.py"].includes(this.binaryName.split("/").pop() || "")) {
+    if ((this.binaryName.split("/").pop() || "") === "codex_obsidian.py") {
       const context = opts.context;
       const request = {
         protocol: "learningos-chat/1",
