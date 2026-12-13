@@ -59,7 +59,11 @@ try:
         read_request,
         run_model_turn,
     )
-    from learning_os.adapters.obsidian_chat_core import ChatRefusal, chat_state_dir
+    from learning_os.adapters.obsidian_chat_core import (
+        ChatRefusal,
+        chat_state_dir,
+        sandbox_markers_present,
+    )
     from learning_os.adapters.obsidian_chat_provider import (
         DEFAULT_PROVIDER,
         ProviderConfigError,
@@ -95,8 +99,9 @@ def main(argv: list[str] | None = None) -> int:
         prompt = args.prompt
         print("LearningOS chat patch not installed: this chat forgets every message and cannot apply changes",
               flush=True)
-
     try:
+        if sandbox_markers_present(dict(os.environ)):
+            raise ChatRefusal("The chat controller must run outside the model sandbox.")
         chat_config = load_chat_config(chat_state_dir())
         provider = get_provider(chat_config.provider)
     except (ChatRefusal, ProviderConfigError, ValueError, OSError) as exc:

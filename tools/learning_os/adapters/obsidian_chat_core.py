@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.diagnostics.resolver import matching_receipt as _resolver_matching_receipt
@@ -50,6 +50,10 @@ class ChatRequestError(ValueError):
 
 class ChatRefusal(Exception):
     """A user-facing refusal from the chat controller."""
+
+
+class SandboxCheckError(ChatRefusal):
+    """Process sandbox status could not be established on this host."""
 
 
 class GitStatusError(Exception):
@@ -136,17 +140,41 @@ def utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _process_sandboxed() -> bool:
+SandboxStatus = Literal["unsandboxed", "sandboxed", "unknown"]
+
+
+def process_sandbox_status() -> tuple[SandboxStatus, str | None]:
+    """Establish macOS process sandbox status via libsandbox without failing open."""
     if sys.platform != "darwin":
-        return False
+        return "unsandboxed", None
     try:
-        libsandbox = ctypes.CDLL("/usr/lib/libsandbox.dylib")
-        proto = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int)
+        libsandbox = ctypes.CDLL("/usr/lib/libsandbox.dylib", use_errno=True)
+        proto = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, use_errno=True)
         check = proto(("sandbox_check", libsandbox))
-    except (OSError, AttributeError):
-        return False
-    result: object = check(os.getpid(), None, 0)
-    return isinstance(result, int) and result != 0
+    except (OSError, AttributeError) as exc:
+        return "unknown", f"libsandbox unavailable: {exc}"
+    try:
+        result: object = check(os.getpid(), None, 0)
+    except (OSError, ctypes.ArgumentError, ValueError) as exc:
+        return "unknown", f"sandbox_check call failed: {exc}"
+    if type(result) is not int:
+        return "unknown", f"sandbox_check returned unexpected value: {result!r}"
+    if result == 0:
+        return "unsandboxed", None
+    if result == 1:
+        return "sandboxed", None
+    errno_val = ctypes.get_errno()
+    return "unknown", f"sandbox_check returned status {result} (errno={errno_val})"
+
+
+def _process_sandboxed() -> bool:
+    status, detail = process_sandbox_status()
+    if status == "unknown":
+        raise SandboxCheckError(
+            f"Cannot establish process sandbox status ({detail}). "
+            "Refusing trusted controller operation."
+        )
+    return status == "sandboxed"
 
 
 def sandbox_markers_present(env: dict[str, str]) -> bool:
