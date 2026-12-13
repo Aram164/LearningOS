@@ -276,6 +276,12 @@ def test_plain_yes_cannot_approve_checked_stdout(tmp_path, capsys):
     assert "LearningOS checked change" in capsys.readouterr().out
     chat = replace(chat, pending_proposal_id=proposal.proposal_id)
     assert handle_reply(root, state, _request(root, "yes", resume=True), chat)
+    assert "This change needs its code." in capsys.readouterr().out
+    assert load_proposal(state, proposal.proposal_id).state == "presented"
+    assert handle_reply(root, state, _request(root, "yes 0000", resume=True), chat)
+    assert "This change needs its code." in capsys.readouterr().out
+    assert load_proposal(state, proposal.proposal_id).state == "presented"
+    assert not handle_reply(root, state, _request(root, "Explain more instead", resume=True), chat)
     assert load_proposal(state, proposal.proposal_id).state == "lapsed"
 
 

@@ -56,6 +56,7 @@ _PROPOSAL_ID = re.compile(r"prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8}")
 _APPROVALS = frozenset({"yes", "ja", "approve", "apply"})
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE_REPLY = re.compile(r"(?:yes|ja) ([a-hj-np-z2-9]{4})")
+_CODE_ATTEMPT = re.compile(r"(?:yes|ja|approve|apply) [a-z0-9]{4}")
 _REJECTIONS = frozenset({"no", "nein"})
 _UNSETTLED = frozenset({"approved", "submitting"})
 _PREVIEW_STATES = frozenset({"checked", "presented"})
@@ -463,13 +464,14 @@ def handle_reply(
         print("Your previous approval is being reconciled with Core. Try this message again shortly.")
         return True
     code_match = _CODE_REPLY.fullmatch(normalized)
+    code_attempt = bool(code_match or _CODE_ATTEMPT.fullmatch(normalized))
     matches_code = bool(
         code_match and proposal and proposal.code_sha256
         and hmac.compare_digest(
             proposal.code_sha256, _sha(f"{proposal.proposal_id}\0{code_match[1].upper()}".encode()),
         )
     )
-    if code_match or normalized in _APPROVALS:
+    if code_attempt or normalized in _APPROVALS:
         if matches_code and proposal and proposal.state == "committed" and proposal.receipt:
             print(f"That change was already applied (receipt {proposal.receipt['transaction_id']}).")
         elif matches_code and proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:
@@ -479,6 +481,8 @@ def handle_reply(
                 print(f"Applied the checked change (receipt {proposal.receipt['transaction_id']}).")
             else:
                 print(proposal.error or "Core has yet to confirm the approved change.")
+        elif proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:
+            print("This change needs its code. Reply `yes` and the 4 characters shown in the checked change.")
         else:
             if proposal and proposal.state in _PREVIEW_STATES:
                 proposal.save(state_dir, "lapsed")

@@ -280,7 +280,15 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
         lambda *args, **kwargs: pytest.fail("stale code must not invoke gateway"),
     )
     assert handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex") == 0
-    assert "There is no checked change to apply." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    if case == "superseded":
+        assert "This change needs its code." in out
+        assert load_proposal(state, pid).state == "superseded"
+        assert handle_chat(root, _request(root, "no", resume=True), lambda: "/fake/codex") == 0
+        capsys.readouterr()
+        assert handle_chat(root, _request(root, f"yes {code}", resume=True), lambda: "/fake/codex") == 0
+        out = capsys.readouterr().out
+    assert "There is no checked change to apply." in out
     assert receipt_index(root)[0] == before
 
 
@@ -685,4 +693,30 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
     saved2 = json.loads((state / "chats" / f"{req2.key}.json").read_bytes())
     assert saved2["pending_log"] is None
     assert saved2["turns"] == 2
+
+
+def test_plain_yes_and_wrong_code_keep_presented_until_exact_code(mini_repo, tmp_path, monkeypatch, capsys):
+    """D1: code-less approval or wrong code preserves presented state and commits on exact code."""
+    root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
+    pid, code, _ = _present_proposal_turn(root, state, monkeypatch, capsys)
+    before, _ = receipt_index(root)
+    wrong = "ZZZZ" if code != "ZZZZ" else "YYYY"
+
+    for attempt in ("yes", "approve", f"yes {wrong}", "yes 0000"):
+        assert handle_chat(
+            root, _request(root, attempt, resume=True),
+            lambda: pytest.fail("code-less or wrong-code reply must not start Codex"),
+        ) == 0
+        out = capsys.readouterr().out
+        assert "This change needs its code." in out
+        assert load_proposal(state, pid).state == "presented"
+        assert receipt_index(root)[0] == before
+
+    assert handle_chat(
+        root, _request(root, f"yes {code}", resume=True),
+        lambda: pytest.fail("exact approval must not start Codex"),
+    ) == 0
+    assert "Applied the checked change" in capsys.readouterr().out
+    assert load_proposal(state, pid).state == "committed"
+    assert len(receipt_index(root)[0] - before) == 1
 

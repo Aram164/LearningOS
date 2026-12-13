@@ -304,7 +304,7 @@ def controller_message(raw: str) -> bool:
     normalized = normalize_user_message(raw)
     return (normalized.startswith("log:")
             or normalized in {"/reset", "yes", "ja", "approve", "apply", "no", "nein"}
-            or re.fullmatch(r"(?:yes|ja) [a-hj-np-z2-9]{4}", normalized) is not None)
+            or re.fullmatch(r"(?:yes|ja|approve|apply) [a-z0-9]{4}", normalized) is not None)
 
 
 def _read_context(value: object, root: Path) -> ChatContext:
