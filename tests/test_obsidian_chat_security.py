@@ -66,6 +66,7 @@ def _record_fake_codex(monkeypatch, *, result=0):
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", run)
     monkeypatch.setattr(obsidian_chat, "run_session_turn", run_session)
+    monkeypatch.setattr(obsidian_chat, "gateway_result", lambda *args: (2, {"error": {"message": "refused"}}))
     return calls
 
 

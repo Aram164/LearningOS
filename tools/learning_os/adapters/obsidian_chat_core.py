@@ -1,0 +1,521 @@
+"""Provider-independent state, lock, verification, and Core gateway primitives for Obsidian chat."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import BinaryIO
+
+from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
+from learning_os.store.fingerprint import DATA_ROOTS
+from learning_os.store.fs import sync_directory
+from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
+
+PROTOCOL = "learningos-chat/1"
+_PATCH = "learningos-chat-patch/1"
+_MAP_SCHEMA = "learningos-chat-map/1"
+_MAX_REQUEST_BYTES = 4 * 1024 * 1024
+_MAX_NOTE_BYTES = 200_000
+_TURN_TIMEOUT = 600.0
+_CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
+_IDENTIFIER = re.compile(r"(?<![a-zA-Z0-9-])(?:module|unit|stage)-[a-z0-9-]+(?![a-zA-Z0-9-])")
+_LOG_LINE = re.compile(r"\s*log:\s*(?P<text>.+)", re.IGNORECASE | re.DOTALL)
+MARKER_RE = re.compile(
+    r"\[LearningOS capability:(?P<action>[a-z-]+)\s+"
+    r"module=(?P<module>module-[a-z0-9-]+)\s+"
+    r"unit=(?P<unit>unit-[a-z0-9-]+)"
+    r"(?:\s+stage=(?P<stage>stage-[a-z0-9-]+))?\]"
+)
+
+
+class ChatRequestError(ValueError):
+    """The ingress object cannot be admitted as a chat message."""
+
+
+class ChatRefusal(Exception):
+    """A user-facing refusal from the chat controller."""
+
+
+class GitStatusError(Exception):
+    """Repository status could not be established.
+
+    Every caller must treat this as a safety failure, not as "nothing is
+    dirty" — unknown is never clean.
+    """
+
+
+@dataclass(frozen=True)
+class ChatContext:
+    vault_path: Path
+    active_file_path: str | None
+    active_file_text: str | None
+    selection: str | None
+    cursor: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
+class ChatRequest:
+    chat_id: str
+    resume: bool
+    nonce: str
+    user_message: str
+    context: ChatContext
+
+    @property
+    def key(self) -> str:
+        return hashlib.sha256(f"{self.context.vault_path}\0{self.chat_id}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ChatMap:
+    vault_path: str
+    chat_id: str
+    state: str
+    created_at: str
+    updated_at: str
+    thread_id: str | None = None
+    turns: int = 0
+    brief_sha256: str | None = None
+    last_brief_inputs: dict[str, str] | None = None
+    pending_proposal_id: str | None = None
+    schema: str = _MAP_SCHEMA
+
+    @classmethod
+    def new(cls, request: ChatRequest) -> ChatMap:
+        now = utc_now()
+        return cls(str(request.context.vault_path), request.chat_id, "creating", now, now)
+
+
+@dataclass(frozen=True)
+class CapabilityHint:
+    action: str
+    module: str
+    unit: str
+    stage: str | None
+
+
+@dataclass(frozen=True)
+class Scope:
+    kind: str = "none"
+    module_id: str | None = None
+    unit_id: str | None = None
+    stage_id: str | None = None
+    source: str = "default"
+    ambiguities: tuple[str, ...] = ()
+
+
+TreeState = dict[str, str | None]
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def sandbox_markers_present(env: dict[str, str]) -> bool:
+    return "CODEX_SANDBOX" in env or "CODEX_SANDBOX_NETWORK_DISABLED" in env
+
+
+def chat_state_dir() -> Path:
+    directory = os.environ.get("LEARNINGOS_CHAT_STATE_DIR")
+    return (guard_tool_output_path(directory, allow_existing_dir=True) if directory
+            else Path.home() / ".local/state/learningos/obsidian-chat")
+
+
+def private_directory(path: Path) -> Path:
+    directory = guard_tool_output_path(path, allow_existing_dir=True)
+    if not directory.parent.exists():
+        private_directory(directory.parent)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ChatRefusal(f"The chat directory must be owned by this user with mode 0700: {directory}")
+    return directory
+
+
+def write_private(path: Path, data: bytes) -> None:
+    target = guard_tool_output_path(path)
+    directory = private_directory(path.parent)
+    fd, name = tempfile.mkstemp(dir=directory, prefix=f".{target.name}.")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        sync_directory(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def save_map(state_dir: Path, key: str, chat: ChatMap) -> None:
+    path = state_dir / "chats" / path_segment(f"{key}.json")
+    write_private(path, (json.dumps(asdict(chat), sort_keys=True) + "\n").encode())
+
+
+def chat_event(state_dir: Path, key: str, event: str, detail: str = "") -> None:
+    data = {"at": utc_now(), "chat_key": key, "event": event, "detail": detail}
+    path = guard_tool_output_path(state_dir / "log.jsonl")
+    private_directory(path.parent)
+    fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "ab") as stream:
+        stream.write((json.dumps(data, sort_keys=True) + "\n").encode())
+
+
+def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
+    path = state_dir / "chats" / path_segment(f"{request.key}.json")
+    try:
+        data = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (ValueError, RecursionError):
+        data = None
+    try:
+        if not isinstance(data, dict):
+            raise TypeError("expected a chat map object")
+        chat = ChatMap(**data)
+        if (
+            chat.schema != _MAP_SCHEMA or chat.vault_path != str(request.context.vault_path)
+            or chat.chat_id != request.chat_id or chat.state not in ("creating", "ready", "reset")
+            or type(chat.turns) is not int or chat.turns < 0
+            or not isinstance(chat.created_at, str) or not isinstance(chat.updated_at, str)
+        ):
+            raise ValueError("invalid chat map")
+        if chat.state == "ready":
+            if not isinstance(chat.thread_id, str) or not chat.thread_id.strip():
+                raise ValueError("invalid saved thread")
+        elif chat.thread_id is not None:
+            raise ValueError("unexpected saved thread")
+        if chat.last_brief_inputs is not None and (
+            not isinstance(chat.last_brief_inputs, dict)
+            or any(not isinstance(value, str) for value in chat.last_brief_inputs.values())
+        ):
+            raise ValueError("invalid saved brief")
+        if chat.pending_proposal_id is not None and (
+            not isinstance(chat.pending_proposal_id, str)
+            or not re.fullmatch(r"prop-[a-zA-Z0-9-]{1,100}", chat.pending_proposal_id)
+        ):
+            raise ValueError("invalid saved proposal")
+        return chat
+    except (TypeError, ValueError):
+        chat_event(state_dir, request.key, "map-corrupt")
+        return None
+
+
+@contextmanager
+def chat_lock(state_dir: Path, key: str) -> Iterator[None]:
+    # Keep one inode for the lock's lifetime. Unlinking or replacing it could
+    # let another controller acquire a second lock before this turn finishes.
+    directory = private_directory(state_dir)
+    locks = private_directory(directory / "locks")
+    path = locks / path_segment(f"{key}.lock")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "r+b", buffering=0) as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ChatRefusal("This chat is busy. Wait for its current message to finish.") from exc
+        previous = lock.read(4096)
+        if previous:
+            write_private(path.with_suffix(f".lock.stale-{time.time_ns()}"), previous)
+            chat_event(state_dir, key, "lock-takeover")
+        lock.seek(0)
+        lock.truncate()
+        lock.write(json.dumps({"pid": os.getpid(), "started_at": utc_now()}).encode())
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            lock.truncate()
+
+
+def named_ids(raw: str) -> set[str]:
+    return set(_IDENTIFIER.findall(raw))
+
+
+def parse_capability_hint(raw: str) -> CapabilityHint | None:
+    """Read an optional scope hint from the protocol's user input."""
+    match = MARKER_RE.search(raw)
+    if match is None:
+        return None
+    action, module, unit, stage = match.groups()
+    if action.startswith("stage-") and stage is None:
+        return None
+    return CapabilityHint(action, module, unit, stage)
+
+
+def parse_log_line(raw: str) -> str | None:
+    """Extract the verbatim capture body of a ``log:`` command, if present."""
+    match = _LOG_LINE.fullmatch(raw)
+    return match.group("text").rstrip() if match is not None else None
+
+
+def normalize_user_message(raw: str) -> str:
+    normalized = " ".join(unicodedata.normalize("NFKC", raw).casefold().split())
+    if normalized.endswith((".", "!")):
+        normalized = normalized[:-1]
+    return normalized
+
+
+def controller_message(raw: str) -> bool:
+    """Keep controller commands on the trusted side of the process boundary."""
+    normalized = normalize_user_message(raw)
+    return (normalized.startswith("log:")
+            or normalized in {"/reset", "yes", "ja", "approve", "apply", "no", "nein"}
+            or re.fullmatch(r"(?:yes|ja) [a-hj-np-z2-9]{4}", normalized) is not None)
+
+
+def _read_context(value: object, root: Path) -> ChatContext:
+    if not isinstance(value, dict):
+        raise ChatRequestError("invalid open note context")
+    vault = value.get("vault_path")
+    if not isinstance(vault, str) or not Path(vault).is_absolute():
+        raise ChatRequestError("this chat belongs to another vault")
+    try:
+        vault_path = Path(vault).resolve()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ChatRequestError("this chat belongs to another vault") from exc
+    if vault_path != root.resolve():
+        raise ChatRequestError("this chat belongs to another vault")
+
+    path: object = value.get("active_file_path")
+    if path is not None and (not isinstance(path, str) or not path or "\0" in path
+                             or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts):
+        raise ChatRequestError("invalid open note path")
+    note: object = value.get("active_file_text")
+    selection: object = value.get("selection")
+    if (note is not None and not isinstance(note, str)) or (
+            selection is not None and not isinstance(selection, str)):
+        raise ChatRequestError("invalid open note context")
+
+    cursor = value.get("cursor")
+    position = None
+    if cursor is not None:
+        if not isinstance(cursor, dict):
+            raise ChatRequestError("invalid open note cursor")
+        line = cursor.get("line")
+        ch = cursor.get("ch")
+        if type(line) is not int or type(ch) is not int or line < 0 or ch < 0:
+            raise ChatRequestError("invalid open note cursor")
+        position = (line, ch)
+    return ChatContext(vault_path, path, note, selection, position)
+
+
+def read_request(stdin: BinaryIO, *, root: Path) -> ChatRequest:
+    raw = stdin.readline(_MAX_REQUEST_BYTES + 1)
+    if len(raw) > _MAX_REQUEST_BYTES or stdin.read(1):
+        raise ChatRequestError("message too large or malformed")
+    try:
+        value: object = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise ChatRequestError("message too large or malformed") from exc
+    if not isinstance(value, dict) or set(value) != {
+        "protocol", "chat_id", "resume", "nonce", "user_message", "context", "plugin",
+    }:
+        raise ChatRequestError("invalid chat request fields")
+    if value["protocol"] != PROTOCOL or value["plugin"] != {"version": "1.5.3", "patch": _PATCH}:
+        raise ChatRequestError("unsupported LearningOS chat protocol or plugin patch")
+    chat_id, resume, nonce, body = (value[k] for k in ("chat_id", "resume", "nonce", "user_message"))
+    if not isinstance(chat_id, str) or not _CHAT_ID.fullmatch(chat_id):
+        raise ChatRequestError("invalid chat id")
+    if not isinstance(resume, bool):
+        raise ChatRequestError("invalid chat resume flag")
+    if not isinstance(nonce, str) or not _NONCE.fullmatch(nonce):
+        raise ChatRequestError("invalid chat nonce")
+    if not isinstance(body, str) or not body.strip():
+        raise ChatRequestError("expected a user message")
+    return ChatRequest(chat_id, resume, nonce, body, _read_context(value["context"], root))
+
+
+def dirty_paths(root: Path) -> set[str]:
+    """Every path git considers dirty, including a rename's source and destination."""
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."],
+            cwd=root, capture_output=True, timeout=30,
+            env={
+                k: v for k, v in os.environ.items()
+                if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+            } | {"GIT_OPTIONAL_LOCKS": "0"})
+    except subprocess.TimeoutExpired as exc:
+        raise GitStatusError(f"git status timed out: {exc}") from exc
+    except OSError as exc:
+        raise GitStatusError(f"git status could not be run: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip() or "no output"
+        raise GitStatusError(f"git status exited {proc.returncode}: {detail}")
+
+    raw = proc.stdout
+    if raw.endswith(b"\0"):
+        raw = raw[:-1]
+    records = raw.split(b"\0") if raw else []
+
+    def decoded(token: bytes) -> str:
+        try:
+            return token.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitStatusError(
+                f"git status produced an undecodable record: {token!r}"
+            ) from exc
+
+    paths: set[str] = set()
+    index = 0
+    while index < len(records):
+        record = decoded(records[index])
+        index += 1
+        if len(record) < 4 or record[2] != " ":
+            raise GitStatusError(f"git status produced a record this wrapper cannot parse: {record!r}")
+        status, path = record[:2], record[3:]
+        if not path:
+            raise GitStatusError(f"git status produced a record this wrapper cannot parse: {record!r}")
+        paths.add(path)
+        if "R" in status or "C" in status:
+            if index >= len(records):
+                raise GitStatusError(
+                    f"git status truncated the rename/copy source for: {record!r}"
+                )
+            source = decoded(records[index])
+            index += 1
+            if not source:
+                raise GitStatusError(
+                    f"git status produced an empty rename/copy source for: {record!r}"
+                )
+            paths.add(source)
+    return paths
+
+
+def file_digest(root: Path, relative: str) -> str | None:
+    """sha256 of a checkout file, ``None`` when absent, a marker for a symlink."""
+    path = root / relative
+    try:
+        if path.is_symlink():
+            return f"symlink:{os.readlink(path)}"
+        return sha256_file(path) if path.is_file() else None
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise GitStatusError(f"cannot read {relative}: {exc}") from exc
+
+
+def receipt_index(root: Path) -> tuple[set[str], dict[str, tuple[str | None, str]]]:
+    """Ids of every receipt, and each path's last committed write."""
+    receipts, _malformed = load_receipts(root)
+    last, _skipped = last_writes(receipts)
+    return {str(receipt.get("id", "")) for receipt in receipts}, last
+
+
+def unreceipted_changes(
+    root: Path,
+    changed: set[str],
+    receipts_before: set[str],
+    *,
+    get_receipts: Callable[[Path], tuple[set[str], dict[str, tuple[str | None, str]]]] = receipt_index,
+    get_digest: Callable[[Path, str], str | None] = file_digest,
+) -> set[str]:
+    """Changed canonical paths no receipt committed during the run accounts for."""
+    _ids, last = get_receipts(root)
+    missing: set[str] = set()
+    for relative in changed:
+        if relative.split("/", 1)[0] not in DATA_ROOTS:
+            continue
+        entry = last.get(relative)
+        if entry is None or entry[1] in receipts_before or entry[0] != get_digest(root, relative):
+            missing.add(relative)
+    return missing
+
+
+def snapshot_tree(root: Path) -> TreeState:
+    return {path: file_digest(root, path) for path in dirty_paths(root)}
+
+
+def tree_diff(before: TreeState, after: TreeState) -> set[str]:
+    changed = {path for path in before.keys() & after.keys() if before[path] != after[path]}
+    return (before.keys() ^ after.keys()) | changed
+
+
+def run_core(
+    root: Path, tool: str, args: list[str], *, timeout: int = 60,
+) -> subprocess.CompletedProcess[str]:
+    if tool not in {"los.py", "seal_envelope.py"}:
+        raise ValueError("unrecognized chat controller tool")
+    python = root / ".venv/bin/python"
+    script = Path(__file__).resolve().parents[2] / path_segment(tool)
+    cmd = [str(python) if python.is_file() else sys.executable, "-B", str(script),
+           "--root", str(root), *args]
+    account = pwd.getpwuid(os.getuid())
+    return subprocess.run(
+        cmd, cwd=root, env={
+            "HOME": account.pw_dir, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "LANG": "en_US.UTF-8", "TMPDIR": tempfile.gettempdir(),
+            "USER": account.pw_name, "LOGNAME": account.pw_name,
+        },
+        capture_output=True, timeout=timeout, encoding="utf-8", errors="replace",
+    )
+
+
+def gateway_result(
+    root: Path,
+    tool: str,
+    args: list[str],
+    *,
+    timeout: int = 60,
+    get_snapshot: Callable[[Path], TreeState] = snapshot_tree,
+    get_receipts: Callable[[Path], tuple[set[str], dict[str, tuple[str | None, str]]]] = receipt_index,
+    get_unreceipted: Callable[[Path, set[str], set[str]], set[str]] = unreceipted_changes,
+) -> tuple[int, dict[str, object]]:
+    if sandbox_markers_present(dict(os.environ)):
+        raise ChatRefusal("The chat controller must run outside the model sandbox.")
+    before = get_snapshot(root)
+    receipts_before, _ = get_receipts(root)
+    result: dict[str, object] = {}
+    try:
+        process = run_core(root, tool, args, timeout=timeout)
+        try:
+            data = json.loads(process.stdout)
+        except (ValueError, RecursionError):
+            data = None
+        if isinstance(data, dict):
+            result = data
+        elif process.returncode:
+            result = {"error": {"message": process.stderr.strip()[-1800:] or "Core refused the request."}}
+    finally:
+        changed = tree_diff(before, get_snapshot(root))
+        missing = get_unreceipted(root, changed, receipts_before)
+        if missing:
+            raise GitStatusError("changes lack a matching receipt: " + ", ".join(sorted(missing)))
+    return process.returncode, result
+
+
+def result_error(result: dict[str, object]) -> str:
+    error = result.get("error")
+    if isinstance(error, dict) and isinstance(error.get("message"), str):
+        return str(error["message"])
+    return "Core did not confirm the requested change."
+
+
+def matching_receipt(
+    root: Path, result: dict[str, object], request_id: str, key: str,
+) -> dict[str, object] | None:
+    transaction = result.get("transaction_id")
+    path = result.get("receipt_path")
+    if (result.get("ok") is not True or result.get("request_id") != request_id
+            or result.get("idempotency_key") != key or not isinstance(transaction, str)
+            or not isinstance(path, str) or transaction not in receipt_index(root)[0]):
+        return None
+    return {"transaction_id": transaction, "receipt_path": path, "replayed": result.get("replayed") is True}

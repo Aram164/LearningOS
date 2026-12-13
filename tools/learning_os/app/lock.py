@@ -194,6 +194,11 @@ def _has_armed_inflight(root: Path) -> bool:
         return False
 
 
+def has_armed_inflight(root: Path) -> bool:
+    """Public read-only probe for whether recovery-required crash journals exist."""
+    return _has_armed_inflight(root)
+
+
 def escalate_operator_lock(root: Path, *, for_projection: bool = False) -> bool:
     """Drop a held shared lock and take the exclusive one; True when it dropped.
 

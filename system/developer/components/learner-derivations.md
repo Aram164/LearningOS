@@ -29,7 +29,7 @@ Derive learner runtime, ability, route, semester and freshness context.
 <!-- system-map:begin name=edges -->
 Depends on: `ai-action-store`, `contracts`, `domain`, `legacy-archive`, `loading`, `materials`, `projection`, `semantics`, `transactions`, `validation`.
 
-Used by: `ai-delivery`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `semantics`, `validation`.
+Used by: `ai-delivery`, `cli-adapter`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `semantics`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

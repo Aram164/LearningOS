@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -24,18 +22,17 @@ from learning_os.adapters.obsidian_chat import (  # noqa: E402
     read_request,
     run_model_turn,
 )
+from learning_os.adapters.obsidian_chat_provider import (  # noqa: E402
+    CODEX_PROVIDER,
+    ProviderConfigError,
+)
+from learning_os.adapters.obsidian_chat_provider import (  # noqa: E402
+    codex_binary as _discover_codex_binary,
+)
 
 
 def codex_binary() -> str | None:
-    configured = os.environ.get("LEARNINGOS_CODEX_BIN")
-    candidates = [
-        configured,
-        shutil.which("codex"),
-        "/Applications/ChatGPT.app/Contents/Resources/codex",
-        "/Applications/Codex.app/Contents/Resources/codex",
-    ]
-    return next((candidate for candidate in candidates
-                 if candidate and Path(candidate).is_file()), None)
+    return _discover_codex_binary()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         except ChatRequestError as exc:
             print(f"LearningOS: {exc}")
             return 2
-        return handle_chat(ROOT, request, codex_binary)
+        return handle_chat(ROOT, request, codex_binary, provider=CODEX_PROVIDER)
     else:
         args = build_parser().parse_args(argv)
         if args.prompt is None or not args.prompt.strip():
@@ -73,10 +70,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         env = codex_env(binary)
         cmd = codex_argv(binary, ROOT, None, None, load_chat_config(chat_state_dir()))
-    except (ChatRefusal, ValueError, OSError) as exc:
+    except (ChatRefusal, ProviderConfigError, ValueError, OSError) as exc:
         print(f"LearningOS: {exc}", file=sys.stderr)
         return 2
-    return run_model_turn(ROOT, cmd, prompt, env)
+    return run_model_turn(ROOT, cmd, prompt, env, provider=CODEX_PROVIDER)
 
 
 if __name__ == "__main__":

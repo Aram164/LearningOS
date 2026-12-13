@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit_id", "stage_id", "text"],
+  "properties": {
+    "unit_id": {"type": "string", "pattern": "^unit-[a-z0-9-]+$"},
+    "stage_id": {"type": "string", "pattern": "^stage-[a-z0-9-]+$"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S"},
+    "replace": {"type": "boolean"}
+  }
+}

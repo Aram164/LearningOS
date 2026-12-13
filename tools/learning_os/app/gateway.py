@@ -363,3 +363,26 @@ def context_from_v2(envelope: dict, *, ingress: str | None = None) -> GatewayReq
         session_id=sealed_session or None,
         ingress=ingress,
     )
+
+
+def preview_request_context(
+    *,
+    request_id: str,
+    idempotency_key: str,
+    capability: str,
+    channel: str,
+    approval_kind: str,
+    expected_snapshot: str,
+) -> GatewayRequestContext:
+    """Build an unchecked dry-run context for controller preview rendering."""
+    zero = "sha256:" + "0" * 64
+    return GatewayRequestContext(
+        request_id=request_id,
+        idempotency_key=idempotency_key,
+        capability=capability,
+        channel=channel,
+        intent_sha256=zero,
+        approval_kind=approval_kind,
+        approval_subject_sha256=zero,
+        expected_snapshot=expected_snapshot,
+    )

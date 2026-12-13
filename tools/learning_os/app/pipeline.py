@@ -26,6 +26,7 @@ from learning_os.app.context import OpContext
 from learning_os.app.encoders import json_layout as _json_layout
 from learning_os.app.gateway import context_from_v2 as _context_from_v2
 from learning_os.app.gateway import prepare_dispatch, review_evidence_error
+from learning_os.app.gateway import preview_request_context as _preview_request_context
 from learning_os.app.gateway import validate_capability_envelope as _validate_capability_envelope
 from learning_os.app.lock import operator_lock as _operator_lock
 from learning_os.app.outcomes import classify, error_object, resolve
@@ -74,8 +75,9 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.failures import ReplayRecoveryError as _ReplayRecoveryError
 from learning_os.domain.transaction import TransactionResult
-from learning_os.store.contracts.capability_catalog import CapabilityDefinition
+from learning_os.store.contracts.capability_catalog import CapabilityDefinition, command_definitions
 from learning_os.store.contracts.gateway import (
+    GATEWAY_SCHEMA_VERSION,
     INGRESS_CLI,
     GatewayRequestContext,
     current_gateway_request,
@@ -1186,3 +1188,50 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
         {"replayed": bool(confirmation.get("replayed", False))} if code == 0 else {},
         stdout=stdout, stderr=stderr, response=response,
         commit="unknown" if carried_unknown else None)
+
+
+def preview_registered_operation(
+    root: Path,
+    capability: str,
+    payload: dict[str, object],
+    *,
+    request_id: str,
+    idempotency_key: str,
+    channel: str,
+    approval_kind: str,
+    snapshot: str,
+    expected_revisions: object,
+) -> tuple[dict[str, object], dict[Path, str]]:
+    """Run one registered operation in check mode and return its payload and writes."""
+    context = _preview_request_context(
+        request_id=request_id,
+        idempotency_key=idempotency_key,
+        capability=capability,
+        channel=channel,
+        approval_kind=approval_kind,
+        expected_snapshot=snapshot,
+    )
+    envelope = {
+        "schema_version": GATEWAY_SCHEMA_VERSION,
+        "capability": capability,
+        "expected_snapshot": snapshot,
+        "expected_revisions": expected_revisions if isinstance(expected_revisions, dict) else {},
+    }
+    with _operator_lock(root, shared=True):
+        ctx = OpContext(
+            root=root,
+            operation=capability,
+            channel=channel,
+            invocation="check",
+            gateway=context,
+        )
+        if ctx.snapshot_id() != snapshot:
+            raise WriteRefused("The checked snapshot changed. Ask for the change again.")
+        with gateway_request_context(context), verified_gateway_snapshot(root, snapshot):
+            namespace = prepare_dispatch(root, command_definitions(root)[capability], envelope, payload)
+            keys = request_schema(root, capability).get("properties", {})
+            params = {name: value for name, value in vars(namespace).items() if name in keys}
+            result = REGISTRY[capability].handler(ctx, params)
+    if result.proposal is None or not isinstance(result.payload, dict):
+        raise WriteRefused("Core did not produce checked effects for the preview.")
+    return result.payload, result.proposal.writes

@@ -383,7 +383,9 @@ _PINNED_PLACEHOLDER_OWNERS = {
     "<GIT_INDEX_AND_COMMIT>": frozenset({"tools/learning_os/app/session.py"}),
     "<DELEGATED_GATEWAY_LAUNCHER>": frozenset({
         "tools/agent_run.py", "tools/study_launch.py",
-        "tools/learning_os/adapters/study_broker.py", "tools/learning_os/adapters/obsidian_chat.py",
+        "tools/learning_os/adapters/study_broker.py",
+        "tools/learning_os/adapters/obsidian_chat.py",
+        "tools/learning_os/adapters/obsidian_chat_core.py",
     }),
     # Phase A closed the Bar 4 v2 NF-5 exception. Keep the token reserved.
     "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset(),
@@ -3839,6 +3841,8 @@ class _ModuleWriteSites:
             ("tools/learning_os/adapters/obsidian_chat.py", "_run_session_child", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat.py", "projection_preflight", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/obsidian_chat_core.py", "run_core", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))

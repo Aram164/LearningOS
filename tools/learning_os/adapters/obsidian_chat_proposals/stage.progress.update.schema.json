@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit_id", "stage_id", "status"],
+  "dependentRequired": {"progress_next": ["progress_summary"]},
+  "properties": {
+    "unit_id": {"type": "string", "pattern": "^unit-[a-z0-9-]+$"},
+    "stage_id": {"type": "string", "pattern": "^stage-[a-z0-9-]+$"},
+    "status": {"enum": ["active", "paused", "complete", "skipped", "revisit"]},
+    "progress_summary": {"type": "string", "minLength": 1, "maxLength": 500},
+    "progress_next": {"type": "string", "minLength": 1, "maxLength": 500}
+  }
+}

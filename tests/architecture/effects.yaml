@@ -46,10 +46,23 @@
 
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
-  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
-  reason: "Launches Codex read-only, compares the checkout around each turn, and saves per-chat state in its private directory or guarded test scratch."
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Launches the configured provider read-only, runs projection preflight, and writes private turn stderr logs."
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
+
+"tools/learning_os/adapters/obsidian_chat_core.py":
+  effect: operational
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Maintains private per-chat state/locks and mediates Core CLI/gateway subprocesses."
+  witness: external
+  contract: "Phase A, learningos-chat/1: model output carries no write authority."
+
+"tools/obsidian_chat_plugin.py":
+  effect: operational
+  destinations: ["<EXPLICIT_OUT_DIR>/**"]
+  reason: "Atomically verifies, backs up, patches, and restores an explicit disposable Agentic Copilot plugin copy."
+  witness: external
 
 "tools/compare_world.py":
   effect: tooling
