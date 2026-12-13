@@ -21,11 +21,18 @@ from typing import IO
 from uuid import uuid4
 
 from learning_os.adapters.obsidian_chat_core import (
-    _MAP_SCHEMA as _MAP_SCHEMA,
+    MARKER_RE as MARKER_RE,
 )
 from learning_os.adapters.obsidian_chat_core import (
-    _MAX_NOTE_BYTES,
-    _TURN_TIMEOUT,
+    PROTOCOL as PROTOCOL,
+)
+from learning_os.adapters.obsidian_chat_core import (
+    CapabilityHint as CapabilityHint,
+)
+from learning_os.adapters.obsidian_chat_core import (
+    ChatContext as ChatContext,
+)
+from learning_os.adapters.obsidian_chat_core import (
     ChatMap,
     ChatRefusal,
     ChatRequest,
@@ -50,24 +57,6 @@ from learning_os.adapters.obsidian_chat_core import (
     tree_diff,
     utc_now,
     write_private,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    _MAX_REQUEST_BYTES as _MAX_REQUEST_BYTES,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    _PATCH as _PATCH,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    MARKER_RE as MARKER_RE,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    PROTOCOL as PROTOCOL,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    CapabilityHint as CapabilityHint,
-)
-from learning_os.adapters.obsidian_chat_core import (
-    ChatContext as ChatContext,
 )
 from learning_os.adapters.obsidian_chat_core import (
     ChatRequestError as ChatRequestError,
@@ -122,6 +111,8 @@ from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.loader import load_repo
 
+_MAX_NOTE_BYTES = 200_000
+_TURN_TIMEOUT = 600.0
 _UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
 
 
