@@ -15,6 +15,7 @@ Allowed proposals and model payload fields
 - `learner.stage-result.append` takes `unit`, `stage`, `activity`, `result`, and optional `assistance` and `note`.
 - `stage.note.write` takes `unit_id`, `stage_id`, inline `text`, and optional `replace`.
 - `research.capture` saves private thesis findings to R1 (unpromoted until explicitly published); pass `statement`, `evidence` (source, material, pages, quote or numeric/table fields), optional `workspace_id`, `limitations`, `conditions`, `concepts`, and `supersedes`.
+- Keep unpublished thesis findings in `research.capture`. Use `note.create` only when Aram explicitly asks to publish a canonical public note; pass inline `note` (`id`, `title`, `path`, optional `role`, `concepts`, `sources`, `contexts`, `supersedes`, `claims`, `claim_refs`) and `body`.
 
 For plan edits, direct Aram to Review. The controller handles approval itself.
 

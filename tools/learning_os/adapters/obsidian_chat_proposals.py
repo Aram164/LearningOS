@@ -45,7 +45,9 @@ from learning_os.adapters.obsidian_chat_provider import (
 )
 from learning_os.adapters.obsidian_chat_research import resolve_workspace_scope
 from learning_os.app.check import check_refusal_message
+from learning_os.app.handlers.notes import RESERVED_ROLES
 from learning_os.app.handlers.research import prepare_capture_items
+from learning_os.app.note_claim_admission import resolve_claim_drafts
 from learning_os.app.pipeline import preview_registered_operation
 from learning_os.derive.learning_runtime import read_stage_results
 from learning_os.domain.codes import REVISION_CONFLICT, STALE_SNAPSHOT
@@ -57,9 +59,11 @@ from learning_os.domain.failures import (
     ValidationFailed,
     WriteRefused,
 )
+from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
+from learning_os.domain.vocabulary import FRONTMATTER_RE
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
-from learning_os.store.loader import load_repo
+from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
 from learning_os.store.materials.research_store import ResearchStore, ResearchStoreError
 from learning_os.store.private_journal import canonical_json_bytes
 
@@ -68,19 +72,41 @@ ALLOWLIST = frozenset({
     "learner.stage-result.append",
     "stage.note.write",
     "research.capture",
+    "note.create",
 })
+_PUBLISH_CAPABILITIES = frozenset({"note.create"})
+_NOTES_PREFIX = Path("knowledge/notes")
 _SCHEMAS = Path(__file__).with_suffix("")
 _HINTS = {"stage-progress": "stage.progress.update", "stage-note": "stage.note.write",
           "stage-result": "learner.stage-result.append"}
 _PROPOSAL_ID = re.compile(r"prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8}")
 _APPROVALS = frozenset({"yes", "ja", "approve", "apply"})
+_PUBLISH_WORDS = frozenset({"publish"})
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE_REPLY = re.compile(r"(?:yes|ja) ([a-hj-np-z2-9]{4})")
 _CODE_ATTEMPT = re.compile(r"(?:yes|ja|approve|apply) [a-z0-9]{4}")
+_PUBLISH_REPLY = re.compile(r"publish ([a-hj-np-z2-9]{4})")
+_PUBLISH_ATTEMPT = re.compile(r"publish [a-z0-9]{4}")
 _REJECTIONS = frozenset({"no", "nein"})
 _UNSETTLED = frozenset({"approved", "submitting"})
 _PREVIEW_STATES = frozenset({"checked", "presented"})
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+_NEGATED_PUBLISH_RE = re.compile(
+    r"\b(?:do\s+not|don't|never|without|avoid)\b[^.!?\n]{0,30}\b(?:publish|publishing|make\s+public|canonical|public\s+note)\b"
+    r"|\bnot\s+(?:to\s+)?(?:publish|public|canonical)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_PUBLISH_RE = re.compile(
+    r"\bpublish(?:ing|ed)?\b"
+    r"|\bcanonical\s+(?:public\s+)?notes?\b"
+    r"|\bpublic\s+(?:canonical\s+)?notes?\b"
+    r"|\bdurable\s+notes?\b"
+    r"|\b(?:canonical|public)\s+knowledge\s+base\b"
+    r"|\bknowledge/notes/"
+    r"|\bnote\.create\b"
+    r"|\b(?:veröffentlichen|veroeffentlichen|kanonische?\s+notiz)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -117,6 +143,9 @@ class Proposal:
     def file(self, state_dir: Path, suffix: str) -> Path:
         tag = f".{suffix}" if suffix != "state" else ""
         return state_dir / "proposals" / path_segment(f"{self.proposal_id}{tag}.json")
+
+    def body_file(self, state_dir: Path) -> Path:
+        return state_dir / "proposals" / path_segment(f"{self.proposal_id}.body.md")
 
     def save(self, state_dir: Path, state: str) -> None:
         self.state = state
@@ -225,6 +254,52 @@ def _validate_research_capture_proposal(
     )
 
 
+def _has_explicit_publication_intent(raw_input: str) -> bool:
+    return bool(_EXPLICIT_PUBLISH_RE.search(raw_input)) and _NEGATED_PUBLISH_RE.search(raw_input) is None
+
+
+def _validate_note_create_proposal(
+    payload: dict[str, object],
+    scope: Scope,
+    raw_input: str,
+) -> ValidatedProposal:
+    if scope.ambiguities:
+        raise ChatRefusal("Resolve the ambiguous study scope first.")
+    if not _has_explicit_publication_intent(raw_input):
+        raise ChatRefusal(
+            "Canonical notes stay private in R1 by default. "
+            "Ask explicitly to publish a canonical public note before creating one."
+        )
+    note = dict(cast("Mapping[str, object]", payload["note"]))
+    body = str(payload["body"])
+    if not body.strip():
+        raise ChatRefusal("The note body cannot be empty.")
+    if FRONTMATTER_RE.match(body):
+        raise ChatRefusal("The note body cannot include frontmatter; provide markdown body content only.")
+    note_id = str(note["id"])
+    title = str(note["title"])
+    if not title.strip():
+        raise ChatRefusal("New canonical notes require a non-blank title.")
+    rel = Path(str(note["path"]))
+    if rel.is_absolute() or ".." in rel.parts or rel.suffix != ".md" or rel.stem != note_id:
+        raise ChatRefusal("The note path must match knowledge/notes/.../<note-id>.md.")
+    try:
+        rel.relative_to(_NOTES_PREFIX)
+    except ValueError as exc:
+        raise ChatRefusal("The note path must stay inside knowledge/notes/.") from exc
+    role = str(note.get("role", "synthesis"))
+    if role in RESERVED_ROLES:
+        raise ChatRefusal(f"Role {role!r} keeps its dedicated capability; use {RESERVED_ROLES[role]}.")
+    if note.get("claims") is not None and role not in EDITABLE_CLAIM_ROLES:
+        raise ChatRefusal(
+            f"Role {role!r} cannot own claims (allowed: {', '.join(sorted(EDITABLE_CLAIM_ROLES))})."
+        )
+    supersedes = cast("list[str]", note.get("supersedes") or [])
+    if note_id in supersedes:
+        raise ChatRefusal("A note cannot supersede itself.")
+    return ValidatedProposal("note.create", payload, _sha(_json_bytes(payload)))
+
+
 def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str) -> ValidatedProposal:
     if not isinstance(proposed, dict):
         raise ChatRefusal("The proposal format is invalid.")
@@ -259,6 +334,8 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
 
     if capability == "research.capture":
         return _validate_research_capture_proposal(root, payload, scope, raw_input)
+    if capability == "note.create":
+        return _validate_note_create_proposal(payload, scope, raw_input)
 
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
@@ -340,8 +417,133 @@ def load_proposal(state_dir: Path, proposal_id: str) -> Proposal | None:
         return None
 
 
+def _render_note_create_preview(
+    root: Path,
+    proposal: Proposal,
+    provider: ChatProvider,
+    result_payload: Mapping[str, object],
+    result_writes: Mapping[Path, object],
+    record: Mapping[str, object],
+) -> str:
+    """Render complete, non-truncated preview for canonical public-intended note creation."""
+    note_rel = str(result_payload.get("note_path") or "")
+    dest_path = root / note_rel
+    raw_written = result_writes.get(dest_path)
+    if isinstance(raw_written, bytes):
+        rendered_text = raw_written.decode("utf-8")
+    elif isinstance(raw_written, str):
+        rendered_text = raw_written
+    else:
+        raise ChatRefusal("The checked canonical note content was unavailable.")
+    meta, body_text = parse_frontmatter(rendered_text, dest_path)
+
+    lines = [
+        "Create canonical public-intended note",
+        f"Destination: {note_rel} (canonical public knowledge base; rough, unreviewed, no git commit/push)",
+        (
+            f"Provenance: agent-drafted (obsidian-chat:{provider.name}), operator-published "
+            f"(authorship={meta.get('authorship', 'operator-drafted')}, "
+            f"semantic_review={meta.get('semantic_review', 'unreviewed')})"
+        ),
+        (
+            f"Metadata: id={meta.get('id')} · title={meta.get('title')} · role={meta.get('role')} · "
+            f"state={meta.get('state')} · created={meta.get('created')}"
+        ),
+    ]
+    for field_name, label in (
+        ("concepts", "Concepts"),
+        ("sources", "Sources"),
+        ("contexts", "Contexts"),
+        ("supersedes", "Supersedes"),
+    ):
+        vals = meta.get(field_name)
+        if isinstance(vals, list) and vals:
+            lines.append(f"{label}: {', '.join(str(v) for v in vals)}")
+    deprecated = result_payload.get("deprecated")
+    if isinstance(deprecated, list) and deprecated:
+        lines.append(f"Deprecates notes: {', '.join(str(p) for p in deprecated)}")
+
+    claim_refs = meta.get("claim_refs")
+    if isinstance(claim_refs, list) and claim_refs:
+        lines.append(f"Claim relationships ({len(claim_refs)}):")
+        for ref in claim_refs:
+            if not isinstance(ref, Mapping):
+                continue
+            lines.append(
+                f"  - {ref.get('relation')} -> {ref.get('note_id')}#{ref.get('claim_id')} "
+                f"(source_rev={ref.get('source_note_revision')}, claim_sha256={ref.get('claim_sha256')})"
+            )
+
+    claims = meta.get("claims")
+    if isinstance(claims, list) and claims:
+        lines.append(f"Claims ({len(claims)}):")
+        for idx, claim in enumerate(claims, start=1):
+            if not isinstance(claim, Mapping):
+                continue
+            assessments = claim.get("assessments")
+            a_count = len(assessments) if isinstance(assessments, list) else 0
+            lines.append(
+                f"  Claim {idx}: {claim.get('claim_id')} · sha256:{str(claim.get('claim_sha256') or '')[:16]}… · "
+                f"assessments={a_count or 'none (human review remains in UI)'}"
+            )
+            lines.append(f"    Statement: {claim.get('statement')}")
+            conds = claim.get("conditions")
+            if isinstance(conds, Mapping) and conds:
+                lines.append(f"    Conditions: {json.dumps(conds, sort_keys=True, ensure_ascii=False)}")
+            else:
+                lines.append("    Conditions: (none)")
+            lines.append(f"    Limitations: {claim.get('limitations') or '(none)'}")
+            sup_claim = claim.get("supersedes_claim")
+            if isinstance(sup_claim, Mapping):
+                lines.append(
+                    f"    Supersedes claim: {json.dumps(sup_claim, sort_keys=True, ensure_ascii=False)}"
+                )
+            anchors = claim.get("evidence_anchors")
+            if isinstance(anchors, list):
+                for a_idx, anchor in enumerate(anchors, start=1):
+                    if not isinstance(anchor, Mapping):
+                        continue
+                    ver = cast("Mapping[str, object]", anchor.get("admission_verification") or {})
+                    lines.append(
+                        f"    Anchor {a_idx}: {anchor.get('source_id')} · {anchor.get('material_relpath')} "
+                        f"(sha256:{str(anchor.get('material_sha256') or '')[:16]}…, id={anchor.get('anchor_id')}, "
+                        f"check={ver.get('status')} via {ver.get('extractor')})"
+                    )
+                    lines.append(
+                        f"      Type={anchor.get('evidence_type')} "
+                        f"Locator={json.dumps(anchor.get('locator') or {}, sort_keys=True, ensure_ascii=False)}"
+                    )
+                    ev_obj = dict(cast("Mapping[str, object]", anchor.get("evidence") or {}))
+                    ev_obj.pop("quote_sha256", None)
+                    lines.append(
+                        f"      Evidence: {json.dumps(ev_obj, sort_keys=True, ensure_ascii=False)}"
+                    )
+
+    body_lines = body_text.splitlines()
+    lines.append(
+        f"Body artifact: {proposal.proposal_id}.body.md ({proposal.payload.get('body_file_sha256')})"
+    )
+    lines.append(f"Note body ({len(body_lines)} lines):")
+    lines.extend(body_lines)
+
+    writes = record.get("writes")
+    warnings = record.get("warnings_delta")
+    paths = [str(path) for path in writes] if isinstance(writes, list) else []
+    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
+    lines.append(
+        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
+        f"new warnings: {warning_count or 'none'} · uncommitted"
+    )
+    return "\n".join(lines)
+
+
 def render_preview(
-    root: Path, proposal: Proposal, validated: ValidatedProposal, record: dict[str, object],
+    root: Path,
+    proposal: Proposal,
+    validated: ValidatedProposal,
+    record: dict[str, object],
+    *,
+    provider: ChatProvider = CODEX_PROVIDER,
 ) -> str:
     snapshot = record.get("expected_snapshot")
     if not isinstance(snapshot, str):
@@ -358,6 +560,8 @@ def render_preview(
         snapshot=snapshot,
         expected_revisions=record.get("expected_revisions", {}),
     )
+    if capability == "note.create":
+        return _render_note_create_preview(root, proposal, provider, result_payload, result_writes, record)
     assert validated.unit_id is not None and validated.stage_id is not None
     repo = load_repo(root)
     unit = repo.units[validated.unit_id]
@@ -535,6 +739,40 @@ def _check_and_seal_research_capture(
     return proposal, preview
 
 
+def _pin_note_create_material_hashes(
+    root: Path,
+    note_spec: dict[str, object],
+) -> None:
+    claims_obj = note_spec.get("claims")
+    if not isinstance(claims_obj, list) or not claims_obj:
+        return
+    repo = load_repo(root)
+    resolved_claims = resolve_claim_drafts(root, repo, None, claims_obj)
+    pinned_claims: list[object] = []
+    for c_idx, raw_claim in enumerate(claims_obj):
+        if not isinstance(raw_claim, Mapping):
+            pinned_claims.append(raw_claim)
+            continue
+        claim_copy = dict(raw_claim)
+        raw_ev = claim_copy.get("evidence")
+        resolved_anchors = cast("list[Mapping[str, object]]", resolved_claims[c_idx]["evidence_anchors"])
+        if isinstance(raw_ev, list) and len(raw_ev) == len(resolved_anchors):
+            pinned_ev: list[object] = []
+            for a_idx, raw_anchor in enumerate(raw_ev):
+                if isinstance(raw_anchor, Mapping):
+                    anchor_copy = dict(raw_anchor)
+                    anchor_copy.setdefault(
+                        "expected_material_sha256",
+                        str(resolved_anchors[a_idx]["material_sha256"]),
+                    )
+                    pinned_ev.append(anchor_copy)
+                else:
+                    pinned_ev.append(raw_anchor)
+            claim_copy["evidence"] = pinned_ev
+        pinned_claims.append(claim_copy)
+    note_spec["claims"] = pinned_claims
+
+
 def check_and_seal(
     root: Path,
     state_dir: Path,
@@ -575,10 +813,25 @@ def check_and_seal(
     payload_path = proposal.file(state_dir, "payload")
     check_path = proposal.file(state_dir, "check")
     envelope_path = proposal.file(state_dir, "envelope")
-    write_private(payload_path, _json_bytes(validated.payload))
     common = ["--request-id", proposal.request_id, "--channel", proposal.gateway_channel,
               "--approval-kind", "operator-approval"]
     try:
+        if validated.capability == "note.create":
+            body_bytes = str(validated.payload["body"]).encode("utf-8")
+            body_path = proposal.body_file(state_dir)
+            write_private(body_path, body_bytes)
+            note_spec = dict(cast("Mapping[str, object]", validated.payload["note"]))
+            _pin_note_create_material_hashes(root, note_spec)
+            seal_payload: dict[str, object] = {
+                "body_file": str(body_path),
+                "body_file_sha256": _sha(body_bytes),
+                "note": note_spec,
+            }
+            seal_sha = _sha(_json_bytes(seal_payload))
+            proposal.payload = seal_payload
+            proposal.payload_sha256 = seal_sha
+            validated = replace(validated, payload=seal_payload, payload_sha256=seal_sha)
+        write_private(payload_path, _json_bytes(validated.payload))
         checked = run_core(root, "seal_envelope.py", [
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
             *common, "--guards", "auto", "--check-out", str(check_path),
@@ -588,7 +841,7 @@ def check_and_seal(
         record = _read_record(check_path)
         if checked.returncode or record.get("ok") is not True:
             raise ChatRefusal(check_refusal_message(record))
-        preview = render_preview(root, proposal, validated, record)
+        preview = render_preview(root, proposal, validated, record, provider=provider)
         sealed = run_core(root, "seal_envelope.py", [
             "--guards-from", str(check_path), *common, "--out", str(envelope_path),
         ], timeout=120)
@@ -605,7 +858,7 @@ def check_and_seal(
         proposal.envelope_sha256 = _sha(envelope_path.read_bytes())
         proposal.preview_sha256 = _sha(preview.encode())
         proposal.save(state_dir, "checked")
-    except (ChatRefusal, WriteRefused, OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (ChatRefusal, WriteRefused, LoaderError, OSError, ValueError, subprocess.SubprocessError) as exc:
         proposal.error = str(exc)
         proposal.save(state_dir, "failed")
         raise ChatRefusal(proposal.error) from exc
@@ -617,9 +870,15 @@ def present(state_dir: Path, proposal: Proposal, preview: str) -> None:
         raise ChatRefusal("The proposal preview changed before it could be shown.")
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4))
     body = preview.replace("```", "'''")
+    is_publish = proposal.capability in _PUBLISH_CAPABILITIES
+    action_line = (
+        f"Reply `publish {code}` to publish this canonical note to LearningOS, or `no` to drop it.\n"
+        if is_publish
+        else f"Reply `yes {code}` to apply this exact change, or `no` to drop it.\n"
+    )
     output = ("\n\nLearningOS checked change\n\n"
               f"```text\n{body}\n```\n\n"
-              f"Reply `yes {code}` to apply this exact change, or `no` to drop it.\n")
+              f"{action_line}")
     if sys.stdout.write(output) != len(output):
         raise OSError("the checked preview was not fully written")
     sys.stdout.flush()
@@ -706,12 +965,56 @@ def _submit_research_capture(root: Path, state_dir: Path, proposal: Proposal) ->
     proposal.save(state_dir, "failed")
 
 
+def _verify_note_create_body_artifact(state_dir: Path, proposal: Proposal) -> str | None:
+    if state_dir.is_symlink() or (state_dir / "proposals").is_symlink():
+        return "Unexpected symlink in saved chat state."
+    body_path = proposal.body_file(state_dir)
+    if proposal.payload.get("body_file") != str(body_path):
+        return "The kept note body artifact changed."
+    expected_sha = proposal.payload.get("body_file_sha256")
+    if not isinstance(expected_sha, str):
+        return "The kept note body artifact changed."
+    try:
+        fd = os.open(body_path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return "The kept note body artifact changed."
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "The kept note body artifact changed."
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError:
+        return "The kept note body artifact changed."
+    finally:
+        os.close(fd)
+    if _sha(b"".join(chunks)) != expected_sha:
+        return "The kept note body artifact changed."
+    payload_path = proposal.file(state_dir, "payload")
+    try:
+        if payload_path.is_symlink() or not payload_path.is_file() or _sha(payload_path.read_bytes()) != proposal.payload_sha256:
+            return "The kept note payload changed."
+    except OSError:
+        return "The kept note payload changed."
+    return None
+
+
 def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
     if proposal.capability == "research.capture":
         _submit_research_capture(root, state_dir, proposal)
         return
+    if proposal.capability == "note.create":
+        body_error = _verify_note_create_body_artifact(state_dir, proposal)
+        if body_error is not None:
+            proposal.error = body_error
+            proposal.save(state_dir, "failed")
+            return
     path = proposal.file(state_dir, "envelope")
     if path.is_symlink() or not path.is_file() or _sha(path.read_bytes()) != proposal.envelope_sha256:
         proposal.error = "The kept envelope changed."
@@ -801,26 +1104,50 @@ def handle_reply(
     if proposal and proposal.state in _UNSETTLED:
         print("Your previous approval is being reconciled with Core. Try this message again shortly.")
         return True
+    is_publish_proposal = bool(proposal and proposal.capability in _PUBLISH_CAPABILITIES)
     code_match = _CODE_REPLY.fullmatch(normalized)
+    publish_match = _PUBLISH_REPLY.fullmatch(normalized)
     code_attempt = bool(code_match or _CODE_ATTEMPT.fullmatch(normalized))
+    publish_attempt = bool(publish_match or _PUBLISH_ATTEMPT.fullmatch(normalized))
+    matched_match = publish_match if is_publish_proposal else code_match
     matches_code = bool(
-        code_match and proposal and proposal.code_sha256
+        matched_match and proposal and proposal.code_sha256
         and hmac.compare_digest(
-            proposal.code_sha256, _sha(f"{proposal.proposal_id}\0{code_match[1].upper()}".encode()),
+            proposal.code_sha256,
+            _sha(f"{proposal.proposal_id}\0{matched_match[1].upper()}".encode()),
         )
     )
-    if code_attempt or normalized in _APPROVALS:
+    is_active_presented = bool(proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns)
+    if code_attempt or normalized in _APPROVALS or publish_attempt or normalized in _PUBLISH_WORDS:
         if matches_code and proposal and proposal.state == "committed" and proposal.receipt:
             print(f"That change was already applied ({receipt_label(proposal)}).")
-        elif matches_code and proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:
+        elif matches_code and is_active_presented and proposal is not None:
             proposal.save(state_dir, "approved")
             submit(root, state_dir, proposal)
             if proposal.state == "committed" and proposal.receipt:
-                print(f"Applied the checked change ({receipt_label(proposal)}).")
+                verb = "Published" if is_publish_proposal else "Applied"
+                print(f"{verb} the checked change ({receipt_label(proposal)}).")
             else:
                 print(proposal.error or "Core has yet to confirm the approved change.")
-        elif proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:
-            print("This change needs its code. Reply `yes` and the 4 characters shown in the checked change.")
+        elif is_active_presented and is_publish_proposal:
+            if code_attempt or normalized in _APPROVALS:
+                print(
+                    "Canonical notes need explicit publication confirmation. "
+                    "Reply `publish` and the 4 characters shown in the checked change."
+                )
+            else:
+                print(
+                    "This canonical note needs its publication code. "
+                    "Reply `publish` and the 4 characters shown in the checked change."
+                )
+        elif is_active_presented:
+            if publish_attempt or normalized in _PUBLISH_WORDS:
+                print(
+                    "This change is not a canonical publication. "
+                    "Reply `yes` and the 4 characters shown in the checked change."
+                )
+            else:
+                print("This change needs its code. Reply `yes` and the 4 characters shown in the checked change.")
         else:
             if proposal and proposal.state in _PREVIEW_STATES:
                 proposal.save(state_dir, "lapsed")

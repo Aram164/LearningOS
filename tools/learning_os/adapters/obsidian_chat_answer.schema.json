@@ -14,7 +14,7 @@
           "properties": {
             "capability": {
               "type": "string",
-              "enum": ["stage.progress.update", "learner.stage-result.append", "stage.note.write", "research.capture"]
+              "enum": ["stage.progress.update", "learner.stage-result.append", "stage.note.write", "research.capture", "note.create"]
             },
             "payload_json": {"type": "string", "maxLength": 65536},
             "rationale": {"type": "string", "maxLength": 1000}
