@@ -481,8 +481,9 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
 ):
     """B1-F01: legacy non-reset chats without stored provider always resolve to Codex."""
     root, state = _setup_vault(mini_repo, tmp_path, monkeypatch)
+    state.mkdir(mode=0o700)
     chats_dir = state / "chats"
-    chats_dir.mkdir(parents=True, mode=0o700)
+    chats_dir.mkdir(mode=0o700)
 
     legacy_cid = str(uuid4())
     legacy_req = _request(root, "Continue legacy chat", resume=True, chat_id=legacy_cid)
@@ -502,14 +503,15 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
 
     seen_providers: list[str] = []
 
-    def fake_codex_turn(_r, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
+    def fake_turn(_r, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
         seen_providers.append(provider.name)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
-        on_thread(legacy_thread)
-        return 0, json.dumps({"answer_markdown": "Legacy Codex ok", "proposal": None})
+        on_thread("alt-session-1" if provider.name == "alt" else legacy_thread)
+        msg = "Switched after reset" if provider.name == "alt" else "Legacy Codex ok"
+        return 0, json.dumps({"answer_markdown": msg, "proposal": None})
 
-    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_codex_turn)
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
 
     # 1) Even when config v2 defaults to an unverified provider (claude), legacy ready chat runs on Codex.
@@ -562,16 +564,6 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
         "schema": "learningos-chat-config/2",
         "provider": "alt",
     }))
-    fake_alt = tmp_path / "fake-alt-legacy-reset"
-    fake_alt.write_text(
-        f"#!{sys.executable}\n"
-        "import json, sys\n"
-        "_ = sys.stdin.read()\n"
-        "print(json.dumps({'answer_markdown': 'Switched after reset', 'proposal': None}), flush=True)\n",
-        encoding="utf-8",
-    )
-    fake_alt.chmod(0o700)
-    alt_real = _make_fake_provider("alt", binary_path=str(fake_alt))
-    monkeypatch.setitem(obsidian_chat_provider._PROVIDERS, "alt", alt_real)
     assert handle_chat(root, _request(root, "After reset", resume=True, chat_id=legacy_cid)) == 0
     assert "Switched after reset" in capsys.readouterr().out
+    assert seen_providers == ["codex", "codex", "alt"]
