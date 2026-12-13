@@ -166,7 +166,12 @@ def codex_argv(
     web_mode = "live" if web else "disabled"
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
-    reads = ", ".join(f'{json.dumps(path, ensure_ascii=False)}="read"' for path in roots)
+    denied = ("/private/tmp", "/private/var/tmp")
+    entries = [(path, "read") for path in roots] + [(path, "none") for path in denied]
+    reads = ", ".join(
+        f'{json.dumps(path, ensure_ascii=False)}={json.dumps(mode)}'
+        for path, mode in entries
+    )
     common = [
         "--ignore-user-config", "--ignore-rules",
         "-c", f'permissions.phase-a.filesystem={{{reads}}}',

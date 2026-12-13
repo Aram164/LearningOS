@@ -390,6 +390,8 @@ def _reconcile_pending_log(
 def record_log_line(
     root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None, text: str,
 ) -> int:
+    if sandbox_markers_present(dict(os.environ)):
+        raise ChatRefusal("The chat controller must run outside the model sandbox.")
     if not text:
         raise ChatRefusal("Give me a line to capture after log:.")
     if chat is None and request.resume:
@@ -523,7 +525,12 @@ def run_model_turn(
     provider: ChatProvider = CODEX_PROVIDER,
 ) -> int:
     try:
+        if sandbox_markers_present(dict(os.environ)):
+            raise ChatRefusal("The chat controller must run outside the model sandbox.")
         before = snapshot_tree(root)
+    except ChatRefusal as exc:
+        print(f"LearningOS: {exc}", file=sys.stderr)
+        return 2
     except GitStatusError as exc:
         print(f"learningos-{provider.name}: cannot establish repository status before launching ({exc})",
               file=sys.stderr)

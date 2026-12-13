@@ -61,7 +61,11 @@ try:
         read_request,
         run_model_turn,
     )
-    from learning_os.adapters.obsidian_chat_core import ChatRefusal, chat_state_dir
+    from learning_os.adapters.obsidian_chat_core import (
+        ChatRefusal,
+        chat_state_dir,
+        sandbox_markers_present,
+    )
     from learning_os.adapters.obsidian_chat_provider import (
         CODEX_PROVIDER,
         ProviderConfigError,
@@ -96,6 +100,12 @@ def main(argv: list[str] | None = None) -> int:
         prompt = args.prompt
         print("LearningOS chat patch not installed: this chat forgets every message and cannot apply changes",
               flush=True)
+    try:
+        if sandbox_markers_present(dict(os.environ)):
+            raise ChatRefusal("The chat controller must run outside the model sandbox.")
+    except ChatRefusal as exc:
+        print(f"LearningOS: {exc}", file=sys.stderr)
+        return 2
     binary = codex_binary()
     if binary is None:
         print("learningos-codex: Codex CLI not found", file=sys.stderr)

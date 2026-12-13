@@ -324,6 +324,8 @@ def render_preview(
 def check_and_seal(
     root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap, validated: ValidatedProposal,
 ) -> tuple[Proposal, str]:
+    if sandbox_markers_present(dict(os.environ)):
+        raise ChatRefusal("The chat controller must run outside the model sandbox.")
     proposal = Proposal(
         f"prop-{request.key[:8]}-{chat.turns}-{uuid4().hex[:8]}",
         request.key, request.chat_id, str(root), chat.turns, validated.capability,
@@ -423,6 +425,8 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
 
 
 def reconcile_all(root: Path, state_dir: Path, current_key: str) -> list[Proposal]:
+    if sandbox_markers_present(dict(os.environ)):
+        raise ChatRefusal("The chat controller must run outside the model sandbox.")
     committed_for_current: list[Proposal] = []
     proposals_dir = state_dir / "proposals"
     if not proposals_dir.is_dir():
