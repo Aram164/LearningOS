@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -146,8 +147,16 @@ def test_first_then_resumed_argv(vault, standin):
     assert b["argv"][:3] == ["exec", "resume", "--json"]
     assert a["thread"] == b["thread"] == chat["thread_id"]
     assert b["argv"][-2:] == [chat["thread_id"], "-"]
+    roots = {":minimal", str(vault), str(vault.parent / "materials"),
+             "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev"}
     for call in (a, b):
-        assert 'sandbox_mode="read-only"' in call["argv"]
+        argv = call["argv"]
+        settings = tomllib.loads("\n".join(argv[i + 1] for i, a in enumerate(argv) if a == "-c"))
+        assert "sandbox_mode" not in settings
+        assert settings["default_permissions"] == "phase-a"
+        assert settings["permissions"] == {"phase-a": {
+            "filesystem": dict.fromkeys(roots, "read"), "network": {"enabled": False},
+        }}
         assert 'approval_policy="never"' in call["argv"]
         assert "--last" not in call["argv"]
         assert "--ignore-user-config" in call["argv"]

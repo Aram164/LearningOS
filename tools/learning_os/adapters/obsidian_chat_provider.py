@@ -164,9 +164,14 @@ def codex_argv(
     """Build read-only Codex exec / exec resume argv with disabled deputy features."""
     config = load_codex_config(root)
     web_mode = "live" if web else "disabled"
+    roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
+             "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
+    reads = ", ".join(f'{json.dumps(path, ensure_ascii=False)}="read"' for path in roots)
     common = [
         "--ignore-user-config", "--ignore-rules",
-        "-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"',
+        "-c", f'permissions.phase-a.filesystem={{{reads}}}',
+        "-c", "permissions.phase-a.network.enabled=false",
+        "-c", 'default_permissions="phase-a"', "-c", 'approval_policy="never"',
         "-c", f'web_search="{web_mode}"',
     ]
     for feature in DEPUTY_FEATURES:

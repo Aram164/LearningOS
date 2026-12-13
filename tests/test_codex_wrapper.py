@@ -124,7 +124,9 @@ def test_legacy_prompt_always_uses_read_only_codex(monkeypatch, prompt):
     assert codex_obsidian.main([prompt]) == 0
     assert len(calls) == 1
     cmd, kwargs = calls[0]
-    assert 'sandbox_mode="read-only"' in cmd
+    assert 'default_permissions="phase-a"' in cmd
+    assert "permissions.phase-a.network.enabled=false" in cmd
+    assert not any(arg.startswith("sandbox_mode=") for arg in cmd)
     assert 'approval_policy="never"' in cmd
     assert 'web_search="disabled"' in cmd
     assert set(obsidian_chat.DEPUTY_FEATURES) <= set(cmd)

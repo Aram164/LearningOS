@@ -5,6 +5,7 @@ import json
 import signal
 import subprocess
 import sys
+import tomllib
 from types import SimpleNamespace
 
 import codex_obsidian
@@ -72,7 +73,12 @@ def _record_fake_codex(monkeypatch, *, result=0):
 
 def _assert_read_only(argv):
     assert argv[:2] == ["/fake/codex", "exec"]
-    assert argv[argv.index('-c') + 1] == 'sandbox_mode="read-only"'
+    config = tomllib.loads("\n".join(argv[i + 1] for i, a in enumerate(argv) if a == "-c"))
+    assert config["default_permissions"] == "phase-a" and "sandbox_mode" not in config
+    profile = config["permissions"]["phase-a"]
+    assert set(profile["filesystem"].values()) == {"read"}
+    assert profile["network"] == {"enabled": False}
+    assert config["approval_policy"] == "never" and config["web_search"] == "disabled"
     assert not {"--sandbox", "workspace-write", "danger-full-access", "--add-dir", "--last",
                 "--dangerously-bypass-approvals-and-sandbox"}.intersection(argv)
 
