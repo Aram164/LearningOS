@@ -758,6 +758,10 @@
         "excerpt": {},
         "excerpt_truncated": {},
         "page_total": {},
+        "open_url": {
+          "type": "string",
+          "minLength": 1
+        },
         "reason": {},
         "layout_extraction": {
           "enum": [

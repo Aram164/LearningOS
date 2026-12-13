@@ -34,8 +34,13 @@ _SPAN_ITEM_FIELDS = (
     "requested_pages", "pages_outside_file", "pages_unselected",
     "layout_extraction", "layout_text", "layout_truncated",
     "layout_pages_delivered", "layout_pages_partially_delivered", "layout_pages_unreadable",
-    "inspected_range", "inspected_range_unit",
+    "inspected_range", "inspected_range_unit", "open_url",
 )
+
+
+def material_open_url(digest: str, page: int) -> str:
+    """Return an Obsidian deep link pinning exact file bytes and 1-based page."""
+    return f"obsidian://learningos-material?sha256={digest.removeprefix('sha256:')}&page={page}"
 
 #: List-valued coverage fields the compact form reports as counts.
 _COVERAGE_COUNTS = (

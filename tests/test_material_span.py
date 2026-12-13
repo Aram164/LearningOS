@@ -1186,3 +1186,32 @@ def test_compact_span_projects_the_same_exact_evidence(mini_repo, material_form)
            if key not in {"analysis_refs", "bindings", "bindings_total", "expansion"}},
         "contract": "material-span-compact-v1", "spans": [compact_span],
     }
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_span_excerpts_carry_open_url(mini_repo, compact):
+    import hashlib
+
+    from learning_os.store.materials.presentation import material_open_url
+
+    add_curriculum(mini_repo)
+    relative = "demo/lecture-01.pdf"
+    pdf = _material_pdf(mini_repo, relative, ["Cover", "Theorem page", "Proof page"])
+    bare = hashlib.sha256(pdf.read_bytes()).hexdigest()
+
+    flags = ("--compact",) if compact else ()
+    extracted = run_los(mini_repo, "material-span", "--material", relative,
+                        "--extract", "--pages", "pdf pp. 2-3", *flags)
+    assert extracted.returncode == 0, extracted.stderr
+    payload = json.loads(extracted.stdout)
+    _validate_span(payload, compact=compact)
+    span, = payload["spans"]
+    assert span["pages"] == [2, 3]
+    assert span["open_url"] == material_open_url(bare, 2)
+
+    route_id = _thirty_page_deck(mini_repo)
+    unextracted = run_los(mini_repo, "material-span", "unit-demo-l01", route_id, *flags)
+    assert unextracted.returncode == 0, unextracted.stderr
+    unextracted_payload = json.loads(unextracted.stdout)
+    _validate_span(unextracted_payload, compact=compact)
+    assert all("open_url" not in item for item in unextracted_payload["spans"])

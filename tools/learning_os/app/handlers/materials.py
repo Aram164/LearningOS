@@ -55,6 +55,7 @@ from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
     compact_search_payload,
     compact_span_payload,
+    material_open_url,
 )
 from learning_os.store.materials.reading_cards import (
     MAX_OPEN_ENTRIES,
@@ -972,6 +973,8 @@ def _material_form_span(ctx, req) -> Result:
         entry.update(_span_excerpt(exc.part, unavailable=exc.reason))
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
+    if entry.get("pages"):
+        entry["open_url"] = material_open_url(digest, entry["pages"][0])
     if req.get("layout") and entry.get("pages"):
         renderings = pdf_layout_renderings(content, entry["pages"])
         if renderings is None:
@@ -1154,6 +1157,9 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                             _refuse_changed(ctx, f"route {route['id']}'s file", pinned, observed)
                         raise SliceResolutionError(route["id"], "file changed during inspection")
                     entry.update(_span_excerpt(part, unavailable=unavailable))
+                    if entry.get("pages"):
+                        entry["open_url"] = material_open_url(
+                            entry["file_sha256"], entry["pages"][0])
                 except (SliceResolutionError, OSError, UnicodeError) as exc:
                     entry.update({"extraction": "unreadable", "reason": str(exc)})
             spans.append(entry)
