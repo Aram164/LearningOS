@@ -38,6 +38,7 @@ from learning_os.adapters.obsidian_chat_core import (
     controller_message,
     dirty_paths,
     file_digest,
+    find_committed_receipt,
     matching_receipt,
     named_ids,
     parse_log_line,
@@ -153,19 +154,30 @@ def gateway_result(
     )
 
 
-def start_turn(request: ChatRequest, chat: ChatMap | None) -> ChatMap:
+def start_turn(
+    request: ChatRequest,
+    chat: ChatMap | None,
+    *,
+    provider_name: str = CODEX_PROVIDER.name,
+) -> ChatMap:
     if chat is None:
         if request.resume:
             raise ChatRefusal("I don't know this chat. Start a new chat, or paste a chat id from this vault.")
-        return ChatMap.new(request)
+        return ChatMap.new(request, provider=provider_name)
     if chat.state == "creating":
         raise ChatRefusal("This chat's first message did not finish. Type /reset to start it again.")
     if not request.resume:
         raise ChatRefusal("This chat already has a conversation. Send the message again.")
     if chat.state == "reset":
         print("Started a fresh conversation in this chat.", flush=True)
-        return replace(chat, state="creating", updated_at=utc_now())
-    return chat
+        return replace(chat, state="creating", provider=provider_name, updated_at=utc_now())
+    owner = chat.provider or CODEX_PROVIDER.name
+    if owner != provider_name:
+        raise ChatRefusal(
+            f"This conversation uses {owner}, not {provider_name}. "
+            "Start a new conversation or type /reset."
+        )
+    return replace(chat, provider=owner)
 
 
 def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> None:
@@ -185,7 +197,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
             write_private(path, (json.dumps(proposal, sort_keys=True) + "\n").encode())
     save_map(state_dir, request.key, replace(
         current, state="reset", thread_id=None, updated_at=utc_now(), brief_sha256=None,
-        last_brief_inputs=None, pending_proposal_id=None,
+        last_brief_inputs=None, pending_proposal_id=None, provider=None, pending_log=None,
     ))
 
 
@@ -359,6 +371,31 @@ def projection_preflight(root: Path, scope: Scope, env: dict[str, str]) -> str:
     return "LearningOS projection preflight did not finish. Check the first read before relying on its results."
 
 
+def _reconcile_pending_log(
+    root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None,
+) -> tuple[ChatMap | None, dict[str, object] | None]:
+    if chat is None or not isinstance(chat.pending_log, dict):
+        return chat, None
+    pending = chat.pending_log
+    p_key = str(pending["key"])
+    p_req = str(pending["request_id"])
+    p_turn = int(str(pending["turn"]))
+    p_text = str(pending["text"])
+    matched = find_committed_receipt(root, p_req, p_key)
+    if matched is not None and isinstance(matched.get("id"), str):
+        settled = replace(
+            chat,
+            turns=max(chat.turns, p_turn),
+            pending_log=None,
+            updated_at=utc_now(),
+        )
+        save_map(state_dir, request.key, settled)
+        return settled, {"transaction_id": matched["id"], "text": p_text}
+    cleared = replace(chat, pending_log=None, updated_at=utc_now())
+    save_map(state_dir, request.key, cleared)
+    return cleared, None
+
+
 def record_log_line(
     root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None, text: str,
 ) -> int:
@@ -370,19 +407,35 @@ def record_log_line(
     turn = current.turns + 1
     digest = hashlib.sha256(f"{request.key}\0{turn}\0{text}".encode()).hexdigest()[:32]
     key = f"chat-log-{digest}"
+    request_id = f"request-{key}"
     payload = state_dir / "logs" / path_segment(f"{key}.json")
     write_private(payload, (json.dumps({"text": text}, ensure_ascii=False) + "\n").encode())
+    pending_entry: dict[str, object] = {
+        "key": key, "request_id": request_id, "turn": turn, "text": text,
+    }
+    save_map(state_dir, request.key, replace(
+        current, pending_log=pending_entry, updated_at=utc_now(),
+    ))
+    # Preserve the Phase A gateway channel="codex" provenance contract; adding
+    # distinct provider channels (e.g. claude/gemini) is deferred to future work.
     code, result = gateway_result(root, "seal_envelope.py", [
         "--capability", "capture.create", "--payload", f"@{payload}", "--key", key,
-        "--request-id", f"request-{key}", "--channel", "codex",
+        "--request-id", request_id, "--channel", "codex",
         "--approval-kind", "direct-user-gesture", "--guards", "auto", "--submit",
     ])
-    receipt = matching_receipt(root, result, f"request-{key}", key)
-    if code or receipt is None:
-        raise ChatRefusal(result_error(result))
-    save_map(state_dir, request.key, replace(current, turns=turn, updated_at=utc_now()))
-    print(f"Logged to your inbox: {text[:80]} (receipt {receipt['transaction_id']})", flush=True)
-    return 0
+    receipt = matching_receipt(root, result, request_id, key)
+    if code == 0 and receipt is not None:
+        save_map(state_dir, request.key, replace(
+            current, turns=turn, pending_log=None, updated_at=utc_now(),
+        ))
+        print(f"Logged to your inbox: {text[:80]} (receipt {receipt['transaction_id']})", flush=True)
+        return 0
+    error = result.get("error")
+    if isinstance(error, dict) and isinstance(error.get("code"), str):
+        save_map(state_dir, request.key, replace(
+            current, pending_log=None, updated_at=utc_now(),
+        ))
+    raise ChatRefusal(result_error(result))
 
 
 def _run_session_child(
@@ -540,10 +593,18 @@ def handle_chat(
         with chat_lock(state_dir, request.key):
             saved = load_map(state_dir, request, provider=provider)
             reconciled = reconcile_all(root, state_dir, request.key)
+            saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
             if request.user_message.strip().lower() == "/reset":
                 reset_chat(state_dir, request, saved)
                 print("Reset. The next message starts a fresh conversation.")
                 return 0
+            if saved is not None and saved.state != "reset":
+                owner = saved.provider or CODEX_PROVIDER.name
+                if owner != provider.name:
+                    raise ChatRefusal(
+                        f"This conversation uses {owner}, not {provider.name}. "
+                        "Start a new conversation or type /reset."
+                    )
             if handle_reply(root, state_dir, request, saved):
                 return 0
             reconciled_note = ""
@@ -556,6 +617,18 @@ def handle_chat(
                     print(f"Applied the change you approved earlier: {summary}", flush=True)
                     reconciled_note = f"Applied earlier: {summary}. "
             log_line = parse_log_line(request.user_message)
+            if recovered_log is not None:
+                if log_line is not None and log_line == recovered_log["text"]:
+                    print(
+                        f"Logged to your inbox: {log_line[:80]} "
+                        f"(receipt {recovered_log['transaction_id']})",
+                        flush=True,
+                    )
+                    return 0
+                rec_text = str(recovered_log["text"])
+                rec_tx = str(recovered_log["transaction_id"])
+                print(f"Logged earlier to your inbox: {rec_text[:80]} (receipt {rec_tx})", flush=True)
+                reconciled_note += f"Logged earlier: {rec_text[:80]} (receipt {rec_tx}). "
             if log_line is not None:
                 return record_log_line(root, state_dir, request, saved, log_line)
             if controller_message(request.user_message):
@@ -565,7 +638,7 @@ def handle_chat(
                 state_dir / "chats" / f"{request.key}.json"
             ).exists():
                 raise ChatRefusal("The saved conversation is unreadable. Type /reset to start it again.")
-            chat = start_turn(request, saved)
+            chat = start_turn(request, saved, provider_name=provider.name)
             binary = (find_binary or provider.discover_binary)()
             if binary is None:
                 raise ChatRefusal(f"{provider.name.capitalize()} CLI not found.")
@@ -613,12 +686,9 @@ def handle_chat(
 
             turns = private_directory(state_dir / "turns")
             stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
-            if provider is CODEX_PROVIDER:
-                status, answer = run_session_turn(root, cmd, env, prompt, stderr_path, on_thread)
-            else:
-                status, answer = run_session_turn(
-                    root, cmd, env, prompt, stderr_path, on_thread, provider=provider,
-                )
+            status, answer = run_session_turn(
+                root, cmd, env, prompt, stderr_path, on_thread, provider=provider,
+            )
             if status != 0:
                 detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 print(f"LearningOS: the {provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)

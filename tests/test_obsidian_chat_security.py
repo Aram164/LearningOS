@@ -57,7 +57,7 @@ def _record_fake_codex(monkeypatch, *, result=0):
         calls.append((argv, kwargs["input"]))
         return subprocess.CompletedProcess(argv, result)
 
-    def run_session(root, argv, env, prompt, stderr_path, on_thread):
+    def run_session(root, argv, env, prompt, stderr_path, on_thread, *, provider=None):
         calls.append((argv, prompt))
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()

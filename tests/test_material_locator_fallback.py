@@ -397,3 +397,66 @@ def test_the_actual_macos_var_alias_keeps_both_spellings_inside():
         assert resolve_symlinks_inside(alias, real / "file.pdf") == alias / "file.pdf"
         assert resolve_symlinks_inside(real, real / "alias-link.pdf") == real / "file.pdf"
         assert resolve_symlinks_inside(alias, alias / "real-link.pdf") == alias / "file.pdf"
+
+
+def test_scope_target_route_identity_matches_material_resolver(mini_repo: Path):
+    """PA-07: structural route file identity agrees with project_material_resource."""
+    from learning_os.store.materials.resolution import (
+        _route_file_identity,
+        parse_material_uri,
+        resolve_unit_scope_targets,
+    )
+
+    repo = _repo_with(
+        mini_repo,
+        DIR_SOURCE,
+        files=("source-demo-book/lecture-slides/10_testing.pdf",),
+    )
+
+    exact_route = {
+        "source_id": "source-demo-book",
+        "locator": "lecture-slides/10_testing.pdf",
+    }
+    selector_route = {
+        "source_id": "source-demo-book",
+        "locator": "lecture-slides/10_testing.pdf (48 pp.)",
+        "vault_path": "material://source-demo-book/lecture-slides/10_testing.pdf#page=12",
+    }
+    prose_route = {
+        "source_id": "source-demo-book",
+        "locator": "lecture-slides/10_testing.pdf, PDF pp. 5-9",
+    }
+
+    for route in (exact_route, selector_route, prose_route):
+        projected = project_material_resource(repo, route)
+        parsed = parse_material_uri(projected["material_uri"])
+        assert parsed is not None
+        assert _route_file_identity(repo, route) == (parsed[0], parsed[1])
+
+    # Unmounted exact files keep structural identity parity even when projection sees no bytes.
+    unmounted_route = {
+        "source_id": "source-demo-book",
+        "locator": "lecture-slides/11_unmounted.pdf (10 pp.)",
+    }
+    assert _route_file_identity(repo, unmounted_route) == (
+        "source-demo-book",
+        "source-demo-book/lecture-slides/11_unmounted.pdf",
+    )
+
+    # Multi-file ambiguous scope_sources still stay unresolved in inspect scope_targets.
+    ambiguous_targets = resolve_unit_scope_targets(repo, {
+        "id": "unit-demo-l01",
+        "scope_sources": [{
+            "source_id": "source-demo-book",
+            "authority": "slides",
+            "locator": "lecture-slides/10_testing.pdf; lecture-slides/11_unmounted.pdf",
+        }],
+    })
+    assert ambiguous_targets == [{
+        "source_id": "source-demo-book",
+        "locator": "lecture-slides/10_testing.pdf; lecture-slides/11_unmounted.pdf",
+        "route_ids": [],
+        "relpath": None,
+        "status": "unresolved",
+    }]
+

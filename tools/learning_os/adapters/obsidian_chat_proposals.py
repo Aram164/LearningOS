@@ -38,7 +38,6 @@ from learning_os.adapters.obsidian_chat_core import (
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     ChatProvider,
-    normalize_structured_answer,
 )
 from learning_os.app.check import check_refusal_message
 from learning_os.app.pipeline import preview_registered_operation
@@ -120,8 +119,6 @@ class ValidatedProposal:
 def decode_answer(
     raw: str, *, provider: ChatProvider = CODEX_PROVIDER,
 ) -> tuple[str, object]:
-    if provider is CODEX_PROVIDER:
-        return normalize_structured_answer(raw)
     return provider.normalize_answer(raw)
 
 
@@ -163,6 +160,8 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
         field_name = ".".join(str(part) for part in error.absolute_path) or "payload"
         raise ChatRefusal(f"The proposal has an invalid {field_name} field.")
 
+    if scope.ambiguities:
+        raise ChatRefusal("Resolve the ambiguous study scope first.")
     is_result = capability == "learner.stage-result.append"
     unit_id = str(payload["unit" if is_result else "unit_id"])
     stage_id = str(payload["stage" if is_result else "stage_id"])
@@ -182,6 +181,12 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
             or current.module_id != unit.module_id
             or not any(row.get("id") == stage_id for row in current.data.get("stages", []))):
         raise ChatRefusal("The stage is missing from the unit's current study map.")
+    if scope.module_id is not None and unit.module_id != scope.module_id:
+        raise ChatRefusal("The proposal targets a unit outside the resolved module scope.")
+    if scope.unit_id is not None and unit_id != scope.unit_id:
+        raise ChatRefusal("The proposal targets a different unit than the resolved study scope.")
+    if scope.stage_id is not None and stage_id != scope.stage_id:
+        raise ChatRefusal("The proposal targets a different stage than the resolved study scope.")
     if hint and hint.module != unit.module_id:
         raise ChatRefusal("The proposal does not match your marker.")
     if is_result:
@@ -292,9 +297,13 @@ def render_preview(
                 lines.append(f"… {len(note_lines) - 40} more lines")
         elif proposal.payload.get("replace"):
             diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), n=2, lineterm=""))
-            lines = [f"Replace stage note {label}", *diff[:60]]
-            if len(diff) > 60:
-                lines.append(f"… {len(diff) - 60} more diff lines")
+            lines = [f"Replace stage note {label}", *diff]
+            rendered_lines = "\n".join(lines).splitlines()
+            if len(diff) > 60 or len(rendered_lines) > 78:
+                raise ChatRefusal(
+                    "The replacement diff is too large to inspect completely in chat. "
+                    "Use the Review workflow instead."
+                )
         else:
             lines = [f"Append to stage note {label}", *old.splitlines()[-3:]]
             lines.extend("+ " + line for line in new[len(old):].splitlines())

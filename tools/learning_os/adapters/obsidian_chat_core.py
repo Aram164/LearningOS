@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
+from learning_os.store.diagnostics.resolver import matching_receipt as _resolver_matching_receipt
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.fs import sync_directory
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
@@ -94,12 +95,21 @@ class ChatMap:
     brief_sha256: str | None = None
     last_brief_inputs: dict[str, str] | None = None
     pending_proposal_id: str | None = None
+    provider: str | None = None
+    pending_log: dict[str, object] | None = None
     schema: str = _MAP_SCHEMA
 
     @classmethod
-    def new(cls, request: ChatRequest) -> ChatMap:
+    def new(cls, request: ChatRequest, *, provider: str | None = None) -> ChatMap:
         now = utc_now()
-        return cls(str(request.context.vault_path), request.chat_id, "creating", now, now)
+        return cls(
+            str(request.context.vault_path),
+            request.chat_id,
+            "creating",
+            now,
+            now,
+            provider=provider,
+        )
 
 
 @dataclass(frozen=True)
@@ -212,6 +222,24 @@ def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
             or not re.fullmatch(r"prop-[a-zA-Z0-9-]{1,100}", chat.pending_proposal_id)
         ):
             raise ValueError("invalid saved proposal")
+        if chat.provider is not None and (not isinstance(chat.provider, str) or not chat.provider.strip()):
+            raise ValueError("invalid saved provider")
+        if chat.pending_log is not None:
+            pending = chat.pending_log
+            turn_val = pending.get("turn") if isinstance(pending, dict) else None
+            if (
+                not isinstance(pending, dict)
+                or not isinstance(pending.get("key"), str)
+                or not pending["key"]
+                or not isinstance(pending.get("request_id"), str)
+                or not pending["request_id"]
+                or not isinstance(pending.get("text"), str)
+                or not pending["text"]
+                or not isinstance(turn_val, int)
+                or isinstance(turn_val, bool)
+                or turn_val <= 0
+            ):
+                raise ValueError("invalid pending log entry")
         return chat
     except (TypeError, ValueError):
         chat_event(state_dir, request.key, "map-corrupt")
@@ -509,6 +537,14 @@ def result_error(result: dict[str, object]) -> str:
     return "Core did not confirm the requested change."
 
 
+def find_committed_receipt(
+    root: Path, request_id: str, key: str,
+) -> dict[str, object] | None:
+    """Return the committed receipt matching ``(request_id, key)``, or None."""
+    receipts, _malformed = load_receipts(root)
+    return _resolver_matching_receipt(receipts, request_id, key)
+
+
 def matching_receipt(
     root: Path, result: dict[str, object], request_id: str, key: str,
 ) -> dict[str, object] | None:
@@ -516,6 +552,16 @@ def matching_receipt(
     path = result.get("receipt_path")
     if (result.get("ok") is not True or result.get("request_id") != request_id
             or result.get("idempotency_key") != key or not isinstance(transaction, str)
-            or not isinstance(path, str) or transaction not in receipt_index(root)[0]):
+            or not isinstance(path, str)):
+        return None
+    expected = (root / "operations" / "transactions" / f"{path_segment(transaction)}.yaml").resolve()
+    try:
+        reported = (root / path).resolve()
+    except (OSError, ValueError):
+        return None
+    if reported != expected or not expected.is_file():
+        return None
+    matched = find_committed_receipt(root, request_id, key)
+    if matched is None or matched.get("id") != transaction:
         return None
     return {"transaction_id": transaction, "receipt_path": path, "replayed": result.get("replayed") is True}

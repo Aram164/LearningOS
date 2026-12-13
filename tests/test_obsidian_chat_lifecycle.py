@@ -387,3 +387,302 @@ def test_reconcile_logs_corrupt_proposal_and_blocks_sandbox(mini_repo, tmp_path,
 
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
     assert handle_chat(root, _request(root, "yes ABCD", resume=True), lambda: "/fake/codex") == 0
+
+
+def test_provider_ownership_blocks_cross_provider_resumption(mini_repo, tmp_path, monkeypatch, capsys):
+    """PA-03: saved chats bind to their provider; two UUID providers cannot cross-resume."""
+    from uuid import UUID
+
+    from learning_os.adapters.obsidian_chat_provider import CODEX_PROVIDER
+
+    class _UuidProvider:
+        def __init__(self, name: str, session_id: str) -> None:
+            self.name = name
+            self._session_id = session_id
+
+        def discover_binary(self) -> str:
+            return f"/fake/{self.name}"
+
+        def load_config(self, root: Path) -> object:
+            return {"name": self.name}
+
+        def build_env(self, binary: str) -> dict[str, str]:
+            return {"LEARNINGOS_TEST_PROVIDER": self.name}
+
+        def build_argv(self, binary: str, root: Path, thread_id: str | None,
+                       schema_path: Path, web: bool) -> list[str]:
+            return [binary, "--thread", thread_id or "new"]
+
+        def is_valid_session_id(self, value: object) -> bool:
+            if not isinstance(value, str):
+                return False
+            try:
+                UUID(value)
+            except ValueError:
+                return False
+            return True
+
+        def read_events(self, stdout, deadline: float, on_session) -> str:
+            return ""
+
+        def normalize_answer(self, raw: str) -> tuple[str, object]:
+            data = json.loads(raw)
+            return str(data["answer_markdown"]), data.get("proposal")
+
+    root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
+    prov_a = _UuidProvider("provider-a", "11111111-1111-4111-8111-111111111111")
+    prov_b = _UuidProvider("provider-b", "22222222-2222-4222-8222-222222222222")
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+
+    seen: list[str] = []
+
+    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None):
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.touch()
+        seen.append(provider.name)
+        on_thread(getattr(provider, "_session_id", "33333333-3333-4333-8333-333333333333"))
+        return 0, json.dumps({"answer_markdown": f"Reply from {provider.name}", "proposal": None})
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_session)
+    assert handle_chat(root, _request(root, "Start with A"), provider=prov_a) == 0
+    capsys.readouterr()
+
+    # Provider B also validates UUIDs, so syntactic validation alone would not catch this mismatch.
+    assert handle_chat(root, _request(root, "Continue with B", resume=True), provider=prov_b) == 0
+    assert "This conversation uses provider-a, not provider-b" in capsys.readouterr().out
+    assert seen == ["provider-a"]
+
+    # /reset releases ownership so Provider B can start fresh in the same chat.
+    assert handle_chat(root, _request(root, "/reset", resume=True), provider=prov_b) == 0
+    capsys.readouterr()
+    assert handle_chat(root, _request(root, "Fresh turn with B", resume=True), provider=prov_b) == 0
+    capsys.readouterr()
+    assert seen == ["provider-a", "provider-b"]
+    chat_key = _request(root, "x").key
+    assert json.loads((state / "chats" / f"{chat_key}.json").read_bytes())["provider"] == "provider-b"
+
+    # Legacy Codex chat map without a recorded provider continues to resume on Codex and refuses prov_b.
+    chat_path = state / "chats" / f"{chat_key}.json"
+    legacy_payload = json.loads(chat_path.read_bytes())
+    legacy_payload.pop("provider", None)
+    legacy_payload["thread_id"] = "33333333-3333-4333-8333-333333333333"
+    chat_path.write_bytes(json.dumps(legacy_payload).encode())
+    assert handle_chat(root, _request(root, "Legacy with B", resume=True), provider=prov_b) == 0
+    assert "This conversation uses codex, not provider-b" in capsys.readouterr().out
+    assert handle_chat(
+        root, _request(root, "Legacy with Codex", resume=True),
+        lambda: "/fake/codex", provider=CODEX_PROVIDER,
+    ) == 0
+
+
+def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, capsys):
+    """PA-04: real subprocess execution with a non-Codex ChatProvider, session parser, and proposal."""
+    import os
+
+    root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
+    fake_bin = tmp_path / "alt-provider-cli"
+    fake_bin.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "assert 'CODEX_HOME' not in os.environ\n"
+        "_ = sys.stdin.read()\n"
+        "print(json.dumps({'event': 'session', 'id': 'alt-sess-001'}), flush=True)\n"
+        "payload = {'unit_id': 'unit-demo-l01', 'stage_id': 'stage-demo', 'status': 'complete'}\n"
+        "answer = {\n"
+        "    'answer_markdown': 'Alt provider prepared a checked update.',\n"
+        "    'proposal': {'capability': 'stage.progress.update', 'payload_json': json.dumps(payload), 'rationale': 'Done.'},\n"
+        "}\n"
+        "print(json.dumps({'event': 'final', 'body': json.dumps(answer)}), flush=True)\n",
+        encoding="utf-8",
+    )
+    fake_bin.chmod(0o700)
+
+    class _AltExecutableProvider:
+        name = "alt-cli"
+
+        def discover_binary(self) -> str:
+            return str(fake_bin)
+
+        def load_config(self, repo_root: Path) -> object:
+            return {"alt": True}
+
+        def build_env(self, binary: str) -> dict[str, str]:
+            return {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
+
+        def build_argv(self, binary: str, repo_root: Path, thread_id: str | None,
+                       schema_path: Path, web: bool) -> list[str]:
+            return [binary, "--session", thread_id or "fresh"]
+
+        def is_valid_session_id(self, value: object) -> bool:
+            return isinstance(value, str) and value.startswith("alt-sess-")
+
+        def read_events(self, stdout, deadline: float, on_session) -> str:
+            final_body = ""
+            for raw in stdout:
+                evt = json.loads(raw)
+                if evt.get("event") == "session":
+                    on_session(evt["id"])
+                elif evt.get("event") == "final":
+                    final_body = evt["body"]
+            return final_body
+
+        def normalize_answer(self, raw: str) -> tuple[str, object]:
+            data = json.loads(raw)
+            return str(data["answer_markdown"]), data["proposal"]
+
+    alt_provider = _AltExecutableProvider()
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    before, _ = receipt_index(root)
+    assert handle_chat(root, _request(root, "Mark stage-demo complete"), provider=alt_provider) == 0
+    out = capsys.readouterr().out
+    assert "Alt provider prepared a checked update." in out
+    code_match = re.search(r"yes ([A-Z2-9]{4})", out)
+    assert code_match, out
+
+    chat_key = _request(root, "x").key
+    saved = json.loads((state / "chats" / f"{chat_key}.json").read_bytes())
+    assert saved["provider"] == "alt-cli"
+    assert saved["thread_id"] == "alt-sess-001"
+
+    assert handle_chat(
+        root, _request(root, f"yes {code_match[1]}", resume=True),
+        lambda: pytest.fail("approval must not invoke provider"), provider=alt_provider,
+    ) == 0
+    after, _ = receipt_index(root)
+    assert len(after - before) == 1
+
+
+def test_matching_receipt_rejects_unrelated_transaction(mini_repo, tmp_path, monkeypatch, capsys):
+    """PA-06: matching_receipt checks authoritative receipt request_id/idempotency_key on disk."""
+    from learning_os.adapters.obsidian_chat_core import matching_receipt
+    from learning_os.store.receipt_chain import load_receipts
+
+    root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
+    assert handle_chat(root, _request(root, "log: First valid capture"), lambda: "/fake/codex") == 0
+    capsys.readouterr()
+
+    receipts, malformed = load_receipts(root)
+    assert not malformed
+    assert len(receipts) == 1
+    actual = receipts[0]
+    req_meta = actual["request"]
+    req_id = str(req_meta["request_id"])
+    idem_key = str(req_meta["idempotency_key"])
+    actual_rel = f"operations/transactions/{actual['id']}.yaml"
+    assert (root / actual_rel).is_file()
+
+    # Exact identity succeeds.
+    assert matching_receipt(
+        root,
+        {
+            "ok": True,
+            "transaction_id": actual["id"],
+            "receipt_path": actual_rel,
+            "request_id": req_id,
+            "idempotency_key": idem_key,
+        },
+        req_id,
+        idem_key,
+    ) is not None
+
+    # Response claiming an existing committed tx/receipt_path for a different request_id/key fails.
+    assert matching_receipt(
+        root,
+        {
+            "ok": True,
+            "transaction_id": actual["id"],
+            "receipt_path": actual_rel,
+            "request_id": "req-unrelated",
+            "idempotency_key": "key-unrelated",
+        },
+        "req-unrelated",
+        "key-unrelated",
+    ) is None
+
+    # Response supplying a mismatched receipt_path fails even with valid request_id/key.
+    assert matching_receipt(
+        root,
+        {
+            "ok": True,
+            "transaction_id": actual["id"],
+            "receipt_path": "operations/transactions/tx-wrong.yaml",
+            "request_id": req_id,
+            "idempotency_key": idem_key,
+        },
+        req_id,
+        idem_key,
+    ) is None
+
+
+def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_path, monkeypatch, capsys):
+    """PA-08: log: capture interrupted after commit reconciles without duplicating the receipt."""
+    root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
+    before, _ = receipt_index(root)
+    real_save_map = obsidian_chat.save_map
+    calls = 0
+
+    def crash_on_settle(sd, key, chat):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("simulated crash after capture commit before settlement")
+        real_save_map(sd, key, chat)
+
+    monkeypatch.setattr(obsidian_chat, "save_map", crash_on_settle)
+    req_log = _request(root, "log: Review bias-variance decomposition")
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        handle_chat(root, req_log, lambda: "/fake/codex")
+    capsys.readouterr()
+
+    after_commit, _ = receipt_index(root)
+    assert len(after_commit - before) == 1
+    saved_mid = json.loads((state / "chats" / f"{req_log.key}.json").read_bytes())
+    assert saved_mid["pending_log"]["text"] == "Review bias-variance decomposition"
+    assert saved_mid["turns"] == 0
+
+    # 1. Exact retry confirms the earlier capture without creating a duplicate receipt.
+    monkeypatch.setattr(obsidian_chat, "save_map", real_save_map)
+    assert handle_chat(root, _request(root, "log: Review bias-variance decomposition", resume=True),
+                       lambda: "/fake/codex") == 0
+    out_retry = capsys.readouterr().out
+    assert "Logged to your inbox: Review bias-variance decomposition" in out_retry
+    assert receipt_index(root)[0] == after_commit
+    saved_after = json.loads((state / "chats" / f"{req_log.key}.json").read_bytes())
+    assert saved_after["pending_log"] is None
+    assert saved_after["turns"] == 1
+
+    # 2. Follow-up question after an interrupted log: settles the pending capture, updates turns, and notes it.
+    req2 = ChatRequest(
+        "282dae00-bb5d-4c79-8a22-f09918f1613f", False, NONCE, "log: Second interrupted thought",
+        ChatContext(root, None, None, None, None),
+    )
+    calls = 0
+    monkeypatch.setattr(obsidian_chat, "save_map", crash_on_settle)
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        handle_chat(root, req2, lambda: "/fake/codex")
+    capsys.readouterr()
+    after_second, _ = receipt_index(root)
+    assert len(after_second - after_commit) == 1
+
+    monkeypatch.setattr(obsidian_chat, "save_map", real_save_map)
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    monkeypatch.setattr(
+        obsidian_chat, "run_session_turn",
+        lambda r, c, e, p, s, cb, *, provider=None: (
+            s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
+            cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
+            (0, json.dumps({"answer_markdown": "Here is your answer.", "proposal": None})),
+        )[-1],
+    )
+    followup = ChatRequest(
+        req2.chat_id, True, NONCE, "What next?", ChatContext(root, None, None, None, None),
+    )
+    assert handle_chat(root, followup, lambda: "/fake/codex") == 0
+    out_follow = capsys.readouterr().out
+    assert "Logged earlier to your inbox: Second interrupted thought" in out_follow
+    assert "Here is your answer." in out_follow
+    assert receipt_index(root)[0] == after_second
+    saved2 = json.loads((state / "chats" / f"{req2.key}.json").read_bytes())
+    assert saved2["pending_log"] is None
+    assert saved2["turns"] == 2
+

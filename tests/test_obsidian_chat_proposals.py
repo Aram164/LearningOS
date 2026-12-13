@@ -279,6 +279,92 @@ def test_plain_yes_cannot_approve_checked_stdout(tmp_path, capsys):
     assert load_proposal(state, proposal.proposal_id).state == "lapsed"
 
 
+def test_validate_proposal_refuses_ambiguous_or_conflicting_scopes(mini_repo):
+    """PA-01: ambiguous or conflicting resolved scopes cannot admit a proposal."""
+    from repo_builders import write_yaml
+
+    from learning_os.adapters.obsidian_chat import resolve_scope
+    from learning_os.adapters.obsidian_chat_core import ChatRefusal, Scope
+
+    add_curriculum(mini_repo)
+    root = mini_repo.resolve()
+    mod_demo = root / "curriculum/modules/module-demo"
+    write_yaml(mod_demo / "units/unit-demo-l02/unit.yaml", {
+        "id": "unit-demo-l02", "type": "unit", "module_id": "module-demo",
+        "kind": "lecture", "title": "Variance", "order": 2,
+        "scope": "Second lecture.", "status": "active",
+    })
+    write_yaml(root / "curriculum/modules/module-other/module.yaml", {
+        "id": "module-other", "type": "module", "kind": "academic",
+        "area_id": "program-bachelors", "institution": "HU Berlin",
+        "title": "Other Module", "semester": "sose-2026", "status": "enrolled",
+        "unit_order": ["unit-other-l01"], "source_map": "source-map.yaml",
+    })
+    write_yaml(root / "curriculum/modules/module-other/source-map.yaml", {
+        "type": "module-source-map", "module_id": "module-other", "sources": [],
+    })
+    write_yaml(root / "curriculum/modules/module-other/units/unit-other-l01/unit.yaml", {
+        "id": "unit-other-l01", "type": "unit", "module_id": "module-other",
+        "kind": "lecture", "title": "Other lecture", "order": 1,
+        "scope": "Other scope.", "status": "active",
+    })
+
+    multi_msg = "Compare unit-demo-l01 stage-demo with unit-demo-l02"
+    multi_scope = resolve_scope(root, None, multi_msg)
+    assert multi_scope.ambiguities
+    with pytest.raises(ChatRefusal, match="ambiguous study scope"):
+        validate_proposal(root, _proposed("stage.progress.update", {
+            "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete",
+        }), multi_scope, multi_msg)
+
+    conflict_msg = "In module-other mark unit-demo-l01 stage-demo complete"
+    conflict_scope = resolve_scope(root, None, conflict_msg)
+    assert conflict_scope.ambiguities
+    with pytest.raises(ChatRefusal, match="ambiguous study scope"):
+        validate_proposal(root, _proposed("stage.progress.update", {
+            "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete",
+        }), conflict_scope, conflict_msg)
+
+    clean_other_scope = Scope("stage", "module-other", "unit-other-l01", "stage-other", "named", ())
+    with pytest.raises(ChatRefusal, match="outside the resolved module scope"):
+        validate_proposal(root, _proposed("stage.progress.update", {
+            "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete",
+        }), clean_other_scope, "unit-demo-l01 stage-demo")
+
+    same_unit_other_stage = Scope("stage", "module-demo", "unit-demo-l01", "stage-other", "named", ())
+    with pytest.raises(ChatRefusal, match="different stage"):
+        validate_proposal(root, _proposed("stage.progress.update", {
+            "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete",
+        }), same_unit_other_stage, "unit-demo-l01 stage-demo")
+
+
+def test_truncated_destructive_note_replace_refuses_approval(mini_repo, tmp_path, capsys):
+    """PA-02: large destructive note replacements whose diff truncates cannot receive a code."""
+    from learning_os.adapters.obsidian_chat_core import ChatRefusal
+
+    add_curriculum(mini_repo)
+    root = mini_repo.resolve()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
+    note_path.write_text("\n".join(f"Old line {i}" for i in range(1, 81)) + "\n", encoding="utf-8")
+    new_text = "\n".join(f"New line {i}" for i in range(1, 81))
+
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    request = _request(root, "Replace the entire study note")
+    chat = replace(ChatMap.new(request), turns=1)
+    validated = validate_proposal(root, _proposed("stage.note.write", {
+        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": new_text, "replace": True,
+    }), SCOPE, request.user_message)
+
+    with pytest.raises(ChatRefusal, match="Review"):
+        check_and_seal(root, state, request, chat, validated)
+    out = capsys.readouterr().out
+    assert "LearningOS checked change" not in out
+    assert not re.search(r"yes [A-Z2-9]{4}", out)
+
+
+
 def test_log_line_files_one_capture_without_model(mini_repo, tmp_path, monkeypatch, capsys):
     """G-14: log: dictation files verbatim capture with zero model calls and idempotent replay."""
     subprocess.run(["git", "init", "-q", str(mini_repo)], check=True)
