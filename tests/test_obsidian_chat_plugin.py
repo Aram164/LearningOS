@@ -194,6 +194,30 @@ def test_patched_adapter_emits_protocol(plugin_fixture):
     assert len(payload["nonce"]) == 43
 
 
+def test_patched_adapter_prefers_repo_venv_python(plugin_fixture, tmp_path):
+    """P-6/macOS: spawn <repo>/.venv/bin/python when present so Obsidian skips system Python."""
+    if shutil.which("node") is None:
+        pytest.skip("node executable unavailable")
+    plugin_dir, _, _, _ = plugin_fixture
+    assert ocp.main(["install", "--plugin-dir", str(plugin_dir)]) == 0
+    repo_root = tmp_path / "vault"
+    venv_py = repo_root / ".venv" / "bin" / "python"
+    venv_py.parent.mkdir(parents=True)
+    venv_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    venv_py.chmod(0o755)
+    binary = repo_root / "tools" / "codex_obsidian.py"
+    proc = subprocess.run(
+        ["node", str(RUNNER), str(plugin_dir / "main.js"), "spawn"],
+        env=os.environ | {"LEARNINGOS_TEST_BINARY": str(binary)},
+        capture_output=True, text=True, check=True, timeout=15,
+    )
+    spawned = json.loads(proc.stdout)
+    assert spawned["command"] == str(venv_py)
+    assert spawned["args"] == [str(binary), "--protocol", "learningos-chat/1"]
+    payload = json.loads(spawned["stdinData"])
+    assert payload["protocol"] == "learningos-chat/1"
+
+
 @pytest.mark.parametrize("binary", [
     "/vault/tools/claude_obsidian.py",
     "/vault/tools/gemini_obsidian.py",

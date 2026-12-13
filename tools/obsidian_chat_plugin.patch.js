@@ -1,4 +1,5 @@
     if ((this.binaryName.split("/").pop() || "") === "codex_obsidian.py") {
+      const fs = require("fs"), path = require("path");
       const context = opts.context;
       const request = {
         protocol: "learningos-chat/1",
@@ -15,6 +16,20 @@
         },
         plugin: { version: "1.5.3", patch: "learningos-chat-patch/1" }
       };
-      return { command: this.binaryName, args: ["--protocol", "learningos-chat/1"],
-        stdinData: JSON.stringify(request) + "\n" };
+      const repoRoot = path.isAbsolute(this.binaryName)
+        ? path.dirname(path.dirname(path.resolve(this.binaryName)))
+        : context.vaultPath;
+      const venvPy = repoRoot ? path.join(repoRoot, ".venv", "bin", "python") : "";
+      let hasVenv = false;
+      if (venvPy) {
+        try {
+          hasVenv = fs.statSync(venvPy).isFile();
+          if (hasVenv) fs.accessSync(venvPy, fs.constants.X_OK);
+        } catch (_) { hasVenv = false; }
+      }
+      return {
+        command: hasVenv ? venvPy : this.binaryName,
+        args: hasVenv ? [this.binaryName, "--protocol", "learningos-chat/1"] : ["--protocol", "learningos-chat/1"],
+        stdinData: JSON.stringify(request) + "\n"
+      };
     }
