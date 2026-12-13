@@ -1231,14 +1231,31 @@ class ResearchStore:
             ).hexdigest()[:24]
             prov_evt = dict(runtime_provenance)
             prov_evt["recorded_at"] = moment_iso
+            caller_meta_doc = cast("Mapping[str, object]", obs_doc.get("caller_metadata") or {})
+            agent_label = str(caller_meta_doc.get("agent_label") or "")
+            task_ref = str(caller_meta_doc.get("task_ref") or "")
+            is_agent_actor = (
+                runtime_provenance.get("broker_profile") == "research"
+                or bool(agent_label)
+            )
+            evt_note = (
+                "agent-drafted, operator-approved"
+                if (
+                    agent_label.startswith("obsidian-chat:")
+                    and "operator-approved" in task_ref
+                    and runtime_provenance.get("channel") == "operator"
+                    and runtime_provenance.get("broker_profile") is None
+                )
+                else None
+            )
             evt_line: dict[str, object] = {
                 "schema_version": 1,
                 "event_id": evt_id,
                 "observation_id": obs_id,
                 "event_type": "created",
                 "occurred_at": moment_iso,
-                "actor_kind": "agent" if runtime_provenance.get("broker_profile") == "research" else "human",
-                "note": None,
+                "actor_kind": "agent" if is_agent_actor else "human",
+                "note": evt_note,
                 "target_obs_id": None,
                 "runtime_provenance": prov_evt,
                 "key": evt_id,
@@ -1314,6 +1331,74 @@ class ResearchStore:
             raise ResearchStoreError(f"cannot commit research capture: {exc}") from exc
 
         return response
+
+    def settlement_state(
+        self,
+        idempotency_key: str,
+        payload_sha256: str,
+    ) -> dict[str, object]:
+        """Inspect committed and pending-journal state without mutating disk or needing delegation."""
+        idem_rel = f"idempotency/{idempotency_key}.json"
+        try:
+            with self.locked(create=False, shared=True, recover=False) as present:
+                if not present:
+                    return {"settlement": "not-committed", "reason": "store-absent"}
+                pending_names = self._journal.pending_journal_names()
+                if pending_names:
+                    try:
+                        self.pending_transactions()
+                    except (ResearchStoreError, PrivateJournalError, OSError, ValueError) as exc:
+                        return {
+                            "settlement": "uncertain",
+                            "reason": f"corrupt pending journal: {exc}",
+                        }
+                    for name in pending_names:
+                        parsed = parse_strict_json_object(
+                            self._journal.read_file_bytes(self.root / ".journal" / name),
+                            source_label=f"journal {name}",
+                        )
+                        for op in cast("list[Mapping[str, object]]", parsed["operations"]):
+                            if op.get("path") == idem_rel:
+                                doc = parse_strict_json_object(
+                                    cast(str, op["data"]).encode("utf-8"),
+                                    source_label=idem_rel,
+                                )
+                                if doc.get("idempotency_key") != idempotency_key:
+                                    return {
+                                        "settlement": "uncertain",
+                                        "reason": f"pending journal {name} has mismatched idempotency_key",
+                                    }
+                                if doc.get("payload_sha256") != payload_sha256:
+                                    return {
+                                        "settlement": "conflict",
+                                        "reason": "pending-journal-conflict",
+                                        "journal": name,
+                                    }
+                                return {
+                                    "settlement": "committed-pending-recovery",
+                                    "reason": "pending-journal-unapplied",
+                                    "journal": name,
+                                }
+                record = self.read_idempotency(idempotency_key)
+                if record is not None:
+                    if record.get("payload_sha256") != payload_sha256:
+                        return {"settlement": "conflict", "reason": "idempotency-conflict"}
+                    resp = cast("dict[str, object]", record["response"])
+                    return {
+                        "settlement": "committed",
+                        "observation_id": resp.get("observation_id"),
+                        "response": resp,
+                    }
+                return {
+                    "settlement": "not-committed",
+                    "reason": (
+                        "no-record-with-other-pending-journals"
+                        if pending_names
+                        else "no-idempotency-record"
+                    ),
+                }
+        except (ResearchStoreError, PrivateJournalError, OSError, ValueError) as exc:
+            return {"settlement": "uncertain", "reason": f"{type(exc).__name__}: {exc}"}
 
 
 DELEGATION_RELPATH = "system/contracts/delegations/research-observer.yaml"

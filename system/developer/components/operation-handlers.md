@@ -17,7 +17,7 @@ Translate each operation family into read results or bounded write proposals.
 <!-- system-map:begin name=edges -->
 Depends on: `ai-delivery`, `backup`, `contracts`, `derived-store`, `diagnostics`, `domain`, `learner-derivations`, `legacy-archive`, `loading`, `masters-planning`, `materials`, `operation-pipeline`, `package-root`, `plan-gate`, `practice`, `projection`, `search`, `semantics`, `session-ledger`, `transactions`, `validation`.
 
-Used by: `operation-pipeline`.
+Used by: `cli-adapter`, `operation-pipeline`.
 <!-- system-map:end -->
 
 ## Invariants

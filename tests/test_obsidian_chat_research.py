@@ -108,7 +108,7 @@ def test_handle_chat_cleans_up_view_on_turn_failure(
     world = trm._setup_world(mini_repo)
     _install_codex_config(world)
     state_dir = tmp_path / "state"
-    monkeypatch.setenv("LOS_CHAT_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state_dir))
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     captured_leaves: list[Path] = []
 

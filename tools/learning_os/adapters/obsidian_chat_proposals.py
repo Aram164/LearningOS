@@ -12,8 +12,10 @@ import secrets
 import stat
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from learning_os.adapters.obsidian_chat_core import (
@@ -41,16 +43,32 @@ from learning_os.adapters.obsidian_chat_provider import (
     provider_gateway_channel,
     provider_request_id_prefix,
 )
+from learning_os.adapters.obsidian_chat_research import resolve_workspace_scope
 from learning_os.app.check import check_refusal_message
+from learning_os.app.handlers.research import prepare_capture_items
 from learning_os.app.pipeline import preview_registered_operation
 from learning_os.derive.learning_runtime import read_stage_results
 from learning_os.domain.codes import REVISION_CONFLICT, STALE_SNAPSHOT
-from learning_os.domain.failures import WriteRefused
+from learning_os.domain.failures import (
+    IdempotencyConflict,
+    NotFound,
+    OutOfScope,
+    StaleSnapshot,
+    ValidationFailed,
+    WriteRefused,
+)
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
 from learning_os.store.loader import load_repo
+from learning_os.store.materials.research_store import ResearchStore, ResearchStoreError
+from learning_os.store.private_journal import canonical_json_bytes
 
-ALLOWLIST = frozenset({"stage.progress.update", "learner.stage-result.append", "stage.note.write"})
+ALLOWLIST = frozenset({
+    "stage.progress.update",
+    "learner.stage-result.append",
+    "stage.note.write",
+    "research.capture",
+})
 _SCHEMAS = Path(__file__).with_suffix("")
 _HINTS = {"stage-progress": "stage.progress.update", "stage-note": "stage.note.write",
           "stage-result": "learner.stage-result.append"}
@@ -119,8 +137,9 @@ class ValidatedProposal:
     capability: str
     payload: dict[str, object]
     payload_sha256: str
-    unit_id: str
-    stage_id: str
+    unit_id: str | None = None
+    stage_id: str | None = None
+    preflight: dict[str, object] | None = None
 
 
 def decode_answer(
@@ -136,6 +155,74 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
             raise ValueError(f"duplicate proposal field: {key}")
         result[key] = value
     return result
+
+
+def _has_disallowed_file_or_ref(value: object) -> bool:
+    if isinstance(value, str):
+        return value.startswith("@")
+    if isinstance(value, list):
+        return any(_has_disallowed_file_or_ref(item) for item in value)
+    if isinstance(value, Mapping):
+        for k, v in value.items():
+            if isinstance(k, str) and (k.endswith("_file") or _has_disallowed_file_or_ref(v)):
+                return True
+    return False
+
+
+def _validate_research_capture_proposal(
+    root: Path,
+    payload: dict[str, object],
+    scope: Scope,
+    raw_input: str,
+) -> ValidatedProposal:
+    if scope.ambiguities:
+        raise ChatRefusal("Resolve the ambiguous study scope first.")
+    msg_ws, ws_conflict = resolve_workspace_scope(root, None, raw_input)
+    if ws_conflict is not None:
+        raise ChatRefusal(ws_conflict)
+    if msg_ws is not None and scope.workspace_id is not None and msg_ws != scope.workspace_id:
+        raise ChatRefusal("The research observation targets a different workspace than the resolved scope.")
+    effective_ws = scope.workspace_id or msg_ws
+
+    raw_items = (
+        [dict(cast("Mapping[str, object]", item)) for item in cast("list[object]", payload["items"])]
+        if "items" in payload
+        else [dict(payload)]
+    )
+    for item in raw_items:
+        item_ws = item.get("workspace_id")
+        if item_ws is not None and effective_ws is not None and item_ws != effective_ws:
+            raise ChatRefusal("The research observation targets a different workspace than the resolved scope.")
+        if item_ws is None:
+            if effective_ws is None:
+                raise ChatRefusal("Specify an active delegated workspace for this research observation.")
+            item["workspace_id"] = effective_ws
+
+    ws_filter = {effective_ws} if effective_ws is not None else None
+    try:
+        preflight = prepare_capture_items(
+            root,
+            {"items": raw_items},
+            channel="operator",
+            allowed_workspace_filter=ws_filter,
+        )
+    except (
+        WriteRefused,
+        NotFound,
+        OutOfScope,
+        ValidationFailed,
+        StaleSnapshot,
+        IdempotencyConflict,
+        ResearchStoreError,
+    ) as exc:
+        raise ChatRefusal(str(exc)) from exc
+
+    return ValidatedProposal(
+        "research.capture",
+        dict(cast("Mapping[str, object]", preflight["pinned_draft"])),
+        str(preflight["payload_sha256"]),
+        preflight=preflight,
+    )
 
 
 def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str) -> ValidatedProposal:
@@ -155,8 +242,11 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
         raise ChatRefusal("The proposal payload is malformed.") from exc
     if not isinstance(payload, dict):
         raise ChatRefusal("The proposal payload must be an object.")
-    if any(key.endswith(("_file", "_sha256")) or
-           (isinstance(value, str) and value.startswith("@")) for key, value in payload.items()):
+    if (
+        any(key.endswith(("_file", "_sha256")) or (isinstance(value, str) and value.startswith("@"))
+            for key, value in payload.items())
+        or _has_disallowed_file_or_ref(payload)
+    ):
         raise ChatRefusal("The proposal must use inline values for supported fields.")
     schema_path = _SCHEMAS / f"{capability}.schema.json"
     if not schema_path.is_file():
@@ -166,6 +256,9 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
     if error is not None:
         field_name = ".".join(str(part) for part in error.absolute_path) or "payload"
         raise ChatRefusal(f"The proposal has an invalid {field_name} field.")
+
+    if capability == "research.capture":
+        return _validate_research_capture_proposal(root, payload, scope, raw_input)
 
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
@@ -265,6 +358,7 @@ def render_preview(
         snapshot=snapshot,
         expected_revisions=record.get("expected_revisions", {}),
     )
+    assert validated.unit_id is not None and validated.stage_id is not None
     repo = load_repo(root)
     unit = repo.units[validated.unit_id]
     study_map = repo.study_maps[unit.data["current_study_map"]]
@@ -330,6 +424,117 @@ def render_preview(
     return "\n".join(body)
 
 
+def _render_research_capture_preview(
+    proposal: Proposal,
+    preflight: Mapping[str, object],
+) -> str:
+    """Render complete, non-truncated evidence-bound preview for R1 research capture."""
+    preview_items = cast("list[Mapping[str, object]]", preflight["preview_items"])
+    lines = [
+        f"Capture private research observation(s) (R1, {len(preview_items)} item(s))",
+        "Destination: Private research memory (R1; remains unpromoted and unchecked)",
+    ]
+    for idx, row in enumerate(preview_items, start=1):
+        meta = cast("Mapping[str, object]", row.get("caller_metadata") or {})
+        lines.append(
+            f"Item {idx}: workspace={row['workspace_id']} · provenance=agent-drafted "
+            f"({meta.get('agent_label', 'obsidian-chat')}), operator-approved ({meta.get('task_ref', proposal.proposal_id)})"
+        )
+        lines.append(f"  Statement: {row['statement']}")
+        lines.append(f"  Limitations: {row['limitations'] or '(none)'}")
+        conditions = cast("Mapping[str, object]", row.get("conditions") or {})
+        if conditions:
+            lines.append(f"  Conditions: {json.dumps(conditions, sort_keys=True, ensure_ascii=False)}")
+        concepts = cast("list[str]", row.get("concepts") or [])
+        lines.append(f"  Concepts: {', '.join(concepts) if concepts else '(none)'}")
+        if row.get("supersedes"):
+            lines.append(f"  Supersedes: {row['supersedes']}")
+        for a_idx, anchor in enumerate(cast("list[Mapping[str, object]]", row["anchors"]), start=1):
+            lines.append(
+                f"  Anchor {a_idx}: {anchor['source_id']} · {anchor['material_relpath']} "
+                f"(sha256:{str(anchor['material_sha256'])[:16]}…, manifest={anchor['manifest_status']}, "
+                f"check={anchor['status']} via {anchor['extractor']})"
+            )
+            lines.append(
+                f"    Type={anchor['evidence_type']} Locator={json.dumps(anchor['locator'], sort_keys=True, ensure_ascii=False)}"
+            )
+            ev_obj = dict(cast("Mapping[str, object]", anchor["evidence"]))
+            ev_obj.pop("quote_sha256", None)
+            lines.append(
+                f"    Evidence: {json.dumps(ev_obj, sort_keys=True, ensure_ascii=False)}"
+            )
+    lines.append(
+        "Core preflight: passed · writes private R1 store (zero canonical repo files) · "
+        f"payload sha256:{_research_payload_sha256(proposal.payload)[:16]}…"
+    )
+    return "\n".join(lines)
+
+
+def _research_payload_sha256(payload: Mapping[str, object]) -> str:
+    items_obj = payload.get("items")
+    if not isinstance(items_obj, list):
+        raise ValueError("capture draft missing items list")
+    return hashlib.sha256(canonical_json_bytes({"items": items_obj})).hexdigest()
+
+
+def _check_and_seal_research_capture(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    validated: ValidatedProposal,
+    provider: ChatProvider,
+) -> tuple[Proposal, str]:
+    proposal_id = f"prop-{request.key[:8]}-{chat.turns}-{uuid4().hex[:8]}"
+    base_items = [
+        dict(cast("Mapping[str, object]", item))
+        for item in cast("list[object]", validated.payload["items"])
+    ]
+    ws_filter = {str(item["workspace_id"]) for item in base_items}
+    final_items: list[dict[str, object]] = []
+    for item in base_items:
+        stamped = dict(item)
+        stamped["caller_metadata"] = {
+            "agent_label": f"obsidian-chat:{provider.name}",
+            "task_ref": f"proposal:{proposal_id}:operator-approved",
+        }
+        final_items.append(stamped)
+
+    preflight = prepare_capture_items(
+        root,
+        {"items": final_items},
+        channel="operator",
+        allowed_workspace_filter=ws_filter,
+    )
+    pinned_draft = dict(cast("Mapping[str, object]", preflight["pinned_draft"]))
+    proposal = Proposal(
+        proposal_id,
+        request.key,
+        request.chat_id,
+        str(root),
+        chat.turns,
+        validated.capability,
+        pinned_draft,
+        _sha(_json_bytes(pinned_draft)),
+        expected_snapshot=str(preflight["delegation_sha256"]),
+        request_id_prefix=provider_request_id_prefix(provider),
+        gateway_channel=provider_gateway_channel(provider),
+    )
+    proposal.save(state_dir, "drafted")
+    proposal.save(state_dir, "validated")
+    try:
+        payload_path = proposal.file(state_dir, "payload")
+        write_private(payload_path, _json_bytes(proposal.payload))
+        preview = _render_research_capture_preview(proposal, preflight)
+        proposal.preview_sha256 = _sha(preview.encode())
+        proposal.save(state_dir, "checked")
+    except (ChatRefusal, WriteRefused, OSError, ValueError) as exc:
+        proposal.error = str(exc)
+        proposal.save(state_dir, "failed")
+        raise ChatRefusal(proposal.error) from exc
+    return proposal, preview
+
+
 def check_and_seal(
     root: Path,
     state_dir: Path,
@@ -341,6 +546,21 @@ def check_and_seal(
 ) -> tuple[Proposal, str]:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
+    if validated.capability == "research.capture":
+        try:
+            return _check_and_seal_research_capture(
+                root, state_dir, request, chat, validated, provider,
+            )
+        except (
+            WriteRefused,
+            NotFound,
+            OutOfScope,
+            ValidationFailed,
+            StaleSnapshot,
+            IdempotencyConflict,
+            ResearchStoreError,
+        ) as exc:
+            raise ChatRefusal(str(exc)) from exc
     proposal = Proposal(
         f"prop-{request.key[:8]}-{chat.turns}-{uuid4().hex[:8]}",
         request.key, request.chat_id, str(root), chat.turns, validated.capability,
@@ -414,9 +634,84 @@ def present(state_dir: Path, proposal: Proposal, preview: str) -> None:
     proposal.save(state_dir, "presented")
 
 
+def _research_chat_session_id(chat_key: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", chat_key)[:58]
+    return f"chat-{cleaned}" if len(cleaned) >= 1 else "chat-session"
+
+
+def _submit_research_capture(root: Path, state_dir: Path, proposal: Proposal) -> None:
+    draft_path = proposal.file(state_dir, "payload")
+    try:
+        if draft_path.is_symlink() or not draft_path.is_file():
+            raise ValueError("missing or symlinked capture draft")
+        raw_bytes = draft_path.read_bytes()
+        draft_obj = json.loads(raw_bytes)
+        if not isinstance(draft_obj, Mapping):
+            raise ValueError("capture draft must be a JSON object")
+        r1_payload_sha = _research_payload_sha256(draft_obj)
+        expected_r1_sha = _research_payload_sha256(proposal.payload)
+        if r1_payload_sha != expected_r1_sha or _sha(raw_bytes) != proposal.payload_sha256:
+            raise ValueError("kept capture draft digest mismatch")
+    except (OSError, ValueError, TypeError):
+        proposal.error = "The kept capture draft changed."
+        proposal.save(state_dir, "failed")
+        return
+
+    store = ResearchStore(root)
+    pre_st = store.settlement_state(proposal.key, r1_payload_sha)
+    if pre_st["settlement"] == "committed":
+        proposal.receipt = dict(cast("Mapping[str, object]", pre_st["response"]))
+        proposal.save(state_dir, "committed")
+        return
+    if pre_st["settlement"] == "conflict":
+        proposal.error = "Idempotency conflict on private research capture."
+        proposal.save(state_dir, "failed")
+        return
+    if pre_st["settlement"] == "uncertain":
+        chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        return
+
+    proposal.save(state_dir, "submitting")
+    code = 1
+    result: dict[str, object] = {}
+    try:
+        code, result = gateway_result(root, "los.py", [
+            "research-capture",
+            "--draft", str(draft_path),
+            "--idempotency-key", proposal.key,
+            "--session", _research_chat_session_id(proposal.chat_key),
+            "--json",
+        ], timeout=120)
+    except subprocess.SubprocessError:
+        chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        result = {}
+
+    post_st = store.settlement_state(proposal.key, r1_payload_sha)
+    if post_st["settlement"] == "committed":
+        if code == 0 and result.get("status") == "captured":
+            proposal.receipt = result
+        else:
+            proposal.receipt = dict(cast("Mapping[str, object]", post_st["response"]))
+        proposal.save(state_dir, "committed")
+        return
+    if post_st["settlement"] == "committed-pending-recovery":
+        proposal.error = "Capture is written in R1's durable journal and awaits recovery."
+        chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        return
+    if post_st["settlement"] == "uncertain":
+        proposal.error = "Private research store settlement could not be confirmed."
+        chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        return
+    proposal.error = result_error(result) if result else str(post_st.get("reason") or "Capture was refused.")
+    proposal.save(state_dir, "failed")
+
+
 def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
+    if proposal.capability == "research.capture":
+        _submit_research_capture(root, state_dir, proposal)
+        return
     path = proposal.file(state_dir, "envelope")
     if path.is_symlink() or not path.is_file() or _sha(path.read_bytes()) != proposal.envelope_sha256:
         proposal.error = "The kept envelope changed."
@@ -474,6 +769,26 @@ def reconcile_all(root: Path, state_dir: Path, current_key: str) -> list[Proposa
     return committed_for_current
 
 
+def receipt_label(proposal: Proposal) -> str:
+    """Format a committed proposal's receipt or R1 observation summary."""
+    receipt = proposal.receipt or {}
+    if "transaction_id" in receipt:
+        return f"receipt {receipt['transaction_id']}"
+    if proposal.capability == "research.capture":
+        results = receipt.get("results")
+        if isinstance(results, list) and results:
+            obs_ids = [
+                str(r["observation_id"])
+                for r in results
+                if isinstance(r, Mapping) and isinstance(r.get("observation_id"), str)
+            ]
+            if obs_ids:
+                return f"private R1 observation {', '.join(obs_ids)}"
+        if isinstance(receipt.get("observation_id"), str):
+            return f"private R1 observation {receipt['observation_id']}"
+    return f"key {proposal.key}"
+
+
 def handle_reply(
     root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None,
 ) -> bool:
@@ -496,12 +811,12 @@ def handle_reply(
     )
     if code_attempt or normalized in _APPROVALS:
         if matches_code and proposal and proposal.state == "committed" and proposal.receipt:
-            print(f"That change was already applied (receipt {proposal.receipt['transaction_id']}).")
+            print(f"That change was already applied ({receipt_label(proposal)}).")
         elif matches_code and proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:
             proposal.save(state_dir, "approved")
             submit(root, state_dir, proposal)
             if proposal.state == "committed" and proposal.receipt:
-                print(f"Applied the checked change (receipt {proposal.receipt['transaction_id']}).")
+                print(f"Applied the checked change ({receipt_label(proposal)}).")
             else:
                 print(proposal.error or "Core has yet to confirm the approved change.")
         elif proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns:

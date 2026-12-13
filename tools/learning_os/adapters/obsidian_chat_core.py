@@ -565,7 +565,14 @@ def gateway_result(
         if isinstance(data, dict):
             result = data
         elif process.returncode:
-            result = {"error": {"message": process.stderr.strip()[-1800:] or "Core refused the request."}}
+            try:
+                err_data = json.loads(process.stderr) if process.stderr.strip() else None
+            except (ValueError, RecursionError):
+                err_data = None
+            if isinstance(err_data, dict):
+                result = err_data
+            else:
+                result = {"error": {"message": process.stderr.strip()[-1800:] or "Core refused the request."}}
     finally:
         changed = tree_diff(before, get_snapshot(root))
         missing = get_unreceipted(root, changed, receipts_before)

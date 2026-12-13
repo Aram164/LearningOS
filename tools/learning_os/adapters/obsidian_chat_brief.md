@@ -14,6 +14,7 @@ Allowed proposals and model payload fields
 - `stage.progress.update` takes `unit_id`, `stage_id`, `status`, and optional `progress_summary` and `progress_next`.
 - `learner.stage-result.append` takes `unit`, `stage`, `activity`, `result`, and optional `assistance` and `note`.
 - `stage.note.write` takes `unit_id`, `stage_id`, inline `text`, and optional `replace`.
+- `research.capture` saves private thesis findings to R1 (unpromoted until explicitly published); pass `statement`, `evidence` (source, material, pages, quote or numeric/table fields), optional `workspace_id`, `limitations`, `conditions`, `concepts`, and `supersedes`.
 
 For plan edits, direct Aram to Review. The controller handles approval itself.
 

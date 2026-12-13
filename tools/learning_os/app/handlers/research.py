@@ -39,6 +39,7 @@ from learning_os.store.contracts.gateway import (
     current_research_broker,
 )
 from learning_os.store.contracts.json_schema import validate_contract
+from learning_os.store.loader import load_repo
 from learning_os.store.materials.evidence_verify import (
     EvidenceVerifyError,
     PinnedMaterial,
@@ -462,48 +463,15 @@ def _committed_capture(
     return replay
 
 
-@register("research.capture", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
-def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
-    """Capture one or more verified research observations into private memory."""
-    if open_view(ctx.root) is not None:
-        raise OutOfScope(
-            "research.capture is unavailable inside a read-only research view",
-            site="research.capture.delegation-inactive",
-        )
-    now = observations.now()
-    broker = current_research_broker()
-    ingress, broker_profile, effective_channel, session_id = _identity_for_call(
-        ctx, broker, req.get("session")
-    )
-
-    delegation, delegation_sha, err_kind, err_msg = _read_delegation(
-        ctx.root, channel=effective_channel, now=now
-    )
-    if err_kind == "invalid":
-        raise OutOfScope(err_msg or "invalid delegation", site="research.capture.delegation-invalid")
-    if err_kind == "inactive":
-        raise OutOfScope(err_msg or "inactive delegation", site="research.capture.delegation-inactive")
-    assert delegation is not None and delegation_sha is not None
-
-    try:
-        raw_bytes = _load_capture_draft_bytes(req)
-    except WriteRefused as exc:
-        if exc.site is None:
-            raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
-        raise
-
-    max_bytes = cast(int, delegation["max_payload_bytes"])
-    if len(raw_bytes) > max_bytes:
-        raise WriteRefused(
-            f"research capture draft ({len(raw_bytes)} bytes) exceeds max_payload_bytes ({max_bytes})",
-            site="research.capture.bad-draft",
-        )
-
-    try:
-        draft_obj = parse_strict_json_object(raw_bytes, source_label="research draft")
-    except PrivateJournalError as exc:
-        raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
-
+def _validate_capture_draft_items(
+    repo: Repo,
+    draft_obj: Mapping[str, object],
+    delegation: Mapping[str, object],
+    *,
+    allowed_workspace_filter: set[str] | frozenset[str] | None = None,
+    cli_idem: object = None,
+) -> tuple[str | None, list[dict[str, object]], list[dict[str, object]], str, set[str]]:
+    """Validate draft shape and delegation bounds without side effects or material I/O."""
     forbidden_top = sorted(_FORBIDDEN_CALLER_KEYS & set(draft_obj))
     if forbidden_top:
         raise WriteRefused(
@@ -511,7 +479,6 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             site="research.capture.bad-draft",
         )
 
-    cli_idem = req.get("idempotency_key")
     draft_idem = draft_obj.get("idempotency_key")
     if cli_idem is not None and draft_idem is not None and cli_idem != draft_idem:
         raise WriteRefused(
@@ -535,12 +502,13 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                 f"batch draft contains unexpected top-level keys: {', '.join(extra_top)}",
                 site="research.capture.bad-draft",
             )
-        items_raw = draft_obj["items"]
-        if not isinstance(items_raw, list) or not items_raw:
+        raw_seq = draft_obj["items"]
+        if not isinstance(raw_seq, list) or not raw_seq:
             raise WriteRefused(
                 "batch draft 'items' must be a non-empty JSON array",
                 site="research.capture.bad-draft",
             )
+        items_raw = [dict(x) if isinstance(x, Mapping) else x for x in raw_seq]
     else:
         extra_top = sorted(set(draft_obj) - _SINGLE_DRAFT_KEYS)
         if extra_top:
@@ -557,10 +525,12 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             site="research.capture.batch-limit-exceeded",
         )
 
-    repo = ctx.repo()
-    allowed_workspaces = set(cast("list[str]", delegation["allowed_workspaces"]))
-    pinned_cache: dict[tuple[str, str, str | None], PinnedMaterial] = {}
-    prepared_items: list[dict[str, object]] = []
+    delegated_workspaces = set(cast("list[str]", delegation["allowed_workspaces"]))
+    allowed_workspaces = (
+        delegated_workspaces
+        if allowed_workspace_filter is None
+        else (delegated_workspaces & set(allowed_workspace_filter))
+    )
     validated_items: list[dict[str, object]] = []
 
     for idx, raw_item in enumerate(items_raw):
@@ -705,24 +675,30 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             "evidence": ev_specs,
         })
 
+    normalized_raw = [cast("dict[str, object]", dict(cast("Mapping[str, object]", item))) for item in items_raw]
     payload_sha256 = hashlib.sha256(
-        canonical_json_bytes({"items": items_raw})
+        canonical_json_bytes({"items": normalized_raw})
     ).hexdigest()
-    store = ResearchStore(ctx.root)
+    return idem_key, normalized_raw, validated_items, payload_sha256, allowed_workspaces
 
-    # An exact retry returns the committed outcome before any evidence is
-    # re-verified: the replay reports a historical commit, not a fresh
-    # assertion, so a source changed or unmounted since must not turn a
-    # successful write into an apparent failure. Authorization above
-    # (delegation, workspaces, batch limit) still applies to the retry.
-    if idem_key is not None:
-        replay = _committed_capture(ctx.root, store, idem_key, payload_sha256, allowed_workspaces)
-        if replay is not None:
-            return Result(replay)
 
-    for item in validated_items:
+def _verify_and_prepare_capture_items(
+    repo: Repo,
+    validated_items: Sequence[Mapping[str, object]],
+    items_raw: Sequence[Mapping[str, object]] | None = None,
+) -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
+    """Verify concepts and material evidence for validated capture items with zero writes."""
+    pinned_cache: dict[tuple[str, str, str | None], PinnedMaterial] = {}
+    prepared_items: list[dict[str, object]] = []
+    pinned_items: list[dict[str, object]] = []
+    preview_rows: list[dict[str, object]] = []
+
+    for idx, item in enumerate(validated_items):
         concept_ids = _resolve_concepts(repo, item["concepts"])
         prepared_anchors: list[dict[str, object]] = []
+        preview_anchors: list[dict[str, object]] = []
+        pinned_ev_list: list[dict[str, object]] = []
+
         for etype, ev, source_id, material_relpath, expected_sha in cast(
             "list[tuple[str, Mapping[str, object], str, str, str | None]]", item["evidence"]
         ):
@@ -751,12 +727,16 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             except EvidenceVerifyError as exc:
                 _raise_for_verify_error(exc)
 
-            # Confirm canonical helper agrees cleanly
             locator_check, evidence_check = canonical_anchor_payload(
                 evidence_type=etype,
                 spec=ev,
             )
             assert canonical_locator == locator_check and canonical_evidence == evidence_check
+
+            pinned_ev = dict(ev)
+            pinned_ev["material_relpath"] = pinned.canonical_relpath
+            pinned_ev["expected_material_sha256"] = pinned.sha256
+            pinned_ev_list.append(pinned_ev)
 
             prepared_anchors.append({
                 "source_id": source_id,
@@ -772,6 +752,23 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
                     "manifest_status_at_capture": pinned.manifest_status,
                 },
             })
+            preview_anchors.append({
+                "source_id": source_id,
+                "material_relpath": pinned.canonical_relpath,
+                "material_sha256": pinned.sha256,
+                "manifest_status": pinned.manifest_status,
+                "evidence_type": etype,
+                "locator": canonical_locator,
+                "evidence": canonical_evidence,
+                "status": anchor_status,
+                "extractor": extractor,
+            })
+
+        base_raw = dict(items_raw[idx]) if items_raw is not None else {
+            k: v for k, v in item.items() if k != "evidence" and v is not None
+        }
+        base_raw["evidence"] = pinned_ev_list
+        pinned_items.append(base_raw)
 
         prepared_items.append({
             "workspace_id": item["workspace_id"],
@@ -783,6 +780,160 @@ def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
             "caller_metadata": item["caller_metadata"],
             "anchors": prepared_anchors,
         })
+        preview_rows.append({
+            "workspace_id": item["workspace_id"],
+            "statement": normalize_ws(cast(str, item["statement"])),
+            "conditions": item["conditions"] or {},
+            "limitations": normalize_ws(cast(str, item["limitations"])),
+            "concepts": concept_ids,
+            "supersedes": item["supersedes"],
+            "caller_metadata": item["caller_metadata"] or {},
+            "anchors": preview_anchors,
+        })
+
+    return prepared_items, pinned_items, preview_rows
+
+
+def prepare_capture_items(
+    root: Path,
+    draft_obj: Mapping[str, object],
+    *,
+    channel: str = "operator",
+    now: dt.datetime | None = None,
+    allowed_workspace_filter: set[str] | frozenset[str] | None = None,
+) -> dict[str, object]:
+    """Side-effect-free preflight and material digest pinning for ``research.capture``."""
+    current_now = now if now is not None else observations.now()
+    delegation, delegation_sha, err_kind, err_msg = _read_delegation(
+        root, channel=channel, now=current_now
+    )
+    if err_kind == "invalid":
+        raise OutOfScope(err_msg or "invalid delegation", site="research.capture.delegation-invalid")
+    if err_kind == "inactive":
+        raise OutOfScope(err_msg or "inactive delegation", site="research.capture.delegation-inactive")
+    assert delegation is not None and delegation_sha is not None
+
+    repo = load_repo(root)
+    _, items_raw, validated_items, _unpinned_sha, allowed_workspaces = _validate_capture_draft_items(
+        repo,
+        draft_obj,
+        delegation,
+        allowed_workspace_filter=allowed_workspace_filter,
+    )
+    prepared_items, pinned_items, preview_rows = _verify_and_prepare_capture_items(
+        repo, validated_items, items_raw=items_raw
+    )
+    supersedes_targets = {
+        cast(str, item["supersedes"])
+        for item in validated_items
+        if item.get("supersedes") is not None
+    }
+    if supersedes_targets:
+        store = ResearchStore(root)
+        with store.locked(create=False, shared=True, recover=False) as present:
+            if not present:
+                first_missing = sorted(supersedes_targets)[0]
+                raise WriteRefused(
+                    f"supersedes targets unknown observation {first_missing!r}",
+                    site="research.capture.bad-draft",
+                )
+            if store.has_pending_journal():
+                raise ValidationFailed(
+                    "research store needs operator recovery first",
+                    site="research.capture.store-unavailable",
+                )
+            for sup_id in sorted(supersedes_targets):
+                sup_path = store.root / "observations" / f"{sup_id}.json"
+                if not sup_path.exists():
+                    raise WriteRefused(
+                        f"supersedes targets unknown observation {sup_id!r}",
+                        site="research.capture.bad-draft",
+                    )
+                superseded = store.read_observation(sup_id)
+                if superseded["workspace_id"] not in allowed_workspaces:
+                    raise OutOfScope(
+                        "supersedes targets an observation outside the delegated workspaces",
+                        site="research.capture.workspace-not-delegated",
+                    )
+
+    pinned_draft: dict[str, object] = {"items": pinned_items}
+    payload_sha256 = hashlib.sha256(canonical_json_bytes(pinned_draft)).hexdigest()
+    return {
+        "delegation_sha256": delegation_sha,
+        "allowed_workspaces": sorted(allowed_workspaces),
+        "max_per_batch": cast(int, delegation["max_per_batch"]),
+        "max_per_session": cast(int, delegation["max_per_session"]),
+        "max_occurrences_per_session": cast(int, delegation["max_occurrences_per_session"]),
+        "max_payload_bytes": cast(int, delegation["max_payload_bytes"]),
+        "pinned_draft": pinned_draft,
+        "payload_sha256": payload_sha256,
+        "prepared_items": prepared_items,
+        "preview_items": preview_rows,
+    }
+
+
+@register("research.capture", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
+def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Capture one or more verified research observations into private memory."""
+    if open_view(ctx.root) is not None:
+        raise OutOfScope(
+            "research.capture is unavailable inside a read-only research view",
+            site="research.capture.delegation-inactive",
+        )
+    now = observations.now()
+    broker = current_research_broker()
+    ingress, broker_profile, effective_channel, session_id = _identity_for_call(
+        ctx, broker, req.get("session")
+    )
+
+    delegation, delegation_sha, err_kind, err_msg = _read_delegation(
+        ctx.root, channel=effective_channel, now=now
+    )
+    if err_kind == "invalid":
+        raise OutOfScope(err_msg or "invalid delegation", site="research.capture.delegation-invalid")
+    if err_kind == "inactive":
+        raise OutOfScope(err_msg or "inactive delegation", site="research.capture.delegation-inactive")
+    assert delegation is not None and delegation_sha is not None
+
+    try:
+        raw_bytes = _load_capture_draft_bytes(req)
+    except WriteRefused as exc:
+        if exc.site is None:
+            raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
+        raise
+
+    max_bytes = cast(int, delegation["max_payload_bytes"])
+    if len(raw_bytes) > max_bytes:
+        raise WriteRefused(
+            f"research capture draft ({len(raw_bytes)} bytes) exceeds max_payload_bytes ({max_bytes})",
+            site="research.capture.bad-draft",
+        )
+
+    try:
+        draft_obj = parse_strict_json_object(raw_bytes, source_label="research draft")
+    except PrivateJournalError as exc:
+        raise WriteRefused(str(exc), site="research.capture.bad-draft") from exc
+
+    repo = ctx.repo()
+    idem_key, _, validated_items, payload_sha256, allowed_workspaces = _validate_capture_draft_items(
+        repo,
+        draft_obj,
+        delegation,
+        cli_idem=req.get("idempotency_key"),
+    )
+    store = ResearchStore(ctx.root)
+
+    # An exact retry returns the committed outcome before any evidence is
+    # re-verified: the replay reports a historical commit, not a fresh
+    # assertion, so a source changed or unmounted since must not turn a
+    # successful write into an apparent failure. Authorization above
+    # (delegation, workspaces, batch limit) still applies to the retry.
+    if idem_key is not None:
+        replay = _committed_capture(ctx.root, store, idem_key, payload_sha256, allowed_workspaces)
+        if replay is not None:
+            return Result(replay)
+
+    prepared_items, _, _ = _verify_and_prepare_capture_items(repo, validated_items)
 
     runtime_prov: dict[str, object] = {
         "ingress": ingress,

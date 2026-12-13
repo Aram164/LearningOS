@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "definitions": {
+    "anchor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source_id", "material_relpath", "evidence_type", "page_start", "page_end", "exact_quote"],
+          "properties": {
+            "source_id": {"type": "string", "minLength": 1},
+            "material_relpath": {"type": "string", "minLength": 1},
+            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "evidence_type": {"const": "text-quote"},
+            "page_start": {"type": "integer", "minimum": 1},
+            "page_end": {"type": "integer", "minimum": 1},
+            "exact_quote": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source_id", "material_relpath", "evidence_type", "page", "metric", "value_text"],
+          "properties": {
+            "source_id": {"type": "string", "minLength": 1},
+            "material_relpath": {"type": "string", "minLength": 1},
+            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "evidence_type": {"const": "numerical-observation"},
+            "page": {"type": "integer", "minimum": 1},
+            "metric": {"type": "string", "minLength": 1},
+            "value_text": {"type": "string", "minLength": 1},
+            "unit": {"type": ["string", "null"]},
+            "condition": {"type": ["string", "null"]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source_id", "material_relpath", "evidence_type", "page", "row_key", "column_key", "value_text"],
+          "properties": {
+            "source_id": {"type": "string", "minLength": 1},
+            "material_relpath": {"type": "string", "minLength": 1},
+            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "evidence_type": {"const": "table-observation"},
+            "page": {"type": "integer", "minimum": 1},
+            "table_label": {"type": ["string", "null"]},
+            "caption": {"type": ["string", "null"]},
+            "row_key": {"type": "string", "minLength": 1},
+            "column_key": {"type": "string", "minLength": 1},
+            "value_text": {"type": "string", "minLength": 1},
+            "unit": {"type": ["string", "null"]},
+            "dataset": {"type": ["string", "null"]},
+            "condition": {"type": ["string", "null"]}
+          }
+        }
+      ]
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["statement", "evidence"],
+      "properties": {
+        "workspace_id": {"type": "string", "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "statement": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "evidence": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/anchor"}},
+        "limitations": {"type": "string", "maxLength": 1200},
+        "concepts": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 1}},
+        "supersedes": {"type": ["string", "null"], "pattern": "^obs-[0-9a-f]{24}$"},
+        "conditions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dataset": {"type": "string", "maxLength": 240},
+            "split": {"type": "string", "maxLength": 160},
+            "model": {"type": "string", "maxLength": 160},
+            "budget": {"type": "string", "maxLength": 160},
+            "notes": {"type": "string", "maxLength": 600},
+            "assumptions": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {"type": "string", "minLength": 1, "maxLength": 300}
+            }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/definitions/item"}}
+      }
+    },
+    {"$ref": "#/definitions/item"}
+  ]
+}

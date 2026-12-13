@@ -86,6 +86,7 @@ from learning_os.adapters.obsidian_chat_core import (
 from learning_os.adapters.obsidian_chat_proposals import (
     finish_answer,
     handle_reply,
+    receipt_label,
     reconcile_all,
 )
 from learning_os.adapters.obsidian_chat_provider import (
@@ -723,7 +724,7 @@ def handle_chat(
             reconciled_note = ""
             if reconciled:
                 summary = "; ".join(
-                    f"{item.capability} (receipt {item.receipt['transaction_id']})"
+                    f"{item.capability} ({receipt_label(item)})"
                     for item in reconciled if item.receipt
                 )
                 if summary:
