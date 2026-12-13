@@ -497,3 +497,62 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
     assert handle_chat(root, _request(root, f"yes {match[1]}", resume=True), provider=StubProvider()) == 0
     assert "Applied the checked change" in capsys.readouterr().out
     assert run_los(root, "validate").returncode == 0
+
+
+@pytest.mark.parametrize(("case_name", "capability", "payload"), [
+    ("progress", "stage.progress.update", {
+        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "status": "complete",
+        "progress_summary": "Finished exercise 4", "progress_next": "Exercise 5",
+    }),
+    ("result", "learner.stage-result.append", {
+        "unit": SCOPE.unit_id, "stage": SCOPE.stage_id,
+        "activity": "Exercise 4", "result": "correct",
+    }),
+    ("note-create", "stage.note.write", {
+        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
+        "text": "Created note body",
+    }),
+    ("note-append", "stage.note.write", {
+        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
+        "text": "Appended note body",
+    }),
+    ("note-replace", "stage.note.write", {
+        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
+        "text": "Replaced note body", "replace": True,
+    }),
+])
+def test_preview_writes_match_check_proposal_writes(mini_repo, tmp_path, case_name, capability, payload):
+    """R3: preview_registered_operation writes agree with check_proposal writes across all capabilities."""
+    from learning_os.app.pipeline import preview_registered_operation
+
+    add_curriculum(mini_repo)
+    _make_modern_study_map(mini_repo)
+    root = mini_repo.resolve()
+    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
+    if case_name == "note-create":
+        note_path.unlink()
+    elif case_name in {"note-append", "note-replace"}:
+        note_path.write_text("Initial line\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    request = _request(root, f"Apply {case_name}")
+    chat = replace(ChatMap.new(request), turns=1)
+    validated = validate_proposal(root, _proposed(capability, payload), SCOPE, request.user_message)
+    proposal, _ = check_and_seal(root, state, request, chat, validated)
+
+    check_record = json.loads(proposal.file(state, "check").read_bytes())
+    _, preview_writes = preview_registered_operation(
+        root,
+        proposal.capability,
+        proposal.payload,
+        request_id=proposal.request_id,
+        idempotency_key=proposal.key,
+        channel="codex",
+        approval_kind="operator-approval",
+        snapshot=check_record["expected_snapshot"],
+        expected_revisions=check_record["expected_revisions"],
+    )
+    preview_rels = sorted(path.resolve().relative_to(root).as_posix() for path in preview_writes)
+    assert preview_rels == check_record["writes"]
+    assert all(isinstance(content, str) and content for content in preview_writes.values())
