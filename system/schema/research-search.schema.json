@@ -22,7 +22,8 @@
   "properties": {
     "schema_version": {"const": 1},
     "contract": {"const": "research-search-v1"},
-    "status": {"enum": ["ok", "recovery-required"]},
+    "status": {"enum": ["ok", "recovery-required", "delegation-inactive", "unavailable", "corrupt"]},
+    "reason": {"type": ["string", "null"]},
     "recovery_pending": {"type": "boolean"},
     "store_available": {"type": "boolean"},
     "remedy": {"type": ["string", "null"]},

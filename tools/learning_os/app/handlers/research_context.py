@@ -8,7 +8,10 @@ from typing import cast
 
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.claims import ref_status
-from learning_os.app.handlers.research import broker_delegation_scope, observation_rows
+from learning_os.app.handlers.research import (
+    broker_delegation_scope,
+    observation_rows_with_status,
+)
 from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.claim_epistemics import claim_status, inventory_freshness
@@ -19,6 +22,10 @@ from learning_os.domain.snapshot import Repo
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_research_broker
 from learning_os.store.materials.presentation import compact_coverage, compact_freshness
+from learning_os.store.materials.research_store import (
+    ResearchCorruptRecordError,
+    ResearchStoreError,
+)
 from learning_os.store.materials.search_index import (
     MAX_QUERY_TERMS,
     RetrievalMode,
@@ -144,10 +151,15 @@ def _observations(
     allowed_workspaces: set[str] | None,
     workspace: str | None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
-    state, rows, _, unreadable = observation_rows(
-        ctx, repo, allowed_workspaces=allowed_workspaces, ws_filter=workspace,
-        include_archived=False,
-    )
+    try:
+        state, reason, rows, _, unreadable = observation_rows_with_status(
+            ctx, repo, allowed_workspaces=allowed_workspaces, ws_filter=workspace,
+            include_archived=False,
+        )
+    except ResearchCorruptRecordError as exc:
+        state, reason, rows, unreadable = "corrupt", str(exc), [], 0
+    except ResearchStoreError as exc:
+        state, reason, rows, unreadable = "unavailable", str(exc), [], 0
     ranked: list[tuple[float, str, dict[str, object]]] = []
     for row in rows:
         text = " ".join([
@@ -167,7 +179,9 @@ def _observations(
         for _, _, row in ranked[:_LIMIT]
     ]
     return {
-        "store_available": state != "absent",
+        "store_available": state in {"available", "empty", "recovery-required"},
+        "store_state": state,
+        "store_reason": reason,
         "recovery_pending": state == "recovery-required",
         "unreadable_records": unreadable,
         "allowed_workspaces": sorted(allowed_workspaces) if allowed_workspaces is not None else None,

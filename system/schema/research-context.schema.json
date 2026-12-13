@@ -294,6 +294,7 @@
       "additionalProperties": false,
       "required": [
         "store_available",
+        "store_state",
         "recovery_pending",
         "unreadable_records",
         "allowed_workspaces",
@@ -303,6 +304,23 @@
       "properties": {
         "store_available": {
           "type": "boolean"
+        },
+        "store_state": {
+          "enum": [
+            "absent",
+            "empty",
+            "available",
+            "delegation-inactive",
+            "recovery-required",
+            "unavailable",
+            "corrupt"
+          ]
+        },
+        "store_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "recovery_pending": {
           "type": "boolean"

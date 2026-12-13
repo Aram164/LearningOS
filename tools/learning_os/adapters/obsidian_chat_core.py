@@ -131,6 +131,7 @@ class Scope:
     stage_id: str | None = None
     source: str = "default"
     ambiguities: tuple[str, ...] = ()
+    workspace_id: str | None = None
 
 
 TreeState = dict[str, str | None]

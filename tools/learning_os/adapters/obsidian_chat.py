@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -111,6 +112,12 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.adapters.obsidian_chat_provider import (
     codex_env as codex_env,
 )
+from learning_os.adapters.obsidian_chat_research import (
+    cleanup_research_view_leaf,
+    prepare_turn_research_view,
+    resolve_workspace_scope,
+    sweep_stale_research_views,
+)
 from learning_os.app.lock import (
     LOS_DEFER_RECOVERY_ENV,
     LOS_PROJECTION_REFRESH_ENV,
@@ -119,6 +126,8 @@ from learning_os.app.lock import (
 from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.loader import load_repo
+from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
+from learning_os.store.materials.semantic_model import model_dir
 
 _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
@@ -249,7 +258,7 @@ def _message_scope(repo: Repo, named: set[str]) -> Scope:
     return Scope("module", module, source="message")
 
 
-def resolve_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
+def _resolve_study_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
     named = named_ids(user_message)
     inherited = _UNIT_PATH.match(active_file_path or "")
     if not named and inherited is None:
@@ -277,6 +286,17 @@ def resolve_scope(root: Path, active_file_path: str | None, user_message: str = 
         return Scope("stage", module, unit_id, matches[0], "working-note")
     detail = ("Several stages use this note: " + ", ".join(sorted(matches)),) if matches else ()
     return Scope("unit", module, unit_id, source="path", ambiguities=detail)
+
+
+def resolve_scope(root: Path, active_file_path: str | None, user_message: str = "") -> Scope:
+    study_scope = _resolve_study_scope(root, active_file_path, user_message)
+    workspace_id, workspace_conflict = resolve_workspace_scope(root, active_file_path, user_message)
+    ambiguities = (
+        (*study_scope.ambiguities, workspace_conflict)
+        if workspace_conflict is not None
+        else study_scope.ambiguities
+    )
+    return replace(study_scope, workspace_id=workspace_id, ambiguities=ambiguities)
 
 
 @dataclass(frozen=True)
@@ -344,7 +364,11 @@ def _brief_inputs(
                 if active_file_path else "No note is open. Start with bootstrap --brief.")
     if active_file_path:
         evidence = evidence[:420] + ". If you are reading a PDF, name it."
-    ids = ", ".join(value[:100] for value in (scope.module_id, scope.unit_id, scope.stage_id) if value)
+    ids = ", ".join(
+        value[:100]
+        for value in (scope.module_id, scope.unit_id, scope.stage_id, scope.workspace_id)
+        if value
+    )
     ambiguity = " ".join(scope.ambiguities)[:380]
     return {
         "scope": " ".join(part for part in (f"{evidence} ({scope.source})", ids, ambiguity) if part),
@@ -785,41 +809,65 @@ def handle_chat(
             source_schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
             write_private(schema_path, source_schema.read_bytes())
             expected_thread = chat.thread_id
-            try:
-                if provider_config is not None:
-                    cmd = active_provider.build_argv(
-                        binary, root, expected_thread, schema_path, web, config=provider_config,
-                    )
-                else:
-                    cmd = active_provider.build_argv(
-                        binary, root, expected_thread, schema_path, web,
-                    )
-            except ProviderConfigError as exc:
-                raise ChatRefusal(str(exc)) from exc
-            chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
-            if expected_thread is None:
-                save_map(state_dir, request.key, chat)
-            saw_thread = False
-
-            def on_thread(thread_id: object) -> None:
-                nonlocal chat, saw_thread
-                if not active_provider.is_valid_session_id(thread_id):
-                    raise ChatRefusal(f"{active_provider.name.capitalize()} returned an invalid conversation id.")
-                if chat.thread_id and chat.thread_id != thread_id:
-                    chat_event(state_dir, request.key, "thread-mismatch")
-                    raise ChatRefusal(f"{active_provider.name.capitalize()} returned a different conversation. This answer was withheld.")
-                saw_thread = True
-                if chat.state == "creating":
-                    chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
-                    save_map(state_dir, request.key, chat)
-                    print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
-                          flush=True)
-
-            turns = private_directory(state_dir / "turns")
-            stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
-            status, answer = run_session_turn(
-                root, cmd, env, prompt, stderr_path, on_thread, provider=active_provider,
+            sweep_stale_research_views(state_dir)
+            leaf, owner_fd, _research_view = prepare_turn_research_view(
+                root, state_dir, request.key, scope=scope,
             )
+            turn_env = dict(env)
+            turn_env[RESEARCH_VIEW_ENV] = str(leaf)
+            extra_roots: list[Path] = [leaf]
+            semantic_dir = model_dir()
+            if not semantic_dir.is_symlink() and semantic_dir.is_dir():
+                extra_roots.append(semantic_dir)
+            supports_extra_roots = "extra_read_roots" in inspect.signature(active_provider.build_argv).parameters
+            try:
+                try:
+                    if provider_config is not None and supports_extra_roots:
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web,
+                            config=provider_config, extra_read_roots=tuple(extra_roots),
+                        )
+                    elif provider_config is not None:
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web, config=provider_config,
+                        )
+                    elif supports_extra_roots:
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web,
+                            extra_read_roots=tuple(extra_roots),
+                        )
+                    else:
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web,
+                        )
+                except ProviderConfigError as exc:
+                    raise ChatRefusal(str(exc)) from exc
+                chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
+                if expected_thread is None:
+                    save_map(state_dir, request.key, chat)
+                saw_thread = False
+
+                def on_thread(thread_id: object) -> None:
+                    nonlocal chat, saw_thread
+                    if not active_provider.is_valid_session_id(thread_id):
+                        raise ChatRefusal(f"{active_provider.name.capitalize()} returned an invalid conversation id.")
+                    if chat.thread_id and chat.thread_id != thread_id:
+                        chat_event(state_dir, request.key, "thread-mismatch")
+                        raise ChatRefusal(f"{active_provider.name.capitalize()} returned a different conversation. This answer was withheld.")
+                    saw_thread = True
+                    if chat.state == "creating":
+                        chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
+                        save_map(state_dir, request.key, chat)
+                        print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
+                              flush=True)
+
+                turns = private_directory(state_dir / "turns")
+                stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
+                status, answer = run_session_turn(
+                    root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
+                )
+            finally:
+                cleanup_research_view_leaf(leaf, owner_fd)
             if status != 0:
                 detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)

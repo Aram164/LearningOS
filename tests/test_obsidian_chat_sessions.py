@@ -147,20 +147,33 @@ def test_first_then_resumed_argv(vault, standin):
     assert b["argv"][:3] == ["exec", "resume", "--json"]
     assert a["thread"] == b["thread"] == chat["thread_id"]
     assert b["argv"][-2:] == [chat["thread_id"], "-"]
+    from learning_os.store.materials.semantic_model import model_dir
+
     roots = {":minimal", str(vault), str(vault.parent / "materials"),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev"}
+    semantic_dir = model_dir()
+    if not semantic_dir.is_symlink() and semantic_dir.is_dir():
+        roots.add(str(semantic_dir.resolve()))
     expected_fs = dict.fromkeys(roots, "read") | {
         "/private/tmp": "none",
         "/private/var/tmp": "none",
     }
+    view_prefix = str((state / "research-view" / first.key).resolve()) + "/turn-"
+    turn_leaves = []
     for call in (a, b):
         argv = call["argv"]
         settings = tomllib.loads("\n".join(argv[i + 1] for i, a in enumerate(argv) if a == "-c"))
         assert "sandbox_mode" not in settings
         assert settings["default_permissions"] == "phase-a"
-        assert settings["permissions"] == {"phase-a": {
-            "filesystem": expected_fs, "network": {"enabled": False},
-        }}
+        assert settings["permissions"]["phase-a"]["network"] == {"enabled": False}
+        fs_map = dict(settings["permissions"]["phase-a"]["filesystem"])
+        leaf_entries = [k for k in fs_map if k.startswith(view_prefix)]
+        assert len(leaf_entries) == 1
+        assert re.fullmatch(r"turn-[0-9a-f]{32}", Path(leaf_entries[0]).name)
+        assert fs_map.pop(leaf_entries[0]) == "read"
+        turn_leaves.append(leaf_entries[0])
+        assert fs_map == expected_fs
+        assert not Path(leaf_entries[0]).exists()
         assert 'approval_policy="never"' in call["argv"]
         assert "--last" not in call["argv"]
         assert "--ignore-user-config" in call["argv"]
@@ -169,8 +182,10 @@ def test_first_then_resumed_argv(vault, standin):
         assert set(obsidian_chat.DEPUTY_FEATURES) <= set(call["argv"])
         # macOS may add this locale marker during exec.
         assert set(call["env"]) - {"__CF_USER_TEXT_ENCODING"} <= {
-            "HOME", "PATH", "LANG", "TERM", "TMPDIR", "USER", "LOGNAME",
+            "HOME", "PATH", "LANG", "TERM", "TMPDIR", "USER", "LOGNAME", "LOS_RESEARCH_VIEW",
         }
+        assert "LOS_RESEARCH_VIEW" in call["env"]
+    assert len(set(turn_leaves)) == 2
 
 
 def test_resume_unknown_or_creating_is_refused(vault, standin):

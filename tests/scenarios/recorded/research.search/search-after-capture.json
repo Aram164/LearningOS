@@ -71,7 +71,7 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":1,\"contract\":\"research-search-v1\",\"status\":\"ok\",\"recovery_pending\":false,\"store_available\":true,\"remedy\":null,\"total_matched\":1,\"returned\":1,\"has_more\":false,\"observations_sha256\":\"986b296607c9085f6fbac25f16360bf69b9021f320f8169c65f077fbd9382efe\",\"coverage\":{\"index_basis\":\"live-scan\",\"excluded_archived_count\":0,\"unreadable_records\":0},\"hits\":[{\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"statement\":\"A9 search target statement.\",\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"material_freshness\":\"current\",\"anchor_statuses\":[\"text-matched\"],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"lifecycle_state\":\"active\",\"canonical_status\":\"unpromoted\",\"concepts\":[\"concept-expected-value\"],\"created_at\":\"2026-12-11T11:00:00Z\",\"snippet_locator\":\"physical p. 1\"}]}\n",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-search-v1\",\"status\":\"ok\",\"reason\":null,\"recovery_pending\":false,\"store_available\":true,\"remedy\":null,\"total_matched\":1,\"returned\":1,\"has_more\":false,\"observations_sha256\":\"986b296607c9085f6fbac25f16360bf69b9021f320f8169c65f077fbd9382efe\",\"coverage\":{\"index_basis\":\"live-scan\",\"excluded_archived_count\":0,\"unreadable_records\":0},\"hits\":[{\"observation_id\":\"obs-a35b16308d59e2fa683194c1\",\"statement\":\"A9 search target statement.\",\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"material_freshness\":\"current\",\"anchor_statuses\":[\"text-matched\"],\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"lifecycle_state\":\"active\",\"canonical_status\":\"unpromoted\",\"concepts\":[\"concept-expected-value\"],\"created_at\":\"2026-12-11T11:00:00Z\",\"snippet_locator\":\"physical p. 1\"}]}\n",
       "stdout_json": {
         "contract": "research-search-v1",
         "coverage": {
@@ -104,6 +104,7 @@
           }
         ],
         "observations_sha256": "986b296607c9085f6fbac25f16360bf69b9021f320f8169c65f077fbd9382efe",
+        "reason": null,
         "recovery_pending": false,
         "remedy": null,
         "returned": 1,

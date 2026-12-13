@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Protocol, TypeGuard
@@ -74,6 +74,7 @@ class ChatProvider(Protocol):
         web: bool = False,
         *,
         config: ProviderConfig | None = None,
+        extra_read_roots: Sequence[Path] = (),
     ) -> list[str]:
         """Build the provider command argv (must enforce inherited OS sandbox where supported)."""
         ...
@@ -162,6 +163,34 @@ def codex_env(binary: str) -> dict[str, str]:
     }
 
 
+_FORBIDDEN_EXTRA_READ_ROOTS = frozenset({
+    "/",
+    "/private",
+    "/private/tmp",
+    "/tmp",
+    "/private/var",
+    "/private/var/tmp",
+    "/var",
+    "/var/tmp",
+})
+
+
+def _extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:
+    """Validate and deduplicate additional Seatbelt read-only directories."""
+    seen = set(existing_roots)
+    home = Path.home().resolve()
+    out: list[str] = []
+    for candidate in extra_read_roots:
+        resolved = Path(candidate).resolve()
+        rendered = str(resolved)
+        if rendered in _FORBIDDEN_EXTRA_READ_ROOTS or resolved == home:
+            raise ProviderConfigError(f"Refusing broad read root in sandbox profile: {rendered}")
+        if rendered not in seen:
+            seen.add(rendered)
+            out.append(rendered)
+    return out
+
+
 def codex_argv(
     binary: str,
     root: Path,
@@ -170,14 +199,19 @@ def codex_argv(
     web: bool = False,
     *,
     config: ProviderConfig | None = None,
+    extra_read_roots: Sequence[Path] = (),
 ) -> list[str]:
     """Build read-only Codex exec / exec resume argv with disabled deputy features."""
     resolved = load_codex_config(root) if config is None else config
     web_mode = "live" if web else "disabled"
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
+    extra_paths = _extra_read_paths(extra_read_roots, roots)
     denied = ("/private/tmp", "/private/var/tmp")
-    entries = [(path, "read") for path in roots] + [(path, "none") for path in denied]
+    entries = (
+        [(path, "read") for path in (*roots, *extra_paths)]
+        + [(path, "none") for path in denied]
+    )
     reads = ", ".join(
         f'{json.dumps(path, ensure_ascii=False)}={json.dumps(mode)}'
         for path, mode in entries
@@ -268,8 +302,17 @@ class CodexProvider:
         web: bool = False,
         *,
         config: ProviderConfig | None = None,
+        extra_read_roots: Sequence[Path] = (),
     ) -> list[str]:
-        return codex_argv(binary, root, session_id, schema_path, web=web, config=config)
+        return codex_argv(
+            binary,
+            root,
+            session_id,
+            schema_path,
+            web=web,
+            config=config,
+            extra_read_roots=extra_read_roots,
+        )
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:
         return is_valid_codex_thread_id(value)

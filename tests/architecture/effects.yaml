@@ -64,6 +64,12 @@
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
+"tools/learning_os/adapters/obsidian_chat_research.py":
+  effect: operational
+  destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Manages locked turn-scoped research-view leaf directories and owner locks."
+  witness: runtime
+
 "tools/obsidian_chat_plugin.py":
   effect: operational
   destinations: ["<EXPLICIT_OUT_DIR>/**"]
@@ -377,6 +383,12 @@
   destinations: ["../reading-memory/**"]
   reason: "Shared authority-constrained atomic journal persistence for ../reading-memory/."
   witness: external
+
+"tools/learning_os/store/materials/research_view.py":
+  effect: operational
+  destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Materializes and verifies immutable turn-scoped private research-view projections."
+  witness: runtime
 
 "tools/learning_os/store/materials/search_index.py":
   effect: cache

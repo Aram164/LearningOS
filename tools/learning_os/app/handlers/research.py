@@ -13,15 +13,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import os
-import stat
 import sys
 from collections.abc import Mapping, Sequence
-from datetime import date
 from pathlib import Path
 from typing import cast
-
-import yaml
 
 from learning_os.app.context import OpContext
 from learning_os.app.gateway import read_content_bound_file
@@ -44,7 +39,6 @@ from learning_os.store.contracts.gateway import (
     current_research_broker,
 )
 from learning_os.store.contracts.json_schema import validate_contract
-from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.evidence_verify import (
     EvidenceVerifyError,
     PinnedMaterial,
@@ -73,31 +67,20 @@ from learning_os.store.materials.research_store import (
     canonical_anchor_payload,
     derive_lifecycle_state,
     normalize_ws,
+    read_research_delegation,
     valid_idempotency_key,
     valid_session_id,
 )
+from learning_os.store.materials.research_store import (
+    DELEGATION_RELPATH as DELEGATION_RELPATH,
+)
+from learning_os.store.materials.research_view import open_view
 from learning_os.store.private_journal import (
     PrivateJournalError,
     canonical_json_bytes,
     parse_strict_json_object,
 )
 
-DELEGATION_RELPATH = "system/contracts/delegations/research-observer.yaml"
-_DELEGATION_KEYS = frozenset({
-    "schema_version",
-    "delegate",
-    "granted_by",
-    "granted",
-    "expires",
-    "status",
-    "capability",
-    "allowed_channels",
-    "allowed_workspaces",
-    "max_per_batch",
-    "max_per_session",
-    "max_occurrences_per_session",
-    "max_payload_bytes",
-})
 _FORBIDDEN_CALLER_KEYS = frozenset({
     "runtime_provenance",
     "claim_support",
@@ -204,83 +187,7 @@ def _read_delegation(
     now: dt.datetime,
 ) -> tuple[dict[str, object] | None, str | None, str | None, str | None]:
     """Load and validate ``research-observer.yaml`` -> ``(policy, sha256, err_kind, err_msg)``."""
-    path = root / DELEGATION_RELPATH
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return None, None, "invalid", f"research delegation missing: {DELEGATION_RELPATH}"
-    except OSError as exc:
-        return None, None, "invalid", f"research delegation unreadable: {exc}"
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        return None, None, "invalid", f"research delegation must be a regular non-symlink file: {DELEGATION_RELPATH}"
-
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError as exc:
-        return None, None, "invalid", f"cannot open research delegation: {exc}"
-    try:
-        chunks: list[bytes] = []
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-        raw = b"".join(chunks)
-    finally:
-        os.close(fd)
-
-    try:
-        data = yaml.load(raw.decode("utf-8"), Loader=UniqueKeySafeLoader)
-    except (UnicodeDecodeError, yaml.YAMLError) as exc:
-        return None, None, "invalid", f"research delegation is malformed YAML: {exc}"
-
-    if not isinstance(data, dict) or set(data) != _DELEGATION_KEYS:
-        return None, None, "invalid", f"{DELEGATION_RELPATH} does not declare the exact delegation fields"
-    if (
-        type(data.get("schema_version")) is not int
-        or data["schema_version"] != 1
-        or data.get("delegate") != "research-observer"
-        or data.get("capability") != "research.capture"
-        or not isinstance(data.get("granted_by"), str)
-        or not data["granted_by"].strip()
-        or type(data.get("granted")) is not date
-        or type(data.get("expires")) is not date
-        or not isinstance(data.get("status"), str)
-    ):
-        return None, None, "invalid", f"{DELEGATION_RELPATH} has malformed delegation metadata"
-
-    for int_key, min_val in (
-        ("max_per_batch", 1),
-        ("max_per_session", 1),
-        ("max_occurrences_per_session", 0),
-        ("max_payload_bytes", 1024),
-    ):
-        val = data.get(int_key)
-        if type(val) is not int or val < min_val:
-            return None, None, "invalid", f"{DELEGATION_RELPATH} invalid {int_key}: {val!r}"
-
-    channels = data.get("allowed_channels")
-    workspaces = data.get("allowed_workspaces")
-    if (
-        not isinstance(channels, list)
-        or not channels
-        or not all(isinstance(c, str) and c for c in channels)
-        or not isinstance(workspaces, list)
-        or not all(isinstance(w, str) and w for w in workspaces)
-    ):
-        return None, None, "invalid", f"{DELEGATION_RELPATH} has invalid allowed_channels or allowed_workspaces"
-
-    if data["status"] != "active":
-        return None, None, "inactive", f"research delegation status is {data['status']!r}"
-    today = now.date()
-    granted = cast(date, data["granted"])
-    expires = cast(date, data["expires"])
-    if not granted <= today <= expires:
-        return None, None, "inactive", f"research delegation active window {granted}..{expires} excludes {today}"
-    if channel not in channels:
-        return None, None, "inactive", f"channel {channel!r} is not permitted by research delegation"
-
-    return {str(k): v for k, v in data.items()}, hashlib.sha256(raw).hexdigest(), None, None
+    return read_research_delegation(root, channel=channel, now=now)
 
 
 def _identity_for_call(
@@ -558,6 +465,11 @@ def _committed_capture(
 @register("research.capture", kind="command", lock="shared", effects=OperationEffects.PRIVATE_MEMORY_WRITE)
 def research_capture(ctx: OpContext, req: dict[str, object]) -> Result:
     """Capture one or more verified research observations into private memory."""
+    if open_view(ctx.root) is not None:
+        raise OutOfScope(
+            "research.capture is unavailable inside a read-only research view",
+            site="research.capture.delegation-inactive",
+        )
     now = observations.now()
     broker = current_research_broker()
     ingress, broker_profile, effective_channel, session_id = _identity_for_call(
@@ -921,44 +833,89 @@ def broker_delegation_scope(
     now: dt.datetime,
     denied_site: str,
 ) -> set[str] | None:
-    """When invoked via restricted ``research`` broker, return active ``allowed_workspaces``."""
-    if broker is None:
-        return None
-    delegation, _, err_kind, err_msg = _read_delegation(
-        root, channel=broker.channel, now=now
-    )
-    if err_kind is not None or delegation is None:
-        raise OutOfScope(err_msg or "research delegation unavailable", site=denied_site)
-    return set(cast("list[str]", delegation["allowed_workspaces"]))
+    """When invoked via restricted ``research`` broker or view, return active ``allowed_workspaces``."""
+    view = open_view(root)
+    broker_scope: set[str] | None = None
+    if broker is not None:
+        delegation, _, err_kind, err_msg = _read_delegation(
+            root, channel=broker.channel, now=now
+        )
+        if err_kind is not None or delegation is None:
+            raise OutOfScope(err_msg or "research delegation unavailable", site=denied_site)
+        broker_scope = set(cast("list[str]", delegation["allowed_workspaces"]))
+    if view is not None:
+        if view.state in {"absent", "recovery-required", "unavailable", "corrupt"} and broker is None:
+            return broker_scope
+        view_scope = set(view.allowed_workspaces)
+        return view_scope if broker_scope is None else (broker_scope & view_scope)
+    return broker_scope
 
 
-def observation_rows(
+def observation_rows_with_status(
     ctx: OpContext,
     repo: Repo,
     *,
     allowed_workspaces: set[str] | None,
     ws_filter: object,
     include_archived: bool,
-) -> tuple[str, list[dict[str, object]], int, int]:
-    """Read scoped observations and their shared status without recovering or writing."""
-    store = ResearchStore(ctx.root)
-    with store.locked(create=False, shared=True, recover=False) as present:
-        if not present:
-            return "absent", [], 0, 0
-        if store.has_pending_journal():
-            return "recovery-required", [], 0, 0
-        obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
+) -> tuple[str, str | None, list[dict[str, object]], int, int]:
+    """Read scoped observations and explicit store state/reason without writing."""
+    view = open_view(ctx.root)
+    state_reason: str | None = None
+    effective_allowed = allowed_workspaces
+    if view is not None:
+        if view.state in {
+            "absent",
+            "delegation-inactive",
+            "recovery-required",
+            "unavailable",
+            "corrupt",
+        }:
+            return view.state, view.reason, [], 0, view.unreadable_source_records
+        if view.state == "empty":
+            return "empty", view.reason, [], 0, view.unreadable_source_records
+        view_allowed = set(view.allowed_workspaces)
+        effective_allowed = (
+            view_allowed if effective_allowed is None else (effective_allowed & view_allowed)
+        )
+        store = view.open_store(ctx.root)
+        try:
+            with store.locked(create=False, shared=True, recover=False) as present:
+                if not present:
+                    return "corrupt", "materialized research view directory missing", [], 0, 0
+                obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
+        except ResearchCorruptRecordError as exc:
+            return "corrupt", str(exc), [], 0, 0
+        except ResearchStoreError as exc:
+            return "unavailable", str(exc), [], 0, 0
+        state_reason = view.reason
+    else:
+        store = ResearchStore(ctx.root)
+        with store.locked(create=False, shared=True, recover=False) as present:
+            if not present:
+                return "absent", None, [], 0, 0
+            if store.has_pending_journal():
+                return (
+                    "recovery-required",
+                    "pending uncommitted research journal requires recovery",
+                    [],
+                    0,
+                    0,
+                )
+            obs_list, anchors_by_id, lifecycle_by_obs, unreadable = store.scan_observations()
 
     links_map = _canonical_obs_links(repo)
     freshness_cache: dict[str, str] = {}
     rows: list[dict[str, object]] = []
     excluded_archived = 0
+    scoped_present = False
 
     for obs in obs_list:
         obs_id = cast(str, obs["observation_id"])
         workspace_id = cast(str, obs["workspace_id"])
-        if allowed_workspaces is not None and workspace_id not in allowed_workspaces:
+        if effective_allowed is not None and workspace_id not in effective_allowed:
             continue
+        scoped_present = True
         if ws_filter is not None and workspace_id != ws_filter:
             continue
 
@@ -1006,7 +963,37 @@ def observation_rows(
             "_limitations": obs["limitations"],
         })
 
-    return "ok", rows, excluded_archived, unreadable
+    if scoped_present:
+        return "available", state_reason, rows, excluded_archived, unreadable
+    if unreadable > 0:
+        return (
+            "corrupt",
+            f"{unreadable} corrupt or unreadable source record(s)",
+            [],
+            0,
+            unreadable,
+        )
+    return "empty", state_reason, [], 0, 0
+
+
+def observation_rows(
+    ctx: OpContext,
+    repo: Repo,
+    *,
+    allowed_workspaces: set[str] | None,
+    ws_filter: object,
+    include_archived: bool,
+) -> tuple[str, list[dict[str, object]], int, int]:
+    """Read scoped observations and their shared status without recovering or writing."""
+    state, _reason, rows, excluded_archived, unreadable = observation_rows_with_status(
+        ctx,
+        repo,
+        allowed_workspaces=allowed_workspaces,
+        ws_filter=ws_filter,
+        include_archived=include_archived,
+    )
+    norm_state = "ok" if state in {"available", "empty"} else state
+    return norm_state, rows, excluded_archived, unreadable
 
 
 @register("research.search", kind="query", lock="shared", effects=OperationEffects.READ)
@@ -1093,7 +1080,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         else expected_obs
     )
     try:
-        state, rows, excluded_archived, unreadable = observation_rows(
+        state, state_reason, rows, excluded_archived, unreadable = observation_rows_with_status(
             ctx, ctx.repo(), allowed_workspaces=allowed_workspaces, ws_filter=ws_filter,
             include_archived=bool(req.get("include_archived", False)) or lifecycle_filter is not None,
         )
@@ -1110,6 +1097,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
             "schema_version": 1,
             "contract": "research-search-v1",
             "status": "ok",
+            "reason": state_reason,
             "recovery_pending": False,
             "store_available": False,
             "remedy": None,
@@ -1124,22 +1112,28 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
             },
             "hits": [],
         })
-    if state == "recovery-required":
+    if state in {"recovery-required", "delegation-inactive", "unavailable", "corrupt"}:
+        recovery_pending = state == "recovery-required"
         return Result({
             "schema_version": 1,
             "contract": "research-search-v1",
-            "status": "recovery-required",
-            "recovery_pending": True,
-            "store_available": True,
-            "remedy": ".venv/bin/python tools/los.py research-recover --json",
+            "status": state,
+            "reason": state_reason,
+            "recovery_pending": recovery_pending,
+            "store_available": recovery_pending,
+            "remedy": (
+                ".venv/bin/python tools/los.py research-recover --json"
+                if recovery_pending
+                else None
+            ),
             "total_matched": 0,
             "returned": 0,
             "has_more": False,
             "observations_sha256": empty_obs_sha,
             "coverage": {
                 "index_basis": "live-scan",
-                "excluded_archived_count": 0,
-                "unreadable_records": 0,
+                "excluded_archived_count": excluded_archived,
+                "unreadable_records": unreadable,
             },
             "hits": [],
         })
@@ -1214,6 +1208,7 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
         "schema_version": 1,
         "contract": "research-search-v1",
         "status": "ok",
+        "reason": state_reason,
         "recovery_pending": False,
         "store_available": True,
         "remedy": None,
@@ -1227,6 +1222,41 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
             "unreadable_records": unreadable,
         },
         "hits": paged,
+    })
+
+
+def _inspect_degraded_result(
+    status: str,
+    *,
+    reason: str | None = None,
+    recovery_pending: bool = False,
+) -> Result:
+    remedy = (
+        ".venv/bin/python tools/los.py research-recover --json"
+        if recovery_pending
+        else None
+    )
+    return Result({
+        "schema_version": 1,
+        "contract": "research-inspect-v1",
+        "status": status,
+        "reason": reason,
+        "recovery_pending": recovery_pending,
+        "remedy": remedy,
+        "observation": None,
+        "anchors": [],
+        "lifecycle_state": None,
+        "lifecycle_events": [],
+        "occurrence_count": 0,
+        "canonical_status": "unpromoted",
+        "promoted_note_ids": [],
+        "canonical_links": [],
+        "claim_support": "unchecked",
+        "semantic_review": "unreviewed",
+        "source_identity": [],
+        "material_freshness": "unknown",
+        "primary_checks": [],
+        "next_commands": [remedy] if remedy else [],
     })
 
 
@@ -1249,7 +1279,29 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
             site="research.inspect.bad-observation",
         )
 
-    store = ResearchStore(ctx.root)
+    view = open_view(ctx.root)
+    if view is not None:
+        if view.state in {"delegation-inactive", "recovery-required", "unavailable", "corrupt"}:
+            return _inspect_degraded_result(
+                view.state,
+                reason=view.reason,
+                recovery_pending=view.state == "recovery-required",
+            )
+        if view.state in {"absent", "empty"}:
+            raise NotFound(
+                "observation",
+                obs_id,
+                [],
+                site="research.inspect.unknown-observation",
+            )
+        view_allowed = set(view.allowed_workspaces)
+        allowed_workspaces = (
+            view_allowed if allowed_workspaces is None else (allowed_workspaces & view_allowed)
+        )
+        store = view.open_store(ctx.root)
+    else:
+        store = ResearchStore(ctx.root)
+
     try:
         with store.locked(create=False, shared=True, recover=False) as present:
             if not present:
@@ -1260,27 +1312,11 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                     site="research.inspect.unknown-observation",
                 )
             if store.has_pending_journal():
-                return Result({
-                    "schema_version": 1,
-                    "contract": "research-inspect-v1",
-                    "status": "recovery-required",
-                    "recovery_pending": True,
-                    "remedy": ".venv/bin/python tools/los.py research-recover --json",
-                    "observation": None,
-                    "anchors": [],
-                    "lifecycle_state": None,
-                    "lifecycle_events": [],
-                    "occurrence_count": 0,
-                    "canonical_status": "unpromoted",
-                    "promoted_note_ids": [],
-                    "canonical_links": [],
-                    "claim_support": "unchecked",
-                    "semantic_review": "unreviewed",
-                    "source_identity": [],
-                    "material_freshness": "unknown",
-                    "primary_checks": [],
-                    "next_commands": [".venv/bin/python tools/los.py research-recover --json"],
-                })
+                return _inspect_degraded_result(
+                    "recovery-required",
+                    reason="pending uncommitted research journal requires recovery",
+                    recovery_pending=True,
+                )
             obs_path = store.root / "observations" / f"{obs_id}.json"
             if not obs_path.exists() and not obs_path.is_symlink():
                 # A confined caller learns nothing about other workspaces'
@@ -1379,6 +1415,7 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
         "schema_version": 1,
         "contract": "research-inspect-v1",
         "status": "ok",
+        "reason": None,
         "recovery_pending": False,
         "remedy": None,
         "observation": obs,
@@ -1402,6 +1439,11 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
 def research_recover(ctx: OpContext, req: dict[str, object]) -> Result:
     """Complete any interrupted research-store journal recovery cleanly under LOCK_EX."""
     del req  # no parameters beyond optional --json
+    if open_view(ctx.root) is not None:
+        raise OutOfScope(
+            "research.recover is unavailable inside a read-only research view",
+            site="research.recover.delegation-refused",
+        )
     now = observations.now()
     broker = current_research_broker()
     allowed_workspaces = broker_delegation_scope(

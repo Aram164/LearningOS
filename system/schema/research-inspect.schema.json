@@ -28,7 +28,8 @@
   "properties": {
     "schema_version": {"const": 1},
     "contract": {"const": "research-inspect-v1"},
-    "status": {"enum": ["ok", "recovery-required"]},
+    "status": {"enum": ["ok", "recovery-required", "delegation-inactive", "unavailable", "corrupt"]},
+    "reason": {"type": ["string", "null"]},
     "recovery_pending": {"type": "boolean"},
     "remedy": {"type": ["string", "null"]},
     "observation": {"type": ["object", "null"]},

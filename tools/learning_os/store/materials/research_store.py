@@ -31,8 +31,11 @@ import re
 import secrets
 import stat
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Literal, cast
+
+import yaml
 
 from learning_os.domain.note_claims import (
     anchor_id_for,
@@ -44,6 +47,7 @@ from learning_os.domain.relations import normalize_quote
 from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.contracts.write_scopes import relative_path
 from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.private_journal import (
     PrivateJournalError,
     PrivateJournalStore,
@@ -1310,3 +1314,117 @@ class ResearchStore:
             raise ResearchStoreError(f"cannot commit research capture: {exc}") from exc
 
         return response
+
+
+DELEGATION_RELPATH = "system/contracts/delegations/research-observer.yaml"
+_DELEGATION_KEYS = frozenset({
+    "schema_version",
+    "delegate",
+    "granted_by",
+    "granted",
+    "expires",
+    "status",
+    "capability",
+    "allowed_channels",
+    "allowed_workspaces",
+    "max_per_batch",
+    "max_per_session",
+    "max_occurrences_per_session",
+    "max_payload_bytes",
+})
+
+
+def read_research_delegation(
+    root: Path,
+    *,
+    channel: str,
+    now: dt.datetime,
+) -> tuple[dict[str, object] | None, str | None, str | None, str | None]:
+    """Load and validate ``research-observer.yaml`` -> ``(policy, sha256, err_kind, err_msg)``."""
+    path = root / DELEGATION_RELPATH
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, None, "invalid", f"research delegation missing: {DELEGATION_RELPATH}"
+    except OSError as exc:
+        return None, None, "invalid", f"research delegation unreadable: {exc}"
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return (
+            None,
+            None,
+            "invalid",
+            f"research delegation must be a regular non-symlink file: {DELEGATION_RELPATH}",
+        )
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as exc:
+        return None, None, "invalid", f"cannot open research delegation: {exc}"
+    try:
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
+
+    try:
+        data = yaml.load(raw.decode("utf-8"), Loader=UniqueKeySafeLoader)
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        return None, None, "invalid", f"research delegation is malformed YAML: {exc}"
+
+    if not isinstance(data, dict) or set(data) != _DELEGATION_KEYS:
+        return None, None, "invalid", f"{DELEGATION_RELPATH} does not declare the exact delegation fields"
+    if (
+        type(data.get("schema_version")) is not int
+        or data["schema_version"] != 1
+        or data.get("delegate") != "research-observer"
+        or data.get("capability") != "research.capture"
+        or not isinstance(data.get("granted_by"), str)
+        or not data["granted_by"].strip()
+        or type(data.get("granted")) is not date
+        or type(data.get("expires")) is not date
+        or not isinstance(data.get("status"), str)
+    ):
+        return None, None, "invalid", f"{DELEGATION_RELPATH} has malformed delegation metadata"
+
+    for int_key, min_val in (
+        ("max_per_batch", 1),
+        ("max_per_session", 1),
+        ("max_occurrences_per_session", 0),
+        ("max_payload_bytes", 1024),
+    ):
+        val = data.get(int_key)
+        if type(val) is not int or val < min_val:
+            return None, None, "invalid", f"{DELEGATION_RELPATH} invalid {int_key}: {val!r}"
+
+    channels = data.get("allowed_channels")
+    workspaces = data.get("allowed_workspaces")
+    if (
+        not isinstance(channels, list)
+        or not channels
+        or not all(isinstance(c, str) and c for c in channels)
+        or not isinstance(workspaces, list)
+        or not all(isinstance(w, str) and w for w in workspaces)
+    ):
+        return (
+            None,
+            None,
+            "invalid",
+            f"{DELEGATION_RELPATH} has invalid allowed_channels or allowed_workspaces",
+        )
+
+    if data["status"] != "active":
+        return None, None, "inactive", f"research delegation status is {data['status']!r}"
+    today = now.date()
+    granted = cast(date, data["granted"])
+    expires = cast(date, data["expires"])
+    if not granted <= today <= expires:
+        return None, None, "inactive", f"research delegation active window {granted}..{expires} excludes {today}"
+    if channel not in channels:
+        return None, None, "inactive", f"channel {channel!r} is not permitted by research delegation"
+
+    return {str(k): v for k, v in data.items()}, hashlib.sha256(raw).hexdigest(), None, None
