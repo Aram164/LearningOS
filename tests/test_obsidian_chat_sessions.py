@@ -209,6 +209,7 @@ def test_brief_size_commands_delta_and_scope_cases(mini_repo):
         inputs = _brief_inputs(scope, path, False, "")
         brief = render_brief(mini_repo, inputs)
         assert len(brief.encode()) <= 4096
+        assert "adjust `page=N` to the exact cited physical page" in brief
         commands = set(re.findall(r"\.venv/bin/los['\"]? ([a-z-]+)", brief))
         assert commands == {"material-search", "research-context", "material-span", "inspect", "bootstrap"}
         assert commands <= set(verbs)
