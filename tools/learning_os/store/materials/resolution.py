@@ -25,6 +25,7 @@ import stat
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from learning_os.domain.material_refs import unit_routes
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -802,3 +803,162 @@ def route_material_checksum(repo: Repo, route: dict[str, Any],
         key: route.get(key)
         for key in ("id", "source_id", "unit_id", "locator", "url", "vault_path")
     })
+
+
+def _material_file_identity(ref: object) -> tuple[str, str] | None:
+    """Normalized ``(authority, path)`` identity with `#`/`?` selectors stripped."""
+    canonical = canonical_material_uri(ref)
+    parsed = parse_material_uri(canonical) if canonical is not None else None
+    return (parsed.authority, parsed.path) if parsed is not None else None
+
+
+def _strict_scope_binding(
+    repo: Repo,
+    source_id: object,
+    locator: object,
+) -> tuple[str, str | None] | None:
+    """Strictly bind one scope source to ``(canonical_uri, safe_locator)`` or None.
+
+    Ambiguous/unsafe locators (semicolons, traversal, prose fallbacks, folder-only
+    locators) are refused outright before calling ``project_material_resource``.
+    """
+    if not isinstance(source_id, str) or not source_id:
+        return None
+    source = repo.sources.get(source_id)
+    source_material = source.get("material") if isinstance(source, dict) else None
+    authority = material_uri_authority(source_material)
+    if not authority:
+        return None
+    if isinstance(locator, str) and locator.strip():
+        clean = safe_material_locator(locator)
+        if clean is None:
+            return None
+        uri = canonical_material_uri(f"{MATERIAL_SCHEME}{authority}/{clean}")
+        return (uri, clean) if uri is not None else None
+    single = single_file_material(source_material)
+    if single is None:
+        return None
+    uri = canonical_material_uri(single)
+    return (uri, None) if uri is not None else None
+
+
+def _route_file_identity(repo: Repo, route: dict[str, Any]) -> tuple[str, str] | None:
+    """Normalized ``(authority, path)`` for one unit route, ignoring selectors."""
+    vault_path = route.get("vault_path")
+    if isinstance(vault_path, str) and vault_path.strip():
+        return _material_file_identity(vault_path)
+    source = repo.sources.get(route.get("source_id"))
+    source_material = source.get("material") if isinstance(source, dict) else None
+    authority = material_uri_authority(source_material)
+    if not authority:
+        return None
+    locator = route.get("locator")
+    clean = safe_material_locator(locator)
+    if clean is None:
+        clean = leading_material_locator(locator)
+    if clean:
+        return _material_file_identity(f"{MATERIAL_SCHEME}{authority}/{clean}")
+    if locator is None or (isinstance(locator, str) and not locator.strip()):
+        return _material_file_identity(single_file_material(source_material))
+    return None
+
+
+def _unit_route_identity_index(
+    repo: Repo,
+    module_id: str,
+    unit_id: str,
+    cache: dict[tuple[str, str], dict[tuple[str, tuple[str, str]], list[str]]] | None,
+) -> dict[tuple[str, tuple[str, str]], list[str]]:
+    key = (module_id, unit_id)
+    if cache is not None and key in cache:
+        return cache[key]
+    index: dict[tuple[str, tuple[str, str]], list[str]] = {}
+    source_map = repo.module_source_maps.get(module_id)
+    if isinstance(source_map, dict):
+        for route in unit_routes(source_map, module_id, unit_id):
+            route_id = route.get("id")
+            route_source = route.get("source_id")
+            ident = _route_file_identity(repo, route)
+            if isinstance(route_id, str) and route_id and isinstance(route_source, str) and ident is not None:
+                index.setdefault((route_source, ident), []).append(route_id)
+    for bucket_key in index:
+        index[bucket_key] = sorted(set(index[bucket_key]))
+    if cache is not None:
+        cache[key] = index
+    return index
+
+
+def resolve_unit_scope_targets(
+    repo: Repo,
+    unit_payload: dict[str, Any],
+    *,
+    location_cache: dict[str, Any] | None = None,
+    route_index_cache: dict[tuple[str, str], dict[tuple[str, tuple[str, str]], list[str]]] | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve actionable ``material-span`` targets for one inspected unit's ``scope_sources``.
+
+    ``status == "resolved"`` indicates structural target identification (exact route
+    and/or canonical PDF relpath accepted by ``material-span --material``); it does not
+    claim local file bytes are mounted, readable, or verified.
+    """
+    scope_sources = unit_payload.get("scope_sources") or []
+    if not isinstance(scope_sources, list) or not scope_sources:
+        return []
+    module_id = unit_payload.get("module_id")
+    unit_id = unit_payload.get("id")
+    route_index = (
+        _unit_route_identity_index(repo, module_id, unit_id, route_index_cache)
+        if isinstance(module_id, str) and module_id and isinstance(unit_id, str) and unit_id
+        else {}
+    )
+    targets: list[dict[str, Any]] = []
+    for entry in scope_sources:
+        if not isinstance(entry, dict):
+            continue
+        source_id = entry.get("source_id")
+        locator = entry.get("locator")
+        binding = _strict_scope_binding(repo, source_id, locator)
+        if binding is None:
+            targets.append({
+                "source_id": source_id,
+                "locator": locator,
+                "route_ids": [],
+                "relpath": None,
+                "status": "unresolved",
+            })
+            continue
+        scope_uri, clean_locator = binding
+        projected = (
+            project_material_resource(
+                repo, {"source_id": source_id, "locator": clean_locator},
+                location_cache=location_cache,
+            )
+            if clean_locator is not None
+            else {"material_uri": scope_uri,
+                  **material_location(repo, scope_uri, location_cache=location_cache)}
+        )
+        effective_uri = projected.get("material_uri") or scope_uri
+        ident = _material_file_identity(effective_uri)
+        route_ids = (
+            list(route_index.get((source_id, ident), []))
+            if isinstance(source_id, str) and ident is not None
+            else []
+        )
+        relpath: str | None = None
+        material_path = projected.get("material_path")
+        if isinstance(material_path, str) and material_path.startswith("materials/"):
+            candidate_rel: str | None = material_path.removeprefix("materials/")
+            if candidate_rel is not None:
+                try:
+                    parse_material_relpath(candidate_rel)
+                except MaterialPathError:
+                    candidate_rel = None
+            relpath = candidate_rel
+        targets.append({
+            "source_id": source_id,
+            "locator": locator,
+            "route_ids": route_ids,
+            "relpath": relpath,
+            "status": "resolved" if (route_ids or relpath is not None) else "unresolved",
+        })
+    return targets

@@ -49,6 +49,7 @@ from learning_os.store.legacy_archive import (
     load_legacy_allowlist,
     load_legacy_archive_lock,
 )
+from learning_os.store.materials.resolution import resolve_unit_scope_targets
 from learning_os.store.transactions import parse_expected_revisions
 
 
@@ -118,6 +119,27 @@ def with_coordination_digests(root: Path, payload: dict) -> dict:
     if fields is None:
         return payload
     return {**payload, **fields}
+
+
+def with_unit_scope_targets(
+    repo,
+    payload: dict,
+    *,
+    location_cache: dict[str, Any] | None = None,
+    route_index_cache: dict | None = None,
+) -> dict:
+    """Attach query-time ``scope_targets`` to inspected units without touching non-units."""
+    if not isinstance(payload, dict) or payload.get("type") != "unit":
+        return payload
+    return {
+        **payload,
+        "scope_targets": resolve_unit_scope_targets(
+            repo,
+            payload,
+            location_cache=location_cache,
+            route_index_cache=route_index_cache,
+        ),
+    }
 
 
 def structural_payload(manifest: dict, record_id: str) -> dict | None:
@@ -221,7 +243,9 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
         snapshot = _snapshot(root)
-        manifest, _repo = _fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        manifest, repo = _fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        location_cache: dict[str, Any] = {}
+        route_index_cache: dict = {}
         records = []
         for record_id in ids:
             record = record_payload(manifest, record_id)
@@ -229,6 +253,12 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
                 record = structural_payload(manifest, record_id)
             if record is not None:
                 record = with_coordination_digests(root, record)
+                record = with_unit_scope_targets(
+                    repo,
+                    record,
+                    location_cache=location_cache,
+                    route_index_cache=route_index_cache,
+                )
             if record is None:
                 # The hint stays out of the refusal message: it is a
                 # separate stderr line (R2 extra_stderr), never part of
@@ -276,7 +306,7 @@ def inspect(ctx: OpContext, req: dict) -> Result:
     if req.get("more_ids"):
         return _inspect_batch(ctx, req)
     root = ctx.root
-    manifest, _repo = _fresh_manifest_and_repo(root)
+    manifest, repo = _fresh_manifest_and_repo(root)
     payload = record_payload(manifest, req["id"])
     if payload is None:
         payload = structural_payload(manifest, req["id"])
@@ -294,6 +324,7 @@ def inspect(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     payload = with_coordination_digests(root, payload)
+    payload = with_unit_scope_targets(repo, payload)
     return Result(payload)
 
 

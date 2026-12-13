@@ -1215,3 +1215,326 @@ def test_span_excerpts_carry_open_url(mini_repo, compact):
     unextracted_payload = json.loads(unextracted.stdout)
     _validate_span(unextracted_payload, compact=compact)
     assert all("open_url" not in item for item in unextracted_payload["spans"])
+
+
+def _seed_aml_l02_fixture(
+    mini_repo: Path,
+    *,
+    scope_locator: str = "lecture-slides/VL 02-nearest-neighbor.pdf (78 pages)",
+    mount_pdf: bool = True,
+    flat_alias: bool = False,
+) -> tuple[list[str], str, str]:
+    """Build a minimal unit-aml-l02 fixture mirroring module-hu-aml's scope_sources & routes."""
+    add_curriculum(mini_repo)
+    aml_rel = "lecture-slides/VL 02-nearest-neighbor.pdf"
+    physical_rel = (
+        f"topics/aml/{aml_rel}" if flat_alias
+        else f"source-aml-ss26-lectures/{aml_rel}"
+    )
+    if mount_pdf:
+        _material_pdf(
+            mini_repo,
+            physical_rel,
+            ["AML Lecture 02 - k-Nearest Neighbors\nFirst slide content"],
+        )
+        if flat_alias:
+            flat_dir = mini_repo.parent / "materials" / ".flat"
+            flat_dir.mkdir(parents=True, exist_ok=True)
+            (flat_dir / "source-aml-ss26-lectures").symlink_to("../topics/aml")
+
+    sources_path = mini_repo / "sources/sources.yaml"
+    sources_doc = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    base_source = copy.deepcopy(sources_doc["sources"][0])
+    src_aml = copy.deepcopy(base_source)
+    src_aml.update({
+        "id": "source-aml-ss26-lectures",
+        "title": "AML SS26 Lectures",
+        "material": "material://source-aml-ss26-lectures",
+    })
+    src_other = copy.deepcopy(base_source)
+    src_other.update({
+        "id": "source-other-copy",
+        "title": "Other AML Copy",
+        "material": f"material://source-other-copy/{aml_rel}",
+    })
+    sources_doc["sources"].extend([src_aml, src_other])
+    write_yaml(sources_path, sources_doc)
+
+    unit_dir = mini_repo / "curriculum/modules/module-demo/units/unit-aml-l02"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    demo_unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    aml_unit = yaml.safe_load(demo_unit_path.read_text(encoding="utf-8"))
+    aml_unit.update({
+        "id": "unit-aml-l02",
+        "title": "AML Lecture 02 — k-Nearest Neighbors",
+        "order": 3,
+        "scope": "Current 2026 L02 deck; k-NN.",
+        "status": "ready",
+        "knowledge_map": {
+            "summary": "k-NN similarity prediction.",
+            "nodes": [
+                {
+                    "id": "knowledge-aml-l02-representation",
+                    "title": "Embeddings and neighbourhoods",
+                    "summary": "Objects become feature vectors.",
+                },
+            ],
+        },
+        "scope_sources": [
+            {
+                "source_id": "source-aml-ss26-lectures",
+                "authority": "slides",
+                "locator": scope_locator,
+            },
+        ],
+        "source_selections": [],
+    })
+    write_yaml(unit_dir / "unit.yaml", aml_unit)
+
+    module_path = mini_repo / "curriculum/modules/module-demo/module.yaml"
+    module_doc = yaml.safe_load(module_path.read_text(encoding="utf-8"))
+    if "unit-aml-l02" not in module_doc["unit_order"]:
+        module_doc["unit_order"].append("unit-aml-l02")
+    write_yaml(module_path, module_doc)
+
+    source_map_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+    source_map_doc = yaml.safe_load(source_map_path.read_text(encoding="utf-8"))
+    source_map_doc["sources"].extend([
+        {
+            "source_id": "source-aml-ss26-lectures",
+            "role": "teaching-spine",
+            "why": "Official lecture slides and examples.",
+            "priority": 1,
+            "unit_routes": [
+                {
+                    "unit_id": "unit-aml-l02",
+                    "title": "Current L02 lecture deck",
+                    "format": "course-material",
+                    "angle": "Scope authority deck.",
+                    "covers": ["knowledge-aml-l02-representation"],
+                    "depth": "derivation",
+                    "scope": "current",
+                    "locator": aml_rel,
+                },
+                {
+                    "unit_id": "unit-aml-l02",
+                    "title": "Current L02 deck with selector",
+                    "format": "course-material",
+                    "angle": "Selector anchor.",
+                    "covers": ["knowledge-aml-l02-representation"],
+                    "depth": "derivation",
+                    "scope": "current",
+                    "locator": f"{aml_rel}, PDF p. 1",
+                    "vault_path": f"material://source-aml-ss26-lectures/{aml_rel}#page=1",
+                },
+                {
+                    "unit_id": "unit-demo-l02",
+                    "title": "Cross-unit deck usage",
+                    "format": "course-material",
+                    "angle": "Belongs to another unit.",
+                    "covers": ["knowledge-demo-outcomes"],
+                    "depth": "intuition",
+                    "scope": "supplementary",
+                    "locator": aml_rel,
+                },
+            ],
+        },
+        {
+            "source_id": "source-other-copy",
+            "role": "supplementary",
+            "why": "Secondary copy under another source.",
+            "priority": 2,
+            "unit_routes": [
+                {
+                    "unit_id": "unit-aml-l02",
+                    "title": "Different source same filename",
+                    "format": "course-material",
+                    "angle": "Different source_id.",
+                    "covers": ["knowledge-aml-l02-representation"],
+                    "depth": "intuition",
+                    "scope": "supplementary",
+                    "locator": aml_rel,
+                },
+            ],
+        },
+    ])
+    write_yaml(source_map_path, source_map_doc)
+
+    repo = load_repo(mini_repo)
+    aml_routes = unit_routes(
+        repo.module_source_maps["module-demo"],
+        "module-demo",
+        "unit-aml-l02",
+    )
+    expected_routes = sorted(
+        row["id"] for row in aml_routes if row.get("source_id") == "source-aml-ss26-lectures"
+    )
+    other_unit_routes = unit_routes(
+        repo.module_source_maps["module-demo"],
+        "module-demo",
+        "unit-demo-l02",
+    )
+    cross_unit_id = next(
+        row["id"]
+        for row in other_unit_routes
+        if row.get("source_id") == "source-aml-ss26-lectures"
+    )
+    return expected_routes, cross_unit_id, physical_rel
+
+
+@pytest.mark.parametrize("flat_alias", [False, True], ids=["direct", "flat-alias"])
+def test_inspect_unit_gives_span_target_for_aml_l02(mini_repo: Path, flat_alias: bool):
+    import shutil
+
+    expected_routes, cross_unit_id, expected_rel = _seed_aml_l02_fixture(
+        mini_repo,
+        flat_alias=flat_alias,
+    )
+    unit_yaml_before = (
+        mini_repo / "curriculum/modules/module-demo/units/unit-aml-l02/unit.yaml"
+    ).read_bytes()
+
+    inspected = run_los(mini_repo, "inspect", "unit-aml-l02")
+    assert inspected.returncode == 0, inspected.stderr
+    payload = json.loads(inspected.stdout)
+
+    # I-1, I-5: exact route IDs & usable relpath; cross-unit & other-source routes excluded.
+    target, = payload["scope_targets"]
+    assert target == {
+        "source_id": "source-aml-ss26-lectures",
+        "locator": "lecture-slides/VL 02-nearest-neighbor.pdf (78 pages)",
+        "route_ids": expected_routes,
+        "relpath": expected_rel,
+        "status": "resolved",
+    }
+    assert cross_unit_id not in target["route_ids"]
+    assert ".flat" not in Path(target["relpath"]).parts
+
+    # I-2: route extraction succeeds and starts with lecture title.
+    route_span = run_los(
+        mini_repo, "material-span", "unit-aml-l02", target["route_ids"][0],
+        "--extract", "--pages", "pdf p. 1",
+    )
+    assert route_span.returncode == 0, route_span.stderr
+    assert "AML Lecture 02 - k-Nearest Neighbors" in (
+        json.loads(route_span.stdout)["spans"][0]["excerpt"]
+    )
+
+    # I-3: direct relpath extraction succeeds (even when resolved from .flat/ alias).
+    direct_span = run_los(
+        mini_repo, "material-span", "--material", target["relpath"],
+        "--extract", "--pages", "pdf p. 1",
+    )
+    assert direct_span.returncode == 0, direct_span.stderr
+    assert "AML Lecture 02 - k-Nearest Neighbors" in (
+        json.loads(direct_span.stdout)["spans"][0]["excerpt"]
+    )
+
+    # I-7: batch inspection produces identical unit enrichment and preserves non-unit records.
+    batch = run_los(mini_repo, "inspect", "unit-aml-l02", "note-demo")
+    assert batch.returncode == 0, batch.stderr
+    batch_records = json.loads(batch.stdout)["records"]
+    assert batch_records[0]["scope_targets"] == payload["scope_targets"]
+    assert "scope_targets" not in batch_records[1]
+
+    # I-8: authored unit.yaml and generated/manifest.json record remain untouched.
+    assert (
+        mini_repo / "curriculum/modules/module-demo/units/unit-aml-l02/unit.yaml"
+    ).read_bytes() == unit_yaml_before
+    manifest = json.loads((mini_repo / "generated/manifest.json").read_text(encoding="utf-8"))
+    manifest_unit = next(r for r in manifest["records"] if r.get("id") == "unit-aml-l02")
+    assert "scope_targets" not in manifest_unit
+
+    if not flat_alias:
+        # I-6: unmounted materials stay structurally resolved without claiming availability.
+        shutil.rmtree(mini_repo.parent / "materials")
+        unmounted = run_los(mini_repo, "inspect", "unit-aml-l02")
+        assert unmounted.returncode == 0, unmounted.stderr
+        assert json.loads(unmounted.stdout)["scope_targets"][0] == {
+            "source_id": "source-aml-ss26-lectures",
+            "locator": "lecture-slides/VL 02-nearest-neighbor.pdf (78 pages)",
+            "route_ids": expected_routes,
+            "relpath": expected_rel,
+            "status": "resolved",
+        }
+
+
+@pytest.mark.parametrize(
+    "bad_locator",
+    [
+        "lecture-slides/VL 02-nearest-neighbor.pdf; exercise.pdf",
+        "../lecture.pdf",
+        "lecture-slides/",
+        "lecture.pdf and exercise.pdf",
+    ],
+    ids=["semicolon", "traversal", "folder", "multi-prose"],
+)
+def test_inspect_scope_targets_rejects_ambiguous_locators(mini_repo: Path, bad_locator: str):
+    _seed_aml_l02_fixture(mini_repo, scope_locator=bad_locator, mount_pdf=False)
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-aml-l02/unit.yaml"
+    unit_doc = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    # Even when a single-file source has a direct route, an ambiguous locator stays unresolved.
+    unit_doc["scope_sources"].append({
+        "source_id": "source-other-copy",
+        "authority": "slides",
+        "locator": bad_locator,
+    })
+    write_yaml(unit_path, unit_doc)
+
+    inspected = run_los(mini_repo, "inspect", "unit-aml-l02")
+    assert inspected.returncode == 0, inspected.stderr
+    targets = json.loads(inspected.stdout)["scope_targets"]
+    assert targets == [
+        {
+            "source_id": "source-aml-ss26-lectures",
+            "locator": bad_locator,
+            "route_ids": [],
+            "relpath": None,
+            "status": "unresolved",
+        },
+        {
+            "source_id": "source-other-copy",
+            "locator": bad_locator,
+            "route_ids": [],
+            "relpath": None,
+            "status": "unresolved",
+        },
+    ]
+
+
+def test_inspect_non_unit_preserves_payload_and_lazy_repo(mini_repo: Path, monkeypatch):
+    from learning_os.app import projection as proj_mod
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.platform import inspect
+
+    _seed_aml_l02_fixture(mini_repo, mount_pdf=True)
+    # Warm generated/manifest.json once, then refuse canonical loads on non-unit inspects.
+    warm = run_los(mini_repo, "inspect", "note-demo")
+    assert warm.returncode == 0, warm.stderr
+    warm_payload = json.loads(warm.stdout)
+    assert "scope_targets" not in warm_payload
+
+    real_load_repo = proj_mod.load_repo
+    calls: list[Path] = []
+
+    def _counting_load_repo(root: Path):
+        calls.append(root)
+        return real_load_repo(root)
+
+    monkeypatch.setattr(proj_mod, "load_repo", _counting_load_repo)
+    ctx = OpContext(root=mini_repo, operation="inspect", channel="cli", invocation="query", gateway=None)
+    note_res = inspect(ctx, {"id": "note-demo"}).payload
+    stage_res = inspect(ctx, {"id": "stage-demo"}).payload
+    non_unit_batch = inspect(ctx, {"id": "note-demo", "more_ids": ["stage-demo"]}).payload
+    assert "scope_targets" not in note_res
+    assert "scope_targets" not in stage_res
+    assert all("scope_targets" not in row for row in non_unit_batch["records"])
+    assert calls == [], "non-unit inspect must keep _LazyRepo deferred"
+
+    # A batch containing multiple units triggers load_repo at most once.
+    unit_batch = inspect(ctx, {"id": "unit-aml-l02", "more_ids": ["unit-demo-l01", "note-demo"]}).payload
+    assert len(calls) == 1
+    assert "scope_targets" in unit_batch["records"][0]
+    assert "scope_targets" in unit_batch["records"][1]
+    assert "scope_targets" not in unit_batch["records"][2]
+
