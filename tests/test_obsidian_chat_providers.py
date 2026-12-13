@@ -474,3 +474,104 @@ def test_legacy_cli_mode_uses_registry_and_config_v2(mini_repo, tmp_path, monkey
     }))
     assert codex_obsidian.main(["Explain"]) == 2
     assert "Claude is not verified for this chat yet." in capsys.readouterr().err
+
+
+def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
+    mini_repo, tmp_path, monkeypatch, capsys,
+):
+    """B1-F01: legacy non-reset chats without stored provider always resolve to Codex."""
+    root, state = _setup_vault(mini_repo, tmp_path, monkeypatch)
+    chats_dir = state / "chats"
+    chats_dir.mkdir(parents=True, mode=0o700)
+
+    legacy_cid = str(uuid4())
+    legacy_req = _request(root, "Continue legacy chat", resume=True, chat_id=legacy_cid)
+    legacy_thread = "83fecf57-abe3-4662-aba2-78cf843114f1"
+    # Phase A ChatMap JSON has no "provider" key.
+    legacy_map = {
+        "schema": "learningos-chat-map/1",
+        "vault_path": str(root),
+        "chat_id": legacy_cid,
+        "state": "ready",
+        "created_at": "2026-12-13T10:00:00+00:00",
+        "updated_at": "2026-12-13T10:00:00+00:00",
+        "thread_id": legacy_thread,
+        "turns": 2,
+    }
+    (chats_dir / f"{legacy_req.key}.json").write_text(json.dumps(legacy_map), encoding="utf-8")
+
+    seen_providers: list[str] = []
+
+    def fake_codex_turn(_r, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
+        seen_providers.append(provider.name)
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.touch()
+        on_thread(legacy_thread)
+        return 0, json.dumps({"answer_markdown": "Legacy Codex ok", "proposal": None})
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_codex_turn)
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+
+    # 1) Even when config v2 defaults to an unverified provider (claude), legacy ready chat runs on Codex.
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "claude",
+    }))
+    assert handle_chat(root, legacy_req, find_codex_binary=lambda: "/fake/codex") == 0
+    assert "Legacy Codex ok" in capsys.readouterr().out
+    assert seen_providers == ["codex"]
+
+    # 2) Even when config v2 defaults to a verified alternative provider (alt), legacy ready chat stays Codex.
+    # Reset provider=None in saved map to simulate pre-B1 state before this turn.
+    (chats_dir / f"{legacy_req.key}.json").write_text(json.dumps(legacy_map), encoding="utf-8")
+    alt = _make_fake_provider("alt", binary_path="/fake/alt")
+    monkeypatch.setitem(obsidian_chat_provider._PROVIDERS, "alt", alt)
+    monkeypatch.setattr(obsidian_chat_provider, "SUPPORTED_PROVIDERS", frozenset({"codex", "claude", "gemini", "alt"}))
+    monkeypatch.setattr(obsidian_chat_provider, "VERIFIED_PROVIDERS", frozenset({"codex", "alt"}))
+    monkeypatch.setattr(obsidian_chat, "SUPPORTED_PROVIDERS", obsidian_chat_provider.SUPPORTED_PROVIDERS)
+    monkeypatch.setattr(obsidian_chat, "VERIFIED_PROVIDERS", obsidian_chat_provider.VERIFIED_PROVIDERS)
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "alt",
+    }))
+    assert handle_chat(root, legacy_req, find_codex_binary=lambda: "/fake/codex") == 0
+    assert "Legacy Codex ok" in capsys.readouterr().out
+    assert seen_providers == ["codex", "codex"]
+
+    # 3) Legacy creating chat without stored provider refuses as interrupted (not unverified claude).
+    creating_cid = str(uuid4())
+    creating_req = _request(root, "Resume creating", resume=True, chat_id=creating_cid)
+    (chats_dir / f"{creating_req.key}.json").write_text(json.dumps({
+        **legacy_map,
+        "chat_id": creating_cid,
+        "state": "creating",
+        "thread_id": None,
+        "turns": 1,
+    }), encoding="utf-8")
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "claude",
+    }))
+    assert handle_chat(root, creating_req, find_codex_binary=lambda: "/fake/codex") == 0
+    assert "first message did not finish" in capsys.readouterr().out
+
+    # 4) After /reset, the cleared chat picks up the configured default provider (alt).
+    assert handle_chat(root, _request(root, "/reset", resume=True, chat_id=legacy_cid)) == 0
+    capsys.readouterr()
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "alt",
+    }))
+    fake_alt = tmp_path / "fake-alt-legacy-reset"
+    fake_alt.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "_ = sys.stdin.read()\n"
+        "print(json.dumps({'answer_markdown': 'Switched after reset', 'proposal': None}), flush=True)\n",
+        encoding="utf-8",
+    )
+    fake_alt.chmod(0o700)
+    alt_real = _make_fake_provider("alt", binary_path=str(fake_alt))
+    monkeypatch.setitem(obsidian_chat_provider._PROVIDERS, "alt", alt_real)
+    assert handle_chat(root, _request(root, "After reset", resume=True, chat_id=legacy_cid)) == 0
+    assert "Switched after reset" in capsys.readouterr().out

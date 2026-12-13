@@ -744,11 +744,14 @@ def handle_chat(
                     )
                 active_provider = provider
             else:
-                chosen_name = (
-                    (saved.provider if saved is not None else None)
-                    or chat_config.provider
-                    or DEFAULT_PROVIDER
-                )
+                if saved is not None and saved.state != "reset":
+                    chosen_name = saved.provider or DEFAULT_PROVIDER
+                else:
+                    chosen_name = (
+                        (saved.provider if saved is not None else None)
+                        or chat_config.provider
+                        or DEFAULT_PROVIDER
+                    )
                 try:
                     active_provider = get_provider(chosen_name)
                 except ProviderConfigError as exc:
