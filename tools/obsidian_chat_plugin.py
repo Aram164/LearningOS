@@ -82,12 +82,17 @@ def change_plugin(action: str, directory: Path) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The tool's CLI surface (SPEC §7.4, PLAN D11)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("status", "install", "remove"))
     parser.add_argument("--plugin-dir", type=Path,
                         default=ROOT / ".obsidian/plugins/agentic-copilot")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
         return change_plugin(args.action, args.plugin_dir)
     except (OSError, ValueError) as exc:

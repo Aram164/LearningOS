@@ -42,6 +42,7 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.app.check import check_refusal_message
 from learning_os.app.pipeline import preview_registered_operation
 from learning_os.derive.learning_runtime import read_stage_results
+from learning_os.domain.codes import REVISION_CONFLICT, STALE_SNAPSHOT
 from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
@@ -417,7 +418,7 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
         return
     proposal.error = result_error(result)
-    proposal.save(state_dir, "stale" if error["code"] in {"STALE_SNAPSHOT", "REVISION_CONFLICT"} else "failed")
+    proposal.save(state_dir, "stale" if error["code"] in {STALE_SNAPSHOT, REVISION_CONFLICT} else "failed")
 
 
 def reconcile_all(root: Path, state_dir: Path, current_key: str) -> list[Proposal]:
