@@ -382,7 +382,7 @@ _DELEGATED_LAUNCHER_TOKEN = "<DELEGATED_GATEWAY_LAUNCHER>"
 _PINNED_PLACEHOLDER_OWNERS = {
     "<GIT_INDEX_AND_COMMIT>": frozenset({"tools/learning_os/app/session.py"}),
     "<DELEGATED_GATEWAY_LAUNCHER>": frozenset({
-        "tools/agent_run.py", "tools/study_launch.py",
+        "tools/agent_run.py", "tools/study_launch.py", "tools/codex_obsidian.py",
         "tools/learning_os/adapters/study_broker.py",
         "tools/learning_os/adapters/obsidian_chat.py",
         "tools/learning_os/adapters/obsidian_chat_core.py",
@@ -3598,6 +3598,11 @@ class _ModuleWriteSites:
     def site_values(self, primitive: str, call: ast.Call, scope: _Scope) -> list[object]:
         if primitive.startswith("indirect."):
             return [_Unknown(f"write callable {primitive.removeprefix('indirect.')} used as a value")]
+        if (primitive == "os.execv" and self.rel == "tools/codex_obsidian.py"
+                and scope.qualname == "_ensure_repo_python"
+                and tuple(map(ast.unparse, scope.assigns.get("python", ()))) == ("ROOT / '.venv/bin/python'",)
+                and ast.unparse(call) == "os.execv(python, [str(python), __file__, *sys.argv[1:]])"):
+            return [_DelegatedLauncher(f"{self.rel}::{scope.qualname}", _DELEGATED_LAUNCHER_TOKEN)]
         if self.rel == "tools/learning_os/store/study_fence.py" and primitive == "os.mkdir" \
                 and scope.qualname == "open_dir_chain_nofollow" and getattr(call, "_los_synthetic", False) \
                 and self._study_fence_chain_mkdir_bound():
@@ -5022,6 +5027,7 @@ def test_census_bar4_v2_pins_placeholders_that_would_bless_new_writers(tmp_path:
 
 def test_codex_launcher_declares_only_delegated_subprocess_authority():
     effects = _load_effects_yaml()
+    assert effects["tools/codex_obsidian.py"]["destinations"] == [_DELEGATED_LAUNCHER_TOKEN]
     declaration = effects["tools/learning_os/adapters/obsidian_chat.py"]
     assert _DELEGATED_LAUNCHER_TOKEN in declaration["destinations"]
     assert "<AGENT_WORKSPACE_WRITE_LAUNCHER>" not in declaration["destinations"]
@@ -5033,6 +5039,21 @@ def test_codex_launcher_declares_only_delegated_subprocess_authority():
 # Each case is disposable census input; the real tree stays green through
 # test_static_lint_matches_baseline. Upstream -reg branches repeat the §7
 # regressions against the real tree.
+
+
+@pytest.mark.parametrize("target, script", [
+    ("sys.argv[1]", "__file__"),
+    ("ROOT / '.venv/bin/python'", "'-c'"),
+])
+def test_codex_reexec_rejects_another_program_or_script(tmp_path, target, script):
+    rel = "tools/codex_obsidian.py"
+    source = f"""import os, sys
+def _ensure_repo_python():
+    python = {target}
+    os.execv(python, [str(python), {script}, *sys.argv[1:]])
+"""
+    failures = _probe_failures(tmp_path, {rel: source}, {rel: _load_effects_yaml()[rel]})
+    assert any("os.execv executes external command" in failure for failure in failures), failures
 
 
 def _probe_failures(tmp_path: Path, modules: dict[str, str], effects: dict | None = None) -> list[str]:

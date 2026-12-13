@@ -2,12 +2,105 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import subprocess
+import sys
+from types import SimpleNamespace
 
 import codex_obsidian
 import pytest
 
 from learning_os.adapters import obsidian_chat
+
+
+@pytest.mark.parametrize("version", [(3, 10), (3, 14)])
+def test_reexec_preserves_venv_symlink_and_args(tmp_path, monkeypatch, version):
+    python = tmp_path / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    monkeypatch.setattr(codex_obsidian, "ROOT", tmp_path)
+    monkeypatch.setattr(codex_obsidian, "sys", SimpleNamespace(
+        version_info=version, prefix="/elsewhere", stderr=sys.stderr, argv=["wrapper", "--", "a b"]))
+    monkeypatch.delenv("LEARNINGOS_CHAT_REEXEC", raising=False)
+
+    def check_exec(path, args):
+        assert path == python
+        assert args == [str(python), codex_obsidian.__file__, "--", "a b"]
+        assert os.environ["LEARNINGOS_CHAT_REEXEC"] == "1"
+        raise OSError("exec failed")
+
+    calls = []
+    monkeypatch.setattr(os, "execv", lambda *args: calls.append(args) or check_exec(*args))
+    with pytest.raises(SystemExit) as exc:
+        codex_obsidian._ensure_repo_python()
+    assert exc.value.code == 2 and len(calls) == 1
+    assert "LEARNINGOS_CHAT_REEXEC" not in os.environ
+
+
+@pytest.mark.parametrize("case", ["missing", "not-executable", "retry", "ready"])
+def test_repo_python_guard(tmp_path, monkeypatch, capsys, case):
+    python = tmp_path / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    if case != "missing":
+        python.touch(mode=0o600 if case == "not-executable" else 0o700)
+    monkeypatch.setattr(codex_obsidian, "ROOT", tmp_path)
+    monkeypatch.setattr(codex_obsidian, "sys", SimpleNamespace(
+        version_info=(3, 14) if case == "ready" else (3, 10),
+        prefix=str(tmp_path / ".venv"), stderr=sys.stderr))
+    monkeypatch.setattr(os, "execv", lambda *args: pytest.fail("unexpected exec"))
+    monkeypatch.delenv("LEARNINGOS_CHAT_REEXEC", raising=False)
+    if case in {"retry", "ready"}:
+        monkeypatch.setenv("LEARNINGOS_CHAT_REEXEC", "1")
+    if case == "ready":
+        codex_obsidian._ensure_repo_python()
+        assert not capsys.readouterr().err
+    else:
+        with pytest.raises(SystemExit) as exc:
+            codex_obsidian._ensure_repo_python()
+        lines = capsys.readouterr().err.splitlines()
+        assert exc.value.code == 2 and len(lines) == 1
+        assert str(python) in lines[0] and "make setup" in lines[0]
+    assert "LEARNINGOS_CHAT_REEXEC" not in os.environ
+
+
+def test_gui_launcher_protocol_and_legacy(mini_repo, tmp_path):
+    """Exercise the system shebang, forwarding stdin and a legacy prompt, with no paid CLI."""
+    root = mini_repo.resolve()
+    wrapper = root / "tools/codex_obsidian.py"
+    shutil.copy2(codex_obsidian.__file__, wrapper)
+    (root / ".venv").symlink_to(sys.prefix, target_is_directory=True)
+    (root / ".codex").mkdir(exist_ok=True)
+    (root / ".codex/config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    stub = tmp_path / "fake-codex"
+    stub.write_text('#!/bin/sh\ntest -z "$LEARNINGOS_CHAT_REEXEC" || exit 1\ncat\n')
+    stub.chmod(0o700)
+    env = {
+        "PATH": "/usr/local/bin:/opt/homebrew/bin:" + os.environ["PATH"],
+        "LEARNINGOS_CHAT_STATE_DIR": str(tmp_path / "chat-state"),
+        "LEARNINGOS_CODEX_BIN": str(stub),
+        "HOME": str(tmp_path), "TMPDIR": str(tmp_path),
+    }
+    request = {
+        "protocol": obsidian_chat.PROTOCOL, "chat_id": "182dae00-bb5d-4c79-8a22-f09918f1613f",
+        "nonce": "n" * 43, "resume": False, "user_message": "log: GUI test",
+        "context": {"vault_path": str(root), "active_file_path": None,
+                    "active_file_text": None, "selection": None, "cursor": None},
+        "plugin": {"version": "1.5.3", "patch": "learningos-chat-patch/1"},
+    }
+    before = obsidian_chat.receipt_index(root)[0]
+    proc = subprocess.run([str(wrapper), "--protocol", obsidian_chat.PROTOCOL],
+                          input=json.dumps(request) + "\n", cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0 and not proc.stderr, proc
+    assert "Logged to your inbox: GUI test (receipt " in proc.stdout
+    assert len(obsidian_chat.receipt_index(root)[0] - before) == 1
+    legacy = subprocess.run([str(wrapper), "test prompt"], cwd=tmp_path, env=env,
+                            capture_output=True, text=True, timeout=20)
+    assert legacy.returncode == 0 and not legacy.stderr, legacy
+    assert "patch not installed" in legacy.stdout and "test prompt" in legacy.stdout
 
 
 class Result:

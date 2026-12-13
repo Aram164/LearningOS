@@ -194,8 +194,8 @@ def test_patched_adapter_emits_protocol(plugin_fixture):
     assert len(payload["nonce"]) == 43
 
 
-def test_patched_adapter_prefers_repo_venv_python(plugin_fixture, tmp_path):
-    """P-6/macOS: spawn <repo>/.venv/bin/python when present so Obsidian skips system Python."""
+def test_patched_adapter_leaves_python_selection_to_launcher(plugin_fixture, tmp_path):
+    """P-6: the plugin invokes the launcher directly even when a venv exists."""
     if shutil.which("node") is None:
         pytest.skip("node executable unavailable")
     plugin_dir, _, _, _ = plugin_fixture
@@ -212,8 +212,8 @@ def test_patched_adapter_prefers_repo_venv_python(plugin_fixture, tmp_path):
         capture_output=True, text=True, check=True, timeout=15,
     )
     spawned = json.loads(proc.stdout)
-    assert spawned["command"] == str(venv_py)
-    assert spawned["args"] == [str(binary), "--protocol", "learningos-chat/1"]
+    assert spawned["command"] == str(binary)
+    assert spawned["args"] == ["--protocol", "learningos-chat/1"]
     payload = json.loads(spawned["stdinData"])
     assert payload["protocol"] == "learningos-chat/1"
 

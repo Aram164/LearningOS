@@ -44,6 +44,12 @@
   reason: "Merges CI witness audit logs into a scratch verification directory."
   witness: external
 
+"tools/codex_obsidian.py":
+  effect: operational
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "Re-executes only this controller script through the repository virtual environment before Core imports."
+  witness: external
+
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
   destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "<EXPLICIT_OUT_DIR>/**"]
