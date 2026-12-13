@@ -218,6 +218,7 @@
    "tests/test_obsidian_chat_plugin.py",
    "tests/test_obsidian_chat_protocol.py",
    "tests/test_obsidian_chat_proposals.py",
+   "tests/test_obsidian_chat_reading.py",
    "tests/test_obsidian_chat_security.py",
    "tests/test_obsidian_chat_sessions.py",
    "tests/test_operator_lock.py",
