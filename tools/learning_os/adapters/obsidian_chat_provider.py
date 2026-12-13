@@ -24,6 +24,10 @@ DEPUTY_FEATURES = (
 _TURN_TIMEOUT = 600.0
 _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
+VALID_EFFORTS = _EFFORTS
+DEFAULT_PROVIDER = "codex"
+SUPPORTED_PROVIDERS = frozenset({"codex", "claude", "gemini"})
+VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex"})
 
 
 class ProviderConfigError(Exception):
@@ -46,6 +50,8 @@ class ChatProvider(Protocol):
     """
 
     name: str
+    gateway_channel: str
+    request_id_prefix: str
 
     def discover_binary(self) -> str | None:
         """Locate the configured CLI binary on the host."""
@@ -66,6 +72,8 @@ class ChatProvider(Protocol):
         session_id: str | None,
         schema_path: Path | None,
         web: bool = False,
+        *,
+        config: ProviderConfig | None = None,
     ) -> list[str]:
         """Build the provider command argv (must enforce inherited OS sandbox where supported)."""
         ...
@@ -160,9 +168,11 @@ def codex_argv(
     thread_id: str | None,
     schema_path: Path | None,
     web: bool = False,
+    *,
+    config: ProviderConfig | None = None,
 ) -> list[str]:
     """Build read-only Codex exec / exec resume argv with disabled deputy features."""
-    config = load_codex_config(root)
+    resolved = load_codex_config(root) if config is None else config
     web_mode = "live" if web else "disabled"
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
@@ -176,7 +186,7 @@ def codex_argv(
     ]
     for feature in DEPUTY_FEATURES:
         common.extend(("--disable", feature))
-    common.extend(("-m", config.model, "-c", f'model_reasoning_effort="{config.effort}"'))
+    common.extend(("-m", resolved.model, "-c", f'model_reasoning_effort="{resolved.effort}"'))
     if schema_path is None:
         if thread_id is not None:
             raise ValueError("the ephemeral launcher cannot resume a saved thread")
@@ -232,6 +242,8 @@ class CodexProvider:
     """Reference Codex CLI backend implementing ChatProvider."""
 
     name = "codex"
+    gateway_channel = "codex"
+    request_id_prefix = ""
 
     def discover_binary(self) -> str | None:
         return codex_binary()
@@ -249,8 +261,10 @@ class CodexProvider:
         session_id: str | None,
         schema_path: Path | None,
         web: bool = False,
+        *,
+        config: ProviderConfig | None = None,
     ) -> list[str]:
-        return codex_argv(binary, root, session_id, schema_path, web=web)
+        return codex_argv(binary, root, session_id, schema_path, web=web, config=config)
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:
         return is_valid_codex_thread_id(value)
@@ -268,3 +282,44 @@ class CodexProvider:
 
 
 CODEX_PROVIDER = CodexProvider()
+
+_PROVIDERS: dict[str, ChatProvider] = {
+    CODEX_PROVIDER.name: CODEX_PROVIDER,
+}
+
+
+def get_provider(name: str) -> ChatProvider:
+    """Resolve a verified chat provider by name."""
+    normalized = name.strip().casefold()
+    if normalized not in SUPPORTED_PROVIDERS:
+        raise ProviderConfigError(
+            f"Unknown chat provider {name!r}. Choose codex, claude, or gemini."
+        )
+    if normalized not in VERIFIED_PROVIDERS:
+        raise ProviderConfigError(f"{normalized.capitalize()} is not verified for this chat yet.")
+    provider = _PROVIDERS.get(normalized)
+    if provider is None:
+        raise ProviderConfigError(f"{normalized.capitalize()} is not available.")
+    return provider
+
+
+def lookup_registered_provider(name: str) -> ChatProvider | None:
+    """Return the registered verified provider for ``name``, or ``None``."""
+    normalized = name.strip().casefold()
+    if normalized not in VERIFIED_PROVIDERS:
+        return None
+    return _PROVIDERS.get(normalized)
+
+
+def provider_gateway_channel(provider: ChatProvider) -> str:
+    """Gateway channel for a provider (stays ``codex`` across all Phase B providers)."""
+    value: object = getattr(provider, "gateway_channel", DEFAULT_PROVIDER)
+    return value if isinstance(value, str) and value else DEFAULT_PROVIDER
+
+
+def provider_request_id_prefix(provider: ChatProvider) -> str:
+    """Request-ID prefix identifying non-Codex providers in receipts."""
+    value: object = getattr(provider, "request_id_prefix", None)
+    if isinstance(value, str):
+        return value
+    return "" if provider.name == DEFAULT_PROVIDER else f"{provider.name}-"

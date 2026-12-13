@@ -38,6 +38,8 @@ from learning_os.adapters.obsidian_chat_core import (
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     ChatProvider,
+    provider_gateway_channel,
+    provider_request_id_prefix,
 )
 from learning_os.app.check import check_refusal_message
 from learning_os.app.pipeline import preview_registered_operation
@@ -60,6 +62,7 @@ _CODE_ATTEMPT = re.compile(r"(?:yes|ja|approve|apply) [a-z0-9]{4}")
 _REJECTIONS = frozenset({"no", "nein"})
 _UNSETTLED = frozenset({"approved", "submitting"})
 _PREVIEW_STATES = frozenset({"checked", "presented"})
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
 
 @dataclass
@@ -81,6 +84,8 @@ class Proposal:
     code_sha256: str | None = None
     receipt: dict[str, object] | None = None
     error: str | None = None
+    request_id_prefix: str = ""
+    gateway_channel: str = "codex"
     schema: str = "learningos-chat-proposal/1"
 
     @property
@@ -89,7 +94,7 @@ class Proposal:
 
     @property
     def request_id(self) -> str:
-        return "request-" + self.key
+        return f"{self.request_id_prefix}request-{self.key}"
 
     def file(self, state_dir: Path, suffix: str) -> Path:
         tag = f".{suffix}" if suffix != "state" else ""
@@ -229,6 +234,10 @@ def load_proposal(state_dir: Path, proposal_id: str) -> Proposal | None:
             proposal.schema != "learningos-chat-proposal/1" or proposal.proposal_id != proposal_id
             or proposal.capability not in ALLOWLIST or not isinstance(proposal.chat_id, str)
             or not isinstance(proposal.vault_path, str) or not isinstance(proposal.payload, dict)
+            or not isinstance(proposal.request_id_prefix, str)
+            or proposal.gateway_channel != "codex"
+            or len(proposal.request_id) > 128
+            or _REQUEST_ID_RE.fullmatch(proposal.request_id) is None
             or proposal.payload_sha256 != _sha(_json_bytes(proposal.payload))
         ):
             return None
@@ -251,7 +260,7 @@ def render_preview(
         proposal.payload,
         request_id=proposal.request_id,
         idempotency_key=proposal.key,
-        channel="codex",
+        channel=proposal.gateway_channel,
         approval_kind="operator-approval",
         snapshot=snapshot,
         expected_revisions=record.get("expected_revisions", {}),
@@ -322,20 +331,30 @@ def render_preview(
 
 
 def check_and_seal(
-    root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap, validated: ValidatedProposal,
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    validated: ValidatedProposal,
+    *,
+    provider: ChatProvider = CODEX_PROVIDER,
 ) -> tuple[Proposal, str]:
     proposal = Proposal(
         f"prop-{request.key[:8]}-{chat.turns}-{uuid4().hex[:8]}",
         request.key, request.chat_id, str(root), chat.turns, validated.capability,
         validated.payload, validated.payload_sha256,
+        request_id_prefix=provider_request_id_prefix(provider),
+        gateway_channel=provider_gateway_channel(provider),
     )
+    if len(proposal.request_id) > 128 or _REQUEST_ID_RE.fullmatch(proposal.request_id) is None:
+        raise ChatRefusal("The proposal request id is invalid.")
     proposal.save(state_dir, "drafted")
     proposal.save(state_dir, "validated")
     payload_path = proposal.file(state_dir, "payload")
     check_path = proposal.file(state_dir, "check")
     envelope_path = proposal.file(state_dir, "envelope")
     write_private(payload_path, _json_bytes(validated.payload))
-    common = ["--request-id", proposal.request_id, "--channel", "codex",
+    common = ["--request-id", proposal.request_id, "--channel", proposal.gateway_channel,
               "--approval-kind", "operator-approval"]
     try:
         checked = run_core(root, "seal_envelope.py", [
@@ -516,7 +535,7 @@ def finish_answer(
         return
     try:
         validated = validate_proposal(root, proposed, scope, request.user_message)
-        proposal, preview = check_and_seal(root, state_dir, request, chat, validated)
+        proposal, preview = check_and_seal(root, state_dir, request, chat, validated, provider=provider)
     except (ChatRefusal, OSError) as exc:
         print(f"I can't apply that: {exc}", flush=True)
         return

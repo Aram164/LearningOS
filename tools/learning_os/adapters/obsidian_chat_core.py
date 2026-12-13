@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -135,8 +136,23 @@ def utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _process_sandboxed() -> bool:
+    if sys.platform != "darwin":
+        return False
+    try:
+        libsandbox = ctypes.CDLL("/usr/lib/libsandbox.dylib")
+        proto = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int)
+        check = proto(("sandbox_check", libsandbox))
+    except (OSError, AttributeError):
+        return False
+    result: object = check(os.getpid(), None, 0)
+    return isinstance(result, int) and result != 0
+
+
 def sandbox_markers_present(env: dict[str, str]) -> bool:
-    return "CODEX_SANDBOX" in env or "CODEX_SANDBOX_NETWORK_DISABLED" in env
+    if "CODEX_SANDBOX" in env or "CODEX_SANDBOX_NETWORK_DISABLED" in env:
+        return True
+    return _process_sandboxed()
 
 
 def chat_state_dir() -> Path:
@@ -303,6 +319,7 @@ def controller_message(raw: str) -> bool:
     """Keep controller commands on the trusted side of the process boundary."""
     normalized = normalize_user_message(raw)
     return (normalized.startswith("log:")
+            or normalized == "/use" or normalized.startswith("/use ")
             or normalized in {"/reset", "yes", "ja", "approve", "apply", "no", "nein"}
             or re.fullmatch(r"(?:yes|ja|approve|apply) [a-z0-9]{4}", normalized) is not None)
 

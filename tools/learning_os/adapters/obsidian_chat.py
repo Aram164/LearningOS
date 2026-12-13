@@ -14,7 +14,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import FrameType
 from typing import IO
@@ -89,8 +89,17 @@ from learning_os.adapters.obsidian_chat_proposals import (
 )
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
+    DEFAULT_PROVIDER,
+    SUPPORTED_PROVIDERS,
+    VALID_EFFORTS,
+    VERIFIED_PROVIDERS,
     ChatProvider,
+    ProviderConfig,
     ProviderConfigError,
+    get_provider,
+    lookup_registered_provider,
+    provider_gateway_channel,
+    provider_request_id_prefix,
     read_codex_events,
 )
 from learning_os.adapters.obsidian_chat_provider import (
@@ -161,7 +170,8 @@ def start_turn(
         raise ChatRefusal("This chat already has a conversation. Send the message again.")
     if chat.state == "reset":
         print("Started a fresh conversation in this chat.", flush=True)
-        return replace(chat, state="creating", provider=provider_name, updated_at=utc_now())
+        chosen = chat.provider or provider_name
+        return replace(chat, state="creating", provider=chosen, updated_at=utc_now())
     owner = chat.provider or CODEX_PROVIDER.name
     if owner != provider_name:
         raise ChatRefusal(
@@ -269,22 +279,62 @@ def resolve_scope(root: Path, active_file_path: str | None, user_message: str = 
     return Scope("unit", module, unit_id, source="path", ambiguities=detail)
 
 
-def load_chat_config(state_dir: Path, key: str | None = None) -> bool:
+@dataclass(frozen=True)
+class ChatConfig:
+    web_search: bool = False
+    provider: str = DEFAULT_PROVIDER
+    providers: dict[str, ProviderConfig] = field(default_factory=dict)
+
+
+def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("invalid provider overrides")
+    parsed: dict[str, ProviderConfig] = {}
+    for name, entry in raw.items():
+        if name not in SUPPORTED_PROVIDERS or not isinstance(entry, dict):
+            raise ValueError("invalid provider override")
+        if set(entry) != {"model", "effort"}:
+            raise ValueError("invalid provider override fields")
+        model = entry.get("model")
+        effort = entry.get("effort")
+        if not isinstance(model, str) or not model or not isinstance(effort, str) or effort not in VALID_EFFORTS:
+            raise ValueError("invalid provider model or effort")
+        parsed[name] = ProviderConfig(model=model, effort=effort)
+    return parsed
+
+
+def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
     path = (state_dir / "config.json" if "LEARNINGOS_CHAT_STATE_DIR" in os.environ
             else Path.home() / ".config/learningos/obsidian-chat.json")
     try:
         config = json.loads(path.read_bytes())
-        if (not isinstance(config, dict) or set(config) - {"schema", "web_search"}
-                or config.get("schema") != "learningos-chat-config/1"
-                or not isinstance(config.get("web_search", False), bool)):
+        if not isinstance(config, dict):
             raise ValueError("invalid chat configuration")
+        schema = config.get("schema")
+        web_search = config.get("web_search", False)
+        if not isinstance(web_search, bool):
+            raise ValueError("invalid web_search flag")
+        if schema == "learningos-chat-config/1":
+            if set(config) - {"schema", "web_search"}:
+                raise ValueError("invalid v1 chat configuration")
+            return ChatConfig(web_search=web_search)
+        if schema == "learningos-chat-config/2":
+            if set(config) - {"schema", "web_search", "provider", "providers"}:
+                raise ValueError("invalid v2 chat configuration")
+            provider_raw = config.get("provider", DEFAULT_PROVIDER)
+            if not isinstance(provider_raw, str) or provider_raw not in SUPPORTED_PROVIDERS:
+                raise ValueError("invalid default provider")
+            providers = _parse_provider_configs(config.get("providers"))
+            return ChatConfig(web_search=web_search, provider=provider_raw, providers=providers)
+        raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
-        return False
+        return ChatConfig()
     except (OSError, ValueError, RecursionError):
         if key is not None:
             chat_event(state_dir, key, "config-refused")
-        return False
-    return bool(config.get("web_search", False))
+        return ChatConfig()
 
 
 def _brief_inputs(
@@ -388,7 +438,13 @@ def _reconcile_pending_log(
 
 
 def record_log_line(
-    root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None, text: str,
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap | None,
+    text: str,
+    *,
+    provider: ChatProvider | None = None,
 ) -> int:
     if not text:
         raise ChatRefusal("Give me a line to capture after log:.")
@@ -398,7 +454,9 @@ def record_log_line(
     turn = current.turns + 1
     digest = hashlib.sha256(f"{request.key}\0{turn}\0{text}".encode()).hexdigest()[:32]
     key = f"chat-log-{digest}"
-    request_id = f"request-{key}"
+    active = provider or CODEX_PROVIDER
+    request_id = f"{provider_request_id_prefix(active)}request-{key}"
+    channel = provider_gateway_channel(active)
     payload = state_dir / "logs" / path_segment(f"{key}.json")
     write_private(payload, (json.dumps({"text": text}, ensure_ascii=False) + "\n").encode())
     pending_entry: dict[str, object] = {
@@ -411,7 +469,7 @@ def record_log_line(
     # distinct provider channels (e.g. claude/gemini) is deferred to future work.
     code, result = gateway_result(root, "seal_envelope.py", [
         "--capability", "capture.create", "--payload", f"@{payload}", "--key", key,
-        "--request-id", request_id, "--channel", "codex",
+        "--request-id", request_id, "--channel", channel,
         "--approval-kind", "direct-user-gesture", "--guards", "auto", "--submit",
     ])
     receipt = matching_receipt(root, result, request_id, key)
@@ -493,7 +551,7 @@ def run_session_turn(
     previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
     try:
         try:
-            reader = read_codex_events if provider is CODEX_PROVIDER else provider.read_events
+            reader = provider.read_events
             status, answer = _run_session_child(
                 root, cmd, env, prompt, stderr_path, on_thread, read_events=reader,
             )
@@ -570,32 +628,65 @@ def run_model_turn(
     return status if status_known or status != 0 else 2
 
 
+def _handle_use(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> int | None:
+    normalized = normalize_user_message(request.user_message)
+    if normalized != "/use" and not normalized.startswith("/use "):
+        return None
+    if saved is None and request.resume:
+        raise ChatRefusal("I don't know this chat. Start a new chat, or paste a chat id from this vault.")
+    if saved is not None and saved.state != "reset":
+        raise ChatRefusal(
+            "Cannot switch provider after a conversation has started. "
+            "Start a new chat or type /reset."
+        )
+    tokens = normalized.split()
+    if len(tokens) != 2:
+        raise ChatRefusal("Usage: /use codex, /use claude, or /use gemini.")
+    chosen = tokens[1]
+    if chosen not in SUPPORTED_PROVIDERS:
+        raise ChatRefusal(f"Unknown provider {chosen!r}. Choose codex, claude, or gemini.")
+    if chosen not in VERIFIED_PROVIDERS:
+        raise ChatRefusal(f"{chosen.capitalize()} is not verified for this chat yet.")
+    current = saved or replace(ChatMap.new(request), state="reset")
+    save_map(state_dir, request.key, replace(
+        current, state="reset", thread_id=None, provider=chosen, updated_at=utc_now(),
+    ))
+    print(f"Using {chosen} for this chat.", flush=True)
+    return 0
+
+
 def handle_chat(
     root: Path,
     request: ChatRequest,
     find_binary: Callable[[], str | None] | None = None,
     *,
-    provider: ChatProvider = CODEX_PROVIDER,
+    provider: ChatProvider | None = None,
+    find_codex_binary: Callable[[], str | None] | None = None,
 ) -> int:
     try:
         if sandbox_markers_present(dict(os.environ)):
             raise ChatRefusal("The chat controller must run outside the model sandbox.")
         state_dir = chat_state_dir()
         with chat_lock(state_dir, request.key):
-            saved = load_map(state_dir, request, provider=provider)
+            saved = _core_load_map(state_dir, request)
             reconciled = reconcile_all(root, state_dir, request.key)
             saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
             if request.user_message.strip().lower() == "/reset":
                 reset_chat(state_dir, request, saved)
                 print("Reset. The next message starts a fresh conversation.")
                 return 0
-            if saved is not None and saved.state != "reset":
-                owner = saved.provider or CODEX_PROVIDER.name
+            if provider is not None and saved is not None and saved.state != "reset":
+                owner = saved.provider or DEFAULT_PROVIDER
                 if owner != provider.name:
                     raise ChatRefusal(
                         f"This conversation uses {owner}, not {provider.name}. "
                         "Start a new conversation or type /reset."
                     )
+            if saved is not None and saved.state == "ready":
+                validator = provider or lookup_registered_provider(saved.provider or DEFAULT_PROVIDER)
+                if validator is not None and not validator.is_valid_session_id(saved.thread_id):
+                    chat_event(state_dir, request.key, "map-corrupt")
+                    saved = None
             if handle_reply(root, state_dir, request, saved):
                 return 0
             reconciled_note = ""
@@ -621,7 +712,15 @@ def handle_chat(
                 print(f"Logged earlier to your inbox: {rec_text[:80]} (receipt {rec_tx})", flush=True)
                 reconciled_note += f"Logged earlier: {rec_text[:80]} (receipt {rec_tx}). "
             if log_line is not None:
-                return record_log_line(root, state_dir, request, saved, log_line)
+                log_provider = (
+                    lookup_registered_provider(saved.provider)
+                    if saved is not None and saved.provider is not None
+                    else provider
+                )
+                return record_log_line(root, state_dir, request, saved, log_line, provider=log_provider)
+            use_status = _handle_use(state_dir, request, saved)
+            if use_status is not None:
+                return use_status
             if controller_message(request.user_message):
                 print("There is no checked change to apply.")
                 return 0
@@ -629,16 +728,40 @@ def handle_chat(
                 state_dir / "chats" / f"{request.key}.json"
             ).exists():
                 raise ChatRefusal("The saved conversation is unreadable. Type /reset to start it again.")
-            chat = start_turn(request, saved, provider_name=provider.name)
-            binary = (find_binary or provider.discover_binary)()
+            chat_config = load_chat_config(state_dir, request.key)
+            if provider is not None:
+                if saved is not None and saved.provider is not None and saved.provider != provider.name:
+                    raise ChatRefusal(
+                        f"This conversation uses {saved.provider}, not {provider.name}. "
+                        "Start a new conversation or type /reset."
+                    )
+                active_provider = provider
+            else:
+                chosen_name = (
+                    (saved.provider if saved is not None else None)
+                    or chat_config.provider
+                    or DEFAULT_PROVIDER
+                )
+                try:
+                    active_provider = get_provider(chosen_name)
+                except ProviderConfigError as exc:
+                    raise ChatRefusal(str(exc)) from exc
+            chat = start_turn(request, saved, provider_name=active_provider.name)
+            if find_binary is not None:
+                binary = find_binary()
+            elif active_provider.name == DEFAULT_PROVIDER and find_codex_binary is not None:
+                binary = find_codex_binary()
+            else:
+                binary = active_provider.discover_binary()
             if binary is None:
-                raise ChatRefusal(f"{provider.name.capitalize()} CLI not found.")
+                raise ChatRefusal(f"{active_provider.name.capitalize()} CLI not found.")
             try:
-                env = provider.build_env(binary)
+                env = active_provider.build_env(binary)
             except ProviderConfigError as exc:
                 raise ChatRefusal(str(exc)) from exc
             scope = resolve_scope(root, request.context.active_file_path, request.user_message)
-            web = load_chat_config(state_dir, request.key)
+            web = chat_config.web_search
+            provider_config = chat_config.providers.get(active_provider.name)
             began = time.monotonic()
             preflight = reconciled_note + projection_preflight(root, scope, env)
             chat_event(state_dir, request.key, "preflight_ms", str(round((time.monotonic() - began) * 1000)))
@@ -653,7 +776,14 @@ def handle_chat(
             write_private(schema_path, source_schema.read_bytes())
             expected_thread = chat.thread_id
             try:
-                cmd = provider.build_argv(binary, root, expected_thread, schema_path, web)
+                if provider_config is not None:
+                    cmd = active_provider.build_argv(
+                        binary, root, expected_thread, schema_path, web, config=provider_config,
+                    )
+                else:
+                    cmd = active_provider.build_argv(
+                        binary, root, expected_thread, schema_path, web,
+                    )
             except ProviderConfigError as exc:
                 raise ChatRefusal(str(exc)) from exc
             chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
@@ -663,11 +793,11 @@ def handle_chat(
 
             def on_thread(thread_id: object) -> None:
                 nonlocal chat, saw_thread
-                if not provider.is_valid_session_id(thread_id):
-                    raise ChatRefusal(f"{provider.name.capitalize()} returned an invalid conversation id.")
+                if not active_provider.is_valid_session_id(thread_id):
+                    raise ChatRefusal(f"{active_provider.name.capitalize()} returned an invalid conversation id.")
                 if chat.thread_id and chat.thread_id != thread_id:
                     chat_event(state_dir, request.key, "thread-mismatch")
-                    raise ChatRefusal(f"{provider.name.capitalize()} returned a different conversation. This answer was withheld.")
+                    raise ChatRefusal(f"{active_provider.name.capitalize()} returned a different conversation. This answer was withheld.")
                 saw_thread = True
                 if chat.state == "creating":
                     chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
@@ -678,21 +808,21 @@ def handle_chat(
             turns = private_directory(state_dir / "turns")
             stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
             status, answer = run_session_turn(
-                root, cmd, env, prompt, stderr_path, on_thread, provider=provider,
+                root, cmd, env, prompt, stderr_path, on_thread, provider=active_provider,
             )
             if status != 0:
                 detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-                print(f"LearningOS: the {provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
+                print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
                 return status
             if not saw_thread:
-                print(f"LearningOS: {provider.name.capitalize()} did not confirm the conversation id.")
+                print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
             chat = replace(
                 chat, last_brief_inputs=inputs,
                 brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
             )
             save_map(state_dir, request.key, chat)
-            finish_answer(root, state_dir, request, chat, scope, answer, provider=provider)
+            finish_answer(root, state_dir, request, chat, scope, answer, provider=active_provider)
             return 0
     except ChatRefusal as exc:
         print(f"LearningOS: {exc}")
