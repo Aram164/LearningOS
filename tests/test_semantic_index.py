@@ -21,6 +21,7 @@ import pytest
 from test_material_search import _validate_response
 from test_research_memory import BOOK, MLE_PDF, SRC, _setup_world
 
+from learning_os.domain.generated_reads import generated_file_findings
 from learning_os.store.materials import search_index as search
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_index as semantic
@@ -200,6 +201,8 @@ def test_verification_record_binds_policy_and_database_identity(cache, change):
     assert recorded["generation_inode"] == stat.st_ino
     assert recorded["generation_device"] == stat.st_dev
     assert recorded["generation_ctime_ns"] == stat.st_ctime_ns
+    assert recorded["_generated"]["generator"] == "tools/build_material_semantic_index.py"
+    assert generated_file_findings(sidecar) == []
     assert semantic.offline_verification(path, metrics["identity"]) == "verified"
 
     if change == "same-name-replacement":
@@ -273,6 +276,7 @@ def test_interrupted_publication_cannot_reuse_same_name_verification(cache, monk
     assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
     monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
     assert builder.main(["--root", str(cache), "--verify"]) == 0
+    assert generated_file_findings(sidecar) == []
     assert semantic.offline_verification(path, metrics["identity"]) == "verified"
 
 

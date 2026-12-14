@@ -66,6 +66,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_THREADS = 8
 MIB = 1024**2
+_GENERATED_HEADER = {
+    "warning": (
+        "GENERATED file - do not edit; "
+        "rebuilt by python tools/build_material_semantic_index.py --verify"
+    ),
+    "generator": "tools/build_material_semantic_index.py",
+}
 
 _TABLES = f"""
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -275,6 +282,7 @@ def _record_verification(
     ).stdout.strip()
     sidecar = scoped_write_target(repo_root, verification_path(path), ("generated/material-semantic/**",))
     payload = {
+        "_generated": _GENERATED_HEADER,
         **report, **asdict(stat), "core_sha": core_sha, "generation_sha256": digest,
         "verifier_policy_version": VERIFIER_POLICY_VERSION,
     }
