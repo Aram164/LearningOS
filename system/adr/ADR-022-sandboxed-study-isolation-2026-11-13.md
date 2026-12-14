@@ -209,6 +209,15 @@ release certification.
          logs every Codex session out. ASSUMPTION: the auth server rejects a
          reused refresh token.
        - Failing closed costs one source check per Codex upgrade.
+       - **Amended 2026-12-14: 0.177.4 verified.** It saves by rename, but
+         resolves the link first (`storage_file::resolve_auth_file`): it
+         writes `.auth-XXXXXX` beside the real `auth.json`, renames it over
+         the real file and serialises the commit on the real
+         `auth.json.lock` (`storage_commit.rs`), the lock unsandboxed
+         sessions take too. The link survives. The Codex profile now also
+         allows that lock (a literal) and `.auth-` names in `~/.codex` (a
+         Seatbelt `prefix` filter, no regex); every other name there stays
+         denied, and a rename onto a denied destination is refused.
      - **agy and the Gemini CLI keep `~/Library/Keychains`** for their own
        launches only (remaining keychain residual). Narrowing the rule to
        `login.keychain-db` plus lock/WAL sidecars wouldn't close the risk: the

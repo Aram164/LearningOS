@@ -137,12 +137,17 @@ _CODEX_CONFIG_COPY = ("personality", "service_tier")
 #: never removed: the lookup runs first and every launch refreshes the
 #: home's marker.
 _RUNTIME_HOME_RETENTION_DAYS = 30
-#: Codex versions verified to save ``auth.json`` in place (opened with
-#: truncate and written, never replaced by a renamed temp file): read in
-#: ``FileAuthStorage::save``, ``codex-rs/login/src/auth/storage.rs``, at the
-#: release tag. A study home's login is a link to the real ``auth.json`` and
-#: depends on exactly that, so any other version is refused (ADR-022 §3).
-_CODEX_IN_PLACE_AUTH_VERSIONS = frozenset({"0.153.4"})
+#: Codex versions verified to save the real ``auth.json`` behind a study
+#: home's link without replacing the link: read in ``FileAuthStorage::save``,
+#: ``codex-rs/login/src/auth/storage.rs``, at the release tag (ADR-022 §3).
+#: - 0.153.4 opens ``auth.json`` with truncate and writes through the link.
+#: - 0.177.4 resolves the link (``storage_file::resolve_auth_file``), writes
+#:   ``.auth-XXXXXX`` beside the real file, renames it over the real
+#:   ``auth.json`` and serialises the commit on the real ``auth.json.lock``
+#:   (``storage_commit.rs``), the lock unsandboxed sessions take too. The
+#:   profile allows exactly those names (``_RUNTIME_REAL_HOME_PREFIXES``).
+#: Any other version is refused.
+_CODEX_IN_PLACE_AUTH_VERSIONS = frozenset({"0.153.4", "0.177.4"})
 #: The SSH agent: its variable is not forwarded, and connecting to its socket,
 #: or to any socket under ``~/.ssh`` (OpenSSH's default ``agent/`` folder,
 #: ControlMaster sockets), is denied. Reads are open, so a study agent could
@@ -404,9 +409,8 @@ _GEMINI_WRITABLE_SUBDIRS = (".gemini/tmp", ".gemini/history", ".npm/_logs")
 #: What each runtime may still write in the real home folder, relative to
 #: ``$HOME``: subpaths, then literals. Claude Code writes nothing there: it
 #: runs on the study token. Codex keeps only the login it shares with
-#: unsandboxed sessions; it saves a refreshed login in place (codex 0.153.4
-#: ``FileAuthStorage::save`` opens ``auth.json`` with truncate and writes it;
-#: ``refresh_token`` reads it again first), so writing through the study
+#: unsandboxed sessions (``_CODEX_IN_PLACE_AUTH_VERSIONS`` says how each
+#: version saves it; ``refresh_token`` reads it again first), so the study
 #: home's link keeps both sides on one rotating refresh token. A ``--cmd``
 #: launch gets nothing.
 _RUNTIME_REAL_HOME_SUBPATHS: dict[str, tuple[str, ...]] = {
@@ -416,11 +420,23 @@ _RUNTIME_REAL_HOME_SUBPATHS: dict[str, tuple[str, ...]] = {
     "gemini": (*_GEMINI_WRITABLE_SUBDIRS, _LOGIN_KEYCHAIN),
 }
 _CODEX_REAL_AUTH = ".codex/auth.json"
+_CODEX_REAL_AUTH_LOCK = ".codex/auth.json.lock"
 _CODEX_AUTH_LINK = "auth.json"
 _RUNTIME_REAL_HOME_LITERALS: dict[str, tuple[str, ...]] = {
     "claude": (),
-    "codex": (_CODEX_REAL_AUTH,),
+    "codex": (_CODEX_REAL_AUTH, _CODEX_REAL_AUTH_LOCK),
     "agy": _AGY_WRITABLE_FILES,
+    "gemini": (),
+}
+#: Names a runtime may create in a real-home folder, as (folder, name
+#: prefix): Codex 0.177.4's ``tempfile`` replacement beside the real
+#: ``auth.json``. A Seatbelt ``prefix`` filter, not a regex; every other name
+#: in that folder, ``config.toml`` and the rest, stays denied, and a rename
+#: needs write access to its destination as well.
+_RUNTIME_REAL_HOME_PREFIXES: dict[str, tuple[tuple[str, str], ...]] = {
+    "claude": (),
+    "codex": ((".codex", ".auth-"),),
+    "agy": (),
     "gemini": (),
 }
 #: Instruction, configuration and executable surfaces in the real runtime
@@ -560,6 +576,12 @@ def build_seatbelt_profile(
             f'(literal "{_sbpl_quote(str(candidate))}")'
             for rel in _RUNTIME_REAL_HOME_LITERALS.get(runtime, ())
             for candidate in dict.fromkeys(
+                (real_home / rel, Path(os.path.realpath(real_home / rel)))
+            )
+        ] + [
+            f'(prefix "{_sbpl_quote(str(folder) + "/" + name_prefix)}")'
+            for rel, name_prefix in _RUNTIME_REAL_HOME_PREFIXES.get(runtime, ())
+            for folder in dict.fromkeys(
                 (real_home / rel, Path(os.path.realpath(real_home / rel)))
             )
         ]
@@ -1395,13 +1417,13 @@ def _parse_codex_cli_version(raw: str) -> str | None:
 
 
 def check_codex_saves_login_in_place(binary: str) -> str:
-    """Return the Codex version, or refuse one not verified to save in place.
+    """Return the Codex version, or refuse one not verified to save the real login.
 
-    A study home's ``auth.json`` links to the real login. A Codex that saved
-    it by renaming a temp file over it could not save through the link: it
-    would fetch a rotated token pair and lose it, which would likely log
-    every Codex session out. ASSUMPTION: the auth server rejects a reused
-    refresh token. Fails closed: an unreadable version is refused too.
+    A study home's ``auth.json`` links to the real login. A Codex that
+    replaced the link, or committed to paths the profile denies, would fetch
+    a rotated token pair and lose it, which would likely log every Codex
+    session out. ASSUMPTION: the auth server rejects a reused refresh token.
+    Fails closed: an unreadable version is refused too.
     """
     try:
         probe = subprocess.run(
@@ -1421,10 +1443,12 @@ def check_codex_saves_login_in_place(binary: str) -> str:
         raise ValueError(
             f"refusing --runtime codex: codex {version} is not verified to save its login "
             f"in place (verified: {verified}). A study home links auth.json to the real "
-            "~/.codex/auth.json, and a Codex that saved it by rename would lose a rotated "
-            "token pair. Re-verify FileAuthStorage::save in "
-            f"codex-rs/login/src/auth/storage.rs at tag rust-v{version}: it must open "
-            "auth.json with truncate and write it, not rename a temp file over it. Then add "
+            "~/.codex/auth.json, and a Codex that replaced the link or committed to paths "
+            "the study profile denies would lose a rotated token pair. Re-verify "
+            f"FileAuthStorage::save in codex-rs/login/src/auth/storage.rs at tag "
+            f"rust-v{version}: it must either write auth.json through the link, or resolve "
+            "the link and replace only its target using names the profile allows "
+            "(_RUNTIME_REAL_HOME_LITERALS, _RUNTIME_REAL_HOME_PREFIXES). Then add "
             f"{version} to _CODEX_IN_PLACE_AUTH_VERSIONS in tools/study_launch.py"
         )
     return version

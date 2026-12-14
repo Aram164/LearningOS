@@ -205,11 +205,11 @@ def test_build_seatbelt_profile_is_deterministic_non_regex_and_complete(tmp_path
 
 
 def _allowed_writes(profile: str) -> set[tuple[str, str]]:
-    """Every ``(subpath|literal "path")`` a profile's write allows name."""
+    """Every ``(subpath|literal|prefix "path")`` a profile's write allows name."""
     allowed: set[tuple[str, str]] = set()
     for line in profile.splitlines():
         if line.startswith("(allow file-write*"):
-            allowed.update(re.findall(r'\((subpath|literal) "((?:[^"\\]|\\.)*)"\)', line))
+            allowed.update(re.findall(r'\((subpath|literal|prefix) "((?:[^"\\]|\\.)*)"\)', line))
     return allowed
 
 
@@ -256,7 +256,12 @@ def test_profile_allows_only_the_launched_runtimes_state(tmp_path: Path) -> None
     assert _allowed_writes(profiles["claude"]) == common | {("subpath", q(str(homes["claude"])))}
     assert _allowed_writes(profiles["codex"]) == (
         common
-        | {("subpath", q(str(homes["codex"]))), ("literal", q(str(real_home / ".codex/auth.json")))}
+        | {
+            ("subpath", q(str(homes["codex"]))),
+            ("literal", q(str(real_home / ".codex/auth.json"))),
+            ("literal", q(str(real_home / ".codex/auth.json.lock"))),
+            ("prefix", q(str(real_home / ".codex") + "/.auth-")),
+        }
     )
     assert _allowed_writes(profiles["agy"]) == common | agy_state | gemini_shared | {keychain}
     assert _allowed_writes(profiles["gemini"]) == common | gemini_shared | {keychain}
@@ -284,9 +289,12 @@ def test_profile_allows_only_the_launched_runtimes_state(tmp_path: Path) -> None
         assert lines.index(marker_deny) > home_allow, runtime
     codex_lines = profiles["codex"].splitlines()
     link_deny = f'(deny file-write* (literal "{q(str(homes["codex"] / "auth.json"))}"))'
-    assert codex_lines.index(link_deny) > codex_lines.index(
-        f'(allow file-write* (literal "{q(str(real_home / ".codex/auth.json"))}"))'
+    real_auth_allow = next(
+        i for i, line in enumerate(codex_lines)
+        if line.startswith("(allow file-write*")
+        and f'(literal "{q(str(real_home / ".codex/auth.json"))}")' in line
     )
+    assert codex_lines.index(link_deny) > real_auth_allow
     assert f'(literal "{q(str(homes["claude"] / "auth.json"))}")' not in profiles["claude"]
 
 
@@ -789,11 +797,13 @@ def test_codex_launch_only_for_versions_that_save_login_in_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The study home's auth.json link is safe only where Codex saves the login
-    in place (0.153.4, read in its source). Any other version is refused before
+    behind the link without replacing it (0.153.4 and 0.177.4, each read in its
+    source at the release tag). Any other version is refused before
     a home exists or a session starts: fail closed."""
-    assert study_launch.check_codex_saves_login_in_place(
-        str(_fake_codex_version(tmp_path, "0.153.4"))
-    ) == "0.153.4"
+    for verified in ("0.153.4", "0.177.4"):
+        assert study_launch.check_codex_saves_login_in_place(
+            str(_fake_codex_version(tmp_path, verified))
+        ) == verified
     with pytest.raises(ValueError) as refused:
         study_launch.check_codex_saves_login_in_place(str(_fake_codex_version(tmp_path, "0.154.0")))
     message = str(refused.value)
@@ -2120,6 +2130,94 @@ exit 0
 
 
 @pytest.mark.skipif(not DARWIN_SEATBELT, reason="macOS /usr/bin/sandbox-exec required")
+def test_c05_codex_study_route_completes_one_r0_card_cycle(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """C-05: the route the chat brief and OPERATOR name, ``tools/study_launch.py
+    --runtime codex --profile study``, targets a disposable world with
+    ``--root`` and, at the installed Codex version (0.177.4), completes one
+    material-study-span -> material-card-settle --card -> material-card cycle
+    under Seatbelt. A stand-in for codex runs what a study agent would (no
+    model). Afterwards the card is in reading memory, nothing is pending, the
+    session has ended, the real login is untouched and no chat state exists."""
+    core = _make_study_world(mini_repo)
+    learningos = core.parent
+    real_core = Path(os.path.realpath(core))
+    home = Path(os.path.realpath(tmp_path)) / "home"
+    home.mkdir()
+    _fake_real_runtime_folders(home)
+    real_auth = home / ".codex" / "auth.json"
+    auth_before = real_auth.read_bytes()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    paraphrase = "C-05 study card for page 3."
+    fake_codex = fakebin / "codex"
+    fake_codex.write_text(
+        f"""#!{sys.executable}
+import json, os, subprocess, sys
+from pathlib import Path
+
+if sys.argv[1:] == ["--version"]:
+    print("codex-cli 0.177.4")
+    sys.exit(0)
+assert Path(os.path.realpath(os.getcwd())) == Path({str(real_core)!r}), os.getcwd()
+assert sys.argv[1:5] == ["-s", "danger-full-access", "-c", "shell_environment_policy.inherit=all"], sys.argv
+home = Path(os.environ["CODEX_HOME"])
+assert str(home).startswith({str(home / ".local/state/learningos/study-runtimes")!r} + "/"), home
+assert os.path.realpath(home / "auth.json") == {str(real_auth)!r}
+
+def los(*args):
+    proc = subprocess.run([".venv/bin/python", "tools/los.py", *args], capture_output=True, text=True)
+    assert proc.returncode == 0, (args, proc.stderr)
+    return json.loads(proc.stdout)
+
+span = los("material-study-span", "--material", {BOOK!r}, "--pages", "pdf p. 3", "--extract")
+assert "Evidence paragraph on page 3." in span["span"]["spans"][0]["excerpt"]
+entry = span["study"]["reads"][0]["entry"]
+card = {{"paraphrase": {paraphrase!r}, "kinds": ["statement"],
+         "pointers": [{{"page": 3, "kind": "statement", "label": "p3"}}]}}
+card_id = los("material-card-settle", entry, "--card", json.dumps(card))["card"]["card"]
+assert {paraphrase!r} in json.dumps(los("material-card", card_id))
+for denied in (Path("../reading-memory/sessions"), Path("../materials") / {BOOK!r}):
+    try:
+        denied.read_bytes() if denied.suffix else list(denied.iterdir())
+        raise SystemExit(f"read {{denied}}")
+    except PermissionError:
+        pass
+try:
+    Path("../blocked.txt").write_text("no")
+    raise SystemExit("wrote outside the sandbox")
+except PermissionError:
+    pass
+""",
+        encoding="utf-8",
+    )
+    fake_codex.chmod(0o755)
+    session = "c05c05c0-5555-4555-8555-555555555555"
+    proc = subprocess.run(
+        [
+            str(core / ".venv/bin/python"), str(core / "tools/study_launch.py"),
+            "--root", str(core), "--session", session,
+            "--runtime", "codex", "--profile", "study",
+        ],
+        cwd=str(outside),
+        env=dict(os.environ, PATH=f"{fakebin}{os.pathsep}{os.environ.get('PATH', '')}",
+                 HOME=str(home), PYTHONDONTWRITEBYTECODE="1"),
+        capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    memory = learningos / "reading-memory"
+    assert list((memory / "pending").glob("rd-*.json")) == []
+    assert json.loads((memory / "sessions" / f"{session}.json").read_text("utf-8")).get("ended_at")
+    assert any(paraphrase in p.read_text("utf-8") for p in memory.rglob("*.json") if p.is_file())
+    assert real_auth.read_bytes() == auth_before
+    assert not (home / ".local/state/learningos/obsidian-chat").exists()
+    assert not (learningos / "blocked.txt").exists()
+
+
+@pytest.mark.skipif(not DARWIN_SEATBELT, reason="macOS /usr/bin/sandbox-exec required")
 def test_persistent_scratch_and_missing_guards_from_hint(
     mini_repo: Path, tmp_path: Path,
 ) -> None:
@@ -2637,6 +2735,36 @@ for label, path in spec.get("through_link", {}).items():
         os.write(fd, b'{"tokens": {"refresh_token": "rotated-in-sandbox"}}\n')
         os.close(fd)
     attempt(label, through)
+for label, path in spec.get("commits_beside_target", {}).items():
+    # codex 0.177.4's FileAuthStorage::save under storage_commit's lock:
+    # resolve the link, lock <target>.lock, check the target is writable,
+    # write a ".auth-" temp file beside the target and rename it over it.
+    def commit(path=path):
+        import fcntl, tempfile
+        target = Path(os.path.realpath(path))
+        lock = os.open(str(target) + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.close(os.open(target, os.O_WRONLY))
+            fd, tmp = tempfile.mkstemp(prefix=".auth-", dir=target.parent)
+            os.write(fd, b'{"tokens": {"refresh_token": "rotated-in-sandbox-by-rename"}}\n')
+            os.fsync(fd)
+            os.close(fd)
+            os.rename(tmp, target)
+        finally:
+            os.close(lock)
+    attempt(label, commit)
+for label, path in spec.get("renames_onto", {}).items():
+    def rename_onto(path=path):
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=".auth-", dir=Path(path).parent)
+        os.close(fd)
+        try:
+            os.rename(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+    attempt(label, rename_onto)
 for label, path in spec.get("unlinks", {}).items():
     attempt(label, lambda path=path: os.unlink(path))
 for label, path in spec.get("renames_over", {}).items():
@@ -2759,6 +2887,7 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
                 "storage_lock": str(fake_home / ".claude" / ".storage-write.lock"),
                 "legacy_lock": str(fake_home / ".claude.lock"),
             },
+            "commits_beside_target": {"codex_commit": str(real_auth)},
             "env": [
                 "CLAUDE_CONFIG_DIR",
                 "CLAUDE_SECURESTORAGE_CONFIG_DIR",
@@ -2775,7 +2904,7 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
         for key in ("home_transcript", "home_shell_snapshot", "home_global_config", "scratch_tmp_root"):
             assert claude[key] == "ALLOWED", (key, claude)
         for key in (*real_targets, "read_study_token", "home_marker", "other_study_home",
-                    "refresh_lock", "storage_lock", "legacy_lock"):
+                    "refresh_lock", "storage_lock", "legacy_lock", "codex_commit"):
             assert claude[key] == "DENIED", (key, claude)
 
         original_auth = real_auth.read_text(encoding="utf-8")
@@ -2790,6 +2919,11 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
                 "claude_home": str(homes["claude"] / "projects" / "x.jsonl"),
             },
             "through_link": {"refresh_through_link": str(homes["codex"] / "auth.json")},
+            "commits_beside_target": {"commit_0_177_4": str(homes["codex"] / "auth.json")},
+            "renames_onto": {
+                "auth_temp_onto_config": str(fake_home / ".codex" / "config.toml"),
+                "auth_temp_onto_agents": str(fake_home / ".codex" / "AGENTS.md"),
+            },
             "unlinks": {"unlink_link": str(homes["codex"] / "auth.json")},
             "renames_over": {"rename_over_link": str(homes["codex"] / "auth.json")},
             "env": ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"],
@@ -2797,19 +2931,26 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
         assert codex["env:CODEX_HOME"] == str(homes["codex"])
         assert codex["env:CLAUDE_CONFIG_DIR"] is None
         assert codex["env:CLAUDE_CODE_OAUTH_TOKEN"] is None
-        for key in ("home_session", "home_models_cache", "home_installation_id", "refresh_through_link"):
+        # Both verified save paths: 0.153.4 writes through the link; 0.177.4
+        # commits beside the real file under the real auth.json.lock.
+        for key in ("home_session", "home_models_cache", "home_installation_id", "refresh_through_link",
+                    "commit_0_177_4", "real_codex_auth_lock"):
             assert codex[key] == "ALLOWED", (key, codex)
-        for key in (*real_targets, "read_study_token", "home_marker", "claude_home",
-                    "unlink_link", "rename_over_link"):
+        for key in (*(k for k in real_targets if k != "real_codex_auth_lock"), "read_study_token",
+                    "home_marker", "claude_home", "unlink_link", "rename_over_link",
+                    "auth_temp_onto_config", "auth_temp_onto_agents"):
             assert codex[key] == "DENIED", (key, codex)
         # The refresh landed in the one shared login, and the link survived.
-        assert "rotated-in-sandbox" in real_auth.read_text(encoding="utf-8") != original_auth
+        assert "rotated-in-sandbox-by-rename" in real_auth.read_text(encoding="utf-8") != original_auth
         assert os.readlink(homes["codex"] / "auth.json") == str(real_auth)
+        assert real_auth.stat().st_mode & 0o777 == 0o600
+        assert [p.name for p in (fake_home / ".codex").glob(".auth-*")] == []
 
         agy = run("agy", {
             "reads": {"read_study_token": str(study_token_path)},
             "writes": {k: str(v) for k, v in real_targets.items()},
             "locks": {"refresh_lock": str(fake_home / ".claude" / ".oauth_refresh.lock")},
+            "commits_beside_target": {"codex_commit": str(real_auth)},
             "env": ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN"],
         })
         assert agy["env:CLAUDE_CONFIG_DIR"] is None and agy["env:CODEX_HOME"] is None
@@ -2820,6 +2961,7 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
             assert agy[key] == "DENIED", (key, agy)
         assert agy["read_study_token"] == "DENIED"
         assert agy["refresh_lock"] == "DENIED"
+        assert agy["codex_commit"] == "DENIED"
         assert sorted(p.name for p in homes["claude"].parent.iterdir()) == sorted([S1, S2])
         assert not study_launch.runtime_home_parent(fake_home, real_learningos, "agy").exists()
     finally:
