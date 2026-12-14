@@ -22,8 +22,8 @@ DEPUTY_FEATURES = (
     "computer_use", "browser_use", "browser_use_external", "in_app_browser",
     "apps", "plugins", "hooks", "goals", "multi_agent",
 )
-_TURN_TIMEOUT = 600.0
-_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+TURN_TIMEOUT = 600.0
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 VALID_EFFORTS = _EFFORTS
 DEFAULT_PROVIDER = "codex"
@@ -203,7 +203,7 @@ _FORBIDDEN_EXTRA_READ_ROOTS = frozenset({
 })
 
 
-def _extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:
+def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:
     """Validate and deduplicate additional Seatbelt read-only directories."""
     seen = set(existing_roots)
     home = Path.home().resolve()
@@ -234,7 +234,7 @@ def codex_argv(
     web_mode = "live" if web else "disabled"
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
-    extra_paths = _extra_read_paths(extra_read_roots, roots)
+    extra_paths = extra_read_paths(extra_read_roots, roots)
     denied = ("/private/tmp", "/private/var/tmp")
     entries = (
         [(path, "read") for path in (*roots, *extra_paths)]
@@ -266,7 +266,7 @@ def codex_argv(
 
 def is_valid_codex_thread_id(value: object) -> TypeGuard[str]:
     """Validate Codex's UUID thread identifier."""
-    return isinstance(value, str) and _UUID_RE.fullmatch(value) is not None
+    return isinstance(value, str) and UUID_RE.fullmatch(value) is not None
 
 
 def read_codex_events(
@@ -274,7 +274,7 @@ def read_codex_events(
     deadline: float,
     on_thread: Callable[[object], None],
     *,
-    timeout: float = _TURN_TIMEOUT,
+    timeout: float = TURN_TIMEOUT,
 ) -> str:
     """Parse Codex JSONL stream events and return the final agent_message text."""
     partial = b""

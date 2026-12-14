@@ -43,12 +43,12 @@ from typing import IO, TypeGuard
 from learning_os.adapters.claude_token import read_claude_study_token
 from learning_os.adapters.obsidian_chat_core import ChatRefusal, private_directory
 from learning_os.adapters.obsidian_chat_provider import (
-    _TURN_TIMEOUT,
-    _UUID_RE,
+    TURN_TIMEOUT,
     TURN_USAGE,
+    UUID_RE,
     ProviderConfig,
     ProviderConfigError,
-    _extra_read_paths,
+    extra_read_paths,
     normalize_structured_answer,
     reported_usage,
 )
@@ -184,9 +184,9 @@ def remove_turn_scratch(scratch: Path) -> None:
 def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path | None) -> dict[str, object]:
     """The inline ``--settings`` document: permissions and Claude Code's Bash sandbox."""
     resolved_root = root.resolve()
-    materials = (root.parent / "materials").resolve()
+    materials = (resolved_root.parent / "materials").resolve()
     base = (str(resolved_root), str(materials), *_SYSTEM_READ_ROOTS)
-    extra = _extra_read_paths(extra_read_roots, base)
+    extra = extra_read_paths(extra_read_roots, base)
     allow_read = [*base, *extra]
     allow_write: list[str] = []
     if scratch is not None:
@@ -256,7 +256,7 @@ def claude_argv(
 
 def is_valid_claude_session_id(value: object) -> TypeGuard[str]:
     """Claude Code session ids are lower-case UUIDs."""
-    return isinstance(value, str) and _UUID_RE.fullmatch(value) is not None
+    return isinstance(value, str) and UUID_RE.fullmatch(value) is not None
 
 
 def _structured_answer(event: dict[str, object]) -> str:
@@ -274,7 +274,7 @@ def read_claude_events(
     deadline: float,
     on_session: Callable[[object], None],
     *,
-    timeout: float = _TURN_TIMEOUT,
+    timeout: float = TURN_TIMEOUT,
 ) -> str:
     """Parse ``--output-format stream-json`` and return the structured answer as JSON text.
 

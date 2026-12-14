@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import codex_obsidian
 import pytest
+from conftest import build_mini_repo
 from repo_builders import add_curriculum
 
 from learning_os.adapters import (
@@ -451,3 +454,80 @@ def test_controller_refuses_claude_with_web_search_on(
     assert handle_chat(world, _request(world, "Explain this"), lambda: str(binary)) == 0
     assert "Web search is not available with Claude" in capsys.readouterr().out
     assert not log.exists()
+
+
+def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """U7-F01: canonicalize trusted /var or /tmp paths without broadening allowRead; refuse user symlinks."""
+    world, state_dir = _world(mini_repo, tmp_path, monkeypatch)
+    _fake_home(tmp_path, monkeypatch)
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+
+    # 1. A user-created symlink for LEARNINGOS_CHAT_STATE_DIR is refused before launching Claude.
+    real_state = tmp_path / "real-state"
+    real_state.mkdir(mode=0o700)
+    link_state = tmp_path / "link-state"
+    link_state.symlink_to(real_state, target_is_directory=True)
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(link_state))
+    assert handle_chat(world, _request(world, "Explain this"), lambda: str(binary)) == 2
+    assert "cannot keep chat state" in capsys.readouterr().err
+    assert not (tmp_path / "launches.jsonl").exists()
+
+    # 2. A symlinked repository root resolves materials relative to the real repository parent.
+    real_parent = tmp_path / "real-los"
+    real_repo = real_parent / "repository"
+    real_repo.mkdir(parents=True)
+    (real_parent / "materials").mkdir()
+    link_repo = tmp_path / "repo-link"
+    link_repo.symlink_to(real_repo, target_is_directory=True)
+    scratch = tmp_path / "scratch-u7f01"
+    scratch.mkdir()
+    files = claude_settings(link_repo, (), scratch)["sandbox"]["filesystem"]  # type: ignore[index]
+    assert files["allowRead"][:2] == [str(real_repo.resolve()), str((real_parent / "materials").resolve())]  # type: ignore[index]
+
+    # 3. On macOS, /var (or /tmp) OS top-level symlinks in state_dir/root normalize to canonical paths.
+    if sys.platform == "darwin" and Path("/var").is_symlink():
+        var_base = Path(tempfile.mkdtemp(prefix="u7f01-unit-"))
+        try:
+            assert var_base != var_base.resolve()
+            var_world = build_mini_repo(var_base)
+            add_curriculum(var_world)
+            for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "test@example.invalid"],
+                        ["git", "config", "user.name", "Test"], ["git", "add", "."],
+                        ["git", "commit", "-q", "-m", "baseline"]):
+                subprocess.run(cmd, cwd=var_world, check=True)
+            var_state = var_base / "chat-state"
+            var_state.mkdir(mode=0o700)
+            (var_state / "config.json").write_text(json.dumps({
+                "schema": "learningos-chat-config/2", "provider": "claude",
+                "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"}},
+            }))
+            monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(var_state))
+            seen: list[tuple[Path, list[str], dict[str, str], str]] = []
+
+            def spy_turn(r: Path, c: list[str], e: dict[str, str], p: str, sp: Path, cb: object, *, provider: object = None) -> tuple[int, str]:
+                del provider
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                sp.touch()
+                seen.append((r, c, dict(e), p))
+                cb(SESSION)  # type: ignore[operator]
+                return 0, json.dumps({"answer_markdown": "Normalized ok", "proposal": None})
+
+            monkeypatch.setattr(obsidian_chat, "run_session_turn", spy_turn)
+            assert handle_chat(var_world, _request(var_world.resolve(), "Explain this"), lambda: str(binary)) == 0
+            assert "Normalized ok" in capsys.readouterr().out
+            [(call_root, call_argv, call_env, call_prompt)] = seen
+            resolved_view = call_env["LOS_RESEARCH_VIEW"]
+            assert call_root == var_world.resolve()
+            assert resolved_view == str(Path(resolved_view).resolve())
+            assert not resolved_view.startswith("/var/")
+            assert f"`{var_world.resolve() / '.venv/bin/los'}" in call_prompt
+            assert f"`{var_world / '.venv/bin/los'}" not in call_prompt
+            allow_read = json.loads(call_argv[call_argv.index("--settings") + 1])["sandbox"]["filesystem"]["allowRead"]
+            assert resolved_view in allow_read
+            assert str(var_world.resolve()) in allow_read
+            assert not any(entry in {"/", "/var", "/tmp", "/private/var", "/private/tmp"} for entry in allow_read)
+        finally:
+            shutil.rmtree(var_base, ignore_errors=True)

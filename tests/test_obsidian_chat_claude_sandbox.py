@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,91 @@ def test_claude_sandbox_effect_on_the_installed_build(
     init = next(e for e in events if e.get("type") == "system" and e.get("subtype") == "init")
     assert init["session_id"] == session and events[-1]["session_id"] == session
     assert "PROBE read_root=ALLOWED" in json.dumps(log.requests[-1]["body"])
+
+
+def test_claude_sandbox_reads_research_view_behind_var_symlink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """U7-F01: canonicalized LOS_RESEARCH_VIEW works inside Claude sandbox when state_dir sits under /var."""
+    from conftest import build_mini_repo
+
+    from learning_os.adapters import obsidian_chat_research
+    from learning_os.adapters.obsidian_chat_core import Scope
+    from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
+
+    if not Path("/var").is_symlink():
+        pytest.skip("requires macOS /var -> private/var symlink")
+    var_base = Path(tempfile.mkdtemp(prefix="u7f01-sb-"))
+    assert var_base != var_base.resolve()
+    try:
+        var_world = build_mini_repo(var_base / "world")
+        add_curriculum(var_world)
+        resolved_world = var_world.resolve()
+        (resolved_world.parent / "materials").mkdir(exist_ok=True)
+        outside = var_base / "outside-canary.txt"
+        outside.write_text("VAR-OUTSIDE-CANARY\n")
+
+        home = var_base.resolve() / "home"
+        secrets = home / ".config/learningos"
+        secrets.mkdir(parents=True)
+        secrets.chmod(0o700)
+        (secrets / "claude_study_token").write_text(TOKEN + "\n")
+        (secrets / "claude_study_token").chmod(0o600)
+        monkeypatch.setattr(claude, "_account_home", lambda: home)
+
+        state_dir = var_base / "chat-state"
+        state_dir.mkdir(mode=0o700)
+        leaf, owner_fd, _view = obsidian_chat_research.prepare_turn_research_view(
+            resolved_world, state_dir, "chat_u7f01", scope=Scope(),
+        )
+        try:
+            assert str(leaf).startswith("/var/")
+            resolved_leaf = leaf.resolve()
+            extra_roots = (resolved_leaf, REPO / ".venv", REPO / "tools", REPO / "system")
+            probe_cmd = f"""{shlex.quote(sys.executable)} -B - <<'PY'
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, {str(REPO / 'tools')!r})
+from learning_os.store.materials.research_view import open_view
+view = open_view(Path({str(resolved_world)!r}))
+try:
+    Path({str(outside)!r}).read_text()
+    outside_res = "ALLOWED"
+except BaseException as exc:
+    outside_res = f"DENIED:{{type(exc).__name__}}"
+print(json.dumps({{"state": view.state if view else None, "outside": outside_res}}))
+PY"""
+            steps: list[dict[str, object]] = [
+                {"tool": "Bash", "input": {"command": probe_cmd, "description": "u7-f01 view probe"}},
+                {"tool": "StructuredOutput", "input": ANSWER},
+            ]
+            binary = claude.claude_binary()
+            assert binary is not None
+            env = claude._base_env()
+            scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn()
+            try:
+                with stub_messages_api(steps) as (port, log):
+                    argv = claude.claude_argv(
+                        binary, resolved_world, None, SCHEMA,
+                        config=claude.DEFAULT_CLAUDE_CONFIG,
+                        extra_read_roots=extra_roots, turn_scratch=scratch,
+                    )
+                    proc = subprocess.run(
+                        argv, cwd=resolved_world, input=b"Run U7-F01 probe.",
+                        capture_output=True, timeout=180,
+                        env=env | process_env | {
+                            RESEARCH_VIEW_ENV: str(resolved_leaf),
+                            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
+                        },
+                    )
+                assert proc.returncode == 0, proc.stderr.decode(errors="replace")[-2000:]
+                [result_text] = log.tool_results().values()
+                parsed = json.loads(result_text.strip().splitlines()[-1])
+                assert parsed["state"] == "absent"
+                assert parsed["outside"].startswith("DENIED:")
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+        finally:
+            obsidian_chat_research.cleanup_research_view_leaf(leaf, owner_fd)
+    finally:
+        shutil.rmtree(var_base, ignore_errors=True)

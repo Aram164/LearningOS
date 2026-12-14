@@ -844,6 +844,7 @@ def handle_chat(
     try:
         if sandbox_markers_present(dict(os.environ)):
             raise ChatRefusal("The chat controller must run outside the model sandbox.")
+        root = root.resolve()
         state_dir = chat_state_dir()
         with chat_lock(state_dir, request.key):
             saved = _core_load_map(state_dir, request)
@@ -964,12 +965,13 @@ def handle_chat(
             leaf, owner_fd, _research_view = prepare_turn_research_view(
                 root, state_dir, request.key, scope=scope,
             )
+            resolved_leaf = leaf.resolve()
             turn_env = dict(env)
-            turn_env[RESEARCH_VIEW_ENV] = str(leaf)
-            extra_roots: list[Path] = [leaf]
+            turn_env[RESEARCH_VIEW_ENV] = str(resolved_leaf)
+            extra_roots: list[Path] = [resolved_leaf]
             semantic_dir = model_dir()
             if not semantic_dir.is_symlink() and semantic_dir.is_dir():
-                extra_roots.append(semantic_dir)
+                extra_roots.append(semantic_dir.resolve())
             argv_parameters = inspect.signature(active_provider.build_argv).parameters
             argv_options: _ArgvOptions = {}
             if provider_config is not None:
