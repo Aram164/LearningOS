@@ -2,9 +2,12 @@
 """Offline retrieval benchmark over a gold query set (R3, EVALUATION-PROTOCOL §2).
 
 Runs each retrieval arm over the gold rows against one world's repository and
-prints one table per run: Recall@5, Recall@10, MRR@10 and Exact-Locator@1 per
-arm and subgroup, scoped-negative outcomes, cross-scope leakage, P50/P95 query
-latency and each arm's peak RSS (every arm runs in its own spawned process).
+prints one table per run: Recall@5, Recall@10, MRR@10, nDCG@10 and
+Exact-Locator@1 per arm and subgroup, scoped-negative outcomes, cross-scope
+leakage, lexical fallback rate, P50/P95 query latency and each arm's peak RSS
+(every arm runs in its own spawned process). Without ``--aggregate-only`` it also
+prints the per-row lines and the paired per-row delta table against the
+baseline arm.
 
 ``--aggregate-only`` prints the table and the protocol §2.3 default decision
 only, never a query, a row id or a per-row result: the held-out set is scored
@@ -203,6 +206,36 @@ def exact_locator_at_1(hits: Sequence[Hit], targets: Sequence[Target]) -> bool:
                               for t in targets)
 
 
+def ndcg_at_10(hits: Sequence[Hit], targets: Sequence[Target], k: int = DEFAULT_K) -> float:
+    """Binary-gain nDCG@k over target pages.
+
+    A hit gains once, at its rank, when it retrieves a target page no earlier
+    hit already credited: one hit occupies one rank even when it confirms
+    several target pages. The ideal order gives every target page its own hit,
+    so the score stays below one for a row whose targets share a hit.
+    """
+    relevant = sum(len(t.pages) for t in targets)
+    if not relevant or k <= 0:
+        return 0.0
+    credited: set[tuple[str, str, int]] = set()
+    dcg = 0.0
+    for rank, hit in enumerate(hits[:k], start=1):
+        gained = False
+        for target in targets:
+            if not _names(hit, target):
+                continue
+            for page in hit.pages | {hit.page}:
+                key = hit.sha256, hit.material, page
+                if page in target.pages and key not in credited:
+                    credited.add(key)
+                    gained = True
+        if gained:
+            dcg += 1.0 / math.log2(rank + 1)
+    ideal = min(relevant, k)
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal + 1))
+    return dcg / idcg
+
+
 @dataclass(frozen=True)
 class RowScore:
     id: str
@@ -217,6 +250,7 @@ class RowScore:
     scope_state: str | None = None
     candidates_returned: int = 0
     retrieval_mode: RetrievalMode | None = None
+    ndcg_at_10: float = 0.0
 
 
 def score_row(row: GoldRow, answer: Answer, members: Mapping[str, frozenset[str]],
@@ -233,7 +267,7 @@ def score_row(row: GoldRow, answer: Answer, members: Mapping[str, frozenset[str]
         locator = exact_locator_at_1(answer.hits, row.targets)
         return RowScore(row.id, row.subgroup, row.outcome, rank, locator,
                         rank is not None and leaked == 0, leaked, mismatch,
-                        *observed)
+                        *observed, ndcg_at_10=ndcg_at_10(answer.hits, row.targets, k))
     outside = first_match_rank(answer.hits, row.outside, k) is not None
     if row.outcome == "empty-eligible-scope":
         passed = answer.scope_state in EMPTY_SCOPE_STATES and not answer.hits
@@ -260,18 +294,20 @@ class GroupMetrics:
     recall_at_10: float
     mrr_at_10: float
     exact_locator_at_1: float
+    ndcg_at_10: float = 0.0
 
 
 def group_metrics(scores: Sequence[RowScore]) -> GroupMetrics:
     n = len(scores)
     if not n:
-        return GroupMetrics(0, 0.0, 0.0, 0.0, 0.0)
+        return GroupMetrics(0, 0.0, 0.0, 0.0, 0.0, 0.0)
     return GroupMetrics(
         n,
         sum(1 for s in scores if s.rank is not None and s.rank <= 5) / n,
         sum(1 for s in scores if s.rank is not None and s.rank <= 10) / n,
         sum(1.0 / s.rank for s in scores if s.rank is not None and s.rank <= 10) / n,
         sum(1 for s in scores if s.locator) / n,
+        sum(s.ndcg_at_10 for s in scores) / n,
     )
 
 
@@ -291,9 +327,14 @@ class ArmResult:
     cold_start_ms: float = 0.0
     retrieval_modes: list[str] = field(default_factory=list)
     fusion: Fusion | None = None
+    fallbacks: int = 0
 
     def negative_passes(self) -> set[str]:
         return {r.id for r in self.rows if r.subgroup == "negative" and r.passed}
+
+    @property
+    def fallback_rate(self) -> float:
+        return self.fallbacks / len(self.rows) if self.rows else 0.0
 
 
 def summarise(arm: str, scores: Sequence[RowScore], peak_rss_mib: float) -> ArmResult:
@@ -315,6 +356,7 @@ def summarise(arm: str, scores: Sequence[RowScore], peak_rss_mib: float) -> ArmR
         rows=list(scores),
         retrieval_modes=sorted({s.retrieval_mode for s in scores if s.retrieval_mode is not None}),
         fusion=HYBRID_FUSIONS.get(arm.removesuffix("+KG")),
+        fallbacks=sum(1 for s in scores if s.retrieval_mode == "lexical-fallback"),
     )
 
 
@@ -542,19 +584,23 @@ def _pct(value: float) -> str:
 def render_table(results: Mapping[str, ArmResult], decision: tuple[str, list[Verdict]],
                  *, k: int) -> str:
     lines = [
-        "| arm | group | n | R@5 | R@10 | MRR@10 | Loc@1 | scope controls passed | leaked hits "
-        "| P50 ms | P95 ms | cold start ms | peak RSS MiB |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| arm | group | n | R@5 | R@10 | MRR@10 | nDCG@10 | Loc@1 | scope controls passed "
+        "| leaked hits | fallback % | P50 ms | P95 ms | cold start ms | peak RSS MiB |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name in sorted(results):
         res = results[name]
         groups = [("all", res.overall), *((g, res.subgroups[g]) for g in POSITIVE_SUBGROUPS)]
         for group, m in groups:
-            extra = (f"{res.negatives_passed}/{res.negatives_n} | {res.leaked_hits} | "
-                     f"{res.p50_ms:.1f} | {res.p95_ms:.1f} | {res.cold_start_ms:.1f} | {res.peak_rss_mib:.0f}"
-                     if group == "all" else " | | | | | ")
+            if group == "all":
+                extra = (f"{res.negatives_passed}/{res.negatives_n} | {res.leaked_hits} | "
+                         f"{_pct(res.fallback_rate)} | {res.p50_ms:.1f} | {res.p95_ms:.1f} | "
+                         f"{res.cold_start_ms:.1f} | {res.peak_rss_mib:.0f}")
+            else:
+                extra = " | ".join([""] * 7)
             lines.append(f"| {name} | {group} | {m.n} | {_pct(m.recall_at_5)} | "
                          f"{_pct(m.recall_at_10)} | {_pct(m.mrr_at_10)} | "
+                         f"{_pct(m.ndcg_at_10)} | "
                          f"{_pct(m.exact_locator_at_1)} | {extra} |")
     chosen, verdicts = decision
     lines.append("")
@@ -587,6 +633,40 @@ def render_rows(results: Mapping[str, ArmResult]) -> str:
                          f"{s.scope_state or '-'} | {s.candidates_returned} | {s.rank or '-'} | "
                          f"{'y' if s.locator else ''} | {'y' if s.passed else 'n'} | "
                          f"{s.leaked} | {s.latency_ms:.1f} |")
+    return "\n".join(lines)
+
+
+def render_deltas(results: Mapping[str, ArmResult], *, baseline: str = BASELINE_ARM) -> str:
+    """Paired per-row deltas against the baseline arm; dev tuning only."""
+    if baseline not in results or len(results) < 2:
+        return ""
+    base_rows = {s.id: s for s in results[baseline].rows}
+    lines = ["| row | subgroup | arm | nDCG@10 L | nDCG@10 arm | nDCG delta | rank L | "
+             "rank arm | rank delta |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for name in sorted(results):
+        if name == baseline:
+            continue
+        for score in results[name].rows:
+            before = base_rows.get(score.id)
+            if before is None:
+                continue
+            if before.rank is None and score.rank is None:
+                rank_delta = "="
+            elif before.rank is None:
+                rank_delta = f"new at {score.rank}"
+            elif score.rank is None:
+                rank_delta = f"lost {before.rank}"
+            else:
+                rank_delta = f"{score.rank - before.rank:+d}"
+            lines.append(
+                f"| {score.id} | {score.subgroup} | {name} | {_pct(before.ndcg_at_10)} | "
+                f"{_pct(score.ndcg_at_10)} | "
+                f"{100 * (score.ndcg_at_10 - before.ndcg_at_10):+.1f} | "
+                f"{before.rank or '-'} | {score.rank or '-'} | {rank_delta} |"
+            )
+    lines.append("")
+    lines.append("nDCG delta is percentage points against the baseline arm on the same row.")
     return "\n".join(lines)
 
 
@@ -658,6 +738,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.aggregate_only:
         print()
         print(render_rows(results))
+        deltas = render_deltas(results)
+        if deltas:
+            print()
+            print(deltas)
     if output is not None:
         output.write_text(json.dumps(to_json(results, decision, aggregate_only=args.aggregate_only),
                                      indent=2, sort_keys=True) + "\n", encoding="utf-8")

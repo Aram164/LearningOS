@@ -9,6 +9,7 @@ result anywhere in the output.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -96,6 +97,45 @@ def test_group_metrics_and_percentiles():
     assert m.mrr_at_10 == pytest.approx((1 + 1 / 2 + 1 / 6) / 4)
     assert bench._percentile([1.0, 2.0, 3.0, 4.0], 0.95) == 4.0
     assert bench._percentile([], 0.5) == 0.0
+
+
+def test_ndcg_counts_each_target_page_once_and_respects_k():
+    target = _target(pages=(3, 4))
+    hits = [_hit(page=9), _hit(page=4), _hit(page=4), _hit(page=3)]
+    ideal = 1 + 1 / math.log2(3)
+    assert bench.ndcg_at_10(hits, [target], 10) == pytest.approx(
+        (1 / math.log2(3) + 1 / math.log2(5)) / ideal)
+    assert bench.ndcg_at_10(hits, [target], 3) == pytest.approx((1 / math.log2(3)) / ideal)
+    assert bench.ndcg_at_10([_hit(page=3)], [_target(pages=(3,))], 10) == 1.0
+    assert bench.ndcg_at_10([_hit(page=9)], [target], 10) == 0.0
+    assert bench.ndcg_at_10([_hit(path="other/copy.pdf", page=4)], [target], 10) == 0.0
+    assert bench.ndcg_at_10([], [target], 10) == 0.0
+
+
+def test_score_row_reports_ndcg_and_summarise_reports_fallbacks():
+    target = _target(pages=(3,))
+    hit = bench.score_row(_row(targets=(target,)), _answer(_hit(page=3)), {}, 10)
+    miss = bench.score_row(_row(targets=(target,)), _answer(_hit(page=9)), {}, 10)
+    assert hit.ndcg_at_10 == 1.0 and miss.ndcg_at_10 == 0.0
+    fallback = bench.RowScore("q-2", "exact", "hit", 2, False, True, 0, 0, 2.0,
+                              retrieval_mode="lexical-fallback", ndcg_at_10=0.5)
+    metrics = bench.group_metrics([hit, fallback])
+    assert metrics.ndcg_at_10 == pytest.approx(0.75)
+    result = bench.summarise("H-RRF", [hit, fallback], 100.0)
+    assert result.fallbacks == 1 and result.fallback_rate == 0.5
+
+
+def test_paired_delta_table_reports_rank_and_ndcg_changes():
+    target = _target(pages=(3,))
+    base = bench.score_row(_row(targets=(target,)), _answer(_hit(page=9), _hit(page=3)), {}, 10)
+    better = bench.score_row(_row(targets=(target,)), _answer(_hit(page=3)), {}, 10)
+    results = {"L": bench.summarise("L", [base], 100.0),
+               "H-RRF": bench.summarise("H-RRF", [better], 100.0)}
+    table = bench.render_deltas(results)
+    assert "| q-1 | exact | H-RRF |" in table
+    assert "| 2 | 1 | -1 |" in table
+    assert "| +36.9 |" in table
+    assert bench.render_deltas({"L": results["L"]}) == ""
 
 
 def _result(arm: str, recall10: float, exact_loc: float, *, negatives: set[str],
@@ -248,14 +288,16 @@ def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path,
                        "--arm", "L", "--no-isolate", "--out", str(out)]) == 0
     shown = capsys.readouterr().out
     assert "q-table" in shown, "dev mode prints per-row lines"
+    assert "nDCG@10" in shown and "fallback %" in shown
     result = json.loads(out.read_text(encoding="utf-8"))
     lexical = result["arms"]["L"]
     assert result["default"] == "L"
     assert lexical["overall"]["recall_at_10"] == 1.0, lexical["rows"]
+    assert lexical["overall"]["ndcg_at_10"] > 0
     assert lexical["subgroups"]["exact"]["exact_locator_at_1"] == 1.0
     assert (lexical["negatives_passed"], lexical["negatives_n"]) == (2, 2), lexical["rows"]
     assert lexical["leaked_hits"] == 0
-    assert lexical["retrieval_modes"] == ["lexical"]
+    assert lexical["fallbacks"] == 0 and lexical["retrieval_modes"] == ["lexical"]
 
     hidden = tmp_path / "held.json"
     assert bench.main(["--gold", str(gold), "--repo-root", str(indexed_world),
@@ -264,8 +306,10 @@ def test_arm_l_end_to_end_and_aggregate_only_hides_rows(indexed_world, tmp_path,
     for row in _gold(indexed_world)["rows"]:  # type: ignore[union-attr]
         assert row["id"] not in shown and row["query"] not in shown
     assert "Default (EVALUATION-PROTOCOL §2.3): **L**" in shown
+    assert "nDCG@10" in shown and "nDCG delta" not in shown
     held = json.loads(hidden.read_text(encoding="utf-8"))
     assert "rows" not in held["arms"]["L"]
+    assert held["arms"]["L"]["fallbacks"] == 0
     assert held["arms"]["L"]["peak_rss_mib"] > 0, "the spawned arm reports its own RSS"
     assert "q-table" not in hidden.read_text(encoding="utf-8")
 

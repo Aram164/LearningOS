@@ -503,6 +503,104 @@ def test_failed_offline_verification_prevents_dense_scoring(indexed_world, monke
     _validate_response(after.to_dict())
 
 
+def _writer_on_read(monkeypatch, action, *, call):
+    """Run ``action`` immediately before the Nth ``read_generation`` call of a query."""
+    real = semantic.read_generation
+    calls: list[str] = []
+
+    def wrapped(path):
+        calls.append(sys._getframe(1).f_code.co_name)
+        if len(calls) == call:
+            action()
+        return real(path)
+
+    monkeypatch.setattr(semantic, "read_generation", wrapped)
+    return calls
+
+
+def test_replace_between_stat_check_and_matrix_load_is_stale(indexed_world, monkeypatch):
+    root = indexed_world
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    calls = _writer_on_read(
+        monkeypatch, lambda: builder.build_index(root, embedder, force=True), call=2,
+    )
+    stale = search.execute_search(root, "expected value", mode="hybrid")
+    assert calls[:2] == ["_index_header", "_matrices"]
+    assert stale.semantic_index_status == "stale"
+    assert stale.retrieval_mode == "lexical-fallback"
+    assert stale.semantic == {"requested_mode": "hybrid"}
+    assert all(hit["channels"] == ["lexical"] for hit in stale.hits)
+    fresh = search.execute_search(root, "expected value", mode="hybrid")
+    assert fresh.semantic_index_status == "current" and fresh.retrieval_mode == "hybrid"
+    assert fresh.semantic["integrity"]["offline"] == "verified"
+    assert fresh.semantic["integrity"]["candidates_checked"] > 0
+    _validate_response(fresh.to_dict())
+
+
+def test_replace_between_matrix_load_and_embedded_pages_is_stale(indexed_world, monkeypatch):
+    root = indexed_world
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    calls = _writer_on_read(
+        monkeypatch, lambda: builder.build_index(root, embedder, force=True), call=3,
+    )
+    stale = search.execute_search(root, "expected value", mode="hybrid")
+    assert calls[:3] == ["_index_header", "_matrices", "_embedded_pages"]
+    assert stale.semantic_index_status == "stale"
+    assert stale.retrieval_mode == "lexical-fallback"
+    assert stale.semantic == {"requested_mode": "hybrid"}
+    assert all(hit["channels"] == ["lexical"] for hit in stale.hits)
+
+
+def test_prune_while_a_reader_holds_the_opened_generation_is_stale(indexed_world, monkeypatch):
+    root = indexed_world
+    embedder = HashEmbedder()
+    builder.build_index(root, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    cache_dir = semantic.text_cache_dir(root)
+    sha = hashlib.sha256((root.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    record = cache_dir / sha / "index.json"
+    page = cache_dir / sha / "pp-0001.txt"
+
+    def publish_a_second_identity():
+        text = page.read_bytes() + b" one added sentence moves the generation identity"
+        page.write_bytes(text)
+        payload = json.loads(record.read_text())
+        payload["pages_sha256"][0] = hashlib.sha256(text).hexdigest()
+        record.write_text(json.dumps(payload))
+        builder.build_index(root, embedder, force=True)
+
+    _writer_on_read(monkeypatch, publish_a_second_identity, call=2)
+    stale = search.execute_search(root, "expected value", mode="hybrid")
+    assert stale.semantic_index_status == "stale"
+    assert stale.retrieval_mode == "lexical-fallback"
+    assert all(hit["channels"] == ["lexical"] for hit in stale.hits)
+
+
+def test_generation_files_skips_a_file_pruned_mid_listing(tmp_path, monkeypatch):
+    base = tmp_path / "semantic"
+    base.mkdir()
+    doomed = base / f"{semantic.GENERATION_PREFIX}{'a' * 16}.sqlite3"
+    doomed.write_bytes(b"")
+    real_iterdir = Path.iterdir
+
+    def iterdir(self):
+        if self != base:
+            return real_iterdir(self)
+
+        def listing():
+            doomed.unlink()
+            yield doomed
+
+        return listing()
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    assert semantic.generation_files(base) == []
+
+
 def test_unverified_generation_still_supports_dense_retrieval(indexed_world, monkeypatch):
     embedder = HashEmbedder()
     path, _ = builder.build_index(indexed_world, embedder)

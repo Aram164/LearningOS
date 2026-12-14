@@ -29,6 +29,7 @@ Used by: `ai-action-store`, `ai-delivery`, `cli-adapter`, `contracts`, `derived-
 ## Invariants
 
 - Only the application may invoke this writer; rollback must restore the complete bounded set. Pinning: `tests/test_transactions.py`.
+- Durability is `os.fsync` plus `F_FULLFSYNC` on macOS for every file and receipt descriptor (`store/fs.py::sync_fd`), and plain `os.fsync` for directory entries (`private_journal._fsync_dir`). Process-kill and injected I/O-failure tests prove the recovery boundary, not power-loss durability: a host that loses power can still lose bytes the drive cache had not flushed. Covered by fault injection: the six named commit points (`tests/test_scenarios_recovery.py` over `tests/crash_points.py`), receipt EIO and ENOSPC, uncertain publication, a damaged journal, torn view exposure and interrupted replay (`tests/test_transaction_faults.py`). Not covered: a process kill at a private-journal step (the tests abort in process and inject one torn append, `tests/test_research_memory.py`), a failure inside `sync_fd` or `sync_directory`, and power loss. Pinning: `tests/test_transaction_faults.py`, `tests/test_scenarios_recovery.py`, `tests/test_research_memory.py`.
 
 Every declared canonical mutation now passes through `TransactionService`.
 The service applies one bounded write set, checks artifact-level expected
@@ -53,6 +54,8 @@ revision helpers. They do not grant access to the transaction writer.
 
 - `tests/test_transactions.py`
 - `tests/test_transaction_faults.py`
+- `tests/test_scenarios_recovery.py`
+- `tests/test_research_memory.py`
 
 ## Binding ADRs
 
