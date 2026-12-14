@@ -68,6 +68,10 @@ _MANIFEST_KEYS = frozenset({
 })
 
 
+class ViewBoundExceeded(RuntimeError):
+    """The scoped snapshot is larger than the view's observation or byte bound."""
+
+
 @dataclass(frozen=True)
 class ResearchView:
     """Verified manifest and handle for a turn-scoped private research view."""
@@ -312,7 +316,7 @@ def materialize_view(
                             raise ResearchStoreError("observations path is not a directory")
 
                         if len(keep) > VIEW_MAX_OBSERVATIONS:
-                            raise RuntimeError(
+                            raise ViewBoundExceeded(
                                 f"view-bound-exceeded: {len(keep)} observations > {VIEW_MAX_OBSERVATIONS}"
                             )
                         keep_ids: set[str] = set()
@@ -375,7 +379,7 @@ def materialize_view(
 
                         total_bytes = sum(len(b) for b in files.values())
                         if total_bytes > VIEW_MAX_BYTES:
-                            raise RuntimeError(
+                            raise ViewBoundExceeded(
                                 f"view-bound-exceeded: {total_bytes} bytes > {VIEW_MAX_BYTES}"
                             )
                         manifest["observations"] = len(keep)
@@ -414,8 +418,7 @@ def materialize_view(
         manifest["reason"] = reason
     except Exception as exc:  # noqa: BLE001 - failed projection is unavailable, never empty
         state = "unavailable"
-        msg = str(exc)
-        if msg.startswith("view-bound-exceeded"):
+        if isinstance(exc, ViewBoundExceeded):
             reason = "view-bound-exceeded: materialized research view exceeds snapshot bounds"
         elif isinstance(exc, PermissionError):
             reason = "research view unavailable: source store permission denied"
