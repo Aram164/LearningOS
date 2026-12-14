@@ -84,6 +84,7 @@ from learning_os.adapters.obsidian_chat_core import (
     unreceipted_changes as _core_unreceipted_changes,
 )
 from learning_os.adapters.obsidian_chat_proposals import (
+    cleanup_proposal_artifacts,
     finish_answer,
     handle_reply,
     receipt_label,
@@ -206,6 +207,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
             if isinstance(history, list):
                 history.append({"state": "reset", "at": utc_now()})
             write_private(path, (json.dumps(proposal, sort_keys=True) + "\n").encode())
+            cleanup_proposal_artifacts(state_dir, current.pending_proposal_id)
     save_map(state_dir, request.key, replace(
         current, state="reset", thread_id=None, updated_at=utc_now(), brief_sha256=None,
         last_brief_inputs=None, pending_proposal_id=None, provider=None, pending_log=None,

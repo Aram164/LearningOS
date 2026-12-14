@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,7 @@ import test_research_memory as trm
 import yaml
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_proposals
-from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
+from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat, resolve_scope
 from learning_os.adapters.obsidian_chat_core import ChatContext, Scope
 from learning_os.adapters.obsidian_chat_proposals import (
     Proposal,
@@ -20,6 +22,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     load_proposal,
     present,
     reconcile_all,
+    submit,
     validate_proposal,
 )
 from learning_os.store.materials.research_store import DELEGATION_RELPATH, ResearchStore
@@ -393,5 +396,176 @@ def test_four_interruption_points_delegation_change_and_corrupt_journal_settleme
     try:
         uncertain = store.settlement_state("never-seen-key-0001", "f" * 64)
         assert uncertain["settlement"] == "uncertain"
+    finally:
+        bad_journal.unlink()
+
+
+def test_capture_two_delegated_workspaces_and_settlement_before_draft_validation(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """U2-F01 + U2-F04: two-workspace capture authority and settlement-first retry recovery."""
+    world, state_dir = _setup_world(mini_repo, tmp_path, monkeypatch)
+    del_path = world / DELEGATION_RELPATH
+    orig_del = del_path.read_bytes()
+    del_data = yaml.safe_load(orig_del.decode("utf-8"))
+    del_data["allowed_workspaces"] = [trm.WS_DELEGATED, trm.WS_OTHER]
+    del_path.write_text(yaml.safe_dump(del_data, sort_keys=False), encoding="utf-8")
+
+    quote = {
+        "source_id": trm.SRC,
+        "material_relpath": trm.BOOK,
+        "evidence_type": "text-quote",
+        "page_start": 1,
+        "page_end": 1,
+        "exact_quote": "Expected value weights outcomes by probabilities.",
+    }
+
+    # --- U2-F01: two delegated workspaces ---
+    # 1. Unresolved scope refuses with explicit scope guidance.
+    s_unres = resolve_scope(world, None, "Save this observation.")
+    assert s_unres.workspace_id is None
+    with pytest.raises(obsidian_chat_proposals.ChatRefusal, match="work/active/<workspace-id>/"):
+        validate_proposal(
+            world,
+            {"capability": "research.capture", "payload_json": json.dumps({"statement": "S", "evidence": [quote]})},
+            s_unres,
+            "Save this observation.",
+        )
+
+    # 2. Model-only workspace selection when effective_ws is None MUST still refuse!
+    with pytest.raises(obsidian_chat_proposals.ChatRefusal, match="Multiple research workspaces"):
+        validate_proposal(
+            world,
+            {
+                "capability": "research.capture",
+                "payload_json": json.dumps({"workspace_id": trm.WS_DELEGATED, "statement": "S", "evidence": [quote]}),
+            },
+            Scope("none", source="default", workspace_id=None),
+            "Save this observation.",
+        )
+
+    # 3. Conflicting scopes refuse.
+    s_conf = resolve_scope(world, None, f"Save between {trm.WS_DELEGATED} and {trm.WS_OTHER}")
+    with pytest.raises(obsidian_chat_proposals.ChatRefusal, match="Multiple research workspaces"):
+        validate_proposal(
+            world,
+            {"capability": "research.capture", "payload_json": json.dumps({"statement": "S", "evidence": [quote]})},
+            s_conf,
+            f"Save between {trm.WS_DELEGATED} and {trm.WS_OTHER}",
+        )
+    s_explicit = resolve_scope(world, None, f"Save in {trm.WS_DELEGATED}")
+    with pytest.raises(obsidian_chat_proposals.ChatRefusal, match="different workspace"):
+        validate_proposal(
+            world,
+            {"capability": "research.capture", "payload_json": json.dumps({"workspace_id": trm.WS_OTHER, "statement": "S", "evidence": [quote]})},
+            s_explicit,
+            f"Save in {trm.WS_DELEGATED}",
+        )
+
+    # 4. Explicit workspace scope admits capture cleanly.
+    v_explicit = validate_proposal(
+        world,
+        {"capability": "research.capture", "payload_json": json.dumps({"statement": "Scoped capture.", "evidence": [quote]})},
+        s_explicit,
+        f"Save in {trm.WS_DELEGATED}",
+    )
+    assert v_explicit.capability == "research.capture"
+
+    # 5. Single-workspace delegation restored -> fallback preserved even when Scope.workspace_id is None.
+    del_path.write_bytes(orig_del)
+    v_fallback = validate_proposal(
+        world,
+        {"capability": "research.capture", "payload_json": json.dumps({"statement": "Fallback capture.", "evidence": [quote]})},
+        Scope("none", source="default", workspace_id=None),
+        "Save this observation.",
+    )
+    assert v_fallback.capability == "research.capture"
+
+    # --- U2-F04: settlement before draft validation ---
+    # 6. Already committed capture followed by missing AND tampered/0644 draft settles `committed`.
+    _mock_turn(monkeypatch, {"statement": "Committed then damaged draft.", "evidence": [quote]})
+    req_c = _request(world, "Capture committed damage.", chat_id="chat-f04-c")
+    assert handle_chat(world, req_c, lambda: "/fake/codex") == 0
+    code_c = _extract_code(capsys.readouterr().out)
+    pid_c = obsidian_chat.load_map(state_dir, req_c).pending_proposal_id
+    assert pid_c is not None
+    assert handle_chat(world, _request(world, f"yes {code_c}", resume=True, chat_id="chat-f04-c"), lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    prop_c = load_proposal(state_dir, pid_c)
+    assert prop_c is not None and prop_c.state == "committed" and prop_c.receipt is not None
+    assert not prop_c.file(state_dir, "payload").exists()
+
+    # Replay crash while in `submitting` with missing draft, then with tampered 0644 draft.
+    prop_missing = replace(prop_c, receipt=None)
+    prop_missing.save(state_dir, "submitting")
+    reconciled_m = reconcile_all(world, state_dir, req_c.key)
+    assert any(p.proposal_id == pid_c and p.state == "committed" and p.receipt is not None for p in reconciled_m)
+
+    draft_c = prop_c.file(state_dir, "payload")
+    draft_c.write_bytes(b'{"tampered": true}')
+    os.chmod(draft_c, 0o644)
+    prop_tampered = replace(load_proposal(state_dir, pid_c), receipt=None)
+    prop_tampered.save(state_dir, "submitting")
+    submit(world, state_dir, prop_tampered)
+    loaded_c = load_proposal(state_dir, pid_c)
+    assert loaded_c is not None and loaded_c.state == "committed" and loaded_c.receipt is not None
+    assert loaded_c.receipt.get("replayed") is True
+    assert not draft_c.exists()
+
+    # Exact replay confirms single occurrence in R1.
+    store = ResearchStore(world)
+    obs_id_c = str(loaded_c.receipt["observation_id"])
+    with store.locked(create=False, shared=True, recover=False):
+        assert store.count_occurrences(obs_id_c) == 1
+
+    # 7. Unresolved committed-pending-recovery followed by missing/insecure draft preserves uncertainty (not `failed`).
+    req_p = _request(world, "Capture pending bad draft.", chat_id="chat-f04-p")
+    _mock_turn(monkeypatch, {"statement": "Pending journal damaged draft.", "evidence": [quote]})
+    assert handle_chat(world, req_p, lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    pid_p = obsidian_chat.load_map(state_dir, req_p).pending_proposal_id
+    assert pid_p is not None
+    prop_p = load_proposal(state_dir, pid_p)
+    assert prop_p is not None
+    draft_p_bytes = prop_p.file(state_dir, "payload").read_bytes()
+    trm._crash_capture(world, monkeypatch, json.loads(draft_p_bytes), key=prop_p.key, session="chat-f04-p", applied=0)
+    prop_p.save(state_dir, "submitting")
+
+    # Damage draft (unlink + bad perms rewrite): must NOT transition to failed!
+    prop_p.file(state_dir, "payload").unlink()
+    reconcile_all(world, state_dir, req_p.key)
+    mid_p1 = load_proposal(state_dir, pid_p)
+    assert mid_p1 is not None and mid_p1.state == "submitting"
+
+    prop_p.file(state_dir, "payload").write_bytes(draft_p_bytes)
+    os.chmod(prop_p.file(state_dir, "payload"), 0o644)
+    submit(world, state_dir, mid_p1)
+    mid_p2 = load_proposal(state_dir, pid_p)
+    assert mid_p2 is not None and mid_p2.state == "submitting"
+
+    # Restore valid 0600 draft -> pending journal recovers & settles `committed` cleanly!
+    os.chmod(prop_p.file(state_dir, "payload"), 0o600)
+    reconciled_p = reconcile_all(world, state_dir, req_p.key)
+    assert any(p.proposal_id == pid_p and p.state == "committed" and p.receipt is not None for p in reconciled_p)
+    assert not prop_p.file(state_dir, "payload").exists()
+
+    # 8. Uncertain settlement (corrupt .journal) + missing draft preserves uncertainty without failing.
+    req_u = _request(world, "Capture uncertain case.", chat_id="chat-f04-u")
+    _mock_turn(monkeypatch, {"statement": "Uncertain journal missing draft.", "evidence": [quote]})
+    assert handle_chat(world, req_u, lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    pid_u = obsidian_chat.load_map(state_dir, req_u).pending_proposal_id
+    assert pid_u is not None
+    prop_u = load_proposal(state_dir, pid_u)
+    assert prop_u is not None
+    prop_u.save(state_dir, "approved")
+    prop_u.file(state_dir, "payload").unlink()
+    bad_journal = store.root / ".journal" / "corrupt-f04.json"
+    bad_journal.parent.mkdir(mode=0o700, exist_ok=True)
+    bad_journal.write_bytes(b"{corrupt")
+    try:
+        submit(world, state_dir, prop_u)
+        loaded_u = load_proposal(state_dir, pid_u)
+        assert loaded_u is not None and loaded_u.state == "approved"
     finally:
         bad_journal.unlink()

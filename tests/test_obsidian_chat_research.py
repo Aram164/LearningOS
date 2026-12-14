@@ -375,3 +375,90 @@ print(json.dumps({{
         blocked = _run_confined(base_roots)
         assert blocked["hybrid_ms"]["data"]["retrieval_mode"] == "lexical-fallback"
         assert blocked["hybrid_ms"]["data"]["semantic_index_status"] == "model-missing"
+
+
+def test_two_delegated_workspaces_scope_resolution_and_refusal_guidance(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """U2-F01: two-delegated-workspace retrieval refuses unresolved/conflicting scope and works when scoped."""
+    world = trm._setup_world(mini_repo)
+    cap = trm._ok(
+        trm._los(
+            world,
+            "research-capture",
+            "--record-json",
+            json.dumps(trm._quote_item(statement="First workspace finding.")),
+            "--idempotency-key",
+            "key-u2f01-ret-0001",
+            "--session",
+            trm.SESSION_1,
+            "--json",
+        )
+    )
+    obs_id = str(cap["observation_id"])
+    del_path = world / DELEGATION_RELPATH
+    orig_del = del_path.read_bytes()
+    del_data = yaml.safe_load(orig_del.decode("utf-8"))
+    del_data["allowed_workspaces"] = [trm.WS_DELEGATED, trm.WS_OTHER]
+    del_path.write_text(yaml.safe_dump(del_data, sort_keys=False), encoding="utf-8")
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(mode=0o700)
+
+    def _inspect_view(scope) -> tuple[str, str | None, dict[str, object], dict[str, object]]:
+        leaf, fd, view = obsidian_chat_research.prepare_turn_research_view(world, state_dir, "chat_u2f01", scope=scope)
+        try:
+            monkeypatch.setenv(RESEARCH_VIEW_ENV, str(leaf))
+            from learning_os.app.context import OpContext
+            from learning_os.app.handlers.research import research_search
+            from learning_os.app.handlers.research_context import research_context
+
+            c_res = research_context(
+                OpContext(root=world, operation="research.context", channel="operator", invocation="query", gateway=None),
+                {"query": "Expected value"},
+            ).payload
+            s_res = research_search(
+                OpContext(root=world, operation="research.search", channel="operator", invocation="query", gateway=None),
+                {},
+            ).payload
+            return view.state, view.reason, c_res, s_res
+        finally:
+            monkeypatch.delenv(RESEARCH_VIEW_ENV, raising=False)
+            obsidian_chat_research.cleanup_research_view_leaf(leaf, fd)
+
+    # 1. Unresolved scope refuses private retrieval with explicit scope guidance.
+    s_unres = resolve_scope(world, None, "Summarize our research observations")
+    assert s_unres.workspace_id is None
+    st_u, reason_u, ctx_u, srch_u = _inspect_view(s_unres)
+    assert st_u == "delegation-inactive"
+    assert "name one workspace" in (reason_u or "")
+    assert "work/active/<workspace-id>/" in (reason_u or "")
+    assert ctx_u["private_research_observations"]["store_state"] == "delegation-inactive"
+    assert srch_u["status"] == "delegation-inactive"
+
+    # 2. Explicit workspace in message resolves cleanly.
+    s_msg = resolve_scope(world, None, f"Check {trm.WS_DELEGATED} observations")
+    st_m, _, ctx_m, srch_m = _inspect_view(s_msg)
+    assert st_m == "available"
+    assert ctx_m["private_research_observations"]["store_state"] == "available"
+    assert srch_m["total_matched"] == 1
+    assert srch_m["hits"][0]["observation_id"] == obs_id
+
+    # 3. Explicit active workspace note path selects only WS_OTHER (isolated from WS_DELEGATED).
+    s_note = resolve_scope(world, f"work/active/{trm.WS_OTHER}/notes.md", "What did we observe?")
+    st_n, _, _, srch_n = _inspect_view(s_note)
+    assert st_n == "empty"
+    assert srch_n["total_matched"] == 0
+
+    # 4. Conflicting workspaces in message refuse access cleanly.
+    s_conf = resolve_scope(world, None, f"Compare {trm.WS_DELEGATED} with {trm.WS_OTHER}")
+    st_c, reason_c, _, _ = _inspect_view(s_conf)
+    assert st_c == "delegation-inactive"
+    assert "Multiple research workspaces named:" in (reason_c or "")
+
+    # 5. Single-workspace delegation restored -> fallback works seamlessly.
+    del_path.write_bytes(orig_del)
+    s_single = resolve_scope(world, None, "Summarize our research observations")
+    assert s_single.workspace_id == trm.WS_DELEGATED
+    st_s, _, _, srch_s = _inspect_view(s_single)
+    assert st_s == "available" and srch_s["total_matched"] == 1

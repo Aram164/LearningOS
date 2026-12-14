@@ -1038,6 +1038,7 @@ def observation_rows_with_status(
             return "corrupt", str(exc), [], 0, 0
         except ResearchStoreError as exc:
             return "unavailable", str(exc), [], 0, 0
+        unreadable = max(unreadable, view.unreadable_source_records)
         state_reason = view.reason
     else:
         store = ResearchStore(ctx.root)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +19,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     load_proposal,
     reconcile_all,
     submit,
+    sweep_stale_proposal_artifacts,
     validate_proposal,
 )
 from learning_os.store.loader import parse_frontmatter
@@ -95,7 +97,7 @@ def _mock_turn(
 
 def _extract_publish_code(output: str) -> str:
     for line in output.splitlines():
-        if line.startswith("Reply `publish ") and "` to publish" in line:
+        if line.startswith("Reply `publish ") and "` to " in line:
             return line.split("Reply `publish ", 1)[1].split("`", 1)[0]
     raise AssertionError(f"publish code not found in:\n{output}")
 
@@ -239,6 +241,9 @@ def test_note_create_full_preview_publish_code_and_no_auto_commit(
     dest = world / "knowledge/notes/probability/note-ev-canon.md"
     assert not dest.exists()
     assert "Create canonical public-intended note" in out1
+    assert "local working tree canonical public-intended note" in out1
+    assert "NOT committed or pushed to GitHub" in out1
+    assert "push to GitHub separately" in out1
     assert "agent-drafted (obsidian-chat:codex), operator-published" in out1
     assert "Conditions:" in out1 and "finite outcomes" in out1
     assert "Limitations: Synthetic one-page textbook fixture only." in out1
@@ -257,7 +262,8 @@ def test_note_create_full_preview_publish_code_and_no_auto_commit(
     # Exact publish CODE writes the canonical note cleanly.
     assert handle_chat(world, _request(world, f"publish {code}", resume=True), lambda: "/fake/codex") == 0
     out2 = capsys.readouterr().out
-    assert "Published the checked change (receipt " in out2
+    assert "Created the public-intended local note (receipt " in out2
+    assert "not committed or pushed to GitHub" in out2
     assert dest.is_file()
 
     meta, written_body = parse_frontmatter(dest.read_text(encoding="utf-8"), dest)
@@ -431,3 +437,173 @@ def test_note_create_claim_refs_supersedes_staleness_and_recovery(
     assert prop3 is not None
     submit(world, state_dir, prop3)
     assert not handle_reply(world, state_dir, _request(world, "hello", resume=True, chat_id="chat-rec"), None)
+
+
+def test_note_create_lossless_code_fences_and_oversized_refusal(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """U2-F03: Markdown code fences stay verbatim via safe outer fence; oversized previews refuse."""
+    world, state_dir = _setup_world(mini_repo, tmp_path, monkeypatch)
+    body = (
+        "# Code Fence Preservation\n\n"
+        + _claim_block()
+        + "\n\n```python\ndef expected():\n    return 42\n```\n\n"
+        "````markdown\nnested ```text\nexample\n````\n"
+    )
+    req = _request(world, "Publish canonical note with code fences.", chat_id="chat-fences")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-fence", body=body, claims=_sample_claims()))
+    assert handle_chat(world, req, lambda: "/fake/codex") == 0
+    out = capsys.readouterr().out
+    code = _extract_publish_code(out)
+    assert "`````text\n" in out
+    assert "```python\ndef expected():\n    return 42\n```" in out
+    assert "````markdown\nnested ```text\nexample\n````" in out
+    assert "'''" not in out
+
+    assert handle_chat(world, _request(world, f"publish {code}", resume=True, chat_id="chat-fences"), lambda: "/fake/codex") == 0
+    out_apply = capsys.readouterr().out
+    assert "Created the public-intended local note (receipt " in out_apply
+    dest = world / "knowledge/notes/probability/note-fence.md"
+    assert "```python\ndef expected():\n    return 42\n```" in dest.read_text(encoding="utf-8")
+
+    # Oversized preview exceeding native/transport bound refuses cleanly (never truncates) and cleans artifacts.
+    monkeypatch.setattr(obsidian_chat_proposals, "_MAX_APPROVAL_MESSAGE_BYTES", 1024)
+    big_body = "# Oversized Note\n\n" + "\n".join(f"Line {i:03d}: " + ("x" * 60) for i in range(30)) + "\n"
+    req_big = _request(world, "Publish oversized note.", chat_id="chat-oversized")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-oversized", body=big_body))
+    assert handle_chat(world, req_big, lambda: "/fake/codex") == 0
+    big_out = capsys.readouterr().out
+    assert "chat message limit" in big_out
+    assert "LearningOS checked change" not in big_out
+    assert obsidian_chat.load_map(state_dir, req_big).pending_proposal_id is None
+    assert not list((state_dir / "proposals").glob("prop-*.body.md"))
+
+
+def test_note_create_artifact_security_cleanup_sweep_and_recovery(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """U2-F02 + U2-F04: enforces 0600/no-hardlink/dir checks, cleans terminal artifacts, preserves unsettled."""
+    world, state_dir = _setup_world(mini_repo, tmp_path, monkeypatch)
+
+    # 1. Insecure permissions (0o644) on body.md refused before Core writes & artifacts cleaned on fail.
+    req_perm = _request(world, "Publish canonical note-perm.", chat_id="chat-perm")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-perm"))
+    assert handle_chat(world, req_perm, lambda: "/fake/codex") == 0
+    code_perm = _extract_publish_code(capsys.readouterr().out)
+    pid_perm = obsidian_chat.load_map(state_dir, req_perm).pending_proposal_id
+    assert pid_perm is not None
+    body_perm = state_dir / "proposals" / f"{pid_perm}.body.md"
+    os.chmod(body_perm, 0o644)
+    assert handle_chat(world, _request(world, f"publish {code_perm}", resume=True, chat_id="chat-perm"), lambda: "/fake/codex") == 0
+    assert "kept note body artifact changed" in capsys.readouterr().out
+    assert load_proposal(state_dir, pid_perm).state == "failed"
+    assert not (world / "knowledge/notes/probability/note-perm.md").exists()
+    for suffix in ("body.md", "payload.json", "check.json", "envelope.json"):
+        assert not (state_dir / "proposals" / f"{pid_perm}.{suffix}").exists()
+
+    # 2. Hard-linked body.md (st_nlink > 1) refused cleanly.
+    req_hl = _request(world, "Publish canonical note-hl.", chat_id="chat-hl")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-hl"))
+    assert handle_chat(world, req_hl, lambda: "/fake/codex") == 0
+    code_hl = _extract_publish_code(capsys.readouterr().out)
+    pid_hl = obsidian_chat.load_map(state_dir, req_hl).pending_proposal_id
+    assert pid_hl is not None
+    body_hl = state_dir / "proposals" / f"{pid_hl}.body.md"
+    hardlink = tmp_path / "hardlink.md"
+    os.link(body_hl, hardlink)
+    try:
+        assert handle_chat(world, _request(world, f"publish {code_hl}", resume=True, chat_id="chat-hl"), lambda: "/fake/codex") == 0
+        assert "kept note body artifact changed" in capsys.readouterr().out
+        assert load_proposal(state_dir, pid_hl).state == "failed"
+        assert not (world / "knowledge/notes/probability/note-hl.md").exists()
+    finally:
+        hardlink.unlink(missing_ok=True)
+
+    # 3. Insecure directory permissions (0o755) on proposals dir refused without Core commit.
+    req_dir = _request(world, "Publish canonical note-dir.", chat_id="chat-dir")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-dir"))
+    assert handle_chat(world, req_dir, lambda: "/fake/codex") == 0
+    code_dir = _extract_publish_code(capsys.readouterr().out)
+    pid_dir = obsidian_chat.load_map(state_dir, req_dir).pending_proposal_id
+    assert pid_dir is not None
+    prop_dir_obj = load_proposal(state_dir, pid_dir)
+    assert prop_dir_obj is not None
+    props_dir = state_dir / "proposals"
+    os.chmod(props_dir, 0o755)
+    try:
+        err_msg = obsidian_chat_proposals._verify_note_create_body_artifact(state_dir, prop_dir_obj)
+        assert err_msg is not None and "unsafe saved chat state" in err_msg
+        assert handle_chat(world, _request(world, f"publish {code_dir}", resume=True, chat_id="chat-dir"), lambda: "/fake/codex") == 0
+        err_out = capsys.readouterr()
+        assert "mode 0700" in err_out.out or "mode 0700" in err_out.err
+        assert not (world / "knowledge/notes/probability/note-dir.md").exists()
+    finally:
+        os.chmod(props_dir, 0o700)
+
+    # 4. Rejected (`no`) and Reset (`/reset`) clean staging artifacts while preserving state file.
+    req_rej = _request(world, "Publish canonical note-rej.", chat_id="chat-rej")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-rej"))
+    assert handle_chat(world, req_rej, lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    pid_rej = obsidian_chat.load_map(state_dir, req_rej).pending_proposal_id
+    assert pid_rej is not None
+    assert (props_dir / f"{pid_rej}.body.md").is_file()
+    assert handle_chat(world, _request(world, "no", resume=True, chat_id="chat-rej"), lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    assert load_proposal(state_dir, pid_rej).state == "rejected"
+    assert (props_dir / f"{pid_rej}.json").is_file()
+    assert not (props_dir / f"{pid_rej}.body.md").exists()
+
+    req_rst = _request(world, "Publish canonical note-rst.", chat_id="chat-rst")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-rst"))
+    assert handle_chat(world, req_rst, lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    pid_rst = obsidian_chat.load_map(state_dir, req_rst).pending_proposal_id
+    assert pid_rst is not None
+    assert handle_chat(world, _request(world, "/reset", resume=True, chat_id="chat-rst"), lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    assert load_proposal(state_dir, pid_rst).state == "reset"
+    assert not (props_dir / f"{pid_rst}.body.md").exists()
+    assert not (props_dir / f"{pid_rst}.envelope.json").exists()
+
+    # 5. sweep_stale_proposal_artifacts & /reset preserve unresolved approved recovery artifacts while cleaning stale ones!
+    req_keep = _request(world, "Publish canonical note-keep.", chat_id="chat-keep")
+    _mock_turn(monkeypatch, "note.create", _sample_note_payload("note-keep"))
+    assert handle_chat(world, req_keep, lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    pid_keep = obsidian_chat.load_map(state_dir, req_keep).pending_proposal_id
+    assert pid_keep is not None
+    prop_keep = load_proposal(state_dir, pid_keep)
+    assert prop_keep is not None
+    prop_keep.save(state_dir, "approved")
+
+    # With an armed Core .inflight journal (unresolved settlement), neither reconcile_all nor /reset nor sweep deletes artifacts!
+    inflight_dir = world / "operations/transactions/.inflight/tx-armed-0001"
+    inflight_dir.mkdir(parents=True, exist_ok=True)
+    assert handle_chat(world, _request(world, "/reset", resume=True, chat_id="chat-keep"), lambda: "/fake/codex") == 0
+    capsys.readouterr()
+    assert load_proposal(state_dir, pid_keep).state == "approved"
+    assert (props_dir / f"{pid_keep}.body.md").is_file()
+    assert (props_dir / f"{pid_keep}.envelope.json").is_file()
+
+    # Plant an orphan artifact & leftover terminal artifact.
+    orphan_body = props_dir / "prop-deadbeef-1-deadbeef.body.md"
+    orphan_body.write_bytes(b"orphan")
+    os.chmod(orphan_body, 0o600)
+    rej_leftover = props_dir / f"{pid_rej}.body.md"
+    rej_leftover.write_bytes(b"stale")
+    os.chmod(rej_leftover, 0o600)
+
+    removed = sweep_stale_proposal_artifacts(state_dir, req_rej.key)
+    assert removed == 2
+    assert not orphan_body.exists()
+    assert not rej_leftover.exists()
+    assert (props_dir / f"{pid_keep}.body.md").is_file()
+    assert (props_dir / f"{pid_keep}.envelope.json").is_file()
+
+    # 6. U2-F04: Armed .inflight + damaged body preserves uncertainty rather than failing!
+    (props_dir / f"{pid_keep}.body.md").write_bytes(b"# Damaged during crash\n")
+    submit(world, state_dir, prop_keep)
+    assert load_proposal(state_dir, pid_keep).state == "approved"
+    assert (props_dir / f"{pid_keep}.envelope.json").is_file()
+    inflight_dir.rmdir()

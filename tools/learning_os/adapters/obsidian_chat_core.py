@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Literal
 
+from learning_os.app.lock import has_armed_inflight
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.diagnostics.resolver import matching_receipt as _resolver_matching_receipt
 from learning_os.store.fingerprint import DATA_ROOTS
@@ -195,10 +196,91 @@ def private_directory(path: Path) -> Path:
     if not directory.parent.exists():
         private_directory(directory.parent)
     directory.mkdir(mode=0o700, exist_ok=True)
-    info = directory.stat()
-    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    info = os.lstat(directory)
+    if (
+        stat.S_ISLNK(info.st_mode)
+        or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+    ):
         raise ChatRefusal(f"The chat directory must be owned by this user with mode 0700: {directory}")
     return directory
+
+
+def require_private_directory(path: Path) -> None:
+    """Verify via lstat that ``path`` is an existing owner-only non-symlink 0700 directory."""
+    info = os.lstat(path)
+    if (
+        stat.S_ISLNK(info.st_mode)
+        or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+    ):
+        raise ChatRefusal(f"The chat directory must be owned by this user with mode 0700: {path}")
+
+
+def write_new_private(path: Path, data: bytes) -> None:
+    """Atomically create a new owner-only 0600 file via O_CREAT|O_EXCL|O_NOFOLLOW."""
+    target = guard_tool_output_path(path)
+    directory = private_directory(path.parent)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    sync_directory(directory)
+
+
+def read_verified_private_file(path: Path) -> bytes:
+    """Read a regular non-symlink, single-link, owner-only 0600 file safely."""
+    st = os.lstat(path)
+    if (
+        stat.S_ISLNK(st.st_mode)
+        or not stat.S_ISREG(st.st_mode)
+        or st.st_uid != os.getuid()
+        or st.st_nlink != 1
+        or stat.S_IMODE(st.st_mode) != 0o600
+    ):
+        raise ValueError("private chat artifact failed integrity checks")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        fst = os.fstat(fd)
+        if (
+            not stat.S_ISREG(fst.st_mode)
+            or fst.st_dev != st.st_dev
+            or fst.st_ino != st.st_ino
+            or fst.st_uid != os.getuid()
+            or fst.st_nlink != 1
+            or stat.S_IMODE(fst.st_mode) != 0o600
+        ):
+            raise ValueError("private chat artifact changed during open")
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def remove_private_file(path: Path) -> bool:
+    """Best-effort unlink of a private artifact file or symlink inside guarded directory."""
+    safe_dir = guard_tool_output_path(path.parent, allow_existing_dir=True)
+    target = safe_dir / path_segment(path.name)
+    try:
+        st = os.lstat(target)
+    except FileNotFoundError:
+        return False
+    if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+        return False
+    target.unlink(missing_ok=True)
+    return True
 
 
 def write_private(path: Path, data: bytes) -> None:
@@ -594,6 +676,33 @@ def find_committed_receipt(
     """Return the committed receipt matching ``(request_id, key)``, or None."""
     receipts, _malformed = load_receipts(root)
     return _resolver_matching_receipt(receipts, request_id, key)
+
+
+def core_settlement_state(
+    root: Path, request_id: str, key: str,
+) -> tuple[str, dict[str, object] | None]:
+    """Consult authoritative Core receipts and crash journals before retry validation.
+
+    Returns ``("committed", receipt_summary)`` when the transaction already committed,
+    ``("uncertain", None)`` when armed in-flight journals or malformed receipts prevent
+    proving non-commit, or ``("not-committed", None)`` otherwise.
+    """
+    receipts, malformed = load_receipts(root)
+    matched = _resolver_matching_receipt(receipts, request_id, key)
+    if matched is not None:
+        matched_id = matched.get("id")
+        if isinstance(matched_id, str) and matched_id:
+            receipt_rel = f"operations/transactions/{path_segment(matched_id)}.yaml"
+            if (root / receipt_rel).is_file():
+                return "committed", {
+                    "transaction_id": matched_id,
+                    "receipt_path": receipt_rel,
+                    "replayed": True,
+                }
+        return "uncertain", None
+    if malformed or has_armed_inflight(root):
+        return "uncertain", None
+    return "not-committed", None
 
 
 def matching_receipt(

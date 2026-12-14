@@ -431,3 +431,66 @@ def test_view_bounds_and_no_parent_lstat(
     assert stat.S_IMODE(orig_lstat(leaf_ok).st_mode) == 0o700
     _ = hashlib.sha256(b"ok").hexdigest()
     assert observations.now() is not None
+
+
+def test_view_excludes_unrelated_workspace_corrupt_record_and_sanitizes_reasons(
+    world: Path, tmp_path: Path,
+) -> None:
+    """U2-F01: multi-delegation unresolved refuses with guidance; unrelated corrupt obs stays hidden."""
+    view_base = tmp_path / "views"
+    view_base.mkdir(mode=0o700)
+    obs_time = dt.datetime(2026, 12, 12, 12, 0, tzinfo=dt.UTC)
+
+    # Expand delegation to 2 workspaces, capture in WS_OTHER, then restore 1-workspace delegation.
+    orig_del = _set_delegation(world, workspaces=[trm.WS_DELEGATED, trm.WS_OTHER])
+    try:
+        r_other = _capture(
+            world,
+            trm._quote_item(workspace_id=trm.WS_OTHER, statement="Other workspace item."),
+            "key-unrel-corrupt-0001",
+            session=trm.SESSION_2,
+        )
+        id_other = str(r_other["observation_id"])
+
+        # Two delegated workspaces without scope_workspace must refuse explicitly (no silent union fallback).
+        leaf_multi = _new_leaf(view_base, "chat_multi")
+        v_multi = RV.materialize_view(world, leaf_multi, scope_workspace=None, now=obs_time)
+        assert v_multi.state == "delegation-inactive"
+        assert v_multi.allowed_workspaces == ()
+        assert "name one workspace" in (v_multi.reason or "")
+        assert "work/active/<workspace-id>/" in (v_multi.reason or "")
+        assert not (leaf_multi / "research").exists()
+    finally:
+        (world / DELEGATION_RELPATH).write_bytes(orig_del)
+
+    # Corrupt WS_OTHER's observation record digest while keeping its valid workspace_id JSON field.
+    other_path = ResearchStore(world).root / "observations" / f"{id_other}.json"
+    other_raw = other_path.read_text(encoding="utf-8")
+    os.chmod(other_path, 0o600)
+    other_path.write_text(other_raw.replace("Other workspace item.", "Tampered other item."), encoding="utf-8")
+
+    # Scoped WS_DELEGATED view must stay empty with 0 unreadable records and zero WS_OTHER detail!
+    leaf_clean = _new_leaf(view_base, "chat_clean")
+    v_clean = RV.materialize_view(world, leaf_clean, scope_workspace=trm.WS_DELEGATED, now=obs_time)
+    assert v_clean.state == "empty"
+    assert v_clean.unreadable_source_records == 0
+    assert trm.WS_OTHER not in (v_clean.reason or "")
+
+    # Adding a valid WS_DELEGATED observation makes view available while keeping unreadable_source_records == 0.
+    _capture(world, trm._quote_item(statement="Scoped delegated obs."), "key-scoped-ok-0001")
+    leaf_avail = _new_leaf(view_base, "chat_avail")
+    v_avail = RV.materialize_view(world, leaf_avail, scope_workspace=trm.WS_DELEGATED, now=obs_time)
+    assert v_avail.state == "available"
+    assert v_avail.observations == 1
+    assert v_avail.unreadable_source_records == 0
+
+    # Failure reason sanitization must not leak host filesystem paths.
+    obs_dir = ResearchStore(world).root / "observations"
+    os.chmod(obs_dir, 0o000)
+    try:
+        leaf_err = _new_leaf(view_base, "chat_err")
+        v_err = RV.materialize_view(world, leaf_err, scope_workspace=trm.WS_DELEGATED, now=obs_time)
+    finally:
+        os.chmod(obs_dir, 0o700)
+    assert v_err.state == "unavailable"
+    assert str(world) not in (v_err.reason or "")

@@ -39,6 +39,14 @@ FIRST_SUBMISSION_CASES = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _pin_clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Pin LOS_OBSERVATIONS so seal/publish never straddle UTC midnight."""
+    obs = tmp_path / "observations.json"
+    obs.write_text('{"now": "2026-11-08T12:00:00+00:00"}\n', encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs))
+
+
 def _seal(root: Path, out: Path, *, capability: str, payload: dict,
           key: str, extra: list[str] | None = None):
     command = [sys.executable, str(SEAL), "--root", str(root),
@@ -499,12 +507,12 @@ def test_public_module_plan_guards_auto_preserves_guard_derivation(
 
 def _inbox_drop_payload(mini_repo: Path, name: str = "note-drop.md"):
     """A real routed drop plus its seal payload, year, and raw bytes."""
-    import datetime
+    from learning_os.store import observations
 
     drop = mini_repo / "work/inbox" / name
     data = b"# Drop\n\nRouted.\n"
     drop.write_bytes(data)
-    year = str(datetime.date.today().year)
+    year = str(observations.today().year)
     payload = {"name": name, "drop_sha256": file_sha256(drop),
                "routed_to": ["note-demo"]}
     return payload, data, year

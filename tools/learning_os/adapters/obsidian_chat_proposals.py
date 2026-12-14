@@ -25,16 +25,21 @@ from learning_os.adapters.obsidian_chat_core import (
     Scope,
     chat_event,
     chat_lock,
+    core_settlement_state,
     gateway_result,
     matching_receipt,
     named_ids,
     normalize_user_message,
     parse_capability_hint,
+    read_verified_private_file,
+    remove_private_file,
+    require_private_directory,
     result_error,
     run_core,
     sandbox_markers_present,
     save_map,
     utc_now,
+    write_new_private,
     write_private,
 )
 from learning_os.adapters.obsidian_chat_provider import (
@@ -43,7 +48,10 @@ from learning_os.adapters.obsidian_chat_provider import (
     provider_gateway_channel,
     provider_request_id_prefix,
 )
-from learning_os.adapters.obsidian_chat_research import resolve_workspace_scope
+from learning_os.adapters.obsidian_chat_research import (
+    WORKSPACE_CONFLICT_PREFIX,
+    WORKSPACE_MSG_RE,
+)
 from learning_os.app.check import check_refusal_message
 from learning_os.app.handlers.notes import RESERVED_ROLES
 from learning_os.app.handlers.research import prepare_capture_items
@@ -61,10 +69,15 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.vocabulary import FRONTMATTER_RE
+from learning_os.store import observations
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
 from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
-from learning_os.store.materials.research_store import ResearchStore, ResearchStoreError
+from learning_os.store.materials.research_store import (
+    ResearchStore,
+    ResearchStoreError,
+    read_research_delegation,
+)
 from learning_os.store.private_journal import canonical_json_bytes
 
 ALLOWLIST = frozenset({
@@ -90,6 +103,17 @@ _PUBLISH_ATTEMPT = re.compile(r"publish [a-z0-9]{4}")
 _REJECTIONS = frozenset({"no", "nein"})
 _UNSETTLED = frozenset({"approved", "submitting"})
 _PREVIEW_STATES = frozenset({"checked", "presented"})
+_NON_TERMINAL_PROPOSAL_STATES = frozenset({
+    "drafted", "validated", "checked", "presented", "approved", "submitting",
+})
+_TERMINAL_PROPOSAL_STATES = frozenset({
+    "committed", "failed", "stale", "rejected", "lapsed", "superseded", "conflict", "reset",
+})
+_MAX_APPROVAL_MESSAGE_BYTES = 65_536
+_SHA256_TOKEN_RE = re.compile(r"sha256:[a-f0-9]{64}")
+_PROPOSAL_ARTIFACT_RE = re.compile(
+    r"^(prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8})\.(?:body\.md|payload\.json|check\.json|envelope\.json)$"
+)
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _NEGATED_PUBLISH_RE = re.compile(
     r"\b(?:do\s+not|don't|never|without|avoid)\b[^.!?\n]{0,30}\b(?:publish|publishing|make\s+public|canonical|public\s+note)\b"
@@ -151,6 +175,58 @@ class Proposal:
         self.state = state
         self.history.append({"state": state, "at": utc_now()})
         write_private(self.file(state_dir, "state"), _json_bytes(asdict(self)))
+        if state in _TERMINAL_PROPOSAL_STATES:
+            cleanup_proposal_artifacts(state_dir, self.proposal_id)
+
+
+def cleanup_proposal_artifacts(state_dir: Path, proposal_id: str) -> int:
+    """Remove staging artifacts (never the proposal state file) for ``proposal_id``."""
+    if not _PROPOSAL_ID.fullmatch(proposal_id):
+        return 0
+    proposals_dir = state_dir / "proposals"
+    if proposals_dir.is_symlink() or not proposals_dir.is_dir():
+        return 0
+    removed = 0
+    for suffix in ("payload.json", "check.json", "envelope.json", "body.md"):
+        if remove_private_file(proposals_dir / path_segment(f"{proposal_id}.{suffix}")):
+            removed += 1
+    return removed
+
+
+def sweep_stale_proposal_artifacts(state_dir: Path, current_key: str) -> int:
+    """Sweep orphaned or terminal proposal staging artifacts while keeping active/unsettled ones."""
+    proposals_dir = state_dir / "proposals"
+    if proposals_dir.is_symlink() or not proposals_dir.is_dir():
+        return 0
+    removed = 0
+    for entry in sorted(proposals_dir.iterdir()):
+        match = _PROPOSAL_ARTIFACT_RE.fullmatch(entry.name)
+        if match is None:
+            continue
+        pid = match.group(1)
+        state_path = proposals_dir / path_segment(f"{pid}.json")
+        if not state_path.exists() and not state_path.is_symlink():
+            if remove_private_file(entry):
+                removed += 1
+            continue
+        proposal = load_proposal(state_dir, pid)
+        if proposal is None or proposal.state in _NON_TERMINAL_PROPOSAL_STATES:
+            continue
+        if proposal.state not in _TERMINAL_PROPOSAL_STATES:
+            continue
+        if proposal.chat_key == current_key:
+            if remove_private_file(entry):
+                removed += 1
+            continue
+        try:
+            with chat_lock(state_dir, proposal.chat_key):
+                locked = load_proposal(state_dir, pid)
+                if locked is not None and locked.state in _TERMINAL_PROPOSAL_STATES:
+                    if remove_private_file(entry):
+                        removed += 1
+        except ChatRefusal:
+            continue
+    return removed
 
 
 def _json_bytes(data: object) -> bytes:
@@ -205,13 +281,37 @@ def _validate_research_capture_proposal(
     raw_input: str,
 ) -> ValidatedProposal:
     if scope.ambiguities:
+        conflict = next((a for a in scope.ambiguities if a.startswith(WORKSPACE_CONFLICT_PREFIX)), None)
+        if conflict is not None:
+            raise ChatRefusal(f"Resolve the ambiguous study scope first: {conflict}")
         raise ChatRefusal("Resolve the ambiguous study scope first.")
-    msg_ws, ws_conflict = resolve_workspace_scope(root, None, raw_input)
-    if ws_conflict is not None:
-        raise ChatRefusal(ws_conflict)
+    msg_workspaces = sorted({m.group(1) for m in WORKSPACE_MSG_RE.finditer(raw_input)})
+    if len(msg_workspaces) > 1:
+        raise ChatRefusal(f"{WORKSPACE_CONFLICT_PREFIX} {', '.join(msg_workspaces)}.")
+    msg_ws = msg_workspaces[0] if len(msg_workspaces) == 1 else None
     if msg_ws is not None and scope.workspace_id is not None and msg_ws != scope.workspace_id:
         raise ChatRefusal("The research observation targets a different workspace than the resolved scope.")
-    effective_ws = scope.workspace_id or msg_ws
+    effective_ws = scope.workspace_id if scope.workspace_id is not None else msg_ws
+    if effective_ws is None:
+        delegation, _, err_kind, err_msg = read_research_delegation(
+            root, channel="operator", now=observations.now(),
+        )
+        if err_kind == "inactive":
+            raise ChatRefusal(err_msg or "Research delegation is inactive.")
+        if err_kind is None and delegation is not None:
+            allowed = sorted(set(cast("list[str]", delegation["allowed_workspaces"])))
+            if len(allowed) == 1:
+                effective_ws = allowed[0]
+            elif len(allowed) > 1:
+                raise ChatRefusal(
+                    "Multiple research workspaces are delegated; name one workspace in your message "
+                    "or open a file under work/active/<workspace-id>/ before capturing."
+                )
+    if effective_ws is None:
+        raise ChatRefusal(
+            "Specify an active delegated workspace by naming it in your message or opening a file "
+            "under work/active/<workspace-id>/ before capturing."
+        )
 
     raw_items = (
         [dict(cast("Mapping[str, object]", item)) for item in cast("list[object]", payload["items"])]
@@ -220,14 +320,11 @@ def _validate_research_capture_proposal(
     )
     for item in raw_items:
         item_ws = item.get("workspace_id")
-        if item_ws is not None and effective_ws is not None and item_ws != effective_ws:
+        if item_ws is not None and item_ws != effective_ws:
             raise ChatRefusal("The research observation targets a different workspace than the resolved scope.")
-        if item_ws is None:
-            if effective_ws is None:
-                raise ChatRefusal("Specify an active delegated workspace for this research observation.")
-            item["workspace_id"] = effective_ws
+        item["workspace_id"] = effective_ws
 
-    ws_filter = {effective_ws} if effective_ws is not None else None
+    ws_filter = {effective_ws}
     try:
         preflight = prepare_capture_items(
             root,
@@ -440,7 +537,7 @@ def _render_note_create_preview(
 
     lines = [
         "Create canonical public-intended note",
-        f"Destination: {note_rel} (canonical public knowledge base; rough, unreviewed, no git commit/push)",
+        f"Destination: {note_rel} (local working tree canonical public-intended note; rough, unreviewed; NOT committed or pushed to GitHub)",
         (
             f"Provenance: agent-drafted (obsidian-chat:{provider.name}), operator-published "
             f"(authorship={meta.get('authorship', 'operator-drafted')}, "
@@ -533,7 +630,7 @@ def _render_note_create_preview(
     warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
     lines.append(
         f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
-        f"new warnings: {warning_count or 'none'} · uncommitted"
+        f"new warnings: {warning_count or 'none'} · uncommitted (not pushed to GitHub)"
     )
     return "\n".join(lines)
 
@@ -601,10 +698,7 @@ def render_preview(
             raise ChatRefusal("The checked note body was unavailable.")
         label = working_note.relative_to(root).as_posix()
         if not exists:
-            note_lines = new.splitlines()
-            lines = [f"Create stage note {label}", *note_lines[:40]]
-            if len(note_lines) > 40:
-                lines.append(f"… {len(note_lines) - 40} more lines")
+            lines = [f"Create stage note {label}", *new.splitlines()]
         elif proposal.payload.get("replace"):
             diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), n=2, lineterm=""))
             lines = [f"Replace stage note {label}", *diff]
@@ -618,8 +712,6 @@ def render_preview(
             lines = [f"Append to stage note {label}", *old.splitlines()[-3:]]
             lines.extend("+ " + line for line in new[len(old):].splitlines())
     body = "\n".join(lines).splitlines()
-    if len(body) > 78:
-        body = body[:77] + [f"… {len(body) - 77} more lines"]
     writes = record.get("writes")
     warnings = record.get("warnings_delta")
     paths = [str(path) for path in writes] if isinstance(writes, list) else []
@@ -730,8 +822,9 @@ def _check_and_seal_research_capture(
     proposal.save(state_dir, "validated")
     try:
         payload_path = proposal.file(state_dir, "payload")
-        write_private(payload_path, _json_bytes(proposal.payload))
+        write_new_private(payload_path, _json_bytes(proposal.payload))
         preview = _render_research_capture_preview(proposal, preflight)
+        format_approval_message(proposal, preview, "AAAA")
         proposal.preview_sha256 = _sha(preview.encode())
         proposal.save(state_dir, "checked")
     except (ChatRefusal, WriteRefused, OSError, ValueError) as exc:
@@ -821,7 +914,7 @@ def check_and_seal(
         if validated.capability == "note.create":
             body_bytes = str(validated.payload["body"]).encode("utf-8")
             body_path = proposal.body_file(state_dir)
-            write_private(body_path, body_bytes)
+            write_new_private(body_path, body_bytes)
             note_spec = dict(cast("Mapping[str, object]", validated.payload["note"]))
             _pin_note_create_material_hashes(root, note_spec)
             seal_payload: dict[str, object] = {
@@ -833,7 +926,7 @@ def check_and_seal(
             proposal.payload = seal_payload
             proposal.payload_sha256 = seal_sha
             validated = replace(validated, payload=seal_payload, payload_sha256=seal_sha)
-        write_private(payload_path, _json_bytes(validated.payload))
+        write_new_private(payload_path, _json_bytes(validated.payload))
         checked = run_core(root, "seal_envelope.py", [
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
             *common, "--guards", "auto", "--check-out", str(check_path),
@@ -844,11 +937,14 @@ def check_and_seal(
         if checked.returncode or record.get("ok") is not True:
             raise ChatRefusal(check_refusal_message(record))
         preview = render_preview(root, proposal, validated, record, provider=provider)
+        format_approval_message(proposal, preview, "AAAA")
         sealed = run_core(root, "seal_envelope.py", [
             "--guards-from", str(check_path), *common, "--out", str(envelope_path),
         ], timeout=120)
-        if sealed.returncode or not envelope_path.is_file():
+        if sealed.returncode or envelope_path.is_symlink() or not envelope_path.is_file():
             raise ChatRefusal(sealed.stderr.strip()[-1800:] or "Core did not seal the checked change.")
+        envelope_bytes = envelope_path.read_bytes()
+        write_private(envelope_path, envelope_bytes)
         envelope = _read_record(envelope_path)
         snapshot = envelope.get("expected_snapshot")
         if (envelope.get("payload") != validated.payload or envelope.get("request_id") != proposal.request_id
@@ -857,7 +953,7 @@ def check_and_seal(
             raise ChatRefusal("The sealed envelope does not match the reviewed change.")
         proposal.check_sha256 = _sha(check_path.read_bytes())
         proposal.expected_snapshot = snapshot
-        proposal.envelope_sha256 = _sha(envelope_path.read_bytes())
+        proposal.envelope_sha256 = _sha(envelope_bytes)
         proposal.preview_sha256 = _sha(preview.encode())
         proposal.save(state_dir, "checked")
     except (ChatRefusal, WriteRefused, LoaderError, OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -867,20 +963,41 @@ def check_and_seal(
     return proposal, preview
 
 
-def present(state_dir: Path, proposal: Proposal, preview: str) -> None:
-    if proposal.state != "checked" or proposal.preview_sha256 != _sha(preview.encode()):
-        raise ChatRefusal("The proposal preview changed before it could be shown.")
-    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4))
-    body = preview.replace("```", "'''")
+def _safe_markdown_fence(preview: str) -> str:
+    """Wrap ``preview`` in a fenced code block strictly longer than any contained backtick run."""
+    max_run = max((len(match.group(0)) for match in re.finditer(r"`+", preview)), default=0)
+    fence = "`" * max(3, max_run + 1)
+    if preview.endswith("\n"):
+        return f"{fence}text\n{preview}{fence}"
+    return f"{fence}text\n{preview}\n{fence}"
+
+
+def format_approval_message(proposal: Proposal, preview: str, code: str) -> str:
+    """Format the lossless bounded approval message, refusing oversized previews."""
     is_publish = proposal.capability in _PUBLISH_CAPABILITIES
     action_line = (
-        f"Reply `publish {code}` to publish this canonical note to LearningOS, or `no` to drop it.\n"
+        f"Reply `publish {code}` to create this public-intended note in the local LearningOS working tree "
+        "(uncommitted; push to GitHub separately when ready), or `no` to drop it.\n"
         if is_publish
         else f"Reply `yes {code}` to apply this exact change, or `no` to drop it.\n"
     )
     output = ("\n\nLearningOS checked change\n\n"
-              f"```text\n{body}\n```\n\n"
+              f"{_safe_markdown_fence(preview)}\n\n"
               f"{action_line}")
+    encoded_len = len(output.encode("utf-8"))
+    if encoded_len > _MAX_APPROVAL_MESSAGE_BYTES:
+        raise ChatRefusal(
+            f"The checked change preview exceeds the {_MAX_APPROVAL_MESSAGE_BYTES}-byte "
+            f"chat message limit ({encoded_len} bytes) and cannot be displayed completely."
+        )
+    return output
+
+
+def present(state_dir: Path, proposal: Proposal, preview: str) -> None:
+    if proposal.state != "checked" or proposal.preview_sha256 != _sha(preview.encode()):
+        raise ChatRefusal("The proposal preview changed before it could be shown.")
+    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4))
+    output = format_approval_message(proposal, preview, code)
     if sys.stdout.write(output) != len(output):
         raise OSError("the checked preview was not fully written")
     sys.stdout.flush()
@@ -901,35 +1018,51 @@ def _research_chat_session_id(chat_key: str) -> str:
 
 
 def _submit_research_capture(root: Path, state_dir: Path, proposal: Proposal) -> None:
-    draft_path = proposal.file(state_dir, "payload")
     try:
-        if draft_path.is_symlink() or not draft_path.is_file():
-            raise ValueError("missing or symlinked capture draft")
-        raw_bytes = draft_path.read_bytes()
-        draft_obj = json.loads(raw_bytes)
-        if not isinstance(draft_obj, Mapping):
-            raise ValueError("capture draft must be a JSON object")
-        r1_payload_sha = _research_payload_sha256(draft_obj)
         expected_r1_sha = _research_payload_sha256(proposal.payload)
-        if r1_payload_sha != expected_r1_sha or _sha(raw_bytes) != proposal.payload_sha256:
-            raise ValueError("kept capture draft digest mismatch")
-    except (OSError, ValueError, TypeError):
-        proposal.error = "The kept capture draft changed."
+    except (ValueError, TypeError):
+        proposal.error = "The trusted capture proposal payload is invalid."
         proposal.save(state_dir, "failed")
         return
 
     store = ResearchStore(root)
-    pre_st = store.settlement_state(proposal.key, r1_payload_sha)
-    if pre_st["settlement"] == "committed":
-        proposal.receipt = dict(cast("Mapping[str, object]", pre_st["response"]))
+    pre_st = store.settlement_state(proposal.key, expected_r1_sha)
+    pre_settlement = pre_st["settlement"]
+    if pre_settlement == "committed":
+        resp = dict(cast("Mapping[str, object]", pre_st["response"]))
+        if proposal.state == "submitting":
+            resp["replayed"] = True
+        proposal.receipt = resp
+        proposal.error = None
         proposal.save(state_dir, "committed")
         return
-    if pre_st["settlement"] == "conflict":
+    if pre_settlement == "conflict":
         proposal.error = "Idempotency conflict on private research capture."
         proposal.save(state_dir, "failed")
         return
-    if pre_st["settlement"] == "uncertain":
+    if pre_settlement == "uncertain":
+        proposal.error = "Private research store settlement could not be confirmed."
         chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        return
+
+    draft_path = proposal.file(state_dir, "payload")
+    try:
+        require_private_directory(state_dir)
+        require_private_directory(state_dir / "proposals")
+        raw_bytes = read_verified_private_file(draft_path)
+        draft_obj = json.loads(raw_bytes)
+        if not isinstance(draft_obj, Mapping):
+            raise ValueError("capture draft must be a JSON object")
+        r1_payload_sha = _research_payload_sha256(draft_obj)
+        if r1_payload_sha != expected_r1_sha or _sha(raw_bytes) != proposal.payload_sha256:
+            raise ValueError("kept capture draft digest mismatch")
+    except (ChatRefusal, OSError, ValueError, TypeError):
+        if pre_settlement == "committed-pending-recovery":
+            proposal.error = "Capture is written in R1's durable journal and awaits recovery."
+            chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+            return
+        proposal.error = "The kept capture draft changed."
+        proposal.save(state_dir, "failed")
         return
 
     proposal.save(state_dir, "submitting")
@@ -947,12 +1080,13 @@ def _submit_research_capture(root: Path, state_dir: Path, proposal: Proposal) ->
         chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
         result = {}
 
-    post_st = store.settlement_state(proposal.key, r1_payload_sha)
+    post_st = store.settlement_state(proposal.key, expected_r1_sha)
     if post_st["settlement"] == "committed":
         if code == 0 and result.get("status") == "captured":
             proposal.receipt = result
         else:
             proposal.receipt = dict(cast("Mapping[str, object]", post_st["response"]))
+        proposal.error = None
         proposal.save(state_dir, "committed")
         return
     if post_st["settlement"] == "committed-pending-recovery":
@@ -963,44 +1097,38 @@ def _submit_research_capture(root: Path, state_dir: Path, proposal: Proposal) ->
         proposal.error = "Private research store settlement could not be confirmed."
         chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
         return
+    if post_st["settlement"] == "conflict":
+        proposal.error = "Idempotency conflict on private research capture."
+        proposal.save(state_dir, "failed")
+        return
     proposal.error = result_error(result) if result else str(post_st.get("reason") or "Capture was refused.")
     proposal.save(state_dir, "failed")
 
 
 def _verify_note_create_body_artifact(state_dir: Path, proposal: Proposal) -> str | None:
-    if state_dir.is_symlink() or (state_dir / "proposals").is_symlink():
-        return "Unexpected symlink in saved chat state."
+    try:
+        require_private_directory(state_dir)
+        require_private_directory(state_dir / "proposals")
+    except (ChatRefusal, OSError):
+        return "The kept note body artifact changed: unsafe saved chat state permissions or symlink."
     body_path = proposal.body_file(state_dir)
     if proposal.payload.get("body_file") != str(body_path):
         return "The kept note body artifact changed."
     expected_sha = proposal.payload.get("body_file_sha256")
-    if not isinstance(expected_sha, str):
+    if not isinstance(expected_sha, str) or _SHA256_TOKEN_RE.fullmatch(expected_sha) is None:
         return "The kept note body artifact changed."
     try:
-        fd = os.open(body_path, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:
+        body_bytes = read_verified_private_file(body_path)
+    except (OSError, ValueError):
         return "The kept note body artifact changed."
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            return "The kept note body artifact changed."
-        chunks: list[bytes] = []
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-    except OSError:
-        return "The kept note body artifact changed."
-    finally:
-        os.close(fd)
-    if _sha(b"".join(chunks)) != expected_sha:
+    if _sha(body_bytes) != expected_sha:
         return "The kept note body artifact changed."
     payload_path = proposal.file(state_dir, "payload")
     try:
-        if payload_path.is_symlink() or not payload_path.is_file() or _sha(payload_path.read_bytes()) != proposal.payload_sha256:
-            return "The kept note payload changed."
-    except OSError:
+        payload_bytes = read_verified_private_file(payload_path)
+    except (OSError, ValueError):
+        return "The kept note payload changed."
+    if _sha(payload_bytes) != proposal.payload_sha256:
         return "The kept note payload changed."
     return None
 
@@ -1011,6 +1139,16 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     if proposal.capability == "research.capture":
         _submit_research_capture(root, state_dir, proposal)
         return
+    settlement, settled_receipt = core_settlement_state(root, proposal.request_id, proposal.key)
+    if settlement == "committed" and settled_receipt is not None:
+        proposal.receipt = settled_receipt
+        proposal.error = None
+        proposal.save(state_dir, "committed")
+        return
+    if settlement == "uncertain":
+        proposal.error = "Core transaction settlement could not be confirmed."
+        chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
+        return
     if proposal.capability == "note.create":
         body_error = _verify_note_create_body_artifact(state_dir, proposal)
         if body_error is not None:
@@ -1018,7 +1156,15 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
             proposal.save(state_dir, "failed")
             return
     path = proposal.file(state_dir, "envelope")
-    if path.is_symlink() or not path.is_file() or _sha(path.read_bytes()) != proposal.envelope_sha256:
+    try:
+        require_private_directory(state_dir)
+        require_private_directory(state_dir / "proposals")
+        env_bytes = read_verified_private_file(path)
+    except (ChatRefusal, OSError, ValueError):
+        proposal.error = "The kept envelope changed."
+        proposal.save(state_dir, "failed")
+        return
+    if _sha(env_bytes) != proposal.envelope_sha256:
         proposal.error = "The kept envelope changed."
         proposal.save(state_dir, "failed")
         return
@@ -1033,6 +1179,7 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     receipt = matching_receipt(root, result, proposal.request_id, proposal.key)
     if code == 0 and receipt is not None:
         proposal.receipt = receipt
+        proposal.error = None
         proposal.save(state_dir, "committed")
         return
     error = result.get("error")
@@ -1071,6 +1218,7 @@ def reconcile_all(root: Path, state_dir: Path, current_key: str) -> list[Proposa
                     submit(root, state_dir, current)
         except ChatRefusal:
             continue
+    sweep_stale_proposal_artifacts(state_dir, current_key)
     return committed_for_current
 
 
@@ -1127,8 +1275,13 @@ def handle_reply(
             proposal.save(state_dir, "approved")
             submit(root, state_dir, proposal)
             if proposal.state == "committed" and proposal.receipt:
-                verb = "Published" if is_publish_proposal else "Applied"
-                print(f"{verb} the checked change ({receipt_label(proposal)}).")
+                if is_publish_proposal:
+                    print(
+                        f"Created the public-intended local note ({receipt_label(proposal)}; "
+                        "uncommitted in working tree, not committed or pushed to GitHub)."
+                    )
+                else:
+                    print(f"Applied the checked change ({receipt_label(proposal)}).")
             else:
                 print(proposal.error or "Core has yet to confirm the approved change.")
         elif is_active_presented and is_publish_proposal:

@@ -24,8 +24,11 @@ from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.materials.research_store import (
     DIGEST_RE,
+    OBSERVATION_SCHEMA,
     RESEARCH_SUBDIR,
+    ResearchCorruptRecordError,
     ResearchStore,
+    ResearchStoreError,
     read_research_delegation,
     verify_record_integrity,
 )
@@ -251,8 +254,15 @@ def materialize_view(
                 allowed = []
                 state = "delegation-inactive"
                 reason = "research delegation permits no workspaces"
-            else:
+            elif len(delegated) == 1:
                 allowed = delegated
+            else:
+                allowed = []
+                state = "delegation-inactive"
+                reason = (
+                    "Multiple research workspaces are delegated; name one workspace in your message "
+                    "or open a file under work/active/<workspace-id>/."
+                )
 
             if allowed:
                 manifest["allowed_workspaces"] = allowed
@@ -265,22 +275,52 @@ def materialize_view(
                         state = "recovery-required"
                         reason = "pending uncommitted research journal requires recovery"
                     else:
-                        obs_list, anchors_by_id, _life, unreadable = store.scan_observations()
-                        keep = [o for o in obs_list if o["workspace_id"] in allowed_set]
+                        obs_dir = store.root / "observations"
+                        if obs_dir.is_symlink():
+                            raise ResearchStoreError("observations dir cannot be a symlink")
+                        keep: list[tuple[dict[str, object], bytes]] = []
+                        unreadable = 0
+                        if obs_dir.is_dir():
+                            for path in sorted(obs_dir.iterdir()):
+                                if path.name.startswith("."):
+                                    continue
+                                if path.is_symlink() or not path.is_file() or not path.name.endswith(".json"):
+                                    unreadable += 1
+                                    continue
+                                try:
+                                    obs_raw = store._journal.read_file_bytes(path)
+                                    raw_obj = parse_strict_json_object(obs_raw, source_label=path.name)
+                                except (PrivateJournalError, OSError):
+                                    unreadable += 1
+                                    continue
+                                raw_ws = raw_obj.get("workspace_id")
+                                if isinstance(raw_ws, str) and raw_ws not in allowed_set:
+                                    continue
+                                try:
+                                    store._validate_schema(OBSERVATION_SCHEMA, raw_obj)
+                                    verify_record_integrity(raw_obj, kind="observation")
+                                    if (
+                                        raw_obj.get("observation_id") != path.stem
+                                        or path.name != f"{raw_obj['observation_id']}.json"
+                                    ):
+                                        raise ResearchCorruptRecordError("observation filename mismatch")
+                                except ResearchStoreError:
+                                    unreadable += 1
+                                    continue
+                                keep.append((raw_obj, obs_raw))
+                        elif obs_dir.exists():
+                            raise ResearchStoreError("observations path is not a directory")
+
                         if len(keep) > VIEW_MAX_OBSERVATIONS:
                             raise RuntimeError(
                                 f"view-bound-exceeded: {len(keep)} observations > {VIEW_MAX_OBSERVATIONS}"
                             )
                         keep_ids: set[str] = set()
                         verified_anchors: set[str] = set()
-                        for obs in keep:
+                        for obs, obs_raw in keep:
                             oid = str(obs["observation_id"])
                             keep_ids.add(oid)
-                            obs_rel = f"observations/{oid}.json"
-                            obs_raw = store._journal.read_file_bytes(store.root / obs_rel)
-                            obs_obj = parse_strict_json_object(obs_raw, source_label=obs_rel)
-                            verify_record_integrity(obs_obj, kind="observation")
-                            files[obs_rel] = obs_raw
+                            files[f"observations/{oid}.json"] = obs_raw
 
                             for aid in cast("list[str]", obs["anchor_ids"]):
                                 a_rel = f"anchors/{aid}.json"
@@ -288,8 +328,7 @@ def materialize_view(
                                     a_raw = store._journal.read_file_bytes(store.root / a_rel)
                                     a_obj = parse_strict_json_object(a_raw, source_label=a_rel)
                                     verify_record_integrity(a_obj, kind="anchor")
-                                    if aid not in anchors_by_id:
-                                        store.read_anchor(aid)
+                                    store.read_anchor(aid)
                                     files[a_rel] = a_raw
                                     verified_anchors.add(aid)
 
@@ -375,7 +414,15 @@ def materialize_view(
         manifest["reason"] = reason
     except Exception as exc:  # noqa: BLE001 - failed projection is unavailable, never empty
         state = "unavailable"
-        reason = f"{type(exc).__name__}: {exc}"
+        msg = str(exc)
+        if msg.startswith("view-bound-exceeded"):
+            reason = "view-bound-exceeded: materialized research view exceeds snapshot bounds"
+        elif isinstance(exc, PermissionError):
+            reason = "research view unavailable: source store permission denied"
+        elif isinstance(exc, (PrivateJournalError, ResearchStoreError)):
+            reason = "research view unavailable: source record unreadable"
+        else:
+            reason = "research view unavailable: source store could not be projected"
         manifest.update(
             state=state,
             reason=reason,
@@ -502,7 +549,7 @@ def open_view(
         return _materialize_failure_view(
             leaf,
             "unavailable",
-            f"research view unavailable: {exc}",
+            f"research view unavailable: {type(exc).__name__}",
         )
     if (
         stat.S_ISLNK(st.st_mode)
@@ -524,9 +571,17 @@ def open_view(
     except FileNotFoundError:
         return _materialize_failure_view(leaf, "unavailable", "research view manifest missing")
     except PermissionError as exc:
-        return _materialize_failure_view(leaf, "unavailable", f"research view manifest unreadable: {exc}")
+        return _materialize_failure_view(
+            leaf,
+            "unavailable",
+            f"research view manifest unreadable: {type(exc).__name__}",
+        )
     except (OSError, RuntimeError) as exc:
-        return _materialize_failure_view(leaf, "corrupt", f"research view manifest invalid: {exc}")
+        return _materialize_failure_view(
+            leaf,
+            "corrupt",
+            f"research view manifest invalid: {type(exc).__name__}",
+        )
     if mode != 0o600:
         return _materialize_failure_view(
             leaf,
