@@ -178,7 +178,13 @@ jobs:
       - name: Install Core development dependencies
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -e ".[dev]"
+          if [ -f requirements.lock ]; then
+            .venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+            .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          else
+            echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
+            .venv/bin/python -m pip install -e ".[dev]"
+          fi
       - name: Install PDF text extractor
         run: |
           sudo apt-get update
@@ -465,7 +471,13 @@ jobs:
         working-directory: repository
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -e ".[dev]"
+          if [ -f requirements.lock ]; then
+            .venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+            .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          else
+            echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
+            .venv/bin/python -m pip install -e ".[dev]"
+          fi
       - name: Install UI dependencies
         working-directory: obsidian-ui
         run: npm ci --ignore-scripts
@@ -496,7 +508,13 @@ jobs:
       - name: Install Core development dependencies
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -e ".[dev]"
+          if [ -f requirements.lock ]; then
+            .venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+            .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          else
+            echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
+            .venv/bin/python -m pip install -e ".[dev]"
+          fi
       - name: Run Seatbelt sandbox suite with zero skips
         run: |
           set -eu
@@ -537,7 +555,13 @@ jobs:
       - name: Install Core development dependencies
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -e ".[dev]"
+          if [ -f requirements.lock ]; then
+            .venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+            .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          else
+            echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
+            .venv/bin/python -m pip install -e ".[dev]"
+          fi
 
       - name: Download every shard's JUnit results
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

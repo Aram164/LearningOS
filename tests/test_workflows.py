@@ -420,8 +420,9 @@ def test_ci_installs_core_dependencies_into_the_project_venv():
                 script = install["run"]
                 venv_at = script.find("python -m venv .venv")
                 assert venv_at >= 0, workflow.name
-                pip_at = script.find('.venv/bin/python -m pip install -e ".[dev]"')
+                pip_at = script.find(LOCKED_INSTALL)
                 assert pip_at > venv_at, workflow.name
+                assert script.find(SELF_INSTALL) > pip_at, workflow.name
             for script in _all_run_steps(doc):
                 if 'sys.path.insert(0, "tools")' in script:
                     # An inline script that imports Core modules needs the
@@ -638,3 +639,67 @@ def test_every_node_setup_pins_one_exact_version():
     }
     assert len(versions) == 1, versions
     assert re.fullmatch(r"\d+\.\d+\.\d+", next(iter(versions)))
+
+
+LOCKED_INSTALL = ".venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock"
+SELF_INSTALL = ".venv/bin/python -m pip install --no-deps --no-build-isolation -e ."
+_REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)")
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _lock_entries(path: Path) -> dict[str, int]:
+    """Package name -> number of --hash lines in a uv-compiled lock."""
+    entries: dict[str, int] = {}
+    current = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = _REQUIREMENT.match(line)
+        if match:
+            current = _norm(match.group(1))
+            entries[current] = 0
+        elif current and line.strip().startswith("--hash=sha256:"):
+            entries[current] += 1
+    return entries
+
+
+def _declared(*extras: str) -> set[str]:
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    specs = [*project["dependencies"]]
+    for extra in extras:
+        specs.extend(project["optional-dependencies"][extra])
+    return {_norm(re.split(r"[<>=!~;\[ ]", spec, maxsplit=1)[0]) for spec in specs}
+
+
+def test_python_locks_cover_every_declared_dependency_with_hashes():
+    """Core #117: CI installs the hashed lock, never a run-time resolution.
+
+    Each lock names every declared dependency of its sets (plus the build
+    backend the `--no-build-isolation` self-install needs), and every pinned
+    package carries hashes, so `pip --require-hashes` refuses any substitute.
+    `make lock` regenerates both from pyproject.toml."""
+    for lock, extras in (("requirements.lock", ("dev",)), ("requirements-semantic.lock", ("dev", "semantic"))):
+        entries = _lock_entries(ROOT / lock)
+        missing = (_declared(*extras) | {"setuptools"}) - entries.keys()
+        assert not missing, (lock, sorted(missing))
+        unhashed = sorted(name for name, hashes in entries.items() if hashes == 0)
+        assert not unhashed, (lock, unhashed)
+        header = (ROOT / lock).read_text(encoding="utf-8").splitlines()[:2]
+        assert header[1].strip() == "#    make lock", (lock, header)
+
+
+def test_every_ci_core_install_uses_the_lock():
+    """No hosted job resolves Core's Python dependencies at run time when the
+    checkout carries a lock (#117). Release-pair and UI CI may check out an
+    older Core commit that predates the lock; that path warns visibly."""
+    files = [*sorted(WORKFLOWS.glob("*.yml")), ROOT / SHARD_ACTION / "action.yml"]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        dynamic = text.count('pip install -e ".[dev]"')
+        locked = text.count(LOCKED_INSTALL)
+        assert locked >= dynamic, path.name
+        assert text.count(SELF_INSTALL) == locked, path.name
+        assert text.count("predates requirements.lock") == dynamic, path.name

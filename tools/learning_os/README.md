@@ -75,6 +75,13 @@ declaration in a source checkout and falls back to package metadata in an
 installed wheel.  `requirements-dev.txt` is only a compatibility redirect to
 `.[dev]`; it must not duplicate dependency names or constraints.
 
+`requirements.lock` and `requirements-semantic.lock` are uv-compiled,
+platform-universal, hashed resolutions of those declarations (#117). Hosted CI
+installs `requirements.lock` with `pip --require-hashes --no-deps` and then
+Core itself with `--no-deps`, so two runs on one commit install identical
+packages. Regenerate both with `make lock` after changing a dependency;
+`tests/test_workflows.py` refuses a lock that misses a declared name or a hash.
+
 ## Static reachability gate
 
 Run `make code-check` after adding, splitting, or retiring a module. The gate

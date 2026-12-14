@@ -18,7 +18,7 @@ PY := $(shell [ -x $(VENV)/bin/python ] && echo $(VENV)/bin/python || echo $(PYT
 # small machine.
 WORKERS ?= 4
 
-.PHONY: help check warnings views materials inventory verify-materials contract test test-fast test-group test-affected test-paired test-parallel bench lint code-check typecheck all setup setup-lean scrut hooks garden status plan-check receipt-drift system-check stress clean-derived commit-check
+.PHONY: help check warnings views materials inventory verify-materials contract test test-fast test-group test-affected test-paired test-parallel bench lint code-check typecheck all setup setup-lean scrut hooks garden status plan-check receipt-drift system-check stress clean-derived commit-check lock
 
 help:
 	@echo "make check  - validate the repository (schemas + semantic rules)"
@@ -231,6 +231,18 @@ setup: check-python
 	$(MAKE) hooks
 	@if [ "$(SETUP_SPEC)" != "." ]; then $(MAKE) scrut; fi
 	@echo "setup complete: .venv created, deps installed, hooks active."
+
+# Hashed, platform-universal locks (#117): every direct and transitive
+# dependency of the runtime and `dev` sets, plus the editable install's build
+# backend, pinned with all wheel hashes for macOS ARM64 and Linux x86_64.
+# Hosted CI installs requirements.lock with `pip --require-hashes` and then
+# Core itself with `--no-deps`; requirements-semantic.lock adds `semantic`.
+# pyproject.toml stays the abstract declaration. Regenerate both after any
+# dependency change (needs uv; nothing else in the workflow does).
+LOCK_COMPILE = printf 'setuptools>=69\n' | uv pip compile pyproject.toml - --universal --generate-hashes --python-version 3.12 --custom-compile-command "make lock"
+lock:
+	$(LOCK_COMPILE) --extra dev -o requirements.lock
+	$(LOCK_COMPILE) --extra dev --extra semantic -o requirements-semantic.lock
 
 # Fresh-clone fast path: product commands work in seconds; run plain `make
 # setup` afterwards for pytest/ruff. On an existing full venv this target

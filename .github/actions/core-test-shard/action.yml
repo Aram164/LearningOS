@@ -24,7 +24,13 @@ runs:
       shell: bash
       run: |
         python -m venv .venv
-        .venv/bin/python -m pip install -e ".[dev]"
+        if [ -f requirements.lock ]; then
+          .venv/bin/python -m pip install --require-hashes --no-deps -r requirements.lock
+          .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+        else
+          echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
+          .venv/bin/python -m pip install -e ".[dev]"
+        fi
     - name: Install UI dependencies
       working-directory: obsidian-ui
       shell: bash
