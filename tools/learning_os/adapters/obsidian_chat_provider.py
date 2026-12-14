@@ -13,6 +13,7 @@ import tempfile
 import time
 import tomllib
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Protocol, TypeGuard
@@ -28,6 +29,26 @@ VALID_EFFORTS = _EFFORTS
 DEFAULT_PROVIDER = "codex"
 SUPPORTED_PROVIDERS = frozenset({"codex", "claude", "gemini"})
 VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex"})
+
+
+#: Usage the provider reported for the turn just read, if any (U5, C-04). For Codex
+#: this is ``turn.completed.usage`` from ``codex exec --json``: the conversation's
+#: cumulative token totals, not one call's context (trial evidence, Codex 0.171.0).
+TURN_USAGE: ContextVar[dict[str, int] | None] = ContextVar("learningos_turn_usage", default=None)
+_USAGE_MAX_FIELDS = 16
+
+
+def reported_usage(raw: object) -> dict[str, int] | None:
+    """Keep only bounded, non-negative integer counters from a provider usage object."""
+    if not isinstance(raw, dict):
+        return None
+    numbers = {
+        key: value for key, value in raw.items()
+        if isinstance(key, str) and len(key) <= 64 and type(value) is int and value >= 0
+    }
+    if not numbers or len(numbers) > _USAGE_MAX_FIELDS:
+        return None
+    return dict(sorted(numbers.items()))
 
 
 class ProviderConfigError(Exception):
@@ -270,6 +291,10 @@ def read_codex_events(
                     continue
                 if event.get("type") == "thread.started":
                     on_thread(event.get("thread_id"))
+                if event.get("type") == "turn.completed":
+                    usage = reported_usage(event.get("usage"))
+                    if usage is not None:
+                        TURN_USAGE.set(usage)
                 item = event.get("item")
                 if event.get("type") == "item.completed" and isinstance(item, dict):
                     if item.get("type") == "agent_message" and isinstance(item.get("text"), str):

@@ -227,6 +227,7 @@
    "tests/test_obsidian_chat_research_capture.py",
    "tests/test_obsidian_chat_security.py",
    "tests/test_obsidian_chat_sessions.py",
+   "tests/test_obsidian_chat_status.py",
    "tests/test_operator_lock.py",
    "tests/test_operator_lock_readonly.py",
    "tests/test_perimeter.py",

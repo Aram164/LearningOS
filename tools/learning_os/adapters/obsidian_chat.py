@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import inspect
 import json
 import os
@@ -52,6 +53,7 @@ from learning_os.adapters.obsidian_chat_core import (
     parse_log_line,
     private_directory,
     receipt_index,
+    remove_private_file,
     result_error,
     sandbox_markers_present,
     save_map,
@@ -87,6 +89,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     cleanup_proposal_artifacts,
     finish_answer,
     handle_reply,
+    load_proposal,
     receipt_label,
     reconcile_all,
 )
@@ -94,6 +97,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     DEFAULT_PROVIDER,
     SUPPORTED_PROVIDERS,
+    TURN_USAGE,
     VALID_EFFORTS,
     VERIFIED_PROVIDERS,
     ChatProvider,
@@ -127,13 +131,23 @@ from learning_os.app.lock import (
 )
 from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
-from learning_os.store.loader import load_repo
+from learning_os.store.loader import LoaderError, load_repo
 from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
-from learning_os.store.materials.semantic_model import model_dir
+from learning_os.store.materials.semantic_index import open_semantic_index
+from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
 
 _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
 _UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
+_STATUS_COMMAND = "/status"
+_RESEARCH_STATE_TEXT = {
+    "absent": "absent: there is no private research store yet",
+    "empty": "empty: no observations for this chat's scope",
+    "delegation-inactive": "not delegated for this chat's scope: name one workspace, or check the delegation",
+    "recovery-required": "recovery required: a pending journal must be recovered on the host",
+    "unavailable": "unavailable: the store could not be read",
+    "corrupt": "corrupt: the store has unreadable records",
+}
 
 
 def load_map(
@@ -689,6 +703,115 @@ def _handle_use(state_dir: Path, request: ChatRequest, saved: ChatMap | None) ->
     return 0
 
 
+def _usage_path(state_dir: Path, key: str) -> Path:
+    return state_dir / "usage" / path_segment(f"{key}.json")
+
+
+def _read_usage(state_dir: Path, key: str) -> dict[str, object] | None:
+    try:
+        data = json.loads(_usage_path(state_dir, key).read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def record_turn_usage(
+    state_dir: Path, key: str, provider_name: str, thread_id: str | None, usage: dict[str, int],
+) -> None:
+    """Keep the provider's last reported usage, and the one before it in the same conversation."""
+    previous = _read_usage(state_dir, key)
+    prior = None
+    if previous is not None and previous.get("provider") == provider_name and previous.get("thread_id") == thread_id:
+        prior = previous.get("reported")
+    write_private(_usage_path(state_dir, key), (json.dumps({
+        "provider": provider_name, "thread_id": thread_id, "reported": usage,
+        "previous": prior if isinstance(prior, dict) else None, "at": utc_now(),
+    }, sort_keys=True) + "\n").encode())
+
+
+def _forget_usage(state_dir: Path, key: str) -> None:
+    path = _usage_path(state_dir, key)
+    if path.parent.is_dir() and not path.parent.is_symlink():
+        remove_private_file(path)
+
+
+def _research_status(root: Path, state_dir: Path, request: ChatRequest) -> str:
+    try:
+        scope = resolve_scope(root, request.context.active_file_path)
+        leaf, owner_fd, view = prepare_turn_research_view(root, state_dir, request.key, scope=scope)
+    except (OSError, RuntimeError, ValueError, LoaderError, ChatRefusal):
+        return "could not be checked"
+    try:
+        if view.state == "available":
+            where = ", ".join(view.allowed_workspaces) or "this scope"
+            return f"available: {view.observations} observation(s) in {where}"
+        return _RESEARCH_STATE_TEXT.get(view.state, view.state)
+    finally:
+        cleanup_research_view_leaf(leaf, owner_fd)
+
+
+def _semantic_status(root: Path) -> str:
+    state, _index = open_semantic_index(root)
+    folder = model_dir()
+    model_ready = (not folder.is_symlink() and folder.is_dir()
+                   and all((folder / name).is_file() for name in (MODEL_NAME, TOKENIZER_NAME)))
+    runtime_ready = all(importlib.util.find_spec(name) is not None for name in ("onnxruntime", "tokenizers"))
+    if state == "current" and model_ready and runtime_ready:
+        return "current: `--mode hybrid` is available"
+    missing = [label for label, ready in (
+        (f"index {state}", state == "current"),
+        ("model missing", model_ready),
+        ("runtime not installed", runtime_ready),
+    ) if not ready]
+    return f"{state}: `--mode hybrid` falls back to lexical ({', '.join(missing)})"
+
+
+def _pending_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:
+    proposal_id = saved.pending_proposal_id if saved is not None else None
+    proposal = load_proposal(state_dir, proposal_id) if proposal_id else None
+    if proposal is None or proposal.chat_key != request.key:
+        return "none"
+    hint = " (reply with its code to apply it, or `no` to drop it)" if proposal.state in {"checked", "presented"} else ""
+    return f"{proposal.capability}, {proposal.state}{hint}"
+
+
+def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:
+    data = _read_usage(state_dir, request.key)
+    reported = data.get("reported") if data is not None else None
+    if (data is None or saved is None or saved.state == "reset" or not saved.thread_id
+            or data.get("thread_id") != saved.thread_id or not isinstance(reported, dict)):
+        return "none reported yet for this conversation"
+    fields = ", ".join(f"{name} {value:,}" for name, value in reported.items() if type(value) is int)
+    text = f"as reported by {data.get('provider')}, cumulative for this conversation: {fields}"
+    previous = data.get("previous")
+    before = previous.get("input_tokens") if isinstance(previous, dict) else None
+    after = reported.get("input_tokens")
+    if type(before) is int and type(after) is int and after >= before:
+        text += f"; the last turn added {after - before:,} input tokens over all its calls"
+    return text + ". These totals are not the context size of a single call."
+
+
+def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:
+    """Answer /status from the controller alone: no model, no learner-record write."""
+    if saved is not None and saved.state != "reset":
+        provider = saved.provider or DEFAULT_PROVIDER
+    else:
+        config = load_chat_config(state_dir, request.key)
+        provider = (saved.provider if saved is not None else None) or config.provider or DEFAULT_PROVIDER
+    if saved is None or saved.state == "reset" or not saved.thread_id:
+        conversation = "no conversation yet; the next message starts one"
+    else:
+        conversation = f"conversation {saved.thread_id[:8]}, {saved.turns} turn(s)"
+    return "\n".join((
+        "LearningOS chat status (from the controller; no model ran)",
+        f"- Provider: {provider}; {conversation}",
+        f"- Private research memory: {_research_status(root, state_dir, request)}",
+        f"- Semantic index: {_semantic_status(root)}",
+        f"- Pending proposal: {_pending_status(state_dir, request, saved)}",
+        f"- Provider usage: {_usage_status(state_dir, request, saved)}",
+    ))
+
+
 def handle_chat(
     root: Path,
     request: ChatRequest,
@@ -703,10 +826,14 @@ def handle_chat(
         state_dir = chat_state_dir()
         with chat_lock(state_dir, request.key):
             saved = _core_load_map(state_dir, request)
+            if normalize_user_message(request.user_message) == _STATUS_COMMAND:
+                print(status_report(root, state_dir, request, saved), flush=True)
+                return 0
             reconciled = reconcile_all(root, state_dir, request.key)
             saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
             if request.user_message.strip().lower() == "/reset":
                 reset_chat(state_dir, request, saved)
+                _forget_usage(state_dir, request.key)
                 print("Reset. The next message starts a fresh conversation.")
                 return 0
             if provider is not None and saved is not None and saved.state != "reset":
@@ -866,9 +993,14 @@ def handle_chat(
 
                 turns = private_directory(state_dir / "turns")
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
-                status, answer = run_session_turn(
-                    root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
-                )
+                usage_token = TURN_USAGE.set(None)
+                try:
+                    status, answer = run_session_turn(
+                        root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
+                    )
+                    usage = TURN_USAGE.get()
+                finally:
+                    TURN_USAGE.reset(usage_token)
             finally:
                 cleanup_research_view_leaf(leaf, owner_fd)
             if status != 0:
@@ -878,6 +1010,8 @@ def handle_chat(
             if not saw_thread:
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
+            if usage is not None:
+                record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage)
             chat = replace(
                 chat, last_brief_inputs=inputs,
                 brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),

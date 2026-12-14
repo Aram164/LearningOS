@@ -187,6 +187,8 @@ def test_brief_renders_maximal_scope_under_long_install_path() -> None:
         assert commands == {"material-search", "research-context", "material-span", "inspect", "bootstrap"}
         assert "tools/study_launch.py --runtime codex --profile study" in rendered
         assert "--mode hybrid" in rendered
+        assert "`capabilities --compact --json`" in rendered  # C-03: not the 97 KB catalog
+        assert "Aram types `/status`" in rendered  # U5: diagnostics stay out of the chat
         assert "Plan edits: Review. Other record changes not listed above:" in rendered
         for cap in sorted(obsidian_chat_proposals.ALLOWLIST):
             assert f"`{cap}`" in rendered

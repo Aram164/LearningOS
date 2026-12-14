@@ -1,0 +1,203 @@
+"""U5: the zero-model /status command and provider-reported usage (C-04)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from repo_builders import add_curriculum
+
+from learning_os.adapters import obsidian_chat
+from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
+from learning_os.adapters.obsidian_chat_core import ChatContext, controller_message
+from learning_os.adapters.obsidian_chat_provider import (
+    TURN_USAGE,
+    read_codex_events,
+    reported_usage,
+)
+
+THREAD = "22222222-2222-4222-8222-222222222222"
+
+
+def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    add_curriculum(mini_repo)
+    world = mini_repo.resolve()
+    cfg = world / ".codex" / "config.toml"
+    cfg.parent.mkdir(mode=0o755, exist_ok=True)
+    cfg.write_bytes((Path(__file__).resolve().parents[1] / ".codex" / "config.toml").read_bytes())
+    for command in (["git", "init", "-q"], ["git", "config", "user.email", "test@example.invalid"],
+                    ["git", "config", "user.name", "Test"], ["git", "add", "."],
+                    ["git", "commit", "-q", "-m", "baseline"]):
+        subprocess.run(command, cwd=world, check=True)
+    state_dir = tmp_path / "chat-state"
+    state_dir.mkdir(mode=0o700)
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state_dir))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    return world, state_dir
+
+
+def _request(root: Path, message: str, *, chat_id: str = "chat-u5-status", resume: bool = False) -> ChatRequest:
+    return ChatRequest(chat_id, resume, "0" * 16, message, ChatContext(root, None, None, None, None))
+
+
+def _fake_codex(tmp_path: Path) -> tuple[Path, Path]:
+    """A stand-in Codex that answers and reports cumulative usage, logging every launch."""
+    binary = tmp_path / "codex-usage-fixture"
+    log = tmp_path / "launches.log"
+    binary.write_text(f"""#!{sys.executable}
+import json, sys
+argv = sys.argv[1:]
+sys.stdin.read()
+with open({str(log)!r}, "a") as out:
+    out.write("launch\\n")
+launches = sum(1 for _ in open({str(log)!r}))
+print(json.dumps({{"type": "thread.started", "thread_id": {THREAD!r}}}), flush=True)
+item = {{"type": "agent_message", "text": json.dumps({{"answer_markdown": "Answer", "proposal": None}})}}
+print(json.dumps({{"type": "item.completed", "item": item}}), flush=True)
+usage = {{"input_tokens": 80 + 120 * (launches - 1), "cached_input_tokens": 64 * launches,
+          "output_tokens": 7 * launches, "reasoning_output_tokens": True}}
+print(json.dumps({{"type": "turn.completed", "usage": usage}}), flush=True)
+""")
+    binary.chmod(0o700)
+    return binary, log
+
+
+def _launches(log: Path) -> int:
+    return len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def test_status_is_a_controller_command() -> None:
+    assert controller_message("/status")
+    assert controller_message("/STATUS.")
+    assert not controller_message("/status please")
+
+
+def test_reported_usage_keeps_bounded_integer_counters() -> None:
+    assert reported_usage({"input_tokens": 5, "cached_input_tokens": 0, "flag": True,
+                           "neg": -1, "text": "7", "float": 1.5}) == {"cached_input_tokens": 0, "input_tokens": 5}
+    assert reported_usage({"flag": True}) is None
+    assert reported_usage([1, 2]) is None
+    assert reported_usage({f"k{i}": i for i in range(17)}) is None
+
+
+def test_codex_reader_records_turn_completed_usage() -> None:
+    read_fd, write_fd = os.pipe()
+    events = [
+        {"type": "thread.started", "thread_id": THREAD},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "done"}},
+        {"type": "turn.completed", "usage": {"input_tokens": 449712, "cached_input_tokens": 406656,
+                                              "output_tokens": 2541, "reasoning_output_tokens": 320}},
+    ]
+    os.write(write_fd, "".join(json.dumps(event) + "\n" for event in events).encode())
+    os.close(write_fd)
+    seen: list[object] = []
+    token = TURN_USAGE.set(None)
+    try:
+        with os.fdopen(read_fd, "rb", buffering=0) as stream:
+            import time
+            answer = read_codex_events(stream, time.monotonic() + 5, seen.append)
+        assert answer == "done" and seen == [THREAD]
+        assert TURN_USAGE.get() == {"cached_input_tokens": 406656, "input_tokens": 449712,
+                                    "output_tokens": 2541, "reasoning_output_tokens": 320}
+    finally:
+        TURN_USAGE.reset(token)
+
+
+def test_status_runs_no_model_reports_usage_and_forgets_it_on_reset(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    world, state_dir = _world(mini_repo, tmp_path, monkeypatch)
+    binary, log = _fake_codex(tmp_path)
+
+    def find() -> str:
+        return str(binary)
+
+    assert handle_chat(world, _request(world, "/status"), find) == 0
+    fresh = capsys.readouterr().out
+    assert _launches(log) == 0
+    assert "no model ran" in fresh
+    assert "- Provider: codex; no conversation yet" in fresh
+    assert "- Pending proposal: none" in fresh
+    assert "- Provider usage: none reported yet" in fresh
+    assert "- Semantic index: " in fresh and "- Private research memory: " in fresh
+
+    assert handle_chat(world, _request(world, "Explain this"), find) == 0
+    assert handle_chat(world, _request(world, "And this?", resume=True), find) == 0
+    capsys.readouterr()
+    assert _launches(log) == 2
+    head = subprocess.run(["git", "status", "--porcelain"], cwd=world, capture_output=True, text=True).stdout
+
+    assert handle_chat(world, _request(world, "/status", resume=True), find) == 0
+    out = capsys.readouterr().out
+    assert _launches(log) == 2, "/status must not launch the model"
+    assert f"- Provider: codex; conversation {THREAD[:8]}, 2 turn(s)" in out
+    assert ("cumulative for this conversation: cached_input_tokens 128, input_tokens 200, "
+            "output_tokens 14; the last turn added 120 input tokens over all its calls") in out
+    assert "not the context size of a single call" in out
+    assert "reasoning_output_tokens" not in out  # a boolean is not a counter
+    assert str(world) not in out and str(state_dir) not in out and str(tmp_path) not in out
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=world, capture_output=True,
+                          text=True).stdout == head
+    assert not list((state_dir / "research-view").rglob("VIEW.json"))
+
+    assert handle_chat(world, _request(world, "/reset", resume=True), find) == 0
+    assert handle_chat(world, _request(world, "/status", resume=True), find) == 0
+    after = capsys.readouterr().out
+    assert "no conversation yet" in after and "none reported yet" in after
+    assert not (state_dir / "usage" / f"{_request(world, '').key}.json").exists()
+    assert _launches(log) == 2
+
+
+def test_status_shows_only_this_chats_pending_proposal(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    world, _state_dir = _world(mini_repo, tmp_path, monkeypatch)
+    response = json.dumps({
+        "answer_markdown": "Prepared the status change.",
+        "proposal": {"capability": "module.status.update", "rationale": "Aram asked.",
+                     "payload_json": json.dumps({"module_id": "module-demo", "status": "paused"})},
+    })
+
+    def fake_turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
+        del root, cmd, env, prompt, provider
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.write_text("", encoding="utf-8")
+        on_thread(THREAD)
+        return 0, response
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    owner = _request(world, "Pause module-demo.", chat_id="chat-owner")
+    assert handle_chat(world, owner, lambda: "/fake/codex") == 0
+    assert "Reply `yes " in capsys.readouterr().out
+
+    assert handle_chat(world, _request(world, "/status", chat_id="chat-owner", resume=True), lambda: "/fake/codex") == 0
+    mine = capsys.readouterr().out
+    assert "- Pending proposal: module.status.update, presented (reply with its code" in mine
+    assert handle_chat(world, _request(world, "/status", chat_id="chat-other"), lambda: "/fake/codex") == 0
+    assert "- Pending proposal: none" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("index", "model", "runtime", "expected"), [
+    ("current", True, True, "current: `--mode hybrid` is available"),
+    ("missing", True, True, "missing: `--mode hybrid` falls back to lexical (index missing)"),
+    ("current", False, True, "current: `--mode hybrid` falls back to lexical (model missing)"),
+    ("stale", False, False,
+     "stale: `--mode hybrid` falls back to lexical (index stale, model missing, runtime not installed)"),
+])
+def test_semantic_status_discloses_the_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: str, model: bool, runtime: bool, expected: str,
+) -> None:
+    folder = tmp_path / "model"
+    folder.mkdir()
+    if model:
+        for name in ("model.onnx", "tokenizer.json"):
+            (folder / name).write_bytes(b"x")
+    monkeypatch.setattr(obsidian_chat, "open_semantic_index", lambda root: (index, None))
+    monkeypatch.setattr(obsidian_chat, "model_dir", lambda: folder)
+    monkeypatch.setattr(obsidian_chat.importlib.util, "find_spec",
+                        lambda name: object() if runtime else None)
+    assert obsidian_chat._semantic_status(tmp_path) == expected
