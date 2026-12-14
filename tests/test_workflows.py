@@ -257,6 +257,11 @@ def test_hosted_gates_run_macos_seatbelt_without_skips():
         assert "tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e" in runs, workflow.name
         assert "--junitxml=../seatbelt-out/seatbelt.xml" in runs, workflow.name
         assert "--zero-skip-junit ../seatbelt-out/seatbelt.xml" in runs, workflow.name
+        # #114: the chat confinement kits run on the exact builds the chat admits, unskipped.
+        for kit in ("tests/test_obsidian_chat_claude_sandbox.py", "tests/test_claude_token_delivery.py",
+                    "tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots"):
+            assert kit in runs, (workflow.name, kit)
+        assert "npm ci --prefix ../provider-clis" in runs, workflow.name
         gate = jobs["gate"]
         assert "seatbelt-macos" in gate.get("needs", []), workflow.name
         gate_runs = "\n".join(s.get("run", "") for s in gate.get("steps", []))
@@ -703,3 +708,20 @@ def test_every_ci_core_install_uses_the_lock():
         assert locked >= dynamic, path.name
         assert text.count(SELF_INSTALL) == locked, path.name
         assert text.count("predates requirements.lock") == dynamic, path.name
+
+
+def test_provider_cli_lock_pins_the_builds_the_chat_admits():
+    """#114: the macOS kits run on builds the chat would admit, each pinned by integrity."""
+    from learning_os.adapters.obsidian_chat_provider import CODEX_VERIFIED_VERSIONS
+    from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_VERIFIED_VERSIONS
+
+    folder = ROOT / ".github" / "provider-clis"
+    package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((folder / "package-lock.json").read_text(encoding="utf-8"))
+    wanted = {"@anthropic-ai/claude-code": CLAUDE_VERIFIED_VERSIONS, "@openai/codex": CODEX_VERIFIED_VERSIONS}
+    assert set(package["dependencies"]) == set(wanted)
+    for name, verified in wanted.items():
+        assert package["dependencies"][name] in verified, name
+        assert lock["packages"][f"node_modules/{name}"]["version"] == package["dependencies"][name], name
+    entries = {key: value for key, value in lock["packages"].items() if key}
+    assert entries and all(value.get("integrity", "").startswith("sha512-") for value in entries.values())

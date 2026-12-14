@@ -1,0 +1,10 @@
+{
+  "name": "learningos-provider-clis",
+  "private": true,
+  "description": "The exact Codex and Claude Code builds the hosted macOS Seatbelt job runs the chat confinement kits on (#114). Each version must also be in the chat's verified set (CODEX_VERIFIED_VERSIONS, CLAUDE_VERIFIED_VERSIONS); install with npm ci.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.283",
+    "@openai/codex": "0.177.4"
+  }
+}

@@ -515,12 +515,47 @@ jobs:
             echo "::warning::this Core checkout predates requirements.lock; dependencies resolved at run time"
             .venv/bin/python -m pip install -e ".[dev]"
           fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.24.0'
+      # The chat confinement kits run the real Codex and Claude Code builds the chat admits
+      # (#114), installed from an integrity-pinned lock outside the checkout. No model runs:
+      # Codex's kit drives `codex sandbox`, Claude Code's plays against a local stand-in API.
+      - name: Install the pinned Codex and Claude Code builds
+        run: |
+          set -eu
+          if [ ! -f .github/provider-clis/package-lock.json ]; then
+            echo "::warning::this Core checkout predates .github/provider-clis; the chat confinement kits do not run"
+            exit 0
+          fi
+          mkdir -p ../provider-clis
+          cp .github/provider-clis/package.json .github/provider-clis/package-lock.json ../provider-clis/
+          npm ci --prefix ../provider-clis --no-audit --no-fund
+          prefix="$(cd ../provider-clis && pwd)"
+          claude="$prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+          codex="$(find "$prefix/node_modules/@openai" -path '*/vendor/*' -type f -name codex -perm -0100 | head -n 1)"
+          test -x "$claude" && test -n "$codex" && test -x "$codex"
+          "$claude" --version | grep -qx '2.1.283 (Claude Code)'
+          "$codex" --version | grep -qx 'codex-cli 0.177.4'
+          {
+            echo "LEARNINGOS_CLAUDE_BIN=$claude"
+            echo "LEARNINGOS_CODEX_BIN=$codex"
+            echo "PROVIDER_KITS=1"
+          } >> "$GITHUB_ENV"
       - name: Run Seatbelt sandbox suite with zero skips
         run: |
           set -eu
           mkdir -p ../seatbelt-out
+          kits=""
+          if [ "${PROVIDER_KITS:-}" = 1 ]; then
+            kits="tests/test_obsidian_chat_claude_sandbox.py tests/test_claude_token_delivery.py"
+            kits="$kits tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots"
+          fi
+          # $kits is a word list of test ids; none contains a space.
+          # shellcheck disable=SC2086
           .venv/bin/python -m pytest -q tests/test_study_launch.py \
             tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e \
+            $kits \
             --junitxml=../seatbelt-out/seatbelt.xml
           .venv/bin/python tools/check_shard_completeness.py \
             --zero-skip-junit ../seatbelt-out/seatbelt.xml
