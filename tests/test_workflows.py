@@ -623,3 +623,18 @@ def test_every_external_action_is_pinned_to_a_commit_sha():
             assert _PINNED_USES.fullmatch(match.group(1)), f"{where} is not pinned to a commit SHA"
             assert re.fullmatch(r"\s*#\s*v\d+(\.\d+)*\s*", match.group(2)), f"{where} lacks its # vX.Y.Z tag"
     assert seen, "no external action reference found; the scan is reading the wrong tree"
+
+
+def test_every_node_setup_pins_one_exact_version():
+    """UI #21 (paired): a bare major (`22`) resolves to whatever patch the
+    runner image offers on the day. Every Core job that builds or checks the
+    UI names one exact Node release, so a pair rebuilt later uses the same
+    toolchain; the UI's own workflow pins the same release (UI test-ci-policy)."""
+    files = [*sorted(WORKFLOWS.glob("*.yml")), ROOT / SHARD_ACTION / "action.yml"]
+    versions = {
+        match.group(1)
+        for path in files
+        for match in re.finditer(r"node-version:\s*'?([^'\s]+)'?", path.read_text(encoding="utf-8"))
+    }
+    assert len(versions) == 1, versions
+    assert re.fullmatch(r"\d+\.\d+\.\d+", next(iter(versions)))
