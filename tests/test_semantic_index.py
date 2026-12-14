@@ -160,6 +160,83 @@ def test_reuses_exact_document_vectors_and_prunes_after_publication(cache):
     assert semantic.open_semantic_index(cache)[0] == "current"
 
 
+def _corrupt_one_vector(path: Path) -> None:
+    with sqlite3.connect(path) as con:
+        con.execute(
+            "UPDATE chunks SET vec = ? WHERE chunk_id = 1",
+            (np.full(semantic.VECTOR_BYTES // 4, np.nan, dtype="<f4").tobytes(),),
+        )
+
+
+def test_build_rebuilds_a_generation_it_cannot_prove_on_reuse(cache):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    inode = path.stat().st_ino
+    semantic.verification_path(path).unlink()
+    _corrupt_one_vector(path)
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+    rebuilt, result = builder.build_index(cache, _CountingEmbedder())
+    assert rebuilt == path and path.stat().st_ino != inode
+    assert result["reuse_rejected_docs"] == 1 and result["reused_docs"] == 1
+    assert semantic.offline_verification(rebuilt, metrics["identity"]) == "verified"
+    assert semantic.offline_verification(rebuilt, metrics["identity"]) == "verified"
+
+
+def test_build_does_not_reverify_a_generation_it_already_proved(cache, monkeypatch):
+    path, _ = builder.build_index(cache, HashEmbedder())
+    monkeypatch.setattr(builder, "_verify_database", lambda *_a, **_k: pytest.fail("re-verified"))
+    embedder = _CountingEmbedder()
+    again, result = builder.build_index(cache, embedder)
+    assert again == path and result["unchanged"] is True
+    assert result["offline"] == "verified" and result["verified_on_reuse"] is False
+    assert embedder.encoded == 0
+
+
+def test_build_proves_an_unverified_generation_before_reusing_it(cache):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    semantic.verification_path(path).unlink()
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+    embedder = _CountingEmbedder()
+    again, result = builder.build_index(cache, embedder)
+    assert again == path and result["unchanged"] is True
+    assert result["offline"] == "verified" and result["verified_on_reuse"] is True
+    assert embedder.encoded == 0
+    assert json.loads(semantic.verification_path(path).read_text())["all_ok"] is True
+    assert semantic.offline_verification(path, metrics["identity"]) == "verified"
+
+
+def test_build_reproves_a_generation_whose_stat_changed(cache):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    stamp = path.stat()
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000))
+    assert semantic.offline_verification(path, metrics["identity"]) == "unverified"
+    embedder = _CountingEmbedder()
+    again, result = builder.build_index(cache, embedder)
+    assert again == path and result["verified_on_reuse"] is True
+    assert embedder.encoded == 0
+
+
+def test_build_rebuilds_a_failed_generation_without_reverifying(cache, monkeypatch):
+    path, metrics = builder.build_index(cache, HashEmbedder())
+    inode = path.stat().st_ino
+    _corrupt_one_vector(path)
+    monkeypatch.setattr(builder, "E5TokenCounter", lambda _: HashEmbedder())
+    assert builder.main(["--root", str(cache), "--verify"]) == 1
+    assert semantic.offline_verification(path, metrics["identity"]) == "failed"
+    verified: list[Path] = []
+    verify = builder.verify_generation
+
+    def counted(generation, *args, **kwargs):
+        verified.append(Path(generation))
+        return verify(generation, *args, **kwargs)
+
+    monkeypatch.setattr(builder, "verify_generation", counted)
+    rebuilt, result = builder.build_index(cache, _CountingEmbedder())
+    assert rebuilt == path and path.stat().st_ino != inode
+    assert result["reuse_rejected_docs"] == 1
+    assert path not in verified
+    assert path not in verified
+
+
 def test_calibration_only_reads_and_counts_the_whole_chunk_population(cache):
     result = builder.calibrate(cache, HashEmbedder(), sample_size=1, batch_size=1)
     assert result["sample_chunks"] == 1 and result["corpus_chunks"] == 2

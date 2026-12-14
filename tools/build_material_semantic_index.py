@@ -369,13 +369,26 @@ def build_index(
                 with read_generation(target) as con:
                     meta = dict(con.execute("SELECT key, value FROM meta"))
                 if meta.get("identity") == identity.sha256:
-                    return target, {
-                        "identity": identity.sha256, "unchanged": True, "chunks": int(meta["chunks"]),
-                        "offline": offline,
-                        "documents": len(docs), "seconds": round(time.perf_counter() - started, 2),
-                        "size_mib": round(target.stat().st_size / MIB, 2),
-                        "peak_rss_mib": round(_peak_rss_mib(), 2),
-                    }
+                    verified_on_reuse = False
+                    if offline == "unverified":
+                        # #121: an unverified generation is proved before it is reused, never
+                        # accepted on the strength of its rows alone. A failed proof falls
+                        # through to the rebuild, which re-embeds only the rejected documents.
+                        report, stat, digest = _verify_database(
+                            target, cache_dir, embedder, published_name=target.name,
+                        )
+                        _record_verification(repo_root, target, stat, report, digest)
+                        offline = "verified" if report["all_ok"] else "failed"
+                        verified_on_reuse = report["all_ok"]
+                    if offline == "verified":
+                        return target, {
+                            "identity": identity.sha256, "unchanged": True,
+                            "chunks": int(meta["chunks"]), "offline": offline,
+                            "verified_on_reuse": verified_on_reuse,
+                            "documents": len(docs), "seconds": round(time.perf_counter() - started, 2),
+                            "size_mib": round(target.stat().st_size / MIB, 2),
+                            "peak_rss_mib": round(_peak_rss_mib(), 2),
+                        }
             except (sqlite3.Error, KeyError, ValueError):
                 pass
 
