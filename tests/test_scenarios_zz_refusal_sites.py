@@ -3896,6 +3896,57 @@ def _prove_research_context_workspace_not_delegated(
                       "class": "OutOfScope", "exit_code": 2}]
 
 
+def _prove_research_context_bad_mode_guarded(
+    mini_repo: Path, tmp_path: Path, monkeypatch,
+) -> None:
+    """The parser ``--mode`` choices guard refuses invalid modes before dispatch."""
+    _prove_cli_guarded(
+        tmp_path, monkeypatch,
+        site="research.context.bad-mode",
+        cli_argv=["research-context", "expected", "--mode", "bogus"],
+        valid_argv=["research-context", "expected", "--mode", "lexical"],
+    )
+
+
+def _prove_research_context_bad_optional_str(
+    mini_repo: Path, tmp_path: Path, monkeypatch, *, field: str,
+) -> None:
+    """Parser flags produce ``str`` values, so non-string field values are guarded on CLI."""
+    import arch_audit_hook
+
+    import los
+    from learning_os.app import pipeline as pipeline_module
+    from learning_os.app.outcomes import exit_for
+    from learning_os.domain.failures import WriteRefused
+
+    parsed = los.build_parser().parse_args(
+        ["research-context", "expected", f"--{field}", "123", "--json"],
+    )
+    assert isinstance(getattr(parsed, field), str)
+
+    root = _a9_world("research.context", "context-plain", tmp_path).root
+    args = los.build_parser().parse_args(["research-context", "expected", "--json"])
+    setattr(args, field, 123)
+    log = tmp_path / f"audit-bad-{field}.jsonl"
+    witness = tmp_path / f"sites-bad-{field}.jsonl"
+    witness.touch()
+    arch_audit_hook.install(str(log))
+    monkeypatch.setenv(SITE_WITNESS_ENV, str(witness))
+    try:
+        outcome = pipeline_module.run_cli(root, "research.context", args)
+    finally:
+        arch_audit_hook.uninstall()
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert _read_witness_lines(witness) == [{
+        "operation": "research.context",
+        "kind": "failure",
+        "site": f"research.context.bad-{field}",
+        "class": "WriteRefused",
+        "exit_code": 2,
+    }]
+    assert exit_for(WriteRefused("a9-proof", exit_code=2), "cli") == 2
+
+
 def _prove_research_inspect_workspace_not_delegated(
     mini_repo: Path, tmp_path: Path, monkeypatch,
 ) -> None:
@@ -4007,6 +4058,19 @@ _PROOF_FNS.update({
     "research.search.workspace-not-delegated": _prove_research_search_workspace_not_delegated,
     "research.search.store-unavailable": _prove_research_search_store_unavailable,
     "research.context.workspace-not-delegated": _prove_research_context_workspace_not_delegated,
+    "research.context.bad-mode": _prove_research_context_bad_mode_guarded,
+    "research.context.bad-source": (
+        lambda mr, tp, mp: _prove_research_context_bad_optional_str(mr, tp, mp, field="source")
+    ),
+    "research.context.bad-unit": (
+        lambda mr, tp, mp: _prove_research_context_bad_optional_str(mr, tp, mp, field="unit")
+    ),
+    "research.context.bad-workspace": (
+        lambda mr, tp, mp: _prove_research_context_bad_optional_str(mr, tp, mp, field="workspace")
+    ),
+    "research.context.bad-concept": (
+        lambda mr, tp, mp: _prove_research_context_bad_optional_str(mr, tp, mp, field="concept")
+    ),
     "research.inspect.workspace-not-delegated": _prove_research_inspect_workspace_not_delegated,
     "research.inspect.corrupt-record": _prove_research_inspect_corrupt_record,
     "research.inspect.store-unavailable": _prove_research_inspect_store_unavailable,

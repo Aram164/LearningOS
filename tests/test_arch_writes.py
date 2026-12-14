@@ -1216,6 +1216,11 @@ def _may_be_option(expr: ast.AST, env: dict[str, ast.AST], depth: int = 0) -> bo
     return False
 
 
+class _LocalPipeWriteFd(ast.AST):
+    """Synthetic binding for the write end unpacked directly from ``os.pipe()``."""
+    _fields = ()
+
+
 class _Visitor(ast.NodeVisitor):
     def __init__(self, rel: str):
         self._rel = rel
@@ -1364,6 +1369,22 @@ class _Visitor(ast.NodeVisitor):
             if isinstance(node.value, (ast.Name, ast.Attribute)):
                 # ``w = p.write_text``: the alias is unwrapped where it is called.
                 self._alias_rhs_ids.add(id(node.value))
+        elif len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List)):
+            elts = node.targets[0].elts
+            if (
+                len(elts) == 2
+                and all(isinstance(elt, ast.Name) for elt in elts)
+                and isinstance(node.value, ast.Call)
+                and self._dotted_reference(node.value.func) == "os.pipe"
+                and not node.value.args
+                and not node.value.keywords
+            ):
+                self._env_stack[-1][elts[0].id] = ast.Constant(value=None)
+                self._env_stack[-1][elts[1].id] = _LocalPipeWriteFd()
+            else:
+                for target in ast.walk(node.targets[0]):
+                    if isinstance(target, ast.Name):
+                        self._env_stack[-1][target.id] = node.value
         self.generic_visit(node)
 
     def _module_of(self, node: ast.AST) -> str | None:
@@ -1765,6 +1786,17 @@ class _Visitor(ast.NodeVisitor):
             )
             # This exact SQLite database name is process memory, even with URI parsing.
             if isinstance(database, ast.Constant) and database.value == ":memory:":
+                primitive = None
+        if primitive == "os.write":
+            fd_arg = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "fd"), None,
+            )
+            if (
+                isinstance(fd_arg, ast.Name)
+                and fd_arg.id not in self._mod_aliases
+                and fd_arg.id not in self._from_aliases
+                and isinstance(env.get(fd_arg.id), _LocalPipeWriteFd)
+            ):
                 primitive = None
         if primitive is not None:
             self._record(primitive, node)
@@ -3837,11 +3869,11 @@ class _ModuleWriteSites:
         # 4. Pinned gateway / sandbox launcher delegations (must declare <DELEGATED_GATEWAY_LAUNCHER>)
         pinned_launchers = {
             ("tools/agent_run.py", "_run_subprocess_bounded", "argv"): _DELEGATED_LAUNCHER_TOKEN,
-            ("tools/learning_os/adapters/study_broker.py", "_run_subprocess_bounded", "cmd"):
+            ("tools/learning_os/adapters/study_broker.py", "_run_subprocess_bounded._spawn", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/study_launch.py", "launch_study", "[str(effective_sandbox), '-f', str(sb_path), *command]"):
                 _DELEGATED_LAUNCHER_TOKEN,
-            ("tools/learning_os/adapters/obsidian_chat.py", "run_model_turn", "cmd"):
+            ("tools/learning_os/adapters/obsidian_chat.py", "_legacy_child_run", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat.py", "_run_session_child", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
@@ -4187,6 +4219,20 @@ def test_sqlite_memory_only_exception_requires_exact_literal(database, writes):
     visitor = _SiteVisitor("tools/example.py")
     visitor.visit(ast.parse(f"import sqlite3\nsqlite3.connect(database={database})"))
     assert bool(visitor.sites) is writes
+
+
+@pytest.mark.parametrize(("body", "writes"), [
+    ("import os\ndef f():\n    r, w = os.pipe()\n    os.write(w, b'x')\n", False),
+    ("from os import pipe, write\ndef f():\n    r, w = pipe()\n    write(fd=w, data=b'x')\n", False),
+    ("import os\ndef f():\n    r, w = os.pipe()\n    os.write(r, b'x')\n", True),
+    ("import os\ndef f():\n    r, w = os.pipe()\n    w = 1\n    os.write(w, b'x')\n", True),
+    ("import os\ndef f(other_fd):\n    r, w = os.pipe()\n    os.write(other_fd, b'x')\n", True),
+    ("import os\ndef f():\n    os.write(1, b'x')\n", True),
+])
+def test_os_pipe_write_exception_covers_only_local_pipe_write_end(body, writes):
+    visitor = _SiteVisitor("tools/example.py")
+    visitor.visit(ast.parse(body))
+    assert bool(visitor.hits) is writes
 
 
 @pytest.mark.parametrize(("mode", "uri", "writes"), [

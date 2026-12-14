@@ -52,7 +52,7 @@
 
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
-  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "<EXPLICIT_OUT_DIR>/**"]
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
   reason: "Launches the configured provider read-only, runs projection preflight, and writes private turn stderr logs."
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
@@ -75,6 +75,12 @@
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]
   reason: "Manages locked turn-scoped research-view leaf directories and owner locks."
+  witness: external
+
+"tools/learning_os/adapters/process_group.py":
+  effect: operational
+  destinations: ["<EXPLICIT_OUT_DIR>/**"]
+  reason: "Forwards bounded stdin to supervised children over pipes and guards log-tail truncation to explicit external paths."
   witness: external
 
 "tools/obsidian_chat_plugin.py":

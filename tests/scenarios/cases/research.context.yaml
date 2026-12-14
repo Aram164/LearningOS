@@ -50,3 +50,8 @@ cases:
     expect: {site: research.context.unknown-concept}
 untriggered:
   - {site: research.context.workspace-not-delegated, reason: fixture-inexpressible}
+  - {site: research.context.bad-mode, reason: guarded-before-handler}
+  - {site: research.context.bad-source, reason: guarded-before-handler}
+  - {site: research.context.bad-unit, reason: guarded-before-handler}
+  - {site: research.context.bad-workspace, reason: guarded-before-handler}
+  - {site: research.context.bad-concept, reason: guarded-before-handler}

@@ -188,7 +188,17 @@ def load_codex_config(root: Path) -> ProviderConfig:
 #: builds are refused for model turns until that test passes on them and they join this set.
 CODEX_VERIFIED_VERSIONS = frozenset({"0.177.4"})
 _CODEX_VERSION_CACHE: dict[tuple[str, int, int], str] = {}
-_CODEX_VERSION_RE = re.compile(r"codex-cli (\d+\.\d+\.\d+)")
+
+
+def _reported_codex_version(output: str) -> str | None:
+    """Extract ``X.Y.Z`` from ``codex --version`` without compiling a regex (A3)."""
+    parts = output.strip().split(" ")
+    if len(parts) != 2 or parts[0] != "codex-cli":
+        return None
+    fields = parts[1].split(".")
+    if len(fields) != 3 or not all(field.isascii() and field.isdigit() for field in fields):
+        return None
+    return parts[1]
 
 
 def codex_version(binary: str, env: dict[str, str]) -> str:
@@ -208,11 +218,11 @@ def codex_version(binary: str, env: dict[str, str]) -> str:
                               timeout=30, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ProviderConfigError(f"Codex did not report its version ({exc}).") from exc
-    match = _CODEX_VERSION_RE.fullmatch(proc.stdout.strip()) if proc.returncode == 0 else None
-    if match is None:
+    version = _reported_codex_version(proc.stdout) if proc.returncode == 0 else None
+    if version is None:
         raise ProviderConfigError("Codex did not report its version.")
-    _CODEX_VERSION_CACHE[key] = match.group(1)
-    return match.group(1)
+    _CODEX_VERSION_CACHE[key] = version
+    return version
 
 
 def codex_env(binary: str) -> dict[str, str]:

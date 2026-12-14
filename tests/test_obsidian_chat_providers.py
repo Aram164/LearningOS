@@ -613,6 +613,14 @@ def _version_stub(tmp_path: Path, output: str, *, code: int = 0) -> Path:
     return stub
 
 
+def test_reported_codex_version_parses_exact_format():
+    from learning_os.adapters.obsidian_chat_provider import _reported_codex_version
+
+    assert _reported_codex_version("codex-cli 0.177.4\n") == "0.177.4"
+    for invalid in ("codex 0.177.4", "codex-cli\t0.177.4", "codex-cli  0.177.4", "codex-cli 0.177", "codex-cli 0.177.beta", "codex-cli +0.177.4", "codex-cli 0.177.٤"):
+        assert _reported_codex_version(invalid) is None
+
+
 @pytest.mark.real_codex_version
 def test_codex_turns_refuse_unverified_executables(tmp_path):
     """#113: the Codex chat admits only builds whose sandbox flags were verified,
@@ -629,6 +637,8 @@ def test_codex_turns_refuse_unverified_executables(tmp_path):
     for output, code, refusal in (
         ("codex-cli 0.178.0", 0, "Codex 0.178.0 is not verified"),
         ("codex 0.177.4", 0, "did not report its version"),
+        ("codex-cli\t0.177.4", 0, "did not report its version"),
+        ("codex-cli 0.177", 0, "did not report its version"),
         ("codex-cli 0.177.4", 3, "did not report its version"),
     ):
         with pytest.raises(ProviderConfigError, match=refusal):

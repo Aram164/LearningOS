@@ -26,6 +26,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from learning_os.store.contracts.write_scopes import guard_tool_output_path
+
 
 def _group_alive(pgid: int) -> bool:
     try:
@@ -171,7 +173,8 @@ def read_tail(path: Path, max_bytes: int) -> bytes:
 
 def truncate_to_tail(path: Path, max_bytes: int) -> None:
     """Keep only the last ``max_bytes`` of a log a finished child wrote (#116)."""
-    with path.open("r+b") as stream:
+    target = guard_tool_output_path(path)
+    with target.open("r+b") as stream:
         size = os.fstat(stream.fileno()).st_size
         if size <= max_bytes:
             return

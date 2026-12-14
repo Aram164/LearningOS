@@ -593,17 +593,22 @@ def prune_turn_logs(state_dir: Path) -> None:
     for chat_dir in turns.iterdir():
         if chat_dir.is_symlink() or not chat_dir.is_dir():
             continue
-        logs: list[tuple[float, Path]] = []
+        mtimes: dict[Path, float] = {}
+        logs: list[Path] = []
         for log in chat_dir.iterdir():
             with suppress(OSError):
                 info = log.lstat()
                 if log.name.endswith(".stderr.txt") and stat.S_ISREG(info.st_mode):
-                    logs.append((info.st_mtime, log))
-        logs.sort(reverse=True)
-        for index, (mtime, log) in enumerate(logs):
-            if index >= _TURN_LOG_KEEP_PER_CHAT or mtime < cutoff:
+                    mtimes[log] = info.st_mtime
+                    logs.append(log)
+        logs.sort(key=lambda item: mtimes[item], reverse=True)
+        kept = 0
+        for log in logs:
+            if kept >= _TURN_LOG_KEEP_PER_CHAT or mtimes[log] < cutoff:
                 with suppress(OSError):
                     log.unlink()
+            else:
+                kept += 1
 
 
 def _drain_stderr_tail(stream: IO[bytes], cap: int, tail: list[bytes]) -> None:

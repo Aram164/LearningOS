@@ -53,11 +53,11 @@ Used by: `ai-delivery`, `cli-adapter`, `operation-handlers`, `plan-gate`.
   optional report, cache, staging and export output; `CANONICAL_WRITE` includes
   canonical records and Git/session mutations. The default is `UNKNOWN`, a
   write barrier. This scheduling metadata grants no write authority.
-- One `ReadSession` epoch shares one `Repo` across every reader. Readers must treat it as
-  immutable: never assign into a loaded container (`repo.concepts[...] = ...`,
-  `repo.relations.append(...)`, `repo.sources.update(...)`). A mutation leaks to every later read in
-  the same epoch because the session reuses the object, not a copy. Pinning:
-  `tests/test_read_session.py::test_one_epoch_shares_the_repo_and_reveals_a_reader_mutation`.
+- One `ReadSession` epoch shares one `Repo` across every reader. Pinning: `tests/test_read_session.py::test_one_epoch_shares_the_repo_and_reveals_a_reader_mutation`.
+  Readers must treat it as immutable: never assign into a loaded container
+  (`repo.concepts[...] = ...`, `repo.relations.append(...)`, `repo.sources.update(...)`). A
+  mutation leaks to every later read in the same epoch because the session reuses the object, not a
+  copy.
 
 Admission lives in `system/contracts/capabilities.yaml`; `app/admission.py` constants
 `GESTURE_ALLOWLIST` and `UI_REVIEWED_ALLOWLIST` enforce it. The UI mirrors
