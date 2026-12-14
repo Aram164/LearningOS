@@ -157,8 +157,10 @@ def test_ordinary_ci_does_not_claim_immutable_pairing():
     exact-pair guarantee release-pair.yml exists to provide.
     """
     text = VALIDATE.read_text(encoding="utf-8")
-    # No literal 40-character commit SHA is pinned anywhere in the ordinary
-    # workflow; the UI side is always resolved by branch name at run time.
+    # No literal 40-character commit SHA pins a *checked-out repository* in
+    # the ordinary workflow; the UI side is always resolved by branch name at
+    # run time. Action references are pinned by SHA (#118) and are not a pair.
+    text = re.sub(rf"uses:\s*[\w.-]+/[\w./-]+@{HEX40}", "uses: <pinned-action>", text)
     assert not re.search(rf"\b{HEX40}\b", text.lower()), (
         "ordinary CI must resolve the UI by branch, never by a pinned commit"
     )
@@ -598,3 +600,26 @@ def test_workflow_matrices_and_population_flow_match_the_manifest():
         assert len(downloads) == 1, (
             f"{workflow.name}: expected exactly one population download "
             "step, taking every suite leg's artifact")
+
+
+_USES_LINE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)(.*)$")
+_PINNED_USES = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
+
+
+def test_every_external_action_is_pinned_to_a_commit_sha():
+    """Core #118: a mutable tag (`@v4`) lets a workflow run different action
+    code under an unchanged commit. Every external `uses:` names a full commit
+    SHA and records its release tag in a trailing comment; local composite
+    actions (`./…`) are part of the checked-out tree and need no pin."""
+    files = sorted((ROOT / ".github").rglob("*.yml")) + sorted((ROOT / ".github").rglob("*.yaml"))
+    seen = 0
+    for path in files:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            match = _USES_LINE.match(line)
+            if not match or match.group(1).startswith("./"):
+                continue
+            seen += 1
+            where = f"{path.relative_to(ROOT)}:{number}"
+            assert _PINNED_USES.fullmatch(match.group(1)), f"{where} is not pinned to a commit SHA"
+            assert re.fullmatch(r"\s*#\s*v\d+(\.\d+)*\s*", match.group(2)), f"{where} lacks its # vX.Y.Z tag"
+    assert seen, "no external action reference found; the scan is reading the wrong tree"
