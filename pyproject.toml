@@ -101,6 +101,8 @@ files = [
   "tools/learning_os/adapters/obsidian_chat_proposals.py",
   "tools/learning_os/adapters/obsidian_chat_provider.py",
   "tools/learning_os/adapters/obsidian_chat_provider_claude.py",
+  "tools/learning_os/adapters/obsidian_chat_provider_gemini.py",
+  "tools/learning_os/adapters/obsidian_chat_gemini_read.py",
   "tools/learning_os/adapters/claude_token.py",
   "tools/learning_os/adapters/obsidian_chat_research.py",
   "tools/learning_os/adapters/research_ingress.py",

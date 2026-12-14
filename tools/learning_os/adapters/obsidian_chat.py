@@ -120,6 +120,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     codex_env as codex_env,
 )
 from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_PROVIDER
+from learning_os.adapters.obsidian_chat_provider_gemini import GEMINI_PROVIDER
 from learning_os.adapters.obsidian_chat_research import (
     cleanup_research_view_leaf,
     prepare_turn_research_view,
@@ -140,6 +141,7 @@ from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAM
 
 # Backends this controller can launch; each is still selectable only once in VERIFIED_PROVIDERS.
 register_provider(CLAUDE_PROVIDER)
+register_provider(GEMINI_PROVIDER)
 
 _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
@@ -962,7 +964,7 @@ def handle_chat(
             write_private(schema_path, source_schema.read_bytes())
             expected_thread = chat.thread_id
             sweep_stale_research_views(state_dir)
-            leaf, owner_fd, _research_view = prepare_turn_research_view(
+            leaf, owner_fd, research_view = prepare_turn_research_view(
                 root, state_dir, request.key, scope=scope,
             )
             resolved_leaf = leaf.resolve()
@@ -988,6 +990,12 @@ def handle_chat(
                         turn_scratch, process_env = prepare_turn()
                         turn_env.update(process_env)
                         argv_options["turn_scratch"] = turn_scratch
+                        prepare_context = getattr(active_provider, "prepare_context", None)
+                        if callable(prepare_context):
+                            read_scope = scope
+                            if scope.workspace_id is None and len(research_view.allowed_workspaces) == 1:
+                                read_scope = replace(scope, workspace_id=research_view.allowed_workspaces[0])
+                            prepare_context(root, read_scope, tuple(extra_roots), turn_scratch)
                     cmd = active_provider.build_argv(
                         binary, root, expected_thread, schema_path, web, **argv_options,
                     )
