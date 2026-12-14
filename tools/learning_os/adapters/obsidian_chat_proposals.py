@@ -232,6 +232,7 @@ def _validate_research_capture_proposal(
         preflight = prepare_capture_items(
             root,
             {"items": raw_items},
+            repo=load_repo(root),
             channel="operator",
             allowed_workspace_filter=ws_filter,
         )
@@ -707,6 +708,7 @@ def _check_and_seal_research_capture(
     preflight = prepare_capture_items(
         root,
         {"items": final_items},
+        repo=load_repo(root),
         channel="operator",
         allowed_workspace_filter=ws_filter,
     )

@@ -68,7 +68,7 @@
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]
   reason: "Manages locked turn-scoped research-view leaf directories and owner locks."
-  witness: runtime
+  witness: external
 
 "tools/obsidian_chat_plugin.py":
   effect: operational
@@ -388,7 +388,7 @@
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]
   reason: "Materializes and verifies immutable turn-scoped private research-view projections."
-  witness: runtime
+  witness: external
 
 "tools/learning_os/store/materials/search_index.py":
   effect: cache

@@ -39,7 +39,6 @@ from learning_os.store.contracts.gateway import (
     current_research_broker,
 )
 from learning_os.store.contracts.json_schema import validate_contract
-from learning_os.store.loader import load_repo
 from learning_os.store.materials.evidence_verify import (
     EvidenceVerifyError,
     PinnedMaterial,
@@ -798,6 +797,7 @@ def prepare_capture_items(
     root: Path,
     draft_obj: Mapping[str, object],
     *,
+    repo: Repo,
     channel: str = "operator",
     now: dt.datetime | None = None,
     allowed_workspace_filter: set[str] | frozenset[str] | None = None,
@@ -813,7 +813,6 @@ def prepare_capture_items(
         raise OutOfScope(err_msg or "inactive delegation", site="research.capture.delegation-inactive")
     assert delegation is not None and delegation_sha is not None
 
-    repo = load_repo(root)
     _, items_raw, validated_items, _unpinned_sha, allowed_workspaces = _validate_capture_draft_items(
         repo,
         draft_obj,
