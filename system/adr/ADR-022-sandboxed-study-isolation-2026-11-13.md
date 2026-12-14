@@ -261,6 +261,32 @@ release certification.
    - **macOS Darwin verification:** `tests/test_study_launch.py` skips live
      `/usr/bin/sandbox-exec` probes on Linux CI (`DARWIN_SEATBELT`); running
      that suite on macOS is part of release and live-install verification.
+   - **Compatibility matrix (amended 2026-12-14, #127).** `/usr/bin/sandbox-exec`
+     is deprecated; there is no App Sandbox or VM migration. Instead, this table
+     records which path was last proven on which build, by which test. A row
+     whose test has not run on a new macOS release or runtime build is
+     unproven there, not assumed to hold.
+
+     | Path | Build | Proven by | Where, when |
+     | --- | --- | --- | --- |
+     | Study launch, Seatbelt + broker | macOS `sandbox-exec` | `tests/test_study_launch.py` live probes (`DARWIN_SEATBELT`) | Darwin 27.2.0 and hosted `macos-15`, 2026-12-14 |
+     | Study launch, Claude Code | 2.1.283 | `tests/test_claude_token_delivery.py` (stub API, no credits) | Darwin 27.2.0, 2026-12-14; hosted `macos-15` from #114 |
+     | Study launch, Codex | 0.153.4, 0.177.4 (`_CODEX_IN_PLACE_AUTH_VERSIONS`) | `tests/test_study_launch.py::test_c05_codex_study_route_completes_one_r0_card_cycle` (stand-in agent) | Darwin 27.2.0, 2026-12-14 |
+     | Chat, Claude Code sandbox | 2.1.283 (`CLAUDE_VERIFIED_VERSIONS`) | `tests/test_obsidian_chat_claude_sandbox.py` | Darwin 27.2.0, 2026-12-14; hosted `macos-15` from #114 |
+     | Chat, Codex sandbox flags | 0.177.4 (`CODEX_VERIFIED_VERSIONS`) | `tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots` | Darwin 27.2.0, 2026-12-14; hosted `macos-15` from #114 |
+     | Study launch, agy and Gemini CLI | any | none: no test runs either binary | unproven (experimental, §4) |
+
+   - **Residual boundaries (amended 2026-12-14, #127).** These are accepted
+     under single-user host trust. Revisit them if that trust model changes.
+     - H-03: the launcher ends the child's whole process group, including
+       after a normal leader exit. A descendant that calls `setsid()` or
+       `setpgid()` leaves that group and is not ended.
+     - H-04: the profile is `(allow default)` with explicit denials. Beyond
+       the SSH agent (§1), other local unix sockets and the network stay
+       reachable from a study session.
+     - H-05: a provider CLI is admitted by the version it reports, cached by
+       (real path, mtime, size). That is identity by file status, not
+       cryptographic provenance.
    - **Covered-span primary text vs pointers (F1 disposition):** V1 keeps
      Option B source fidelity — covered spans on `material-study-span` return
      verified primary text by default unless `--omit-covered-text` is passed,

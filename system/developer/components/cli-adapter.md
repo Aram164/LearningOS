@@ -26,12 +26,31 @@ Used by: none.
 - Keep parsing separate from canonical writes. Pinning: `tests/test_cli.py`.
 <!-- los:reference {"kind": "command", "text": "los capability"} -->
 - Keep the study broker (`StudyBroker`) strictly default-deny on `ALLOWED_LOS_COMMANDS` and `ALLOWED_CAPABILITIES`, pinning `--root`, `LOS_OBSERVATIONS`, and authoritative study sessions and refusing UI or non-`operator-approval` envelopes across both `los capability` and `seal_envelope`. Pinning: `tests/test_study_broker.py`.
+- Run every chat and study child as its own process group and end the whole group once the leader exits, times out or is cancelled (`process_group.py`). Residual (H-03, #127): a descendant that calls `setsid()` or `setpgid()` leaves the group and outlives it; accepted under single-user host trust. Pinning: `tests/test_study_launch.py`, `tests/test_obsidian_chat_security.py`.
+- Read child output, broker requests and private artifacts within explicit byte budgets, and parse JSON that crosses a trust boundary with `store/strict_json.py::loads_strict` (no duplicate keys, no NaN or Infinity). Pinning: `tests/test_study_broker.py`, `tests/test_obsidian_chat_security.py`.
+- Hand Claude Code its token through an inherited pipe, never the environment: its own start-up environment is readable by its tool children (#125, ADR-022 §3). Pinning: `tests/test_claude_token_delivery.py`.
+- Admit a provider CLI only at a verified version, cached by (real path, mtime, size). Residual (H-05, #127): that is identity by stat, not cryptographic provenance, and the file is launched by path after the check; accepted because whoever can replace it can already edit Core. Pinning: `tests/test_obsidian_chat_providers.py`.
 
 ## Pinning tests
 
 - `tests/test_cli.py`
 - `tests/test_study_broker.py`
+- `tests/test_study_launch.py`
+- `tests/test_obsidian_chat_security.py`
+- `tests/test_obsidian_chat_providers.py`
+- `tests/test_claude_token_delivery.py`
+
+Boundary regression corpus (#127): one deterministic refusal per trust boundary.
+
+- Proposal spoofing: `tests/test_obsidian_chat_security.py::test_marker_in_note_text_or_selection_is_ignored`, `tests/test_obsidian_chat_proposals.py::test_plain_yes_cannot_approve_checked_stdout`
+- Indirect paths: `tests/test_study_broker.py::test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks`, `tests/test_study_launch.py::test_seatbelt_adversarial_read_write_symlink_hardlink_and_grep_boundaries`
+- Research-view isolation: `tests/test_obsidian_chat_research.py::test_codex_sandbox_research_view_confinement`, `tests/test_obsidian_chat_research.py::test_resumed_chat_refuses_when_research_scope_narrows`
+- Strict JSON and budgets: `tests/test_study_broker.py::test_ingress_refuses_duplicate_key_requests`, `tests/test_obsidian_chat_security.py::test_private_artifact_reads_are_bounded`
+- Turn outcome: `tests/test_obsidian_chat_status.py::test_brief_advances_only_on_a_completed_turn_with_an_answer`
+- Process groups: `tests/test_study_launch.py::test_descendants_end_when_the_launcher_child_exits_first`, `tests/test_obsidian_chat_security.py::test_legacy_model_turn_ends_descendants_and_bounds_output`
+- Token and confinement on the admitted builds (macOS CI): `tests/test_claude_token_delivery.py::test_study_tool_children_cannot_read_the_token_from_claude`, `tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots`
 
 ## Binding ADRs
 
 - `system/adr/ADR-018-operations-boundary-and-enforced-architecture-2026-10-03.md`
+- `system/adr/ADR-022-sandboxed-study-isolation-2026-11-13.md`
