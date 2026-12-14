@@ -612,6 +612,35 @@ def test_turn_logs_are_truncated_and_pruned(tmp_path):
     assert sorted(kept) == sorted(["notes.txt", *(f"{i}-x.stderr.txt" for i in range(20))])
 
 
+def test_active_turn_stderr_is_bounded_while_the_provider_runs(tmp_path, monkeypatch):
+    """R02: the provider's stderr is drained into a bounded in-memory tail while the
+    turn runs; only that tail -- never the live stream -- reaches the log file."""
+    turns = tmp_path / "turns"
+    turns.mkdir(mode=0o700)
+    monkeypatch.setattr(obsidian_chat, "_TURN_TIMEOUT", 30.0)
+    flood = (
+        "import sys; sys.stderr.write('x' * (4 * 1024 * 1024)); "
+        "sys.stderr.write('TAILMARK'); sys.stderr.flush()"
+    )
+    log = turns / "1-flood.stderr.txt"
+    status, answer = obsidian_chat._run_session_child(
+        tmp_path, [sys.executable, "-c", flood], dict(os.environ), "prompt", log,
+        lambda _thread: None, read_events=lambda _stdout, _deadline, _on: "",
+    )
+    assert (status, answer) == (0, "")
+    data = log.read_bytes()
+    assert 0 < len(data) <= obsidian_chat._TURN_LOG_MAX_BYTES
+    assert data.endswith(b"TAILMARK"), "the retained bytes are the tail, not the head"
+    assert data[:-len(b"TAILMARK")].strip(b"x") == b""
+    quiet = turns / "1-quiet.stderr.txt"
+    status, _answer = obsidian_chat._run_session_child(
+        tmp_path, [sys.executable, "-c", "pass"], dict(os.environ), "prompt", quiet,
+        lambda _thread: None, read_events=lambda _stdout, _deadline, _on: "",
+    )
+    assert status == 0
+    assert quiet.read_bytes() == b""
+
+
 def test_private_artifact_reads_are_bounded(tmp_path):
     """#127 H-06: a verified private artifact larger than its caller's bound is refused."""
     from learning_os.adapters.obsidian_chat_core import read_verified_private_file

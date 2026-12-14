@@ -492,7 +492,8 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     legacy_cid = str(uuid4())
     legacy_req = _request(root, "Continue legacy chat", resume=True, chat_id=legacy_cid)
     legacy_thread = "83fecf57-abe3-4662-aba2-78cf843114f1"
-    # Phase A ChatMap JSON has no "provider" key.
+    # Phase A ChatMap JSON has no "provider" key (give tracked empty research
+    # scope so R03's pre-tracking refusal does not fire before provider routing).
     legacy_map = {
         "schema": "learningos-chat-map/1",
         "vault_path": str(root),
@@ -502,6 +503,7 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
         "updated_at": "2026-12-13T10:00:00+00:00",
         "thread_id": legacy_thread,
         "turns": 2,
+        "research_workspaces": [],
     }
     (chats_dir / f"{legacy_req.key}.json").write_text(json.dumps(legacy_map), encoding="utf-8")
 

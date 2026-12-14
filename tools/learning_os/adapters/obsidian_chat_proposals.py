@@ -1757,8 +1757,9 @@ def finish_answer(
     raw: str,
     *,
     provider: ChatProvider = CODEX_PROVIDER,
+    decoded: tuple[str, object] | None = None,
 ) -> None:
-    answer, proposed = decode_answer(raw, provider=provider)
+    answer, proposed = decode_answer(raw, provider=provider) if decoded is None else decoded
     print(answer or "(no answer text)", flush=True)
     if proposed is None:
         return

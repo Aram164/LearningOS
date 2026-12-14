@@ -279,16 +279,30 @@ def test_claude_turn_is_complete_only_with_a_result_event() -> None:
     assert answer == "" and outcome == "Claude Code ended its output before its result event"
 
 
-@pytest.mark.parametrize(("outcome", "answer", "advances"), [
-    ("completed", '{"answer_markdown": "Answer", "proposal": null}', True),
-    ("completed", "", False),
-    ("Codex ended its output before turn.completed", "partial", False),
+@pytest.mark.parametrize(("outcome", "answer", "advances", "message", "presented", "no_answer"), [
+    ("completed", '{"answer_markdown": "Answer", "proposal": null}', True, "Explain", False, False),
+    ("completed", "", False, "Explain", False, True),
+    ("completed", '{"answer_markdown": "", "proposal": null}', False, "Explain", False, True),
+    ("completed", '{"answer_markdown": "   ", "proposal": null}', False, "Explain", False, False),
+    ("completed", json.dumps({
+        "answer_markdown": "",
+        "proposal": {
+            "capability": "stage.progress.update",
+            "payload_json": json.dumps({
+                "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "status": "complete",
+            }),
+            "rationale": "Completed by the learner.",
+        },
+    }), True, "Mark unit-demo-l01 stage-demo complete", True, False),
+    ("Codex ended its output before turn.completed", "partial", False, "Explain", False, False),
 ])
 def test_brief_advances_only_on_a_completed_turn_with_an_answer(
-    mini_repo, tmp_path, monkeypatch, capsys, outcome, answer, advances,
+    mini_repo, tmp_path, monkeypatch, capsys, outcome, answer, advances, message, presented, no_answer,
 ) -> None:
-    """#115: an incomplete turn shows no answer and keeps the brief state; an
-    answerless completed turn reports "(no answer text)" but keeps it too."""
+    """#115/#R01: an incomplete turn shows no answer and keeps the brief state; a
+    completed turn advances it only when its decoded answer has text or a proposal
+    (an empty structured answer reports "(no answer text)" and keeps the brief;
+    a proposal-only turn advances because the preview and pending id were saved)."""
     from learning_os.adapters.obsidian_chat_core import load_map
     from learning_os.adapters.obsidian_chat_provider import TURN_OUTCOME
 
@@ -300,7 +314,7 @@ def test_brief_advances_only_on_a_completed_turn_with_an_answer(
         return 0, answer
 
     monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
-    request = _request(root, "Explain")
+    request = _request(root, message)
     status = handle_chat(root, request, lambda: "/fake/codex")
     out = capsys.readouterr().out
     saved = load_map(state, request)
@@ -308,5 +322,9 @@ def test_brief_advances_only_on_a_completed_turn_with_an_answer(
     assert (saved.last_brief_inputs is not None) is advances
     if outcome != "completed":
         assert status == 2 and "did not complete" in out and "partial" not in out
-    elif not answer:
-        assert status == 0 and "(no answer text)" in out
+    else:
+        assert status == 0
+    if no_answer:
+        assert "(no answer text)" in out
+    assert ("LearningOS checked change" in out) is presented
+    assert (saved.pending_proposal_id is not None) is presented

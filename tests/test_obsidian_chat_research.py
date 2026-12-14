@@ -516,3 +516,71 @@ def test_resumed_chat_refuses_when_research_scope_narrows(
     assert handle_chat(world, switch, lambda: "/fake/codex") == 0
     assert len(launched) == 3
     assert load_map(state_dir, switch).research_workspaces == [trm.WS_OTHER]
+
+
+@pytest.mark.parametrize("variant", ["null-field", "absent-key"])
+def test_legacy_conversation_with_unknown_research_exposure_refuses_to_resume(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], variant: str,
+) -> None:
+    """R03: a map whose research_workspaces is None (written before the field
+    existed, or with the key absent) holds unknown exposure and is never resumed
+    silently: the turn is refused before any provider launch until /reset."""
+    from dataclasses import replace
+
+    from learning_os.adapters.obsidian_chat_core import load_map
+    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED, TURN_OUTCOME
+
+    world = trm._setup_world(mini_repo)
+    _install_codex_config(world)
+    del_path = world / DELEGATION_RELPATH
+    delegation = yaml.safe_load(del_path.read_text(encoding="utf-8"))
+    delegation["allowed_workspaces"] = [trm.WS_DELEGATED, trm.WS_OTHER]
+    del_path.write_text(yaml.safe_dump(delegation, sort_keys=False), encoding="utf-8")
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state_dir))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    thread = "44444444-4444-4444-8444-444444444444"
+    launched: list[str] = []
+
+    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
+        launched.append(prompt)
+        on_thread(thread)
+        TURN_OUTCOME.set(TURN_COMPLETED)
+        return 0, '{"answer_markdown": "ok", "proposal": null}'
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", _turn)
+    chat_id = "chat-h02-legacy"
+    scope_message = f"Check {trm.WS_DELEGATED} observations"
+    first = _request(world, scope_message, chat_id=chat_id)
+    assert handle_chat(world, first, lambda: "/fake/codex") == 0
+    before = load_map(state_dir, first)
+    assert before is not None and before.thread_id == thread and before.turns == 1
+    assert before.research_workspaces == [trm.WS_DELEGATED]
+    capsys.readouterr()
+
+    saved = json.loads((state_dir / "chats" / f"{first.key}.json").read_bytes())
+    saved.pop("research_workspaces", None)
+    if variant == "null-field":
+        saved["research_workspaces"] = None
+    (state_dir / "chats" / f"{first.key}.json").write_text(
+        json.dumps(saved, sort_keys=True) + "\n", encoding="utf-8")
+    legacy = load_map(state_dir, first)
+    assert legacy is not None and legacy.research_workspaces is None
+
+    resume = replace(_request(world, scope_message, chat_id=chat_id), resume=True)
+    assert handle_chat(world, resume, lambda: "/fake/codex") == 0
+    out = capsys.readouterr().out
+    assert len(launched) == 1, "no model may start for a legacy conversation"
+    assert "predates research-scope tracking" in out and "/reset" in out
+    unchanged = load_map(state_dir, resume)
+    assert unchanged is not None
+    assert (unchanged.thread_id, unchanged.turns) == (thread, 1)
+    events = [json.loads(line) for line in (state_dir / "log.jsonl").read_text().splitlines()]
+    assert any(entry["event"] == "resume-legacy-scope-unknown" for entry in events)
+
+    assert handle_chat(world, replace(_request(world, "/reset", chat_id=chat_id), resume=True)) == 0
+    resumed = replace(_request(world, scope_message, chat_id=chat_id), resume=True)
+    assert handle_chat(world, resumed, lambda: "/fake/codex") == 0
+    assert len(launched) == 2
+    assert load_map(state_dir, resumed).research_workspaces == [trm.WS_DELEGATED]

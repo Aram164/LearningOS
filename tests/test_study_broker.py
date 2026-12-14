@@ -2231,9 +2231,12 @@ def test_strict_json_refuses_duplicate_keys_and_non_finite_numbers() -> None:
 
     assert loads_strict(b'{"a": [1, {"b": 2}]}') == {"a": [1, {"b": 2}]}
     for document in ('{"capability": "x", "capability": "y"}', '{"a": {"session_id": 1, "session_id": 2}}',
-                     '{"n": NaN}', '{"n": -Infinity}', "{", b"\xff"):
+                     '{"n": NaN}', '{"n": -Infinity}', "{", b"\xff",
+                     '{"value": 1e999}', '{"value": -1e999}', '[1, {"x": 1e999}]'):
         with pytest.raises(StrictJSONError):
             loads_strict(document)
+    assert loads_strict(b'{"value": 1e308}') == {"value": 1e308}
+    assert loads_strict(b'{"value": 1e-400}') == {"value": 0.0}
     assert issubclass(StrictJSONError, ValueError)
 
 

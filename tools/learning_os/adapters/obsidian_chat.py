@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -90,6 +91,7 @@ from learning_os.adapters.obsidian_chat_core import (
 )
 from learning_os.adapters.obsidian_chat_proposals import (
     cleanup_proposal_artifacts,
+    decode_answer,
     finish_answer,
     handle_reply,
     load_proposal,
@@ -136,7 +138,6 @@ from learning_os.adapters.process_group import (
     communicate_bounded,
     read_tail,
     terminate_process_group,
-    truncate_to_tail,
 )
 from learning_os.app.lock import (
     LOS_DEFER_RECOVERY_ENV,
@@ -605,6 +606,29 @@ def prune_turn_logs(state_dir: Path) -> None:
                     log.unlink()
 
 
+def _drain_stderr_tail(stream: IO[bytes], cap: int, tail: list[bytes]) -> None:
+    """Drain one provider stderr pipe, keeping only its trailing ``cap`` bytes (#R02).
+
+    Runs in a daemon thread so the provider never blocks on a full pipe; its own
+    failures are swallowed because diagnostics must never abort a turn. ``tail[0]``
+    always holds the retained bytes seen so far.
+    """
+    kept = b""
+    try:
+        while True:
+            chunk = stream.read(64 * 1024)
+            if not chunk:
+                break
+            kept = (kept + chunk)[-cap:]
+            tail[0] = kept
+    except (OSError, ValueError):
+        pass
+    finally:
+        tail[0] = kept
+        with suppress(OSError, ValueError):
+            stream.close()
+
+
 def _run_session_child(
     root: Path,
     cmd: list[str],
@@ -617,34 +641,48 @@ def _run_session_child(
 ) -> tuple[int, str]:
     target = guard_tool_output_path(stderr_path)
     directory = private_directory(stderr_path.parent)
-    stderr_fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     deadline = time.monotonic() + _TURN_TIMEOUT
-    with os.fdopen(stderr_fd, "wb") as error_log, tempfile.TemporaryFile(
-        dir=directory,
-    ) as input_file:
+    with tempfile.TemporaryFile(dir=directory) as input_file:
         input_file.write(prompt.encode("utf-8", "replace"))
         input_file.seek(0)
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=input_file, stdout=subprocess.PIPE,
-                              stderr=error_log, start_new_session=True,
+                              stderr=subprocess.PIPE, start_new_session=True,
                               pass_fds=inherited_token_fds(env)) as child:
+            assert child.stderr is not None
+            tail = [b""]
+            drain = threading.Thread(
+                target=_drain_stderr_tail, args=(child.stderr, _TURN_LOG_MAX_BYTES, tail),
+                name="learningos-stderr-tail", daemon=True,
+            )
+            drain.start()
             exited = False
             try:
-                assert child.stdout is not None
-                answer = read_events(child.stdout, deadline, on_thread)
-                while not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
-                    if time.monotonic() >= deadline:
-                        raise subprocess.TimeoutExpired(cmd, _TURN_TIMEOUT)
-                    time.sleep(0.01)
-                exited = True
-            finally:
                 try:
-                    with suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGKILL)
-                except PermissionError:
-                    if not exited:
-                        raise
+                    assert child.stdout is not None
+                    answer = read_events(child.stdout, deadline, on_thread)
+                    while not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                        if time.monotonic() >= deadline:
+                            raise subprocess.TimeoutExpired(cmd, _TURN_TIMEOUT)
+                        time.sleep(0.01)
+                    exited = True
                 finally:
-                    status = child.wait(timeout=5)
+                    try:
+                        with suppress(ProcessLookupError):
+                            os.killpg(child.pid, signal.SIGKILL)
+                    except PermissionError:
+                        if not exited:
+                            raise
+                    finally:
+                        status = child.wait(timeout=5)
+            finally:
+                drain.join(timeout=5)
+                # R02: the child never owns the log file. Its stderr is drained into the
+                # bounded in-memory tail while the turn runs, then written once, private
+                # (O_CREAT|O_EXCL, 0600), so the on-disk log is <= the cap by construction
+                # and a killed controller leaves no partial (let alone unbounded) log.
+                stderr_fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(stderr_fd, "wb") as error_log:
+                    error_log.write(tail[0])
             return status, answer
 
 
@@ -1094,7 +1132,18 @@ def handle_chat(
             turn_scratch: Path | None = None
             try:
                 shown = set(research_view.allowed_workspaces)
-                if expected_thread is not None and chat.research_workspaces is not None:
+                if expected_thread is not None:
+                    if chat.research_workspaces is None:
+                        # R03: a map written before research-workspace tracking (or with the
+                        # field absent) has unknown exposure. None is not an empty set: the
+                        # vendor history may already hold research this scope excludes, so
+                        # refuse before any provider launch instead of resuming silently.
+                        chat_event(state_dir, request.key, "resume-legacy-scope-unknown")
+                        raise ChatRefusal(
+                            "This conversation predates research-scope tracking, so what its "
+                            "earlier turns could read from research is unknown. Start a new "
+                            "chat (or type /reset) before continuing."
+                        )
                     earlier = set(chat.research_workspaces) - shown
                     if earlier:
                         # #126: the vendor keeps this conversation's history, and with it what
@@ -1156,8 +1205,6 @@ def handle_chat(
                 finally:
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
-                    with suppress(OSError):
-                        truncate_to_tail(stderr_path, _TURN_LOG_MAX_BYTES)
             finally:
                 cleanup_research_view_leaf(leaf, owner_fd)
                 finish_turn = getattr(active_provider, "finish_turn", None)
@@ -1181,15 +1228,21 @@ def handle_chat(
                 usage_scope = getattr(active_provider, "usage_scope", "conversation")
                 record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage,
                                   scope="turn" if usage_scope == "turn" else "conversation")
-            if answer.strip():
-                # Only a completed turn with an answer advances the brief (#115): after an
-                # answerless turn the next one re-sends what this one tried to establish.
+            decoded_answer, proposed = decode_answer(answer, provider=active_provider)
+            # R01: judge the decoded answer, not the raw bytes. Only a completed turn with
+            # a meaningful outcome advances the brief (#115): non-empty decoded text, or a
+            # proposal (proposal-only still advances because its preview was shown and its
+            # pending id saved). An empty structured answer keeps the brief unchanged.
+            if decoded_answer.strip() or proposed is not None:
                 chat = replace(
                     chat, last_brief_inputs=inputs,
                     brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
                 )
             save_map(state_dir, request.key, chat)
-            finish_answer(root, state_dir, request, chat, scope, answer, provider=active_provider)
+            finish_answer(
+                root, state_dir, request, chat, scope, answer, provider=active_provider,
+                decoded=(decoded_answer, proposed),
+            )
             return 0
     except ChatRefusal as exc:
         print(f"LearningOS: {exc}")
