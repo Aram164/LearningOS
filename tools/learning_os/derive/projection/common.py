@@ -159,7 +159,13 @@ def git_state(root: Path) -> tuple[str | None, bool]:
         return None, False
 
     try:
-        env = {**os.environ, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"}
+        env = {
+            **os.environ,
+            "LC_ALL": "C",
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_CONFIG_GLOBAL": os.environ.get("GIT_CONFIG_GLOBAL", os.devnull),
+            "GIT_CONFIG_NOSYSTEM": os.environ.get("GIT_CONFIG_NOSYSTEM", "1"),
+        }
         if git_dir and "GIT_DIR" not in env:
             env["GIT_DIR"] = git_dir
 

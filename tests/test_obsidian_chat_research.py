@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -9,7 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import build_material_search_index
 import conftest
+import material_text
 import pytest
 import test_research_memory as trm
 import yaml
@@ -17,8 +20,14 @@ import yaml
 from learning_os.adapters import obsidian_chat, obsidian_chat_provider, obsidian_chat_research
 from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat, resolve_scope
 from learning_os.adapters.obsidian_chat_core import ChatContext
+from learning_os.store.materials import semantic_model
 from learning_os.store.materials.research_store import DELEGATION_RELPATH, ResearchStore
 from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
+from learning_os.store.materials.semantic_index import (
+    GENERATION_PREFIX,
+    get_semantic_base_dir,
+    text_cache_dir,
+)
 
 
 def _request(root: Path, message: str = "What observations exist?", *, active_file: str | None = None, chat_id: str = "chat-u21-test") -> ChatRequest:
@@ -246,3 +255,123 @@ print(json.dumps(out, sort_keys=True))
     finally:
         obsidian_chat_research.cleanup_research_view_leaf(leaf_a, fd_a)
         obsidian_chat_research.cleanup_research_view_leaf(leaf_b, fd_b)
+
+
+def test_codex_sandbox_git_repo_and_semantic_fallback(mini_repo: Path, tmp_path: Path) -> None:
+    """Confined codex sandbox runs los.py on a git-backed repo without reading ~/.gitconfig and falls back explicitly."""
+    codex_bin = shutil.which("codex")
+    if codex_bin is None or sys.platform != "darwin" or shutil.which("pdftotext") is None:
+        pytest.skip("requires macOS codex CLI and pdftotext for live Seatbelt sandbox effect check")
+
+    repo_root = Path(__file__).resolve().parents[1]
+    world = trm._setup_world(mini_repo)
+    assert material_text.main([
+        "--cache-dir", str(text_cache_dir(world)),
+        "--manifest", str(world / "records/materials-manifest.yaml"),
+        "--materials-root", str(world.parent / "materials"),
+    ]) == 0
+    build_material_search_index.build_index_generation(world)
+    _install_codex_config(world)
+    subprocess.run(["git", "init", "-q", str(world)], check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=world, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=world, check=True)
+    subprocess.run(["git", "add", "."], cwd=world, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=world, check=True)
+
+    pre_ms = subprocess.run(
+        [sys.executable, str(repo_root / "tools/los.py"), "--root", str(world), "material-search", "expected value", "--json"],
+        capture_output=True, text=True, check=True,
+    )
+    assert json.loads(pre_ms.stdout)["hits"]
+
+    leaf = tmp_path / "leaf"
+    leaf.mkdir(mode=0o755)
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir(mode=0o700)
+
+    def _run_confined(extra_roots: tuple[Path, ...]) -> dict[str, object]:
+        argv = obsidian_chat_provider.codex_argv(
+            codex_bin,
+            world,
+            None,
+            tmp_path / "schema.json",
+            False,
+            extra_read_roots=extra_roots,
+        )
+        cmd_cfg: list[str] = []
+        for idx, token in enumerate(argv):
+            if token == "-c":
+                val = argv[idx + 1]
+                if val.startswith("permissions.") or val.startswith("default_permissions="):
+                    cmd_cfg.extend(("-c", val))
+        probe = f"""
+import json, subprocess, sys
+def _run(args):
+    p = subprocess.run([sys.executable, {str(repo_root / "tools/los.py")!r}, "--root", {str(world)!r}, *args],
+                       capture_output=True, text=True, timeout=60)
+    return {{"rc": p.returncode, "stderr": p.stderr, "data": json.loads(p.stdout) if p.stdout.strip().startswith("{{") else {{}}}}
+print(json.dumps({{
+    "lexical": _run(["material-search", "expected value", "--mode", "lexical", "--json"]),
+    "hybrid_ms": _run(["material-search", "expected value", "--mode", "hybrid", "--json"]),
+    "hybrid_rc": _run(["research-context", "expected value", "--mode", "hybrid", "--json"]),
+}}, sort_keys=True))
+"""
+        env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith(("GIT_", "LEARNINGOS_RESEARCH")) and k != RESEARCH_VIEW_ENV
+        }
+        env["CODEX_HOME"] = str(codex_home)
+        proc = subprocess.run(
+            [codex_bin, "sandbox", *cmd_cfg, "-P", "phase-a", "-C", str(world), "--", sys.executable, "-B", "-c", probe],
+            capture_output=True, text=True, env=env, timeout=90,
+        )
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    base_roots = (leaf, repo_root / ".venv", repo_root / "tools", repo_root / "system")
+
+    # 1. Missing semantic generation: git-backed los.py succeeds and falls back explicitly to lexical-fallback.
+    miss = _run_confined(base_roots)
+    assert miss["lexical"]["rc"] == 0, miss["lexical"]["stderr"]
+    assert miss["lexical"]["data"]["retrieval_mode"] == "lexical"
+    assert miss["lexical"]["data"]["semantic_index_status"] == "not-requested"
+    assert miss["hybrid_ms"]["rc"] == 0, miss["hybrid_ms"]["stderr"]
+    assert miss["hybrid_ms"]["data"]["retrieval_mode"] == "lexical-fallback"
+    assert miss["hybrid_ms"]["data"]["semantic_index_status"] == "missing"
+    assert miss["hybrid_rc"]["rc"] == 0, miss["hybrid_rc"]["stderr"]
+    prim_miss = miss["hybrid_rc"]["data"]["primary_material_passages"]
+    assert prim_miss["retrieval_mode"] == "lexical-fallback"
+    assert prim_miss["semantic_index_status"] == "missing"
+
+    # 2. Corrupt/stale semantic generation falls back explicitly to stale + lexical-fallback.
+    sem_dir = get_semantic_base_dir(world)
+    sem_dir.mkdir(parents=True, exist_ok=True)
+    stale_db = sem_dir / f"{GENERATION_PREFIX}{'0' * 16}.sqlite3"
+    stale_db.write_bytes(b"corrupt")
+    stale = _run_confined(base_roots)
+    assert stale["hybrid_ms"]["rc"] == 0
+    assert stale["hybrid_ms"]["data"]["retrieval_mode"] == "lexical-fallback"
+    assert stale["hybrid_ms"]["data"]["semantic_index_status"] == "stale"
+    stale_db.unlink()
+
+    # 3. When [semantic] runtime and verified model_dir() are installed locally, verify D-14b hybrid vs blocked model.
+    mdir = semantic_model.model_dir()
+    if (
+        importlib.util.find_spec("onnxruntime") is not None
+        and importlib.util.find_spec("tokenizers") is not None
+        and (mdir / "model.onnx").is_file()
+        and (mdir / "tokenizer.json").is_file()
+    ):
+        subprocess.run(
+            [sys.executable, str(repo_root / "tools/build_material_semantic_index.py"), "--root", str(world)],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        ok = _run_confined((*base_roots, mdir))
+        assert ok["hybrid_ms"]["data"]["retrieval_mode"] == "hybrid"
+        assert ok["hybrid_ms"]["data"]["semantic_index_status"] == "current"
+        assert "fallback_reason" not in (ok["hybrid_ms"]["data"].get("semantic") or {})
+        assert ok["hybrid_rc"]["data"]["primary_material_passages"]["retrieval_mode"] == "hybrid"
+
+        blocked = _run_confined(base_roots)
+        assert blocked["hybrid_ms"]["data"]["retrieval_mode"] == "lexical-fallback"
+        assert blocked["hybrid_ms"]["data"]["semantic_index_status"] == "model-missing"

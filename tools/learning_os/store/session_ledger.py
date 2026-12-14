@@ -51,7 +51,11 @@ def _git_dir(root: Path) -> Path | None:
     hit = _GIT_DIR_CACHE.get(root_key)
     if hit is not None and hit[0] == anchor_key and hit[1].is_dir():
         return hit[1]
-    env = clean_git_env(extra={"GIT_OPTIONAL_LOCKS": "0"})
+    env = clean_git_env(extra={
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_CONFIG_GLOBAL": os.environ.get("GIT_CONFIG_GLOBAL", os.devnull),
+        "GIT_CONFIG_NOSYSTEM": os.environ.get("GIT_CONFIG_NOSYSTEM", "1"),
+    })
     try:
         proc = subprocess.run(
             ["git", "-C", root_key, "rev-parse", "--git-dir"],

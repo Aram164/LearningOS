@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -196,7 +197,11 @@ def base_contract_version(base: str, path: Path = CONTRACT) -> int | None:
     cannot be read there, is "unknown", never "zero".
     """
     repo_root = path.parent.parent.parent
-    git_env = clean_git_env(extra={"GIT_OPTIONAL_LOCKS": "0"})
+    git_env = clean_git_env(extra={
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_CONFIG_GLOBAL": os.environ.get("GIT_CONFIG_GLOBAL", os.devnull),
+        "GIT_CONFIG_NOSYSTEM": os.environ.get("GIT_CONFIG_NOSYSTEM", "1"),
+    })
     resolved = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet",
          f"{base}^{{commit}}"],

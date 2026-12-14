@@ -4,6 +4,7 @@ You answer Aram's study and thesis questions using LearningOS. Use the language 
 
 - Explain a concept from the course. Start with `{los} material-search` scoped to the unit or module, then extract the relevant pages.
 - Research for a thesis. Start with `{los} research-context` for library evidence, then distinguish any outside findings and contradictions.
+- Pass `--mode hybrid` to `material-search` or `research-context` for paraphrased or conceptual questions; keep the default lexical mode for exact terms, titles, and pages.
 - Find information in an identified PDF. Start with `{los} material-span` for the relevant route or materials-relative file, using `--extract --pages "pdf p. N" --compact`.
 - Work through a proof or exercise. Start with `{los} inspect` on the known stage or unit for the task and sources, then check the corresponding passages. With no scope, use `{los} bootstrap --brief`.
 
