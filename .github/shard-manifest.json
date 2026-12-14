@@ -164,7 +164,8 @@
    "tests/test_transactions.py",
    "tests/test_verbatim_anchor_admission.py",
    "tests/test_warning_baseline.py",
-   "tests/test_write_scopes.py"
+   "tests/test_write_scopes.py",
+   "tests/test_definitive_codes.py"
   ],
   "rest-2": [
    "tests/test_abilities.py",
