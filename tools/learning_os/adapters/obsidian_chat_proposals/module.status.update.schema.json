@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["module_id", "status"],
+  "properties": {
+    "module_id": {"type": "string", "pattern": "^module-[a-z0-9-]+$"},
+    "status": {
+      "enum": [
+        "planned",
+        "enrolled",
+        "active",
+        "paused",
+        "awaiting-grade",
+        "completed",
+        "dropped",
+        "archived"
+      ]
+    }
+  }
+}

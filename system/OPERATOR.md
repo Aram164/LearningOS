@@ -390,6 +390,11 @@ Procedure: [capture routing](procedures/capture-routing.md); [write envelopes](p
 
 ### Sandboxed study mode
 
+To study a PDF with R0 reading cards (`material-study-span`, `material-card`,
+`material-card-settle`), start `tools/study_launch.py --runtime codex --profile study`
+from the repository root (`LearningOS/repository`). The Obsidian chat keeps the
+ADR-021 boundary and directs PDF reading-card study to that launcher.
+
 Study sessions launch across runtimes (such as `.venv/bin/python
 tools/study_launch.py --runtime claude`, `--runtime codex`, `--runtime gemini`,
 `--runtime agy`, or `--cmd -- ...`) via `tools/study_launch.py`,

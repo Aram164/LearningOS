@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import difflib
 import hashlib
 import hmac
@@ -17,6 +18,8 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
+
+import yaml
 
 from learning_os.adapters.obsidian_chat_core import (
     ChatMap,
@@ -58,7 +61,17 @@ from learning_os.app.handlers.research import prepare_capture_items
 from learning_os.app.note_claim_admission import resolve_claim_drafts
 from learning_os.app.pipeline import preview_registered_operation
 from learning_os.derive.learning_runtime import read_stage_results
+from learning_os.derive.projection.modules_view import academic_deadlines, exam_spine
+from learning_os.derive.semantics.predicates import needs_study_map
+from learning_os.derive.semesters import (
+    current_semester,
+    is_listed,
+    module_listing,
+    semester_matches,
+    semester_plan,
+)
 from learning_os.domain.codes import REVISION_CONFLICT, STALE_SNAPSHOT
+from learning_os.domain.curriculum.lifecycle import module_lifecycle, workspace_is_open
 from learning_os.domain.failures import (
     IdempotencyConflict,
     NotFound,
@@ -68,11 +81,13 @@ from learning_os.domain.failures import (
     WriteRefused,
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
+from learning_os.domain.snapshot import Program, Repo, Workspace
 from learning_os.domain.vocabulary import FRONTMATTER_RE
 from learning_os.store import observations
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
 from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
+from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.research_store import (
     ResearchStore,
     ResearchStoreError,
@@ -86,7 +101,20 @@ ALLOWLIST = frozenset({
     "stage.note.write",
     "research.capture",
     "note.create",
+    "module.attempt.record",
+    "module.status.update",
+    "module.sitting.update",
+    "program.semester.update",
+    "workspace.next-action.update",
 })
+_ACADEMIC_RECORD_CAPABILITIES = frozenset({
+    "module.attempt.record",
+    "module.status.update",
+    "module.sitting.update",
+    "program.semester.update",
+    "workspace.next-action.update",
+})
+_PROGRAM_ID_RE = re.compile(r"(?<![a-zA-Z0-9-])program-[a-z0-9-]+(?![a-zA-Z0-9-])")
 _PUBLISH_CAPABILITIES = frozenset({"note.create"})
 _NOTES_PREFIX = Path("knowledge/notes")
 _SCHEMAS = Path(__file__).with_suffix("")
@@ -112,7 +140,7 @@ _TERMINAL_PROPOSAL_STATES = frozenset({
 _MAX_APPROVAL_MESSAGE_BYTES = 65_536
 _SHA256_TOKEN_RE = re.compile(r"sha256:[a-f0-9]{64}")
 _PROPOSAL_ARTIFACT_RE = re.compile(
-    r"^(prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8})\.(?:body\.md|payload\.json|check\.json|envelope\.json)$"
+    r"^(prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8})\.(?:body\.md|package\.yaml|payload\.json|check\.json|envelope\.json)$"
 )
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _NEGATED_PUBLISH_RE = re.compile(
@@ -171,6 +199,9 @@ class Proposal:
     def body_file(self, state_dir: Path) -> Path:
         return state_dir / "proposals" / path_segment(f"{self.proposal_id}.body.md")
 
+    def package_file(self, state_dir: Path) -> Path:
+        return state_dir / "proposals" / path_segment(f"{self.proposal_id}.package.yaml")
+
     def save(self, state_dir: Path, state: str) -> None:
         self.state = state
         self.history.append({"state": state, "at": utc_now()})
@@ -187,7 +218,7 @@ def cleanup_proposal_artifacts(state_dir: Path, proposal_id: str) -> int:
     if proposals_dir.is_symlink() or not proposals_dir.is_dir():
         return 0
     removed = 0
-    for suffix in ("payload.json", "check.json", "envelope.json", "body.md"):
+    for suffix in ("payload.json", "check.json", "envelope.json", "body.md", "package.yaml"):
         if remove_private_file(proposals_dir / path_segment(f"{proposal_id}.{suffix}")):
             removed += 1
     return removed
@@ -245,6 +276,9 @@ class ValidatedProposal:
     unit_id: str | None = None
     stage_id: str | None = None
     preflight: dict[str, object] | None = None
+    module_id: str | None = None
+    program_id: str | None = None
+    workspace_id: str | None = None
 
 
 def decode_answer(
@@ -398,6 +432,86 @@ def _validate_note_create_proposal(
     return ValidatedProposal("note.create", payload, _sha(_json_bytes(payload)))
 
 
+def _valid_iso_date(raw_date: object, field_label: str) -> None:
+    try:
+        _dt.date.fromisoformat(str(raw_date))
+    except ValueError as exc:
+        raise ChatRefusal(f"{field_label} must be a valid ISO date (YYYY-MM-DD).") from exc
+
+
+def _validate_academic_proposal(
+    root: Path,
+    capability: str,
+    payload: dict[str, object],
+    scope: Scope,
+    raw_input: str,
+) -> ValidatedProposal:
+    if scope.ambiguities:
+        raise ChatRefusal("Resolve the ambiguous study scope first.")
+    repo = load_repo(root)
+    if capability in {"module.attempt.record", "module.status.update", "module.sitting.update"}:
+        module_id = str(payload["module_id"])
+        explicit = named_ids(raw_input)
+        if scope.module_id is not None and module_id != scope.module_id:
+            raise ChatRefusal("The proposal targets a different module than the resolved study scope.")
+        if module_id != scope.module_id and module_id not in explicit:
+            raise ChatRefusal("Name the module in your message or open one of its units.")
+        module = repo.modules.get(module_id)
+        if module is None:
+            raise ChatRefusal(f"Unknown module: {module_id}.")
+        if capability == "module.attempt.record":
+            _valid_iso_date(payload["date"], "The attempt date")
+        elif capability == "module.sitting.update":
+            _valid_iso_date(payload["withdrawal_deadline"], "The withdrawal deadline")
+            ex = module.get("examination") or {}
+            sittings = ex.get("sittings") or [] if isinstance(ex, Mapping) else []
+            termin = payload["termin"]
+            if not any(isinstance(s, Mapping) and s.get("termin") == termin for s in sittings):
+                raise ChatRefusal(f"Module {module_id} has no sitting for termin {termin}.")
+        return ValidatedProposal(
+            capability, payload, _sha(_json_bytes(payload)), module_id=module_id,
+        )
+
+    if capability == "program.semester.update":
+        program_id = str(payload["program_id"])
+        explicit_programs = sorted({m.group(0) for m in _PROGRAM_ID_RE.finditer(raw_input)})
+        if len(explicit_programs) > 1:
+            raise ChatRefusal("Several programs were named; name only one target program.")
+        if program_id not in explicit_programs:
+            raise ChatRefusal("Name the program (for example `program-bachelors`) in your message.")
+        program = repo.programs.get(program_id)
+        if program is None:
+            raise ChatRefusal(f"Unknown program: {program_id}.")
+        if not program.data.get("semester_bound"):
+            raise ChatRefusal(f"Program {program_id} is not semester-bound.")
+        sem = cast("Mapping[str, object]", payload["semester"])
+        plan = semester_plan(program.data, sem)
+        if plan["semesters"] == (program.data.get("semesters") or []):
+            raise ChatRefusal("That semester is already current with the same title and order.")
+        return ValidatedProposal(
+            capability, payload, _sha(_json_bytes(payload)), program_id=program_id,
+        )
+
+    workspace_id = str(payload["workspace_id"])
+    explicit_ws = sorted({m.group(1) for m in WORKSPACE_MSG_RE.finditer(raw_input)})
+    if len(explicit_ws) > 1:
+        raise ChatRefusal("Several workspaces were named; name only one target workspace.")
+    if scope.workspace_id is not None and workspace_id != scope.workspace_id:
+        raise ChatRefusal("The proposal targets a different workspace than the resolved study scope.")
+    if workspace_id != scope.workspace_id and workspace_id not in explicit_ws:
+        raise ChatRefusal("Name the workspace in your message or open a file under work/active/<workspace-id>/.")
+    ws = repo.workspaces.get(workspace_id)
+    if ws is None:
+        raise ChatRefusal(f"Unknown workspace: {workspace_id}.")
+    if ws.archived or ws.status != "active":
+        raise ChatRefusal(f"Workspace {workspace_id} is not active.")
+    if ws.section("Next Action") is None:
+        raise ChatRefusal(f"Workspace {workspace_id} has no Next Action section.")
+    return ValidatedProposal(
+        capability, payload, _sha(_json_bytes(payload)), workspace_id=workspace_id,
+    )
+
+
 def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str) -> ValidatedProposal:
     if not isinstance(proposed, dict):
         raise ChatRefusal("The proposal format is invalid.")
@@ -434,6 +548,8 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
         return _validate_research_capture_proposal(root, payload, scope, raw_input)
     if capability == "note.create":
         return _validate_note_create_proposal(payload, scope, raw_input)
+    if capability in _ACADEMIC_RECORD_CAPABILITIES:
+        return _validate_academic_proposal(root, capability, payload, scope, raw_input)
 
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
@@ -635,6 +751,270 @@ def _render_note_create_preview(
     return "\n".join(lines)
 
 
+def _format_attempt(row: Mapping[str, object] | None) -> str:
+    if row is None:
+        return "(none)"
+    parts = [f"date={row.get('date')}", f"result={row.get('result')}"]
+    if "grade" in row:
+        parts.append(f"grade={row['grade']}")
+    if "notes" in row:
+        parts.append(f"notes={row['notes']!r}")
+    return ", ".join(parts)
+
+
+def _find_attempt(module: Mapping[str, object], termin: object) -> Mapping[str, object] | None:
+    attempts = module.get("attempts")
+    if not isinstance(attempts, list):
+        return None
+    for row in attempts:
+        if isinstance(row, Mapping) and row.get("termin") == termin:
+            return row
+    return None
+
+
+def _find_sitting(module: Mapping[str, object], termin: object) -> Mapping[str, object] | None:
+    ex = module.get("examination")
+    if not isinstance(ex, Mapping):
+        return None
+    sittings = ex.get("sittings")
+    if not isinstance(sittings, list):
+        return None
+    for row in sittings:
+        if isinstance(row, Mapping) and row.get("termin") == termin:
+            return row
+    return None
+
+
+def _deadline_maps(repo: Repo, module_id: str) -> tuple[dict[int, str], list[str], list[str]]:
+    deadlines = [row for row in academic_deadlines(repo) if row.get("module_id") == module_id]
+    reg_states: dict[int, str] = {}
+    withdrawals: list[str] = []
+    for row in deadlines:
+        kind = row.get("kind")
+        termin_val = row.get("termin")
+        if kind == "exam" and isinstance(termin_val, int):
+            reg_states[termin_val] = str(row.get("registration_state") or "unknown")
+        elif kind == "withdrawal-deadline":
+            withdrawals.append(
+                f"termin {termin_val} {row.get('start_date')} ({row.get('registration_state')})"
+            )
+    spine = [
+        f"{date} termin {att.get('termin')}"
+        for date, mid, _, att in exam_spine(repo)
+        if mid == module_id
+    ]
+    return reg_states, sorted(withdrawals), spine
+
+
+def _append_module_consequences(
+    lines: list[str],
+    before_repo: Repo,
+    after_repo: Repo,
+    module_id: str,
+    before_mod: Mapping[str, object],
+    after_mod: Mapping[str, object],
+) -> None:
+    unit_statuses = [str(u.data.get("status", "")) for u in before_repo.units.values() if u.module_id == module_id]
+    b_lc = module_lifecycle(before_mod, unit_statuses)
+    a_lc = module_lifecycle(after_mod, unit_statuses)
+    b_list = module_listing(before_repo, before_mod)
+    a_list = module_listing(after_repo, after_mod)
+    mapped_units = {sm.unit_id for sm in before_repo.study_maps.values()}
+    b_need = sum(
+        1 for u in before_repo.units.values()
+        if u.module_id == module_id
+        and needs_study_map(
+            unit_status=cast("str | None", u.data.get("status")),
+            module_status=cast("str | None", before_mod.get("status")),
+            has_study_map=u.id in mapped_units,
+        )
+    )
+    a_need = sum(
+        1 for u in before_repo.units.values()
+        if u.module_id == module_id
+        and needs_study_map(
+            unit_status=cast("str | None", u.data.get("status")),
+            module_status=cast("str | None", after_mod.get("status")),
+            has_study_map=u.id in mapped_units,
+        )
+    )
+    b_reg, b_wd, b_spine = _deadline_maps(before_repo, module_id)
+    a_reg, a_wd, a_spine = _deadline_maps(after_repo, module_id)
+
+    lines.append("Derived consequences (computed in-memory, no write):")
+    for key in ("administrative_status", "operational_state", "is_actionable", "is_settled", "is_retired"):
+        lines.append(f"  {key:<24}{b_lc.get(key)} → {a_lc.get(key)}")
+    lines.append(f"  {'listed (open modules)':<24}{b_list.get('listed')} → {a_list.get('listed')}")
+    lines.append(
+        f"  {'semester_matches_current':<24}"
+        f"{b_list.get('semester_matches_current')} → {a_list.get('semester_matches_current')}"
+    )
+    lines.append(f"  {'units needing study map':<24}{b_need} → {a_need}")
+    for t in sorted(set(b_reg) | set(a_reg)):
+        lines.append(
+            f"  {f'termin {t} reg_state':<24}"
+            f"{b_reg.get(t, '(none)')} → {a_reg.get(t, '(none)')}"
+        )
+    lines.append(
+        f"  {'upcoming withdrawals':<24}"
+        f"{', '.join(b_wd) if b_wd else '(none)'} → {', '.join(a_wd) if a_wd else '(none)'}"
+    )
+    lines.append(
+        f"  {'exam_spine':<24}"
+        f"{', '.join(b_spine) if b_spine else '(none)'} → {', '.join(a_spine) if a_spine else '(none)'}"
+    )
+    lines.append(
+        "  Program credit totals:  not derived by Core "
+        f"(module credits metadata: {before_mod.get('credits')} → {after_mod.get('credits')})"
+    )
+
+
+def _render_academic_preview(
+    root: Path,
+    proposal: Proposal,
+    validated: ValidatedProposal,
+    result_writes: Mapping[Path, object],
+    record: Mapping[str, object],
+) -> str:
+    """Render before → after record facts and derived Core consequences without writes."""
+    capability = proposal.capability
+    before_repo = load_repo(root)
+    lines: list[str] = []
+
+    if capability in {"module.attempt.record", "module.status.update", "module.sitting.update"}:
+        assert validated.module_id is not None
+        module_id = validated.module_id
+        mod_path = before_repo.module_origins[module_id]
+        raw_written = result_writes.get(mod_path)
+        if not isinstance(raw_written, str):
+            raise ChatRefusal("The checked module update output was unavailable.")
+        after_mod_obj = yaml.load(raw_written, Loader=UniqueKeySafeLoader)
+        if not isinstance(after_mod_obj, dict):
+            raise ChatRefusal("The checked module update output was malformed.")
+        before_mod = before_repo.modules[module_id]
+        after_mod = cast("dict[str, object]", after_mod_obj)
+        after_repo = replace(before_repo, modules={**before_repo.modules, module_id: after_mod})
+        lines.append(f"Module: {before_mod.get('title', module_id)} ({module_id})")
+        if capability == "module.attempt.record":
+            termin = proposal.payload["termin"]
+            lines.insert(0, f"Record module attempt (termin {termin})")
+            lines.append(
+                f"Attempt termin {termin}: "
+                f"{_format_attempt(_find_attempt(before_mod, termin))} → "
+                f"{_format_attempt(_find_attempt(after_mod, termin))}"
+            )
+            lines.append(f"Module status:          {before_mod.get('status')} → {after_mod.get('status')}")
+        elif capability == "module.status.update":
+            lines.insert(0, "Update module status")
+            lines.append(f"Module status:          {before_mod.get('status')} → {after_mod.get('status')}")
+        else:
+            termin = proposal.payload["termin"]
+            b_sit = _find_sitting(before_mod, termin) or {}
+            a_sit = _find_sitting(after_mod, termin) or {}
+            lines.insert(0, f"Update module sitting withdrawal deadline (termin {termin})")
+            lines.append(f"Sitting date:           {b_sit.get('date')} ({b_sit.get('label', '')})")
+            lines.append(
+                "Withdrawal deadline:    "
+                f"{b_sit.get('withdrawal_deadline') or '(none)'} → "
+                f"{a_sit.get('withdrawal_deadline') or '(none)'}"
+            )
+        _append_module_consequences(lines, before_repo, after_repo, module_id, before_mod, after_mod)
+    elif capability == "program.semester.update":
+        assert validated.program_id is not None
+        program_id = validated.program_id
+        before_prog = before_repo.programs[program_id]
+        raw_written = result_writes.get(before_prog.path)
+        if not isinstance(raw_written, str):
+            raise ChatRefusal("The checked program semester update output was unavailable.")
+        after_prog_data = yaml.load(raw_written, Loader=UniqueKeySafeLoader)
+        if not isinstance(after_prog_data, dict):
+            raise ChatRefusal("The checked program semester update output was malformed.")
+        after_prog = Program(
+            id=before_prog.id,
+            path=before_prog.path,
+            data=cast("dict[str, object]", after_prog_data),
+        )
+        after_repo = replace(before_repo, programs={**before_repo.programs, program_id: after_prog})
+        b_cur = current_semester(before_prog.data)
+        a_cur = current_semester(after_prog.data)
+        b_cur_str = f"{b_cur['id']} ({b_cur.get('title', '')})" if b_cur else "(none)"
+        a_cur_str = f"{a_cur['id']} ({a_cur.get('title', '')})" if a_cur else "(none)"
+        b_listed = sorted(
+            mid for mid, mod in before_repo.modules.items()
+            if mod.get("area_id") == program_id and is_listed(mod)
+        )
+        a_listed = sorted(
+            mid for mid, mod in after_repo.modules.items()
+            if mod.get("area_id") == program_id and is_listed(mod)
+        )
+        b_sem_id = str(b_cur["id"]) if b_cur and b_cur.get("id") else None
+        a_sem_id = str(a_cur["id"]) if a_cur and a_cur.get("id") else None
+        before_rows = before_prog.data.get("semesters")
+        semester_added = a_sem_id is not None and not any(
+            isinstance(row, Mapping) and str(row.get("id")) == a_sem_id
+            for row in (before_rows if isinstance(before_rows, list) else [])
+        )
+        b_match = [
+            mid for mid in b_listed
+            if semester_matches(b_sem_id, cast("str | None", before_repo.modules[mid].get("semester")))
+        ]
+        a_match = [
+            mid for mid in a_listed
+            if semester_matches(a_sem_id, cast("str | None", after_repo.modules[mid].get("semester")))
+        ]
+        lines.extend([
+            "Update program current semester",
+            f"Program: {before_prog.data.get('title', program_id)} ({program_id})",
+            f"Current semester:       {b_cur_str} → {a_cur_str}",
+            f"Semester row added:     {semester_added}",
+            "Derived consequences (computed in-memory, no write):",
+            f"  {'listed open modules':<24}{len(b_listed)} → {len(a_listed)} (unchanged by term turn)",
+            f"  {'modules matching term':<24}{len(b_match)} → {len(a_match)}",
+            f"  {'exam/unit records':<24}untouched (kept in own records)",
+            "  Program credit totals:  not derived by Core (unchanged)",
+        ])
+    else:
+        assert validated.workspace_id is not None
+        ws_id = validated.workspace_id
+        before_ws = before_repo.workspaces[ws_id]
+        raw_written = result_writes.get(before_ws.path)
+        if not isinstance(raw_written, str):
+            raise ChatRefusal("The checked workspace update output was unavailable.")
+        after_meta, after_body = parse_frontmatter(raw_written, before_ws.path)
+        after_ws = Workspace(
+            id=before_ws.id,
+            path=before_ws.path,
+            meta=after_meta,
+            body=after_body,
+            archived=before_ws.archived,
+        )
+        before_action = (before_ws.section("Next Action") or "").strip() or "(none)"
+        after_action = (after_ws.section("Next Action") or "").strip() or "(none)"
+        b_open = workspace_is_open(before_ws.archived, before_ws.status)
+        a_open = workspace_is_open(after_ws.archived, after_ws.status)
+        lines.extend([
+            "Update workspace next action",
+            f"Workspace: {before_ws.meta.get('title', ws_id)} ({ws_id})",
+            f"Status: {before_ws.status} → {after_ws.status}",
+            f"Next Action (before): {before_action}",
+            f"Next Action (after):  {after_action}",
+            "Derived consequences (computed in-memory, no write):",
+            f"  {'workspace_is_open':<24}{b_open} → {a_open}",
+            f"  {'bootstrap listed':<24}{b_open} → {a_open}",
+            "  Program credit totals:  unaffected (workspace CONTEXT.md only)",
+        ])
+
+    writes = record.get("writes")
+    warnings = record.get("warnings_delta")
+    paths = [str(path) for path in writes] if isinstance(writes, list) else []
+    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
+    lines.append(
+        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
+        f"new warnings: {warning_count or 'none'}"
+    )
+    return "\n".join(lines)
+
+
 def render_preview(
     root: Path,
     proposal: Proposal,
@@ -660,6 +1040,8 @@ def render_preview(
     )
     if capability == "note.create":
         return _render_note_create_preview(root, proposal, provider, result_payload, result_writes, record)
+    if capability in _ACADEMIC_RECORD_CAPABILITIES:
+        return _render_academic_preview(root, proposal, validated, result_writes, record)
     assert validated.unit_id is not None and validated.stage_id is not None
     repo = load_repo(root)
     unit = repo.units[validated.unit_id]
@@ -926,6 +1308,18 @@ def check_and_seal(
             proposal.payload = seal_payload
             proposal.payload_sha256 = seal_sha
             validated = replace(validated, payload=seal_payload, payload_sha256=seal_sha)
+        elif validated.capability == "program.semester.update":
+            pkg_bytes = yaml.safe_dump(validated.payload, sort_keys=False, allow_unicode=True).encode("utf-8")
+            pkg_path = proposal.package_file(state_dir)
+            write_new_private(pkg_path, pkg_bytes)
+            pkg_payload: dict[str, object] = {
+                "file": str(pkg_path),
+                "file_sha256": _sha(pkg_bytes),
+            }
+            pkg_sha = _sha(_json_bytes(pkg_payload))
+            proposal.payload = pkg_payload
+            proposal.payload_sha256 = pkg_sha
+            validated = replace(validated, payload=pkg_payload, payload_sha256=pkg_sha)
         write_new_private(payload_path, _json_bytes(validated.payload))
         checked = run_core(root, "seal_envelope.py", [
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
@@ -1133,6 +1527,34 @@ def _verify_note_create_body_artifact(state_dir: Path, proposal: Proposal) -> st
     return None
 
 
+def _verify_package_artifact(state_dir: Path, proposal: Proposal) -> str | None:
+    try:
+        require_private_directory(state_dir)
+        require_private_directory(state_dir / "proposals")
+    except (ChatRefusal, OSError):
+        return "The kept package artifact changed: unsafe saved chat state permissions or symlink."
+    pkg_path = proposal.package_file(state_dir)
+    if proposal.payload.get("file") != str(pkg_path):
+        return "The kept package artifact changed."
+    expected_sha = proposal.payload.get("file_sha256")
+    if not isinstance(expected_sha, str) or _SHA256_TOKEN_RE.fullmatch(expected_sha) is None:
+        return "The kept package artifact changed."
+    try:
+        pkg_bytes = read_verified_private_file(pkg_path)
+    except (OSError, ValueError):
+        return "The kept package artifact changed."
+    if _sha(pkg_bytes) != expected_sha:
+        return "The kept package artifact changed."
+    payload_path = proposal.file(state_dir, "payload")
+    try:
+        payload_bytes = read_verified_private_file(payload_path)
+    except (OSError, ValueError):
+        return "The kept proposal payload changed."
+    if _sha(payload_bytes) != proposal.payload_sha256:
+        return "The kept proposal payload changed."
+    return None
+
+
 def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
@@ -1153,6 +1575,12 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         body_error = _verify_note_create_body_artifact(state_dir, proposal)
         if body_error is not None:
             proposal.error = body_error
+            proposal.save(state_dir, "failed")
+            return
+    elif proposal.capability == "program.semester.update":
+        pkg_error = _verify_package_artifact(state_dir, proposal)
+        if pkg_error is not None:
+            proposal.error = pkg_error
             proposal.save(state_dir, "failed")
             return
     path = proposal.file(state_dir, "envelope")

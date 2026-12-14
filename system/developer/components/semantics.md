@@ -17,7 +17,7 @@ Interpret evidence through predicates, policy, lineage, dossiers and proposals.
 <!-- system-map:begin name=edges -->
 Depends on: `contracts`, `derived-store`, `domain`, `learner-derivations`, `loading`, `materials`, `session-ledger`, `transactions`.
 
-Used by: `ai-delivery`, `learner-derivations`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `validation`.
+Used by: `ai-delivery`, `cli-adapter`, `learner-derivations`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants
