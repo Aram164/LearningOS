@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -130,10 +131,14 @@ def test_read_profile_effects(tmp_path: Path) -> None:
     (repo / "alias").symlink_to(provider / "fixture")
     profile = world / "read.sb"
     profile.write_text(endpoint_profile(repo, (view, model), scratch))
-    with socket.socket() as listener:
+    with (tempfile.TemporaryDirectory(prefix="los-gemini-ipc-", dir="/private/tmp") as ipc_dir,
+          socket.socket() as listener, socket.socket(socket.AF_UNIX) as ipc):
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
+        ipc_path = str(Path(ipc_dir) / "witness.sock")
+        ipc.bind(ipc_path)
+        ipc.listen()
         script = """
 import os, socket, sys
 from pathlib import Path
@@ -154,11 +159,15 @@ denied(lambda: (w / 'unrelated-tmp/changed').touch())
 (w / 'scratch/witness').write_text('ok')
 assert 'GEMINI_API_KEY' not in os.environ
 denied(lambda: socket.create_connection(('127.0.0.1', int(sys.argv[2])), timeout=1))
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns_socket:
+    denied(lambda: dns_socket.sendto(b'synthetic DNS socket check', ('127.0.0.1', int(sys.argv[2]))))
+with socket.socket(socket.AF_UNIX) as ipc_socket:
+    denied(lambda: ipc_socket.connect(sys.argv[3]))
 """
         interpreter = str(Path(sys.executable).resolve())
         child = subprocess.run(
             ["/usr/bin/sandbox-exec", "-f", str(profile), interpreter, "-B", "-I", "-c",
-             script, str(world), str(port)],
+             script, str(world), str(port), ipc_path],
             check=False, capture_output=True, timeout=8, cwd=scratch,
             env={"PATH": "/usr/bin:/bin", "HOME": str(scratch), "TMPDIR": str(scratch)},
             text=True,
