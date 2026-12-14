@@ -138,11 +138,11 @@ def _make_fake_provider(
 
 
 def test_registry_defaults_and_unverified_refusal():
-    assert VERIFIED_PROVIDERS == frozenset({"codex"})
+    # Claude is verified by U7 C2 (live evidence in the campaign records); Gemini is not yet.
+    assert VERIFIED_PROVIDERS == frozenset({"codex", "claude"})
     assert get_provider("codex") is CODEX_PROVIDER
     assert get_provider(" Codex ") is CODEX_PROVIDER
-    with pytest.raises(ProviderConfigError, match="Claude is not verified for this chat yet\\."):
-        get_provider("claude")
+    assert get_provider("claude").name == "claude"
     with pytest.raises(ProviderConfigError, match="Gemini is not verified for this chat yet\\."):
         get_provider("gemini")
     with pytest.raises(ProviderConfigError, match="Unknown chat provider"):
@@ -209,10 +209,10 @@ def test_config_v1_v2_and_codex_fallback(mini_repo, tmp_path, monkeypatch, capsy
     # v2 config with unverified default provider refuses model turn but allows log:/reset
     (state / "config.json").write_text(json.dumps({
         "schema": "learningos-chat-config/2",
-        "provider": "claude",
+        "provider": "gemini",
     }))
-    assert handle_chat(root, _request(root, "Explain", chat_id=str(uuid4())), lambda: "/fake/claude") == 0
-    assert "Claude is not verified for this chat yet." in capsys.readouterr().out
+    assert handle_chat(root, _request(root, "Explain", chat_id=str(uuid4())), lambda: "/fake/gemini") == 0
+    assert "Gemini is not verified for this chat yet." in capsys.readouterr().out
     assert handle_chat(root, _request(root, "log: still offline", chat_id=str(uuid4()))) == 0
     assert "Logged to your inbox:" in capsys.readouterr().out
 
@@ -236,8 +236,7 @@ def test_use_command_refusals_persistence_and_reset_fallback(mini_repo, tmp_path
     assert controller_message("/use codex")
 
     # Unverified providers refused without invoking any model
-    for target, expected in [("claude", "Claude is not verified for this chat yet."),
-                             ("gemini", "Gemini is not verified for this chat yet."),
+    for target, expected in [("gemini", "Gemini is not verified for this chat yet."),
                              ("bogus", "Unknown provider"),
                              ("", "Usage: /use")]:
         msg = f"/use {target}".strip()
@@ -470,10 +469,10 @@ def test_legacy_cli_mode_uses_registry_and_config_v2(mini_repo, tmp_path, monkey
 
     (state / "config.json").write_text(json.dumps({
         "schema": "learningos-chat-config/2",
-        "provider": "claude",
+        "provider": "gemini",
     }))
     assert codex_obsidian.main(["Explain"]) == 2
-    assert "Claude is not verified for this chat yet." in capsys.readouterr().err
+    assert "Gemini is not verified for this chat yet." in capsys.readouterr().err
 
 
 def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
@@ -514,10 +513,10 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
 
-    # 1) Even when config v2 defaults to an unverified provider (claude), legacy ready chat runs on Codex.
+    # 1) Even when config v2 defaults to an unverified provider (gemini), legacy ready chat runs on Codex.
     (state / "config.json").write_text(json.dumps({
         "schema": "learningos-chat-config/2",
-        "provider": "claude",
+        "provider": "gemini",
     }))
     assert handle_chat(root, legacy_req, find_codex_binary=lambda: "/fake/codex") == 0
     assert "Legacy Codex ok" in capsys.readouterr().out
@@ -540,7 +539,7 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     assert "Legacy Codex ok" in capsys.readouterr().out
     assert seen_providers == ["codex", "codex"]
 
-    # 3) Legacy creating chat without stored provider refuses as interrupted (not unverified claude).
+    # 3) Legacy creating chat without stored provider refuses as interrupted (not unverified gemini).
     creating_cid = str(uuid4())
     creating_req = _request(root, "Resume creating", resume=True, chat_id=creating_cid)
     (chats_dir / f"{creating_req.key}.json").write_text(json.dumps({
@@ -552,7 +551,7 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     }), encoding="utf-8")
     (state / "config.json").write_text(json.dumps({
         "schema": "learningos-chat-config/2",
-        "provider": "claude",
+        "provider": "gemini",
     }))
     assert handle_chat(root, creating_req, find_codex_binary=lambda: "/fake/codex") == 0
     assert "first message did not finish" in capsys.readouterr().out

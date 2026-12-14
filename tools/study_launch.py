@@ -78,6 +78,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import FrameType
 
+from learning_os.adapters.claude_token import (
+    CLAUDE_STUDY_TOKEN_MAX_BYTES,
+    CLAUDE_STUDY_TOKEN_REL,
+    STUDY_SECRETS_REL,
+    read_claude_study_token,
+)
 from learning_os.adapters.process_group import terminate_process_group
 from learning_os.adapters.study_broker import GATE_SOCK_ENV, BrokerServer, StudyBroker
 from learning_os.store.contracts.write_scopes import (
@@ -159,9 +165,9 @@ _SSH_AGENT_ENV = "SSH_AUTH_SOCK"
 #: runs on it instead of his interactive login. The launcher reads it
 #: unsandboxed; inside every launch the whole folder is read- and
 #: write-denied.
-_STUDY_SECRETS_REL = Path(".config") / "learningos"
-_CLAUDE_STUDY_TOKEN_REL = _STUDY_SECRETS_REL / "claude_study_token"
-_CLAUDE_STUDY_TOKEN_MAX_BYTES = 4096
+_STUDY_SECRETS_REL = STUDY_SECRETS_REL
+_CLAUDE_STUDY_TOKEN_REL = CLAUDE_STUDY_TOKEN_REL
+_CLAUDE_STUDY_TOKEN_MAX_BYTES = CLAUDE_STUDY_TOKEN_MAX_BYTES
 _CLAUDE_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 #: Variables the launcher sets for the runtime it starts. Host values are
 #: dropped for every launch, even if a later allowlist entry would admit one:
@@ -1452,118 +1458,6 @@ def check_codex_saves_login_in_place(binary: str) -> str:
             f"{version} to _CODEX_IN_PLACE_AUTH_VERSIONS in tools/study_launch.py"
         )
     return version
-
-
-def read_claude_study_token(home_dir: Path) -> str:
-    """Read Aram's dedicated Claude Code study token, failing closed.
-
-    The token lives at ``~/.config/learningos/claude_study_token`` (minted with
-    ``claude setup-token`` outside the sandbox). Error messages never include
-    file contents, and ``O_NOFOLLOW | O_NONBLOCK`` refuses symlinks and keeps a
-    FIFO from hanging the launcher.
-    """
-    real_home = Path(os.path.realpath(home_dir))
-    secrets_dir = real_home / _STUDY_SECRETS_REL
-    token_path = real_home / _CLAUDE_STUDY_TOKEN_REL
-    remediation = (
-        f"run `claude setup-token` outside the sandbox and save it to {token_path} (mode 0600)"
-    )
-    try:
-        parent_stat = os.lstat(secrets_dir)
-    except FileNotFoundError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: missing study token at {token_path}; {remediation}"
-        ) from exc
-    except OSError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: cannot inspect {secrets_dir}: "
-            f"{exc.strerror or exc}; {remediation}"
-        ) from exc
-    if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
-        raise ValueError(
-            f"refusing --runtime claude: {secrets_dir} must be a real directory; {remediation}"
-        )
-    if parent_stat.st_uid != os.geteuid():
-        raise ValueError(
-            f"refusing --runtime claude: {secrets_dir} must be owned by current user; {remediation}"
-        )
-    if (parent_stat.st_mode & 0o077) != 0:
-        raise ValueError(
-            f"refusing --runtime claude: {secrets_dir} has unsafe permissions "
-            f"({oct(stat.S_IMODE(parent_stat.st_mode))}); run chmod 0700 {secrets_dir}"
-        )
-    try:
-        lstat = os.lstat(token_path)
-    except FileNotFoundError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: missing study token at {token_path}; {remediation}"
-        ) from exc
-    except OSError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: cannot inspect {token_path}: "
-            f"{exc.strerror or exc}; {remediation}"
-        ) from exc
-    if stat.S_ISLNK(lstat.st_mode) or not stat.S_ISREG(lstat.st_mode):
-        raise ValueError(
-            f"refusing --runtime claude: study token at {token_path} must be a regular file, "
-            f"not a symlink or special file; {remediation}"
-        )
-    try:
-        fd = os.open(token_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: cannot open study token at {token_path}: "
-            f"{exc.strerror or exc}; {remediation}"
-        ) from exc
-    try:
-        with os.fdopen(fd, "rb") as handle:
-            fstat = os.fstat(handle.fileno())
-            if not stat.S_ISREG(fstat.st_mode):
-                raise ValueError(
-                    f"refusing --runtime claude: study token at {token_path} must be a regular "
-                    f"file; {remediation}"
-                )
-            if fstat.st_uid != os.geteuid():
-                raise ValueError(
-                    f"refusing --runtime claude: study token at {token_path} must be owned by "
-                    f"current user; {remediation}"
-                )
-            if (fstat.st_mode & 0o077) != 0:
-                raise ValueError(
-                    f"refusing --runtime claude: study token at {token_path} has unsafe "
-                    f"permissions ({oct(stat.S_IMODE(fstat.st_mode))}); run chmod 0600 "
-                    f"{token_path}; {remediation}"
-                )
-            raw = handle.read(_CLAUDE_STUDY_TOKEN_MAX_BYTES + 1)
-    except ValueError:
-        raise
-    except OSError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: cannot read study token at {token_path}: "
-            f"{exc.strerror or exc}; {remediation}"
-        ) from exc
-    if len(raw) > _CLAUDE_STUDY_TOKEN_MAX_BYTES:
-        raise ValueError(
-            f"refusing --runtime claude: study token at {token_path} exceeds "
-            f"{_CLAUDE_STUDY_TOKEN_MAX_BYTES} bytes; {remediation}"
-        )
-    try:
-        token = raw.decode("utf-8").strip()
-    except UnicodeDecodeError as exc:
-        raise ValueError(
-            f"refusing --runtime claude: study token at {token_path} is not valid UTF-8; "
-            f"{remediation}"
-        ) from exc
-    if not token:
-        raise ValueError(
-            f"refusing --runtime claude: study token at {token_path} is empty; {remediation}"
-        )
-    if any(ch in token for ch in ("\n", "\r", "\x00")):
-        raise ValueError(
-            f"refusing --runtime claude: study token at {token_path} must be a single line; "
-            f"{remediation}"
-        )
-    return token
 
 
 def build_parser() -> argparse.ArgumentParser:

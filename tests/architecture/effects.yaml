@@ -64,6 +64,13 @@
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
+"tools/learning_os/adapters/obsidian_chat_provider_claude.py":
+  effect: operational
+  destinations: ["~/.local/state/learningos/chat-runtimes/claude/**", "<TMPDIR>/**"]
+  reason: "Keeps the Claude chat's private Claude Code home and makes and removes each turn's short owner-only folder (CLAUDE_CODE_TMPDIR)."
+  witness: external
+  contract: "Phase A, learningos-chat/1: model output carries no write authority."
+
 "tools/learning_os/adapters/obsidian_chat_research.py":
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]

@@ -19,7 +19,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import FrameType
-from typing import IO
+from typing import IO, TypedDict
 from uuid import uuid4
 
 from learning_os.adapters.obsidian_chat_core import (
@@ -108,6 +108,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     provider_gateway_channel,
     provider_request_id_prefix,
     read_codex_events,
+    register_provider,
 )
 from learning_os.adapters.obsidian_chat_provider import (
     DEPUTY_FEATURES as DEPUTY_FEATURES,
@@ -118,6 +119,7 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.adapters.obsidian_chat_provider import (
     codex_env as codex_env,
 )
+from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_PROVIDER
 from learning_os.adapters.obsidian_chat_research import (
     cleanup_research_view_leaf,
     prepare_turn_research_view,
@@ -135,6 +137,9 @@ from learning_os.store.loader import LoaderError, load_repo
 from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
 from learning_os.store.materials.semantic_index import open_semantic_index
 from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
+
+# Backends this controller can launch; each is still selectable only once in VERIFIED_PROVIDERS.
+register_provider(CLAUDE_PROVIDER)
 
 _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
@@ -409,6 +414,14 @@ def render_brief(root: Path, inputs: dict[str, str]) -> str:
 def brief_delta(previous: dict[str, str], current: dict[str, str]) -> str:
     return "\n".join(f"{key.title()}: {value or '(cleared)'}"
                      for key, value in current.items() if previous.get(key) != value)
+
+
+class _ArgvOptions(TypedDict, total=False):
+    """Keyword options ``handle_chat`` passes to a provider's ``build_argv``."""
+
+    config: ProviderConfig
+    extra_read_roots: tuple[Path, ...]
+    turn_scratch: Path
 
 
 def model_prompt(request: ChatRequest) -> str:
@@ -717,14 +730,19 @@ def _read_usage(state_dir: Path, key: str) -> dict[str, object] | None:
 
 def record_turn_usage(
     state_dir: Path, key: str, provider_name: str, thread_id: str | None, usage: dict[str, int],
+    *, scope: str = "conversation",
 ) -> None:
-    """Keep the provider's last reported usage, and the one before it in the same conversation."""
+    """Keep the provider's last reported usage, and the one before it in the same conversation.
+
+    ``scope`` says what the provider's numbers cover: ``conversation`` (Codex: running totals of
+    the whole conversation) or ``turn`` (Claude: the last turn, summed over all its calls).
+    """
     previous = _read_usage(state_dir, key)
     prior = None
     if previous is not None and previous.get("provider") == provider_name and previous.get("thread_id") == thread_id:
         prior = previous.get("reported")
     write_private(_usage_path(state_dir, key), (json.dumps({
-        "provider": provider_name, "thread_id": thread_id, "reported": usage,
+        "provider": provider_name, "thread_id": thread_id, "reported": usage, "scope": scope,
         "previous": prior if isinstance(prior, dict) else None, "at": utc_now(),
     }, sort_keys=True) + "\n").encode())
 
@@ -782,6 +800,9 @@ def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) 
             or data.get("thread_id") != saved.thread_id or not isinstance(reported, dict)):
         return "none reported yet for this conversation"
     fields = ", ".join(f"{name} {value:,}" for name, value in reported.items() if type(value) is int)
+    if data.get("scope") == "turn":
+        return (f"as reported by {data.get('provider')} for the last turn, summed over all its calls: "
+                f"{fields}. These totals are not the context size of a single call.")
     text = f"as reported by {data.get('provider')}, cumulative for this conversation: {fields}"
     previous = data.get("previous")
     before = previous.get("input_tokens") if isinstance(previous, dict) else None
@@ -949,27 +970,25 @@ def handle_chat(
             semantic_dir = model_dir()
             if not semantic_dir.is_symlink() and semantic_dir.is_dir():
                 extra_roots.append(semantic_dir)
-            supports_extra_roots = "extra_read_roots" in inspect.signature(active_provider.build_argv).parameters
+            argv_parameters = inspect.signature(active_provider.build_argv).parameters
+            argv_options: _ArgvOptions = {}
+            if provider_config is not None:
+                argv_options["config"] = provider_config
+            if "extra_read_roots" in argv_parameters:
+                argv_options["extra_read_roots"] = tuple(extra_roots)
+            turn_scratch: Path | None = None
             try:
                 try:
-                    if provider_config is not None and supports_extra_roots:
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web,
-                            config=provider_config, extra_read_roots=tuple(extra_roots),
-                        )
-                    elif provider_config is not None:
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web, config=provider_config,
-                        )
-                    elif supports_extra_roots:
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web,
-                            extra_read_roots=tuple(extra_roots),
-                        )
-                    else:
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web,
-                        )
+                    prepare_turn = getattr(active_provider, "prepare_turn", None)
+                    if callable(prepare_turn):
+                        # A provider's per-turn folder, and variables only its own process gets
+                        # (Claude: the sign-in token, never the controller's preflight).
+                        turn_scratch, process_env = prepare_turn()
+                        turn_env.update(process_env)
+                        argv_options["turn_scratch"] = turn_scratch
+                    cmd = active_provider.build_argv(
+                        binary, root, expected_thread, schema_path, web, **argv_options,
+                    )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
                 chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
@@ -1003,6 +1022,9 @@ def handle_chat(
                     TURN_USAGE.reset(usage_token)
             finally:
                 cleanup_research_view_leaf(leaf, owner_fd)
+                finish_turn = getattr(active_provider, "finish_turn", None)
+                if turn_scratch is not None and callable(finish_turn):
+                    finish_turn(turn_scratch)
             if status != 0:
                 detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
@@ -1011,7 +1033,9 @@ def handle_chat(
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
             if usage is not None:
-                record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage)
+                usage_scope = getattr(active_provider, "usage_scope", "conversation")
+                record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage,
+                                  scope="turn" if usage_scope == "turn" else "conversation")
             chat = replace(
                 chat, last_brief_inputs=inputs,
                 brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),

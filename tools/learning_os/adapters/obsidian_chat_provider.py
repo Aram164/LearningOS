@@ -28,7 +28,7 @@ _EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"
 VALID_EFFORTS = _EFFORTS
 DEFAULT_PROVIDER = "codex"
 SUPPORTED_PROVIDERS = frozenset({"codex", "claude", "gemini"})
-VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex"})
+VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex", "claude"})
 
 
 #: Usage the provider reported for the turn just read, if any (U5, C-04). For Codex
@@ -68,6 +68,12 @@ class ChatProvider(Protocol):
     output parsing. It does not itself supply filesystem or network
     confinement: any future provider must bring its own inherited OS sandbox
     verified by equivalents of spike tests S-1 through S-5 before enablement.
+
+    Optional members, read with ``getattr``: ``prepare_turn()`` returns a
+    per-turn private folder (passed back as ``build_argv(turn_scratch=...)``
+    and handed to ``finish_turn()`` after the turn) and variables only the
+    provider's own process receives; ``usage_scope`` says what reported usage covers, ``"conversation"``
+    (the default, Codex) or ``"turn"`` (Claude).
     """
 
     name: str
@@ -96,6 +102,7 @@ class ChatProvider(Protocol):
         *,
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
+        turn_scratch: Path | None = None,
     ) -> list[str]:
         """Build the provider command argv (must enforce inherited OS sandbox where supported)."""
         ...
@@ -328,7 +335,10 @@ class CodexProvider:
         *,
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
+        turn_scratch: Path | None = None,
     ) -> list[str]:
+        if turn_scratch is not None:
+            raise ValueError("Codex has no per-turn folder")
         return codex_argv(
             binary,
             root,
@@ -359,6 +369,13 @@ CODEX_PROVIDER = CodexProvider()
 _PROVIDERS: dict[str, ChatProvider] = {
     CODEX_PROVIDER.name: CODEX_PROVIDER,
 }
+
+
+def register_provider(provider: ChatProvider) -> None:
+    """Add a backend to the registry; selecting it still requires ``VERIFIED_PROVIDERS``."""
+    if provider.name not in SUPPORTED_PROVIDERS:
+        raise ValueError(f"unsupported chat provider {provider.name!r}")
+    _PROVIDERS.setdefault(provider.name, provider)
 
 
 def get_provider(name: str) -> ChatProvider:

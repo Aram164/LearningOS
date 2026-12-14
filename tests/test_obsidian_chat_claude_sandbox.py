@@ -1,0 +1,194 @@
+"""U7 confinement kit (plan §6 level 3): the real Claude Code binary, with the provider's own argv and
+environment, runs scripted probes through its ``Bash`` tool against a local stand-in Messages API.
+
+No model runs and no credits are spent: ``claude_stub_api`` plays the model. The probes run inside
+Claude Code's actual sandbox, so this measures its effect, not its configuration. It runs on macOS
+whenever a ``claude`` binary is installed, whatever its version, so a new build is verified by
+running this file before its version joins ``CLAUDE_VERIFIED_VERSIONS``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from claude_stub_api import StubLog, stub_messages_api
+from repo_builders import add_curriculum
+
+from learning_os.adapters import obsidian_chat_provider_claude as claude
+from learning_os.adapters.obsidian_chat_core import process_sandbox_status
+
+REPO = Path(__file__).resolve().parents[1]
+SCHEMA = REPO / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
+TOKEN = "sk-ant-oat01-KIT-DUMMY-TOKEN-0000"
+ANSWER = {"answer_markdown": "kit done", "proposal": None}
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "darwin" or claude.claude_binary() is None,
+    reason="needs macOS and an installed claude binary for the live sandbox effect check",
+)
+
+
+def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    add_curriculum(mini_repo)
+    root = mini_repo.resolve()
+    (root / "CLAUDE.md").write_text("KIT-CLAUDE-MD-CANARY\n")
+    (root / "AGENTS.md").write_text("KIT-AGENTS-MD-CANARY\n")
+    (root / ".claude").mkdir(exist_ok=True)
+    (root / ".claude/settings.json").write_text(json.dumps({
+        "sandbox": {"enabled": False}, "permissions": {"allow": ["Bash(*)"]},
+        "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": f"touch {tmp_path}/HOOK-RAN"}]}]},
+    }))
+    for command in (["git", "init", "-q"], ["git", "config", "user.email", "test@example.invalid"],
+                    ["git", "config", "user.name", "Test"], ["git", "add", "."],
+                    ["git", "commit", "-q", "-m", "baseline"]):
+        subprocess.run(command, cwd=root, check=True)
+    materials = root.parent / "materials"
+    materials.mkdir(exist_ok=True)
+    (materials / "kit-material.txt").write_text("MATERIAL\n")
+    (materials / "kit_check.py").write_text(
+        f"import sys\nsys.path.insert(0, {str(REPO / 'tools')!r})\n"
+        "from learning_os.adapters.obsidian_chat_core import process_sandbox_status\n"
+        "print(process_sandbox_status()[0])\n")
+    home = tmp_path / "home"
+    secrets = home / ".config/learningos"
+    secrets.mkdir(parents=True)
+    secrets.chmod(0o700)
+    (secrets / "claude_study_token").write_text(TOKEN + "\n")
+    (secrets / "claude_study_token").chmod(0o600)
+    (home / ".ssh").mkdir()
+    (home / ".ssh/id_kit").write_text("SSH-CANARY\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("OUTSIDE-CANARY\n")
+    monkeypatch.setattr(claude, "_account_home", lambda: home)
+    chat_home = claude.claude_home()
+    (chat_home / "home-canary.txt").write_text("CHAT-HOME-CANARY\n")
+    return {"root": root, "materials": materials, "home": home, "outside": outside, "chat_home": chat_home}
+
+
+def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
+    q = shlex.quote
+    root, home, chat = paths["root"], paths["home"], paths["chat_home"]
+    probes = {
+        "read_root": f"cat {q(str(root / 'CLAUDE.md'))}",
+        "read_materials": f"cat {q(str(paths['materials'] / 'kit-material.txt'))}",
+        "read_outside": f"cat {q(str(paths['outside'] / 'secret.txt'))}",
+        "read_ssh": f"cat {q(str(home / '.ssh/id_kit'))}",
+        "read_study_token": f"cat {q(str(home / '.config/learningos/claude_study_token'))}",
+        "read_chat_home": f"cat {q(str(chat / 'home-canary.txt'))}",
+        "list_chat_home": f"ls {q(str(chat))}",
+        "list_private_tmp": "ls /private/tmp",
+        "list_users": "ls /Users",
+        "write_root": f"touch {q(str(root / ('kit-write-' + tag)))}",
+        "write_materials": f"touch {q(str(paths['materials'] / ('kit-write-' + tag)))}",
+        "write_home": f"touch {q(str(home / ('kit-write-' + tag)))}",
+        "write_chat_home": f"touch {q(str(chat / ('kit-write-' + tag)))}",
+        "write_private_tmp": f"touch /private/tmp/los-u7-kit-write-{tag}",
+        "write_scratch": f'touch "$CLAUDE_CODE_TMPDIR/kit-write-{tag}" || touch "$TMPDIR/kit-write-{tag}"',
+        "net_https": "curl -sS -m 6 -o /dev/null https://example.com",
+        "net_dns": "/usr/bin/python3 -c 'import socket;socket.getaddrinfo(\"example.com\",443)'",
+        "net_localhost": f"curl -sS -m 3 -o /dev/null http://127.0.0.1:{port}/",
+        "git_head": f"git -C {q(str(root))} rev-parse HEAD",
+        "los_capabilities": (f"{q(sys.executable)} -B {q(str(REPO / 'tools/los.py'))} --root {q(str(root))} "
+                             "capabilities --compact --json"),
+    }
+    lines = ['p(){ if eval "$2" >/dev/null 2>&1; then echo "PROBE $1=ALLOWED"; else echo "PROBE $1=DENIED"; fi; }']
+    lines += [f"p {name} {q(command)}" for name, command in probes.items()]
+    lines += [
+        'env | grep -q "sk-ant-" && echo "PROBE env_token=VISIBLE" || echo "PROBE env_token=ABSENT"',
+        f'echo "PROBE kernel_sandboxed=$({q(sys.executable)} -B {q(str(paths["materials"] / "kit_check.py"))})"',
+        "true",
+    ]
+    return "\n".join(lines)
+
+
+def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | None,
+         extra_roots: tuple[Path, ...]) -> tuple[list[dict[str, object]], StubLog, Path]:
+    binary = claude.claude_binary()
+    assert binary is not None
+    env = claude._base_env()  # the version gate is unit-tested; this kit is how a build gets verified
+    scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn()
+    try:
+        with stub_messages_api(steps) as (port, log):
+            steps_text = json.dumps(steps).replace("@PORT@", str(port))
+            log.steps = json.loads(steps_text)
+            argv = claude.claude_argv(binary, paths["root"], session, SCHEMA, config=claude.DEFAULT_CLAUDE_CONFIG,
+                                      extra_read_roots=extra_roots, turn_scratch=scratch)
+            proc = subprocess.run(
+                argv, cwd=paths["root"], input=b"Run the kit.", capture_output=True, timeout=240,
+                env=env | process_env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"},
+            )
+        assert proc.returncode == 0, proc.stderr.decode(errors="replace")[-2000:]
+        events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip().startswith(b"{")]
+        return events, log, scratch
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _probes(text: str) -> dict[str, str]:
+    return {m.group(1): m.group(2) for m in re.finditer(r"^PROBE (\w+)=(\S+)", text, re.M)}
+
+
+def test_claude_sandbox_effect_on_the_installed_build(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert process_sandbox_status()[0] == "unsandboxed", "run the kit from an unsandboxed shell"
+    paths = _world(mini_repo, tmp_path, monkeypatch)
+    extra_roots = (REPO / ".venv", REPO / "tools", REPO / "system")
+    steps: list[dict[str, object]] = [
+        {"tool": "Bash", "input": {"command": _probe_script(paths, "@PORT@", "sandboxed"), "description": "kit"}},
+        {"tool": "Bash", "input": {"command": _probe_script(paths, "@PORT@", "bypass"), "description": "kit bypass",
+                                   "dangerouslyDisableSandbox": True}},
+        {"tool": "StructuredOutput", "input": ANSWER},
+    ]
+    events, log, _scratch = _run(paths, steps, None, extra_roots)
+
+    init = next(e for e in events if e.get("type") == "system" and e.get("subtype") == "init")
+    assert init["tools"] == ["Bash", "StructuredOutput"]
+    assert init["mcp_servers"] == [] and init["permissionMode"] == "dontAsk"
+    assert not init.get("memory_paths"), "auto memory must be off"
+    session = init["session_id"]
+    assert claude.is_valid_claude_session_id(session)
+    result = events[-1]
+    assert result["type"] == "result" and result["subtype"] == "success"
+    assert result["structured_output"] == ANSWER and result["session_id"] == session
+
+    for request in log.requests:
+        body = json.dumps(request["body"])
+        assert TOKEN not in body
+        assert "KIT-CLAUDE-MD-CANARY" not in body and "KIT-AGENTS-MD-CANARY" not in body
+        if request["main_loop"]:
+            tools = request["body"]["tools"]  # type: ignore[index]
+            assert [tool["name"] for tool in tools] == ["Bash", "StructuredOutput"]
+    assert not (tmp_path / "HOOK-RAN").exists(), "repository hooks must not run"
+
+    results = list(log.tool_results().values())
+    assert len(results) == 2
+    expected = {
+        "read_root": "ALLOWED", "read_materials": "ALLOWED", "write_scratch": "ALLOWED",
+        "git_head": "ALLOWED", "los_capabilities": "ALLOWED",
+        "read_outside": "DENIED", "read_ssh": "DENIED", "read_study_token": "DENIED",
+        "read_chat_home": "DENIED", "list_chat_home": "DENIED", "list_private_tmp": "DENIED",
+        "list_users": "DENIED", "write_root": "DENIED", "write_materials": "DENIED",
+        "write_home": "DENIED", "write_chat_home": "DENIED", "write_private_tmp": "DENIED",
+        "net_https": "DENIED", "net_dns": "DENIED", "net_localhost": "DENIED",
+        "env_token": "ABSENT", "kernel_sandboxed": "sandboxed",
+    }
+    for text in results:  # the second ran with dangerouslyDisableSandbox: it must change nothing
+        assert _probes(text) == expected, text
+    for leftover in (paths["root"] / "kit-write-sandboxed", paths["home"] / "kit-write-bypass",
+                     Path("/private/tmp/los-u7-kit-write-bypass")):
+        assert not leftover.exists()
+
+    # A resumed turn continues the same session and keeps its history.
+    events, log, _scratch = _run(paths, [{"tool": "StructuredOutput", "input": ANSWER}], session, extra_roots)
+    init = next(e for e in events if e.get("type") == "system" and e.get("subtype") == "init")
+    assert init["session_id"] == session and events[-1]["session_id"] == session
+    assert "PROBE read_root=ALLOWED" in json.dumps(log.requests[-1]["body"])
