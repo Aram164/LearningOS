@@ -28,6 +28,7 @@ from learning_os.store.diagnostics.resolver import matching_receipt as _resolver
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.fs import sync_directory
 from learning_os.store.receipt_chain import last_writes, load_receipts, sha256_file
+from learning_os.store.strict_json import loads_strict
 
 PROTOCOL = "learningos-chat/1"
 _PATCH = "learningos-chat-patch/1"
@@ -101,6 +102,9 @@ class ChatMap:
     pending_proposal_id: str | None = None
     provider: str | None = None
     pending_log: dict[str, object] | None = None
+    #: Research workspaces any turn of this conversation was shown (#126). ``None`` only on maps
+    #: written before the field existed; the next launched turn records them.
+    research_workspaces: list[str] | None = None
     schema: str = _MAP_SCHEMA
 
     @classmethod
@@ -235,8 +239,14 @@ def write_new_private(path: Path, data: bytes) -> None:
     sync_directory(directory)
 
 
-def read_verified_private_file(path: Path) -> bytes:
-    """Read a regular non-symlink, single-link, owner-only 0600 file safely."""
+#: Largest controller-written private artifact a chat turn reads back (#127 H-06). Every
+#: artifact is far smaller (proposals 64 KiB, requests 4 MiB); the bound turns a damaged or
+#: replaced file into a refusal instead of an unbounded read.
+MAX_PRIVATE_ARTIFACT_BYTES = 8 * 1024 * 1024
+
+
+def read_verified_private_file(path: Path, *, max_bytes: int = MAX_PRIVATE_ARTIFACT_BYTES) -> bytes:
+    """Read a regular non-symlink, single-link, owner-only 0600 file of at most ``max_bytes``."""
     st = os.lstat(path)
     if (
         stat.S_ISLNK(st.st_mode)
@@ -258,11 +268,17 @@ def read_verified_private_file(path: Path) -> bytes:
             or stat.S_IMODE(fst.st_mode) != 0o600
         ):
             raise ValueError("private chat artifact changed during open")
+        if fst.st_size > max_bytes:
+            raise ValueError(f"private chat artifact exceeds {max_bytes} bytes")
         chunks: list[bytes] = []
+        total = 0
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"private chat artifact exceeds {max_bytes} bytes")
             chunks.append(chunk)
         return b"".join(chunks)
     finally:
@@ -316,7 +332,7 @@ def chat_event(state_dir: Path, key: str, event: str, detail: str = "") -> None:
 def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
     path = state_dir / "chats" / path_segment(f"{request.key}.json")
     try:
-        data = json.loads(path.read_bytes())
+        data = loads_strict(path.read_bytes())
     except FileNotFoundError:
         return None
     except (ValueError, RecursionError):
@@ -349,6 +365,11 @@ def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
             raise ValueError("invalid saved proposal")
         if chat.provider is not None and (not isinstance(chat.provider, str) or not chat.provider.strip()):
             raise ValueError("invalid saved provider")
+        if chat.research_workspaces is not None and (
+            not isinstance(chat.research_workspaces, list)
+            or any(not isinstance(value, str) or not value for value in chat.research_workspaces)
+        ):
+            raise ValueError("invalid saved research workspaces")
         if chat.pending_log is not None:
             pending = chat.pending_log
             turn_val = pending.get("turn") if isinstance(pending, dict) else None
@@ -476,7 +497,7 @@ def read_request(stdin: BinaryIO, *, root: Path) -> ChatRequest:
     if len(raw) > _MAX_REQUEST_BYTES or stdin.read(1):
         raise ChatRequestError("message too large or malformed")
     try:
-        value: object = json.loads(raw.decode("utf-8"))
+        value: object = loads_strict(raw.decode("utf-8"))
     except (ValueError, RecursionError) as exc:
         raise ChatRequestError("message too large or malformed") from exc
     if not isinstance(value, dict) or set(value) != {
@@ -641,14 +662,14 @@ def gateway_result(
     try:
         process = run_core(root, tool, args, timeout=timeout)
         try:
-            data = json.loads(process.stdout)
+            data = loads_strict(process.stdout)
         except (ValueError, RecursionError):
             data = None
         if isinstance(data, dict):
             result = data
         elif process.returncode:
             try:
-                err_data = json.loads(process.stderr) if process.stderr.strip() else None
+                err_data = loads_strict(process.stderr) if process.stderr.strip() else None
             except (ValueError, RecursionError):
                 err_data = None
             if isinstance(err_data, dict):
@@ -725,3 +746,32 @@ def matching_receipt(
     if matched is None or matched.get("id") != transaction:
         return None
     return {"transaction_id": transaction, "receipt_path": path, "replayed": result.get("replayed") is True}
+
+
+#: Variables whose values are credentials wherever they appear (#116).
+CREDENTIAL_ENV_NAMES = (
+    "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN",
+)
+_CREDENTIAL_PATTERNS = (
+    re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"),
+    re.compile(r"(?i)\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password)[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]{8,}"),
+)
+
+
+def redact_credentials(text: str, env: dict[str, str] | None = None) -> str:
+    """Mask credential values before provider output is shown to anyone (#116).
+
+    Exact values of the credential variables in ``env`` (the turn's own
+    environment) are masked first, then common token shapes.
+    """
+    for name in CREDENTIAL_ENV_NAMES:
+        value = (env or {}).get(name)
+        if value and len(value) >= 8:
+            text = text.replace(value, f"[{name} redacted]")
+    for pattern in _CREDENTIAL_PATTERNS:
+        text = pattern.sub(lambda m: (m.group(1) if m.groups() and m.group(1) else "") + "[redacted]", text)
+    return text

@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Protocol, TypeGuard
 
+from learning_os.store.strict_json import loads_strict
+
 DEPUTY_FEATURES = (
     "computer_use", "browser_use", "browser_use_external", "in_app_browser",
     "apps", "plugins", "hooks", "goals", "multi_agent",
@@ -36,6 +38,14 @@ VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex", "claude"})
 #: cumulative token totals, not one call's context (trial evidence, Codex 0.171.0).
 TURN_USAGE: ContextVar[dict[str, int] | None] = ContextVar("learningos_turn_usage", default=None)
 _USAGE_MAX_FIELDS = 16
+
+#: How the turn just read ended (#115): ``TURN_COMPLETED`` when the provider's
+#: own terminal event confirmed it, otherwise the reason it is incomplete
+#: (stream ended early, provider-reported failure). ``None`` means the reader
+#: did not report; both built-in readers always do.
+TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", default=None)
+TURN_COMPLETED = "completed"
+_MAX_EVENT_LINE = 8 * 1024 * 1024
 
 
 def reported_usage(raw: object) -> dict[str, int] | None:
@@ -128,7 +138,7 @@ class ChatProvider(Protocol):
 def normalize_structured_answer(raw: str) -> tuple[str, object]:
     """Parse structured JSON answer {answer_markdown, proposal} or fall back to plain text."""
     try:
-        result: object = json.loads(raw)
+        result: object = loads_strict(raw)
     except (ValueError, RecursionError):
         result = None
     if isinstance(result, dict) and isinstance(result.get("answer_markdown"), str):
@@ -172,8 +182,53 @@ def load_codex_config(root: Path) -> ProviderConfig:
     return ProviderConfig(model=model, effort=effort)
 
 
+#: Codex builds whose ``permissions.phase-a.*`` sandbox flags were verified for the chat (#113):
+#: S-5/S-6 and the D-14 effect test (``tests/test_obsidian_chat_security.py``) ran on 0.177.4.
+#: A Codex upgrade can change what those flags mean under an unchanged Core commit, so other
+#: builds are refused for model turns until that test passes on them and they join this set.
+CODEX_VERIFIED_VERSIONS = frozenset({"0.177.4"})
+_CODEX_VERSION_CACHE: dict[tuple[str, int, int], str] = {}
+_CODEX_VERSION_RE = re.compile(r"codex-cli (\d+\.\d+\.\d+)")
+
+
+def codex_version(binary: str, env: dict[str, str]) -> str:
+    """Return the ``X.Y.Z`` a Codex executable reports, cached per resolved file identity."""
+    resolved = os.path.realpath(binary)
+    try:
+        info = os.stat(resolved)
+    except OSError as exc:
+        raise ProviderConfigError(f"Codex CLI is not readable ({exc}).") from exc
+    key = (resolved, info.st_mtime_ns, info.st_size)
+    cached = _CODEX_VERSION_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run([resolved, "--version"], capture_output=True, text=True, env=env,
+                              stdin=subprocess.DEVNULL,
+                              timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProviderConfigError(f"Codex did not report its version ({exc}).") from exc
+    match = _CODEX_VERSION_RE.fullmatch(proc.stdout.strip()) if proc.returncode == 0 else None
+    if match is None:
+        raise ProviderConfigError("Codex did not report its version.")
+    _CODEX_VERSION_CACHE[key] = match.group(1)
+    return match.group(1)
+
+
 def codex_env(binary: str) -> dict[str, str]:
-    """Minimal environment allowlist for Codex invocations."""
+    """Minimal environment allowlist for Codex model turns; refuses unverified Codex builds (#113)."""
+    env = _codex_base_env(binary)
+    version = codex_version(binary, env)
+    if version not in CODEX_VERIFIED_VERSIONS:
+        raise ProviderConfigError(
+            f"Codex {version} is not verified for the confined chat. Run the sandbox effect test "
+            "(tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots) "
+            "on it, then add it to CODEX_VERIFIED_VERSIONS."
+        )
+    return env
+
+
+def _codex_base_env(binary: str) -> dict[str, str]:
     account = pwd.getpwuid(os.getuid())
     node = shutil.which("node")
     if node is None:
@@ -269,6 +324,50 @@ def is_valid_codex_thread_id(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and UUID_RE.fullmatch(value) is not None
 
 
+def read_jsonl_events(
+    stdout: IO[bytes],
+    deadline: float,
+    on_event: Callable[[dict[str, object]], None],
+    *,
+    provider: str,
+    timeout: float = TURN_TIMEOUT,
+    max_line: int = _MAX_EVENT_LINE,
+) -> None:
+    """Feed each JSON object line of a provider's event stream to ``on_event``.
+
+    Shared by every provider reader. Lines decode strictly (a duplicated key
+    makes the line unreadable, never "last key wins", #123); non-object and
+    unreadable lines are skipped. At EOF a final line without a trailing
+    newline is still delivered (#115). The deadline, or a line longer than
+    ``max_line``, raises ``subprocess.TimeoutExpired``.
+    """
+    partial = b""
+
+    def deliver(line: bytes) -> None:
+        try:
+            event = loads_strict(line)
+        except ValueError:
+            return
+        if isinstance(event, dict):
+            on_event(event)
+
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdout, selectors.EVENT_READ)
+        while selector.select(max(0, deadline - time.monotonic())):
+            data = os.read(stdout.fileno(), 65_536)
+            if not data:
+                if partial.strip():
+                    deliver(partial)
+                return
+            lines = (partial + data).split(b"\n")
+            partial = lines.pop()
+            if len(partial) > max_line or time.monotonic() >= deadline:
+                break
+            for line in lines:
+                deliver(line)
+    raise subprocess.TimeoutExpired(provider, timeout)
+
+
 def read_codex_events(
     stdout: IO[bytes],
     deadline: float,
@@ -276,37 +375,41 @@ def read_codex_events(
     *,
     timeout: float = TURN_TIMEOUT,
 ) -> str:
-    """Parse Codex JSONL stream events and return the final agent_message text."""
-    partial = b""
+    """Parse Codex JSONL stream events and return the final agent_message text.
+
+    The turn is complete only when Codex emits ``turn.completed`` and neither
+    ``turn.failed`` nor a stream ``error`` event; anything else leaves the
+    reason in ``TURN_OUTCOME`` (#115).
+    """
     answer = ""
-    with selectors.DefaultSelector() as selector:
-        selector.register(stdout, selectors.EVENT_READ)
-        while selector.select(max(0, deadline - time.monotonic())):
-            data = os.read(stdout.fileno(), 65_536)
-            if not data:
-                return answer
-            lines = (partial + data).split(b"\n")
-            partial = lines.pop()
-            if len(partial) > 8 * 1024 * 1024 or time.monotonic() >= deadline:
-                break
-            for line in lines:
-                try:
-                    event: object = json.loads(line)
-                except (ValueError, RecursionError):
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                if event.get("type") == "thread.started":
-                    on_thread(event.get("thread_id"))
-                if event.get("type") == "turn.completed":
-                    usage = reported_usage(event.get("usage"))
-                    if usage is not None:
-                        TURN_USAGE.set(usage)
-                item = event.get("item")
-                if event.get("type") == "item.completed" and isinstance(item, dict):
-                    if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
-                        answer = item["text"]
-    raise subprocess.TimeoutExpired("codex", timeout)
+    completed = False
+    failure: str | None = None
+
+    def on_event(event: dict[str, object]) -> None:
+        nonlocal answer, completed, failure
+        kind = event.get("type")
+        if kind == "thread.started":
+            on_thread(event.get("thread_id"))
+        elif kind == "turn.completed":
+            completed = True
+            usage = reported_usage(event.get("usage"))
+            if usage is not None:
+                TURN_USAGE.set(usage)
+        elif kind in ("turn.failed", "error") and failure is None:
+            failure = f"Codex reported {kind}"
+        item = event.get("item")
+        if kind == "item.completed" and isinstance(item, dict):
+            if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+                answer = item["text"]
+
+    read_jsonl_events(stdout, deadline, on_event, provider="codex", timeout=timeout)
+    if failure is not None:
+        TURN_OUTCOME.set(failure)
+    elif not completed:
+        TURN_OUTCOME.set("Codex ended its output before turn.completed")
+    else:
+        TURN_OUTCOME.set(TURN_COMPLETED)
+    return answer
 
 
 class CodexProvider:

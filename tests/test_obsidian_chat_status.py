@@ -51,6 +51,9 @@ def _fake_codex(tmp_path: Path) -> tuple[Path, Path]:
     binary.write_text(f"""#!{sys.executable}
 import json, sys
 argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("codex-cli 0.177.4")
+    sys.exit(0)
 sys.stdin.read()
 with open({str(log)!r}, "a") as out:
     out.write("launch\\n")
@@ -201,3 +204,109 @@ def test_semantic_status_discloses_the_fallback(
     monkeypatch.setattr(obsidian_chat.importlib.util, "find_spec",
                         lambda name: object() if runtime else None)
     assert obsidian_chat._semantic_status(tmp_path) == expected
+
+
+def _read_raw(raw: bytes, reader=None) -> tuple[str, list[object], str | None]:
+    """Run a provider reader over raw stream bytes; return answer, sessions, outcome."""
+    import time
+
+    from learning_os.adapters.obsidian_chat_provider import TURN_OUTCOME
+
+    reader = reader or read_codex_events
+    read_fd, write_fd = os.pipe()
+    os.write(write_fd, raw)
+    os.close(write_fd)
+    seen: list[object] = []
+    usage_token, outcome_token = TURN_USAGE.set(None), TURN_OUTCOME.set(None)
+    try:
+        with os.fdopen(read_fd, "rb", buffering=0) as stream:
+            answer = reader(stream, time.monotonic() + 5, seen.append)
+        return answer, seen, TURN_OUTCOME.get()
+    finally:
+        TURN_OUTCOME.reset(outcome_token)
+        TURN_USAGE.reset(usage_token)
+
+
+def _lines(*events: object) -> bytes:
+    return "".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events).encode()
+
+
+_STARTED = {"type": "thread.started", "thread_id": THREAD}
+_ANSWER = {"type": "item.completed", "item": {"type": "agent_message", "text": "partial"}}
+
+
+def test_codex_turn_is_complete_only_with_turn_completed() -> None:
+    """#115: exit 0 is not completion; the reader names what was missing."""
+    answer, _seen, outcome = _read_raw(_lines(_STARTED, _ANSWER, {"type": "turn.completed"}))
+    assert (answer, outcome) == ("partial", "completed")
+    _answer, _seen, outcome = _read_raw(_lines(_STARTED, _ANSWER))
+    assert outcome == "Codex ended its output before turn.completed"
+    for failure in ({"type": "turn.failed", "error": {"message": "x"}}, {"type": "error", "message": "x"}):
+        _answer, _seen, outcome = _read_raw(_lines(_STARTED, _ANSWER, failure, {"type": "turn.completed"}))
+        assert outcome == f"Codex reported {failure['type']}"
+
+
+def test_codex_reader_delivers_a_final_line_without_newline() -> None:
+    """#115: stdout closing right after the last event still delivers it."""
+    raw = _lines(_STARTED, _ANSWER) + json.dumps({"type": "turn.completed"}).encode()
+    _answer, _seen, outcome = _read_raw(raw)
+    assert outcome == "completed"
+
+
+def test_codex_reader_refuses_duplicate_keys() -> None:
+    """#123: a duplicated key makes an event unreadable, never "last key wins"."""
+    other = "11111111-1111-4111-8111-111111111111"
+    spoofed = f'{{"type": "thread.started", "thread_id": "{THREAD}", "thread_id": "{other}"}}'
+    double_terminal = '{"type": "turn.failed", "type": "turn.completed"}'
+    answer, seen, outcome = _read_raw(_lines(spoofed, _ANSWER, double_terminal))
+    assert seen == [] and answer == "partial"
+    assert outcome == "Codex ended its output before turn.completed"
+
+
+def test_claude_turn_is_complete_only_with_a_result_event() -> None:
+    from learning_os.adapters.obsidian_chat_provider_claude import read_claude_events
+
+    init = {"type": "system", "subtype": "init", "session_id": THREAD}
+    result = {"type": "result", "subtype": "success", "is_error": False, "session_id": THREAD,
+              "structured_output": {"answer_markdown": "ok", "proposal": None}}
+    answer, _seen, outcome = _read_raw(_lines(init) + json.dumps(result).encode(), read_claude_events)
+    assert outcome == "completed" and json.loads(answer)["answer_markdown"] == "ok"
+    _answer, _seen, outcome = _read_raw(_lines(init), read_claude_events)
+    assert outcome == "Claude Code ended its output before its result event"
+    duplicated = (f'{{"type": "result", "subtype": "success", "is_error": false, "session_id": "{THREAD}", '
+                  '"structured_output": {"answer_markdown": "a", "answer_markdown": "b"}}')
+    answer, _seen, outcome = _read_raw(_lines(init, duplicated), read_claude_events)
+    assert answer == "" and outcome == "Claude Code ended its output before its result event"
+
+
+@pytest.mark.parametrize(("outcome", "answer", "advances"), [
+    ("completed", '{"answer_markdown": "Answer", "proposal": null}', True),
+    ("completed", "", False),
+    ("Codex ended its output before turn.completed", "partial", False),
+])
+def test_brief_advances_only_on_a_completed_turn_with_an_answer(
+    mini_repo, tmp_path, monkeypatch, capsys, outcome, answer, advances,
+) -> None:
+    """#115: an incomplete turn shows no answer and keeps the brief state; an
+    answerless completed turn reports "(no answer text)" but keeps it too."""
+    from learning_os.adapters.obsidian_chat_core import load_map
+    from learning_os.adapters.obsidian_chat_provider import TURN_OUTCOME
+
+    root, state = _world(mini_repo, tmp_path, monkeypatch)
+
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+        on_thread(THREAD)
+        TURN_OUTCOME.set(outcome)
+        return 0, answer
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    request = _request(root, "Explain")
+    status = handle_chat(root, request, lambda: "/fake/codex")
+    out = capsys.readouterr().out
+    saved = load_map(state, request)
+    assert saved is not None
+    assert (saved.last_brief_inputs is not None) is advances
+    if outcome != "completed":
+        assert status == 2 and "did not complete" in out and "partial" not in out
+    elif not answer:
+        assert status == 0 and "(no answer text)" in out

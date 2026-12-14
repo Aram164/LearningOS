@@ -28,6 +28,7 @@ from learning_os.store.session_ledger import (
     has_review_check,
     remember_review_check,
 )
+from learning_os.store.strict_json import loads_strict
 from learning_os.store.study_fence import (
     STUDY_FENCE_CORE_ENV,
     STUDY_FENCE_SCRATCH_ENV,
@@ -106,7 +107,7 @@ def read_structured_file(
             and current_gateway_request() is None:
         raw = sys.stdin.read()
         try:
-            data = json.loads(raw)
+            data = loads_strict(raw)
         except ValueError as exc:
             raise WriteRefused(f"cannot parse structured input from stdin: {exc}") from exc
         if not isinstance(data, dict):
@@ -120,7 +121,7 @@ def read_structured_file(
     try:
         raw = raw_bytes.decode("utf-8")
         if path.suffix.lower() == ".json":
-            data = json.loads(raw)
+            data = loads_strict(raw)
         else:
             data = yaml.safe_load(raw)
     except (UnicodeDecodeError, ValueError, yaml.YAMLError) as exc:

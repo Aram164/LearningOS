@@ -45,6 +45,9 @@ def standin(tmp_path):
     source = f"""#!{sys.executable}
 import json, os, pathlib, subprocess, sys, time, uuid
 argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("codex-cli 0.177.4")
+    sys.exit(0)
 prompt = sys.stdin.read()
 thread = argv[-2] if argv[1] == "resume" else str(uuid.uuid4())
 with open({str(log)!r}, "a") as out:
@@ -62,6 +65,7 @@ if "start sleeper" in prompt:
     time.sleep(30)
 item = {{"type": "agent_message", "text": json.dumps({{"answer_markdown": "Answer", "proposal": None}})}}
 print(json.dumps({{"type": "item.completed", "item": item}}), flush=True)
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1}}}}), flush=True)
 if "exit with failure" in prompt:
     sys.exit(7)
 """
@@ -203,7 +207,7 @@ def test_resume_unknown_or_creating_is_refused(vault, standin):
 
 @pytest.mark.parametrize(("config", "expected"), [
     (None, "disabled"), ('{"schema":"learningos-chat-config/1","web_search":false}', "disabled"),
-    ('{"schema":"learningos-chat-config/1","web_search":true}', "live"), ("invalid", "disabled"),
+    ('{"schema":"learningos-chat-config/1","web_search":true}', "live"), ("invalid", "refused"),
 ])
 def test_web_switch_and_resumed_brief(vault, standin, config, expected):
     invoke, log, state = standin
@@ -211,6 +215,14 @@ def test_web_switch_and_resumed_brief(vault, standin, config, expected):
         state.mkdir(mode=0o700)
         (state / "config.json").write_text(config)
     first = _request(vault)
+    if expected == "refused":
+        # #119: an unreadable config starts no model, rather than silently dropping its settings.
+        refused = invoke(first)
+        assert refused.returncode == 0
+        assert "chat configuration could not be read" in refused.stdout
+        assert not _calls(log)
+        assert "config-refused" in (state / "log.jsonl").read_text()
+        return
     assert invoke(first).returncode == 0
     assert invoke(_request(vault, first.chat_id, resume=True)).returncode == 0
     a, b = _calls(log)
@@ -218,8 +230,6 @@ def test_web_switch_and_resumed_brief(vault, standin, config, expected):
     assert f'web_search="{expected}"' in b["argv"]
     assert f"Web search is {'ON' if expected == 'live' else 'OFF'}" in a["prompt"]
     assert "Web search is" not in b["prompt"]
-    if config == "invalid":
-        assert "config-refused" in (state / "log.jsonl").read_text()
 
 
 def test_brief_size_commands_delta_and_scope_cases(mini_repo):

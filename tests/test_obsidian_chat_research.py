@@ -462,3 +462,57 @@ def test_two_delegated_workspaces_scope_resolution_and_refusal_guidance(
     assert s_single.workspace_id == trm.WS_DELEGATED
     st_s, _, _, srch_s = _inspect_view(s_single)
     assert st_s == "available" and srch_s["total_matched"] == 1
+
+
+def test_resumed_chat_refuses_when_research_scope_narrows(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#126: a resumed conversation carries its earlier turns' research in the
+    vendor's history. Widening the scope continues; a turn whose view no longer
+    includes a workspace the conversation already saw is refused before any
+    model starts, and /reset starts afresh."""
+    from dataclasses import replace
+
+    from learning_os.adapters.obsidian_chat_core import load_map
+    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED, TURN_OUTCOME
+
+    world = trm._setup_world(mini_repo)
+    _install_codex_config(world)
+    del_path = world / DELEGATION_RELPATH
+    delegation = yaml.safe_load(del_path.read_text(encoding="utf-8"))
+    delegation["allowed_workspaces"] = [trm.WS_DELEGATED, trm.WS_OTHER]
+    del_path.write_text(yaml.safe_dump(delegation, sort_keys=False), encoding="utf-8")
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state_dir))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    thread = "33333333-3333-4333-8333-333333333333"
+    launched: list[str] = []
+
+    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
+        launched.append(prompt)
+        on_thread(thread)
+        TURN_OUTCOME.set(TURN_COMPLETED)
+        return 0, '{"answer_markdown": "ok", "proposal": null}'
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", _turn)
+    chat_id = "chat-h02-scope"
+    first = _request(world, "Summarize research in general", chat_id=chat_id)
+    assert handle_chat(world, first, lambda: "/fake/codex") == 0  # two delegated, none named: view shows none
+    assert load_map(state_dir, first).research_workspaces == []
+    widen = replace(_request(world, f"Check {trm.WS_DELEGATED} observations", chat_id=chat_id), resume=True)
+    assert handle_chat(world, widen, lambda: "/fake/codex") == 0
+    assert load_map(state_dir, widen).research_workspaces == [trm.WS_DELEGATED]
+    assert len(launched) == 2
+    capsys.readouterr()
+
+    switch = replace(_request(world, f"Check {trm.WS_OTHER} observations", chat_id=chat_id), resume=True)
+    assert handle_chat(world, switch, lambda: "/fake/codex") == 0
+    out = capsys.readouterr().out
+    assert len(launched) == 2, "no model may start once the scope narrowed"
+    assert f"already used private research from {trm.WS_DELEGATED}" in out and "/reset" in out
+    assert not list((state_dir / "research-views").glob("*/*")) if (state_dir / "research-views").exists() else True
+
+    assert handle_chat(world, replace(_request(world, "/reset", chat_id=chat_id), resume=True)) == 0
+    assert handle_chat(world, switch, lambda: "/fake/codex") == 0
+    assert len(launched) == 3
+    assert load_map(state_dir, switch).research_workspaces == [trm.WS_OTHER]

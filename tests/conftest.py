@@ -62,6 +62,23 @@ def _unbind_diagnostic_store_between_tests():
             pass
 
 
+@pytest.fixture(autouse=True)
+def _verified_codex_version(request, monkeypatch):
+    """Chat tests stand in for the Codex executable (``/fake/codex``, scripts).
+
+    The controller asks the real executable its version before every model
+    turn (#113); in-process tests get the verified answer here. Tests of the
+    version gate itself opt out with ``@pytest.mark.real_codex_version``.
+    Subprocess fakes answer ``--version`` themselves.
+    """
+    if request.node.get_closest_marker("real_codex_version") is None:
+        from learning_os.adapters import obsidian_chat_provider
+
+        verified = next(iter(obsidian_chat_provider.CODEX_VERIFIED_VERSIONS))
+        monkeypatch.setattr(obsidian_chat_provider, "codex_version", lambda *_args: verified)
+    yield
+
+
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return REPO_ROOT
@@ -477,3 +494,18 @@ def _build_mini_repo_raw(tmp_path: Path) -> Path:
         """), encoding="utf-8")
     (root / ".gitignore").write_text("generated/*\n!generated/.gitkeep\n", encoding="utf-8")
     return root
+
+
+def route_legacy_turn_through_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send the legacy one-shot turn's child (#124's supervised run) through ``subprocess.run``.
+
+    Tests that fake ``subprocess.run`` to stand in for the model keep doing so; the
+    supervised path itself is tested directly in ``test_obsidian_chat_security.py``.
+    """
+    from learning_os.adapters import obsidian_chat
+
+    def run(cmd, *, cwd, env, input, timeout):  # noqa: A002 - mirrors subprocess.run
+        return obsidian_chat.subprocess.run(cmd, cwd=cwd, timeout=timeout, input=input, capture_output=True,
+                                            env=env, encoding="utf-8", errors="replace")
+
+    monkeypatch.setattr(obsidian_chat, "_legacy_child_run", run)

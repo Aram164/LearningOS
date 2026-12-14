@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ from types import FrameType
 from typing import IO, TypedDict
 from uuid import uuid4
 
+from learning_os.adapters.claude_token import inherited_token_fds
 from learning_os.adapters.obsidian_chat_core import (
     MARKER_RE as MARKER_RE,
 )
@@ -53,6 +55,7 @@ from learning_os.adapters.obsidian_chat_core import (
     parse_log_line,
     private_directory,
     receipt_index,
+    redact_credentials,
     remove_private_file,
     result_error,
     sandbox_markers_present,
@@ -97,6 +100,8 @@ from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     DEFAULT_PROVIDER,
     SUPPORTED_PROVIDERS,
+    TURN_COMPLETED,
+    TURN_OUTCOME,
     TURN_USAGE,
     VALID_EFFORTS,
     VERIFIED_PROVIDERS,
@@ -126,6 +131,13 @@ from learning_os.adapters.obsidian_chat_research import (
     resolve_workspace_scope,
     sweep_stale_research_views,
 )
+from learning_os.adapters.process_group import (
+    OutputLimitExceeded,
+    communicate_bounded,
+    read_tail,
+    terminate_process_group,
+    truncate_to_tail,
+)
 from learning_os.app.lock import (
     LOS_DEFER_RECOVERY_ENV,
     LOS_PROJECTION_REFRESH_ENV,
@@ -137,6 +149,7 @@ from learning_os.store.loader import LoaderError, load_repo
 from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
 from learning_os.store.materials.semantic_index import open_semantic_index
 from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
+from learning_os.store.strict_json import loads_strict
 
 # Backends this controller can launch; each is still selectable only once in VERIFIED_PROVIDERS.
 register_provider(CLAUDE_PROVIDER)
@@ -230,6 +243,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
     save_map(state_dir, request.key, replace(
         current, state="reset", thread_id=None, updated_at=utc_now(), brief_sha256=None,
         last_brief_inputs=None, pending_proposal_id=None, provider=None, pending_log=None,
+        research_workspaces=None,
     ))
 
 
@@ -326,6 +340,8 @@ class ChatConfig:
     web_search: bool = False
     provider: str = DEFAULT_PROVIDER
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
+    #: Why the configuration file was refused (#119); model turns refuse while it is set.
+    error: str | None = None
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -351,7 +367,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
     path = (state_dir / "config.json" if "LEARNINGOS_CHAT_STATE_DIR" in os.environ
             else Path.home() / ".config/learningos/obsidian-chat.json")
     try:
-        config = json.loads(path.read_bytes())
+        config = loads_strict(path.read_bytes())
         if not isinstance(config, dict):
             raise ValueError("invalid chat configuration")
         schema = config.get("schema")
@@ -373,10 +389,12 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
         return ChatConfig()
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError, RecursionError) as exc:
+        # Fail closed (#119): a malformed file must not silently become the default
+        # provider, model or web setting. Commands that run no model still work.
         if key is not None:
             chat_event(state_dir, key, "config-refused")
-        return ChatConfig()
+        return ChatConfig(error=f"{path} could not be used ({exc})")
 
 
 def _brief_inputs(
@@ -543,6 +561,50 @@ def record_log_line(
     raise ChatRefusal(result_error(result))
 
 
+#: What a provider's stderr may keep per turn, and how long ``turns/`` keeps logs (#116).
+_TURN_LOG_MAX_BYTES = 256 * 1024
+_TURN_LOG_KEEP_PER_CHAT = 20
+_TURN_LOG_MAX_AGE_S = 14 * 24 * 3600
+_ERROR_DETAIL_CHARS = 2000
+#: Budgets for the legacy one-shot path's pipes (#124).
+_LEGACY_MAX_STDOUT = 8 * 1024 * 1024
+_LEGACY_MAX_STDERR = 1024 * 1024
+
+
+def provider_error_detail(stderr_path: Path, env: dict[str, str] | None = None) -> str:
+    """The redacted end of a failed turn's stderr, read without loading the whole file."""
+    try:
+        raw = read_tail(stderr_path, 4 * _ERROR_DETAIL_CHARS)
+    except OSError:
+        return ""
+    return redact_credentials(raw.decode("utf-8", errors="replace"), env)[-_ERROR_DETAIL_CHARS:]
+
+
+def prune_turn_logs(state_dir: Path) -> None:
+    """Keep each chat's newest ``_TURN_LOG_KEEP_PER_CHAT`` stderr logs, none older than 14 days.
+
+    Directories are left in place: another chat's turn may be about to write into one.
+    """
+    turns = state_dir / "turns"
+    if turns.is_symlink() or not turns.is_dir():
+        return
+    cutoff = time.time() - _TURN_LOG_MAX_AGE_S
+    for chat_dir in turns.iterdir():
+        if chat_dir.is_symlink() or not chat_dir.is_dir():
+            continue
+        logs: list[tuple[float, Path]] = []
+        for log in chat_dir.iterdir():
+            with suppress(OSError):
+                info = log.lstat()
+                if log.name.endswith(".stderr.txt") and stat.S_ISREG(info.st_mode):
+                    logs.append((info.st_mtime, log))
+        logs.sort(reverse=True)
+        for index, (mtime, log) in enumerate(logs):
+            if index >= _TURN_LOG_KEEP_PER_CHAT or mtime < cutoff:
+                with suppress(OSError):
+                    log.unlink()
+
+
 def _run_session_child(
     root: Path,
     cmd: list[str],
@@ -563,7 +625,8 @@ def _run_session_child(
         input_file.write(prompt.encode("utf-8", "replace"))
         input_file.seek(0)
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=input_file, stdout=subprocess.PIPE,
-                              stderr=error_log, start_new_session=True) as child:
+                              stderr=error_log, start_new_session=True,
+                              pass_fds=inherited_token_fds(env)) as child:
             exited = False
             try:
                 assert child.stdout is not None
@@ -628,6 +691,33 @@ def run_session_turn(
     return status, answer
 
 
+def _legacy_child_run(
+    cmd: list[str], *, cwd: Path, env: dict[str, str], input: str, timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    """Run one legacy turn's child under supervision (#124); ``subprocess.run``'s result shape.
+
+    The child runs in its own session, its pipes are drained under byte budgets
+    (``OutputLimitExceeded`` past them), and its whole process group ends with the
+    turn on every path, after a normal leader exit too.
+    """
+    child = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        out, err = communicate_bounded(
+            child, input.encode("utf-8", "replace"), timeout_s=timeout,
+            max_stdout=_LEGACY_MAX_STDOUT, max_stderr=_LEGACY_MAX_STDERR,
+        )
+    finally:
+        terminate_process_group(child, pgid=child.pid, grace_s=1.0)
+        for stream in (child.stdin, child.stdout, child.stderr):
+            if stream is not None:
+                with suppress(OSError):
+                    stream.close()
+    status = child.returncode if child.returncode is not None else 2
+    return subprocess.CompletedProcess(cmd, status, out.decode("utf-8", errors="replace"),
+                                       err.decode("utf-8", errors="replace"))
+
+
 def run_model_turn(
     root: Path,
     cmd: list[str],
@@ -636,6 +726,12 @@ def run_model_turn(
     *,
     provider: ChatProvider = CODEX_PROVIDER,
 ) -> int:
+    """The one-shot path used when the chat patch is not installed (no ``--protocol``).
+
+    Supervised like protocol turns (#124): the child runs in its own session, its
+    pipes are drained under byte budgets, its whole process group ends with the
+    turn on every path, and its stderr is shown only as a redacted, bounded tail.
+    """
     try:
         if sandbox_markers_present(dict(os.environ)):
             raise ChatRefusal("The chat controller must run outside the model sandbox.")
@@ -651,17 +747,22 @@ def run_model_turn(
     previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
     status_known = True
     answer = ""
+    child_env: dict[str, str] | None = None
     try:
-        result = subprocess.run(cmd, cwd=root, timeout=_TURN_TIMEOUT, input=prompt,
-                                capture_output=True, env=env or provider.build_env(cmd[0]),
-                                encoding="utf-8", errors="replace")
+        child_env = env or provider.build_env(cmd[0])
+        result = _legacy_child_run(cmd, cwd=root, env=child_env, input=prompt, timeout=_TURN_TIMEOUT)
         status = result.returncode
         answer = result.stdout or ""
         if result.stderr:
-            print(result.stderr, end="", file=sys.stderr)
+            detail = redact_credentials(result.stderr, child_env)
+            print(detail[-_ERROR_DETAIL_CHARS:], end="", file=sys.stderr)
     except subprocess.TimeoutExpired as exc:
         print(f"learningos-{provider.name}: timed out after {exc.timeout}s", file=sys.stderr)
         status = 124
+    except OutputLimitExceeded as exc:
+        print(f"learningos-{provider.name}: {exc.stream} exceeded {exc.limit} bytes; the turn was stopped",
+              file=sys.stderr)
+        status = 2
     except _TurnTerminated:
         status = 143
     except KeyboardInterrupt:
@@ -823,9 +924,15 @@ def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: Chat
         conversation = "no conversation yet; the next message starts one"
     else:
         conversation = f"conversation {saved.thread_id[:8]}, {saved.turns} turn(s)"
+    config_lines: tuple[str, ...] = ()
+    config_error = load_chat_config(state_dir).error
+    if config_error is not None:
+        config_lines = (f"- Chat configuration: refused, so model turns are refused until it is fixed: "
+                        f"{config_error}",)
     return "\n".join((
         "LearningOS chat status (from the controller; no model ran)",
         f"- Provider: {provider}; {conversation}",
+        *config_lines,
         f"- Private research memory: {_research_status(root, state_dir, request)}",
         f"- Semantic index: {_semantic_status(root)}",
         f"- Pending proposal: {_pending_status(state_dir, request, saved)}",
@@ -912,6 +1019,11 @@ def handle_chat(
             ).exists():
                 raise ChatRefusal("The saved conversation is unreadable. Type /reset to start it again.")
             chat_config = load_chat_config(state_dir, request.key)
+            if chat_config.error is not None:
+                raise ChatRefusal(
+                    "Your chat configuration could not be read, so no model was started "
+                    f"({chat_config.error}). Fix or remove the file; /status, /reset and log: still work."
+                )
             if provider is not None:
                 if saved is not None and saved.provider is not None and saved.provider != provider.name:
                     raise ChatRefusal(
@@ -962,7 +1074,8 @@ def handle_chat(
             write_private(schema_path, source_schema.read_bytes())
             expected_thread = chat.thread_id
             sweep_stale_research_views(state_dir)
-            leaf, owner_fd, _research_view = prepare_turn_research_view(
+            prune_turn_logs(state_dir)
+            leaf, owner_fd, research_view = prepare_turn_research_view(
                 root, state_dir, request.key, scope=scope,
             )
             resolved_leaf = leaf.resolve()
@@ -980,8 +1093,23 @@ def handle_chat(
                 argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
             try:
+                shown = set(research_view.allowed_workspaces)
+                if expected_thread is not None and chat.research_workspaces is not None:
+                    earlier = set(chat.research_workspaces) - shown
+                    if earlier:
+                        # #126: the vendor keeps this conversation's history, and with it what
+                        # earlier turns read from these workspaces. This turn's scope no longer
+                        # includes them, so the history must not continue into it.
+                        chat_event(state_dir, request.key, "resume-scope-narrowed", ",".join(sorted(earlier)))
+                        raise ChatRefusal(
+                            "This conversation already used private research from "
+                            + ", ".join(sorted(earlier))
+                            + ", which this message's scope does not include. Start a new chat "
+                            "(or type /reset) so that research does not carry into it."
+                        )
+                recorded = sorted(set(chat.research_workspaces or ()) | shown)
+                prepare_turn = getattr(active_provider, "prepare_turn", None)
                 try:
-                    prepare_turn = getattr(active_provider, "prepare_turn", None)
                     if callable(prepare_turn):
                         # A provider's per-turn folder, and variables only its own process gets
                         # (Claude: the sign-in token, never the controller's preflight).
@@ -993,8 +1121,11 @@ def handle_chat(
                     )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
-                chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now())
-                if expected_thread is None:
+                grew = recorded != (chat.research_workspaces or [])
+                chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now(),
+                               research_workspaces=recorded)
+                if expected_thread is None or grew:
+                    # Recorded before the model runs: an interrupted turn may still have read them.
                     save_map(state_dir, request.key, chat)
                 saw_thread = False
 
@@ -1015,33 +1146,48 @@ def handle_chat(
                 turns = private_directory(state_dir / "turns")
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
                 usage_token = TURN_USAGE.set(None)
+                outcome_token = TURN_OUTCOME.set(None)
                 try:
                     status, answer = run_session_turn(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
                     )
                     usage = TURN_USAGE.get()
+                    outcome = TURN_OUTCOME.get()
                 finally:
+                    TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
+                    with suppress(OSError):
+                        truncate_to_tail(stderr_path, _TURN_LOG_MAX_BYTES)
             finally:
                 cleanup_research_view_leaf(leaf, owner_fd)
                 finish_turn = getattr(active_provider, "finish_turn", None)
                 if turn_scratch is not None and callable(finish_turn):
                     finish_turn(turn_scratch)
             if status != 0:
-                detail = stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
                 return status
             if not saw_thread:
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
+            if outcome is not None and outcome != TURN_COMPLETED:
+                # #115: exit 0 is not completion. Without the provider's terminal event the
+                # answer may be partial, so none is shown and the brief does not advance.
+                chat_event(state_dir, request.key, "turn-incomplete", outcome)
+                print(f"LearningOS: the {active_provider.name} turn did not complete ({outcome}). "
+                      "No answer was kept; send the message again.")
+                return 2
             if usage is not None:
                 usage_scope = getattr(active_provider, "usage_scope", "conversation")
                 record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage,
                                   scope="turn" if usage_scope == "turn" else "conversation")
-            chat = replace(
-                chat, last_brief_inputs=inputs,
-                brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
-            )
+            if answer.strip():
+                # Only a completed turn with an answer advances the brief (#115): after an
+                # answerless turn the next one re-sends what this one tried to establish.
+                chat = replace(
+                    chat, last_brief_inputs=inputs,
+                    brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
+                )
             save_map(state_dir, request.key, chat)
             finish_answer(root, state_dir, request, chat, scope, answer, provider=active_provider)
             return 0

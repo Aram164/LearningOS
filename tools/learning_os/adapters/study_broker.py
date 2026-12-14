@@ -28,7 +28,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from learning_os.adapters import cli_parser, keeper_ingress, research_ingress
-from learning_os.adapters.process_group import terminate_process_group
+from learning_os.adapters.process_group import (
+    OutputLimitExceeded,
+    communicate_bounded,
+    terminate_process_group,
+)
 from learning_os.adapters.seal_parser import (
     SEAL_GUARDS_STDIN_ENV,
     build_seal_parser,
@@ -53,6 +57,7 @@ from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.gateway import KEEPER_CHANNEL
 from learning_os.store.contracts.write_scopes import guard_tool_output_path
 from learning_os.store.materials.reading_cards import valid_session
+from learning_os.store.strict_json import loads_strict
 from learning_os.store.study_fence import (
     MAX_STUDY_JSON_BYTES,
     STUDY_FENCE_CORE_ENV,
@@ -83,6 +88,11 @@ DEFAULT_CLIENT_DEADLINE_S = DEFAULT_LOCK_WAIT_S + DEFAULT_CORE_TIMEOUT_S + 30.0
 #: no legitimate broker answer is larger than the largest request the
 #: server itself accepts.
 DEFAULT_MAX_RESPONSE_BYTES = DEFAULT_MAX_REQUEST_BYTES
+#: Per-stream budgets for one Core child's pipes (#122 RT-02). Stdout carries
+#: the JSON a client receives, so it shares the response budget; stderr is
+#: diagnostics only.
+MAX_CORE_STDOUT_BYTES = DEFAULT_MAX_RESPONSE_BYTES
+MAX_CORE_STDERR_BYTES = 1024 * 1024
 
 
 def _require_private_socket_dir(sock_path: Path) -> None:
@@ -202,7 +212,7 @@ Runner = Callable[
 ]
 
 
-def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+def _terminate_process_group(proc: subprocess.Popen[bytes]) -> None:
     """Terminate an isolated Core process group (shared with the launcher)."""
     terminate_process_group(proc)
 
@@ -215,43 +225,49 @@ def _run_subprocess_bounded(
     *,
     timeout_s: float,
     proc_lock: threading.Lock | None = None,
-    active_procs: set[subprocess.Popen[str]] | None = None,
+    active_procs: set[subprocess.Popen[bytes]] | None = None,
     cancelled_event: threading.Event | None = None,
+    max_stdout: int = MAX_CORE_STDOUT_BYTES,
+    max_stderr: int = MAX_CORE_STDERR_BYTES,
 ) -> tuple[int, str, str]:
-    if proc_lock is not None:
-        with proc_lock:
-            if cancelled_event is not None and cancelled_event.is_set():
-                return 2, "", "study broker: cancelled\n"
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(cwd),
-                env=env,
-                stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=True,
-            )
-            if active_procs is not None:
-                active_procs.add(proc)
-    else:
-        proc = subprocess.Popen(
+    """Run one Core child under a deadline *and* per-stream byte budgets.
+
+    Output is drained as it arrives (``communicate_bounded``), so an
+    oversized stdout or stderr ends the child's whole process group as soon
+    as it crosses its budget, before the host has buffered it (#122 RT-02).
+    """
+
+    def _spawn() -> subprocess.Popen[bytes]:
+        return subprocess.Popen(
             cmd,
             cwd=str(cwd),
             env=env,
             stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
             start_new_session=True,
         )
+
+    if proc_lock is not None:
+        with proc_lock:
+            if cancelled_event is not None and cancelled_event.is_set():
+                return 2, "", "study broker: cancelled\n"
+            proc = _spawn()
+            if active_procs is not None:
+                active_procs.add(proc)
+    else:
+        proc = _spawn()
     try:
         try:
-            out, err = proc.communicate(input=stdin_data, timeout=timeout_s)
+            raw_out, raw_err = communicate_bounded(
+                proc,
+                stdin_data.encode("utf-8") if stdin_data is not None else None,
+                timeout_s=timeout_s,
+                max_stdout=max_stdout,
+                max_stderr=max_stderr,
+            )
         except subprocess.TimeoutExpired:
             _terminate_process_group(proc)
-            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-                proc.communicate(timeout=1.0)
             if cancelled_event is not None and cancelled_event.is_set():
                 return 2, "", "study broker: cancelled\n"
             return (
@@ -259,9 +275,19 @@ def _run_subprocess_bounded(
                 "",
                 f"study broker: core subprocess timed out after {timeout_s:g}s\n",
             )
+        except OutputLimitExceeded as exc:
+            _terminate_process_group(proc)
+            return (
+                2,
+                "",
+                f"study broker: core subprocess {exc.stream} exceeded {exc.limit} bytes; "
+                "the command was stopped\n",
+            )
+        out = raw_out.decode("utf-8", errors="replace")
+        err = raw_err.decode("utf-8", errors="replace")
         if cancelled_event is not None and cancelled_event.is_set():
-            return 2, out or "", (err or "") + "study broker: cancelled\n"
-        return proc.returncode, out or "", err or ""
+            return 2, out, err + "study broker: cancelled\n"
+        return proc.returncode, out, err
     finally:
         if proc_lock is not None and active_procs is not None:
             with proc_lock:
@@ -397,7 +423,7 @@ def _parse_quiet(
 
 def _parse_json_dict(raw_json: str, *, label: str) -> dict[str, object]:
     try:
-        parsed = json.loads(raw_json)
+        parsed = loads_strict(raw_json)
     except ValueError as exc:
         raise WriteRefused(f"study broker: invalid JSON for {label}: {exc}") from exc
     if not isinstance(parsed, dict):
@@ -480,7 +506,7 @@ class StudyBroker:
         self._custom_runner = runner
         self._lock = threading.Lock()
         self._proc_lock = threading.Lock()
-        self._active_procs: set[subprocess.Popen[str]] = set()
+        self._active_procs: set[subprocess.Popen[bytes]] = set()
         self._cancelled_event = threading.Event()
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
@@ -1167,7 +1193,7 @@ def _rewrite_saved_report_stdout(
     client_report_path: Path,
 ) -> str:
     try:
-        parsed = json.loads(stdout_text)
+        parsed = loads_strict(stdout_text)
     except ValueError:
         return stdout_text
     if isinstance(parsed, dict) and isinstance(parsed.get("saved_report"), dict):
@@ -1323,7 +1349,7 @@ class BrokerServer:
             res = _refuse("study broker: empty request")
         else:
             try:
-                parsed = json.loads(raw)
+                parsed = loads_strict(raw)
             except ValueError as exc:
                 res = _refuse(f"study broker: malformed request JSON: {exc}")
             else:
@@ -1420,7 +1446,7 @@ def send_broker_request(
                 "reconcile via request identity, never assume non-commit)",
             ) from exc
     raw = b"".join(chunks).decode("utf-8", errors="strict")
-    decoded = json.loads(raw)
+    decoded = loads_strict(raw)
     if not isinstance(decoded, dict):
         raise ValueError("study broker returned a non-object response")
     return {str(k): v for k, v in decoded.items()}

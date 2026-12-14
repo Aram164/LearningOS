@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import codex_obsidian
 import pytest
+from conftest import route_legacy_turn_through_run
 
 from learning_os.adapters import obsidian_chat
 
@@ -75,7 +76,8 @@ def test_gui_launcher_protocol_and_legacy(mini_repo, tmp_path):
     (root / ".codex/config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     stub = tmp_path / "fake-codex"
-    stub.write_text('#!/bin/sh\ntest -z "$LEARNINGOS_CHAT_REEXEC" || exit 1\ncat\n')
+    stub.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "codex-cli 0.177.4"; exit 0; fi\n'
+                    'test -z "$LEARNINGOS_CHAT_REEXEC" || exit 1\ncat\n')
     stub.chmod(0o700)
     env = {
         "PATH": "/usr/local/bin:/opt/homebrew/bin:" + os.environ["PATH"],
@@ -121,6 +123,7 @@ def test_legacy_prompt_always_uses_read_only_codex(monkeypatch, prompt):
     monkeypatch.setattr(codex_obsidian, "codex_binary", lambda: "/fake/codex")
     monkeypatch.setattr(obsidian_chat.subprocess, "run",
                         lambda cmd, **kwargs: calls.append((cmd, kwargs)) or Result())
+    route_legacy_turn_through_run(monkeypatch)
     assert codex_obsidian.main([prompt]) == 0
     assert len(calls) == 1
     cmd, kwargs = calls[0]

@@ -19,6 +19,8 @@ class StubLog:
     def __init__(self, steps: list[dict[str, object]]) -> None:
         self.steps = list(steps)
         self.requests: list[dict[str, object]] = []
+        #: Each Messages request's ``authorization`` header, kept apart from the bodies (#125).
+        self.authorizations: list[str] = []
         self.lock = threading.Lock()
 
     def next_step(self) -> dict[str, object]:
@@ -80,6 +82,7 @@ def _handler(log: StubLog) -> type[BaseHTTPRequestHandler]:
             step = log.next_step() if main_loop else {"text": "OK"}
             with log.lock:
                 log.requests.append({"path": self.path, "main_loop": main_loop, "body": body})
+                log.authorizations.append(self.headers.get("authorization") or "")
                 Handler.counter += 1
                 number = Handler.counter
             if "tool" in step:

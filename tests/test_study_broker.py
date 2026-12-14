@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -2173,3 +2174,91 @@ def test_write_local_output_file_exclusive_refuses_overwrite(tmp_path: Path) -> 
             str(target), "second\n", exclusive=True, scratch_dir=tmp_path,
         )
     assert target.read_text(encoding="utf-8") == "first\n"
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_core_child_output_is_bounded_while_it_is_collected(stream: str, tmp_path: Path) -> None:
+    """#122 RT-02: a child that floods a pipe is stopped when it crosses the
+    stream's budget, not after its whole output sits in host memory, and its
+    process group (a sleeping grandchild included) ends with it."""
+    from learning_os.adapters.study_broker import _run_subprocess_bounded
+
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        "import os, subprocess, sys, time\n"
+        f"child = subprocess.Popen(['sleep', '120'])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+        f"out = getattr(sys, {stream!r}).buffer\n"
+        "for _ in range(64):\n"
+        "    out.write(b'x' * 65536); out.flush()\n"
+        "time.sleep(120)\n"
+    )
+    started = time.monotonic()
+    code, out, err = _run_subprocess_bounded(
+        [sys.executable, "-c", script], tmp_path, dict(os.environ), None,
+        timeout_s=60, max_stdout=256 * 1024, max_stderr=256 * 1024,
+    )
+    assert time.monotonic() - started < 30
+    assert code == 2 and out == ""
+    assert f"{stream} exceeded {256 * 1024} bytes" in err
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(grandchild, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(grandchild, signal.SIGKILL)
+        pytest.fail("the flooding child's process group survived the overflow")
+
+
+def test_core_child_within_budget_round_trips_stdin_and_both_streams(tmp_path: Path) -> None:
+    from learning_os.adapters.study_broker import _run_subprocess_bounded
+
+    payload = "é" * 300_000  # larger than one pipe buffer, multi-byte UTF-8
+    script = "import sys; data = sys.stdin.read(); sys.stdout.write(data); sys.stderr.write('note')"
+    code, out, err = _run_subprocess_bounded(
+        [sys.executable, "-c", script], tmp_path, dict(os.environ), payload, timeout_s=60,
+    )
+    assert (code, out, err) == (0, payload, "note")
+
+
+def test_strict_json_refuses_duplicate_keys_and_non_finite_numbers() -> None:
+    """#123: one decoder for trust boundaries; duplicates are malformed, not last-wins."""
+    from learning_os.store.strict_json import StrictJSONError, loads_strict
+
+    assert loads_strict(b'{"a": [1, {"b": 2}]}') == {"a": [1, {"b": 2}]}
+    for document in ('{"capability": "x", "capability": "y"}', '{"a": {"session_id": 1, "session_id": 2}}',
+                     '{"n": NaN}', '{"n": -Infinity}', "{", b"\xff"):
+        with pytest.raises(StrictJSONError):
+            loads_strict(document)
+    assert issubclass(StrictJSONError, ValueError)
+
+
+@pytest.mark.parametrize("module", ["research_ingress", "keeper_ingress"])
+def test_ingress_refuses_duplicate_key_requests(module: str) -> None:
+    """#123: broker ingress decodes its request strictly (identity, type keys)."""
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    probe = (f"from learning_os.adapters import {module} as m; "
+             "request, error = m._read_request(); print(error)")
+    for document in ('{"token": "a", "token": "b", "tool": "x"}', '{"type": "a", "type": "b"}'):
+        result = subprocess.run(
+            [sys.executable, "-c", probe], input=document, capture_output=True, text=True,
+            env={**os.environ, "PYTHONPATH": str(tools)}, timeout=60, check=True,
+        )
+        assert result.stdout.strip() == "the request is not JSON", result
+
+
+def test_gateway_structured_input_refuses_duplicate_keys(tmp_path: Path) -> None:
+    """#123: a JSON capability envelope or input with a duplicated key is refused."""
+    from learning_os.app.gateway import read_structured_file
+    from learning_os.domain.failures import WriteRefused
+
+    path = tmp_path / "envelope.json"
+    path.write_text('{"capability": "note.create", "capability": "capture.create"}', encoding="utf-8")
+    with pytest.raises(WriteRefused, match="duplicate JSON object key"):
+        read_structured_file(str(path))
+    path.write_text('{"capability": "note.create"}', encoding="utf-8")
+    assert read_structured_file(str(path)) == {"capability": "note.create"}

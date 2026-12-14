@@ -22,7 +22,10 @@ with Path(os.environ["FAKE_CLAUDE_LOG"]).open("a", encoding="utf-8") as log:
     log.write(json.dumps({
         "argv": argv,
         "stdin": sys.stdin.read(),
-        "token_present": bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")),
+        "token_in_env": "CLAUDE_CODE_OAUTH_TOKEN" in os.environ,
+        # #125: the token arrives in the inherited pipe the environment names.
+        "piped_token": (os.read(int(os.environ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]), 4097).decode()
+                        if "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" in os.environ else None),
         "scratch": scratch,
         "scratch_mode": scratch_mode,
         "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),

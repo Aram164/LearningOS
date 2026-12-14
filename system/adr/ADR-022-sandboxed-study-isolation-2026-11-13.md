@@ -180,9 +180,14 @@ release certification.
        `~/.config/learningos/claude_study_token` (regular file, not a symlink,
        owned by the user, mode `0600`, inside a `0700` directory). For Claude
        launches only, the unsandboxed launcher reads it (`O_NOFOLLOW |
-       O_NONBLOCK`) and passes it as `CLAUDE_CODE_OAUTH_TOKEN`, replacing any
-       host value; missing or invalid files fail closed with exit 2 before a
-       study home or reading-memory session exists.
+       O_NONBLOCK`) and hands it over through an inherited pipe named by
+       `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (amended 2026-12-14, #125:
+       as `CLAUDE_CODE_OAUTH_TOKEN` it stayed readable in the `claude`
+       process's start-up environment through `sysctl(KERN_PROCARGS2)` to
+       every tool child, inside the Seatbelt too); a host
+       `CLAUDE_CODE_OAUTH_TOKEN` is still dropped. Missing or invalid files
+       fail closed with exit 2 before a study home or reading-memory session
+       exists.
      - **File protection:** `~/.config/learningos` is read- and write-denied in
        every launch (`claude`, `codex`, `agy`, `gemini`, `--cmd`).
      - **No fallback to shared login:** `CLAUDE_SECURESTORAGE_CONFIG_DIR` is
@@ -191,8 +196,10 @@ release certification.
        an env token carries no refresh token (no refresh lock taken) and on a
        401 adopts a stored `claudeAiOauth` only when one exists at that item;
        keeping the item nonexistent prevents quietly borrowing Aram's
-       interactive login. The study agent can still read
-       `CLAUDE_CODE_OAUTH_TOKEN` from its own environment while running.
+       interactive login. Claude Code reads the pipe once and caches the
+       token; the study agent finds neither the token nor the drained pipe in
+       its tool children or in the `claude` process's environment
+       (`tests/test_claude_token_delivery.py`, amended 2026-12-14).
    - **Other runtimes' shared logins and keychains stay writable.**
      - Codex writes the real `~/.codex/auth.json` through the home's link
        because refresh tokens rotate and a private copy would log other Codex

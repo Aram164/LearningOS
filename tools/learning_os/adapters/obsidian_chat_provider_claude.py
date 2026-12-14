@@ -18,7 +18,10 @@ sandbox, configured inline with ``--settings`` (``claude_settings``):
 ``CLAUDE.md`` out; ``--strict-mcp-config`` with no MCP config keeps MCP servers out.
 
 The token reaches only the ``claude`` process (``prepare_turn``), never the controller's own
-preflight, and Claude Code removes it from every ``Bash`` command it runs.
+preflight, and never through the environment: an inherited pipe named by
+``CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR`` carries it (#125). Claude Code removes an environment
+token from every ``Bash`` command it runs, but its own start-up environment stays readable to
+those commands through ``sysctl(KERN_PROCARGS2)``, sandbox or not; the drained pipe leaves nothing.
 
 The settings' meaning was read from and probed on Claude Code 2.1.283 (zero-credit kit:
 ``tests/test_obsidian_chat_claude_sandbox.py`` runs the real binary against a local stand-in
@@ -30,19 +33,24 @@ from __future__ import annotations
 import json
 import os
 import pwd
-import selectors
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import IO, TypeGuard
 
-from learning_os.adapters.claude_token import read_claude_study_token
+from learning_os.adapters.claude_token import (
+    CLAUDE_TOKEN_FD_ENV,
+    read_claude_study_token,
+    token_pipe,
+)
 from learning_os.adapters.obsidian_chat_core import ChatRefusal, private_directory
 from learning_os.adapters.obsidian_chat_provider import (
+    TURN_COMPLETED,
+    TURN_OUTCOME,
     TURN_TIMEOUT,
     TURN_USAGE,
     UUID_RE,
@@ -50,6 +58,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfigError,
     extra_read_paths,
     normalize_structured_answer,
+    read_jsonl_events,
     reported_usage,
 )
 
@@ -68,6 +77,8 @@ _SCRATCH_PARENT = Path("/private/tmp") if sys.platform == "darwin" else Path("/t
 _SYSTEM_READ_ROOTS = ("/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
 _DENIED_CREDENTIAL_ENV = (CLAUDE_TOKEN_ENV, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
+#: Each prepared turn's token pipe (read end), by scratch folder, until ``finish_turn`` closes it.
+_TURN_TOKEN_FDS: dict[str, int] = {}
 _MAX_LINE = 8 * 1024 * 1024
 
 
@@ -127,6 +138,7 @@ def claude_version(binary: str, env: dict[str, str]) -> str:
         return cached
     try:
         proc = subprocess.run([resolved, "--version"], capture_output=True, text=True, env=env,
+                              stdin=subprocess.DEVNULL,
                               timeout=30, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ProviderConfigError(f"Claude Code did not report its version ({exc}).") from exc
@@ -281,40 +293,33 @@ def read_claude_events(
     The session id comes from the ``system``/``init`` event; every later event must carry the same
     id. The answer is the final ``result`` event's ``structured_output``; a turn without one (an
     error, or exhausted structured-output retries) returns ``""``, which the controller reports.
+    The ``result`` event is Claude Code's terminal event: a stream that ends without it is an
+    incomplete turn (``TURN_OUTCOME``, #115).
     """
-    partial = b""
     answer = ""
     session: str | None = None
-    with selectors.DefaultSelector() as selector:
-        selector.register(stdout, selectors.EVENT_READ)
-        while selector.select(max(0, deadline - time.monotonic())):
-            data = os.read(stdout.fileno(), 65_536)
-            if not data:
-                return answer
-            lines = (partial + data).split(b"\n")
-            partial = lines.pop()
-            if len(partial) > _MAX_LINE or time.monotonic() >= deadline:
-                break
-            for line in lines:
-                try:
-                    event: object = json.loads(line)
-                except (ValueError, RecursionError):
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                kind = event.get("type")
-                if kind == "system" and event.get("subtype") == "init" and session is None:
-                    on_session(event.get("session_id"))
-                    session = event.get("session_id") if isinstance(event.get("session_id"), str) else None
-                    continue
-                if session is not None and "session_id" in event and event.get("session_id") != session:
-                    on_session(event.get("session_id"))
-                if kind == "result":
-                    usage = reported_usage(event.get("usage"))
-                    if usage is not None:
-                        TURN_USAGE.set(usage)
-                    answer = _structured_answer(event)
-    raise subprocess.TimeoutExpired("claude", timeout)
+    finished = False
+
+    def on_event(event: dict[str, object]) -> None:
+        nonlocal answer, session, finished
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init" and session is None:
+            on_session(event.get("session_id"))
+            raw_session = event.get("session_id")
+            session = raw_session if isinstance(raw_session, str) else None
+            return
+        if session is not None and "session_id" in event and event.get("session_id") != session:
+            on_session(event.get("session_id"))
+        if kind == "result":
+            finished = True
+            usage = reported_usage(event.get("usage"))
+            if usage is not None:
+                TURN_USAGE.set(usage)
+            answer = _structured_answer(event)
+
+    read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
+    TURN_OUTCOME.set(TURN_COMPLETED if finished else "Claude Code ended its output before its result event")
+    return answer
 
 
 class ClaudeProvider:
@@ -342,10 +347,20 @@ class ClaudeProvider:
         except ValueError as exc:
             raise ProviderConfigError(str(exc)) from exc
         scratch = create_turn_scratch()
-        return scratch, {CLAUDE_TOKEN_ENV: token, "CLAUDE_CODE_TMPDIR": str(scratch)}
+        try:
+            token_fd = token_pipe(token)
+        except (OSError, ValueError) as exc:
+            remove_turn_scratch(scratch)
+            raise ProviderConfigError(f"Claude chat refused: the sign-in token could not be handed over ({exc})") from exc
+        _TURN_TOKEN_FDS[str(scratch)] = token_fd
+        return scratch, {CLAUDE_TOKEN_FD_ENV: str(token_fd), "CLAUDE_CODE_TMPDIR": str(scratch)}
 
     def finish_turn(self, scratch: Path) -> None:
-        """Remove the turn's folder once its process group is gone."""
+        """Close the turn's token pipe, and remove its folder once its process group is gone."""
+        token_fd = _TURN_TOKEN_FDS.pop(str(scratch), None)
+        if token_fd is not None:
+            with suppress(OSError):
+                os.close(token_fd)
         remove_turn_scratch(scratch)
 
     def build_argv(

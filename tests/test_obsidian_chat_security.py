@@ -3,18 +3,21 @@
 import ctypes
 import io
 import json
+import os
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
 import codex_obsidian
 import pytest
+from conftest import route_legacy_turn_through_run
 from repo_builders import add_curriculum
 
 from learning_os.adapters import (
@@ -83,6 +86,7 @@ def _record_fake_codex(monkeypatch, *, result=0):
         return result, "Answer"
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", run)
+    route_legacy_turn_through_run(monkeypatch)
     monkeypatch.setattr(obsidian_chat, "run_session_turn", run_session)
     monkeypatch.setattr(obsidian_chat, "gateway_result", lambda *args: (2, {"error": {"message": "refused"}}))
     return calls
@@ -174,6 +178,7 @@ def test_canonical_change_is_reported_on_exit_0_and_exit_1(
         return run(argv, **kwargs)
 
     monkeypatch.setattr(obsidian_chat.subprocess, "run", record)
+    route_legacy_turn_through_run(monkeypatch)
     config = mini_repo / ".codex"
     config.mkdir(exist_ok=True)
     (config / "config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
@@ -197,19 +202,62 @@ def test_interrupted_model_turn_still_checks_tree(monkeypatch, tmp_path, interru
         calls.append(root)
         return {}
 
-    def interrupted(argv, **kwargs):
+    children = []
+
+    def interrupted(proc, _stdin, **kwargs):
+        children.append(proc)
         if interruption == "timeout":
-            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            raise subprocess.TimeoutExpired(proc.args, kwargs["timeout_s"])
         if interruption == "terminate":
             signal.raise_signal(signal.SIGTERM)
         raise KeyboardInterrupt
 
     previous_handler = signal.getsignal(signal.SIGTERM)
     monkeypatch.setattr(obsidian_chat, "snapshot_tree", snapshot)
-    monkeypatch.setattr(obsidian_chat.subprocess, "run", interrupted)
-    assert obsidian_chat.run_model_turn(tmp_path, ["fake-codex"], "explain") == expected
+    monkeypatch.setattr(obsidian_chat, "communicate_bounded", interrupted)
+    sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+    assert obsidian_chat.run_model_turn(tmp_path, sleeper, "explain", dict(os.environ)) == expected
     assert calls == [tmp_path, tmp_path]
     assert signal.getsignal(signal.SIGTERM) is previous_handler
+    # #124: the interrupted child's process group ended with the turn.
+    assert len(children) == 1 and children[0].returncode is not None
+
+
+def test_legacy_model_turn_ends_descendants_and_bounds_output(monkeypatch, tmp_path, capsys):
+    """#124: the one-shot path supervises its child like protocol turns. A
+    descendant left behind by a leader that exits normally ends with the turn;
+    an oversized stdout stops the turn; stderr is shown redacted and bounded."""
+    monkeypatch.setattr(obsidian_chat, "snapshot_tree", lambda _root: {})
+    pid_file = tmp_path / "descendant.pid"
+    leaves_one = [sys.executable, "-c", (
+        "import subprocess, sys\n"
+        "child = subprocess.Popen(['sleep', '60'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+        "sys.stderr.write('auth failed for sk-ant-oat01-' + 'Z' * 40 + '\\n')\n"
+        "print('the answer')\n"
+    )]
+    assert obsidian_chat.run_model_turn(tmp_path, leaves_one, "explain", dict(os.environ)) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "the answer\n"
+    assert "sk-ant-oat01" not in captured.err and "[redacted]" in captured.err
+    descendant = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(descendant, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(descendant, signal.SIGKILL)
+        pytest.fail("a descendant outlived the legacy model turn")
+
+    monkeypatch.setattr(obsidian_chat, "_LEGACY_MAX_STDOUT", 64 * 1024)
+    flood = [sys.executable, "-c", "import sys, time; sys.stdout.write('x' * 10**6); sys.stdout.flush(); time.sleep(30)"]
+    started = time.monotonic()
+    assert obsidian_chat.run_model_turn(tmp_path, flood, "explain", dict(os.environ)) == 2
+    assert time.monotonic() - started < 15
+    assert "stdout exceeded 65536 bytes" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("fail_before", [True, False])
@@ -517,3 +565,74 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
     finally:
         shutil.rmtree(priv_tmp_dir, ignore_errors=True)
         shutil.rmtree(priv_var_dir, ignore_errors=True)
+
+
+def test_provider_error_detail_is_a_redacted_bounded_tail(tmp_path):
+    """#116: a failed turn's stderr is read from its end only, and credentials
+    in it (the turn's own token values and common token shapes) are masked."""
+    token = "sk-ant-oat01-" + "Q" * 60
+    log = tmp_path / "1-x.stderr.txt"
+    with log.open("wb") as stream:
+        stream.write(b"noise\n" * 2_000_000)  # ~12 MB the controller must not read whole
+        stream.write(f"401 for token {token}\nAuthorization: Bearer abcdefghijklmnopqrstuv\n".encode())
+        stream.write(b'{"api_key": "plain-secret-value"}\n')
+    env = {"CLAUDE_CODE_OAUTH_TOKEN": token}
+    detail = obsidian_chat.provider_error_detail(log, env)
+    assert len(detail) <= 2000 and detail.endswith("}\n")
+    assert token not in detail and "[CLAUDE_CODE_OAUTH_TOKEN redacted]" in detail
+    assert "abcdefghijklmnopqrstuv" not in detail and "plain-secret-value" not in detail
+    assert obsidian_chat.provider_error_detail(tmp_path / "missing", env) == ""
+
+
+def test_turn_logs_are_truncated_and_pruned(tmp_path):
+    """#116: each turn keeps at most the tail of its stderr, and turns/ keeps a
+    bounded number of recent logs per chat."""
+    from learning_os.adapters.process_group import truncate_to_tail
+
+    log = tmp_path / "big.stderr.txt"
+    log.write_bytes(b"a" * 1000 + b"END")
+    truncate_to_tail(log, 10)
+    assert log.read_bytes() == b"aaaaaaaEND"
+    state = tmp_path / "state"
+    chat = state / "turns" / "chat-key"
+    chat.mkdir(parents=True)
+    now = time.time()
+    for index in range(30):
+        path = chat / f"{index}-x.stderr.txt"
+        path.write_text("x")
+        os.utime(path, (now - index, now - index))
+    stale = chat / "old.stderr.txt"
+    stale.write_text("x")
+    os.utime(stale, (now - 30 * 86400, now - 30 * 86400))
+    unrelated = chat / "notes.txt"
+    unrelated.write_text("kept")
+    obsidian_chat.prune_turn_logs(state)
+    kept = sorted(p.name for p in chat.iterdir())
+    assert "notes.txt" in kept and "old.stderr.txt" not in kept
+    assert sorted(kept) == sorted(["notes.txt", *(f"{i}-x.stderr.txt" for i in range(20))])
+
+
+def test_private_artifact_reads_are_bounded(tmp_path):
+    """#127 H-06: a verified private artifact larger than its caller's bound is refused."""
+    from learning_os.adapters.obsidian_chat_core import read_verified_private_file
+
+    path = tmp_path / "artifact.json"
+    path.write_bytes(b"x" * 4096)
+    path.chmod(0o600)
+    assert len(read_verified_private_file(path)) == 4096
+    assert len(read_verified_private_file(path, max_bytes=4096)) == 4096
+    with pytest.raises(ValueError, match="exceeds 4095 bytes"):
+        read_verified_private_file(path, max_bytes=4095)
+
+
+def test_chat_protocol_request_refuses_duplicate_keys():
+    """#123: the chat protocol request is decoded strictly at its boundary."""
+    from learning_os.adapters.obsidian_chat_core import ChatRequestError, read_request
+
+    a, b, nonce = "a" * 8, "b" * 8, "n" * 43
+    document = (
+        f'{{"protocol": "{PROTOCOL}", "chat_id": "{a}", "chat_id": "{b}", "resume": false, '
+        f'"nonce": "{nonce}", "user_message": "hi", "context": {{}}}}'
+    )
+    with pytest.raises(ChatRequestError):
+        read_request(io.BytesIO(document.encode()), root=Path.cwd())

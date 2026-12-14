@@ -15,6 +15,7 @@ from uuid import uuid4
 import codex_obsidian
 import pytest
 import yaml
+from conftest import route_legacy_turn_through_run
 from repo_builders import add_curriculum
 
 from learning_os.adapters import obsidian_chat, obsidian_chat_core, obsidian_chat_provider
@@ -216,17 +217,20 @@ def test_config_v1_v2_and_codex_fallback(mini_repo, tmp_path, monkeypatch, capsy
     assert handle_chat(root, _request(root, "log: still offline", chat_id=str(uuid4()))) == 0
     assert "Logged to your inbox:" in capsys.readouterr().out
 
-    # Invalid v2 config logs config-refused and falls back safely
-    for bad in [
-        {"schema": "learningos-chat-config/2", "provider": "unknown"},
-        {"schema": "learningos-chat-config/2", "providers": {"codex": {"model": "", "effort": "high"}}},
-        {"schema": "learningos-chat-config/2", "providers": {"codex": {"model": "m", "effort": "bogus"}}},
-        {"schema": "learningos-chat-config/2", "extra": 1},
-    ]:
-        (state / "config.json").write_text(json.dumps(bad))
-        fallback = load_chat_config(state, "bad-key")
-        assert fallback.provider == "codex" and fallback.web_search is False and fallback.providers == {}
-    assert (state / "log.jsonl").read_text().count("config-refused") == 4
+    # #119: an invalid config logs config-refused and carries its reason, never a silent default
+    bad_documents = [
+        json.dumps({"schema": "learningos-chat-config/2", "provider": "unknown"}),
+        json.dumps({"schema": "learningos-chat-config/2", "providers": {"codex": {"model": "", "effort": "high"}}}),
+        json.dumps({"schema": "learningos-chat-config/2", "providers": {"codex": {"model": "m", "effort": "bogus"}}}),
+        json.dumps({"schema": "learningos-chat-config/2", "extra": 1}),
+        '{"schema": "learningos-chat-config/2", "provider": "claude", "provider": "codex"}',
+    ]
+    for bad in bad_documents:
+        (state / "config.json").write_text(bad)
+        refused = load_chat_config(state, "bad-key")
+        assert refused.error is not None and "could not be used" in refused.error, bad
+    assert "duplicate JSON object key" in refused.error
+    assert (state / "log.jsonl").read_text().count("config-refused") == len(bad_documents)
 
 
 def test_use_command_refusals_persistence_and_reset_fallback(mini_repo, tmp_path, monkeypatch, capsys):
@@ -459,6 +463,7 @@ def test_legacy_cli_mode_uses_registry_and_config_v2(mini_repo, tmp_path, monkey
         obsidian_chat.subprocess, "run",
         lambda cmd, **_kw: calls.append(cmd) or SimpleNamespace(returncode=0, stdout="ok", stderr=""),
     )
+    route_legacy_turn_through_run(monkeypatch)
     (state / "config.json").write_text(json.dumps({
         "schema": "learningos-chat-config/2",
         "provider": "codex",
@@ -566,3 +571,81 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     assert handle_chat(root, _request(root, "After reset", resume=True, chat_id=legacy_cid)) == 0
     assert "Switched after reset" in capsys.readouterr().out
     assert seen_providers == ["codex", "codex", "alt"]
+
+
+def test_malformed_config_refuses_model_turns_but_not_controller_commands(
+    mini_repo, tmp_path, monkeypatch, capsys,
+):
+    """#119: a config that cannot be read never routes a turn to the default
+    provider. No model starts; /status explains why; /reset and log: still work;
+    an absent file keeps the documented default."""
+    root, state = _setup_vault(mini_repo, tmp_path, monkeypatch)
+    launched: list[object] = []
+
+    def must_not_run(*args, **kwargs):
+        launched.append(args)
+        raise AssertionError("a model turn started on a refused configuration")
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", must_not_run)
+    state.mkdir(mode=0o700, exist_ok=True)
+    (state / "config.json").write_text('{"schema": "learningos-chat-config/2", "provider": "claude",')
+    chat_id = str(uuid4())
+    assert handle_chat(root, _request(root, "Explain", chat_id=chat_id), lambda: "/fake/codex") == 0
+    out = capsys.readouterr().out
+    assert "chat configuration could not be read" in out and launched == []
+    assert handle_chat(root, _request(root, "/status", chat_id=chat_id)) == 0
+    assert "Chat configuration: refused" in capsys.readouterr().out
+    assert handle_chat(root, _request(root, "/reset", chat_id=chat_id)) == 0
+    assert "Reset." in capsys.readouterr().out
+    assert handle_chat(root, _request(root, "log: config is broken", chat_id=str(uuid4()))) == 0
+    assert "Logged to your inbox:" in capsys.readouterr().out
+    (state / "config.json").unlink()
+    assert load_chat_config(state, "absent").error is None
+    assert load_chat_config(state, "absent").provider == "codex"
+
+
+def _version_stub(tmp_path: Path, output: str, *, code: int = 0) -> Path:
+    stub = tmp_path / f"codex-{abs(hash(output)) % 10**8}"
+    stub.write_text(f"#!/bin/sh\nprintf '%s\\n' {json.dumps(output)}\nexit {code}\n")
+    stub.chmod(0o700)
+    return stub
+
+
+@pytest.mark.real_codex_version
+def test_codex_turns_refuse_unverified_executables(tmp_path):
+    """#113: the Codex chat admits only builds whose sandbox flags were verified,
+    as the Claude chat does; anything that does not report a version is refused."""
+    from learning_os.adapters.obsidian_chat_provider import (
+        CODEX_VERIFIED_VERSIONS,
+        ProviderConfigError,
+        codex_env,
+    )
+
+    assert CODEX_VERIFIED_VERSIONS == frozenset({"0.177.4"})
+    env = codex_env(str(_version_stub(tmp_path, "codex-cli 0.177.4")))
+    assert set(env) >= {"HOME", "PATH"}
+    for output, code, refusal in (
+        ("codex-cli 0.178.0", 0, "Codex 0.178.0 is not verified"),
+        ("codex 0.177.4", 0, "did not report its version"),
+        ("codex-cli 0.177.4", 3, "did not report its version"),
+    ):
+        with pytest.raises(ProviderConfigError, match=refusal):
+            codex_env(str(_version_stub(tmp_path, output, code=code)))
+    with pytest.raises(ProviderConfigError, match="not readable"):
+        codex_env(str(tmp_path / "missing-codex"))
+
+
+@pytest.mark.real_codex_version
+def test_unverified_codex_refuses_the_turn_but_not_controller_commands(
+    mini_repo, tmp_path, monkeypatch, capsys,
+):
+    root, _state = _setup_vault(mini_repo, tmp_path, monkeypatch)
+    newer = str(_version_stub(tmp_path, "codex-cli 9.9.9"))
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", lambda *a, **k: pytest.fail("model started"))
+    chat_id = str(uuid4())
+    assert handle_chat(root, _request(root, "Explain", chat_id=chat_id), lambda: newer) == 0
+    assert "Codex 9.9.9 is not verified" in capsys.readouterr().out
+    assert handle_chat(root, _request(root, "/status", chat_id=chat_id), lambda: newer) == 0
+    assert "no model ran" in capsys.readouterr().out
+    assert handle_chat(root, _request(root, "log: version gate", chat_id=chat_id), lambda: newer) == 0
+    assert "Logged to your inbox:" in capsys.readouterr().out

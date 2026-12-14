@@ -182,6 +182,7 @@
    "tests/test_c1e_backup_symlinked_subtree.py",
    "tests/test_c1e_coordination_no_reflow.py",
    "tests/test_capability_dispatch.py",
+   "tests/test_claude_token_delivery.py",
    "tests/test_cli.py",
    "tests/test_compact_module_plan_revision.py",
    "tests/test_curriculum_v2.py",

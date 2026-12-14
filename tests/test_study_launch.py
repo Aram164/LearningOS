@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -519,23 +520,26 @@ def test_child_env_points_runtimes_at_their_study_homes(tmp_path: Path) -> None:
     scratch = tmp_path / "scratch"
     home = tmp_path / "home"
 
-    def env_for(runtime: str | None, *, claude_token: str | None = None) -> dict[str, str]:
+    def env_for(runtime: str | None, *, claude_token_fd: int | None = None) -> dict[str, str]:
         return study_launch._build_child_env(
             host, runtime=runtime, sock_path=tmp_path / "gate.sock", session_id=S1,
             scratch_dir=scratch, child_cwd=tmp_path,
             runtime_env=(
-                study_launch.runtime_home_env(runtime, home, scratch, claude_token=claude_token)
+                study_launch.runtime_home_env(runtime, home, scratch, claude_token_fd=claude_token_fd)
                 if runtime
                 else None
             ),
         )
 
-    claude = env_for("claude", claude_token="study-tok")
+    claude = env_for("claude", claude_token_fd=7)
     assert claude["CLAUDE_CONFIG_DIR"] == str(home)
     # Unset, not empty: secure storage resolves to this home's own item, which
     # does not exist, so a 401 never borrows Aram's shared login.
     assert "CLAUDE_SECURESTORAGE_CONFIG_DIR" not in claude
-    assert claude["CLAUDE_CODE_OAUTH_TOKEN"] == "study-tok"
+    # #125: the token travels in an inherited pipe; the environment names only its descriptor,
+    # and a host CLAUDE_CODE_OAUTH_TOKEN never passes.
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in claude
+    assert claude["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"] == "7"
     assert claude["CLAUDE_CODE_TMPDIR"] == str(scratch) == claude["TMPDIR"]
     # The sandbox refuses writes to the install folder; an update can only fail.
     assert claude["DISABLE_AUTOUPDATER"] == "1"
@@ -1951,7 +1955,8 @@ assert Path(os.path.realpath(os.getcwd())) == Path({str(real_core)!r}), os.getcw
 config_dir = Path(os.environ["CLAUDE_CONFIG_DIR"])
 assert config_dir.parent.parent.parent == Path({str(Path(os.path.realpath(tmp_path)) / "home" / ".local/state/learningos/study-runtimes")!r}), config_dir
 assert "CLAUDE_SECURESTORAGE_CONFIG_DIR" not in os.environ
-assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-fake-study-token"
+assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
+assert os.read(int(os.environ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]), 4097) == b"sk-ant-oat01-fake-study-token"
 assert os.environ["CLAUDE_CODE_TMPDIR"] == os.environ["LOS_SCRATCH_DIR"]
 idx = sys.argv.index("--settings")
 settings_path = Path(sys.argv[idx + 1])
@@ -2892,13 +2897,15 @@ def test_seatbelt_runtime_homes_and_real_home_rules(
                 "CLAUDE_CONFIG_DIR",
                 "CLAUDE_SECURESTORAGE_CONFIG_DIR",
                 "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
                 "CLAUDE_CODE_TMPDIR",
                 "CODEX_HOME",
             ],
         })
         assert claude["env:CLAUDE_CONFIG_DIR"] == str(homes["claude"])
         assert claude["env:CLAUDE_SECURESTORAGE_CONFIG_DIR"] is None
-        assert claude["env:CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-fake-study-token"
+        assert claude["env:CLAUDE_CODE_OAUTH_TOKEN"] is None
+        assert (claude["env:CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"] or "").isdigit()
         assert claude["env:CLAUDE_CODE_TMPDIR"] == claude["env:LOS_SCRATCH_DIR"]
         assert claude["env:CODEX_HOME"] is None
         for key in ("home_transcript", "home_shell_snapshot", "home_global_config", "scratch_tmp_root"):
@@ -2991,7 +2998,8 @@ import json, os, sys
 from pathlib import Path
 home = Path(os.environ["CLAUDE_CONFIG_DIR"])
 assert "CLAUDE_SECURESTORAGE_CONFIG_DIR" not in os.environ
-assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-fake-study-token"
+assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
+assert os.read(int(os.environ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]), 4097) == b"sk-ant-oat01-fake-study-token"
 trust = json.loads((home / ".claude.json").read_text())["projects"]
 assert trust[{str(real_core)!r}]["hasTrustDialogAccepted"] is True
 args = sys.argv[1:]
@@ -3190,3 +3198,38 @@ def test_launcher_child_starts_in_new_session_for_group_cleanup() -> None:
     source = inspect.getsource(study_launch.launch_study)
     assert "start_new_session=True" in source
     assert "os.killpg" in source
+
+
+def test_descendants_end_when_the_launcher_child_exits_first(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#122 RT-01: the leader exiting normally does not end the session's
+    process group. A background descendant it left behind must not outlive
+    launch_study."""
+    core = _make_study_world(mini_repo)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    # Stand-in for sandbox-exec: drop "-f PROFILE" and run the command as is.
+    fake_sandbox = tmp_path / "fake-sandbox-exec"
+    fake_sandbox.write_text('#!/bin/sh\nshift 2\nexec "$@"\n', encoding="utf-8")
+    fake_sandbox.chmod(0o755)
+    pid_file = tmp_path / "descendant.pid"
+    script = f"sleep 120 & echo $! > {shlex.quote(str(pid_file))}; exit 0"
+    rc = study_launch.launch_study(
+        core_root=core, command=["/bin/sh", "-c", script], session_id=S1,
+        sandbox_exec=fake_sandbox, platform="darwin",
+    )
+    assert rc == 0
+    descendant = int(pid_file.read_text(encoding="utf-8").strip())
+    deadline = time.monotonic() + 10
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(descendant, 0)
+        except ProcessLookupError:
+            alive = False
+        else:
+            time.sleep(0.05)
+    if alive:
+        os.kill(descendant, signal.SIGKILL)
+    assert not alive, "a background descendant survived the launcher's normal exit"

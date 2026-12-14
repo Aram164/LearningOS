@@ -23,6 +23,7 @@ from typing import cast
 
 from learning_os.store.contracts.gateway import research_broker_context
 from learning_os.store.materials.research_store import valid_session_id
+from learning_os.store.strict_json import loads_strict
 
 MODULE = "learning_os.adapters.research_ingress"
 HANDSHAKE_ENV = "LOS_RESEARCH_INGRESS_SHA256"
@@ -78,8 +79,8 @@ def _read_request() -> tuple[dict[str, object] | None, str | None]:
     if len(raw) > MAX_REQUEST_BYTES:
         return None, "the request is larger than a research ingress request can be"
     try:
-        request: object = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        request: object = loads_strict(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
         return None, "the request is not JSON"
     if not isinstance(request, dict):
         return None, "the request is not a JSON object"

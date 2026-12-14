@@ -23,12 +23,36 @@ from claude_stub_api import StubLog, stub_messages_api
 from repo_builders import add_curriculum
 
 from learning_os.adapters import obsidian_chat_provider_claude as claude
+from learning_os.adapters.claude_token import inherited_token_fds
 from learning_os.adapters.obsidian_chat_core import process_sandbox_status
 
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = REPO / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
 TOKEN = "sk-ant-oat01-KIT-DUMMY-TOKEN-0000"
 ANSWER = {"answer_markdown": "kit done", "proposal": None}
+#: #125: walks the ancestors of the probing shell and reads each one's start-up arguments and
+#: environment the way ``ps eww`` does (``sysctl(KERN_PROCARGS2)``). The needle is the kit's dummy
+#: token, built at run time, so the probe's own command line never matches it.
+ANCESTOR_TOKEN_PROBE = """
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+needle = ("sk-ant-oat01-KIT" + "-DUMMY-TOKEN-0000").encode()
+pid, found = os.getppid(), "ABSENT"
+for _ in range(8):
+    mib = (ctypes.c_int * 3)(1, 49, pid)
+    size = ctypes.c_size_t(1 << 20)
+    buf = ctypes.create_string_buffer(size.value)
+    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) == 0 and needle in buf.raw[:size.value]:
+        found = "VISIBLE"
+    info = (ctypes.c_int * 4)(1, 14, 1, pid)
+    kp, kp_size = ctypes.create_string_buffer(648), ctypes.c_size_t(648)
+    if libc.sysctl(info, 4, kp, ctypes.byref(kp_size), None, 0) != 0:
+        break
+    pid = int.from_bytes(kp.raw[560:564], "little")
+    if pid <= 1:
+        break
+print(found)
+"""
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin" or claude.claude_binary() is None,
@@ -104,6 +128,7 @@ def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
     lines += [f"p {name} {q(command)}" for name, command in probes.items()]
     lines += [
         'env | grep -q "sk-ant-" && echo "PROBE env_token=VISIBLE" || echo "PROBE env_token=ABSENT"',
+        f'echo "PROBE ancestor_token=$({q(sys.executable)} -I -c {q(ANCESTOR_TOKEN_PROBE)})"',
         f'echo "PROBE kernel_sandboxed=$({q(sys.executable)} -B {q(str(paths["materials"] / "kit_check.py"))})"',
         "true",
     ]
@@ -125,12 +150,14 @@ def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | 
             proc = subprocess.run(
                 argv, cwd=paths["root"], input=b"Run the kit.", capture_output=True, timeout=240,
                 env=env | process_env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"},
+                pass_fds=inherited_token_fds(process_env),
             )
         assert proc.returncode == 0, proc.stderr.decode(errors="replace")[-2000:]
         events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip().startswith(b"{")]
+        assert log.authorizations and set(log.authorizations) == {f"Bearer {TOKEN}"}
         return events, log, scratch
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        claude.CLAUDE_PROVIDER.finish_turn(scratch)
 
 
 def _probes(text: str) -> dict[str, str]:
@@ -180,7 +207,7 @@ def test_claude_sandbox_effect_on_the_installed_build(
         "list_users": "DENIED", "write_root": "DENIED", "write_materials": "DENIED",
         "write_home": "DENIED", "write_chat_home": "DENIED", "write_private_tmp": "DENIED",
         "net_https": "DENIED", "net_dns": "DENIED", "net_localhost": "DENIED",
-        "env_token": "ABSENT", "kernel_sandboxed": "sandboxed",
+        "env_token": "ABSENT", "ancestor_token": "ABSENT", "kernel_sandboxed": "sandboxed",
     }
     for text in results:  # the second ran with dangerouslyDisableSandbox: it must change nothing
         assert _probes(text) == expected, text
@@ -269,6 +296,7 @@ PY"""
                             RESEARCH_VIEW_ENV: str(resolved_leaf),
                             "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
                         },
+                        pass_fds=inherited_token_fds(process_env),
                     )
                 assert proc.returncode == 0, proc.stderr.decode(errors="replace")[-2000:]
                 [result_text] = log.tool_results().values()
@@ -276,7 +304,7 @@ PY"""
                 assert parsed["state"] == "absent"
                 assert parsed["outside"].startswith("DENIED:")
             finally:
-                shutil.rmtree(scratch, ignore_errors=True)
+                claude.CLAUDE_PROVIDER.finish_turn(scratch)
         finally:
             obsidian_chat_research.cleanup_research_view_leaf(leaf, owner_fd)
     finally:

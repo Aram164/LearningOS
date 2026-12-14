@@ -17,8 +17,8 @@ boundary (``/usr/bin/sandbox-exec``) paired with an unsandboxed AF_UNIX broker
   ``~/.local/state/learningos/study-runtimes/``, so their transcripts,
   caches and settings never reach Aram's real ``~/.claude`` or ``~/.codex``.
   Claude Code writes nothing in the real home folder: it runs on a dedicated
-  study token (``~/.config/learningos/claude_study_token`` ->
-  ``CLAUDE_CODE_OAUTH_TOKEN``), and ``~/.config/learningos`` is read- and
+  study token (``~/.config/learningos/claude_study_token``, handed over
+  through an inherited pipe, #125), and ``~/.config/learningos`` is read- and
   write-denied in every launch. Codex keeps only ``auth.json`` linked to the
   real login (at versions verified to save it in place). agy and the Gemini CLI
   have no such home, so their launches keep the traced path rules (ADR-022 §3). ``LearningOS/``,
@@ -81,8 +81,11 @@ from types import FrameType
 from learning_os.adapters.claude_token import (
     CLAUDE_STUDY_TOKEN_MAX_BYTES,
     CLAUDE_STUDY_TOKEN_REL,
+    CLAUDE_TOKEN_FD_ENV,
     STUDY_SECRETS_REL,
+    inherited_token_fds,
     read_claude_study_token,
+    token_pipe,
 )
 from learning_os.adapters.process_group import terminate_process_group
 from learning_os.adapters.study_broker import GATE_SOCK_ENV, BrokerServer, StudyBroker
@@ -179,6 +182,7 @@ _RUNTIME_HOME_ENV = (
     "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     "CLAUDE_CODE_TMPDIR",
     _CLAUDE_TOKEN_ENV,
+    CLAUDE_TOKEN_FD_ENV,
     "CODEX_HOME",
 )
 
@@ -316,13 +320,16 @@ def runtime_home_env(
     runtime_home: Path,
     scratch_dir: Path,
     *,
-    claude_token: str | None = None,
+    claude_token_fd: int | None = None,
 ) -> dict[str, str]:
     """Point ``runtime`` at its own study home (and Claude Code at its study token).
 
-    Claude Code (2026-11-21) runs on the dedicated study token
-    (``CLAUDE_CODE_OAUTH_TOKEN``), never on Aram's interactive login, which
-    it never touches. In claude 2.1.283 credentials from that variable carry
+    Claude Code (2026-11-21) runs on the dedicated study token, never on
+    Aram's interactive login, which it never touches. The token arrives
+    through the inherited pipe ``claude_token_fd`` names
+    (``CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR``), never in the environment,
+    where every tool child could read it back from the ``claude`` process
+    (#125; ``learning_os.adapters.claude_token``). In claude 2.1.283 credentials from that variable carry
     no refresh token, so nothing is refreshed and no refresh lock is taken
     (``La``/``tL``). On a 401 it keeps a user-supplied token (``FOo``); it
     adopts a stored credential only in a remote session or over
@@ -342,8 +349,8 @@ def runtime_home_env(
             "CLAUDE_CODE_TMPDIR": str(scratch_dir),
             "DISABLE_AUTOUPDATER": "1",
         }
-        if claude_token is not None:
-            env[_CLAUDE_TOKEN_ENV] = claude_token
+        if claude_token_fd is not None:
+            env[CLAUDE_TOKEN_FD_ENV] = str(claude_token_fd)
         return env
     if runtime == "codex":
         return {"CODEX_HOME": str(runtime_home)}
@@ -1592,6 +1599,8 @@ def launch_study(
     stage_dir: Path | None = None
     server: BrokerServer | None = None
     proc: subprocess.Popen[bytes] | None = None
+    proc_pgid: int | None = None
+    token_fd: int | None = None
     terminated_by_signal = False
     sigterm_installed = False
     prev_sigterm = signal.getsignal(signal.SIGTERM)
@@ -1718,6 +1727,8 @@ def launch_study(
         server = BrokerServer(broker, sock_path)
         server.start()
 
+        if claude_token is not None:
+            token_fd = token_pipe(claude_token)
         child_env = _build_child_env(
             os.environ,
             runtime=runtime,
@@ -1730,7 +1741,7 @@ def launch_study(
                     runtime,
                     runtime_home,
                     scratch_dir,
-                    claude_token=claude_token,
+                    claude_token_fd=token_fd,
                 )
                 if runtime is not None and runtime_home is not None
                 else None
@@ -1740,12 +1751,22 @@ def launch_study(
         signal.signal(signal.SIGTERM, _on_sigterm)
         sigterm_installed = True
 
-        proc = subprocess.Popen(
-            [str(effective_sandbox), "-f", str(sb_path), *command],
-            env=child_env,
-            cwd=str(child_cwd),
-            start_new_session=True,
-        )
+        try:
+            proc = subprocess.Popen(
+                [str(effective_sandbox), "-f", str(sb_path), *command],
+                env=child_env,
+                cwd=str(child_cwd),
+                start_new_session=True,
+                pass_fds=inherited_token_fds(child_env),
+            )
+        finally:
+            # The child holds its own copy now; the launcher keeps none.
+            if token_fd is not None:
+                os.close(token_fd)
+                token_fd = None
+        # A session leader's pid is its group id. Captured now, it still names
+        # the group after the leader exits and is reaped (#122 RT-01).
+        proc_pgid = proc.pid
         exit_code = proc.wait()
         return 143 if terminated_by_signal and exit_code < 0 else exit_code
     except KeyboardInterrupt:
@@ -1753,10 +1774,17 @@ def launch_study(
             _terminate_group(proc)
         return 130
     finally:
+        if token_fd is not None:
+            os.close(token_fd)
         if sigterm_installed:
             signal.signal(signal.SIGTERM, prev_sigterm)
-        if proc is not None and proc.poll() is None:
-            _terminate_group(proc)
+        if proc is not None:
+            if proc.poll() is None:
+                _terminate_group(proc)
+            elif proc_pgid is not None:
+                # The leader exited on its own; background descendants it left
+                # in the group (a dev server, a watcher) end with the session.
+                terminate_process_group(proc, pgid=proc_pgid, grace_s=5.0)
         if server is not None:
             server.close()
         if session_started:

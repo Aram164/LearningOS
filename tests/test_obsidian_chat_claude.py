@@ -238,12 +238,20 @@ def test_prepare_turn_reads_the_token_and_makes_a_short_private_folder(
     _fake_home(tmp_path, monkeypatch)
     scratch, extra = CLAUDE_PROVIDER.prepare_turn()
     try:
-        assert extra == {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN, "CLAUDE_CODE_TMPDIR": str(scratch)}
+        # #125: only a descriptor number travels in the environment; the pipe holds the token.
+        assert set(extra) == {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_TMPDIR"}
+        assert TOKEN not in "".join(extra.values()) and extra["CLAUDE_CODE_TMPDIR"] == str(scratch)
+        token_fd = int(extra["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"])
+        assert not os.get_inheritable(token_fd)
+        assert os.read(token_fd, 8192) == TOKEN.encode() and os.read(token_fd, 1) == b""
         assert scratch.is_dir() and stat.S_IMODE(scratch.stat().st_mode) == 0o700
         assert scratch.name.startswith("los-c-") and scratch.parent in {Path("/private/tmp"), Path("/tmp")}
         assert len(os.fsencode(scratch / f"claude-{os.getuid()}")) <= 44
     finally:
-        scratch.rmdir()
+        CLAUDE_PROVIDER.finish_turn(scratch)
+    assert not scratch.exists()
+    with pytest.raises(OSError):
+        os.fstat(token_fd)
 
     monkeypatch.setattr(obsidian_chat_provider_claude, "_PER_UID_TMP_LIMIT", 10)
     before = set(Path(scratch.parent).glob("los-c-*"))
@@ -376,7 +384,7 @@ def test_controller_runs_confined_claude_turns_and_keeps_the_token_out_of_its_pr
     assert first["argv"][first["argv"].index("--model") + 1] == "claude-opus-5-5"
     assert second["argv"][-2:] == ["--resume", SESSION]
     for launch in launches:
-        assert launch["token_present"] is True
+        assert launch["token_in_env"] is False and launch["piped_token"] == TOKEN
         assert launch["scratch_mode"] == "0o700"
         assert launch["config_dir"].endswith(".local/state/learningos/chat-runtimes/claude")
         assert not Path(launch["scratch"]).exists(), "the turn folder is removed after the turn"

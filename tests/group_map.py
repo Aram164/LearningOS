@@ -164,6 +164,7 @@ GROUPS: dict[str, list[str]] = {
         "test_capability_dispatch.py",
         "test_capability_receipts.py",
         "test_causal_resolver.py",
+        "test_claude_token_delivery.py",
         "test_cli.py",
         "test_codex_wrapper.py",
         "test_diagnostic_store.py",
