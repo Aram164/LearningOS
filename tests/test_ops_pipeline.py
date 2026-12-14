@@ -73,6 +73,10 @@ def pipe(mini_repo):
             calls.append({"ctx": ctx, "req": req})
             return Result({'echo': req.get('alpha'), 'n': req.get('beta')})
 
+        # The fixture owns TEST_OP, and a test may re-register it with a
+        # different kind or lock inside one test; that is cleanup, not an
+        # override of a production operation.
+        REGISTRY.pop(TEST_OP, None)
         register(TEST_OP, kind=kind, human=human,
                  render_check=render_check, lock=lock,
                  effects=effects)(handler or default_handler)
@@ -1092,7 +1096,8 @@ def test_cli_check_validates_once_with_prepared_render_data(
         return Result(ResponsePayload(prepared, {}, confirmation='merge'), proposal=proposal)
 
     def render(record, facts):
-        assert facts is prepared
+        assert facts == prepared and facts is not prepared, (
+            "the payload owns a copy; the renderer never sees the handler's dict")
         assert record["ok"] is True
         return {**facts, "writes": record["writes"]}
 
@@ -2374,3 +2379,34 @@ def test_canonical_write_allows_explicit_replay_and_check_without_proposal(
     replay_out = pipeline_module.run_cli(mini_repo, TEST_OP, _ns(mini_repo))
     assert replay_out.exit_code == 0 and replay_out.ok is True
     assert json.loads(replay_out.stdout) == {"ok": True, "replayed": True}
+
+
+def test_response_payload_owns_both_projections_against_input_mutation():
+    prepared = {"top": 1, "nested": {"items": [1, 2]}}
+    success = {"ok": True, "nested": {"items": [3]}}
+    payload = ResponsePayload(prepared, success)
+    prepared["top"] = 2
+    prepared["nested"]["items"].append(3)
+    success["ok"] = False
+    success["nested"]["items"].append(4)
+    assert payload.prepared == {"top": 1, "nested": {"items": [1, 2]}}
+    assert payload.success == {"ok": True, "nested": {"items": [3]}}
+    assert dict(payload) == payload.prepared
+
+    implicit = ResponsePayload(prepared)
+    prepared["nested"]["items"].append(5)
+    assert implicit.success == {"top": 2, "nested": {"items": [1, 2, 3]}}
+    assert dict(implicit) == implicit.prepared
+
+
+def test_duplicate_registration_is_refused_without_replacing_the_operation(pipe):
+    """#131 F05: a second register() of one name never shadows the first."""
+    pipe()
+    original = REGISTRY[TEST_OP]
+
+    def intruder(ctx, req):
+        return Result({'echo': 'intruder'})
+
+    with pytest.raises(ValueError, match="already registered"):
+        register(TEST_OP, kind="query")(intruder)
+    assert REGISTRY[TEST_OP] is original

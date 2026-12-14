@@ -13,6 +13,7 @@ import yaml
 from repo_builders import copy_real_contracts
 
 from learning_os.app.ai_actions import AIActionService
+from learning_os.app.ai_actions.service import PendingDelivery, ReplayedDelivery
 from learning_os.app.commit import commit_proposal
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.ai import _ai_refusal
@@ -191,21 +192,22 @@ def apply_approved_delivery(
     with gateway_request_context(context):
         # The service's own steps around the pipeline's commit step (SPEC
         # §12 R5, (be)): service-level failures stay AIActionErrors here.
-        proposal, replayed, touched_base = app.apply_delivery_proposal(
+        pending = app.apply_delivery_proposal(
             delivery_id,
             delivery_sha256=delivery_hash,
             artifact_sha256=artifact_hashes,
             expected_snapshot=envelope["expected_snapshot"],
             expected_revisions=expected_revisions,
         )
-        if proposal is None:
-            return replayed
+        if isinstance(pending, ReplayedDelivery):
+            return pending.result
+        assert isinstance(pending, PendingDelivery)
         ctx = OpContext(root=app.root, operation="ai-action.delivery.apply",
                         channel="operator", invocation="command",
                         gateway=context)
-        outcome = commit_proposal(ctx, proposal)
+        outcome = commit_proposal(ctx, pending.proposal)
         assert outcome.code == 0, outcome.issues
-        return app.apply_delivery_receipt(outcome.confirmation, touched_base)
+        return app.apply_delivery_receipt(outcome.confirmation, pending.touched_base)
 
 
 def test_registry_and_manifest_projection_are_additive(ai_repo: Path):

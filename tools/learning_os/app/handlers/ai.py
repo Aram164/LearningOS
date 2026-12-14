@@ -6,6 +6,7 @@ import dataclasses
 from pathlib import Path
 
 from learning_os.app.ai_actions import AIActionService
+from learning_os.app.ai_actions.service import PendingDelivery, ReplayedDelivery
 from learning_os.app.context import OpContext
 from learning_os.app.projection import publish as _publish
 from learning_os.app.proposal import DeliveryCompletion, ResponsePayload, Result, delivery_output
@@ -102,7 +103,7 @@ def ai_action_apply_delivery(ctx: OpContext, req: dict) -> Result:
                 req.get("expected_revision"))
         except ValueError as exc:
             raise WriteRefused(str(exc)) from exc
-        proposal, replayed, touched_base = service.apply_delivery_proposal(
+        pending = service.apply_delivery_proposal(
             req["delivery_id"],
             delivery_sha256=req["delivery_sha256"],
             artifact_sha256=req["artifact_sha256"],
@@ -111,10 +112,12 @@ def ai_action_apply_delivery(ctx: OpContext, req: dict) -> Result:
         )
     except AIActionError as exc:
         raise _refusal(exc, ctx.operation) from exc
-    if proposal is None:
+    if isinstance(pending, ReplayedDelivery):
         # A replay: nothing commits and nothing was touched.
+        replayed = pending.result
         replayed.pop("touched_paths", [])
         return Result(delivery_output(replayed))
+    assert isinstance(pending, PendingDelivery)
 
     def translate(exc: BaseException) -> BaseException | None:
         translated = AIActionService._translate_commit_failure(exc)
@@ -122,11 +125,8 @@ def ai_action_apply_delivery(ctx: OpContext, req: dict) -> Result:
 
     return Result(
         ResponsePayload({"delivery_id": req["delivery_id"]}, None, confirmation='delivery'),
-        proposal=dataclasses.replace(proposal, translate=translate,
-                                     completion=DeliveryCompletion(service, touched_base)),
-
-
-
+        proposal=dataclasses.replace(pending.proposal, translate=translate,
+                                     completion=DeliveryCompletion(service, pending.touched_base)),
     )
 
 

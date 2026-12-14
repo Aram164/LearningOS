@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import cast
+from typing import TypedDict, cast
 
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.claims import ref_status
@@ -38,6 +38,7 @@ from learning_os.store.private_journal import canonical_json_bytes
 _LIMIT = 8
 _BUDGET_DEFAULT = 6000
 _TEXT_CHARS = 300
+_MODES: tuple[RetrievalMode, ...] = ("lexical", "semantic", "hybrid")
 _CONDITIONS_BYTES = 600
 _DENIED_SITE = "research.context.workspace-not-delegated"
 _OBSERVATION_FIELDS = (
@@ -57,6 +58,74 @@ COVERAGE_NOTE = (
     "An item with inspect_required lost statement or qualification text to the preview "
     "limits; read it in full before relying on it."
 )
+
+
+class ResearchContextRequest(TypedDict):
+    """The handler's request after validation: every field is typed, not cast."""
+
+    query: str
+    budget_chars: int
+    source: str | None
+    unit: str | None
+    workspace: str | None
+    concept: str | None
+    mode: RetrievalMode | None
+
+
+def _optional_str(req: dict[str, object], name: str) -> str | None:
+    value = req.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise WriteRefused(
+            f"{name} must be a string",
+            site=f"research.context.bad-{name}",
+            exit_code=2,
+        )
+    return value
+
+
+def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
+    """Validate the request once; the handler reads only typed fields afterwards."""
+    query = req.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise WriteRefused("query must not be blank", site="research.context.empty-query", exit_code=2)
+    normalized = normalize_query_terms(query)
+    if len(query) > 500 or len(normalized) > MAX_QUERY_TERMS:
+        raise WriteRefused(
+            f"query must contain at most 500 characters and {MAX_QUERY_TERMS} terms",
+            site="research.context.query-too-long",
+            exit_code=2,
+        )
+    if not normalized:
+        raise WriteRefused("query has no searchable terms", site="research.context.empty-query", exit_code=2)
+    budget = req.get("budget_chars", _BUDGET_DEFAULT)
+    if type(budget) is not int or not 1000 <= budget <= 20000:
+        raise WriteRefused(
+            "budget_chars must be an integer byte count in 1000..20000",
+            site="research.context.bad-budget",
+            exit_code=2,
+        )
+    raw_mode = req.get("mode")
+    if raw_mode is None:
+        mode: RetrievalMode | None = None
+    elif isinstance(raw_mode, str) and raw_mode in _MODES:
+        mode = raw_mode
+    else:
+        raise WriteRefused(
+            "mode must be one of lexical, semantic, hybrid",
+            site="research.context.bad-mode",
+            exit_code=2,
+        )
+    return ResearchContextRequest(
+        query=query,
+        budget_chars=budget,
+        source=_optional_str(req, "source"),
+        unit=_optional_str(req, "unit"),
+        workspace=_optional_str(req, "workspace"),
+        concept=_optional_str(req, "concept"),
+        mode=mode,
+    )
 
 
 def _overlap(terms: set[str], text: str) -> float:
@@ -306,31 +375,15 @@ def _apply_budget(
 
 @register("research.context", kind="query", lock="shared", effects=OperationEffects.READ)
 def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
-    query = req.get("query")
-    if not isinstance(query, str) or not query.strip():
-        raise WriteRefused("query must not be blank", site="research.context.empty-query", exit_code=2)
-    normalized = normalize_query_terms(query)
-    if len(query) > 500 or len(normalized) > MAX_QUERY_TERMS:
-        raise WriteRefused(
-            f"query must contain at most 500 characters and {MAX_QUERY_TERMS} terms",
-            site="research.context.query-too-long",
-            exit_code=2,
-        )
-    if not normalized:
-        raise WriteRefused("query has no searchable terms", site="research.context.empty-query", exit_code=2)
-    budget = req.get("budget_chars", _BUDGET_DEFAULT)
-    if type(budget) is not int or not 1000 <= budget <= 20000:
-        raise WriteRefused(
-            "budget_chars must be an integer byte count in 1000..20000",
-            site="research.context.bad-budget",
-            exit_code=2,
-        )
+    request = _parse_request(req)
+    query = request["query"]
+    budget = request["budget_chars"]
 
     repo = ctx.repo()
-    source = cast("str | None", req.get("source"))
-    unit = cast("str | None", req.get("unit"))
-    workspace = cast("str | None", req.get("workspace"))
-    concept = cast("str | None", req.get("concept"))
+    source = request["source"]
+    unit = request["unit"]
+    workspace = request["workspace"]
+    concept = request["concept"]
     if source is not None and source not in repo.sources:
         raise NotFound("source", source, repo.sources, site="research.context.unknown-source", exit_code=2)
     if unit is not None and unit not in repo.units:
@@ -353,9 +406,8 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
             exit_code=2,
         )
 
-    terms = set(content_words(normalized))
-    mode = cast("RetrievalMode | None", req.get("mode"))
-    primary, passages = _passages(ctx, repo, query, unit, source, mode)
+    terms = set(content_words(normalize_query_terms(query)))
+    primary, passages = _passages(ctx, repo, query, unit, source, request["mode"])
     private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace)
     canonical, claims = _claims(repo, terms, workspace)
     seeds = [concept] if concept is not None else []

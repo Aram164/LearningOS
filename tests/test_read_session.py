@@ -244,3 +244,31 @@ def test_ranked_scan_loads_one_model_and_reuses_active_epoch(mini_repo):
             assert ranked_scan(mini_repo) == expected
     assert bounded == [1]
     assert session.loads == 1
+
+
+def test_lazy_resolver_loads_once_through_the_session(mini_repo):
+    """#130 F03: the resolver never counts or stores itself in the session."""
+    from learning_os.app.projection import _LazyRepo
+
+    session = ReadSession(mini_repo)
+    lazy = _LazyRepo(session.root)
+    session.model = lazy
+    assert lazy.root == session.root, "direct attribute access still loads the repo"
+    assert session.loads == 0, "the resolver must not count its own load"
+    repo = session.repository()
+    assert session.loads == 1
+    assert session.model is repo, "the session owns the resolved model slot"
+    assert session.repository() is repo
+    assert session.loads == 1, "a resolved model is not counted twice"
+
+
+def test_one_epoch_shares_the_repo_and_reveals_a_reader_mutation(mini_repo):
+    """#131 F04 negative control: sharing is real, so a mutation would leak."""
+    session = ReadSession(mini_repo)
+    with session.activate():
+        first = session.repository()
+        first.concepts["concept-mutated"] = {"id": "concept-mutated"}
+        second = session.repository()
+        assert second is first
+        assert "concept-mutated" in second.concepts
+        assert session.loads == 1

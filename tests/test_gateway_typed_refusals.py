@@ -20,6 +20,7 @@ from repo_builders import add_curriculum
 
 from learning_os.app import commit as ops_commit
 from learning_os.app.ai_actions import AIActionService
+from learning_os.app.ai_actions.service import PendingDelivery
 from learning_os.app.context import OpContext
 from learning_os.app.handlers import ai as ai_handler
 from learning_os.app.handlers.ai import _ai_refusal
@@ -340,12 +341,12 @@ def test_ai_apply_commit_failure_through_the_pipeline_path(
 
     class _ProposalService(AIActionService):
         def apply_delivery_proposal(self, *args, **kwargs):
-            return (
+            return PendingDelivery(
                 TransactionProposal(
                     capability="ai-action.delivery.apply",
                     writes={}, artifact_ids=(), deletes=None, touched=None,
                 ),
-                None, [],
+                (),
             )
 
     class _RaisingTransactionService:

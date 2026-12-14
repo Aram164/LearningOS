@@ -16,6 +16,7 @@ from learning_os.derive.projection import (
 )
 from learning_os.derive.projection.common import git_state as _git_state
 from learning_os.domain.failures import ProjectionInputChanged
+from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import StagedPublication
 from learning_os.store.derived.model import DerivedError
 from learning_os.store.fingerprint import (
@@ -159,19 +160,14 @@ class _LazyRepo:
         self._lazy_root = root
         self._lazy_repo = None
 
-    def _resolve(self):
+    def resolve(self) -> Repo:
+        """Load once; the owning ``ReadSession`` counts and keeps the result."""
         if self._lazy_repo is None:
             self._lazy_repo = load_repo(self._lazy_root)
-            from learning_os.app.read_session import current_session
-
-            session = current_session(self._lazy_root)
-            if session is not None:
-                session.loads += 1
-                session.model = self._lazy_repo
         return self._lazy_repo
 
     def __getattr__(self, name: str):
-        return getattr(self._resolve(), name)
+        return getattr(self.resolve(), name)
 
 
 def _try_reuse_manifest(root: Path, live_snapshot: str, *, restamp: bool) -> dict | None:

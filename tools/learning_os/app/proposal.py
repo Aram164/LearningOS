@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -79,14 +80,14 @@ class CommitIssues(list[object]):
 
 class DeliveryReceiptReader(Protocol):
     def apply_delivery_receipt(
-        self, confirmation: CommitConfirmation, touched_base: list[Path],
+        self, confirmation: CommitConfirmation, touched_base: tuple[Path, ...],
     ) -> ApplyDeliveryResult: ...
 
 
 @dataclass(frozen=True)
 class DeliveryCompletion:
     service: DeliveryReceiptReader
-    touched_base: list[Path]
+    touched_base: tuple[Path, ...]
 
 
 @dataclass(frozen=True)
@@ -157,15 +158,22 @@ def delivery_output(receipt: Mapping[str, object]) -> dict[str, object]:
 
 
 class ResponsePayload(dict[str, object]):
-    """Prepared check data and a declarative success projection."""
+    """Prepared check data and a declarative success projection.
+
+    Kept a ``dict`` subclass (R6): human renderers, the replayed-batch recovery
+    and the JSON envelope read a result payload as a mapping, while only
+    ``_check_payload`` and ``_success_payload`` read the explicit copies. The
+    constructor owns both copies, so a caller that mutates an input afterwards
+    changes neither projection nor the inherited mapping.
+    """
 
     def __init__(self, prepared: dict[str, object], success: dict[str, object] | None = None,
                  *, confirmation: ConfirmationMode = "merge") -> None:
-        super().__init__(prepared)
-        self.prepared = prepared
         if confirmation not in ("merge", "prepend", "omit", "delivery"):
             raise ValueError(f"unknown confirmation projection: {confirmation}")
-        self.success = dict(prepared if success is None else success)
+        self.prepared = copy.deepcopy(prepared)
+        self.success = copy.deepcopy(self.prepared if success is None else success)
+        super().__init__(self.prepared)
         self.confirmation = confirmation
 
 

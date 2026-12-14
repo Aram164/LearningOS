@@ -24,7 +24,7 @@ class OperationEffects(StrEnum):
 class Operation:
     name: str
     kind: str                          # query | command | porcelain | tool
-    handler: Callable[[OpContext, dict], Result]
+    handler: Callable[[OpContext, dict[str, object]], Result]
     # Renders the human default output; None = JSON default. One argument
     # (payload), or two (payload, human_view) when the Result sets one (SPEC (bu) 1).
     human: Callable[[dict], str] | Callable[[dict, dict], str] | None = None
@@ -67,6 +67,8 @@ def register(
     """Register ``fn`` under ``name``; returns ``fn`` unchanged (stackable)."""
 
     def decorator(fn: _Handler) -> _Handler:
+        if name in REGISTRY:
+            raise ValueError(f"operation {name!r} is already registered")
         REGISTRY[name] = Operation(
             name=name, kind=kind, handler=fn,
             human=human, render_check=render_check,

@@ -115,6 +115,21 @@ from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import transaction_artifacts
 
 
+@dataclass(frozen=True)
+class PendingDelivery:
+    """A delivery that will commit: the proposal plus the paths to record."""
+
+    proposal: TransactionProposal
+    touched_base: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class ReplayedDelivery:
+    """A request that already committed; nothing will be written."""
+
+    result: ApplyDeliveryResult
+
+
 #: Bundle name for the unit-scoped source-map read view. Deliberately not
 #: the canonical filename: the view is a filtered projection for one unit,
 #: never the module file.
@@ -1442,14 +1457,13 @@ class AIActionService:
         artifact_sha256: dict[str, Any],
         expected_snapshot: str,
         expected_revisions: dict[str, int],
-    ) -> tuple[TransactionProposal | None, ApplyDeliveryResult | None, list[Path]]:
+    ) -> PendingDelivery | ReplayedDelivery:
         """The approved-delivery application up to its commit (SPEC §12 R5, (be)).
 
-        Returns ``(proposal, None, touched_base)``: the proposal carries every
-        argument the commit call took, with this service's except chain as
-        ``translate``, and ``touched_base`` the staged and request paths the
-        command records after a successful commit. A request that already
-        committed returns ``(None, replay_result, [])`` without a proposal.
+        ``PendingDelivery`` carries every argument the commit call takes, with
+        this service's except chain as ``translate``, and the staged and request
+        paths the command records after a successful commit. A request that
+        already committed is ``ReplayedDelivery`` and writes nothing.
         """
         authority = current_gateway_request()
         if authority is None or authority.capability != "ai-action.delivery.apply" \
@@ -1475,7 +1489,7 @@ class AIActionService:
         except TransactionFailure as exc:
             raise DeliveryValidationError(f"delivery replay failed: {exc}") from exc
         if replay is not None:
-            return None, self._apply_result(replay, touched_paths=[]), []
+            return ReplayedDelivery(self._apply_result(replay, touched_paths=[]))
 
         expected_snapshot = validated_sha256(
             expected_snapshot, label="expected_snapshot"
@@ -1570,7 +1584,7 @@ class AIActionService:
             clock=self.clock,
             translate=self._translate_commit_failure,
         )
-        return proposal, None, plan.touched_base
+        return PendingDelivery(proposal, tuple(plan.touched_base))
 
     @staticmethod
     def _translate_commit_failure(exc: BaseException) -> AIActionError | None:
@@ -1592,7 +1606,7 @@ class AIActionService:
         return None
 
     def apply_delivery_receipt(
-        self, confirmation: CommitConfirmation, touched_base: list[Path],
+        self, confirmation: CommitConfirmation, touched_base: tuple[Path, ...],
     ) -> ApplyDeliveryResult:
         """The committed receipt as the old ``apply_delivery`` returned it (SPEC (be)).
 

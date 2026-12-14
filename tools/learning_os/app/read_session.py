@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Protocol, cast, runtime_checkable
 
 from learning_os.domain.snapshot import Repo
 from learning_os.store import observations
@@ -54,6 +55,13 @@ def dependency_pin(root: Path) -> str:
     return _dependency_state(root)[0]
 
 
+@runtime_checkable
+class RepositoryResolver(Protocol):
+    """A repository loaded on demand and shared by its read session."""
+
+    def resolve(self) -> Repo: ...
+
+
 def current_session(root: Path) -> ReadSession | None:
     session = _CURRENT.get()
     return session if session is not None and session.root == root.resolve() and not session.closed else None
@@ -69,7 +77,7 @@ class ReadSession:
         self.closed = False
         self.active = False
         self.manifest: dict[str, object] | None = None
-        self.model: object | None = None
+        self.model: Repo | RepositoryResolver | None = None
 
     def valid(self) -> bool:
         return not self.closed and (self.active or dependency_pin(self.root) == self.pin)
@@ -78,17 +86,22 @@ class ReadSession:
         return not self.closed and dependency_pin(self.root) == self.pin
 
     def repository(self) -> Repo:
-        if isinstance(self.model, Repo):
-            return self.model
-        resolve = getattr(self.model, "_resolve", None)
-        previous_loads = self.loads
-        if callable(resolve):
-            repo: Repo = resolve()
+        """The loaded repository; this session owns counting and sharing it.
+
+        A ``RepositoryResolver`` (the lazy projection) loads on first use. Any
+        direct attribute access on that resolver has already loaded it, and
+        ``resolve()`` then answers the same object without a second parse; the
+        count follows the session's one slot, not the resolver's private cache.
+        """
+        model = self.model
+        if isinstance(model, Repo):
+            return model
+        if isinstance(model, RepositoryResolver):
+            repo = model.resolve()
         else:
             repo = load_repo(self.root)
         self.model = repo
-        if self.loads == previous_loads:
-            self.loads += 1
+        self.loads += 1
         return repo
 
     def get(self, key: tuple[str, ...]) -> object:
@@ -120,7 +133,11 @@ class ReadSession:
         with operator_lock(self.root, shared=True):
             self.invalidate()
             if prepare is not None:
-                self.manifest, self.model = prepared if prepared is not None and before == self.pin else prepare()
+                manifest, prepared_model = prepared if prepared is not None and before == self.pin else prepare()
+                self.manifest = manifest
+                # Projection hands back a loaded Repo or its lazy resolver; repository()
+                # re-checks the slot's runtime type before using it.
+                self.model = cast(Repo | RepositoryResolver | None, prepared_model)
             self.active = True
             token = _CURRENT.set(self)
             try:

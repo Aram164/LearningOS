@@ -15,7 +15,9 @@ def test_new_production_modules_have_strict_coverage():
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["mypy"]
     assert config["strict"] is True
     assert config["follow_imports"] != "skip", "typed imports must keep their actual types"
-    legacy = set(json.loads((ROOT / "tests/architecture/typecheck-legacy.json").read_text())["modules"])
+    legacy_data = json.loads((ROOT / "tests/architecture/typecheck-legacy.json").read_text())
+    legacy = set(legacy_data["modules"])
+    legacy_scripts = set(legacy_data["scripts"])
     current = {path.relative_to(ROOT).as_posix()
                for path in (ROOT / "tools/learning_os").rglob("*.py")}
     checked = set(config["files"])
@@ -29,6 +31,13 @@ def test_new_production_modules_have_strict_coverage():
     assert not checked - current - tools_scripts, (
         f"stale strict modules: {sorted(checked - current - tools_scripts)}")
     assert not current - legacy - checked, f"new modules missing strict coverage: {sorted(current - legacy - checked)}"
+    # #120: a new top-level script must join the strict files list. The frozen
+    # inventory keeps today's unchecked scripts visible instead of implicit.
+    assert not tools_scripts - legacy_scripts - checked, (
+        "new scripts missing strict coverage: "
+        f"{sorted(tools_scripts - legacy_scripts - checked)}")
+    assert not legacy_scripts - tools_scripts, (
+        f"stale legacy scripts: {sorted(legacy_scripts - tools_scripts)}")
 
 
 def test_strict_gate_rejects_incorrect_boundary_alternatives(tmp_path):
