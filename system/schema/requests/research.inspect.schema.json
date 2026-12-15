@@ -45,6 +45,25 @@
         "envelope_owned": false
       }
     },
+    "compact": {
+      "type": "boolean",
+      "description": "return research-inspect-compact-v1: the complete statement with its conditions and limitations as one object, its current epistemic state and revision, without anchors or history; refused with --verify-primary",
+      "x-los-cli": {
+        "flags": ["--compact"],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "json": {
       "type": "boolean",
       "description": "no-op: this command always prints JSON",

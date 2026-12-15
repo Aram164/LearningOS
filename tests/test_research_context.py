@@ -405,3 +405,178 @@ def test_budget_counts_serialized_utf8_bytes_and_reports_overflow(world):
     assert len(serialized.decode("utf-8")) < len(serialized)
     assert answer["budget"]["overflow"] is True
     assert answer["query"] == query
+
+
+# RECE Phase 2c: qualified statement units (research-context-v2) and compact inspect.
+
+def _read_v2(world: Path, *flags: str, query: str = QUERY) -> dict:
+    answer = _ok(_los(world, "research-context", query, "--qualified", *flags, "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", answer)
+    return answer
+
+
+def _unit_is_whole_or_withheld(unit: dict) -> None:
+    for name, key in (("statement", "text"), ("conditions", "conditions"), ("limitations", "limitations")):
+        assert (unit[key] is None) == (name in unit["truncated"])
+
+
+def test_qualified_context_delivers_whole_units_that_v1_would_cut(indexed_world):
+    world = indexed_world
+    statement = "Expected value weights outcome values by probabilities. " + "s" * 600
+    conditions = {"dataset": "d" * 200, "notes": "n" * 500, "assumptions": ["finite support"]}
+    limitations = "Holds for finite support only. " + "l" * 300
+    observation_id = _capture(world, statement=statement, conditions=conditions, limitations=limitations)
+    _add_claim(world, "bare", [])
+
+    legacy = _read(world)["private_research_observations"]["items"][0]
+    assert legacy["truncated"] == ["statement", "conditions", "limitations"]  # v1 unchanged
+
+    answer = _read_v2(world, "--budget-chars", "20000")
+    assert answer["contract"] == "research-context-v2"
+    [item] = answer["private_research_observations"]["items"]
+    assert item["statement"] == {
+        "text": statement, "conditions": conditions, "limitations": limitations, "truncated": []}
+    assert item["inspect_required"] is False
+    assert item["follow_up"] == f"research-inspect {observation_id} --compact"
+    # The observed consumer selection {id, statement} now keeps the qualifications (Q16).
+    selected = {key: item[key] for key in ("observation_id", "statement")}
+    assert selected["statement"]["conditions"] == conditions
+    assert selected["statement"]["limitations"] == limitations
+    [claim] = answer["canonical_notes_and_claims"]["items"]
+    assert claim["statement"] == {
+        "text": "Expected value in bare.", "conditions": {}, "limitations": "", "truncated": []}
+    assert claim["inspect_required"] is False and "qualifications" not in claim
+
+
+def test_qualified_unit_over_the_cap_is_withheld_whole_and_inspected_first(indexed_world):
+    world = indexed_world
+    statement = "Expected value weights outcome values by probabilities. " + "x" * 1900
+    observation_id = _capture(world, statement=statement, limitations="L" * 1000)
+    answer = _read_v2(world, "--budget-chars", "20000")
+    [item] = answer["private_research_observations"]["items"]
+    assert item["statement"] == {
+        "text": None, "conditions": {}, "limitations": None, "truncated": ["statement", "limitations"]}
+    _unit_is_whole_or_withheld(item["statement"])
+    assert item["inspect_required"] is True
+    assert answer["next_commands"][0] == item["follow_up"]
+    full = _ok(_los(world, *shlex.split(item["follow_up"]), "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", full)
+    assert full["observation_id"] == observation_id
+    assert full["statement"] == {
+        "text": statement, "conditions": {}, "limitations": "L" * 1000, "truncated": []}
+
+
+def test_qualified_budget_drops_whole_items_never_fields(indexed_world):
+    for number in range(4):
+        _capture(indexed_world, statement=f"Expected value weights outcome values case {number}. " + "q" * 400)
+    full = _read_v2(indexed_world, "--budget-chars", "20000")
+    trimmed = _read_v2(indexed_world, "--budget-chars", "4000")
+    assert trimmed == _read_v2(indexed_world, "--budget-chars", "4000")
+    kept = trimmed["private_research_observations"]["items"]
+    before = full["private_research_observations"]["items"]
+    assert kept == before[:len(kept)] and len(kept) < len(before)
+    assert trimmed["budget"]["omitted"]["observations"] == len(before) - len(kept)
+    assert trimmed["budget"]["used_bytes"] == len(canonical_json_bytes(trimmed)) <= 4000
+    for item in kept:
+        assert item["statement"]["truncated"] == [] and item["statement"]["text"].endswith("q" * 400)
+
+
+def test_qualified_statement_withholds_only_nonempty_fields():
+    from learning_os.app.handlers.research import qualified_statement
+
+    whole = qualified_statement("ä" * 10, {"split": "s"}, "", max_bytes=1000)
+    assert whole == {"text": "ä" * 10, "conditions": {"split": "s"}, "limitations": "", "truncated": []}
+    tight = qualified_statement("ä" * 10, {"split": "s"}, "", max_bytes=len(canonical_json_bytes(whole)) - 1)
+    assert tight == {"text": None, "conditions": None, "limitations": "", "truncated": ["statement", "conditions"]}
+    assert qualified_statement("t", None, None, max_bytes=None)["conditions"] == {}
+
+
+def _revision_state(**overrides: object) -> dict:
+    state: dict[str, object] = {
+        "observation_id": "obs-" + "a" * 24, "record_sha256": "b" * 64, "lifecycle_state": "active",
+        "semantic_review": "unreviewed", "canonical_status": "promoted",
+        "canonical_links": [{"note_id": "note-a", "relation": "preserves"}],
+        "claim_support": "unchecked", "material_freshness": "current",
+        "source_identity": [
+            {"anchor_id": "anc-1", "source_id": "s", "material_relpath": "m.pdf", "expected_sha256": "c" * 64,
+             "observed_sha256": "c" * 64, "source_identity": "current", "material_freshness": "current"},
+            {"anchor_id": "anc-2", "source_id": "s", "material_relpath": "n.pdf", "expected_sha256": "d" * 64,
+             "observed_sha256": "d" * 64, "source_identity": "current", "material_freshness": "current"},
+        ],
+    }
+    state.update(overrides)
+    return state
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("record_sha256", "e" * 64),
+    ("lifecycle_state", "superseded"),
+    ("semantic_review", "reviewed-private"),
+    ("canonical_status", "derived"),
+    ("canonical_links", [{"note_id": "note-a", "relation": "preserves"},
+                         {"note_id": "note-b", "relation": "preserves"}]),
+    ("claim_support", "supported"),
+    ("material_freshness", "stale"),
+    ("source_identity", [{"anchor_id": "anc-1", "source_id": "s", "material_relpath": "m.pdf",
+                          "expected_sha256": "c" * 64, "observed_sha256": None,
+                          "source_identity": "missing", "material_freshness": "missing"}]),
+])
+def test_revision_names_every_scientific_state_dependency(field, value):
+    from learning_os.app.handlers.research import observation_revision
+
+    base = observation_revision(**_revision_state())
+    assert len(base) == 64 and base == observation_revision(**_revision_state())
+    reordered = _revision_state()
+    reordered["source_identity"] = list(reversed(reordered["source_identity"]))  # type: ignore[call-overload]
+    assert observation_revision(**reordered) == base
+    assert observation_revision(**_revision_state(**{field: value})) != base
+
+
+def test_compact_inspect_is_the_full_unit_with_the_inspect_state_revision(indexed_world):
+    from learning_os.app.handlers.research import observation_revision
+
+    world = indexed_world
+    conditions = {"dataset": "synthetic book", "assumptions": ["finite support"]}
+    observation_id = _capture(world, conditions=conditions)
+    compact = _ok(_los(world, "research-inspect", observation_id, "--compact", "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", compact)
+    assert compact == _ok(_los(world, "research-inspect", observation_id, "--compact", "--json"))
+    full = _ok(_los(world, "research-inspect", observation_id, "--json"))
+    validate_contract(ROOT, "research-inspect.schema.json", full)
+    assert full["contract"] == "research-inspect-v1"
+    record = full["observation"]
+    assert compact["statement"] == {
+        "text": record["statement"], "conditions": conditions, "limitations": record["limitations"],
+        "truncated": []}
+    for key in ("lifecycle_state", "semantic_review", "canonical_status", "claim_support", "material_freshness"):
+        assert compact[key] == full[key]
+    assert compact["source_ids"] == sorted({anchor["source_id"] for anchor in full["anchors"]})
+    assert compact["revision"] == observation_revision(
+        observation_id=observation_id, record_sha256=record["record_sha256"],
+        lifecycle_state=full["lifecycle_state"], semantic_review=full["semantic_review"],
+        canonical_status=full["canonical_status"], canonical_links=full["canonical_links"],
+        claim_support=full["claim_support"], material_freshness=full["material_freshness"],
+        source_identity=full["source_identity"])
+    assert compact["follow_up"] == f"research-inspect {observation_id}"
+    assert len(canonical_json_bytes(compact)) < len(canonical_json_bytes(full))
+
+
+def test_compact_inspect_refuses_primary_verification_and_degrades_in_its_own_contract(world):
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext missing")
+    observation_id = _capture(world)
+    refused = _los(world, "research-inspect", observation_id, "--compact", "--verify-primary", "--json")
+    assert refused.returncode == 2 and "--compact cannot be combined" in refused.stderr
+    from learning_os.app.handlers.research import research_inspect
+    with pytest.raises(WriteRefused) as direct:
+        research_inspect(OpContext(world, "research.inspect", "cli", "query", None),
+                         {"observation": observation_id, "compact": True, "verify_primary": True})
+    assert direct.value.site == "research.inspect.compact-verify-primary" and direct.value.exit_code == 2
+    journal = ResearchStore(world).root / ".journal" / "fedcba98765432101234.json"
+    journal.write_text('{"operations":[]}', encoding="utf-8")
+    degraded = _ok(_los(world, "research-inspect", observation_id, "--compact", "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", degraded)
+    assert degraded["contract"] == "research-inspect-compact-v1"
+    assert degraded["status"] == "recovery-required" and degraded["recovery_pending"] is True
+    assert degraded["statement"] is None and degraded["revision"] is None
+    assert journal.read_text(encoding="utf-8") == '{"operations":[]}'

@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-inspect-compact-v1",
+  "title": "Research inspect response, compact projection",
+  "description": "Opt-in projection of research.inspect (research-inspect --compact): the complete stored scientific unit, its current epistemic state and the D6 state revision. research-inspect without --compact returns the full record.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "reason",
+    "recovery_pending",
+    "remedy",
+    "observation_id",
+    "statement",
+    "workspace_id",
+    "source_ids",
+    "lifecycle_state",
+    "semantic_review",
+    "canonical_status",
+    "claim_support",
+    "material_freshness",
+    "revision",
+    "follow_up"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "research-inspect-compact-v1"
+    },
+    "status": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/status"
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "recovery_pending": {
+      "type": "boolean"
+    },
+    "remedy": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "observation_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^obs-[0-9a-f]{24}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "statement": {
+      "anyOf": [
+        {
+          "$ref": "https://learningos.local/schema/research-context-v2#/$defs/qualifiedStatement"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workspace_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lifecycle_state": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/lifecycle_state"
+    },
+    "semantic_review": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/semantic_review"
+    },
+    "canonical_status": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/canonical_status"
+    },
+    "claim_support": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/claim_support"
+    },
+    "material_freshness": {
+      "$ref": "https://learningos.local/schema/research-inspect.schema.json#/properties/material_freshness"
+    },
+    "revision": {
+      "description": "sha256 over observation_id, record_sha256, lifecycle_state, semantic_review, canonical_status, canonical_links, claim_support, material_freshness and source_identity (RECE D6 + A1)",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "follow_up": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "ok"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "observation_id": {
+        "type": "string"
+      },
+      "statement": {
+        "type": "object",
+        "properties": {
+          "truncated": {
+            "maxItems": 0
+          }
+        }
+      },
+      "workspace_id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "follow_up": {
+        "type": "string"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "observation_id": {
+        "type": "null"
+      },
+      "statement": {
+        "type": "null"
+      },
+      "revision": {
+        "type": "null"
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ from learning_os.app.handlers.claims import ref_status
 from learning_os.app.handlers.research import (
     broker_delegation_scope,
     observation_rows_with_status,
+    qualified_statement,
 )
 from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
@@ -40,6 +41,11 @@ _BUDGET_DEFAULT = 6000
 _TEXT_CHARS = 300
 _MODES: tuple[RetrievalMode, ...] = ("lexical", "semantic", "hybrid")
 _CONDITIONS_BYTES = 600
+# RECE 2c policy B: a v2 statement unit is delivered whole up to this many serialized bytes
+# (real observations measured 1,570-2,168 B on 2026-12-15; v1's 300/600/300 caps cut all of them).
+QUALIFIED_UNIT_BYTES = 2500
+CONTRACT_V1 = "research-context-v1"
+CONTRACT_V2 = "research-context-v2"
 _DENIED_SITE = "research.context.workspace-not-delegated"
 _OBSERVATION_FIELDS = (
     "observation_id", "workspace_id", "source_ids", "claim_support", "semantic_review",
@@ -58,6 +64,14 @@ COVERAGE_NOTE = (
     "An item with inspect_required lost statement or qualification text to the preview "
     "limits; read it in full before relying on it."
 )
+COVERAGE_NOTE_V2 = (
+    "buckets are separate epistemic sources; similarity and graph neighbours are never "
+    "evidence of support. Claim status comes from stored admission records and inventory "
+    "freshness, not from re-reading PDFs; run a claim's follow_up for live verification. "
+    "Each statement object carries its conditions and limitations; keep them with its text. "
+    "A field named in statement.truncated is null, never cut: run the item's follow_up before "
+    "relying on it."
+)
 
 
 class ResearchContextRequest(TypedDict):
@@ -70,6 +84,7 @@ class ResearchContextRequest(TypedDict):
     workspace: str | None
     concept: str | None
     mode: RetrievalMode | None
+    qualified: bool
 
 
 def _optional_str(req: dict[str, object], name: str) -> str | None:
@@ -125,6 +140,7 @@ def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
         workspace=_optional_str(req, "workspace"),
         concept=_optional_str(req, "concept"),
         mode=mode,
+        qualified=bool(req.get("qualified", False)),
     )
 
 
@@ -219,6 +235,7 @@ def _observations(
     terms: set[str],
     allowed_workspaces: set[str] | None,
     workspace: str | None,
+    qualified: bool = False,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     try:
         state, reason, rows, _, unreadable = observation_rows_with_status(
@@ -239,7 +256,7 @@ def _observations(
         if score:
             ranked.append((-score, str(row["observation_id"]), row))
     ranked.sort(key=lambda hit: hit[:2])
-    items = [
+    items = [_qualified_observation(row) for _, _, row in ranked[:_LIMIT]] if qualified else [
         {
             # RECE D5: the statement and its qualifications lead, so an agent that slices
             # or prints a prefix keeps them; locators and status follow.
@@ -262,6 +279,20 @@ def _observations(
     }, items
 
 
+def _qualified_observation(row: Mapping[str, object]) -> dict[str, object]:
+    """research-context-v2 observation item: one D5 statement unit, compact follow-up."""
+    unit = qualified_statement(
+        str(row["statement"]), row["_conditions"], row["_limitations"], max_bytes=QUALIFIED_UNIT_BYTES,
+    )
+    return {
+        "observation_id": row["observation_id"],
+        "statement": unit,
+        **{key: row[key] for key in _OBSERVATION_FIELDS if key != "observation_id"},
+        "inspect_required": bool(unit["truncated"]),
+        "follow_up": f"research-inspect {row['observation_id']} --compact",
+    }
+
+
 def _contradictions(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]]:
     """Every cross-note contradicts reference, with R2's digest applicability (F01)."""
     found: dict[tuple[str, str], list[dict[str, object]]] = {}
@@ -281,7 +312,7 @@ def _contradictions(repo: Repo) -> dict[tuple[str, str], list[dict[str, object]]
 
 
 def _claims(
-    repo: Repo, terms: set[str], workspace: str | None,
+    repo: Repo, terms: set[str], workspace: str | None, qualified: bool = False,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     ranked: list[tuple[float, str, str, str, list[str], Mapping[str, object]]] = []
     uncontexted = 0
@@ -315,7 +346,8 @@ def _claims(
             "note_title": title,
             "contexts": contexts,
             "claim_id": claim_id,
-            **_qualified(str(claim["statement"]), claim.get("conditions"), claim.get("limitations")),
+            **(_qualified_claim(claim) if qualified else
+               _qualified(str(claim["statement"]), claim.get("conditions"), claim.get("limitations"))),
             "status": {key: status[key] for key in _CLAIM_STATUS_FIELDS},
             "conflicts": [ref for ref in refs if ref["status"] == "current"],
             "historical_conflicts": [ref for ref in refs if ref["status"] != "current"],
@@ -326,6 +358,14 @@ def _claims(
         "uncontexted_claim_notes": uncontexted,
         "items": items,
     }, items
+
+
+def _qualified_claim(claim: Mapping[str, object]) -> dict[str, object]:
+    unit = qualified_statement(
+        str(claim["statement"]), claim.get("conditions"), claim.get("limitations"),
+        max_bytes=QUALIFIED_UNIT_BYTES,
+    )
+    return {"statement": unit, "inspect_required": bool(unit["truncated"])}
 
 
 def _measure(payload: dict[str, object], budget: dict[str, object]) -> int:
@@ -345,6 +385,7 @@ def _apply_budget(
     claims: list[dict[str, object]],
     graph: Neighbourhood,
     limit: int,
+    qualified: bool = False,
 ) -> None:
     ordered = {"claims": claims, "observations": private, "passages": passages}
     omitted = {**dict.fromkeys(ordered, 0), "neighbourhood_nodes": 0}
@@ -352,11 +393,14 @@ def _apply_budget(
     payload["budget"] = budget
     while True:
         payload["concept_neighbourhood"] = graph.to_dict()
-        payload["next_commands"] = list(dict.fromkeys(
+        required = [str(item["follow_up"]) for item in private if item["inspect_required"]]
+        navigation = (
             [str(item["follow_up"]) for item in passages if item["follow_up"] is not None]
             + [str(item["follow_up"]) for item in claims]
-            + [str(item["follow_up"]) for item in private if item["inspect_required"]]
-        ))[:5]
+        )
+        # v2 puts required scientific inspections first; v1 keeps its order.
+        commands = required + navigation if qualified else navigation + required
+        payload["next_commands"] = list(dict.fromkeys(commands))[:5]
         if _measure(payload, budget) <= limit:
             return
         largest = max(ordered, key=lambda bucket: len(ordered[bucket]))
@@ -411,21 +455,22 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
 
     terms = set(content_words(normalize_query_terms(query)))
     primary, passages = _passages(ctx, repo, query, unit, source, request["mode"])
-    private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace)
-    canonical, claims = _claims(repo, terms, workspace)
+    qualified = request["qualified"]
+    private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace, qualified)
+    canonical, claims = _claims(repo, terms, workspace, qualified)
     seeds = [concept] if concept is not None else []
     seeds.extend(seeds_in_text(repo.concepts, query))
     graph = neighbourhood(repo.relations, seeds)
     payload = {
         "schema_version": 1,
-        "contract": "research-context-v1",
+        "contract": CONTRACT_V2 if qualified else CONTRACT_V1,
         "status": "ok",
         "query": query,
         "snapshot_id": ctx.snapshot_id(),
         "primary_material_passages": primary,
         "private_research_observations": private,
         "canonical_notes_and_claims": canonical,
-        "coverage_note": COVERAGE_NOTE,
+        "coverage_note": COVERAGE_NOTE_V2 if qualified else COVERAGE_NOTE,
     }
-    _apply_budget(payload, passages, observation_items, claims, graph, budget)
+    _apply_budget(payload, passages, observation_items, claims, graph, budget, qualified)
     return Result(payload)

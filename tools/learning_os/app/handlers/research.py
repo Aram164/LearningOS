@@ -1376,17 +1376,99 @@ def research_search(ctx: OpContext, req: dict[str, object]) -> Result:
     })
 
 
+QUALIFIED_FIELDS = ("statement", "conditions", "limitations")
+INSPECT_COMPACT_CONTRACT = "research-inspect-compact-v1"
+
+
+def qualified_statement(
+    statement: str, conditions: object, limitations: object, *, max_bytes: int | None,
+) -> dict[str, object]:
+    """RECE D5/A2: a statement with its qualifications as one value, never a cut string.
+
+    Absent qualifications are ``{}`` and ``""``. When the whole unit exceeds ``max_bytes``,
+    every non-empty field is withheld as ``null`` and named in ``truncated``, so a reader
+    never gets an assertion that silently lost its conditions or limitations.
+    """
+    unit: dict[str, object] = {
+        "text": statement,
+        "conditions": dict(conditions) if isinstance(conditions, Mapping) else {},
+        "limitations": limitations if isinstance(limitations, str) else "",
+        "truncated": [],
+    }
+    if max_bytes is None or len(canonical_json_bytes(unit)) <= max_bytes:
+        return unit
+    withheld = [name for name, key in zip(QUALIFIED_FIELDS, ("text", "conditions", "limitations"), strict=True)
+                if unit[key]]
+    for name, key in zip(QUALIFIED_FIELDS, ("text", "conditions", "limitations"), strict=True):
+        if name in withheld:
+            unit[key] = None
+    unit["truncated"] = withheld
+    return unit
+
+
+def observation_revision(
+    *,
+    observation_id: str,
+    record_sha256: str,
+    lifecycle_state: str | None,
+    semantic_review: str,
+    canonical_status: str,
+    canonical_links: Sequence[Mapping[str, str]],
+    claim_support: str,
+    material_freshness: str,
+    source_identity: Sequence[Mapping[str, object]],
+) -> str:
+    """RECE D6 (+A1 canonical links): the observation's current scientific-state identity.
+
+    Covers the immutable record digest and every mutable epistemic state research-inspect
+    serves; excludes query, rank, budget and presentation, so it names state, not delivery.
+    """
+    payload = {
+        "observation_id": observation_id,
+        "record_sha256": record_sha256,
+        "lifecycle_state": lifecycle_state,
+        "semantic_review": semantic_review,
+        "canonical_status": canonical_status,
+        "canonical_links": [dict(row) for row in canonical_links],
+        "claim_support": claim_support,
+        "material_freshness": material_freshness,
+        "source_identity": sorted((dict(row) for row in source_identity), key=lambda row: str(row["anchor_id"])),
+    }
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
 def _inspect_degraded_result(
     status: str,
     *,
     reason: str | None = None,
     recovery_pending: bool = False,
+    compact: bool = False,
 ) -> Result:
     remedy = (
         ".venv/bin/python tools/los.py research-recover --json"
         if recovery_pending
         else None
     )
+    if compact:
+        return Result({
+            "schema_version": 1,
+            "contract": INSPECT_COMPACT_CONTRACT,
+            "status": status,
+            "reason": reason,
+            "recovery_pending": recovery_pending,
+            "remedy": remedy,
+            "observation_id": None,
+            "statement": None,
+            "workspace_id": None,
+            "source_ids": [],
+            "lifecycle_state": None,
+            "semantic_review": "unreviewed",
+            "canonical_status": "unpromoted",
+            "claim_support": "unchecked",
+            "material_freshness": "unknown",
+            "revision": None,
+            "follow_up": None,
+        })
     return Result({
         "schema_version": 1,
         "contract": "research-inspect-v1",
@@ -1429,6 +1511,16 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
             f"invalid observation identifier: {obs_id!r} (expected obs-<24hex>)",
             site="research.inspect.bad-observation",
         )
+    compact = bool(req.get("compact", False))
+    verify_primary = bool(req.get("verify_primary", False))
+    if compact and verify_primary:
+        # RECE A4: the compact projection has no place for primary-check results; never drop them.
+        raise WriteRefused(
+            "--compact cannot be combined with --verify-primary; run research-inspect "
+            f"{obs_id} --verify-primary for the full record with its primary checks",
+            site="research.inspect.compact-verify-primary",
+            exit_code=2,
+        )
 
     view = open_view(ctx.root)
     if view is not None:
@@ -1437,6 +1529,7 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                 view.state,
                 reason=view.reason,
                 recovery_pending=view.state == "recovery-required",
+                compact=compact,
             )
         if view.state in {"absent", "empty"}:
             raise NotFound(
@@ -1467,6 +1560,7 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                     "recovery-required",
                     reason="pending uncommitted research journal requires recovery",
                     recovery_pending=True,
+                    compact=compact,
                 )
             obs_path = store.root / "observations" / f"{obs_id}.json"
             if not obs_path.exists() and not obs_path.is_symlink():
@@ -1508,7 +1602,6 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
     source_identities: list[dict[str, object]] = []
     freshness_list: list[str] = []
     primary_checks: list[dict[str, object]] = []
-    verify_primary = bool(req.get("verify_primary", False))
 
     for anchor in anchors:
         freshness, src_status, observed_sha = _live_anchor_freshness(repo, anchor)
@@ -1558,6 +1651,42 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
                     "detail": exc.message,
                 })
 
+    canonical_status = _canonical_status(links)
+    canonical_links = _canonical_link_rows(links)
+    material_freshness = _worst_freshness(freshness_list)
+    if compact:
+        # RECE 2c: the complete stored scientific unit and its current epistemic state.
+        return Result({
+            "schema_version": 1,
+            "contract": INSPECT_COMPACT_CONTRACT,
+            "status": "ok",
+            "reason": None,
+            "recovery_pending": False,
+            "remedy": None,
+            "observation_id": obs_id,
+            "statement": qualified_statement(
+                cast(str, obs["statement"]), obs.get("conditions"), obs.get("limitations"), max_bytes=None,
+            ),
+            "workspace_id": obs["workspace_id"],
+            "source_ids": sorted({cast(str, anchor["source_id"]) for anchor in anchors}),
+            "lifecycle_state": lifecycle_state,
+            "semantic_review": semantic_review,
+            "canonical_status": canonical_status,
+            "claim_support": "unchecked",
+            "material_freshness": material_freshness,
+            "revision": observation_revision(
+                observation_id=obs_id,
+                record_sha256=cast(str, obs["record_sha256"]),
+                lifecycle_state=lifecycle_state,
+                semantic_review=semantic_review,
+                canonical_status=canonical_status,
+                canonical_links=canonical_links,
+                claim_support="unchecked",
+                material_freshness=material_freshness,
+                source_identity=source_identities,
+            ),
+            "follow_up": f"research-inspect {obs_id}",
+        })
     next_cmds = [
         f".venv/bin/python tools/los.py research-inspect {obs_id} --verify-primary --json",
         ".venv/bin/python tools/los.py note-analysis-prepare --json",
@@ -1579,13 +1708,13 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
         "lifecycle_state": lifecycle_state,
         "lifecycle_events": events,
         "occurrence_count": occ_count,
-        "canonical_status": _canonical_status(links),
+        "canonical_status": canonical_status,
         "promoted_note_ids": promoted,
-        "canonical_links": _canonical_link_rows(links),
+        "canonical_links": canonical_links,
         "claim_support": "unchecked",
         "semantic_review": semantic_review,
         "source_identity": source_identities,
-        "material_freshness": _worst_freshness(freshness_list),
+        "material_freshness": material_freshness,
         "primary_checks": primary_checks,
         "next_commands": next_cmds,
     })
