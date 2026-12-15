@@ -45,8 +45,17 @@ class E5TokenCounter:
         return cast("list[int]", encoding.ids), cast("list[tuple[int, int]]", encoding.offsets)
 
 
+QUERY_THREADS = 2
+
+
 class OnnxE5Embedder:
-    def __init__(self, directory: Path, threads: int = 8) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        threads: int = 8,
+        *,
+        count_tokens: bool = True,
+    ) -> None:
         try:
             ort = importlib.import_module("onnxruntime")
             tokenizers = importlib.import_module("tokenizers")
@@ -60,7 +69,9 @@ class OnnxE5Embedder:
                 raise RuntimeUnavailable("E5 tokenizer has no padding token")
             self.tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
             # Offset counting must see page tokens beyond the inference window.
-            self.counter = E5TokenCounter(directory)
+            self.counter: E5TokenCounter | None = (
+                E5TokenCounter(directory) if count_tokens else None
+            )
             options = ort.SessionOptions()
             options.intra_op_num_threads = threads
             self.session = ort.InferenceSession(
@@ -74,6 +85,8 @@ class OnnxE5Embedder:
             raise RuntimeUnavailable(f"cannot initialize E5: {exc}") from exc
 
     def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+        if self.counter is None:
+            raise RuntimeUnavailable("Token counting is not loaded on the query path")
         return self.counter.encode(text)
 
     def embed(self, texts: Sequence[str]) -> NDArray[np.float32]:
@@ -109,7 +122,7 @@ class OnnxE5Embedder:
 
 @lru_cache(maxsize=1)
 def _runtime(directory: Path) -> OnnxE5Embedder:
-    return OnnxE5Embedder(directory)
+    return OnnxE5Embedder(directory, threads=QUERY_THREADS, count_tokens=False)
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:

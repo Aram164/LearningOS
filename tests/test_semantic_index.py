@@ -26,8 +26,13 @@ from learning_os.store.materials import search_index as search
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_index as semantic
 from learning_os.store.materials import semantic_model as model
+from learning_os.store.materials import semantic_runtime as runtime
 from learning_os.store.materials.semantic_index import CacheDocument, DensePage, HashEmbedder
-from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
+from learning_os.store.materials.semantic_runtime import (
+    OnnxE5Embedder,
+    RuntimeUnavailable,
+    query_embedder,
+)
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
@@ -771,3 +776,81 @@ def test_live_e5_aligns_a_german_query_with_an_english_passage():
     assert vectors.shape == (3, model.DIM)
     np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-5)
     assert vectors[0] @ vectors[1] > vectors[0] @ vectors[2]
+    assert embedder.counter is None
+    with pytest.raises(RuntimeUnavailable, match="query path"):
+        embedder.encode("test offset counting")
+
+
+def test_query_runtime_uses_bounded_threads_and_omits_token_counter(tmp_path, monkeypatch):
+    seen_threads: list[int] = []
+    seen_counters: list[Path] = []
+
+    class FakeSessionOptions:
+        def __init__(self):
+            self.intra_op_num_threads = 0
+
+    class FakeOutput:
+        name = "last_hidden_state"
+
+    class FakeSession:
+        def get_inputs(self):
+            return []
+
+        def get_outputs(self):
+            return [FakeOutput()]
+
+    class FakeOrt:
+        SessionOptions = FakeSessionOptions
+
+        @staticmethod
+        def InferenceSession(_path, sess_options, providers):
+            assert providers == ["CPUExecutionProvider"]
+            seen_threads.append(sess_options.intra_op_num_threads)
+            return FakeSession()
+
+    class FakeTokenizer:
+        def enable_truncation(self, *_args, **_kwargs):
+            pass
+
+        def token_to_id(self, _tok):
+            return 1
+
+        def enable_padding(self, **_kwargs):
+            pass
+
+    class FakeTokenizers:
+        class Tokenizer:
+            @staticmethod
+            def from_file(_path):
+                return FakeTokenizer()
+
+    class FakeCounter:
+        def __init__(self, directory: Path) -> None:
+            seen_counters.append(directory)
+
+        def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+            return [1, 2], [(0, len(text)), (0, 0)]
+
+    monkeypatch.setattr(
+        runtime.importlib,
+        "import_module",
+        lambda name: FakeOrt if name == "onnxruntime" else FakeTokenizers if name == "tokenizers" else np,
+    )
+    monkeypatch.setattr(runtime, "E5TokenCounter", FakeCounter)
+    monkeypatch.setattr(runtime, "verify_model_dir", lambda _directory: None)
+    runtime._runtime.cache_clear()
+    try:
+        query_rt = query_embedder(tmp_path)
+        assert query_rt.counter is None
+        assert seen_threads == [runtime.QUERY_THREADS] == [2]
+        assert seen_counters == []
+        with pytest.raises(RuntimeUnavailable, match="query path"):
+            query_rt.encode("hello")
+
+        builder_rt = OnnxE5Embedder(tmp_path)
+        assert builder_rt.counter is not None
+        assert seen_threads == [2, 8]
+        assert seen_counters == [tmp_path]
+        assert builder_rt.encode("hello") == ([1, 2], [(0, 5), (0, 0)])
+    finally:
+        runtime._runtime.cache_clear()
