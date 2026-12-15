@@ -18,6 +18,17 @@ cases:
     transport: cli
     argv: [research-inspect, obs-000000000000000000000000, --json]
     expect: {site: research.inspect.unknown-observation}
+  - id: inspect-compact
+    kind: sequence
+    steps:
+      - {transport: cli, argv: [research-capture, --record-json, '{"workspace_id":"workspace-thesis-mle-medical","statement":"A9 inspect target.","evidence":[{"source_id":"source-demo-book","material_relpath":"source-demo-book/book.pdf","evidence_type":"text-quote","page_start":1,"page_end":1,"exact_quote":"Fixture book for source-demo-book"}]}', --json]}
+      - {transport: cli, argv: [research-inspect, obs-84f31f53983481d236625be3, --compact, --json]}
+    expect: {exit: 0}
+  - id: compact-verify-primary
+    kind: refusal
+    transport: cli
+    argv: [research-inspect, obs-000000000000000000000000, --compact, --verify-primary, --json]
+    expect: {site: research.inspect.compact-verify-primary}
 untriggered:
   - {site: research.inspect.workspace-not-delegated, reason: fixture-inexpressible}
   - {site: research.inspect.corrupt-record, reason: fixture-inexpressible}

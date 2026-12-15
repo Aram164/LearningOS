@@ -48,6 +48,21 @@ cases:
     transport: cli
     argv: [research-context, expected, --concept, concept-nope, --json]
     expect: {site: research.context.unknown-concept}
+  - id: context-qualified
+    kind: success
+    transport: cli
+    argv: [research-context, "expected value", --qualified, --json]
+    expect: {site: null}
+  - id: context-include
+    kind: success
+    transport: cli
+    argv: [research-context, "expected value", --include, "observations,claims", --json]
+    expect: {site: null}
+  - id: bad-include
+    kind: refusal
+    transport: cli
+    argv: [research-context, expected, --include, bogus, --json]
+    expect: {site: research.context.bad-include}
 untriggered:
   - {site: research.context.workspace-not-delegated, reason: fixture-inexpressible}
   - {site: research.context.bad-mode, reason: guarded-before-handler}
