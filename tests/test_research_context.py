@@ -27,10 +27,10 @@ from test_research_memory import (
 
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.research_context import research_context
-from learning_os.domain.failures import WriteRefused
+from learning_os.domain.failures import OutOfScope, WriteRefused
 from learning_os.store.contracts.gateway import research_broker_context
 from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
-from learning_os.store.materials import search_index
+from learning_os.store.materials import search_index, semantic_runtime
 from learning_os.store.materials.research_store import ResearchStore
 from learning_os.store.materials.semantic_index import HashEmbedder, text_cache_dir
 from learning_os.store.private_journal import canonical_json_bytes
@@ -582,6 +582,82 @@ def test_compact_inspect_refuses_primary_verification_and_degrades_in_its_own_co
     assert journal.read_text(encoding="utf-8") == '{"operations":[]}'
 
 
+def test_compact_inspect_handles_unauthorized_stale_and_superseded(world, monkeypatch):
+    if shutil.which("pdftotext") is None:
+        pytest.skip("pdftotext missing")
+    from learning_os.app.handlers.research import research_inspect
+
+    obs_allowed = _capture(
+        world,
+        conditions={"dataset": "d", "notes": "n", "assumptions": ["finite support"]},
+        limitations="Bounded cohort.",
+    )
+    del_path = world / "system" / "contracts" / "delegations" / "research-observer.yaml"
+    orig_deleg = del_path.read_text(encoding="utf-8")
+    deleg = yaml.safe_load(orig_deleg)
+    del_path.write_text(
+        yaml.safe_dump(dict(deleg, allowed_workspaces=[WS_DELEGATED, WS_OTHER]), sort_keys=False),
+        encoding="utf-8",
+    )
+    try:
+        obs_other = _capture(world, workspace_id=WS_OTHER, statement="Other workspace observation.")
+    finally:
+        del_path.write_text(orig_deleg, encoding="utf-8")
+
+    obs_clock = world.parent / "observations.json"
+    obs_clock.write_text(json.dumps({"now": NOW}), encoding="utf-8")
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(obs_clock))
+    with research_broker_context(session_id="11111111-1111-4111-8111-111111111111"):
+        with pytest.raises(OutOfScope) as refused:
+            research_inspect(
+                OpContext(world, "research.inspect", "cli", "query", None),
+                {"observation": obs_other, "compact": True},
+            )
+    assert refused.value.site == "research.inspect.workspace-not-delegated"
+
+    baseline = _ok(_los(world, "research-inspect", obs_allowed, "--compact", "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", baseline)
+    assert baseline["lifecycle_state"] == "active"
+    assert baseline["material_freshness"] == "current"
+
+    obs_newer = _capture(world, statement="Superseding observation.", supersedes=obs_allowed)
+    store = ResearchStore(world)
+    superseded_evt = {
+        "schema_version": 1,
+        "event_id": "evt-" + hashlib.sha256(f"superseded\0{obs_allowed}".encode()).hexdigest()[:24],
+        "observation_id": obs_allowed,
+        "event_type": "superseded",
+        "occurred_at": NOW,
+        "actor_kind": "human",
+        "note": "Superseded in compact inspect test",
+        "target_obs_id": obs_newer,
+        "runtime_provenance": {
+            "ingress": "cli",
+            "broker_profile": None,
+            "channel": "operator",
+            "session_id": "operator-cli",
+            "delegation_sha256": "0" * 64,
+            "recorded_at": NOW,
+        },
+        "key": f"superseded:{obs_allowed}",
+    }
+    validate_contract(ROOT, "research-lifecycle-event.schema.json", superseded_evt)
+    with store.locked(create=True, shared=False, recover=False):
+        store._journal.append_jsonl_line(f"lifecycle/{obs_allowed}.jsonl", superseded_evt, superseded_evt["key"])
+    superseded = _ok(_los(world, "research-inspect", obs_allowed, "--compact", "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", superseded)
+    assert superseded["lifecycle_state"] == "superseded"
+    assert superseded["material_freshness"] == "current"
+    assert superseded["revision"] != baseline["revision"]
+
+    (world.parent / "materials" / BOOK).write_bytes(b"%PDF-1.4\n%%mutated\n")
+    stale = _ok(_los(world, "research-inspect", obs_allowed, "--compact", "--json"))
+    validate_contract(ROOT, "research-inspect-compact.schema.json", stale)
+    assert stale["lifecycle_state"] == "superseded"
+    assert stale["material_freshness"] == "stale"
+    assert stale["revision"] != superseded["revision"]
+
+
 # RECE Phase 2a: --include runs only the selected retrieval owners.
 
 _OWNERS = {"passages": "_passages", "observations": "_observations", "claims": "_claims",
@@ -653,8 +729,10 @@ def test_excluded_passages_never_reach_retrieval_even_in_hybrid_mode(world, monk
     from learning_os.app.handlers import research_context as module
 
     def boom(*args, **kwargs):
-        raise AssertionError("passage retrieval ran")
+        raise AssertionError("passage retrieval or semantic initialization ran")
     monkeypatch.setattr(module, "execute_search", boom)
+    monkeypatch.setattr(semantic_runtime, "query_embedder", boom)
+    monkeypatch.setattr(semantic_runtime, "_runtime", boom)
     answer = _direct(world, include=["observations"], mode="hybrid", source=SRC)
     validate_contract(ROOT, "research-context-v2.schema.json", answer)
     assert answer["primary_material_passages"] == {"requested": False, "items": []}

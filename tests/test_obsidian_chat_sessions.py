@@ -53,6 +53,9 @@ thread = argv[-2] if argv[1] == "resume" else str(uuid.uuid4())
 with open({str(log)!r}, "a") as out:
     out.write(json.dumps({{"argv": argv, "env": sorted(os.environ), "thread": thread, "prompt": prompt}}) + "\\n")
 print(json.dumps({{"type": "thread.started", "thread_id": thread}}), flush=True)
+if "with progress" in prompt:
+    exec_item = {{"type": "command_execution", "command": "los research-context expected value"}}
+    print(json.dumps({{"type": "item.started", "item": exec_item}}), flush=True)
 if "wait for the test" in prompt:
     time.sleep(1.0)
 if "modify fixture" in prompt:
@@ -77,7 +80,7 @@ if "exit with failure" in prompt:
         "OPENAI_CONFIG_MARKER": "should-not-pass",
     }
 
-    def invoke(request, *, model_timeout=None, cancel=False):
+    def invoke(request, *, model_timeout=None, cancel=False, wait_for_stdout=None):
         payload = {
             "protocol": PROTOCOL, "chat_id": request.chat_id, "resume": request.resume,
             "nonce": request.nonce, "user_message": request.user_message,
@@ -99,6 +102,13 @@ if "exit with failure" in prompt:
             controller.stdin.write(raw)
             controller.stdin.close()
             controller.stdin = None
+            pre_out = ""
+            if wait_for_stdout is not None and controller.stdout is not None:
+                while wait_for_stdout not in pre_out:
+                    chunk = controller.stdout.readline()
+                    if not chunk:
+                        break
+                    pre_out += chunk
             deadline = time.monotonic() + 5
             while not (tmp_path / "sleeper.pid").is_file() and time.monotonic() < deadline:
                 time.sleep(0.01)
@@ -109,7 +119,9 @@ if "exit with failure" in prompt:
             finally:
                 if controller.poll() is None:
                     controller.kill()
-            return subprocess.CompletedProcess(cmd, controller.returncode, out, err)
+            if wait_for_stdout is not None:
+                assert out == "", f"unexpected stdout emitted after cancellation: {out!r}"
+            return subprocess.CompletedProcess(cmd, controller.returncode, pre_out + out, err)
 
     return invoke, log, state
 
@@ -399,3 +411,35 @@ def test_separate_chats_and_reset(vault, standin):
     assert len(_calls(log)) == 2
     assert invoke(_request(vault, a.chat_id, resume=True)).returncode == 0
     assert _calls(log)[-1]["argv"][1] == "--json"
+
+
+def test_cancelled_turn_emits_no_later_progress_and_resumes_cleanly(vault, standin, tmp_path):
+    invoke, log, state = standin
+    first = _request(vault, message="with progress and start sleeper")
+    cancelled = invoke(first, cancel=True, wait_for_stdout="*· searching the library")
+    assert cancelled.returncode == 143, cancelled.stderr
+    assert "*· searching the library" in cancelled.stdout
+    assert "Answer" not in cancelled.stdout
+    assert not (state / "proposals").exists()
+
+    pid = int((tmp_path / "sleeper.pid").read_text())
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        status = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], text=True,
+                                capture_output=True, timeout=2).stdout.strip()
+        if not status or status.startswith("Z"):
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(pid, signal.SIGKILL)
+        pytest.fail("the fixture descendant was still running after cancellation")
+
+    resumed = invoke(_request(vault, first.chat_id, resume=True, message="with progress continue"))
+    assert resumed.returncode == 0, resumed.stderr
+    assert "*· searching the library" in resumed.stdout
+    assert "Answer" in resumed.stdout
+    assert resumed.stdout.index("*· searching the library") < resumed.stdout.index("Answer")
+    calls = _calls(log)
+    assert len(calls) == 2
+    assert calls[1]["argv"][1] == "resume"
+    assert calls[0]["thread"] == calls[1]["thread"]
