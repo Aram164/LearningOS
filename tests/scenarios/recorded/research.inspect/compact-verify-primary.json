@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"--compact cannot be combined with --verify-primary; run research-inspect obs-000000000000000000000000 --verify-primary for the full record with its primary checks\",\"retryable\":false,\"details\":{}}}\n",
+  "stdout": "",
+  "stdout_json": null
+}

@@ -1,0 +1,100 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "research-capture",
+        "--record-json",
+        "{\"workspace_id\":\"workspace-thesis-mle-medical\",\"statement\":\"A9 inspect target.\",\"evidence\":[{\"source_id\":\"source-demo-book\",\"material_relpath\":\"source-demo-book/book.pdf\",\"evidence_type\":\"text-quote\",\"page_start\":1,\"page_end\":1,\"exact_quote\":\"Fixture book for source-demo-book\"}]}",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-capture-v1\",\"status\":\"captured\",\"replayed\":false,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"record_sha256\":\"7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"claim_support\":\"unchecked\",\"semantic_review\":\"unreviewed\",\"duplicate\":false,\"resolved_concepts\":[],\"results\":[{\"index\":0,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"record_sha256\":\"7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761\",\"anchor_ids\":[\"anchor-0207cf20d1c9079923f2b789\"],\"source_id\":\"source-demo-book\",\"anchor_status\":\"text-matched\",\"duplicate\":false,\"deduped_in_batch\":false,\"resolved_concepts\":[]}]}\n",
+      "stdout_json": {
+        "anchor_ids": [
+          "anchor-0207cf20d1c9079923f2b789"
+        ],
+        "anchor_status": "text-matched",
+        "claim_support": "unchecked",
+        "contract": "research-capture-v1",
+        "duplicate": false,
+        "observation_id": "obs-84f31f53983481d236625be3",
+        "record_sha256": "7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761",
+        "replayed": false,
+        "resolved_concepts": [],
+        "results": [
+          {
+            "anchor_ids": [
+              "anchor-0207cf20d1c9079923f2b789"
+            ],
+            "anchor_status": "text-matched",
+            "deduped_in_batch": false,
+            "duplicate": false,
+            "index": 0,
+            "observation_id": "obs-84f31f53983481d236625be3",
+            "record_sha256": "7a26f8d89fa9480d62e2de2f55b7a7195ae81299c63a54d3a04ce7262d872761",
+            "resolved_concepts": [],
+            "source_id": "source-demo-book"
+          }
+        ],
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_id": "source-demo-book",
+        "status": "captured"
+      },
+      "step": 0,
+      "transport": "cli"
+    },
+    {
+      "argv": [
+        "research-inspect",
+        "obs-84f31f53983481d236625be3",
+        "--compact",
+        "--json"
+      ],
+      "canonical_changed": {},
+      "exit": 0,
+      "idempotency_changed": {},
+      "outcome": "ok",
+      "receipts": [],
+      "revisions_changed": {},
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":1,\"contract\":\"research-inspect-compact-v1\",\"status\":\"ok\",\"reason\":null,\"recovery_pending\":false,\"remedy\":null,\"observation_id\":\"obs-84f31f53983481d236625be3\",\"statement\":{\"text\":\"A9 inspect target.\",\"conditions\":{},\"limitations\":\"\",\"truncated\":[]},\"workspace_id\":\"workspace-thesis-mle-medical\",\"source_ids\":[\"source-demo-book\"],\"lifecycle_state\":\"active\",\"semantic_review\":\"unreviewed\",\"canonical_status\":\"unpromoted\",\"claim_support\":\"unchecked\",\"material_freshness\":\"current\",\"revision\":\"f1dda08bca1a4721937ca17e7642598a4a011d622c3399b22503f91eaaaacdbd\",\"follow_up\":\"research-inspect obs-84f31f53983481d236625be3\"}\n",
+      "stdout_json": {
+        "canonical_status": "unpromoted",
+        "claim_support": "unchecked",
+        "contract": "research-inspect-compact-v1",
+        "follow_up": "research-inspect obs-84f31f53983481d236625be3",
+        "lifecycle_state": "active",
+        "material_freshness": "current",
+        "observation_id": "obs-84f31f53983481d236625be3",
+        "reason": null,
+        "recovery_pending": false,
+        "remedy": null,
+        "revision": "f1dda08bca1a4721937ca17e7642598a4a011d622c3399b22503f91eaaaacdbd",
+        "schema_version": 1,
+        "semantic_review": "unreviewed",
+        "source_ids": [
+          "source-demo-book"
+        ],
+        "statement": {
+          "conditions": {},
+          "limitations": "",
+          "text": "A9 inspect target.",
+          "truncated": []
+        },
+        "status": "ok",
+        "workspace_id": "workspace-thesis-mle-medical"
+      },
+      "step": 1,
+      "transport": "cli"
+    }
+  ]
+}

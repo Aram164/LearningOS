@@ -128,13 +128,13 @@
       "revisions_changed": {},
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"ok\":true,\"delivery_id\":\"ai-delivery-preview-ok\",\"request_id\":\"KEY1\",\"delivery_sha256\":\"sha256:6bd828736cc68e6c8504d0e6187e6198d004a2c5b61b1e1e9597d1e3bc410707\",\"artifact_sha256\":{\"artifacts/transcription.md\":\"sha256:5700bb9b40be03741137ce512c8712158ea636e2c73bca45f3b367725697738e\"},\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"expected_revisions\":{\"garden-note-seed\":0,\"relationship-garden-module-demo\":0,\"transcription-garden-note-seed\":0}}\n",
+      "stdout": "{\"ok\":true,\"delivery_id\":\"ai-delivery-preview-ok\",\"request_id\":\"KEY1\",\"delivery_sha256\":\"sha256:aaf60ee22dba42346cd1d24f098648157b82b70b5592e2bb46e3b6434684634d\",\"artifact_sha256\":{\"artifacts/transcription.md\":\"sha256:5700bb9b40be03741137ce512c8712158ea636e2c73bca45f3b367725697738e\"},\"expected_snapshot\":\"<FIXTURE_SNAPSHOT>\",\"expected_revisions\":{\"garden-note-seed\":0,\"relationship-garden-module-demo\":0,\"transcription-garden-note-seed\":0}}\n",
       "stdout_json": {
         "artifact_sha256": {
           "artifacts/transcription.md": "sha256:5700bb9b40be03741137ce512c8712158ea636e2c73bca45f3b367725697738e"
         },
         "delivery_id": "ai-delivery-preview-ok",
-        "delivery_sha256": "sha256:6bd828736cc68e6c8504d0e6187e6198d004a2c5b61b1e1e9597d1e3bc410707",
+        "delivery_sha256": "sha256:aaf60ee22dba42346cd1d24f098648157b82b70b5592e2bb46e3b6434684634d",
         "expected_revisions": {
           "garden-note-seed": 0,
           "relationship-garden-module-demo": 0,

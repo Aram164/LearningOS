@@ -1,0 +1,53 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"contract\":\"research-context-v2\",\"status\":\"ok\",\"query\":\"expected value\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"primary_material_passages\":{\"requested\":false,\"items\":[]},\"private_research_observations\":{\"store_available\":false,\"store_state\":\"absent\",\"store_reason\":null,\"recovery_pending\":false,\"unreadable_records\":0,\"allowed_workspaces\":null,\"workspace\":null,\"items\":[]},\"canonical_notes_and_claims\":{\"verification_basis\":\"stored-admission-records-and-inventory-freshness\",\"uncontexted_claim_notes\":0,\"items\":[]},\"coverage_note\":\"buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.\",\"budget\":{\"limit_bytes\":6000,\"used_bytes\":1248,\"overflow\":false,\"omitted\":{\"claims\":0,\"observations\":0,\"passages\":0,\"neighbourhood_nodes\":0}},\"concept_neighbourhood\":{\"requested\":false},\"next_commands\":[]}\n",
+  "stdout_json": {
+    "budget": {
+      "limit_bytes": 6000,
+      "omitted": {
+        "claims": 0,
+        "neighbourhood_nodes": 0,
+        "observations": 0,
+        "passages": 0
+      },
+      "overflow": false,
+      "used_bytes": 1248
+    },
+    "canonical_notes_and_claims": {
+      "items": [],
+      "uncontexted_claim_notes": 0,
+      "verification_basis": "stored-admission-records-and-inventory-freshness"
+    },
+    "concept_neighbourhood": {
+      "requested": false
+    },
+    "contract": "research-context-v2",
+    "coverage_note": "buckets are separate epistemic sources; similarity and graph neighbours are never evidence of support. Claim status comes from stored admission records and inventory freshness, not from re-reading PDFs; run a claim's follow_up for live verification. Each statement object carries its conditions and limitations; keep them with its text. A field named in statement.truncated is null, never cut: run the item's follow_up before relying on it.",
+    "next_commands": [],
+    "primary_material_passages": {
+      "items": [],
+      "requested": false
+    },
+    "private_research_observations": {
+      "allowed_workspaces": null,
+      "items": [],
+      "recovery_pending": false,
+      "store_available": false,
+      "store_reason": null,
+      "store_state": "absent",
+      "unreadable_records": 0,
+      "workspace": null
+    },
+    "query": "expected value",
+    "schema_version": 1,
+    "snapshot_id": "<FIXTURE_SNAPSHOT>",
+    "status": "ok"
+  }
+}
