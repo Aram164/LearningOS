@@ -590,3 +590,19 @@ approvals:
     change: changed
     plan_ref: "outputs/r3e-interface/CLOSURE-PLAN.md D7 and F16 (compact study span request field)"
     pre_approved_by: "Aram 2026-12-12: 'Complete exact surface approvals against the incremental base.'"
+  - key: cli.research-context
+    change: changed
+    plan_ref: "outputs/2026-12-15-research-efficiency/phase4-review/PLAN-REVISED.md (RECE Phase 2a/2c: --include and --qualified)"
+    pre_approved_by: "Aram 2026-12-15: explicit A11 approval for cli.research-context addition of --include and --qualified"
+  - key: cli.research-inspect
+    change: changed
+    plan_ref: "outputs/2026-12-15-research-efficiency/phase4-review/PLAN-REVISED.md (RECE Phase 2c: --compact)"
+    pre_approved_by: "Aram 2026-12-15: explicit A11 approval for cli.research-inspect addition of --compact"
+  - key: request_schemas.research.context.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-15-research-efficiency/phase4-review/PLAN-REVISED.md (RECE Phase 2a/2c request schema)"
+    pre_approved_by: "Aram 2026-12-15: explicit A11 approval for request_schemas.research.context.schema.json Phase 2 changes"
+  - key: request_schemas.research.inspect.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-15-research-efficiency/phase4-review/PLAN-REVISED.md (RECE Phase 2c request schema)"
+    pre_approved_by: "Aram 2026-12-15: explicit A11 approval for request_schemas.research.inspect.schema.json Phase 2 changes"

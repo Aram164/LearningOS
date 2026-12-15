@@ -7973,6 +7973,19 @@
     "type": null
    },
    {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "include",
+    "metavar": "CATEGORIES",
+    "nargs": null,
+    "option_strings": [
+     "--include"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store_true",
     "choices": null,
     "default_repr": "False",
@@ -7998,6 +8011,19 @@
     "nargs": null,
     "option_strings": [
      "--mode"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "qualified",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--qualified"
     ],
     "required": false,
     "type": null
@@ -8052,6 +8078,19 @@
     "nargs": null,
     "option_strings": [],
     "required": true,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "compact",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--compact"
+    ],
+    "required": false,
     "type": null
    },
    {
@@ -11523,8 +11562,8 @@
   "related.read.schema.json": "f2cc3a2dfb29d5259e3e92e61bd3138de7bd78395d765bf61a417312508bb10c",
   "repository.validate.schema.json": "ae2e47618d9bd5229f6bedeb2a6b45db14b15fb8e71fe117e7ac8f94278f03bd",
   "research.capture.schema.json": "aa18f826317fc0fd8a2b3ca8fe7eaa189d48f8092baedeb365106fd2557b0a81",
-  "research.context.schema.json": "4306ed1fff3c78936fdc16f4aa73ac8ebc1a563b040ec386b87054ced9c20e1b",
-  "research.inspect.schema.json": "ce3fe696d085197b92768db6e1494f46d557bdfb95b91a2e0d48b73426ae81b6",
+  "research.context.schema.json": "05953e0619e343def470084b8a01150c1d409668b3de8e23c2772eb3b21ce278",
+  "research.inspect.schema.json": "a49a792ee3788237159bc6a42cc0f5b0ab1c961225b5903ea020dc9fdd4291d3",
   "research.recover.schema.json": "f71d52910e336eae8855202fa7beaa5eec7858107e0bdf35550da245d9e04158",
   "research.search.schema.json": "ce336e039c149406ab3d41f49481c7bc6da3de7e1cb82d33e8639065540b36d8",
   "resume.read.schema.json": "c98347af052f60fa31c6ce2b86c2784427c24b81952b7c2cc386b54060425f73",
