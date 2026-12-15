@@ -10,7 +10,7 @@ Run every `los` command below as `{los}`.
 - Proof or exercise: `los inspect` on the known stage or unit, then check its passages. With no scope: `los bootstrap --brief`.
 - Notes: `los note-read ID`; continue with the response's `expand.next`.
 - When you print an observation or claim in code, print its whole `statement` object (text, conditions, limitations). A field named in `statement.truncated` is null: run the item's `follow_up` before relying on it. Select whole fields; never slice serialized JSON.
-- Codex `exec` shows about 10k tokens per call: from stored results, print the complete evidence units you need, not several whole responses or note windows at once.
+- If the runtime caps exec output (Codex: ~10k tokens), select needed whole evidence units before printing. Avoid dumping multiple full responses; preserve qualifications and read complete notes when necessary.
 - PDF study with R0 reading cards: Aram starts `tools/study_launch.py --runtime codex --profile study` from the repository. This chat does not write reading memory.
 - Capabilities: `capabilities --compact --json`, then `capabilities NAME --json`, never the full catalog.
 
