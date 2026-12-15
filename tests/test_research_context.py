@@ -580,3 +580,98 @@ def test_compact_inspect_refuses_primary_verification_and_degrades_in_its_own_co
     assert degraded["status"] == "recovery-required" and degraded["recovery_pending"] is True
     assert degraded["statement"] is None and degraded["revision"] is None
     assert journal.read_text(encoding="utf-8") == '{"operations":[]}'
+
+
+# RECE Phase 2a: --include runs only the selected retrieval owners.
+
+_OWNERS = {"passages": "_passages", "observations": "_observations", "claims": "_claims",
+           "concepts": "neighbourhood"}
+_BUCKETS = {"passages": "primary_material_passages", "observations": "private_research_observations",
+            "claims": "canonical_notes_and_claims", "concepts": "concept_neighbourhood"}
+
+
+def _spy_owners(monkeypatch) -> list[str]:
+    from learning_os.app.handlers import research_context as module
+
+    called: list[str] = []
+    for category, name in _OWNERS.items():
+        real = getattr(module, name)
+
+        def spy(*args, _real=real, _category=category, **kwargs):
+            called.append(_category)
+            return _real(*args, **kwargs)
+        monkeypatch.setattr(module, name, spy)
+    return called
+
+
+def _direct(world: Path, **fields: object) -> dict:
+    return research_context(OpContext(world, "research.context", "cli", "query", None),
+                            {"query": QUERY, **fields}).payload
+
+
+_COMBOS = [combo for size in range(1, 5) for combo in __import__("itertools").combinations(_OWNERS, size)]
+
+
+@pytest.mark.parametrize("combo", _COMBOS, ids=["+".join(c) for c in _COMBOS])
+def test_include_runs_exactly_the_selected_owners(indexed_world, monkeypatch, combo):
+    _capture(indexed_world)
+    called = _spy_owners(monkeypatch)
+    answer = _direct(indexed_world, include=[",".join(combo)])
+    validate_contract(ROOT, "research-context-v2.schema.json", answer)
+    assert answer["contract"] == "research-context-v2"
+    assert sorted(called) == sorted(combo)
+    for category, bucket in _BUCKETS.items():
+        assert (answer[bucket].get("requested") is False) == (category not in combo)
+    for category in set(_OWNERS) - set(combo) - {"concepts"}:
+        assert answer[_BUCKETS[category]] == {"requested": False, "items": []}
+        assert answer["budget"]["omitted"][category] == 0
+    if "concepts" not in combo:
+        assert answer["concept_neighbourhood"] == {"requested": False}
+    if "observations" in combo:
+        assert answer["private_research_observations"]["items"][0]["statement"]["truncated"] == []
+
+
+def test_include_flags_repeat_and_union_on_the_cli(indexed_world):
+    _capture(indexed_world)
+    repeated = _ok(_los(indexed_world, "research-context", QUERY, "--include", "observations",
+                        "--include", "claims,observations", "--json"))
+    validate_contract(ROOT, "research-context-v2.schema.json", repeated)
+    assert repeated["primary_material_passages"] == {"requested": False, "items": []}
+    assert repeated["concept_neighbourhood"] == {"requested": False}
+    assert repeated["private_research_observations"]["items"]
+    assert repeated["canonical_notes_and_claims"]["verification_basis"]
+
+
+@pytest.mark.parametrize("include", [["bogus"], [""], ["passages,"], ["passages", " "], [1], "passages"])
+def test_include_refuses_unknown_or_empty_categories(world, include):
+    with pytest.raises(WriteRefused) as refused:
+        _direct(world, include=include)
+    assert refused.value.site == "research.context.bad-include" and refused.value.exit_code == 2
+
+
+def test_excluded_passages_never_reach_retrieval_even_in_hybrid_mode(world, monkeypatch):
+    from learning_os.app.handlers import research_context as module
+
+    def boom(*args, **kwargs):
+        raise AssertionError("passage retrieval ran")
+    monkeypatch.setattr(module, "execute_search", boom)
+    answer = _direct(world, include=["observations"], mode="hybrid", source=SRC)
+    validate_contract(ROOT, "research-context-v2.schema.json", answer)
+    assert answer["primary_material_passages"] == {"requested": False, "items": []}
+
+
+def test_excluded_category_keeps_scope_validation(world, monkeypatch):
+    called = _spy_owners(monkeypatch)
+    with pytest.raises(WriteRefused) as refused:
+        _direct(world, include=["passages"], workspace="workspace-missing")
+    assert refused.value.site == "research.context.unknown-workspace" and called == []
+
+
+def test_excluded_concepts_stay_unrequested_through_budget_overflow(world, monkeypatch):
+    called = _spy_owners(monkeypatch)
+    answer = _direct(world, query="ä" * 500, include=["claims"], budget_chars=1000)
+    validate_contract(ROOT, "research-context-v2.schema.json", answer)
+    assert called == ["claims"]
+    assert answer["budget"]["overflow"] is True
+    assert answer["concept_neighbourhood"] == {"requested": False}
+    assert answer["budget"]["used_bytes"] == len(canonical_json_bytes(answer))

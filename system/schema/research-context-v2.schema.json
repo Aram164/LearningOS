@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://learningos.local/schema/research-context-v2",
   "title": "Research context response, qualified statements (v2)",
-  "description": "Opt-in projection of research.context (research-context --qualified). Unchanged parts reuse research-context-v1; observation and claim statements are one qualified unit.",
+  "description": "Opt-in projection of research.context (research-context --qualified or --include). Unchanged parts reuse research-context-v1; observation and claim statements are one qualified unit; a category left out by --include is {requested: false}.",
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
@@ -37,10 +37,33 @@
       "$ref": "https://learningos.local/schema/research-context-v1#/properties/snapshot_id"
     },
     "primary_material_passages": {
-      "$ref": "https://learningos.local/schema/research-context-v1#/properties/primary_material_passages"
+      "anyOf": [
+        {
+          "$ref": "https://learningos.local/schema/research-context-v1#/properties/primary_material_passages"
+        },
+        {
+          "$ref": "#/$defs/unrequestedBucket"
+        }
+      ]
     },
     "concept_neighbourhood": {
-      "$ref": "https://learningos.local/schema/research-context-v1#/properties/concept_neighbourhood"
+      "anyOf": [
+        {
+          "$ref": "https://learningos.local/schema/research-context-v1#/properties/concept_neighbourhood"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requested"
+          ],
+          "properties": {
+            "requested": {
+              "const": false
+            }
+          }
+        }
+      ]
     },
     "budget": {
       "$ref": "https://learningos.local/schema/research-context-v1#/properties/budget"
@@ -49,171 +72,185 @@
       "$ref": "https://learningos.local/schema/research-context-v1#/properties/next_commands"
     },
     "private_research_observations": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "store_available",
-        "store_state",
-        "recovery_pending",
-        "unreadable_records",
-        "allowed_workspaces",
-        "workspace",
-        "items"
-      ],
-      "properties": {
-        "store_available": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_available"
-        },
-        "store_state": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_state"
-        },
-        "store_reason": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_reason"
-        },
-        "recovery_pending": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/recovery_pending"
-        },
-        "unreadable_records": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/unreadable_records"
-        },
-        "allowed_workspaces": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/allowed_workspaces"
-        },
-        "workspace": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/workspace"
-        },
-        "items": {
-          "type": "array",
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "observation_id",
-              "statement",
-              "workspace_id",
-              "source_ids",
-              "claim_support",
-              "semantic_review",
-              "lifecycle_state",
-              "canonical_status",
-              "material_freshness",
-              "snippet_locator",
-              "inspect_required",
-              "follow_up"
-            ],
-            "properties": {
-              "observation_id": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/observation_id"
-              },
-              "statement": {
-                "$ref": "#/$defs/qualifiedStatement"
-              },
-              "workspace_id": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/workspace_id"
-              },
-              "source_ids": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/source_ids"
-              },
-              "claim_support": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/claim_support"
-              },
-              "semantic_review": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/semantic_review"
-              },
-              "lifecycle_state": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/lifecycle_state"
-              },
-              "canonical_status": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/canonical_status"
-              },
-              "material_freshness": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/material_freshness"
-              },
-              "snippet_locator": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/snippet_locator"
-              },
-              "inspect_required": {
-                "description": "true exactly when statement.truncated is non-empty",
-                "type": "boolean"
-              },
-              "follow_up": {
-                "type": "string",
-                "pattern": "^research-inspect obs-[0-9a-f]{24} --compact$"
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "store_available",
+            "store_state",
+            "recovery_pending",
+            "unreadable_records",
+            "allowed_workspaces",
+            "workspace",
+            "items"
+          ],
+          "properties": {
+            "store_available": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_available"
+            },
+            "store_state": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_state"
+            },
+            "store_reason": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/store_reason"
+            },
+            "recovery_pending": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/recovery_pending"
+            },
+            "unreadable_records": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/unreadable_records"
+            },
+            "allowed_workspaces": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/allowed_workspaces"
+            },
+            "workspace": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/workspace"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "observation_id",
+                  "statement",
+                  "workspace_id",
+                  "source_ids",
+                  "claim_support",
+                  "semantic_review",
+                  "lifecycle_state",
+                  "canonical_status",
+                  "material_freshness",
+                  "snippet_locator",
+                  "inspect_required",
+                  "follow_up"
+                ],
+                "properties": {
+                  "observation_id": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/observation_id"
+                  },
+                  "statement": {
+                    "$ref": "#/$defs/qualifiedStatement"
+                  },
+                  "workspace_id": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/workspace_id"
+                  },
+                  "source_ids": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/source_ids"
+                  },
+                  "claim_support": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/claim_support"
+                  },
+                  "semantic_review": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/semantic_review"
+                  },
+                  "lifecycle_state": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/lifecycle_state"
+                  },
+                  "canonical_status": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/canonical_status"
+                  },
+                  "material_freshness": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/material_freshness"
+                  },
+                  "snippet_locator": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/private_research_observations/properties/items/items/properties/snippet_locator"
+                  },
+                  "inspect_required": {
+                    "description": "true exactly when statement.truncated is non-empty",
+                    "type": "boolean"
+                  },
+                  "follow_up": {
+                    "type": "string",
+                    "pattern": "^research-inspect obs-[0-9a-f]{24} --compact$"
+                  }
+                }
               }
             }
           }
+        },
+        {
+          "$ref": "#/$defs/unrequestedBucket"
         }
-      }
+      ]
     },
     "canonical_notes_and_claims": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "verification_basis",
-        "uncontexted_claim_notes",
-        "items"
-      ],
-      "properties": {
-        "verification_basis": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/verification_basis"
-        },
-        "uncontexted_claim_notes": {
-          "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/uncontexted_claim_notes"
-        },
-        "items": {
-          "type": "array",
-          "maxItems": 8,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "note_id",
-              "note_title",
-              "contexts",
-              "claim_id",
-              "statement",
-              "inspect_required",
-              "status",
-              "conflicts",
-              "historical_conflicts",
-              "follow_up"
-            ],
-            "properties": {
-              "note_id": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/note_id"
-              },
-              "note_title": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/note_title"
-              },
-              "contexts": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/contexts"
-              },
-              "claim_id": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/claim_id"
-              },
-              "status": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/status"
-              },
-              "conflicts": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/conflicts"
-              },
-              "historical_conflicts": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/historical_conflicts"
-              },
-              "follow_up": {
-                "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/follow_up"
-              },
-              "statement": {
-                "$ref": "#/$defs/qualifiedStatement"
-              },
-              "inspect_required": {
-                "type": "boolean"
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verification_basis",
+            "uncontexted_claim_notes",
+            "items"
+          ],
+          "properties": {
+            "verification_basis": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/verification_basis"
+            },
+            "uncontexted_claim_notes": {
+              "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/uncontexted_claim_notes"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "note_id",
+                  "note_title",
+                  "contexts",
+                  "claim_id",
+                  "statement",
+                  "inspect_required",
+                  "status",
+                  "conflicts",
+                  "historical_conflicts",
+                  "follow_up"
+                ],
+                "properties": {
+                  "note_id": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/note_id"
+                  },
+                  "note_title": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/note_title"
+                  },
+                  "contexts": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/contexts"
+                  },
+                  "claim_id": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/claim_id"
+                  },
+                  "status": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/status"
+                  },
+                  "conflicts": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/conflicts"
+                  },
+                  "historical_conflicts": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/historical_conflicts"
+                  },
+                  "follow_up": {
+                    "$ref": "https://learningos.local/schema/research-context-v1#/properties/canonical_notes_and_claims/properties/items/items/properties/follow_up"
+                  },
+                  "statement": {
+                    "$ref": "#/$defs/qualifiedStatement"
+                  },
+                  "inspect_required": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           }
+        },
+        {
+          "$ref": "#/$defs/unrequestedBucket"
         }
-      }
+      ]
     },
     "coverage_note": {
       "type": "string"
@@ -264,6 +301,24 @@
               "limitations"
             ]
           }
+        }
+      }
+    },
+    "unrequestedBucket": {
+      "description": "RECE 2a: the category was not selected with --include; its owner did not run, so this says nothing about whether evidence exists.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested",
+        "items"
+      ],
+      "properties": {
+        "requested": {
+          "const": false
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 0
         }
       }
     }

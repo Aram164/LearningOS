@@ -46,6 +46,8 @@ _CONDITIONS_BYTES = 600
 QUALIFIED_UNIT_BYTES = 2500
 CONTRACT_V1 = "research-context-v1"
 CONTRACT_V2 = "research-context-v2"
+# RECE 2a: the retrieval owners a v2 request may select; an unselected owner never runs.
+CATEGORIES = ("passages", "observations", "claims", "concepts")
 _DENIED_SITE = "research.context.workspace-not-delegated"
 _OBSERVATION_FIELDS = (
     "observation_id", "workspace_id", "source_ids", "claim_support", "semantic_review",
@@ -85,6 +87,7 @@ class ResearchContextRequest(TypedDict):
     concept: str | None
     mode: RetrievalMode | None
     qualified: bool
+    include: frozenset[str]
 
 
 def _optional_str(req: dict[str, object], name: str) -> str | None:
@@ -98,6 +101,23 @@ def _optional_str(req: dict[str, object], name: str) -> str | None:
             exit_code=2,
         )
     return value
+
+
+def _parse_include(raw: object) -> frozenset[str] | None:
+    """--include values, repeatable and comma-separated; ``None`` when not supplied."""
+    if raw is None or raw == []:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(value, str) for value in raw):
+        raise WriteRefused("include must be a list of category names", site="research.context.bad-include", exit_code=2)
+    parts = [part.strip() for value in raw for part in value.split(",")]
+    unknown = sorted({part for part in parts if part not in CATEGORIES})
+    if unknown or not parts:
+        raise WriteRefused(
+            f"include takes {', '.join(CATEGORIES)}; got {unknown or ['']}",
+            site="research.context.bad-include",
+            exit_code=2,
+        )
+    return frozenset(parts)
 
 
 def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
@@ -132,6 +152,7 @@ def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
             site="research.context.bad-mode",
             exit_code=2,
         )
+    include = _parse_include(req.get("include"))
     return ResearchContextRequest(
         query=query,
         budget_chars=budget,
@@ -140,7 +161,8 @@ def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
         workspace=_optional_str(req, "workspace"),
         concept=_optional_str(req, "concept"),
         mode=mode,
-        qualified=bool(req.get("qualified", False)),
+        qualified=bool(req.get("qualified", False)) or include is not None,
+        include=include if include is not None else frozenset(CATEGORIES),
     )
 
 
@@ -383,7 +405,7 @@ def _apply_budget(
     passages: list[dict[str, object]],
     private: list[dict[str, object]],
     claims: list[dict[str, object]],
-    graph: Neighbourhood,
+    graph: Neighbourhood | None,
     limit: int,
     qualified: bool = False,
 ) -> None:
@@ -392,7 +414,7 @@ def _apply_budget(
     budget: dict[str, object] = {"limit_bytes": limit, "used_bytes": 0, "overflow": False, "omitted": omitted}
     payload["budget"] = budget
     while True:
-        payload["concept_neighbourhood"] = graph.to_dict()
+        payload["concept_neighbourhood"] = graph.to_dict() if graph is not None else {"requested": False}
         required = [str(item["follow_up"]) for item in private if item["inspect_required"]]
         navigation = (
             [str(item["follow_up"]) for item in passages if item["follow_up"] is not None]
@@ -407,7 +429,7 @@ def _apply_budget(
         if ordered[largest]:
             ordered[largest].pop()
             omitted[largest] += 1
-        elif graph.paths:
+        elif graph is not None and graph.paths:
             removed = graph.nodes.pop()["concept_id"]
             graph.paths.pop()
             graph.edges = [edge for edge in graph.edges if removed not in (edge["from"], edge["to"])]
@@ -454,13 +476,22 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         )
 
     terms = set(content_words(normalize_query_terms(query)))
-    primary, passages = _passages(ctx, repo, query, unit, source, request["mode"])
     qualified = request["qualified"]
-    private, observation_items = _observations(ctx, repo, terms, allowed_workspaces, workspace, qualified)
-    canonical, claims = _claims(repo, terms, workspace, qualified)
-    seeds = [concept] if concept is not None else []
-    seeds.extend(seeds_in_text(repo.concepts, query))
-    graph = neighbourhood(repo.relations, seeds)
+    include = request["include"]
+    unrequested: dict[str, object] = {"requested": False, "items": []}
+    primary, passages = (
+        _passages(ctx, repo, query, unit, source, request["mode"]) if "passages" in include
+        else (dict(unrequested), []))
+    private, observation_items = (
+        _observations(ctx, repo, terms, allowed_workspaces, workspace, qualified) if "observations" in include
+        else (dict(unrequested), []))
+    canonical, claims = (
+        _claims(repo, terms, workspace, qualified) if "claims" in include else (dict(unrequested), []))
+    graph: Neighbourhood | None = None
+    if "concepts" in include:
+        seeds = [concept] if concept is not None else []
+        seeds.extend(seeds_in_text(repo.concepts, query))
+        graph = neighbourhood(repo.relations, seeds)
     payload = {
         "schema_version": 1,
         "contract": CONTRACT_V2 if qualified else CONTRACT_V1,

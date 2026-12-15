@@ -163,6 +163,26 @@
         "envelope_owned": false
       }
     },
+    "include": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "return research-context-v2 with only these evidence categories: passages, observations, claims, concepts (comma-separated or repeated); the others are not retrieved and report requested false",
+      "x-los-cli": {
+        "flags": ["--include"],
+        "position": null,
+        "action": "append",
+        "nargs": null,
+        "const": null,
+        "default": [],
+        "type": null,
+        "choices": null,
+        "metavar": "CATEGORIES",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "qualified": {
       "type": "boolean",
       "description": "return research-context-v2: each observation and claim statement is one object with its conditions and limitations, delivered whole or named as withheld, never cut",
