@@ -165,7 +165,7 @@ def _passage_follow_up(reference: Mapping[str, object]) -> str:
     quoted_path = re.sub(r'([\\`"$])', r"\\\1", str(reference["material"]))
     return (
         f'material-span --material "{quoted_path}" --pages "{reference["pages"]}"'
-        f' --extract --layout --file-sha256 {reference["file_sha256"]}'
+        f' --extract --compact --file-sha256 {reference["file_sha256"]}'
     )
 
 
@@ -241,8 +241,11 @@ def _observations(
     ranked.sort(key=lambda hit: hit[:2])
     items = [
         {
-            **{key: row[key] for key in _OBSERVATION_FIELDS},
+            # RECE D5: the statement and its qualifications lead, so an agent that slices
+            # or prints a prefix keeps them; locators and status follow.
+            "observation_id": row["observation_id"],
             **_qualified(str(row["statement"]), row["_conditions"], row["_limitations"]),
+            **{key: row[key] for key in _OBSERVATION_FIELDS if key != "observation_id"},
             "follow_up": f"research-inspect {row['observation_id']}",
         }
         for _, _, row in ranked[:_LIMIT]

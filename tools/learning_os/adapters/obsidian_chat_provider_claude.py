@@ -58,6 +58,8 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfigError,
     extra_read_paths,
     normalize_structured_answer,
+    note_progress,
+    progress_activity,
     read_jsonl_events,
     reported_usage,
 )
@@ -310,6 +312,8 @@ def read_claude_events(
             return
         if session is not None and "session_id" in event and event.get("session_id") != session:
             on_session(event.get("session_id"))
+        if kind == "assistant":
+            _claude_progress(event)
         if kind == "result":
             finished = True
             usage = reported_usage(event.get("usage"))
@@ -320,6 +324,17 @@ def read_claude_events(
     read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
     TURN_OUTCOME.set(TURN_COMPLETED if finished else "Claude Code ended its output before its result event")
     return answer
+
+
+def _claude_progress(event: dict[str, object]) -> None:
+    """RECE Phase 5: one fixed activity label per tool call Claude Code reports."""
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    for block in content if isinstance(content, list) else ():
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            tool_input = block.get("input")
+            command = tool_input.get("command") if isinstance(tool_input, dict) else None
+            note_progress(progress_activity(command) if block.get("name") == "Bash" else "running a tool")
 
 
 class ClaudeProvider:

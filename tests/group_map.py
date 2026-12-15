@@ -183,6 +183,7 @@ GROUPS: dict[str, list[str]] = {
         "test_obsidian_chat_plugin.py",
         "test_obsidian_chat_protocol.py",
         "test_obsidian_chat_proposals.py",
+        "test_obsidian_chat_progress.py",
         "test_obsidian_chat_providers.py",
         "test_obsidian_chat_reading.py",
         "test_obsidian_chat_research.py",

@@ -7,6 +7,7 @@ import os
 import pwd
 import re
 import selectors
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -44,6 +45,49 @@ _USAGE_MAX_FIELDS = 16
 #: (stream ended early, provider-reported failure). ``None`` means the reader
 #: did not report; both built-in readers always do.
 TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", default=None)
+#: RECE Phase 5: the controller's per-turn activity sink. Readers pass it a label from
+#: ``progress_activity`` only, never provider text; ``None`` (the default) disables progress.
+TURN_PROGRESS: ContextVar[Callable[[str], None] | None] = ContextVar("learningos_turn_progress", default=None)
+
+_ACTIVITY = {
+    "research-context": "searching the library", "material-search": "searching the library",
+    "research-search": "searching the library", "search": "searching the library",
+    "material-span": "reading PDF pages", "note-read": "reading notes",
+    "research-inspect": "reading research records", "inspect": "reading LearningOS records",
+    "bootstrap": "reading LearningOS records", "capabilities": "checking LearningOS capabilities",
+}
+
+
+def progress_activity(command: object) -> str:
+    """A fixed label for one command, from the ``los`` operation it runs; never its text.
+
+    ``codex exec --json`` reports the command as one shell string; Codex's rollout records the
+    argv list (``[shell, "-lc", script]``). Both shapes are read.
+    """
+    if isinstance(command, list) and all(isinstance(part, str) for part in command):
+        command = shlex.join(command)
+    if not isinstance(command, str) or len(command) > 65536:
+        return "running a command"
+    try:
+        tokens = shlex.split(command)
+        if len(tokens) >= 3 and tokens[1] in ("-lc", "-c"):
+            tokens = shlex.split(tokens[2])
+    except ValueError:
+        return "running a command"
+    for index, token in enumerate(tokens[:-1]):
+        if token == "los" or token.endswith("/los"):
+            return _ACTIVITY.get(tokens[index + 1], "running LearningOS")
+    return "running a command"
+
+
+def note_progress(label: str) -> None:
+    """Report one activity to the turn's sink, if any; a sink failure never fails the turn."""
+    sink = TURN_PROGRESS.get()
+    if sink is not None:
+        try:
+            sink(label)
+        except Exception:  # noqa: BLE001 - progress is advisory; the answer path must not depend on it
+            TURN_PROGRESS.set(None)
 TURN_COMPLETED = "completed"
 _MAX_EVENT_LINE = 8 * 1024 * 1024
 
@@ -408,6 +452,11 @@ def read_codex_events(
         elif kind in ("turn.failed", "error") and failure is None:
             failure = f"Codex reported {kind}"
         item = event.get("item")
+        if kind == "item.started" and isinstance(item, dict):
+            if item.get("type") == "command_execution":
+                note_progress(progress_activity(item.get("command")))
+            elif item.get("type") == "web_search":
+                note_progress("searching the web")
         if kind == "item.completed" and isinstance(item, dict):
             if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
                 answer = item["text"]

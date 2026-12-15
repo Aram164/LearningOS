@@ -1562,14 +1562,19 @@ def research_inspect(ctx: OpContext, req: dict[str, object]) -> Result:
         f".venv/bin/python tools/los.py research-inspect {obs_id} --verify-primary --json",
         ".venv/bin/python tools/los.py note-analysis-prepare --json",
     ]
+    # RECE D5: the observation, statement and qualifications first, follow the envelope
+    # status directly, so a prefix of the serialized answer keeps them.
+    lead = ("observation_id", "statement", "conditions", "limitations")
+    ordered_obs = {**{key: obs[key] for key in lead if key in obs},
+                   **{key: value for key, value in obs.items() if key not in lead}}
     return Result({
         "schema_version": 1,
         "contract": "research-inspect-v1",
         "status": "ok",
+        "observation": ordered_obs,
         "reason": None,
         "recovery_pending": False,
         "remedy": None,
-        "observation": obs,
         "anchors": anchors,
         "lifecycle_state": lifecycle_state,
         "lifecycle_events": events,

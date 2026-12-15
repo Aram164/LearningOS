@@ -104,6 +104,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     SUPPORTED_PROVIDERS,
     TURN_COMPLETED,
     TURN_OUTCOME,
+    TURN_PROGRESS,
     TURN_USAGE,
     VALID_EFFORTS,
     VERIFIED_PROVIDERS,
@@ -343,6 +344,8 @@ class ChatConfig:
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
     #: Why the configuration file was refused (#119); model turns refuse while it is set.
     error: str | None = None
+    #: RECE Phase 5: activity lines while a turn runs; v2 ``"progress": false`` turns them off.
+    progress: bool = True
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -380,13 +383,17 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 raise ValueError("invalid v1 chat configuration")
             return ChatConfig(web_search=web_search)
         if schema == "learningos-chat-config/2":
-            if set(config) - {"schema", "web_search", "provider", "providers"}:
+            if set(config) - {"schema", "web_search", "provider", "providers", "progress"}:
                 raise ValueError("invalid v2 chat configuration")
+            progress = config.get("progress", True)
+            if not isinstance(progress, bool):
+                raise ValueError("invalid progress flag")
             provider_raw = config.get("provider", DEFAULT_PROVIDER)
             if not isinstance(provider_raw, str) or provider_raw not in SUPPORTED_PROVIDERS:
                 raise ValueError("invalid default provider")
             providers = _parse_provider_configs(config.get("providers"))
-            return ChatConfig(web_search=web_search, provider=provider_raw, providers=providers)
+            return ChatConfig(web_search=web_search, provider=provider_raw, providers=providers,
+                              progress=progress)
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
         return ChatConfig()
@@ -401,8 +408,14 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
 def _brief_inputs(
     scope: Scope, active_file_path: str | None, web: bool, preflight: str,
 ) -> dict[str, str]:
+    # RECE Phase 1: a known scope id is a 2 KB entry read; bootstrap (13.5 KB) only without one.
+    entry = {"stage": scope.stage_id, "unit": scope.unit_id, "module": scope.module_id,
+             "workspace": scope.workspace_id}.get(scope.kind) or next(
+        (value for value in (scope.stage_id, scope.unit_id, scope.workspace_id, scope.module_id) if value),
+        None)
+    start = f"`los inspect {entry[:100]}`" if entry else "`los bootstrap --brief`"
     evidence = ("Scope comes from " + json.dumps(active_file_path, ensure_ascii=False)
-                if active_file_path else "No note is open. Start with bootstrap --brief.")
+                if active_file_path else f"No note is open. Start with {start}.")
     if active_file_path:
         evidence = evidence[:420] + ". If you are reading a PDF, name it."
     ids = ", ".join(
@@ -689,6 +702,50 @@ def _run_session_child(
                 with os.fdopen(stderr_fd, "wb") as error_log:
                     error_log.write(tail[0])
             return status, answer
+
+
+class ActivityLines:
+    """RECE Phase 5: flushed lines that show a running turn is working, before its answer.
+
+    The Obsidian client appends every stdout chunk to the turn's one assistant message, so
+    each line is its own Markdown paragraph and the answer that follows starts a new one.
+    A line names only the kind of the latest activity, a count and the elapsed time, from a
+    fixed vocabulary: never provider text, so it can claim no result and carry no proposal.
+    """
+
+    MIN_GAP = 5.0
+    HEARTBEAT = 15.0
+    MAX_LINES = 20
+
+    def __init__(self, out: IO[str] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self._out = out if out is not None else sys.stdout
+        self._clock = clock
+        self._start = clock()
+        self._last: float | None = None
+        self._label: str | None = None
+        self._steps = 0
+        self._lines = 0
+
+    def __call__(self, label: str) -> None:
+        self._steps += 1
+        now = self._clock()
+        if self._lines >= self.MAX_LINES:
+            return
+        if self._last is not None:
+            gap = now - self._last
+            if gap < self.MIN_GAP or (label == self._label and gap < self.HEARTBEAT):
+                return
+        elapsed = int(now - self._start)
+        steps = f"{self._steps} step" + ("" if self._steps == 1 else "s")
+        line = f"*· {label} ({steps}, {elapsed // 60}:{elapsed % 60:02d})*\n\n"
+        try:
+            self._out.write(line)
+            self._out.flush()
+        except (OSError, ValueError):
+            self._lines = self.MAX_LINES  # the reader went away; stay silent for the rest of the turn
+            return
+        self._lines += 1
+        self._last, self._label = now, label
 
 
 class _TurnTerminated(KeyboardInterrupt):
@@ -1201,6 +1258,7 @@ def handle_chat(
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
                 usage_token = TURN_USAGE.set(None)
                 outcome_token = TURN_OUTCOME.set(None)
+                progress_token = TURN_PROGRESS.set(ActivityLines() if chat_config.progress else None)
                 try:
                     status, answer = run_session_turn(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
@@ -1208,6 +1266,7 @@ def handle_chat(
                     usage = TURN_USAGE.get()
                     outcome = TURN_OUTCOME.get()
                 finally:
+                    TURN_PROGRESS.reset(progress_token)
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
             finally:

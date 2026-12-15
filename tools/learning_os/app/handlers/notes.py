@@ -586,6 +586,15 @@ def _garden_notes(root):
             for note in repo.garden_notes]
 
 
+def _note_continuation(note_id: str, next_offset: object, limit: int, snapshot: str) -> dict[str, object]:
+    """RECE D12: the exact snapshot-bound continuation, as metadata search's ``expand.next``."""
+    if not isinstance(next_offset, int):
+        return {}
+    return {"expand": {"next": expansion(
+        "note-read", note_id, "--offset", str(next_offset), "--limit", str(limit),
+        "--expected-snapshot", snapshot)}}
+
+
 @register("note.content", kind="query", effects=OperationEffects.READ)
 def note_read(ctx: OpContext, req: dict) -> Result:
     """Read a bounded segment of a durable note or garden seed by stable ID."""
@@ -620,7 +629,8 @@ def note_read(ctx: OpContext, req: dict) -> Result:
                 raw, content, offset, limit)
             _snapshot(root, snapshot)
             return Result(
-                {"schema_version": 1, "snapshot_id": snapshot, **payload},
+                {"schema_version": 1, "snapshot_id": snapshot, **payload,
+                 **_note_continuation(req["note_id"], payload["next_offset"], limit, snapshot)},
 
             )
         raw = _note_bytes(root, note)
@@ -631,7 +641,8 @@ def note_read(ctx: OpContext, req: dict) -> Result:
             raw, content, offset, limit)
         _snapshot(root, snapshot)
         return Result(
-            {"schema_version": 1, "snapshot_id": snapshot, **payload},
+            {"schema_version": 1, "snapshot_id": snapshot, **payload,
+             **_note_continuation(note.id, payload["next_offset"], limit, snapshot)},
 
         )
     except StaleSnapshot as exc:

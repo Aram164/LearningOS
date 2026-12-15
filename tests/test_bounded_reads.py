@@ -1,5 +1,6 @@
 """Complete note retrieval and compact startup without hidden truncation."""
 import json
+import shlex
 
 import pytest
 import yaml
@@ -56,6 +57,29 @@ def test_note_segments_reconstruct_exact_bytes_and_refuse_stale_continuation(min
                     "--expected-snapshot", row["snapshot_id"])
     assert stale.returncode == 3
     assert not stale.stdout
+
+
+def test_note_read_offers_the_exact_snapshot_bound_continuation(mini_repo):
+    """RECE Phase 1: Dec 14 lost three calls to `--offset` without the snapshot.
+
+    The refusal stays; each window that has more now names the exact next call.
+    """
+    note = next(iter(load_repo(mini_repo).notes.values()))
+    original = note.path.read_bytes().decode("utf-8")
+    bare = run_los(mini_repo, "note-read", note.id, "--offset", "60")
+    assert bare.returncode == 2 and "expected-snapshot" in bare.stderr
+    row = json.loads(run_los(mini_repo, "note-read", note.id, "--limit", "60").stdout)
+    pieces = [row["content"]]
+    while row["next_offset"] is not None:
+        assert row["expand"]["next"] == shlex.join([
+            "note-read", note.id, "--offset", str(row["next_offset"]), "--limit", "60",
+            "--expected-snapshot", row["snapshot_id"]])
+        response = run_los(mini_repo, *shlex.split(row["expand"]["next"]))
+        assert response.returncode == 0, response.stderr
+        row = json.loads(response.stdout)
+        pieces.append(row["content"])
+    assert "expand" not in row
+    assert "".join(pieces) == original
 
 
 @pytest.mark.parametrize("argv", [

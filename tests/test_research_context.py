@@ -235,7 +235,7 @@ def test_context_keeps_passages_observations_and_claims_separate(indexed_world):
     assert best["material"] == BOOK and best["source_ids"] == [SRC]
     assert (best["verified_material"], best["navigation"]) == (BOOK, "verified-path")
     assert best["follow_up"] == (
-        f'material-span --material "{BOOK}" --pages "pdf p. 1" --extract --layout'
+        f'material-span --material "{BOOK}" --pages "pdf p. 1" --extract --compact'
         f' --file-sha256 sha256:{best["sha256"]}'
     )
     assert _ok(_los(world, *shlex.split(best["follow_up"]), "--json"))
@@ -375,6 +375,9 @@ def test_previews_mark_truncation_keep_qualifications_and_count_unreadable_recor
     private = answer["private_research_observations"]
     assert private["unreadable_records"] == 1
     [observation] = private["items"]
+    # RECE D5: a printed prefix keeps the statement with its qualifications.
+    assert list(observation)[:5] == [
+        "observation_id", "statement", "qualifications", "truncated", "inspect_required"]
     assert observation["statement"] == long_statement[:300]
     assert observation["truncated"] == ["statement"] and observation["inspect_required"] is True
     assert observation["qualifications"] == {
@@ -382,7 +385,11 @@ def test_previews_mark_truncation_keep_qualifications_and_count_unreadable_recor
     }
     assert observation["follow_up"] == f"research-inspect {observation_id}"
     assert observation["follow_up"] in answer["next_commands"]
-    assert _ok(_los(world, *shlex.split(observation["follow_up"]), "--json"))["observation"]["statement"] == long_statement
+    inspected = _ok(_los(world, *shlex.split(observation["follow_up"]), "--json"))
+    assert inspected["observation"]["statement"] == long_statement
+    assert list(inspected)[:4] == ["schema_version", "contract", "status", "observation"]
+    assert list(inspected["observation"])[:4] == [
+        "observation_id", "statement", "conditions", "limitations"]
     [claim] = answer["canonical_notes_and_claims"]["items"]
     assert claim["truncated"] == ["limitations"] and claim["inspect_required"] is True
     assert claim["qualifications"]["conditions"] is None

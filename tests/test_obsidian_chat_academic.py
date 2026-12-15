@@ -183,8 +183,10 @@ def test_brief_renders_maximal_scope_under_long_install_path() -> None:
     for web in (False, True):
         rendered = render_brief(root, obsidian_chat._brief_inputs(scope, active, web, "P" * 400))
         assert len(rendered.encode("utf-8")) <= 4096
-        commands = set(re.findall(r"\.venv/bin/los['\"]? ([a-z-]+)", rendered))
-        assert commands == {"material-search", "research-context", "material-span", "inspect", "bootstrap"}
+        assert rendered.count(str(root / ".venv/bin/los")) == 1  # RECE: one alias, not one path per route
+        commands = set(re.findall(r"`los ([a-z-]+)", rendered))
+        assert commands == {"material-search", "research-context", "research-inspect", "material-span",
+                            "inspect", "bootstrap", "note-read"}
         assert "tools/study_launch.py --runtime codex --profile study" in rendered
         assert "--mode hybrid" in rendered
         assert "`capabilities --compact --json`" in rendered  # C-03: not the 97 KB catalog
@@ -198,6 +200,18 @@ def test_brief_renders_maximal_scope_under_long_install_path() -> None:
     kept = render_brief(live, obsidian_chat._brief_inputs(
         ordinary, "curriculum/modules/module-demo/units/unit-demo-l01/a.md", False, "PREFLIGHT" * 26))
     assert "PREFLIGHT" in kept
+
+
+def test_scope_line_starts_from_the_scoped_record_not_bootstrap() -> None:
+    """RECE Phase 1: Dec 14 bootstrapped (13.5 KB) although the default workspace was known."""
+    workspace = Scope(kind="workspace", source="default", workspace_id="workspace-thesis-x")
+    line = obsidian_chat._brief_inputs(workspace, None, False, "")["scope"]
+    assert line.startswith("No note is open. Start with `los inspect workspace-thesis-x`.")
+    assert "bootstrap" not in line
+    stage = Scope(kind="stage", source="note", module_id="module-a", unit_id="unit-a", stage_id="stage-a")
+    assert "`los inspect stage-a`" in obsidian_chat._brief_inputs(stage, None, False, "")["scope"]
+    unscoped = obsidian_chat._brief_inputs(Scope(), None, False, "")["scope"]
+    assert "Start with `los bootstrap --brief`" in unscoped
 
 
 def test_answer_schema_and_inline_schemas_cover_the_allowlist() -> None:

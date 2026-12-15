@@ -139,6 +139,7 @@ queries:
     invariants:
     - reads registered durable notes and garden seeds by stable id, without following symlinks
     - exact content segments carry snapshot and byte hash; continuation refuses changed snapshots
+    - a segment with more content names its exact snapshot-bound continuation as expand.next
   inbox.content:
     handler: inbox_read
     result: inbox-content
@@ -311,6 +312,7 @@ queries:
     - uses canonical note contexts for workspace scoping and counts claim-owning notes without contexts; computes claim status from stored admission records and inventory freshness without opening a PDF, and reports contradictions pinned to a claim's current digest apart from historical ones
     - bounded concept neighbours and query overlap rank candidates only and carry no evidence of scientific support
     - reports separate groups, material freshness and coverage, unreadable private records, truncated previews with their qualifications, deterministic serialized-UTF-8 byte-budget omissions with explicit overflow, and follow-up commands; passage follow-ups open only a material path this search verified
+    - private observation items lead with their statement and its qualifications, so a printed prefix keeps them together; passage follow-ups request the compact extract
   claim.check:
     handler: claim_check
     cli_command: claim-check
