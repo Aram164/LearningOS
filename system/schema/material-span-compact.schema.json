@@ -40,7 +40,26 @@
           "pages_delivered": {"$ref": "#/$defs/page_list"},
           "pages_partially_delivered": {"$ref": "#/$defs/page_list", "maxItems": 1},
           "pages_unreadable": {"$ref": "#/$defs/page_list"},
-          "excerpt_complete": {"type": "boolean"},
+          "pages_undecoded": {
+            "$ref": "#/$defs/page_list",
+            "description": "Physical PDF pages excluded from excerpt because extracted pypdf text was dominated by undecoded glyph codes (/xNN)."
+          },
+          "excerpt_complete": {
+            "type": "boolean",
+            "description": "True when every readable selected page is delivered in full (blank and withheld /xNN undecoded pages are classified in pages_unreadable and do not force false when at least one readable page is delivered; false when extraction is unreadable or any readable page is cut or omitted)."
+          },
+          "cached_text_fallback": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["extractor", "file_sha256", "pages", "text", "truncated"],
+            "properties": {
+              "extractor": {"const": "pdftotext+pypdf"},
+              "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+              "pages": {"$ref": "#/$defs/page_list"},
+              "text": {"type": "string", "maxLength": 6000},
+              "truncated": {"type": "boolean"}
+            }
+          },
           "requested_pages": {"$ref": "#/$defs/page_request"},
           "pages_outside_file": {"$ref": "#/$defs/page_request"},
           "pages_unselected": {"type": "integer", "minimum": 0},

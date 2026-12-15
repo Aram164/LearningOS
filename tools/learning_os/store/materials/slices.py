@@ -33,7 +33,15 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
+from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
+from learning_os.store.materials.pdf_text import (
+    CACHE_EXTRACTOR,
+    PDFTextError,
+    cache_index,
+    cache_page_path,
+    pdf_page_text,
+    pdf_reader,
+)
 from learning_os.store.materials.resolution import (
     MATERIAL_RESOURCE_SUFFIXES,
     MATERIAL_SCHEME,
@@ -503,6 +511,81 @@ def _read_pdf_part(route_id: str, material_uri: str, path: Path, locator: str,
                                sha256_bytes(content), requested_ranges=requested)
 
 
+#: pypdf emits `/xNN` tokens when a font lacks ToUnicode or cannot be decoded.
+#: Across 1,523 scanned pages (first 3 pages of 537 indexed PDFs; 3 docs failed
+#: to open, and pages beyond p. 3 were not scanned): 1,430 clean (0 `/xNN`
+#: runs), 3 glyph-dominated (S15 pp. 1-3: 86.6%-96.4% non-whitespace `/xNN`,
+#: 1 document affected), 89 empty, and 1 page read error (4 errors total).
+#: Pages below 30% non-whitespace / 10 tokens pass through without notice.
+UNDECODED_GLYPH_RE = re.compile(r"/x[0-9a-fA-F]{2}")
+UNDECODED_GLYPH_MIN_TOKENS = 10
+UNDECODED_GLYPH_MIN_RATIO = 0.30
+
+
+def is_undecoded_glyph_text(text: str) -> bool:
+    """Return True when extracted text is dominated by ``/xNN`` glyph tokens."""
+    non_ws = sum(1 for ch in text if not ch.isspace())
+    if not non_ws:
+        return False
+    tokens = UNDECODED_GLYPH_RE.findall(text)
+    if len(tokens) < UNDECODED_GLYPH_MIN_TOKENS:
+        return False
+    return (sum(len(tok) for tok in tokens) / non_ws) >= UNDECODED_GLYPH_MIN_RATIO
+
+
+def verified_cached_poppler_fallback(
+    root: Path, bare_sha256: str, pages: Sequence[int],
+) -> dict[str, object] | None:
+    """Return verified cached Poppler text for undecoded pages when pinned and clean."""
+    if not pages or not re.fullmatch(r"[0-9a-f]{64}", bare_sha256):
+        return None
+    cache_dir = root / "generated" / TEXT_CACHE_TOP_DIR
+    record = cache_index(cache_dir, bare_sha256)
+    if (
+        record is None
+        or record.get("sha256") != bare_sha256
+        or record.get("extractor") != CACHE_EXTRACTOR
+    ):
+        return None
+    total = record.get("pages")
+    hashes = record.get("pages_sha256")
+    if (
+        type(total) is not int
+        or not isinstance(hashes, list)
+        or len(hashes) != total
+    ):
+        return None
+    verified_pages: list[int] = []
+    chunks: list[str] = []
+    for page in pages:
+        if not 1 <= page <= total or not isinstance(hashes[page - 1], str):
+            continue
+        path = cache_page_path(cache_dir, bare_sha256, page)
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            raw_bytes = path.read_bytes()
+            if hashlib.sha256(raw_bytes).hexdigest() != hashes[page - 1]:
+                continue
+            cached_text = raw_bytes.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not cached_text.strip() or is_undecoded_glyph_text(cached_text):
+            continue
+        verified_pages.append(page)
+        chunks.append(_page_chunk(page, cached_text))
+    if not verified_pages:
+        return None
+    combined = "".join(chunks)
+    return {
+        "extractor": CACHE_EXTRACTOR,
+        "file_sha256": f"sha256:{bare_sha256}",
+        "pages": verified_pages,
+        "text": combined[:MAX_EXCERPT],
+        "truncated": len(combined) > MAX_EXCERPT,
+    }
+
+
 def _page_chunk(page: int, text: str) -> str:
     """One page's contribution to a part's joined text."""
     return f"--- PDF p.{page} ---\n{text.strip()}\n"
@@ -520,17 +603,28 @@ def _pdf_part_for_pages(route_id: str, material_uri: str, reader: Any,
         raise PDFExcerptUnavailable(
             route_id, f"requested locator pages are outside this {total}-page file", selection)
     raw: list[tuple[int, str]] = []
+    glyph_unreadable: set[int] = set()
     for page in pages:
         try:
             text = pdf_page_text(reader, page)
         except PDFTextError as exc:
             observed = replace(selection, page_texts=(*raw, (page, "")))
             raise PDFExcerptUnavailable(route_id, str(exc), observed) from exc
+        if is_undecoded_glyph_text(text):
+            glyph_unreadable.add(page)
         raw.append((page, text))
     observed = replace(selection, page_texts=tuple(raw))
-    if not any(text.strip() for _, text in raw):
-        raise PDFExcerptUnavailable(route_id, "its file yields no extractable text", observed)
-    return replace(observed, text="".join(_page_chunk(page, text) for page, text in raw))
+    if not any(text.strip() and page not in glyph_unreadable for page, text in raw):
+        reason = (
+            "extracted text is dominated by undecoded glyph codes (/xNN)"
+            if glyph_unreadable
+            else "its file yields no extractable text"
+        )
+        raise PDFExcerptUnavailable(route_id, reason, observed)
+    return replace(
+        observed,
+        text="".join(_page_chunk(page, "" if page in glyph_unreadable else text) for page, text in raw),
+    )
 
 
 def pdf_part_from_bytes(label: str, content: bytes,
@@ -615,18 +709,26 @@ def _page_delivery(
 
 
 def describe_page_delivery(part: SlicePart, budget: int = MAX_EXCERPT) -> dict[str, object]:
-    """Report the flattened excerpt's complete, cut, and textless pages."""
+    """Report the flattened excerpt's complete, cut, and textless/undecoded pages."""
     chunks = []
+    undecoded: list[int] = []
     for page, text in part.page_texts:
-        chunk = _page_chunk(page, text)
-        chunks.append((page, chunk, chunk.index("\n") + 1 if text.strip() else None))
+        glyph_unreadable = is_undecoded_glyph_text(text)
+        if glyph_unreadable:
+            undecoded.append(page)
+        readable = bool(text.strip()) and not glyph_unreadable
+        chunk = _page_chunk(page, text if readable else "")
+        chunks.append((page, chunk, chunk.index("\n") + 1 if readable else None))
     delivered, partial, unreadable = _page_delivery(chunks, budget)
-    return {
+    report: dict[str, object] = {
         "pages_delivered": delivered,
         "pages_partially_delivered": partial,
         "pages_unreadable": unreadable,
         "excerpt_complete": len(delivered) + len(unreadable) == len(part.pages),
     }
+    if undecoded:
+        report["pages_undecoded"] = undecoded
+    return report
 
 
 def describe_layout_delivery(

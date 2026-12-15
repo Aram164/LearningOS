@@ -1538,3 +1538,259 @@ def test_inspect_non_unit_preserves_payload_and_lazy_repo(mini_repo: Path, monke
     assert "scope_targets" in unit_batch["records"][1]
     assert "scope_targets" not in unit_batch["records"][2]
 
+
+def test_undecoded_glyph_threshold_and_page_delivery():
+    """Pages dominated by /xNN undecoded-glyph tokens are classified unreadable."""
+    from learning_os.store.materials.slices import (
+        SlicePart,
+        describe_page_delivery,
+        is_undecoded_glyph_text,
+    )
+
+    # Below minimum token count (9 tokens): stays readable.
+    nine_tokens = "/x41" * 9
+    assert is_undecoded_glyph_text(nine_tokens) is False
+
+    # At token count (10 tokens = 40 chars) but below 30% non-ws ratio (40 / 138 = 29.0%): readable.
+    below_ratio = ("/x41" * 10) + ("a" * 98)
+    assert is_undecoded_glyph_text(below_ratio) is False
+
+    # At threshold (10 tokens = 40 chars, 40 / 133 = 30.08%): unreadable.
+    at_threshold = ("/x41" * 10) + ("a" * 93)
+    assert is_undecoded_glyph_text(at_threshold) is True
+
+    # Realistic S15-like 90% /xNN output: unreadable.
+    ninety_pct = ("/x4C/xF6/x73/x75/x6E/x67 " * 50) + "P(T|P) = 0.50"
+    assert is_undecoded_glyph_text(ninety_pct) is True
+
+    # Clean prose containing literal /x escape sequences: readable.
+    literal_x = "Hex escapes such as /x41, /x42, and /xFF represent ASCII bytes in /x0a strings."
+    assert is_undecoded_glyph_text(literal_x) is False
+
+    part = SlicePart(
+        material_uri="", kind="pdf", pages=(1, 2, 3, 4), page_total=4,
+        page_texts=((1, literal_x), (2, at_threshold), (3, ninety_pct), (4, below_ratio)),
+    )
+    report = describe_page_delivery(part)
+    assert report["pages_delivered"] == [1, 4]
+    assert report["pages_unreadable"] == [2, 3]
+    assert report["pages_undecoded"] == [2, 3]
+    assert report["pages_partially_delivered"] == []
+    assert report["excerpt_complete"] is True
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_undecoded_glyph_page_reports_unreadable_and_discloses_verified_poppler_fallback(
+    mini_repo: Path, monkeypatch, compact: bool,
+):
+    import hashlib
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_span
+    from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
+    from learning_os.store.materials import slices
+    from learning_os.store.materials.pdf_text import CACHE_EXTRACTOR
+
+    add_curriculum(mini_repo)
+    relative = "demo/lecture-01.pdf"
+    pdf = _material_pdf(mini_repo, relative, ["placeholder one", "clean second page"])
+    sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    pinned = f"sha256:{sha}"
+    garbled = ("/x4C/xF6/x73/x75/x6E/x67/x73/x76/x6F/x72 " * 20).strip()
+
+    def fake_pdf_page_text(reader, page: int) -> str:
+        return garbled if page == 1 else "clean second page"
+
+    monkeypatch.setattr(slices, "pdf_page_text", fake_pdf_page_text)
+    ctx = OpContext(root=mini_repo, operation="material.span", channel="cli",
+                    invocation="query", gateway=None)
+
+    # 1. Single unreadable page, no text cache: flagged unreadable, no fallback.
+    res_no_cache = material_span(ctx, {
+        "material": relative, "pages": "pdf p. 1", "extract": True,
+        "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(res_no_cache, compact=compact)
+    span0, = res_no_cache["spans"]
+    assert span0["extraction"] == "unreadable"
+    assert "undecoded glyph" in span0["reason"]
+    assert "excerpt" not in span0
+    assert "cached_text_fallback" not in span0
+    assert span0["pages_unreadable"] == [1]
+    assert span0["pages_delivered"] == []
+    assert span0["excerpt_complete"] is False
+
+    # 2. Add verified Poppler cache for page 1: explicitly disclosed fallback attached, excerpt stays absent.
+    cache_dir = mini_repo / "generated" / TEXT_CACHE_TOP_DIR / sha
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    p1_bytes = b"Loesungsvorschlaege zur Klausur\n"
+    p2_bytes = b"clean second page\n"
+    (cache_dir / "pp-0001.txt").write_bytes(p1_bytes)
+    (cache_dir / "pp-0002.txt").write_bytes(p2_bytes)
+    (cache_dir / "index.json").write_text(json.dumps({
+        "sha256": sha,
+        "extractor": CACHE_EXTRACTOR,
+        "pages": 2,
+        "pages_sha256": [
+            hashlib.sha256(p1_bytes).hexdigest(),
+            hashlib.sha256(p2_bytes).hexdigest(),
+        ],
+    }), encoding="utf-8")
+
+    res_with_cache = material_span(ctx, {
+        "material": relative, "pages": "pdf p. 1", "extract": True,
+        "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(res_with_cache, compact=compact)
+    span1, = res_with_cache["spans"]
+    assert span1["extraction"] == "unreadable"
+    assert "excerpt" not in span1
+    assert span1["pages_unreadable"] == [1]
+    assert span1["cached_text_fallback"]["extractor"] == CACHE_EXTRACTOR
+    assert span1["cached_text_fallback"]["file_sha256"] == pinned
+    assert span1["cached_text_fallback"]["pages"] == [1]
+    assert "Loesungsvorschlaege zur Klausur" in span1["cached_text_fallback"]["text"]
+    assert "cached_text_fallback" in res_with_cache["next_action"]
+
+    # 3. Mixed request (p. 1 unreadable, p. 2 clean): p. 1 in pages_unreadable, p. 2 delivered without /xNN leak.
+    res_mixed = material_span(ctx, {
+        "material": relative, "pages": "pdf pp. 1-2", "extract": True,
+        "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(res_mixed, compact=compact)
+    span2, = res_mixed["spans"]
+    assert span2["extraction"] == "complete"
+    assert span2["pages_unreadable"] == [1]
+    assert span2["pages_delivered"] == [2]
+    assert span2["excerpt_complete"] is True
+    assert "/x4C" not in span2["excerpt"]
+    assert "clean second page" in span2["excerpt"]
+    assert span2["cached_text_fallback"]["pages"] == [1]
+
+    # 4. Index record sha256 mismatch is refused even when page hash matches (M-B2).
+    (cache_dir / "index.json").write_text(json.dumps({
+        "sha256": "0" * 64,
+        "extractor": CACHE_EXTRACTOR,
+        "pages": 2,
+        "pages_sha256": [
+            hashlib.sha256(p1_bytes).hexdigest(),
+            hashlib.sha256(p2_bytes).hexdigest(),
+        ],
+    }), encoding="utf-8")
+    res_index_mismatch = material_span(ctx, {
+        "material": relative, "pages": "pdf p. 1", "extract": True,
+        "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(res_index_mismatch, compact=compact)
+    assert "cached_text_fallback" not in res_index_mismatch["spans"][0]
+
+    # 5. Tampered cache bytes fail digest check and omit fallback.
+    (cache_dir / "index.json").write_text(json.dumps({
+        "sha256": sha,
+        "extractor": CACHE_EXTRACTOR,
+        "pages": 2,
+        "pages_sha256": [
+            hashlib.sha256(p1_bytes).hexdigest(),
+            hashlib.sha256(p2_bytes).hexdigest(),
+        ],
+    }), encoding="utf-8")
+    (cache_dir / "pp-0001.txt").write_bytes(b"tampered bytes\n")
+    res_tampered = material_span(ctx, {
+        "material": relative, "pages": "pdf p. 1", "extract": True,
+        "compact": compact, "file_sha256": pinned,
+    }).payload
+    _validate_span(res_tampered, compact=compact)
+    assert "cached_text_fallback" not in res_tampered["spans"][0]
+
+
+def test_study_span_does_not_bypass_gating_with_cached_poppler_fallback(mini_repo: Path, monkeypatch):
+    import hashlib
+    import uuid
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_study_span
+    from learning_os.domain.validation import TEXT_CACHE_TOP_DIR
+    from learning_os.store.materials import slices
+    from learning_os.store.materials.pdf_text import CACHE_EXTRACTOR
+
+    add_curriculum(mini_repo)
+    relative = "demo/lecture-01.pdf"
+    pdf = _material_pdf(mini_repo, relative, ["placeholder"])
+    sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    garbled = ("/x4C/xF6/x73/x75/x6E/x67 " * 25).strip()
+    cache_dir = mini_repo / "generated" / TEXT_CACHE_TOP_DIR / sha
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    p1_bytes = b"Loesungsvorschlaege zur Klausur\n"
+    (cache_dir / "pp-0001.txt").write_bytes(p1_bytes)
+    (cache_dir / "index.json").write_text(json.dumps({
+        "sha256": sha, "extractor": CACHE_EXTRACTOR, "pages": 1,
+        "pages_sha256": [hashlib.sha256(p1_bytes).hexdigest()],
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(slices, "pdf_page_text", lambda _reader, _page: garbled)
+    ctx = OpContext(root=mini_repo, operation="material.study-span", channel="cli",
+                    invocation="query", gateway=None)
+    payload = material_study_span(ctx, {
+        "session": str(uuid.uuid4()), "material": relative, "pages": "pdf p. 1",
+        "extract": True, "compact": True, "file_sha256": f"sha256:{sha}",
+    }).payload
+    validate_contract(mini_repo, "material-study-span-compact.schema.json", payload)
+    span = payload["span"]["spans"][0]
+    assert span["extraction"] == "unreadable"
+    assert "cached_text_fallback" not in span
+
+
+def test_study_span_refuses_mixed_undecoded_glyph_span_and_preserves_blank_page(
+    mini_repo: Path, monkeypatch,
+):
+    import hashlib
+    import uuid
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_study_span
+    from learning_os.domain.failures import WriteRefused
+    from learning_os.store.materials import slices
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    add_curriculum(mini_repo)
+    relative_glyph = "demo/mixed-glyph.pdf"
+    pdf_glyph = _material_pdf(mini_repo, relative_glyph, ["page 1", "page 2", "page 3"])
+    sha_glyph = hashlib.sha256(pdf_glyph.read_bytes()).hexdigest()
+    relative_blank = "demo/mixed-blank.pdf"
+    pdf_blank = _material_pdf(mini_repo, relative_blank, ["page 1", "   ", "page 3"])
+    sha_blank = hashlib.sha256(pdf_blank.read_bytes()).hexdigest()
+    garbled = ("/x4C/xF6/x73/x75/x6E/x67 " * 25).strip()
+
+    def fake_pdf_page_text(_reader, page: int) -> str:
+        return garbled if page == 2 else f"clean text page {page}"
+
+    session = str(uuid.uuid4())
+    ctx = OpContext(root=mini_repo, operation="material.study-span", channel="cli",
+                    invocation="query", gateway=None)
+
+    # Mixed 3-page span containing one undecoded glyph page is refused and records no reading memory.
+    monkeypatch.setattr(slices, "pdf_page_text", fake_pdf_page_text)
+    with pytest.raises(WriteRefused) as exc_info:
+        material_study_span(ctx, {
+            "session": session, "material": relative_glyph, "pages": "pdf pp. 1-3",
+            "extract": True, "compact": True, "file_sha256": f"sha256:{sha_glyph}",
+        })
+    assert exc_info.value.site == "material.study-span.undecoded-glyph"
+    msg = str(exc_info.value)
+    assert '--pages "pdf p. 1"' in msg
+    assert '--pages "pdf p. 3"' in msg
+    store = ReadingStore(mini_repo)
+    assert store.entries(session=session) == []
+
+    # Mixed 3-page span containing a blank page preserves existing behavior.
+    monkeypatch.undo()
+    payload = material_study_span(ctx, {
+        "session": session, "material": relative_blank, "pages": "pdf pp. 1-3",
+        "extract": True, "compact": True, "file_sha256": f"sha256:{sha_blank}",
+    }).payload
+    validate_contract(mini_repo, "material-study-span-compact.schema.json", payload)
+    assert payload["span"]["spans"][0]["pages_unreadable"] == [2]
+    assert len(store.entries(session=session)) == 1
+
+
+

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -90,6 +91,7 @@ from learning_os.store.materials.slices import (
     parse_explicit_page_ranges,
     parse_locator_page_ranges,
     pdf_part_from_bytes,
+    verified_cached_poppler_fallback,
 )
 from learning_os.store.materials.slices import read_part as _read_part
 from learning_os.store.materials.slices import route_material_files as _route_material_files
@@ -877,7 +879,13 @@ def _material_analysis_refs(root, repo, relative) -> dict:
             "analysis_notes_truncated": len(refs) > MAX_MATERIAL_NOTES}
 
 
-def _span_excerpt(part: SlicePart, *, unavailable: str | None = None) -> dict:
+def _span_excerpt(
+    part: SlicePart,
+    *,
+    unavailable: str | None = None,
+    root: Path | None = None,
+    bare_sha256: str | None = None,
+) -> dict:
     excerpt = part.text[:MAX_EXCERPT]
     details: dict
     if unavailable is None:
@@ -892,6 +900,14 @@ def _span_excerpt(part: SlicePart, *, unavailable: str | None = None) -> dict:
         details.update(describe_page_delivery(part, 0 if unavailable is not None else MAX_EXCERPT))
         if unavailable is not None:
             details["excerpt_complete"] = False
+        glyph_pages = list(details.get("pages_undecoded") or [])
+        if glyph_pages:
+            if unavailable is None:
+                details["reason"] = f"page(s) {glyph_pages} yielded undecoded glyph codes (/xNN)"
+            if root is not None and bare_sha256 is not None:
+                fallback = verified_cached_poppler_fallback(root, bare_sha256, glyph_pages)
+                if fallback is not None:
+                    details["cached_text_fallback"] = fallback
         if part.requested_ranges:
             details.update(describe_page_request(
                 part.requested_ranges, part.page_total, part.pages))
@@ -919,6 +935,14 @@ def _partial_span_notice(entry: dict) -> str:
             )
         elif entry.get(truncated):
             notes.append(f"{label} reached the {MAX_EXCERPT}-character limit. Request fewer pages.")
+    fallback = entry.get("cached_text_fallback")
+    if isinstance(fallback, dict):
+        notes.append(
+            f"pypdf could not decode glyph codes (/xNN) on page(s) {fallback['pages']}; "
+            "verified cached Poppler text is attached in cached_text_fallback (not substituted into excerpt)."
+        )
+    elif isinstance(entry.get("reason"), str) and "undecoded glyph codes" in entry["reason"]:
+        notes.append(f"pypdf could not decode glyph codes (/xNN) on page(s) {entry.get('pages_unreadable', [])}.")
     outside = entry.get("pages_outside_file", {}).get("count", 0)
     if outside:
         notes.append(f"{outside} requested page(s) lie past this {entry['page_total']}-page file.")
@@ -934,7 +958,7 @@ def _span_result(payload: dict, snapshot: str, *, compact: bool) -> Result:
     return Result(compact_span_payload(answer) if compact else answer)
 
 
-def _material_form_span(ctx, req) -> Result:
+def _material_form_span(ctx, req, *, allow_cached_fallback: bool = True) -> Result:
     """``material-span --material RELPATH --pages … --extract``: no unit, no route."""
     root = ctx.root
     snapshot = _snapshot(root, req.get("expected_snapshot"))
@@ -968,9 +992,16 @@ def _material_form_span(ctx, req) -> Result:
                          "live_source_digest": bare}}
     try:
         part = pdf_part_from_bytes(relative, content, parsed)
-        entry.update(_span_excerpt(part))
+        entry.update(_span_excerpt(
+            part, root=root if allow_cached_fallback else None,
+            bare_sha256=bare if allow_cached_fallback else None,
+        ))
     except PDFExcerptUnavailable as exc:
-        entry.update(_span_excerpt(exc.part, unavailable=exc.reason))
+        entry.update(_span_excerpt(
+            exc.part, unavailable=exc.reason,
+            root=root if allow_cached_fallback else None,
+            bare_sha256=bare if allow_cached_fallback else None,
+        ))
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
     if entry.get("pages"):
@@ -1011,6 +1042,9 @@ def _material_form_span(ctx, req) -> Result:
     return _span_result(payload, snapshot, compact=bool(req.get("compact")))
 
 
+_ALLOW_CACHED_FALLBACK: ContextVar[bool] = ContextVar("_allow_cached_fallback", default=True)
+
+
 @register("material.span", kind="query", effects=OperationEffects.READ)
 def material_span(ctx: OpContext, req: dict) -> Result:
     """One common source-span description, with optional bounded local inspection.
@@ -1018,10 +1052,14 @@ def material_span(ctx: OpContext, req: dict) -> Result:
     Two forms: an exact unit route (``UNIT ROUTE``), or a PDF named by its
     materials-root-relative path (``--material``), which needs no route.
     """
+    return _material_span_impl(ctx, req, allow_cached_fallback=_ALLOW_CACHED_FALLBACK.get())
+
+
+def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: bool = True) -> Result:
     root = ctx.root
     try:
         if req.get("material") is not None:
-            return _material_form_span(ctx, req)
+            return _material_form_span(ctx, req, allow_cached_fallback=allow_cached_fallback)
         if req.get("unit_id") is None or req.get("route_id") is None:
             raise _form_refusal(
                 ctx, 'material-span needs UNIT ROUTE, or --material RELPATH '
@@ -1156,7 +1194,11 @@ def material_span(ctx: OpContext, req: dict) -> Result:
                         if pinned is not None:
                             _refuse_changed(ctx, f"route {route['id']}'s file", pinned, observed)
                         raise SliceResolutionError(route["id"], "file changed during inspection")
-                    entry.update(_span_excerpt(part, unavailable=unavailable))
+                    entry.update(_span_excerpt(
+                        part, unavailable=unavailable,
+                        root=root if allow_cached_fallback else None,
+                        bare_sha256=bare_digest if allow_cached_fallback else None,
+                    ))
                     if entry.get("pages"):
                         entry["open_url"] = material_open_url(
                             entry["file_sha256"], entry["pages"][0])
@@ -1270,6 +1312,23 @@ def _study_reads(ctx, payload) -> tuple[list[Read], list[dict], list[dict]]:
                 "study profile",
                 site=f"{ctx.operation}.not-pdf", prefixed=True, exit_code=2)
         pages = list(span.get("pages") or [])
+        glyph_pages = list(span.get("pages_undecoded") or [])
+        if glyph_pages:
+            glyph_set = set(glyph_pages)
+            readable_runs = _span_runs([page for page in pages if page not in glyph_set])
+            hint = (
+                "issue one read per readable range, e.g. "
+                + " then ".join(f'--pages "{pages_label(*run)}"' for run in readable_runs)
+                if len(readable_runs) > 1
+                else f'read only the readable range, e.g. --pages "{pages_label(*readable_runs[0])}"'
+                if readable_runs
+                else "omit undecoded glyph pages from the study request"
+            )
+            raise WriteRefused(
+                f"{material} {pages_label(min(pages), max(pages)) if pages else ''} includes "
+                f"undecoded glyph page(s) {glyph_pages} whose text was withheld, so a study "
+                f"read cannot record reading memory across the whole requested span; {hint}",
+                site=f"{ctx.operation}.undecoded-glyph", prefixed=True, exit_code=2)
         if span.get("extraction") != "complete" or span.get("excerpt_truncated"):
             first = pages[0] if pages else 1
             raise WriteRefused(
@@ -1347,7 +1406,11 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
         if key not in ("session", "omit_covered_text", "compact")
     }
     omit_covered = bool(req.get("omit_covered_text"))
-    payload = material_span(ctx, span_req).payload
+    token = _ALLOW_CACHED_FALLBACK.set(False)
+    try:
+        payload = material_span(ctx, span_req).payload
+    finally:
+        _ALLOW_CACHED_FALLBACK.reset(token)
     reads, described, span_refs = _study_reads(ctx, payload)
     store = ReadingStore(ctx.root)
     try:
@@ -1384,6 +1447,7 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
     for state, described_read, span_ref in zip(admission.states, described, span_refs, strict=True):
         if omit_covered and state["state"] == "covered":
             span_ref.pop("excerpt", None)
+            span_ref.pop("cached_text_fallback", None)
             span_ref.update({
                 "excerpt_omitted": "covered", "excerpt_complete": False,
                 "pages_delivered": [], "pages_partially_delivered": [],

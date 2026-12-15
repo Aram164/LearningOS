@@ -3652,6 +3652,27 @@ def _prove_study_not_pdf(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
     assert lines == _study_line("material.study-span", "not-pdf")
 
 
+def _prove_study_undecoded_glyph(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
+    """A mixed span containing an undecoded glyph page refuses (fixture-inexpressible)."""
+    import learning_os.store.materials.slices as slices
+
+    root = _a9_world("material.study-span", "study-read", tmp_path).root
+    real = slices.pdf_page_text
+    garbled = ("/x4C/xF6/x73/x75/x6E/x67 " * 25).strip()
+
+    def glyph_on_p2(reader, page: int) -> str:
+        return garbled if page == 2 else real(reader, page)
+
+    monkeypatch.setattr(slices, "pdf_page_text", glyph_on_p2)
+    outcome, lines = _a9_run_cli(
+        root, "material.study-span",
+        ["material-study-span", "--material", "source-demo-book/lecture-01.pdf",
+         "--pages", "pdf pp. 1-3", "--extract", "--session", _STUDY_S1],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False and outcome.exit_code == 2
+    assert lines == _study_line("material.study-span", "undecoded-glyph")
+
+
 def _prove_study_read_failed(mini_repo: Path, tmp_path: Path, monkeypatch) -> None:
     """An OSError mid-read fires the inherited site (os-error-only)."""
     import learning_os.app.handlers.materials as materials
@@ -3777,6 +3798,7 @@ _PROOF_FNS.update({
     "material.study-span.adoptable": _prove_study_adoptable,
     "material.study-span.store-unavailable": _prove_study_store_unavailable,
     "material.study-span.not-pdf": _prove_study_not_pdf,
+    "material.study-span.undecoded-glyph": _prove_study_undecoded_glyph,
     "material.study-span.read-failed": _prove_study_read_failed,
     "material.study-span.placement-source-mismatch": _prove_study_placement_source_mismatch,
     "material.card.settle.store-unavailable": _prove_settle_store_unavailable,

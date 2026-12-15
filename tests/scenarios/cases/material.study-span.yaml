@@ -131,3 +131,4 @@ untriggered:
   - {site: material.study-span.not-pdf, reason: fixture-inexpressible}
   - {site: material.study-span.overdue, reason: fixture-inexpressible}
   - {site: material.study-span.adoptable, reason: fixture-inexpressible}
+  - {site: material.study-span.undecoded-glyph, reason: fixture-inexpressible}
