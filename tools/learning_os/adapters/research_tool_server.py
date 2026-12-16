@@ -1,0 +1,454 @@
+"""Minimal stdio MCP server exposing the managed ``material_span`` operation.
+
+Phase II prototype of the Managed Research Executor. It speaks newline-delimited
+JSON-RPC 2.0 over stdin/stdout (the MCP stdio transport) without a third-party
+dependency, exposes exactly one read-only tool (``material_span``), and runs each
+call through :class:`learning_os.adapters.research_executor.ResearchExecutor`.
+
+Concurrent ``tools/call`` requests are accepted and answered independently while
+sharing one bounded execution budget. A tool result is written only once the
+managed execution has a terminal outcome; there is no session handle for the
+model to poll, store or lose.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import signal
+import sys
+import threading
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import IO
+
+from learning_os.adapters.research_executor import (
+    DEFAULT_MAX_CONCURRENT,
+    DEFAULT_MAX_STDERR,
+    DEFAULT_MAX_STDOUT,
+    DEFAULT_TIMEOUT_S,
+    ExecutionBudget,
+    ExecutionLimits,
+    OutcomeState,
+    ResearchExecutor,
+)
+from learning_os.store.strict_json import StrictJSONError, loads_strict
+
+SERVER_NAME = "learningos-research-tool"
+SERVER_VERSION = "0.1.0"
+SUPPORTED_PROTOCOL_VERSIONS = frozenset({
+    "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25",
+})
+FALLBACK_PROTOCOL_VERSION = "2025-06-18"
+TOOL_NAME = "material_span"
+MAX_MESSAGE_BYTES = 1024 * 1024
+#: Default cap on queued + running tool calls, bounding worker threads beyond
+#: the executor's active-process budget. 64 holds the 52-operation workload
+#: without refusal at the default concurrency of 8.
+DEFAULT_MAX_PENDING = 64
+#: Wall-clock budget for the server's final cancel-and-join sequence.
+DEFAULT_SHUTDOWN_DEADLINE_S = 10.0
+
+TOOL_DESCRIPTION = (
+    "Extract verified PDF page excerpts from one registered LearningOS material "
+    "(the read-only material.span capability). The call blocks until the complete "
+    "result or an explicit failure is available; there is no session to poll and "
+    "no shell command to write. Returns JSON: state completed with result "
+    "(material-span-compact-v1 unless compact=false), or state failed/cancelled "
+    "with failure, reason and bounded diagnostics. Supply either material + pages, "
+    "or unit + route."
+)
+
+TOOL_INPUT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "material": {
+            "type": "string",
+            "description": (
+                "PDF path relative to the materials root, exactly as a material-search "
+                "hit's material_reference names it (for example papers/foo.pdf or "
+                "_unsorted/foo.pdf). Use this form with pages instead of unit + route."
+            ),
+        },
+        "unit": {
+            "type": "string",
+            "description": "Unit id of the route form; requires route and omits material.",
+        },
+        "route": {
+            "type": "string",
+            "description": "Exact route id of the route form; requires unit and omits material.",
+        },
+        "pages": {
+            "type": "string",
+            "description": (
+                'Page selection in the locator house style, e.g. "pdf p. 14" or '
+                '"pdf pp. 3-5". Required with material; optional with unit + route.'
+            ),
+        },
+        "file_sha256": {
+            "type": "string",
+            "description": (
+                "Optional sha256:<64 hex> digest from a search hit; the read refuses "
+                "if the opened file's bytes no longer match."
+            ),
+        },
+        "compact": {
+            "type": "boolean",
+            "default": True,
+            "description": "Return the compact evidence-reading projection (default true).",
+        },
+    },
+    "additionalProperties": False,
+}
+
+
+class _SignalShutdown(BaseException):
+    """Raised in the main thread so ``serve``'s finally block cancels children."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"signal {signum}")
+        self.signum = signum
+
+
+def _jsonrpc_result(request_id: object, result: dict[str, object]) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def _jsonrpc_error(
+    request_id: object,
+    code: int,
+    message: str,
+) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+
+
+class ResearchToolServer:
+    """One connection: read requests, run tool calls concurrently, answer each."""
+
+    def __init__(
+        self,
+        executor: ResearchExecutor,
+        *,
+        input_stream: IO[bytes],
+        output_stream: IO[bytes],
+        max_pending: int | None = None,
+        shutdown_deadline_s: float = DEFAULT_SHUTDOWN_DEADLINE_S,
+    ) -> None:
+        if max_pending is not None and (type(max_pending) is not int or max_pending < 1):
+            raise ValueError("max_pending must be a positive integer")
+        if not math.isfinite(shutdown_deadline_s) or shutdown_deadline_s <= 0:
+            raise ValueError("shutdown_deadline_s must be finite and positive")
+        self.executor = executor
+        self._input = input_stream
+        self._output = output_stream
+        self._max_pending = (
+            max(DEFAULT_MAX_PENDING, executor.budget.max_concurrent)
+            if max_pending is None
+            else max_pending
+        )
+        self._shutdown_deadline_s = shutdown_deadline_s
+        self._write_lock = threading.Lock()
+        self._workers_lock = threading.Lock()
+        self._workers: set[threading.Thread] = set()
+        self._pending_lock = threading.Lock()
+        self._pending: dict[object, threading.Event] = {}
+        self._shutdown = threading.Event()
+
+    def _send(self, message: dict[str, object]) -> None:
+        line = json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n"
+        data = line.encode("utf-8")
+        try:
+            with self._write_lock:
+                self._output.write(data)
+                self._output.flush()
+        except OSError:
+            self._shutdown.set()
+
+    def _cancel(self, request_id: object) -> None:
+        if request_id is not None and (
+            isinstance(request_id, bool) or not isinstance(request_id, (str, int))
+        ):
+            return
+        with self._pending_lock:
+            event = self._pending.get(request_id)
+        if event is not None:
+            event.set()
+
+    def _start_tool_call(self, request_id: object, arguments: dict[str, object]) -> None:
+        cancel_event = threading.Event()
+        with self._pending_lock:
+            if request_id in self._pending:
+                refusal = "duplicate live request id"
+            elif len(self._pending) >= self._max_pending:
+                refusal = "server busy: pending tool-call limit reached"
+            else:
+                refusal = None
+                self._pending[request_id] = cancel_event
+        if refusal == "duplicate live request id":
+            self._send(_jsonrpc_error(request_id, -32600, refusal))
+            return
+        if refusal is not None:
+            self._send(_jsonrpc_error(request_id, -32000, refusal))
+            return
+
+        def run() -> None:
+            try:
+                if self._shutdown.is_set():
+                    cancel_event.set()
+                outcome = self.executor.execute(arguments, cancel_event=cancel_event)
+                payload = json.dumps(outcome.to_dict(), ensure_ascii=False, sort_keys=True)
+                result: dict[str, object] = {
+                    "content": [{"type": "text", "text": payload}],
+                    "isError": outcome.state is not OutcomeState.COMPLETED,
+                }
+                self._send(_jsonrpc_result(request_id, result))
+            except Exception:  # noqa: BLE001 - a failed tool call must still answer its request
+                self._send(_jsonrpc_error(request_id, -32603, "internal error"))
+            finally:
+                with self._pending_lock:
+                    if self._pending.get(request_id) is cancel_event:
+                        self._pending.pop(request_id, None)
+                with self._workers_lock:
+                    self._workers.discard(threading.current_thread())
+
+        worker = threading.Thread(target=run, name=f"tool-call-{request_id}", daemon=True)
+        with self._workers_lock:
+            self._workers.add(worker)
+        try:
+            worker.start()
+        except RuntimeError:
+            with self._pending_lock:
+                if self._pending.get(request_id) is cancel_event:
+                    self._pending.pop(request_id, None)
+            with self._workers_lock:
+                self._workers.discard(worker)
+            self._send(_jsonrpc_error(request_id, -32603, "internal error"))
+
+    def _handle(self, message: object) -> None:
+        if not isinstance(message, dict):
+            self._send(_jsonrpc_error(None, -32600, "invalid request"))
+            return
+        method = message.get("method")
+        if not isinstance(method, str):
+            # A client response to a server request (never sent here) or garbage.
+            return
+        request_id = message.get("id")
+        is_notification = "id" not in message
+        if not is_notification and request_id is not None and (
+            isinstance(request_id, bool) or not isinstance(request_id, (str, int))
+        ):
+            self._send(_jsonrpc_error(None, -32600, "invalid request id"))
+            return
+        if message.get("jsonrpc") != "2.0":
+            response_id = None if is_notification else request_id
+            self._send(_jsonrpc_error(response_id, -32600, "invalid jsonrpc version"))
+            return
+        params = message.get("params")
+        if method == "notifications/cancelled":
+            if isinstance(params, dict):
+                self._cancel(params.get("requestId"))
+            return
+        if is_notification:
+            return
+        if method == "initialize":
+            requested = params.get("protocolVersion") if isinstance(params, dict) else None
+            negotiated = (
+                requested
+                if isinstance(requested, str) and requested in SUPPORTED_PROTOCOL_VERSIONS
+                else FALLBACK_PROTOCOL_VERSION
+            )
+            self._send(_jsonrpc_result(request_id, {
+                "protocolVersion": negotiated,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+                "instructions": TOOL_DESCRIPTION,
+            }))
+            return
+        if method == "ping":
+            self._send(_jsonrpc_result(request_id, {}))
+            return
+        if method == "tools/list":
+            self._send(_jsonrpc_result(request_id, {
+                "tools": [{
+                    "name": TOOL_NAME,
+                    "description": TOOL_DESCRIPTION,
+                    "inputSchema": TOOL_INPUT_SCHEMA,
+                }],
+            }))
+            return
+        if method == "tools/call":
+            if not isinstance(params, dict) or params.get("name") != TOOL_NAME:
+                self._send(_jsonrpc_error(request_id, -32602, "unknown tool"))
+                return
+            arguments = params.get("arguments", {})
+            if not isinstance(arguments, dict):
+                self._send(_jsonrpc_error(request_id, -32602, "arguments must be an object"))
+                return
+            self._start_tool_call(request_id, arguments)
+            return
+        self._send(_jsonrpc_error(request_id, -32601, "method not found"))
+
+    def serve(self) -> int:
+        """Read until EOF, then cancel and reap every outstanding call.
+
+        The finalizer has one overall deadline: it cancels all active process
+        groups (in parallel inside the executor), joins every worker against the
+        shared deadline, and reports exit 1 if a worker could not be reaped.
+        """
+        incomplete = False
+        try:
+            while not self._shutdown.is_set():
+                line = self._input.readline(MAX_MESSAGE_BYTES + 1)
+                if not line:
+                    break
+                if len(line) > MAX_MESSAGE_BYTES:
+                    # Discard the remainder of the oversized line so its tail is
+                    # never parsed as a fresh JSON-RPC message.
+                    while not self._shutdown.is_set() and line and not line.endswith(b"\n"):
+                        line = self._input.readline(MAX_MESSAGE_BYTES + 1)
+                    self._send(_jsonrpc_error(None, -32600, "message too large"))
+                    continue
+                if not line.strip():
+                    continue
+                try:
+                    message = loads_strict(line)
+                except StrictJSONError:
+                    self._send(_jsonrpc_error(None, -32700, "parse error"))
+                    continue
+                self._handle(message)
+        finally:
+            deadline = time.monotonic() + self._shutdown_deadline_s
+            self._shutdown.set()
+            with self._pending_lock:
+                pending = list(self._pending.values())
+            for event in pending:
+                event.set()
+            cancel_incomplete = not self.executor.cancel_all(
+                deadline_s=max(0.0, deadline - time.monotonic())
+            )
+            with self._workers_lock:
+                workers = [worker for worker in self._workers if worker.ident is not None]
+            for worker in workers:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                worker.join(timeout=remaining)
+            incomplete = cancel_incomplete or any(worker.is_alive() for worker in workers)
+        return 1 if incomplete else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="research_tool_server",
+        description=__doc__,
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="LearningOS repository root to read (default: the Core checkout holding this module).",
+    )
+    parser.add_argument(
+        "--core-root",
+        type=Path,
+        default=None,
+        help="Checkout whose tools/los.py and schemas are used (default: derived from this module).",
+    )
+    parser.add_argument(
+        "--max-concurrent", type=int, default=DEFAULT_MAX_CONCURRENT,
+        help=f"Active managed-process budget shared by all calls (default {DEFAULT_MAX_CONCURRENT}).",
+    )
+    parser.add_argument(
+        "--max-pending", type=int, default=None,
+        help=(
+            "Cap on queued plus running tool calls, bounding worker threads "
+            f"(default max({DEFAULT_MAX_PENDING}, --max-concurrent))."
+        ),
+    )
+    parser.add_argument(
+        "--timeout-s", type=float, default=DEFAULT_TIMEOUT_S,
+        help=f"Per-call child deadline in seconds (default {DEFAULT_TIMEOUT_S:g}).",
+    )
+    parser.add_argument(
+        "--max-stdout", type=int, default=DEFAULT_MAX_STDOUT,
+        help=f"Per-call stdout byte budget (default {DEFAULT_MAX_STDOUT}).",
+    )
+    parser.add_argument(
+        "--max-stderr", type=int, default=DEFAULT_MAX_STDERR,
+        help=f"Per-call stderr byte budget (default {DEFAULT_MAX_STDERR}).",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    core_root = args.core_root if args.core_root is not None else Path(__file__).resolve().parents[3]
+    data_root = args.root if args.root is not None else core_root
+    try:
+        limits = ExecutionLimits(
+            timeout_s=args.timeout_s,
+            max_stdout=args.max_stdout,
+            max_stderr=args.max_stderr,
+        )
+        budget = ExecutionBudget(args.max_concurrent)
+        max_pending = (
+            max(DEFAULT_MAX_PENDING, args.max_concurrent)
+            if args.max_pending is None
+            else args.max_pending
+        )
+        if max_pending < 1:
+            raise ValueError("max_pending must be a positive integer")
+    except ValueError as exc:
+        parser.error(str(exc))
+    executor = ResearchExecutor(
+        data_root,
+        core_root=core_root,
+        limits=limits,
+        budget=budget,
+    )
+    server = ResearchToolServer(
+        executor,
+        input_stream=sys.stdin.buffer,
+        output_stream=sys.stdout.buffer,
+        max_pending=max_pending,
+    )
+    handled = False
+
+    def _on_signal(signum: int, _frame: object) -> None:
+        nonlocal handled
+        if handled or server._shutdown.is_set():
+            return
+        handled = True
+        server._shutdown.set()
+        raise _SignalShutdown(signum)
+
+    previous_term = None
+    previous_int = None
+    term_installed = False
+    int_installed = False
+    try:
+        try:
+            previous_term = signal.signal(signal.SIGTERM, _on_signal)
+            term_installed = True
+        except ValueError:
+            pass
+        try:
+            previous_int = signal.signal(signal.SIGINT, _on_signal)
+            int_installed = True
+        except ValueError:
+            pass
+        return server.serve()
+    except _SignalShutdown as exc:
+        return 128 + exc.signum
+    finally:
+        if term_installed:
+            signal.signal(signal.SIGTERM, previous_term)
+        if int_installed:
+            signal.signal(signal.SIGINT, previous_int)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,764 @@
+"""Minimal stdio MCP server for the managed material_span tool."""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+from repo_builders import (
+    _add_material_overview,
+    add_curriculum,
+    write_minimal_pdf,
+    write_yaml,
+)
+
+from learning_os.adapters.research_executor import (
+    ExecutionBudget,
+    ExecutionLimits,
+    ExecutionOutcome,
+    FailureKind,
+    MaterialSpanRequest,
+    OutcomeState,
+    ResearchExecutor,
+)
+from learning_os.adapters.research_tool_server import (
+    MAX_MESSAGE_BYTES,
+    ResearchToolServer,
+    build_parser,
+    main,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+VALID_COMPACT = {
+    "schema_version": 1,
+    "snapshot_id": "sha256:" + "a" * 64,
+    "contract": "material-span-compact-v1",
+    "unit_id": None,
+    "module_id": None,
+    "route_id": None,
+    "source_id": None,
+    "material": "x.pdf",
+    "locator": None,
+    "url": None,
+    "availability": "local-observed",
+    "next_action": None,
+    "spans": [],
+}
+
+
+def _write_fake_cli(tmp_path: Path) -> Path:
+    script = tmp_path / "fake_los.py"
+    script.write_text(
+        "import json, sys, time\n"
+        f"VALID = {VALID_COMPACT!r}\n"
+        "mode = sys.argv[1]\n"
+        "if mode == 'bounded':\n"
+        "    time.sleep(0.20)\n"
+        "    sys.stdout.write(json.dumps(VALID))\n"
+        "elif mode == 'ok':\n"
+        "    sys.stdout.write(json.dumps(VALID))\n"
+        "elif mode == 'nonzero':\n"
+        "    sys.stderr.write('no span\\n'); raise SystemExit(3)\n"
+        "elif mode == 'slow':\n"
+        "    open(sys.argv[2], 'w').write(str(__import__('os').getpid()))\n"
+        "    time.sleep(60)\n"
+        "else:\n"
+        "    raise SystemExit('unknown mode')\n"
+        "sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    return script
+
+
+class _ScriptedExecutor(ResearchExecutor):
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        extra_args: list[str] | None = None,
+        **kwargs: object,
+    ) -> None:
+        self._script = _write_fake_cli(tmp_path)
+        self._extra_args = extra_args or []
+        super().__init__(
+            tmp_path / "unused-data-root",
+            core_root=REPO_ROOT,
+            python=Path(sys.executable),
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    def build_argv(self, request: MaterialSpanRequest) -> list[str]:
+        return [
+            str(self.python),
+            "-I",
+            str(self._script),
+            request.pages or "ok",
+            *self._extra_args,
+        ]
+
+
+class _ChannelInput:
+    """A byte input stream fed message by message, with a blocking readline."""
+
+    def __init__(self) -> None:
+        self._queue: queue.Queue[bytes | None] = queue.Queue()
+        self._buffer = b""
+
+    def feed(self, data: bytes) -> None:
+        self._queue.put(data)
+
+    def send(self, message: dict[str, object]) -> None:
+        self.feed(json.dumps(message).encode("utf-8") + b"\n")
+
+    def send_raw(self, data: bytes) -> None:
+        self.feed(data)
+
+    def close(self) -> None:
+        self._queue.put(None)
+
+    def readline(self, limit: int = -1) -> bytes:
+        while True:
+            newline = self._buffer.find(b"\n")
+            if newline != -1:
+                cut = newline + 1
+                if limit >= 0 and cut > limit:
+                    cut = limit
+                line, self._buffer = self._buffer[:cut], self._buffer[cut:]
+                return line
+            if limit >= 0 and len(self._buffer) >= limit:
+                line, self._buffer = self._buffer[:limit], self._buffer[limit:]
+                return line
+            chunk = self._queue.get()
+            if chunk is None:
+                line, self._buffer = self._buffer, b""
+                return line
+            self._buffer += chunk
+
+
+class _CaptureOutput:
+    """A byte output stream that splits and records JSON-RPC messages."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._buffer = b""
+        self._messages: list[dict[str, object]] = []
+
+    def write(self, data: bytes) -> int:
+        with self._condition:
+            self._buffer += data
+            while b"\n" in self._buffer:
+                line, self._buffer = self._buffer.split(b"\n", 1)
+                self._messages.append(json.loads(line))
+            self._condition.notify_all()
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    @property
+    def messages(self) -> list[dict[str, object]]:
+        with self._condition:
+            return list(self._messages)
+
+    def wait_for_count(self, count: int, timeout: float = 10.0) -> list[dict[str, object]]:
+        with self._condition:
+            ok = self._condition.wait_for(
+                lambda: len(self._messages) >= count, timeout
+            )
+            assert ok, f"expected {count} responses, got {self._messages!r}"
+            return list(self._messages)
+
+    def wait_for_id(self, request_id: object, timeout: float = 10.0) -> dict[str, object]:
+        with self._condition:
+            ok = self._condition.wait_for(
+                lambda: any(
+                    message.get("id") == request_id for message in self._messages
+                ),
+                timeout,
+            )
+            assert ok, f"no response for id {request_id!r}: {self._messages!r}"
+            return next(
+                message for message in self._messages
+                if message.get("id") == request_id
+            )
+
+
+def _start_server(
+    executor: ResearchExecutor,
+) -> tuple[_ChannelInput, _CaptureOutput, threading.Thread]:
+    input_stream = _ChannelInput()
+    output_stream = _CaptureOutput()
+    server = ResearchToolServer(
+        executor,
+        input_stream=input_stream,  # type: ignore[arg-type]
+        output_stream=output_stream,  # type: ignore[arg-type]
+    )
+    thread = threading.Thread(target=server.serve, daemon=True)
+    thread.start()
+    return input_stream, output_stream, thread
+
+
+def _stop_server(
+    input_stream: _ChannelInput, thread: threading.Thread
+) -> None:
+    input_stream.close()
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "server did not stop after EOF"
+
+
+def _wait_dead(pid: int, timeout: float = 5.0) -> None:
+    import os
+
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        assert time.monotonic() < deadline, f"process {pid} survived cleanup"
+        time.sleep(0.05)
+
+
+def _setup_demo_material(root: Path) -> None:
+    add_curriculum(root)
+    _add_material_overview(root)
+    sources_path = root / "sources/sources.yaml"
+    sources = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    sources["sources"][0]["material"] = "material://demo"
+    write_yaml(sources_path, sources)
+    write_minimal_pdf(
+        root.parent / "materials/demo/lecture-01.pdf",
+        ["Managed research span evidence"],
+    )
+
+
+def test_protocol_lists_only_material_span_and_runs_real_capability(
+    mini_repo: Path,
+) -> None:
+    _setup_demo_material(mini_repo)
+    executor = ResearchExecutor(
+        mini_repo,
+        core_root=REPO_ROOT,
+        python=Path(sys.executable),
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+        })
+        init = output.wait_for_id(1)
+        result = init["result"]
+        assert isinstance(result, dict)
+        assert result["protocolVersion"] == "2025-06-18"
+        assert result["capabilities"] == {"tools": {"listChanged": False}}
+        assert result["serverInfo"]["name"] == "learningos-research-tool"
+
+        input_stream.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        input_stream.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        tools_response = output.wait_for_id(2)
+        tools = tools_response["result"]["tools"]
+        assert len(tools) == 1
+        tool = tools[0]
+        assert tool["name"] == "material_span"
+        schema = tool["inputSchema"]
+        assert schema["type"] == "object"
+        assert schema["additionalProperties"] is False
+        assert set(schema["properties"]) == {
+            "material", "unit", "route", "pages", "file_sha256", "compact",
+        }
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "material": "demo/lecture-01.pdf",
+                    "pages": "pdf p. 1",
+                },
+            },
+        })
+        call = output.wait_for_id(3)
+        call_result = call["result"]
+        assert isinstance(call_result, dict)
+        assert call_result["isError"] is False
+        content = call_result["content"]
+        assert isinstance(content, list) and len(content) == 1
+        assert content[0]["type"] == "text"
+        payload = json.loads(content[0]["text"])
+        assert payload["state"] == "completed"
+        assert payload["failure"] is None
+        assert payload["cleanup_ok"] is True
+        span_result = payload["result"]
+        assert span_result["contract"] == "material-span-compact-v1"
+        assert "Managed research span evidence" in span_result["spans"][0]["excerpt"]
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_protocol_errors_and_invalid_tool_request_are_explicit(tmp_path: Path) -> None:
+    executor = _ScriptedExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(2)
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {"name": "run_shell", "arguments": {"command": "ls"}},
+        })
+        unknown_tool = output.wait_for_id(10)
+        assert unknown_tool["error"]["code"] == -32602
+        assert "unknown tool" in unknown_tool["error"]["message"]
+
+        input_stream.send({"jsonrpc": "2.0", "id": 11, "method": "resources/read"})
+        unknown_method = output.wait_for_id(11)
+        assert unknown_method["error"]["code"] == -32601
+
+        input_stream.send_raw(b"{not-json}\n")
+        deadline = time.monotonic() + 10
+        parse_error = None
+        while time.monotonic() < deadline:
+            for message in output.messages:
+                if message.get("id") is None and "error" in message:
+                    parse_error = message
+                    break
+            if parse_error is not None:
+                break
+            time.sleep(0.02)
+        assert parse_error is not None
+        assert parse_error["error"]["code"] == -32700
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "../secret.pdf", "pages": "pdf p. 1"},
+            },
+        })
+        invalid = output.wait_for_id(12)
+        invalid_result = invalid["result"]
+        assert invalid_result["isError"] is True
+        payload = json.loads(invalid_result["content"][0]["text"])
+        assert payload["state"] == "failed"
+        assert payload["failure"] == "invalid_request"
+        assert payload["reason"] == "material:not_relative_materials_path"
+        assert payload["cleanup_ok"] is True
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_concurrent_tool_calls_share_the_budget_and_each_gets_one_response(
+    tmp_path: Path,
+) -> None:
+    executor = _ScriptedExecutor(
+        tmp_path,
+        limits=ExecutionLimits(timeout_s=10.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        ids = list(range(100, 106))
+        for request_id in ids:
+            input_stream.send({
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {"material": "x.pdf", "pages": "bounded"},
+                },
+            })
+        responses = output.wait_for_count(len(ids))
+        assert sorted(response["id"] for response in responses) == ids
+        for response in responses:
+            result = response["result"]
+            assert result["isError"] is False
+            payload = json.loads(result["content"][0]["text"])
+            assert payload["state"] == "completed"
+            assert payload["request"]["pages"] == "bounded"
+            assert payload["result"]["contract"] == "material-span-compact-v1"
+        assert executor.budget.peak_active == 2
+        assert executor.budget.active == 0
+    finally:
+        _stop_server(input_stream, thread)
+    assert len(output.messages) == len(ids)
+    assert executor.budget.active == 0
+
+
+def test_cancellation_notification_cancels_inflight_call_and_cleans_child(
+    tmp_path: Path,
+) -> None:
+    ready = tmp_path / "ready"
+    executor = _ScriptedExecutor(
+        tmp_path,
+        extra_args=[str(ready)],
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        })
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, "child never started"
+            time.sleep(0.02)
+        leader_pid = int(ready.read_text(encoding="utf-8").strip())
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 7, "reason": "test"},
+        })
+        response = output.wait_for_id(7)
+        result = response["result"]
+        assert result["isError"] is True
+        payload = json.loads(result["content"][0]["text"])
+        assert payload["state"] == "cancelled"
+        assert payload["failure"] == "cancelled"
+        assert payload["result"] is None
+        assert payload["cleanup_ok"] is True
+        _wait_dead(leader_pid)
+        assert executor.budget.active == 0
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_server_eof_cancels_outstanding_call_and_stops_cleanly(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    executor = _ScriptedExecutor(
+        tmp_path,
+        extra_args=[str(ready)],
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(executor)
+    input_stream.send({
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "tools/call",
+        "params": {
+            "name": "material_span",
+            "arguments": {"material": "x.pdf", "pages": "slow"},
+        },
+    })
+    deadline = time.monotonic() + 10
+    while not ready.exists():
+        assert time.monotonic() < deadline, "child never started"
+        time.sleep(0.02)
+    leader_pid = int(ready.read_text(encoding="utf-8").strip())
+    _stop_server(input_stream, thread)
+    _wait_dead(leader_pid)
+    assert executor.budget.active == 0
+    responses = output.wait_for_id(8)
+    payload = json.loads(responses["result"]["content"][0]["text"])
+    assert payload["state"] == "cancelled"
+
+
+def test_cli_rejects_invalid_limits_before_serving() -> None:
+    parser = build_parser()
+    assert parser.parse_args([]).max_concurrent == 8
+    assert parser.parse_args([]).max_pending is None
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--max-concurrent", "0"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--max-pending", "0"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--timeout-s", "0"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--help"])
+    assert excinfo.value.code == 0
+
+
+def test_duplicate_live_request_id_and_pending_limit_are_refused_explicitly(
+    tmp_path: Path,
+) -> None:
+    ready = tmp_path / "ready"
+    executor = _ScriptedExecutor(
+        tmp_path,
+        extra_args=[str(ready)],
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(1),
+    )
+    input_stream = _ChannelInput()
+    output = _CaptureOutput()
+    server = ResearchToolServer(
+        executor,
+        input_stream=input_stream,  # type: ignore[arg-type]
+        output_stream=output,  # type: ignore[arg-type]
+        max_pending=1,
+    )
+    thread = threading.Thread(target=server.serve, daemon=True)
+    thread.start()
+    try:
+        call = {
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        }
+        input_stream.send(call)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        input_stream.send(call)
+        wait_deadline = time.monotonic() + 5
+        duplicate_response = None
+        while time.monotonic() < wait_deadline:
+            for message in output.messages:
+                if message.get("id") == 20 and "error" in message:
+                    duplicate_response = message
+                    break
+            if duplicate_response is not None:
+                break
+            time.sleep(0.02)
+        assert duplicate_response is not None
+        assert duplicate_response["error"]["code"] == -32600
+        assert "duplicate" in duplicate_response["error"]["message"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        })
+        busy = output.wait_for_id(21)
+        assert busy["error"]["code"] == -32000
+        assert "busy" in busy["error"]["message"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 20},
+        })
+        response = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for message in output.messages:
+                if message.get("id") == 20 and "result" in message:
+                    response = message
+                    break
+            if response is not None:
+                break
+            time.sleep(0.02)
+        assert response is not None
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert payload["state"] == "cancelled"
+        assert executor.budget.active == 0
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_oversized_message_is_discarded_without_parsing_its_tail(tmp_path: Path) -> None:
+    executor = _ScriptedExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        oversized = (
+            b"x" * (MAX_MESSAGE_BYTES + 10)
+            + b'{"jsonrpc":"2.0","id":99,"method":"ping"}\n'
+        )
+        input_stream.feed(oversized)
+        input_stream.send({"jsonrpc": "2.0", "id": 30, "method": "ping"})
+        output.wait_for_id(30)
+        messages = output.messages
+        assert any(
+            message.get("error", {}).get("code") == -32600
+            and message.get("error", {}).get("message") == "message too large"
+            for message in messages
+        )
+        assert not any(message.get("id") == 99 for message in messages)
+    finally:
+        _stop_server(input_stream, thread)
+
+
+def test_invalid_jsonrpc_version_and_unsupported_protocol_are_explicit(tmp_path: Path) -> None:
+    executor = _ScriptedExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+    )
+    input_stream, output, thread = _start_server(executor)
+    try:
+        input_stream.send({"jsonrpc": "1.0", "id": 40, "method": "ping"})
+        bad = output.wait_for_id(40)
+        assert bad["error"]["code"] == -32600
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 41,
+            "method": "initialize",
+            "params": {"protocolVersion": "not-a-real-version"},
+        })
+        init = output.wait_for_id(41)
+        assert init["result"]["protocolVersion"] == "2025-06-18"
+    finally:
+        _stop_server(input_stream, thread)
+
+
+def test_shutdown_has_one_overall_deadline(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    class _StuckExecutor(_ScriptedExecutor):
+        def execute(
+            self,
+            payload: object,
+            *,
+            cancel_event: threading.Event | None = None,
+        ) -> ExecutionOutcome:
+            release.wait(timeout=5.0)
+            return ExecutionOutcome(
+                state=OutcomeState.CANCELLED,
+                failure=FailureKind.CANCELLED,
+                reason="test",
+                request={},
+                exit_code=None,
+                result=None,
+                stdout_bytes=0,
+                stderr_bytes=0,
+                stderr_excerpt="",
+                duration_s=0.0,
+                cleanup_ok=True,
+            )
+
+    executor = _StuckExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+    )
+    input_stream = _ChannelInput()
+    output = _CaptureOutput()
+    server = ResearchToolServer(
+        executor,
+        input_stream=input_stream,  # type: ignore[arg-type]
+        output_stream=output,  # type: ignore[arg-type]
+        shutdown_deadline_s=0.2,
+    )
+    results: list[int] = []
+    thread = threading.Thread(target=lambda: results.append(server.serve()), daemon=True)
+    thread.start()
+    input_stream.send({
+        "jsonrpc": "2.0",
+        "id": 50,
+        "method": "tools/call",
+        "params": {
+            "name": "material_span",
+            "arguments": {"material": "x.pdf", "pages": "ok"},
+        },
+    })
+    time.sleep(0.05)
+    started = time.monotonic()
+    input_stream.close()
+    thread.join(timeout=2.0)
+    elapsed = time.monotonic() - started
+    assert not thread.is_alive()
+    assert elapsed < 1.0
+    assert results == [1]
+    release.set()
+
+
+def test_sigterm_to_server_process_reaps_active_child(tmp_path: Path) -> None:
+    core = tmp_path / "fake_core"
+    (core / "tools").mkdir(parents=True)
+    (core / "system").mkdir(parents=True)
+    (core / "system" / "schema").symlink_to(REPO_ROOT / "system" / "schema")
+    ready = tmp_path / "child.pid"
+    (core / "tools" / "los.py").write_text(
+        "import os, signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"open({str(ready)!r}, 'w').write(str(os.getpid()))\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            str(REPO_ROOT / "tools" / "research_tool_server.py"),
+            "--root",
+            str(tmp_path / "data"),
+            "--core-root",
+            str(core),
+            "--timeout-s",
+            "30",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(tmp_path),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            # Tests run outside a sandbox but the dev-path .pth must resolve
+            # worktree tools; the venv interpreter supplies that.
+            "LOS_TRACE_STORE_DENY": str(tmp_path),
+        },
+    )
+    try:
+        assert process.stdin is not None
+        message = {
+            "jsonrpc": "2.0",
+            "id": 60,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "pdf p. 1"},
+            },
+        }
+        process.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
+        process.stdin.flush()
+        deadline = time.monotonic() + 15
+        while not ready.exists():
+            assert process.poll() is None, process.stderr.read().decode()
+            assert time.monotonic() < deadline, "child never started"
+            time.sleep(0.05)
+        child_pid = int(ready.read_text(encoding="utf-8").strip())
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 143
+        _wait_dead(child_pid)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()

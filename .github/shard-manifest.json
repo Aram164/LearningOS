@@ -56,6 +56,8 @@
    "tests/test_read_suggestions.py",
    "tests/test_receipt_drift.py",
    "tests/test_recovery_conflicts.py",
+   "tests/test_research_executor.py",
+   "tests/test_research_tool_server.py",
    "tests/test_resume_pointer.py",
    "tests/test_reviewed_gateway_enforcement.py",
    "tests/test_revision_ledger_rule.py",

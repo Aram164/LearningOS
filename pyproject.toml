@@ -106,6 +106,8 @@ files = [
   "tools/learning_os/adapters/claude_token.py",
   "tools/learning_os/adapters/obsidian_chat_research.py",
   "tools/learning_os/adapters/research_ingress.py",
+  "tools/learning_os/adapters/research_executor.py",
+  "tools/learning_os/adapters/research_tool_server.py",
   "tools/learning_os/adapters/study_policies.py",
   "tools/learning_os/store/study_fence.py",
   "tools/learning_os/store/private_journal.py",
@@ -129,6 +131,7 @@ files = [
   "tools/learning_os/app/handlers/research_context.py",
   "tools/study_hooks.py",
   "tools/study_launch.py",
+  "tools/research_tool_server.py",
 ]
 
 # Linting (engineering review 2026-08-18, item 12; added 2026-08-21).
