@@ -275,6 +275,11 @@ class ResearchToolServer:
                     "name": TOOL_NAME,
                     "description": TOOL_DESCRIPTION,
                     "inputSchema": TOOL_INPUT_SCHEMA,
+                    "annotations": {
+                        "readOnlyHint": True,
+                        "destructiveHint": False,
+                        "openWorldHint": False,
+                    },
                 }],
             }))
             return

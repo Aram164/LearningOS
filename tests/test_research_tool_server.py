@@ -278,6 +278,11 @@ def test_protocol_lists_only_material_span_and_runs_real_capability(
         assert len(tools) == 1
         tool = tools[0]
         assert tool["name"] == "material_span"
+        assert tool["annotations"] == {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        }
         schema = tool["inputSchema"]
         assert schema["type"] == "object"
         assert schema["additionalProperties"] is False
