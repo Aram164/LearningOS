@@ -63,6 +63,7 @@ ENTRYPOINTS = (
     "receipt_drift.py",
     "refresh_amls_fixture.py",
     "release_pair_receipt.py",
+    "research_confined_server.py",
     "research_tool_server.py",
     "retrieval_benchmark.py",
     "schema_contract.py",

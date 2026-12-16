@@ -30,6 +30,7 @@ Used by: none.
 - Read child output, broker requests and private artifacts within explicit byte budgets, and parse JSON that crosses a trust boundary with `store/strict_json.py::loads_strict` (no duplicate keys, no NaN or Infinity). Pinning: `tests/test_study_broker.py`, `tests/test_obsidian_chat_security.py`.
 - Hand Claude Code its token through an inherited pipe, never the environment: its own start-up environment is readable by its tool children (#125, ADR-022 §3). Pinning: `tests/test_claude_token_delivery.py`.
 - Admit a provider CLI only at a verified version, cached by (real path, mtime, size). Residual (H-05, #127): that is identity by stat, not cryptographic provenance, and the file is launched by path after the check; accepted because whoever can replace it can already edit Core. Pinning: `tests/test_obsidian_chat_providers.py`.
+- Confine the managed research MCP server and its descendants with an explicit Seatbelt read allowlist, scratch-only writes, no network and Python-only exec; refuse broad runtime read roots and any scratch directory overlapping protected data or containing hard links. Pinning: `tests/test_research_confinement.py`.
 
 ## Pinning tests
 
@@ -39,6 +40,7 @@ Used by: none.
 - `tests/test_obsidian_chat_security.py`
 - `tests/test_obsidian_chat_providers.py`
 - `tests/test_claude_token_delivery.py`
+- `tests/test_research_confinement.py`
 
 Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 
