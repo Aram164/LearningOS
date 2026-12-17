@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -20,12 +21,21 @@ from repo_builders import (
 )
 
 from learning_os.adapters.research_confinement import (
+    RESPONSE_FORMATS,
     ConfinementConfigError,
     build_parser,
     build_research_sandbox_profile,
     confined_server_argv,
     confined_server_env,
+    main,
     python_exec_paths,
+)
+from learning_os.adapters.research_tool_server import (
+    EVIDENCE_V1_TOOL_DESCRIPTION,
+    TOOL_DESCRIPTION,
+)
+from learning_os.adapters.research_tool_server import (
+    RESPONSE_FORMATS as SERVER_RESPONSE_FORMATS,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -289,7 +299,10 @@ def _read_line(process: object, timeout: float = 30.0) -> bytes:
     assert stdout is not None
     ready, _w, _x = select.select([stdout], [], [], timeout)
     assert ready, "confined server produced no response within timeout"
-    return stdout.readline()
+    line = stdout.readline()
+    if not line and process.poll() is not None and process.stderr is not None:  # type: ignore[attr-defined]
+        raise AssertionError(f"server exited before reply: {process.stderr.read(512)!r}")  # type: ignore[attr-defined]
+    return line
 
 
 def _tree_files(root: Path) -> dict[str, bytes]:
@@ -322,6 +335,7 @@ def test_confined_server_positive_control_extracts_material_and_writes_nothing(
 
     process = subprocess.Popen(
         argv,
+        bufsize=0,  # select() must see subsequent lines even when replies arrive together.
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -624,3 +638,185 @@ def test_confined_probe_denies_reads_writes_network_shell_and_descendants(
     assert not (tmp_path / "_child-escape.txt").exists()
     assert not (scratch / "_new-hardlink.yaml").exists()
     assert not list(mini_repo.rglob("__pycache__"))
+
+
+def test_launcher_response_format_parser_parity(tmp_path: Path) -> None:
+    assert RESPONSE_FORMATS == SERVER_RESPONSE_FORMATS == ("legacy", "evidence-v1")
+    parser = build_parser()
+    base = parser.parse_args(["--scratch-dir", str(tmp_path)])
+    assert base.response_format is None
+    assert parser.parse_args(
+        ["--scratch-dir", str(tmp_path), "--response-format", "legacy"]
+    ).response_format == "legacy"
+    assert parser.parse_args(
+        ["--scratch-dir", str(tmp_path), "--response-format", "evidence-v1"]
+    ).response_format == "evidence-v1"
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(["--scratch-dir", str(tmp_path), "--response-format", "unknown"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--scratch-dir", str(tmp_path), "--response-format", "unknown"])
+    assert excinfo.value.code == 2
+
+
+@pytest.mark.skipif(not DARWIN_SEATBELT, reason="macOS /usr/bin/sandbox-exec required")
+@pytest.mark.parametrize(
+    ("extra_args", "expected_description", "expected_format"),
+    [
+        ([], TOOL_DESCRIPTION, "legacy"),
+        (["--response-format", "evidence-v1"], EVIDENCE_V1_TOOL_DESCRIPTION, "evidence-v1"),
+    ],
+    ids=["legacy-default", "evidence-v1"],
+)
+def test_launcher_forwards_response_format_through_confined_route(
+    mini_repo: Path,
+    tmp_path: Path,
+    extra_args: list[str],
+    expected_description: str,
+    expected_format: str,
+) -> None:
+    _setup_demo_material(mini_repo)
+    scratch = tmp_path / "mre-scratch"
+    scratch.mkdir(mode=0o700)
+    before = _tree_files(mini_repo)
+    argv = [
+        sys.executable,
+        str(REPO_ROOT / "tools" / "research_confined_server.py"),
+        "--core-root",
+        str(REPO_ROOT),
+        "--root",
+        str(mini_repo),
+        "--scratch-dir",
+        str(scratch),
+        *extra_args,
+    ]
+    for root in _runtime_read_roots():
+        argv.extend(["--runtime-read-root", str(root)])
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    process = subprocess.Popen(
+        argv,
+        bufsize=0,  # select() must see subsequent lines even when replies arrive together.
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(REPO_ROOT),
+        env=env,
+    )
+    try:
+        assert process.stdin is not None
+        messages = [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "confinement-launcher-test", "version": "1"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized",
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/list",
+                "params": {},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {
+                        "material": "demo/lecture-01.pdf",
+                        "pages": "pdf p. 1",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {
+                        "material": "../outside.pdf",
+                        "pages": "pdf p. 1",
+                    },
+                },
+            },
+        ]
+        for message in messages:
+            process.stdin.write((json.dumps(message) + "\n").encode("utf-8"))
+        process.stdin.flush()
+
+        init = json.loads(_read_line(process))
+        assert init["id"] == 1
+        assert init["result"]["instructions"] == expected_description
+        tools_response = json.loads(_read_line(process))
+        assert tools_response["id"] == 2
+        assert tools_response["result"]["tools"][0]["description"] == expected_description
+        assert (
+            tools_response["result"]["tools"][0]["annotations"]
+            == {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "openWorldHint": False,
+            }
+        )
+
+        calls: dict[int, dict[str, object]] = {}
+        for _ in range(2):
+            response = json.loads(_read_line(process))
+            calls[int(response["id"])] = response
+        assert set(calls) == {3, 4}
+
+        completed = calls[3]
+        assert completed["result"]["isError"] is False
+        payload = json.loads(completed["result"]["content"][0]["text"])
+        assert payload["state"] == "completed"
+        assert payload["result"]["contract"] == "material-span-compact-v1"
+        assert "Managed research span evidence" in payload["result"]["spans"][0]["excerpt"]
+        if expected_format == "legacy":
+            assert "cleanup_ok" in payload
+            assert "exit_code" in payload
+            assert "request" in payload
+            assert "format" not in payload
+        else:
+            assert set(payload) == {"format", "state", "result"}
+            assert payload["format"] == "evidence-v1"
+            assert "cleanup_ok" not in payload
+            assert "exit_code" not in payload
+            assert "request" not in payload
+
+        refused = calls[4]
+        assert refused["result"]["isError"] is True
+        refused_payload = json.loads(refused["result"]["content"][0]["text"])
+        assert refused_payload["state"] == "failed"
+        assert refused_payload["failure"] == "invalid_request"
+        assert refused_payload["reason"] == "material:not_relative_materials_path"
+        if expected_format == "legacy":
+            assert "cleanup_ok" in refused_payload
+            assert "stderr_excerpt" in refused_payload
+        else:
+            assert set(refused_payload) == {"format", "state", "failure", "reason"}
+            assert refused_payload["format"] == "evidence-v1"
+            assert "../outside.pdf" not in refused["result"]["content"][0]["text"]
+
+        process.stdin.close()
+        assert process.wait(timeout=30) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+    assert _tree_files(mini_repo) == before
+    assert not (mini_repo / "operations" / "diagnostics").exists()
+    assert not list(mini_repo.rglob("__pycache__"))
+    assert not list(mini_repo.rglob("*.pyc"))

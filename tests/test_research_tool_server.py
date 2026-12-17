@@ -31,11 +31,21 @@ from learning_os.adapters.research_executor import (
     ResearchExecutor,
 )
 from learning_os.adapters.research_tool_server import (
+    DEFAULT_RESPONSE_FORMAT,
+    EVIDENCE_V1_TOOL_DESCRIPTION,
     MAX_MESSAGE_BYTES,
+    RESPONSE_FORMAT_EVIDENCE_V1,
+    RESPONSE_FORMAT_LEGACY,
+    RESPONSE_FORMATS,
+    TOOL_DESCRIPTION,
+    EvidenceRenderError,
     ResearchToolServer,
     build_parser,
     main,
+    render_evidence_v1,
 )
+from learning_os.domain.material_refs import unit_routes
+from learning_os.store.loader import load_repo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALID_COMPACT = {
@@ -194,6 +204,8 @@ class _CaptureOutput:
 
 def _start_server(
     executor: ResearchExecutor,
+    *,
+    response_format: str = RESPONSE_FORMAT_LEGACY,
 ) -> tuple[_ChannelInput, _CaptureOutput, threading.Thread]:
     input_stream = _ChannelInput()
     output_stream = _CaptureOutput()
@@ -201,6 +213,7 @@ def _start_server(
         executor,
         input_stream=input_stream,  # type: ignore[arg-type]
         output_stream=output_stream,  # type: ignore[arg-type]
+        response_format=response_format,
     )
     thread = threading.Thread(target=server.serve, daemon=True)
     thread.start()
@@ -767,3 +780,759 @@ def test_sigterm_to_server_process_reaps_active_child(tmp_path: Path) -> None:
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
                 stream.close()
+
+
+def _outcome(
+    *,
+    state: OutcomeState = OutcomeState.COMPLETED,
+    failure: FailureKind | None = None,
+    reason: str | None = None,
+    request: dict[str, object] | None = None,
+    exit_code: int | None = 0,
+    result: dict[str, object] | None = None,
+    stdout_bytes: int = 0,
+    stderr_bytes: int = 0,
+    stderr_excerpt: str = "",
+    cleanup_ok: bool = True,
+) -> ExecutionOutcome:
+    return ExecutionOutcome(
+        state=state,
+        failure=failure,
+        reason=reason,
+        request=request if request is not None else {},
+        exit_code=exit_code,
+        result=result,
+        stdout_bytes=stdout_bytes,
+        stderr_bytes=stderr_bytes,
+        stderr_excerpt=stderr_excerpt,
+        duration_s=0.0,
+        cleanup_ok=cleanup_ok,
+    )
+
+
+def test_render_evidence_v1_completed_selects_only_contract_fields() -> None:
+    result: dict[str, object] = {
+        **VALID_COMPACT,
+        "unicode": "café — 研究",
+        "nested": {"disclosures": ["partial", None, 4]},
+        "spans": [{"extraction": "partial", "excerpt": "TOKEN-X\n"}],
+    }
+    outcome = _outcome(
+        result=result,
+        request={"material": "x.pdf", "pages": "pdf p. 1"},
+        stdout_bytes=1234,
+        stderr_bytes=56,
+        stderr_excerpt="SECRET STDERR DIAGNOSTIC",
+    )
+    payload, is_error = render_evidence_v1(outcome)
+    assert is_error is False
+    assert set(payload) == {"format", "state", "result"}
+    assert payload == {"format": "evidence-v1", "state": "completed", "result": result}
+    assert payload["result"] is result
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert "SECRET STDERR" not in serialized
+    assert "exit_code" not in payload and "cleanup_ok" not in payload
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason", "cleanup_ok"),
+    [
+        (FailureKind.INVALID_REQUEST, "material:not_relative_materials_path", True),
+        (FailureKind.INVALID_REQUEST, "request:not_an_object", True),
+        (FailureKind.INVALID_REQUEST, "pages:empty_or_too_long", True),
+        (FailureKind.SPAWN_FAILED, "oserror", True),
+        (FailureKind.EXIT_NONZERO, None, True),
+        (FailureKind.TIMEOUT, None, True),
+        (FailureKind.OUTPUT_LIMIT, "stdout", True),
+        (FailureKind.OUTPUT_LIMIT, "stderr", True),
+        (FailureKind.MALFORMED_RESULT, "json", True),
+        (FailureKind.MALFORMED_RESULT, "not_an_object", True),
+        (FailureKind.CONTRACT_MISMATCH, "material-span-compact.schema.json", True),
+        (FailureKind.CONTRACT_MISMATCH, "material-span.schema.json", True),
+        (FailureKind.UNCERTAIN_TERMINATION, "cleanup", False),
+    ],
+)
+def test_render_evidence_v1_failed_keeps_only_typed_cause_and_reason(
+    failure: FailureKind, reason: str | None, cleanup_ok: bool
+) -> None:
+    outcome = _outcome(
+        state=OutcomeState.FAILED,
+        failure=failure,
+        reason=reason,
+        request={"material": "SECRET-REQUEST.pdf", "pages": "pdf p. 1"},
+        exit_code=17,
+        result=None,
+        stdout_bytes=99,
+        stderr_bytes=99,
+        stderr_excerpt="SECRET STDERR EXCERPT",
+        cleanup_ok=cleanup_ok,
+    )
+    payload, is_error = render_evidence_v1(outcome)
+    assert is_error is True
+    assert payload == {
+        "format": "evidence-v1",
+        "state": "failed",
+        "failure": failure.value,
+        "reason": reason,
+    }
+    assert set(payload) == {"format", "state", "failure", "reason"}
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert "SECRET" not in serialized
+    assert reason is None or payload["reason"] == reason
+
+
+@pytest.mark.parametrize("field", ["shell", "exit=0:private", "x" * 10_000, "a\n日本語"])
+def test_evidence_v1_hides_unknown_request_keys(tmp_path: Path, field: str) -> None:
+    executor = ResearchExecutor(core_root=REPO_ROOT, data_root=tmp_path)
+    outcome = executor.execute({field: 1})
+    payload, is_error = render_evidence_v1(outcome)
+    assert is_error
+    assert payload["failure"] == "invalid_request"
+    assert payload["reason"] == "request:unknown_field"
+    assert outcome.to_dict()["reason"] == f"{field}:unknown_field"
+
+
+@pytest.mark.parametrize("reason", ["private text", "x" * 100, "stderr"])
+def test_evidence_v1_rejects_unexpected_reason_for_failure(reason: str) -> None:
+    outcome = _outcome(state=OutcomeState.FAILED, failure=FailureKind.TIMEOUT, reason=reason)
+    with pytest.raises(EvidenceRenderError):
+        render_evidence_v1(outcome)
+
+
+@pytest.mark.parametrize("reason", [None, "queued"])
+def test_render_evidence_v1_cancelled_is_separate_failure(reason: str | None) -> None:
+    outcome = _outcome(
+        state=OutcomeState.CANCELLED,
+        failure=FailureKind.CANCELLED,
+        reason=reason,
+        exit_code=None,
+        result=None,
+        stderr_excerpt="SECRET PARTIAL STDERR",
+    )
+    payload, is_error = render_evidence_v1(outcome)
+    assert is_error is True
+    assert payload == {
+        "format": "evidence-v1",
+        "state": "cancelled",
+        "failure": "cancelled",
+        "reason": reason,
+    }
+    assert set(payload) == {"format", "state", "failure", "reason"}
+    assert "SECRET" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"result": None},
+        {"result": ["not", "a", "dict"]},
+        {"failure": FailureKind.TIMEOUT},
+        {"cleanup_ok": False},
+        {"exit_code": 1},
+        {"exit_code": None},
+        {"reason": 7},
+        {"reason": "unexpected"},
+    ],
+)
+def test_render_evidence_v1_rejects_impossible_completed(overrides: dict[str, object]) -> None:
+    base: dict[str, object] = {"result": {"ok": True}}
+    base.update(overrides)
+    with pytest.raises(EvidenceRenderError):
+        render_evidence_v1(_outcome(**base))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"failure": None},
+        {"failure": FailureKind.CANCELLED},
+        {"cleanup_ok": False},
+        {"result": {"partial": True}},
+    ],
+)
+def test_render_evidence_v1_rejects_impossible_failed(overrides: dict[str, object]) -> None:
+    base: dict[str, object] = {
+        "state": OutcomeState.FAILED,
+        "failure": FailureKind.TIMEOUT,
+        "reason": None,
+        "exit_code": None,
+    }
+    base.update(overrides)
+    with pytest.raises(EvidenceRenderError):
+        render_evidence_v1(_outcome(**base))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"failure": FailureKind.TIMEOUT},
+        {"failure": None},
+        {"cleanup_ok": False},
+        {"result": {"partial": True}},
+        {"reason": 9},
+    ],
+)
+def test_render_evidence_v1_rejects_impossible_cancelled(overrides: dict[str, object]) -> None:
+    base: dict[str, object] = {
+        "state": OutcomeState.CANCELLED,
+        "failure": FailureKind.CANCELLED,
+        "reason": None,
+        "exit_code": None,
+    }
+    base.update(overrides)
+    with pytest.raises(EvidenceRenderError):
+        render_evidence_v1(_outcome(**base))  # type: ignore[arg-type]
+
+
+def test_render_evidence_v1_rejects_unknown_state() -> None:
+    with pytest.raises(EvidenceRenderError):
+        render_evidence_v1(_outcome(state="unexpected"))  # type: ignore[arg-type]
+
+
+def test_response_format_cli_and_server_reject_unknown(tmp_path: Path) -> None:
+    assert DEFAULT_RESPONSE_FORMAT == RESPONSE_FORMAT_LEGACY == "legacy"
+    assert RESPONSE_FORMATS == (RESPONSE_FORMAT_LEGACY, RESPONSE_FORMAT_EVIDENCE_V1)
+    parser = build_parser()
+    assert parser.parse_args([]).response_format == RESPONSE_FORMAT_LEGACY
+    assert parser.parse_args(
+        ["--response-format", RESPONSE_FORMAT_LEGACY]
+    ).response_format == RESPONSE_FORMAT_LEGACY
+    assert parser.parse_args(
+        ["--response-format", RESPONSE_FORMAT_EVIDENCE_V1]
+    ).response_format == RESPONSE_FORMAT_EVIDENCE_V1
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(["--response-format", "unknown"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--response-format", "unknown"])
+    assert excinfo.value.code == 2
+
+    executor = _ScriptedExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+    )
+    with pytest.raises(ValueError, match="response_format"):
+        ResearchToolServer(
+            executor,
+            input_stream=_ChannelInput(),  # type: ignore[arg-type]
+            output_stream=_CaptureOutput(),  # type: ignore[arg-type]
+            response_format="unknown",
+        )
+
+
+def test_initialization_and_discovery_describe_selected_format(tmp_path: Path) -> None:
+    assert TOOL_DESCRIPTION != EVIDENCE_V1_TOOL_DESCRIPTION
+    schemas: dict[str, object] = {}
+    annotations: dict[str, object] = {}
+    for response_format, expected_description in (
+        (RESPONSE_FORMAT_LEGACY, TOOL_DESCRIPTION),
+        (RESPONSE_FORMAT_EVIDENCE_V1, EVIDENCE_V1_TOOL_DESCRIPTION),
+    ):
+        executor = _ScriptedExecutor(
+            tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+        )
+        input_stream, output, thread = _start_server(
+            executor, response_format=response_format
+        )
+        try:
+            input_stream.send({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            })
+            init = output.wait_for_id(1)
+            assert init["result"]["instructions"] == expected_description
+            assert init["result"]["protocolVersion"] == "2025-06-18"
+
+            input_stream.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            input_stream.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+            tools = output.wait_for_id(2)["result"]["tools"]
+            assert len(tools) == 1
+            assert tools[0]["name"] == "material_span"
+            assert tools[0]["description"] == expected_description
+            schemas[response_format] = tools[0]["inputSchema"]
+            annotations[response_format] = tools[0]["annotations"]
+            assert tools[0]["annotations"] == {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "openWorldHint": False,
+            }
+        finally:
+            _stop_server(input_stream, thread)
+    assert schemas[RESPONSE_FORMAT_LEGACY] == schemas[RESPONSE_FORMAT_EVIDENCE_V1]
+    assert annotations[RESPONSE_FORMAT_LEGACY] == annotations[RESPONSE_FORMAT_EVIDENCE_V1]
+
+
+def test_evidence_v1_server_completed_failure_and_cancellation(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    executor = _ScriptedExecutor(
+        tmp_path,
+        extra_args=[str(ready)],
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(
+        executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
+    )
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "ok"},
+            },
+        })
+        completed = output.wait_for_id(1)["result"]
+        assert completed["isError"] is False
+        assert set(completed) == {"content", "isError"}
+        assert len(completed["content"]) == 1
+        assert completed["content"][0]["type"] == "text"
+        payload = json.loads(completed["content"][0]["text"])
+        assert set(payload) == {"format", "state", "result"}
+        assert payload == {
+            "format": "evidence-v1",
+            "state": "completed",
+            "result": VALID_COMPACT,
+        }
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "nonzero"},
+            },
+        })
+        failed = output.wait_for_id(2)["result"]
+        assert failed["isError"] is True
+        failed_text = failed["content"][0]["text"]
+        assert "no span" not in failed_text
+        failed_payload = json.loads(failed_text)
+        assert set(failed_payload) == {"format", "state", "failure", "reason"}
+        assert failed_payload == {
+            "format": "evidence-v1",
+            "state": "failed",
+            "failure": "exit_nonzero",
+            "reason": None,
+        }
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "../secret.pdf", "pages": "pdf p. 1"},
+            },
+        })
+        invalid = output.wait_for_id(3)["result"]
+        assert invalid["isError"] is True
+        invalid_text = invalid["content"][0]["text"]
+        assert "../secret.pdf" not in invalid_text
+        invalid_payload = json.loads(invalid_text)
+        assert set(invalid_payload) == {"format", "state", "failure", "reason"}
+        assert invalid_payload == {
+            "format": "evidence-v1",
+            "state": "failed",
+            "failure": "invalid_request",
+            "reason": "material:not_relative_materials_path",
+        }
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        })
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, "child never started"
+            time.sleep(0.02)
+        leader_pid = int(ready.read_text(encoding="utf-8").strip())
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 4, "reason": "test"},
+        })
+        cancelled = output.wait_for_id(4)["result"]
+        assert cancelled["isError"] is True
+        cancelled_payload = json.loads(cancelled["content"][0]["text"])
+        assert set(cancelled_payload) == {"format", "state", "failure", "reason"}
+        assert cancelled_payload == {
+            "format": "evidence-v1",
+            "state": "cancelled",
+            "failure": "cancelled",
+            "reason": None,
+        }
+        _wait_dead(leader_pid)
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_evidence_v1_impossible_outcome_returns_single_internal_error(tmp_path: Path) -> None:
+    class _ImpossibleExecutor(_ScriptedExecutor):
+        def execute(
+            self,
+            payload: object,
+            *,
+            cancel_event: threading.Event | None = None,
+        ) -> ExecutionOutcome:
+            del payload, cancel_event
+            return _outcome(state=OutcomeState.COMPLETED, result=None)
+
+    executor = _ImpossibleExecutor(
+        tmp_path, limits=ExecutionLimits(timeout_s=5.0), budget=ExecutionBudget(1)
+    )
+    input_stream, output, thread = _start_server(
+        executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
+    )
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 70,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "ok"},
+            },
+        })
+        response = output.wait_for_id(70)
+        assert response == {
+            "jsonrpc": "2.0",
+            "id": 70,
+            "error": {"code": -32603, "message": "internal error"},
+        }
+        input_stream.send({"jsonrpc": "2.0", "id": 71, "method": "ping"})
+        output.wait_for_id(71)
+        messages = output.messages
+        assert [message for message in messages if message.get("id") == 70] == [response]
+        assert "EvidenceRenderError" not in json.dumps(messages)
+        assert "result" not in response
+    finally:
+        _stop_server(input_stream, thread)
+
+
+def test_evidence_v1_preserves_protocol_rejections_and_pending_limits(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    executor = _ScriptedExecutor(
+        tmp_path,
+        extra_args=[str(ready)],
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(1),
+    )
+    input_stream = _ChannelInput()
+    output = _CaptureOutput()
+    server = ResearchToolServer(
+        executor,
+        input_stream=input_stream,  # type: ignore[arg-type]
+        output_stream=output,  # type: ignore[arg-type]
+        max_pending=1,
+        response_format=RESPONSE_FORMAT_EVIDENCE_V1,
+    )
+    thread = threading.Thread(target=server.serve, daemon=True)
+    thread.start()
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 80,
+            "method": "tools/call",
+            "params": {"name": "run_shell", "arguments": {"command": "ls"}},
+        })
+        unknown_tool = output.wait_for_id(80)
+        assert unknown_tool["error"]["code"] == -32602
+        assert "unknown tool" in unknown_tool["error"]["message"]
+
+        input_stream.send({"jsonrpc": "2.0", "id": 81, "method": "resources/read"})
+        assert output.wait_for_id(81)["error"]["code"] == -32601
+
+        input_stream.send({"jsonrpc": "1.0", "id": 82, "method": "ping"})
+        assert output.wait_for_id(82)["error"]["code"] == -32600
+
+        input_stream.send_raw(b"{not-json}\n")
+        deadline = time.monotonic() + 10
+        parse_error = None
+        while time.monotonic() < deadline:
+            for message in output.messages:
+                if message.get("id") is None and "error" in message:
+                    parse_error = message
+                    break
+            if parse_error is not None:
+                break
+            time.sleep(0.02)
+        assert parse_error is not None
+        assert parse_error["error"]["code"] == -32700
+
+        call = {
+            "jsonrpc": "2.0",
+            "id": 83,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        }
+        input_stream.send(call)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        input_stream.send(call)
+        deadline = time.monotonic() + 5
+        duplicate = None
+        while time.monotonic() < deadline:
+            for message in output.messages:
+                if message.get("id") == 83 and "error" in message:
+                    duplicate = message
+                    break
+            if duplicate is not None:
+                break
+            time.sleep(0.02)
+        assert duplicate is not None
+        assert duplicate["error"]["code"] == -32600
+        assert "duplicate" in duplicate["error"]["message"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 84,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "slow"},
+            },
+        })
+        busy = output.wait_for_id(84)
+        assert busy["error"]["code"] == -32000
+        assert "busy" in busy["error"]["message"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 83},
+        })
+        deadlined = time.monotonic() + 10
+        response = None
+        while time.monotonic() < deadlined:
+            for message in output.messages:
+                if message.get("id") == 83 and "result" in message:
+                    response = message
+                    break
+            if response is not None:
+                break
+            time.sleep(0.02)
+        assert response is not None
+        payload = json.loads(response["result"]["content"][0]["text"])
+        assert set(payload) == {"format", "state", "failure", "reason"}
+        assert payload["state"] == "cancelled"
+        assert payload["failure"] == "cancelled"
+        assert payload["reason"] is None
+        assert executor.budget.active == 0
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0
+
+
+def test_evidence_v1_each_admitted_call_gets_one_response(tmp_path: Path) -> None:
+    executor = _ScriptedExecutor(
+        tmp_path,
+        limits=ExecutionLimits(timeout_s=10.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(
+        executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
+    )
+    try:
+        ids = list(range(100, 105))
+        for request_id in ids:
+            input_stream.send({
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {"material": "x.pdf", "pages": "bounded"},
+                },
+            })
+        responses = output.wait_for_count(len(ids))
+        assert sorted(response["id"] for response in responses) == ids
+        for response in responses:
+            result = response["result"]
+            assert result["isError"] is False
+            payload = json.loads(result["content"][0]["text"])
+            assert set(payload) == {"format", "state", "result"}
+            assert payload["format"] == "evidence-v1"
+            assert payload["state"] == "completed"
+            assert payload["result"] == VALID_COMPACT
+        assert executor.budget.peak_active == 2
+        assert executor.budget.active == 0
+    finally:
+        _stop_server(input_stream, thread)
+    assert len(output.messages) == len(ids)
+    assert executor.budget.active == 0
+
+
+def _demo_route(root: Path) -> str:
+    repo = load_repo(root)
+    routes = unit_routes(
+        repo.module_source_maps["module-demo"], "module-demo", "unit-demo-l01"
+    )
+    assert len(routes) == 1
+    return str(routes[0]["id"])
+
+
+def test_evidence_v1_real_capability_preserves_result_and_disclosures(
+    mini_repo: Path,
+) -> None:
+    _setup_demo_material(mini_repo)
+    route_id = _demo_route(mini_repo)
+    executor = ResearchExecutor(
+        mini_repo,
+        core_root=REPO_ROOT,
+        python=Path(sys.executable),
+        limits=ExecutionLimits(timeout_s=30.0),
+        budget=ExecutionBudget(2),
+    )
+    input_stream, output, thread = _start_server(
+        executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
+    )
+    try:
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"},
+            },
+        })
+        init_result = output.wait_for_id(1)["result"]
+        assert init_result["instructions"] == EVIDENCE_V1_TOOL_DESCRIPTION
+        input_stream.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        input_stream.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        tools = output.wait_for_id(2)["result"]["tools"]
+        assert tools[0]["description"] == EVIDENCE_V1_TOOL_DESCRIPTION
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "material": "demo/lecture-01.pdf",
+                    "pages": "pdf p. 1",
+                },
+            },
+        })
+        compact_result = output.wait_for_id(3)["result"]
+        assert compact_result["isError"] is False
+        compact_payload = json.loads(compact_result["content"][0]["text"])
+        assert set(compact_payload) == {"format", "state", "result"}
+        assert compact_payload["format"] == "evidence-v1"
+        assert compact_payload["state"] == "completed"
+        compact_spans = compact_payload["result"]["spans"]
+        assert compact_payload["result"]["contract"] == "material-span-compact-v1"
+        assert compact_spans[0]["extraction"] == "complete"
+        assert compact_spans[0]["file_sha256"].startswith("sha256:")
+        assert "Managed research span evidence" in compact_spans[0]["excerpt"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "material": "demo/lecture-01.pdf",
+                    "pages": "pdf p. 1",
+                    "compact": False,
+                },
+            },
+        })
+        full_result = output.wait_for_id(4)["result"]
+        assert full_result["isError"] is False
+        full_payload = json.loads(full_result["content"][0]["text"])
+        assert set(full_payload) == {"format", "state", "result"}
+        assert full_payload["result"]["contract"] == "material-span-v1"
+        assert "Managed research span evidence" in full_payload["result"]["spans"][0]["excerpt"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "unit": "unit-demo-l01",
+                    "route": route_id,
+                    "pages": "pdf p. 1",
+                },
+            },
+        })
+        route_result = output.wait_for_id(5)["result"]
+        assert route_result["isError"] is False
+        route_payload = json.loads(route_result["content"][0]["text"])
+        assert set(route_payload) == {"format", "state", "result"}
+        assert route_payload["result"]["contract"] == "material-span-compact-v1"
+        assert "Managed research span evidence" in route_payload["result"]["spans"][0]["excerpt"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "material": "demo/lecture-01.pdf",
+                    "pages": "pdf p. 99",
+                },
+            },
+        })
+        unreadable_result = output.wait_for_id(6)["result"]
+        assert unreadable_result["isError"] is False
+        unreadable_payload = json.loads(unreadable_result["content"][0]["text"])
+        assert set(unreadable_payload) == {"format", "state", "result"}
+        assert unreadable_payload["state"] == "completed"
+        unreadable_span = unreadable_payload["result"]["spans"][0]
+        assert unreadable_span["extraction"] == "unreadable"
+        assert "outside this 1-page file" in unreadable_span["reason"]
+
+        input_stream.send({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {
+                    "material": "demo/lecture-01.pdf",
+                    "pages": "pdf p. 1",
+                    "file_sha256": "sha256:" + "0" * 64,
+                },
+            },
+        })
+        mismatch_result = output.wait_for_id(7)["result"]
+        assert mismatch_result["isError"] is True
+        mismatch_text = mismatch_result["content"][0]["text"]
+        assert "changed since" not in mismatch_text
+        mismatch_payload = json.loads(mismatch_text)
+        assert set(mismatch_payload) == {"format", "state", "failure", "reason"}
+        assert mismatch_payload == {
+            "format": "evidence-v1",
+            "state": "failed",
+            "failure": "exit_nonzero",
+            "reason": None,
+        }
+    finally:
+        _stop_server(input_stream, thread)
+    assert executor.budget.active == 0

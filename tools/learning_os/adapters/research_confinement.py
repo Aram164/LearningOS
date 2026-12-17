@@ -32,6 +32,7 @@ from pathlib import Path
 
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 DEFAULT_PYTHON_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+RESPONSE_FORMATS = ("legacy", "evidence-v1")
 
 #: macOS runtime trees a Python process needs to load the loader and system
 #: libraries. They contain no learner or user data; every other read is either
@@ -537,6 +538,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout-s", type=float, default=None)
     parser.add_argument("--max-stdout", type=int, default=None)
     parser.add_argument("--max-stderr", type=int, default=None)
+    parser.add_argument(
+        "--response-format",
+        choices=RESPONSE_FORMATS,
+        default=None,
+        help="Model-visible tool response format forwarded to the server at startup.",
+    )
     return parser
 
 
@@ -556,6 +563,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         python = candidate if candidate.exists() else Path(sys.executable)
     server_args: list[str] = []
     for flag, value in (
+        ("--response-format", args.response_format),
         ("--max-concurrent", args.max_concurrent),
         ("--max-pending", args.max_pending),
         ("--timeout-s", args.timeout_s),
@@ -571,7 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             core_root=core_root,
             data_root=data_root,
             scratch_dir=args.scratch_dir,
-            runtime_read_roots=args.runtime_read_roots,
+            runtime_read_roots=args.runtime_read_root,
             server_args=server_args,
         )
     except ConfinementConfigError as exc:

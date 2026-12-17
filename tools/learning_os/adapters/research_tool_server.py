@@ -31,6 +31,8 @@ from learning_os.adapters.research_executor import (
     DEFAULT_TIMEOUT_S,
     ExecutionBudget,
     ExecutionLimits,
+    ExecutionOutcome,
+    FailureKind,
     OutcomeState,
     ResearchExecutor,
 )
@@ -38,6 +40,10 @@ from learning_os.store.strict_json import StrictJSONError, loads_strict
 
 SERVER_NAME = "learningos-research-tool"
 SERVER_VERSION = "0.1.0"
+RESPONSE_FORMAT_LEGACY = "legacy"
+RESPONSE_FORMAT_EVIDENCE_V1 = "evidence-v1"
+RESPONSE_FORMATS = (RESPONSE_FORMAT_LEGACY, RESPONSE_FORMAT_EVIDENCE_V1)
+DEFAULT_RESPONSE_FORMAT = RESPONSE_FORMAT_LEGACY
 SUPPORTED_PROTOCOL_VERSIONS = frozenset({
     "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25",
 })
@@ -60,6 +66,22 @@ TOOL_DESCRIPTION = (
     "with failure, reason and bounded diagnostics. Supply either material + pages, "
     "or unit + route."
 )
+
+EVIDENCE_V1_TOOL_DESCRIPTION = (
+    "Extract verified PDF page excerpts from one registered LearningOS material "
+    "(the read-only material.span capability). The call blocks until the complete "
+    "result or an explicit failure is available; there is no session to poll and "
+    "no shell command to write. Returns one JSON text item with format "
+    "\"evidence-v1\": state completed carries exactly format, state and result "
+    "(material-span-compact-v1 unless compact=false); state failed or cancelled "
+    "carries exactly format, state, failure and reason (a bounded machine reason "
+    "string or null). Supply either material + pages, or unit + route."
+)
+
+TOOL_DESCRIPTIONS = {
+    RESPONSE_FORMAT_LEGACY: TOOL_DESCRIPTION,
+    RESPONSE_FORMAT_EVIDENCE_V1: EVIDENCE_V1_TOOL_DESCRIPTION,
+}
 
 TOOL_INPUT_SCHEMA: dict[str, object] = {
     "type": "object",
@@ -124,6 +146,100 @@ def _jsonrpc_error(
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+class EvidenceRenderError(ValueError):
+    """An outcome cannot be rendered as evidence-v1 without inventing or leaking data."""
+
+
+# Only machine reasons from the executor belong on the evidence channel.
+# Unknown request keys can contain arbitrary caller-controlled text.
+_EVIDENCE_REASONS: dict[FailureKind, frozenset[str]] = {
+    FailureKind.INVALID_REQUEST: frozenset({
+        "request:not_an_object", "compact:not_a_boolean", "file_sha256:invalid_digest",
+        "material:conflicting_form", "material:not_relative_materials_path",
+        "pages:required_with_material", "unit:required", "route:required",
+    }) | frozenset(
+        f"{field}:{reason}"
+        for field in ("material", "pages", "unit", "route", "file_sha256")
+        for reason in ("not_a_string", "empty_or_too_long", "control_character", "leading_dash")
+    ),
+    FailureKind.SPAWN_FAILED: frozenset({"oserror"}),
+    FailureKind.OUTPUT_LIMIT: frozenset({"stdout", "stderr"}),
+    FailureKind.MALFORMED_RESULT: frozenset({"json", "not_an_object"}),
+    FailureKind.CONTRACT_MISMATCH: frozenset({
+        "material-span.schema.json", "material-span-compact.schema.json",
+    }),
+    FailureKind.UNCERTAIN_TERMINATION: frozenset({"cleanup"}),
+    FailureKind.CANCELLED: frozenset({"queued"}),
+}
+
+
+def _evidence_reason(failure: FailureKind, reason: str | None) -> str | None:
+    if reason is None:
+        return None
+    if failure is FailureKind.INVALID_REQUEST and reason.endswith(":unknown_field"):
+        return "request:unknown_field"
+    if len(reason) > 64 or reason not in _EVIDENCE_REASONS.get(failure, frozenset()):
+        raise EvidenceRenderError("unexpected failure reason")
+    return reason
+
+
+def render_evidence_v1(outcome: ExecutionOutcome) -> tuple[dict[str, object], bool]:
+    """Render one terminal outcome as ``(model-visible payload, isError)``.
+
+    Pure and explicit: only the evidence-v1 contract fields are selected. The
+    completed result object is preserved exactly. An impossible outcome raises
+    :class:`EvidenceRenderError` so the caller fails closed on its existing
+    JSON-RPC internal-error path.
+    """
+    state = outcome.state
+    if not isinstance(state, OutcomeState):
+        raise EvidenceRenderError("unrecognized outcome state")
+    if outcome.reason is not None and not isinstance(outcome.reason, str):
+        raise EvidenceRenderError("reason must be a string or null")
+    if state is OutcomeState.COMPLETED:
+        if (
+            outcome.failure is not None
+            or outcome.reason is not None
+            or outcome.cleanup_ok is not True
+            or type(outcome.exit_code) is not int
+            or outcome.exit_code != 0
+            or not isinstance(outcome.result, dict)
+        ):
+            raise EvidenceRenderError("completed outcome violates evidence-v1 invariants")
+        return (
+            {
+                "format": RESPONSE_FORMAT_EVIDENCE_V1,
+                "state": state.value,
+                "result": outcome.result,
+            },
+            False,
+        )
+    failure = outcome.failure
+    if not isinstance(failure, FailureKind):
+        raise EvidenceRenderError("failed or cancelled outcome lacks a typed failure")
+    if outcome.result is not None:
+        raise EvidenceRenderError("failed or cancelled outcome must not carry a result")
+    if state is OutcomeState.CANCELLED:
+        if failure is not FailureKind.CANCELLED or outcome.cleanup_ok is not True:
+            raise EvidenceRenderError("cancelled outcome violates evidence-v1 invariants")
+    elif state is OutcomeState.FAILED:
+        if failure is FailureKind.CANCELLED:
+            raise EvidenceRenderError("failed outcome carries a cancelled failure")
+        if outcome.cleanup_ok is not True and failure is not FailureKind.UNCERTAIN_TERMINATION:
+            raise EvidenceRenderError("unconfirmed cleanup requires uncertain_termination")
+    else:
+        raise EvidenceRenderError("unrecognized outcome state")
+    return (
+        {
+            "format": RESPONSE_FORMAT_EVIDENCE_V1,
+            "state": state.value,
+            "failure": failure.value,
+            "reason": _evidence_reason(failure, outcome.reason),
+        },
+        True,
+    )
+
+
 class ResearchToolServer:
     """One connection: read requests, run tool calls concurrently, answer each."""
 
@@ -135,14 +251,21 @@ class ResearchToolServer:
         output_stream: IO[bytes],
         max_pending: int | None = None,
         shutdown_deadline_s: float = DEFAULT_SHUTDOWN_DEADLINE_S,
+        response_format: str = DEFAULT_RESPONSE_FORMAT,
     ) -> None:
         if max_pending is not None and (type(max_pending) is not int or max_pending < 1):
             raise ValueError("max_pending must be a positive integer")
         if not math.isfinite(shutdown_deadline_s) or shutdown_deadline_s <= 0:
             raise ValueError("shutdown_deadline_s must be finite and positive")
+        if response_format not in RESPONSE_FORMATS:
+            raise ValueError(
+                f"response_format must be one of: {', '.join(RESPONSE_FORMATS)}"
+            )
         self.executor = executor
         self._input = input_stream
         self._output = output_stream
+        self.response_format = response_format
+        self.tool_description = TOOL_DESCRIPTIONS[response_format]
         self._max_pending = (
             max(DEFAULT_MAX_PENDING, executor.budget.max_concurrent)
             if max_pending is None
@@ -198,10 +321,15 @@ class ResearchToolServer:
                 if self._shutdown.is_set():
                     cancel_event.set()
                 outcome = self.executor.execute(arguments, cancel_event=cancel_event)
-                payload = json.dumps(outcome.to_dict(), ensure_ascii=False, sort_keys=True)
+                if self.response_format == RESPONSE_FORMAT_EVIDENCE_V1:
+                    payload_dict, is_error = render_evidence_v1(outcome)
+                else:
+                    payload_dict = outcome.to_dict()
+                    is_error = outcome.state is not OutcomeState.COMPLETED
+                payload = json.dumps(payload_dict, ensure_ascii=False, sort_keys=True)
                 result: dict[str, object] = {
                     "content": [{"type": "text", "text": payload}],
-                    "isError": outcome.state is not OutcomeState.COMPLETED,
+                    "isError": is_error,
                 }
                 self._send(_jsonrpc_result(request_id, result))
             except Exception:  # noqa: BLE001 - a failed tool call must still answer its request
@@ -263,7 +391,7 @@ class ResearchToolServer:
                 "protocolVersion": negotiated,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                "instructions": TOOL_DESCRIPTION,
+                "instructions": self.tool_description,
             }))
             return
         if method == "ping":
@@ -273,7 +401,7 @@ class ResearchToolServer:
             self._send(_jsonrpc_result(request_id, {
                 "tools": [{
                     "name": TOOL_NAME,
-                    "description": TOOL_DESCRIPTION,
+                    "description": self.tool_description,
                     "inputSchema": TOOL_INPUT_SCHEMA,
                     "annotations": {
                         "readOnlyHint": True,
@@ -384,6 +512,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-stderr", type=int, default=DEFAULT_MAX_STDERR,
         help=f"Per-call stderr byte budget (default {DEFAULT_MAX_STDERR}).",
     )
+    parser.add_argument(
+        "--response-format",
+        choices=RESPONSE_FORMATS,
+        default=DEFAULT_RESPONSE_FORMAT,
+        help=(
+            "Model-visible tool response format selected at startup "
+            f"(default {DEFAULT_RESPONSE_FORMAT})."
+        ),
+    )
     return parser
 
 
@@ -419,6 +556,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         input_stream=sys.stdin.buffer,
         output_stream=sys.stdout.buffer,
         max_pending=max_pending,
+        response_format=args.response_format,
     )
     handled = False
 
