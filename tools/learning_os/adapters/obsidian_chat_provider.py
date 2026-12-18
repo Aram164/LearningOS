@@ -328,6 +328,53 @@ def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str
     return out
 
 
+def mre_flags(root: Path, scratch: Path) -> list[str]:
+    """Start one required, independently confined material_span server per chat turn."""
+    python = str(root / ".venv/bin/python")
+    args = [
+        "-I",
+        "-B",
+        str(root / "tools/research_confined_server.py"),
+        "--core-root",
+        str(root),
+        "--root",
+        str(root),
+        "--scratch-dir",
+        str(scratch),
+        "--python",
+        python,
+        "--response-format",
+        "evidence-v1",
+        "--max-concurrent",
+        "8",
+        "--max-pending",
+        "64",
+    ]
+    settings = {
+        "command": python,
+        "args": args,
+        "required": True,
+        "cwd": str(root),
+        "startup_timeout_sec": 30,
+        "tool_timeout_sec": 240,
+        "supports_parallel_tool_calls": True,
+        "enabled_tools": ["material_span"],
+    }
+    flags = [
+        "--enable",
+        "code_mode",
+        "--enable",
+        "code_mode_only",
+        "-c",
+        'shell_environment_policy.set.LOS_CHAT_MANAGED_PDF="1"',
+    ]
+    for key, value in settings.items():
+        flags.extend(
+            ["-c", f"mcp_servers.learningos_research.{key}={json.dumps(value, ensure_ascii=False)}"]
+        )
+    return flags
+
+
 def codex_argv(
     binary: str,
     root: Path,
@@ -337,6 +384,7 @@ def codex_argv(
     *,
     config: ProviderConfig | None = None,
     extra_read_roots: Sequence[Path] = (),
+    mre_scratch: Path | None = None,
 ) -> list[str]:
     """Build read-only Codex exec / exec resume argv with disabled deputy features."""
     resolved = load_codex_config(root) if config is None else config
@@ -363,6 +411,8 @@ def codex_argv(
     for feature in DEPUTY_FEATURES:
         common.extend(("--disable", feature))
     common.extend(("-m", resolved.model, "-c", f'model_reasoning_effort="{resolved.effort}"'))
+    if mre_scratch is not None:
+        common.extend(mre_flags(root, mre_scratch))
     if schema_path is None:
         if thread_id is not None:
             raise ValueError("the ephemeral launcher cannot resume a saved thread")
@@ -499,8 +549,6 @@ class CodexProvider:
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
     ) -> list[str]:
-        if turn_scratch is not None:
-            raise ValueError("Codex has no per-turn folder")
         return codex_argv(
             binary,
             root,
@@ -509,6 +557,7 @@ class CodexProvider:
             web=web,
             config=config,
             extra_read_roots=extra_read_roots,
+            mre_scratch=turn_scratch,
         )
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:

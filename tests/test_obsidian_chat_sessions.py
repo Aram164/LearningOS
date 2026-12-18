@@ -443,3 +443,56 @@ def test_cancelled_turn_emits_no_later_progress_and_resumes_cleanly(vault, stand
     assert len(calls) == 2
     assert calls[1]["argv"][1] == "resume"
     assert calls[0]["thread"] == calls[1]["thread"]
+
+
+def test_managed_pdf_is_opt_in_and_switches_on_resume(vault, standin, monkeypatch):
+    invoke, log, state = standin
+    request = _request(vault)
+    assert invoke(request).returncode == 0
+    config = state / "config.json"
+    for enabled in (True, False):
+        config.write_text(
+            json.dumps({"schema": "learningos-chat-config/2", "managed_pdf": enabled})
+        )
+        response = invoke(_request(vault, request.chat_id, resume=True))
+        assert response.returncode == 0, response.stderr
+    native, managed, restored = _calls(log)
+    assert native["prompt"] == restored["prompt"]
+    assert "los material-span" in native["prompt"]
+    assert "material_span" in managed["prompt"] and "los material-span" not in managed["prompt"]
+    for call in (native, restored):
+        assert "LOS_CHAT_MANAGED_PDF" not in call["env"]
+        assert "learningos_research" not in str(call["argv"])
+    argv = managed["argv"]
+    settings = tomllib.loads("\n".join(argv[i + 1] for i, key in enumerate(argv) if key == "-c"))
+    server = settings["mcp_servers"]["learningos_research"]
+    assert server["required"] and server["enabled_tools"] == ["material_span"]
+    assert server["command"] == str(vault / ".venv/bin/python")
+    args = server["args"]
+    assert args[2] == str(vault / "tools/research_confined_server.py")
+    assert args[args.index("--response-format") + 1] == "evidence-v1"
+    assert args[args.index("--max-concurrent") + 1] == "8"
+    assert not Path(args[args.index("--scratch-dir") + 1]).exists()
+    marker = settings["shell_environment_policy"]["set"]
+    assert marker == {"LOS_CHAT_MANAGED_PDF": "1"} and "LOS_CHAT_MANAGED_PDF" in managed["env"]
+    refusal = subprocess.run(
+        [
+            sys.executable,
+            str(TOOLS / "los.py"),
+            "--root",
+            str(vault),
+            "material-span",
+            "--material",
+            "doc.pdf",
+            "--pages",
+            "pdf p. 1",
+            "--extract",
+        ],
+        capture_output=True,
+        text=True,
+        env=os.environ | marker,
+    )
+    assert refusal.returncode == 2 and "material_span" in refusal.stderr
+    config.write_text(json.dumps({"schema": "learningos-chat-config/2", "managed_pdf": "false"}))
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    assert obsidian_chat.load_chat_config(state).error

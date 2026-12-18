@@ -346,6 +346,7 @@ class ChatConfig:
     error: str | None = None
     #: RECE Phase 5: activity lines while a turn runs; v2 ``"progress": false`` turns them off.
     progress: bool = True
+    managed_pdf: bool = False
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -383,8 +384,18 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 raise ValueError("invalid v1 chat configuration")
             return ChatConfig(web_search=web_search)
         if schema == "learningos-chat-config/2":
-            if set(config) - {"schema", "web_search", "provider", "providers", "progress"}:
+            if set(config) - {
+                "schema",
+                "web_search",
+                "provider",
+                "providers",
+                "progress",
+                "managed_pdf",
+            }:
                 raise ValueError("invalid v2 chat configuration")
+            managed_pdf = config.get("managed_pdf", False)
+            if not isinstance(managed_pdf, bool):
+                raise ValueError("invalid managed_pdf flag")
             progress = config.get("progress", True)
             if not isinstance(progress, bool):
                 raise ValueError("invalid progress flag")
@@ -392,8 +403,13 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
             if not isinstance(provider_raw, str) or provider_raw not in SUPPORTED_PROVIDERS:
                 raise ValueError("invalid default provider")
             providers = _parse_provider_configs(config.get("providers"))
-            return ChatConfig(web_search=web_search, provider=provider_raw, providers=providers,
-                              progress=progress)
+            return ChatConfig(
+                web_search=web_search,
+                provider=provider_raw,
+                providers=providers,
+                progress=progress,
+                managed_pdf=managed_pdf,
+            )
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
         return ChatConfig()
@@ -434,6 +450,9 @@ def _brief_inputs(
 
 def render_brief(root: Path, inputs: dict[str, str]) -> str:
     template = Path(__file__).with_name("obsidian_chat_brief.md").read_text(encoding="utf-8")
+    inputs = {
+        "pdf": '`los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).'
+    } | inputs
     los = shlex.quote(str(root / ".venv/bin/los"))
     brief = template.format(los=los, **inputs)
     if len(brief.encode()) > 4096:
@@ -1025,7 +1044,10 @@ def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: Chat
     else:
         conversation = f"conversation {saved.thread_id[:8]}, {saved.turns} turn(s)"
     config_lines: tuple[str, ...] = ()
-    config_error = load_chat_config(state_dir).error
+    settings = load_chat_config(state_dir)
+    config_error = settings.error
+    if settings.managed_pdf and provider == "codex":
+        config_lines = ("- PDF route configured: material_span (evidence-v1, cap 8)",)
     if config_error is not None:
         config_lines = (f"- Chat configuration: refused, so model turns are refused until it is fixed: "
                         f"{config_error}",)
@@ -1164,7 +1186,16 @@ def handle_chat(
             preflight = reconciled_note + projection_preflight(root, scope, env)
             chat_event(state_dir, request.key, "preflight_ms", str(round((time.monotonic() - began) * 1000)))
             inputs = _brief_inputs(scope, request.context.active_file_path, web, preflight)
-            if chat.last_brief_inputs is None:
+            managed_pdf = chat_config.managed_pdf and active_provider.name == "codex"
+            if managed_pdf:
+                inputs["pdf"] = (
+                    "Use only the learningos_research MCP tool `material_span` with "
+                    'material or unit and route, and pages "pdf p. N".'
+                )
+            # Switching the route must also replace the directions on a resumed thread.
+            if chat.last_brief_inputs is None or chat.last_brief_inputs.get("pdf") != inputs.get(
+                "pdf"
+            ):
                 context = render_brief(root, inputs)
             else:
                 context = brief_delta(chat.last_brief_inputs, inputs)
@@ -1192,6 +1223,7 @@ def handle_chat(
             if "extra_read_roots" in argv_parameters:
                 argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
+            mre_dir: tempfile.TemporaryDirectory[str] | None = None
             try:
                 shown = set(research_view.allowed_workspaces)
                 if expected_thread is not None:
@@ -1221,7 +1253,11 @@ def handle_chat(
                 recorded = sorted(set(chat.research_workspaces or ()) | shown)
                 prepare_turn = getattr(active_provider, "prepare_turn", None)
                 try:
-                    if callable(prepare_turn):
+                    if managed_pdf:
+                        mre_dir = tempfile.TemporaryDirectory(prefix="los-mre-")
+                        argv_options["turn_scratch"] = Path(mre_dir.name).resolve()
+                        turn_env["LOS_CHAT_MANAGED_PDF"] = "1"
+                    elif callable(prepare_turn):
                         # A provider's per-turn folder, and variables only its own process gets
                         # (Claude: the sign-in token, never the controller's preflight).
                         turn_scratch, process_env = prepare_turn()
@@ -1270,6 +1306,8 @@ def handle_chat(
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
             finally:
+                if mre_dir is not None:
+                    mre_dir.cleanup()
                 cleanup_research_view_leaf(leaf, owner_fd)
                 finish_turn = getattr(active_provider, "finish_turn", None)
                 if turn_scratch is not None and callable(finish_turn):

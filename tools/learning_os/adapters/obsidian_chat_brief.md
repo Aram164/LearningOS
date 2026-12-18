@@ -6,7 +6,7 @@ Run every `los` command below as `{los}`.
 - Course concept: `los material-search` scoped to the unit or module, then extract relevant pages.
 - Thesis research: `los research-context QUERY --qualified` (`--workspace ID`, `--source ID`, `--budget-chars BYTES`; `--include passages,observations` skips claims and the concept graph, and a narrower request covers less) for library evidence and private R1 observations; keep outside findings and contradictions apart. Reopen a known observation with `los research-inspect OBS --compact`, not a new search.
 - Add `--mode hybrid` to either for paraphrased or conceptual questions; keep the default lexical mode for exact terms, titles and pages.
-- PDF: `los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).
+- PDF: {pdf}
 - Proof or exercise: `los inspect` on the known stage or unit, then check its passages. With no scope: `los bootstrap --brief`.
 - Notes: `los note-read ID`; continue with the response's `expand.next`.
 - When you print an observation or claim in code, print its whole `statement` object (text, conditions, limitations). A field named in `statement.truncated` is null: run the item's `follow_up` before relying on it. Select whole fields; never slice serialized JSON.
