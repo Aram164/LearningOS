@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -328,3 +329,149 @@ def test_brief_advances_only_on_a_completed_turn_with_an_answer(
         assert "(no answer text)" in out
     assert ("LearningOS checked change" in out) is presented
     assert (saved.pending_proposal_id is not None) is presented
+
+
+def test_unfinished_provider_recovers_only_current_usage(mini_repo, tmp_path, monkeypatch, capsys):
+    from datetime import UTC, datetime
+
+    from learning_os.adapters.obsidian_chat_provider import CodexProvider
+
+    root, state = _world(mini_repo, tmp_path, monkeypatch)
+    binary, log = _fake_codex(tmp_path)
+    # Force EOF before turn.completed. The rollout has both older and current counts.
+    script = binary.read_text().split('print(json.dumps({"type": "turn.completed"')[0]
+    day = tmp_path / ".codex/sessions" / datetime.now().strftime("%Y/%m/%d")
+    day.mkdir(parents=True)
+    path = day / f"rollout-test-{THREAD}.jsonl"
+    path.write_text(json.dumps({"type": "session_meta", "payload": {"id": THREAD}}) + "\n")
+    binary.write_text(
+        script
+        + f"""
+from datetime import datetime, timezone
+with open({str(path)!r}, "a") as out:
+    for count in (45, 70):
+        print(json.dumps({{"type": "event_msg", "timestamp": datetime.now(timezone.utc).isoformat(),
+                          "payload": {{"type": "token_count", "info": {{"total_token_usage":
+                            {{"input_tokens": count, "secret": 99}}}}}}}}), file=out)
+    out.write('{{"type":')
+"""
+    )
+    build = CodexProvider.build_env
+    monkeypatch.setattr(
+        CodexProvider, "build_env", lambda self, b: dict(build(self, b), HOME=str(tmp_path))
+    )
+    req = _request(root, "Explain")
+    assert handle_chat(root, req, lambda: str(binary)) == 2
+    assert "did not complete" in capsys.readouterr().out
+    data = json.loads((state / "usage" / f"{req.key}.json").read_bytes())
+    assert data["incomplete"] is True and data["reported"] == {"input_tokens": 70}
+    assert handle_chat(root, _request(root, "/status", resume=True)) == 0
+    report = capsys.readouterr().out
+    assert "incomplete turn" in report and "input_tokens 70" in report and _launches(log) == 1
+    assert (
+        obsidian_chat._rollout_usage(str(tmp_path), THREAD, datetime.now(UTC).timestamp()) is None
+    )
+    path.write_bytes(path.read_bytes().replace(THREAD.encode(), b"wrong-thread"))
+    assert obsidian_chat._rollout_usage(str(tmp_path), THREAD, 0) is None
+
+
+def _write_rollout(home: Path, started: float, events: list[dict[str, object]]) -> None:
+    """THREAD is a UUIDv4, so its rollout is filed under the turn's start day."""
+    day = home / ".codex/sessions" / datetime.fromtimestamp(started).strftime("%Y/%m/%d")
+    day.mkdir(parents=True, exist_ok=True)
+    rows = [{"type": "session_meta", "payload": {"id": THREAD}}, *events]
+    (day / f"rollout-test-{THREAD}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _at(started: float, seconds: float) -> str:
+    return datetime.fromtimestamp(started + seconds, UTC).isoformat()
+
+
+def _turn_started(started: float, seconds: float) -> dict[str, object]:
+    return {"type": "event_msg", "timestamp": _at(started, seconds), "payload": {"type": "task_started"}}
+
+
+def _counter(started: float, seconds: float, total: int) -> dict[str, object]:
+    """``event_msg.token_count``: written once the response's tool call has finished."""
+    return {
+        "type": "event_msg",
+        "timestamp": _at(started, seconds),
+        "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": total}}},
+    }
+
+
+def _record(started: float, seconds: float, total: int, thread: str = THREAD) -> dict[str, object]:
+    """``token_usage_record``: written as the response ends, before its tool call runs."""
+    return {
+        "type": "token_usage_record",
+        "timestamp": _at(started, seconds),
+        "payload": {
+            "thread_id": thread,
+            "usage": {"input_tokens": 1},
+            "thread_token_usage": {"input_tokens": total, "total_tokens": total + 1},
+        },
+    }
+
+
+# The 2026-12-18 step-7 rollout: the record for 271,949 landed 8.62 s before its counter.
+@pytest.mark.parametrize("late_counter", [False, True])
+def test_rollout_usage_reads_the_record_before_its_late_counter(tmp_path, late_counter):
+    started = datetime.now(UTC).timestamp() - 60
+    events = [
+        _turn_started(started, 1),
+        _record(started, 2, 229_362),
+        _counter(started, 3, 229_362),
+        _record(started, 4, 271_949),
+    ]
+    if late_counter:
+        events.append(_counter(started, 12.62, 271_949))
+    _write_rollout(tmp_path, started, events)
+    usage = obsidian_chat._rollout_usage(str(tmp_path), THREAD, started)
+    assert usage == {"input_tokens": 271_949}
+
+
+def test_rollout_usage_reads_a_first_response_with_no_counter_yet(tmp_path):
+    started = datetime.now(UTC).timestamp() - 60
+    _write_rollout(tmp_path, started, [_turn_started(started, 1), _record(started, 2, 13_737)])
+    assert obsidian_chat._rollout_usage(str(tmp_path), THREAD, started) == {"input_tokens": 13_737}
+
+
+def test_rollout_usage_ignores_a_prior_turn_and_another_thread(tmp_path):
+    started = datetime.now(UTC).timestamp() - 60
+    earlier = [_record(started, -30, 500), _counter(started, -29, 500)]
+    # A prior turn's accounting is not this turn's, with or without this turn's start marker.
+    _write_rollout(tmp_path, started, earlier)
+    assert obsidian_chat._rollout_usage(str(tmp_path), THREAD, started) is None
+    _write_rollout(tmp_path, started, [*earlier, _turn_started(started, 1)])
+    assert obsidian_chat._rollout_usage(str(tmp_path), THREAD, started) is None
+    # Another thread's record is skipped, never mistaken for this conversation's.
+    other = "33333333-3333-4333-8333-333333333333"
+    current = [_turn_started(started, 1), _record(started, 2, 900), _record(started, 3, 999, other)]
+    _write_rollout(tmp_path, started, [*earlier, *current])
+    assert obsidian_chat._rollout_usage(str(tmp_path), THREAD, started) == {"input_tokens": 900}
+
+
+@pytest.mark.parametrize("exit_kind", ["error", "timeout", "before-thread"])
+def test_failed_turn_records_known_or_unavailable_usage(
+    mini_repo, tmp_path, monkeypatch, capsys, exit_kind
+):
+    root, state = _world(mini_repo, tmp_path, monkeypatch)
+
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+        if exit_kind == "before-thread":
+            raise OSError("provider unavailable")
+        on_thread(THREAD)
+        TURN_USAGE.set({"input_tokens": 55})
+        if exit_kind == "timeout":
+            raise subprocess.TimeoutExpired("stub", 1)
+        return 1, ""
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    req = _request(root, "Explain")
+    assert handle_chat(root, req, lambda: "/fake/codex") != 0
+    data = json.loads((state / "usage" / f"{req.key}.json").read_bytes())
+    assert data["incomplete"] is True
+    assert handle_chat(root, _request(root, "/status", resume=True)) == 0
+    report = capsys.readouterr().out
+    assert "incomplete turn" in report
+    assert ("unavailable" if exit_kind == "before-thread" else "input_tokens 55") in report
