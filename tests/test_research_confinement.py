@@ -845,3 +845,22 @@ def test_checkout_handoff_cannot_redirect_or_split_lock(tmp_path, monkeypatch):
     lock.parent.symlink_to(root / ".git/old")
     with pytest.raises(WriteRefused):
         _operator_lock_path(root)
+
+
+def test_launcher_refuses_an_inherited_handoff(tmp_path, monkeypatch):
+    from learning_os.domain.failures import WriteRefused
+    from learning_os.store.session_ledger import research_checkout_env
+
+    root = tmp_path.resolve() / "repo"
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    env = research_checkout_env(root)
+    keys = sorted(env)
+    # Either variable alone, and even the exact pair this checkout would hand off.
+    for inherited in ([keys[0]], [keys[1]], keys):
+        for key in inherited:
+            monkeypatch.setenv(key, env[key])
+        with pytest.raises(WriteRefused, match="inside another research hand-off"):
+            research_checkout_env(root)
+        for key in inherited:
+            monkeypatch.delenv(key)
+    assert research_checkout_env(root) == env

@@ -138,6 +138,10 @@ def _ensure_state_dir(git_dir: Path) -> Path:
 
 def research_checkout_env(root: Path) -> dict[str, str]:
     """Prepare the ordinary shared lock before restricting writes to scratch."""
+    if _MRE_GIT in os.environ or _MRE_STATE in os.environ:
+        # Only confined descendants consume a hand-off. The launcher asks git itself, so an
+        # inherited pair can never stand in for checking this checkout's git directory.
+        raise WriteRefused("managed research cannot start inside another research hand-off")
     anchor = root.resolve() / ".git"
     if anchor.is_symlink() or (anchor.exists() and not anchor.is_dir()):
         raise WriteRefused("managed research requires an in-checkout .git directory")
