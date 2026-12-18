@@ -19,7 +19,7 @@ Track session-owned touched files and closure boundaries separately from learner
 <!-- system-map:begin name=edges -->
 Depends on: `contracts`, `domain`, `loading`, `materials`.
 
-Used by: `derived-store`, `operation-handlers`, `operation-pipeline`, `projection`, `semantics`, `validation`.
+Used by: `cli-adapter`, `derived-store`, `operation-handlers`, `operation-pipeline`, `projection`, `semantics`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

@@ -28,7 +28,29 @@ from learning_os.store.fs import atomic_write_text_exclusive, clean_git_env
 _GIT_DIR_CACHE: dict[str, tuple[tuple[int, ...], Path]] = {}
 
 
+_MRE_GIT = "LOS_MRE_GIT_DIR"
+_MRE_STATE = "LOS_MRE_STATE_DIR"
+
+
 def _git_dir(root: Path) -> Path | None:
+    if _MRE_GIT not in os.environ and _MRE_STATE not in os.environ:
+        return _resolve_git_dir(root)
+    # A hand-off is a constraint, never permission to choose another checkout's lock.
+    anchor = root.resolve() / ".git"
+    state = anchor / "learningos"
+    if (
+        os.environ.get(_MRE_GIT) != str(anchor)
+        or os.environ.get(_MRE_STATE) != str(state)
+        or anchor.is_symlink()
+        or not anchor.is_dir()
+        or state.is_symlink()
+        or not state.is_dir()
+    ):
+        raise WriteRefused("invalid managed research checkout or operator state")
+    return anchor
+
+
+def _resolve_git_dir(root: Path) -> Path | None:
     """This checkout's git directory, or None when the root has none.
 
     `git rev-parse --git-dir` answers per checkout (a worktree names its own
@@ -96,6 +118,12 @@ def process_state_dir(root: Path) -> Path:
     git_dir = _git_dir(root)
     if git_dir is None:
         return Path(tempfile.gettempdir()).resolve()
+    if _MRE_STATE in os.environ:
+        return git_dir / "learningos"  # already verified, read-only inside Seatbelt
+    return _ensure_state_dir(git_dir)
+
+
+def _ensure_state_dir(git_dir: Path) -> Path:
     state = git_dir / "learningos"
     try:
         if state.is_symlink():
@@ -106,6 +134,26 @@ def process_state_dir(root: Path) -> Path:
             f"operator state directory is not writable: {state}: "
             f"{exc.strerror or exc}") from exc
     return state
+
+
+def research_checkout_env(root: Path) -> dict[str, str]:
+    """Prepare the ordinary shared lock before restricting writes to scratch."""
+    anchor = root.resolve() / ".git"
+    if anchor.is_symlink() or (anchor.exists() and not anchor.is_dir()):
+        raise WriteRefused("managed research requires an in-checkout .git directory")
+    git_dir = _resolve_git_dir(root)
+    if git_dir is None:
+        return {}  # synthetic checkout, ordinary temporary lock
+    if git_dir != anchor:
+        raise WriteRefused("managed research git directory is outside this checkout")
+    state = _ensure_state_dir(git_dir)
+    lock = state / "operator.lock"
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o666))
+    except FileExistsError:
+        if lock.is_symlink() or not lock.is_file():
+            raise WriteRefused("unsafe managed research operator lock") from None
+    return {_MRE_GIT: str(git_dir), _MRE_STATE: str(state)}
 
 
 def sealed_request_path(root: Path, key: str) -> Path:

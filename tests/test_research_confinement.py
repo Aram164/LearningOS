@@ -820,3 +820,28 @@ def test_launcher_forwards_response_format_through_confined_route(
     assert not (mini_repo / "operations" / "diagnostics").exists()
     assert not list(mini_repo.rglob("__pycache__"))
     assert not list(mini_repo.rglob("*.pyc"))
+
+
+def test_checkout_handoff_cannot_redirect_or_split_lock(tmp_path, monkeypatch):
+    from learning_os.app.lock import _operator_lock_path
+    from learning_os.domain.failures import WriteRefused
+    from learning_os.store.session_ledger import research_checkout_env
+
+    root = tmp_path.resolve() / "repo"
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    env = research_checkout_env(root)
+    lock = _operator_lock_path(root)
+    assert lock.is_file()
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("confined git spawn"))
+    assert _operator_lock_path(root) == lock
+    for key, value in env.items():
+        monkeypatch.setenv(key, str(tmp_path))
+        with pytest.raises(WriteRefused):
+            _operator_lock_path(root)
+        monkeypatch.setenv(key, value)
+    lock.parent.rename(root / ".git/old")
+    lock.parent.symlink_to(root / ".git/old")
+    with pytest.raises(WriteRefused):
+        _operator_lock_path(root)

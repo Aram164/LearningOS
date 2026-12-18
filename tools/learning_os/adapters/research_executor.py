@@ -57,9 +57,9 @@ _ENV_EXACT = frozenset({
 })
 _ENV_PREFIXES = ("LC_",)
 #: ``LOS_*`` variables are capabilities or runtime switches, not ambient
-#: configuration. Only the denylist is carried (and then enforced below); every
+#: configuration. Only the trace denial and checked lock paths are carried; every
 #: other LOS_* variable is dropped by the allowlist rather than by name.
-_ENV_ALLOWED_LOS = frozenset({"LOS_TRACE_STORE_DENY"})
+_ENV_ALLOWED_LOS = frozenset({"LOS_TRACE_STORE_DENY", "LOS_MRE_GIT_DIR", "LOS_MRE_STATE_DIR"})
 #: Delegated-capability variables must not reach a managed child. The executor
 #: runs the ordinary read-only CLI directly, never through the study broker,
 #: a keeper/research ingress handshake, or a session observation writer; those

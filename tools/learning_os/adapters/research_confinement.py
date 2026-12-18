@@ -30,6 +30,9 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from learning_os.domain.failures import WriteRefused
+from learning_os.store.session_ledger import research_checkout_env
+
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 DEFAULT_PYTHON_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 RESPONSE_FORMATS = ("legacy", "evidence-v1")
@@ -582,12 +585,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             runtime_read_roots=args.runtime_read_root,
             server_args=server_args,
         )
-    except ConfinementConfigError as exc:
+        checkout = research_checkout_env(data_root)
+    except (ConfinementConfigError, WriteRefused, OSError) as exc:
         parser.error(str(exc))
     env = confined_server_env(
         scratch_dir=args.scratch_dir,
         data_root=data_root,
         base=os.environ,
     )
+    env.update(checkout)
     os.execve(str(SANDBOX_EXEC), confined_argv, env)
     return 0
