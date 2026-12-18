@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import select
 import signal
 import sys
 import threading
@@ -279,15 +281,62 @@ class ResearchToolServer:
         self._pending: dict[object, threading.Event] = {}
         self._shutdown = threading.Event()
 
+        self._output_failed = False
+        self._incoming = bytearray()
+
+    def _readline(self, limit: int) -> bytes:
+        if self._input is not getattr(sys.stdin, "buffer", None):
+            return self._input.readline(limit)
+        # A writer can fail while stdin is idle, even halfway through a frame.
+        fd = self._input.fileno()
+        while not self._shutdown.is_set():
+            end = self._incoming.find(b"\n", 0, limit) + 1
+            if end or len(self._incoming) >= limit:
+                break
+            if not select.select([fd], [], [], min(0.1, self._shutdown_deadline_s / 10))[0]:
+                continue
+            block = os.read(fd, 65536)
+            if not block:
+                break
+            self._incoming.extend(block)
+        else:
+            return b""
+        size = end or min(limit, len(self._incoming))
+        line = bytes(self._incoming[:size])
+        del self._incoming[:size]
+        return line
+
     def _send(self, message: dict[str, object]) -> None:
         line = json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n"
         data = line.encode("utf-8")
-        try:
-            with self._write_lock:
-                self._output.write(data)
-                self._output.flush()
-        except OSError:
-            self._shutdown.set()
+        with self._write_lock:
+            if self._output_failed:
+                return
+            try:
+                if self._output is not getattr(sys.stdout, "buffer", None):
+                    self._output.write(data)
+                    self._output.flush()
+                    return
+                # No worker may hold the interpreter's buffered stdout lock at exit.
+                fd = self._output.fileno()
+                os.set_blocking(fd, False)
+                deadline = time.monotonic() + min(2.0, self._shutdown_deadline_s / 4)
+                pending = memoryview(data)
+                while pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([], [fd], [], remaining)[1]:
+                        raise TimeoutError("research client stopped reading")
+                    try:
+                        count = os.write(fd, pending)
+                    except BlockingIOError:
+                        continue
+                    if not count:
+                        raise BrokenPipeError
+                    pending = pending[count:]
+            except OSError:
+                # After a partial frame the connection cannot carry another reply.
+                self._output_failed = True
+                self._shutdown.set()
 
     def _cancel(self, request_id: object) -> None:
         if request_id is not None and (
@@ -433,14 +482,14 @@ class ResearchToolServer:
         incomplete = False
         try:
             while not self._shutdown.is_set():
-                line = self._input.readline(MAX_MESSAGE_BYTES + 1)
+                line = self._readline(MAX_MESSAGE_BYTES + 1)
                 if not line:
                     break
                 if len(line) > MAX_MESSAGE_BYTES:
                     # Discard the remainder of the oversized line so its tail is
                     # never parsed as a fresh JSON-RPC message.
                     while not self._shutdown.is_set() and line and not line.endswith(b"\n"):
-                        line = self._input.readline(MAX_MESSAGE_BYTES + 1)
+                        line = self._readline(MAX_MESSAGE_BYTES + 1)
                     self._send(_jsonrpc_error(None, -32600, "message too large"))
                     continue
                 if not line.strip():
@@ -469,7 +518,7 @@ class ResearchToolServer:
                     break
                 worker.join(timeout=remaining)
             incomplete = cancel_incomplete or any(worker.is_alive() for worker in workers)
-        return 1 if incomplete else 0
+        return 1 if incomplete or self._output_failed else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -501,8 +550,10 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--timeout-s", type=float, default=DEFAULT_TIMEOUT_S,
-        help=f"Per-call child deadline in seconds (default {DEFAULT_TIMEOUT_S:g}).",
+        "--timeout-s",
+        type=float,
+        default=DEFAULT_TIMEOUT_S,
+        help=f"Per-call queue and child deadline in seconds (default {DEFAULT_TIMEOUT_S:g}).",
     )
     parser.add_argument(
         "--max-stdout", type=int, default=DEFAULT_MAX_STDOUT,

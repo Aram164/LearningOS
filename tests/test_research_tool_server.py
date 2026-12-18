@@ -1555,3 +1555,42 @@ def test_evidence_v1_real_capability_preserves_result_and_disclosures(
     finally:
         _stop_server(input_stream, thread)
     assert executor.budget.active == 0
+
+
+@pytest.mark.parametrize("method", ["tools/list", "tools/call"])
+def test_stalled_stdout_ends_connection_within_shutdown_budget(tmp_path, method):
+    """Fill the pipe with one reply. Leave both client descriptors open and idle."""
+    import select
+
+    script = """
+import sys
+from pathlib import Path
+from learning_os.adapters.research_executor import ResearchExecutor
+from learning_os.adapters.research_tool_server import ResearchToolServer
+server = ResearchToolServer(ResearchExecutor(Path.cwd()), input_stream=sys.stdin.buffer,
+    output_stream=sys.stdout.buffer, shutdown_deadline_s=2.0)
+sys.exit(server.serve())
+"""
+    msg = {
+        "jsonrpc": "2.0",
+        "id": "r" * (MAX_MESSAGE_BYTES // 2),
+        "method": method,
+        "params": {"name": "material_span", "arguments": {"material": "../refused.pdf"}},
+    }
+    with subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", script],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=tmp_path,
+    ) as child:
+        try:
+            child.stdin.write(json.dumps(msg).encode() + b"\n")
+            child.stdin.flush()
+            assert select.select([child.stdout], [], [], 5)[0]
+            assert child.wait(timeout=2.0) == 1
+            assert b"Fatal Python error" not in child.stderr.read()
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
