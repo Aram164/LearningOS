@@ -7,6 +7,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -496,3 +497,40 @@ def test_managed_pdf_is_opt_in_and_switches_on_resume(vault, standin, monkeypatc
     config.write_text(json.dumps({"schema": "learningos-chat-config/2", "managed_pdf": "false"}))
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
     assert obsidian_chat.load_chat_config(state).error
+
+
+def test_unremovable_scratch_still_releases_the_research_view(vault, tmp_path, monkeypatch, capsys):
+    """Each end-of-turn cleanup runs even when an earlier one fails."""
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    (state / "config.json").write_text(
+        json.dumps({"schema": "learningos-chat-config/2", "managed_pdf": True})
+    )
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+
+    class UnremovableScratch(tempfile.TemporaryDirectory):
+        def cleanup(self) -> None:
+            super().cleanup()
+            if Path(self.name).name.startswith("los-mre-"):
+                raise OSError("scratch folder could not be removed")
+
+    released = []
+    release = obsidian_chat.cleanup_research_view_leaf
+
+    def recording_release(leaf, owner_fd):
+        released.append(leaf)
+        release(leaf, owner_fd)
+
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+        on_thread("33333333-3333-4333-8333-333333333333")
+        return 0, "Answer"
+
+    monkeypatch.setattr(obsidian_chat.tempfile, "TemporaryDirectory", UnremovableScratch)
+    monkeypatch.setattr(obsidian_chat, "cleanup_research_view_leaf", recording_release)
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    assert obsidian_chat.handle_chat(vault, _request(vault), lambda: "/fake/codex") != 0
+    assert "scratch folder could not be removed" in capsys.readouterr().err
+    assert len(released) == 1
+    leaf = released[0]
+    assert not leaf.exists() and not (leaf.parent / f"{leaf.name}.owner").exists()

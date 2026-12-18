@@ -1306,12 +1306,18 @@ def handle_chat(
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
             finally:
-                if mre_dir is not None:
-                    mre_dir.cleanup()
-                cleanup_research_view_leaf(leaf, owner_fd)
-                finish_turn = getattr(active_provider, "finish_turn", None)
-                if turn_scratch is not None and callable(finish_turn):
-                    finish_turn(turn_scratch)
+                # Each cleanup runs even if an earlier one fails: a scratch folder that cannot be
+                # removed must not leave the research view, and its owner lock, held.
+                try:
+                    if mre_dir is not None:
+                        mre_dir.cleanup()
+                finally:
+                    try:
+                        cleanup_research_view_leaf(leaf, owner_fd)
+                    finally:
+                        finish_turn = getattr(active_provider, "finish_turn", None)
+                        if turn_scratch is not None and callable(finish_turn):
+                            finish_turn(turn_scratch)
             if status != 0:
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
