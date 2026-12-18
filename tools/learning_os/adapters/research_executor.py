@@ -37,6 +37,12 @@ from learning_os.store.contracts.json_schema import (
     ContractValidationError,
     validate_contract,
 )
+from learning_os.store.materials.presentation import material_open_url
+from learning_os.store.materials.slices import (
+    _select_pages,
+    describe_page_request,
+    parse_explicit_page_ranges,
+)
 from learning_os.store.strict_json import StrictJSONError, loads_strict
 
 #: Default active-process budget: the eight-worker balance measured for dense
@@ -261,8 +267,8 @@ class ExecutionBudget:
         if type(max_concurrent) is not int or max_concurrent < 1:
             raise ValueError("max_concurrent must be a positive integer")
         self.max_concurrent = max_concurrent
-        self._semaphore = threading.BoundedSemaphore(max_concurrent)
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._quarantined = False
         self._active = 0
         self._peak_active = 0
 
@@ -276,26 +282,33 @@ class ExecutionBudget:
         with self._lock:
             return self._peak_active
 
-    def acquire(self, cancel_event: threading.Event | None = None) -> bool:
-        """Wait for one active slot; return False if cancellation arrived first."""
-        if cancel_event is not None and cancel_event.is_set():
-            return False
-        while True:
-            if self._semaphore.acquire(timeout=0.05):
+    def acquire(
+        self, cancel_event: threading.Event | None = None, *, deadline: float
+    ) -> FailureKind | None:
+        """Atomically admit one child, or return the reason admission stopped."""
+        with self._lock:
+            while True:
+                if self._quarantined:
+                    return FailureKind.UNCERTAIN_TERMINATION
                 if cancel_event is not None and cancel_event.is_set():
-                    self._semaphore.release()
-                    return False
-                with self._lock:
+                    return FailureKind.CANCELLED
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return FailureKind.TIMEOUT
+                if self._active < self.max_concurrent:
                     self._active += 1
                     self._peak_active = max(self._peak_active, self._active)
-                return True
-            if cancel_event is not None and cancel_event.is_set():
-                return False
+                    return None
+                self._lock.wait(timeout=min(remaining, 0.05))
 
-    def release(self) -> None:
+    def release(self, *, cleanup_ok: bool = True) -> None:
         with self._lock:
-            self._active -= 1
-        self._semaphore.release()
+            if cleanup_ok:
+                self._active -= 1
+            else:
+                # The unresolved group still occupies its slot. Wake and refuse all waiters.
+                self._quarantined = True
+            self._lock.notify_all()
 
 
 @dataclass(frozen=True)
@@ -328,6 +341,85 @@ class ExecutionOutcome:
             "duration_s": round(self.duration_s, 6),
             "cleanup_ok": self.cleanup_ok,
         }
+
+
+def _corresponds(result: dict[str, object], request: MaterialSpanRequest) -> bool:
+    """Check identity and selection, preserving legitimate unreadable or clipped PDFs."""
+    if (result.get("material"), result.get("unit_id"), result.get("route_id")) != (
+        request.material,
+        request.unit,
+        request.route,
+    ):
+        return False
+    spans = result.get("spans")
+    if not isinstance(spans, list):
+        return False
+    if (request.material or request.file_sha256) and len(spans) != 1:
+        return False
+    ranges = parse_explicit_page_ranges(request.pages.strip()) if request.pages else []
+    if request.pages and not ranges:
+        return False
+    for span in spans:
+        if not isinstance(span, dict):
+            return False
+        digest = span.get("file_sha256")
+        if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
+            return False
+        if request.file_sha256 and digest != request.file_sha256:
+            return False
+        binding = span.get("binding")
+        if isinstance(binding, dict):
+            if binding.get("live_source_digest") != digest.removeprefix("sha256:"):
+                return False
+            if request.material and binding.get("material") != request.material:
+                return False
+        if request.material and (
+            span.get("material") != request.material or span.get("format") != "pdf"
+        ):
+            return False
+        pages = span.get("pages", [])
+        if not isinstance(pages, list) or any(type(page) is not int or page < 1 for page in pages):
+            return False
+        if "open_url" in span and (
+            not pages or span["open_url"] != material_open_url(digest, pages[0])
+        ):
+            return False
+        for key in (
+            "pages_delivered",
+            "pages_partially_delivered",
+            "pages_unreadable",
+            "pages_undecoded",
+        ):
+            values = span.get(key, [])
+            if not isinstance(values, list) or any(
+                type(page) is not int or page not in pages for page in values
+            ):
+                return False
+        fallback = span.get("cached_text_fallback")
+        if fallback is not None:
+            if not isinstance(fallback, dict) or fallback.get("file_sha256") != digest:
+                return False
+            cached = fallback.get("pages")
+            if not isinstance(cached, list) or any(page not in pages for page in cached):
+                return False
+        if ranges and span.get("format") == "pdf":
+            total = span.get("page_total")
+            if (
+                total is None
+                and not pages
+                and span.get("extraction") == "unreadable"
+                and "excerpt" not in span
+            ):
+                continue
+            if type(total) is not int or total < 0:
+                return False
+            selected, _ = _select_pages(total, ranges)
+            if pages != list(selected):
+                return False
+            expected = describe_page_request(ranges, total, selected)
+            if any(key in span and span[key] != value for key, value in expected.items()):
+                return False
+    return True
 
 
 def _excerpt(raw: bytes, limit: int = 2048) -> str:
@@ -480,6 +572,8 @@ class ResearchExecutor:
             validate_contract(self.core_root, schema_name, parsed)
         except ContractValidationError:
             return None, FailureKind.CONTRACT_MISMATCH, schema_name
+        if not _corresponds(parsed, request):
+            return None, FailureKind.CONTRACT_MISMATCH, schema_name
         return cast("dict[str, object]", parsed), None, None
 
     def execute(
@@ -507,8 +601,10 @@ class ResearchExecutor:
                 cleanup_ok=True,
             )
         request_dict = request.as_dict()
-        if not self.budget.acquire(cancel_event):
-            return self._cancelled_without_spawn(request_dict, time.monotonic() - started)
+        deadline = started + self.limits.timeout_s
+        denied = self.budget.acquire(cancel_event, deadline=deadline)
+        if denied is not None:
+            return self._denied(request_dict, time.monotonic() - started, denied)
 
         proc: subprocess.Popen[bytes] | None = None
         pgid = 0
@@ -523,6 +619,8 @@ class ResearchExecutor:
         cleanup_ok = True
         try:
             argv = self.build_argv(request)
+            if time.monotonic() >= deadline:
+                return self._denied(request_dict, time.monotonic() - started, FailureKind.TIMEOUT)
             try:
                 proc = subprocess.Popen(
                     argv,
@@ -551,7 +649,7 @@ class ResearchExecutor:
                     out_bytes, err_bytes = communicate_bounded(
                         proc,
                         None,
-                        timeout_s=self.limits.timeout_s,
+                        timeout_s=max(0.0, deadline - time.monotonic()),
                         max_stdout=self.limits.max_stdout,
                         max_stderr=self.limits.max_stderr,
                     )
@@ -574,17 +672,19 @@ class ResearchExecutor:
             done.set()
             try:
                 if proc is not None:
+                    cleanup_ok = False
                     cleanup_ok = self._terminate(proc, pgid, terminate_lock)
                     if exit_code is None:
                         exit_code = proc.returncode
-                    with self._proc_lock:
-                        self._active.pop(proc, None)
+                    if cleanup_ok:
+                        with self._proc_lock:
+                            self._active.pop(proc, None)
                     for stream in (proc.stdin, proc.stdout, proc.stderr):
                         if stream is not None:
                             with contextlib.suppress(OSError):
                                 stream.close()
             finally:
-                self.budget.release()
+                self.budget.release(cleanup_ok=cleanup_ok)
 
         elapsed = time.monotonic() - started
         diagnostic = _excerpt(err_bytes)
@@ -630,15 +730,15 @@ class ResearchExecutor:
             cleanup_ok=True,
         )
 
-    def _cancelled_without_spawn(
-        self,
-        request: dict[str, object],
-        elapsed: float,
+    def _denied(
+        self, request: dict[str, object], elapsed: float, failure: FailureKind
     ) -> ExecutionOutcome:
+        cancelled = failure is FailureKind.CANCELLED
+        uncertain = failure is FailureKind.UNCERTAIN_TERMINATION
         return ExecutionOutcome(
-            state=OutcomeState.CANCELLED,
-            failure=FailureKind.CANCELLED,
-            reason="queued",
+            state=OutcomeState.CANCELLED if cancelled else OutcomeState.FAILED,
+            failure=failure,
+            reason="queued" if cancelled else "cleanup" if uncertain else None,
             request=request,
             exit_code=None,
             result=None,
@@ -646,7 +746,7 @@ class ResearchExecutor:
             stderr_bytes=0,
             stderr_excerpt="",
             duration_s=elapsed,
-            cleanup_ok=True,
+            cleanup_ok=not uncertain,
         )
 
     def _spawn_failed(self, request: dict[str, object], elapsed: float) -> ExecutionOutcome:

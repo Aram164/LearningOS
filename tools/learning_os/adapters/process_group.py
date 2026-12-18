@@ -32,8 +32,11 @@ from learning_os.store.contracts.write_scopes import guard_tool_output_path
 def _group_alive(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
-    except (ProcessLookupError, PermissionError, OSError):
+    except ProcessLookupError:
         return False
+    except OSError:
+        # EPERM and other probe failures do not establish that the group is gone.
+        return True
     return True
 
 

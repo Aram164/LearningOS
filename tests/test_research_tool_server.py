@@ -61,7 +61,16 @@ VALID_COMPACT = {
     "url": None,
     "availability": "local-observed",
     "next_action": None,
-    "spans": [],
+    "spans": [
+        {
+            "material": "x.pdf",
+            "format": "pdf",
+            "file_sha256": "sha256:" + "b" * 64,
+            "extraction": "complete",
+            "pages": [1],
+            "page_total": 3,
+        }
+    ],
 }
 
 
@@ -111,7 +120,7 @@ class _ScriptedExecutor(ResearchExecutor):
             str(self.python),
             "-I",
             str(self._script),
-            request.pages or "ok",
+            {"pdf pp. 1-1": "bounded", "pdf p. 1": "ok"}.get(request.pages, request.pages or "ok"),
             *self._extra_args,
         ]
 
@@ -402,15 +411,17 @@ def test_concurrent_tool_calls_share_the_budget_and_each_gets_one_response(
     try:
         ids = list(range(100, 106))
         for request_id in ids:
-            input_stream.send({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": "tools/call",
-                "params": {
-                    "name": "material_span",
-                    "arguments": {"material": "x.pdf", "pages": "bounded"},
-                },
-            })
+            input_stream.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "material_span",
+                        "arguments": {"material": "x.pdf", "pages": "pdf pp. 1-1"},
+                    },
+                }
+            )
         responses = output.wait_for_count(len(ids))
         assert sorted(response["id"] for response in responses) == ids
         for response in responses:
@@ -418,7 +429,7 @@ def test_concurrent_tool_calls_share_the_budget_and_each_gets_one_response(
             assert result["isError"] is False
             payload = json.loads(result["content"][0]["text"])
             assert payload["state"] == "completed"
-            assert payload["request"]["pages"] == "bounded"
+            assert payload["request"]["pages"] == "pdf pp. 1-1"
             assert payload["result"]["contract"] == "material-span-compact-v1"
         assert executor.budget.peak_active == 2
         assert executor.budget.active == 0
@@ -695,15 +706,17 @@ def test_shutdown_has_one_overall_deadline(tmp_path: Path) -> None:
     results: list[int] = []
     thread = threading.Thread(target=lambda: results.append(server.serve()), daemon=True)
     thread.start()
-    input_stream.send({
-        "jsonrpc": "2.0",
-        "id": 50,
-        "method": "tools/call",
-        "params": {
-            "name": "material_span",
-            "arguments": {"material": "x.pdf", "pages": "ok"},
-        },
-    })
+    input_stream.send(
+        {
+            "jsonrpc": "2.0",
+            "id": 50,
+            "method": "tools/call",
+            "params": {
+                "name": "material_span",
+                "arguments": {"material": "x.pdf", "pages": "pdf p. 1"},
+            },
+        }
+    )
     time.sleep(0.05)
     started = time.monotonic()
     input_stream.close()
@@ -1079,15 +1092,17 @@ def test_evidence_v1_server_completed_failure_and_cancellation(tmp_path: Path) -
         executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
     )
     try:
-        input_stream.send({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "material_span",
-                "arguments": {"material": "x.pdf", "pages": "ok"},
-            },
-        })
+        input_stream.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {"material": "x.pdf", "pages": "pdf p. 1"},
+                },
+            }
+        )
         completed = output.wait_for_id(1)["result"]
         assert completed["isError"] is False
         assert set(completed) == {"content", "isError"}
@@ -1198,15 +1213,17 @@ def test_evidence_v1_impossible_outcome_returns_single_internal_error(tmp_path: 
         executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1
     )
     try:
-        input_stream.send({
-            "jsonrpc": "2.0",
-            "id": 70,
-            "method": "tools/call",
-            "params": {
-                "name": "material_span",
-                "arguments": {"material": "x.pdf", "pages": "ok"},
-            },
-        })
+        input_stream.send(
+            {
+                "jsonrpc": "2.0",
+                "id": 70,
+                "method": "tools/call",
+                "params": {
+                    "name": "material_span",
+                    "arguments": {"material": "x.pdf", "pages": "pdf p. 1"},
+                },
+            }
+        )
         response = output.wait_for_id(70)
         assert response == {
             "jsonrpc": "2.0",
@@ -1354,15 +1371,17 @@ def test_evidence_v1_each_admitted_call_gets_one_response(tmp_path: Path) -> Non
     try:
         ids = list(range(100, 105))
         for request_id in ids:
-            input_stream.send({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": "tools/call",
-                "params": {
-                    "name": "material_span",
-                    "arguments": {"material": "x.pdf", "pages": "bounded"},
-                },
-            })
+            input_stream.send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "material_span",
+                        "arguments": {"material": "x.pdf", "pages": "pdf pp. 1-1"},
+                    },
+                }
+            )
         responses = output.wait_for_count(len(ids))
         assert sorted(response["id"] for response in responses) == ids
         for response in responses:

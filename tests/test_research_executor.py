@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -46,7 +47,16 @@ VALID_COMPACT = {
     "url": None,
     "availability": "local-observed",
     "next_action": None,
-    "spans": [],
+    "spans": [
+        {
+            "material": "x.pdf",
+            "format": "pdf",
+            "file_sha256": "sha256:" + "b" * 64,
+            "extraction": "complete",
+            "pages": [1],
+            "page_total": 3,
+        }
+    ],
 }
 
 
@@ -56,6 +66,7 @@ def _write_fake_cli(tmp_path: Path) -> Path:
         "import json, os, subprocess, sys, time\n"
         f"VALID = {VALID_COMPACT!r}\n"
         "mode = sys.argv[1]\n"
+        "VALID['material'] = VALID['spans'][0]['material'] = mode + '.pdf'\n"
         "if mode == 'bounded':\n"
         "    time.sleep(0.12)\n"
         "    sys.stdout.write(json.dumps(VALID)); sys.stdout.flush()\n"
@@ -131,13 +142,13 @@ class _ScriptedExecutor(ResearchExecutor):
             str(self.python),
             "-I",
             str(self._script),
-            request.pages or "ok",
+            Path(request.material or "ok.pdf").stem,
             *self._extra_args,
         ]
 
 
 def _request(mode: str) -> dict[str, object]:
-    return {"material": "x.pdf", "pages": mode}
+    return {"material": mode + ".pdf", "pages": "pdf p. 1"}
 
 
 def _wait_dead(pid: int, timeout: float = 5.0) -> None:
@@ -530,7 +541,8 @@ def test_52_concurrent_requests_all_terminal_bounded_and_zero_abandoned(
     assert len(modes) == 52
     executor = _ScriptedExecutor(
         tmp_path,
-        limits=ExecutionLimits(timeout_s=1.0, max_stdout=2048, max_stderr=2048),
+        # Includes all seven queue waves now, as well as each child.
+        limits=ExecutionLimits(timeout_s=4.0, max_stdout=2048, max_stderr=2048),
         budget=ExecutionBudget(8),
     )
     barrier = threading.Barrier(len(modes))
@@ -575,22 +587,22 @@ def test_52_concurrent_requests_all_terminal_bounded_and_zero_abandoned(
         (OutcomeState.CANCELLED.value, FailureKind.CANCELLED.value): 2,
     }
     counts: Counter[tuple[str, str | None]] = Counter()
-    accounted_by_pages: Counter[str] = Counter()
+    accounted_by_mode: Counter[str] = Counter()
     for outcome in outcomes:
         assert outcome.cleanup_ok is True
         assert (outcome.state.value, outcome.failure.value if outcome.failure else None) in expected
         counts[(outcome.state.value, outcome.failure.value if outcome.failure else None)] += 1
-        accounted_by_pages[str(outcome.request["pages"])] += 1
+        accounted_by_mode[Path(outcome.request["material"]).stem] += 1
         if outcome.state is OutcomeState.COMPLETED:
             assert outcome.result is not None
             assert outcome.result["contract"] == "material-span-compact-v1"
         else:
             assert outcome.result is None
     assert dict(counts) == expected
-    assert sum(accounted_by_pages.values()) == 52
-    assert accounted_by_pages["bounded"] == 40
-    assert accounted_by_pages["sleep"] == 2
-    assert accounted_by_pages["cancelled"] == 2
+    assert sum(accounted_by_mode.values()) == 52
+    assert accounted_by_mode["bounded"] == 40
+    assert accounted_by_mode["sleep"] == 2
+    assert accounted_by_mode["cancelled"] == 2
     assert executor.budget.active == 0
 
 
@@ -663,3 +675,78 @@ def test_cancel_all_deadline_kills_sigterm_ignoring_group_within_bound(
     assert executor.budget.active == 0
     _wait_dead(leader_pid)
     _wait_dead(grandchild_pid)
+
+
+def test_uncertain_cleanup_stops_admission_for_the_shared_budget(tmp_path, monkeypatch):
+    budget = ExecutionBudget(2)
+    executor = _ScriptedExecutor(tmp_path, budget=budget)
+    terminate = executor._terminate
+
+    def uncertain(*args, **kwargs):
+        assert terminate(*args, **kwargs)
+        return False
+
+    monkeypatch.setattr(executor, "_terminate", uncertain)
+    outcome = executor.execute(_request("ok"))
+    assert not outcome.cleanup_ok and outcome.failure == FailureKind.UNCERTAIN_TERMINATION
+    assert budget.active == 1 and len(executor._active) == 1
+    other = _ScriptedExecutor(tmp_path, budget=budget)
+    monkeypatch.setattr(other, "build_argv", lambda _: pytest.fail("admitted after quarantine"))
+    denied = other.execute(_request("ok"))
+    assert denied.failure == FailureKind.UNCERTAIN_TERMINATION and denied.exit_code is None
+
+
+def test_queue_deadline_never_launches_expired_work(tmp_path, monkeypatch):
+    budget = ExecutionBudget(1)
+    assert budget.acquire(deadline=time.monotonic() + 1) is None
+    executor = _ScriptedExecutor(tmp_path, budget=budget, limits=ExecutionLimits(timeout_s=0.05))
+    monkeypatch.setattr(executor, "build_argv", lambda _: pytest.fail("spawned after deadline"))
+    result = executor.execute(_request("ok"))
+    assert result.failure == FailureKind.TIMEOUT and result.exit_code is None
+    assert result.duration_s >= 0.05 and budget.active == 1
+    budget.release()
+
+
+def test_eperm_cannot_confirm_cleanup(monkeypatch):
+    from learning_os.adapters.process_group import _group_alive
+
+    def denied(pgid, sig):
+        raise PermissionError()
+
+    monkeypatch.setattr(os, "killpg", denied)
+    assert _group_alive(23)
+
+
+@pytest.mark.parametrize(
+    "change", ["material", "span", "digest", "page", "delivery", "link", "route"]
+)
+def test_schema_valid_but_unrelated_span_is_refused(tmp_path, change):
+    executor = _ScriptedExecutor(tmp_path)
+    payload = {"material": "x.pdf", "pages": "pdf p. 1", "file_sha256": "sha256:" + "b" * 64}
+    span = dict(VALID_COMPACT["spans"][0])
+    result = dict(VALID_COMPACT, spans=[span])
+    if change == "material":
+        result["material"] = "elsewhere.pdf"
+    elif change == "span":
+        span["material"] = "elsewhere.pdf"
+    elif change == "digest":
+        span["file_sha256"] = "sha256:" + "c" * 64
+    elif change == "page":
+        span["pages"] = [2]
+    elif change == "delivery":
+        span["pages_delivered"] = [3]
+    elif change == "link":
+        span["open_url"] = "obsidian://learningos-material?sha256=" + "b" * 64 + "&page=3"
+    else:
+        payload = {"unit": "unit-a", "route": "route-a"}
+        result.pop("material")
+        result.update(
+            unit_id="unit-a", route_id="route-b", module_id="module-a", source_id="source-a"
+        )
+    from learning_os.store.contracts.json_schema import validate_contract
+
+    validate_contract(REPO_ROOT, "material-span-compact.schema.json", result)
+    parsed, failure, _ = executor._validate_result(
+        json.dumps(result).encode(), parse_material_span_request(payload)
+    )
+    assert parsed is None and failure == FailureKind.CONTRACT_MISMATCH
