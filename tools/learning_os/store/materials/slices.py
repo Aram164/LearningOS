@@ -522,12 +522,15 @@ UNDECODED_GLYPH_MIN_TOKENS = 10
 UNDECODED_GLYPH_MIN_RATIO = 0.30
 
 
-def is_undecoded_glyph_text(text: str) -> bool:
-    """Return True when extracted text is dominated by ``/xNN`` glyph tokens."""
-    non_ws = sum(1 for ch in text if not ch.isspace())
+def is_undecoded_glyph_text(extracted: str) -> bool:
+    """Return True when extracted page content is dominated by ``/xNN`` glyph tokens.
+
+    The argument is PDF page content, never a failure message (PLAN D3).
+    """
+    non_ws = sum(1 for ch in extracted if not ch.isspace())
     if not non_ws:
         return False
-    tokens = UNDECODED_GLYPH_RE.findall(text)
+    tokens = UNDECODED_GLYPH_RE.findall(extracted)
     if len(tokens) < UNDECODED_GLYPH_MIN_TOKENS:
         return False
     return (sum(len(tok) for tok in tokens) / non_ws) >= UNDECODED_GLYPH_MIN_RATIO
