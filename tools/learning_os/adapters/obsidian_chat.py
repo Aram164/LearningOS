@@ -935,7 +935,13 @@ def _read_usage(state_dir: Path, key: str) -> dict[str, object] | None:
 def _rollout_usage(
     home: str | None, thread_id: str | None, started: float
 ) -> dict[str, int] | None:
-    """Codex emits totals only on success. Read only this thread's recent accounting events."""
+    """Codex emits totals only on success. Read only this thread's recent accounting events.
+
+    Both accounting lines carry the conversation's running totals. ``token_usage_record`` is
+    written as each model response ends, while that response's ``token_count`` waits until the
+    tool call it asked for finishes. The newest line of either kind is therefore the freshest
+    snapshot; a turn cut off during a tool call would otherwise lose its last response.
+    """
     if not home or not is_valid_codex_thread_id(thread_id):
         return None
     # Rollouts are filed by local creation day (UUIDv7), even on resume.
@@ -970,17 +976,29 @@ def _rollout_usage(
             "reasoning_output_tokens",
         }
         for line in reversed(lines):
-            if b'"token_count"' not in line and b'"task_started"' not in line:
+            if (
+                b'"token_count"' not in line
+                and b'"task_started"' not in line
+                and b'"token_usage_record"' not in line
+            ):
                 continue
             with suppress(ValueError):
                 event = loads_strict(line)
-                if not isinstance(event, dict) or event.get("type") != "event_msg":
+                if not isinstance(event, dict):
                     continue
                 payload = event.get("payload")
-                if not isinstance(payload, dict) or payload.get("type") not in {
+                if not isinstance(payload, dict):
+                    continue
+                if event.get("type") == "token_usage_record":
+                    if payload.get("thread_id") != thread_id:
+                        continue  # another thread's accounting is not this conversation's
+                    kind = "record"
+                elif event.get("type") == "event_msg" and payload.get("type") in {
                     "task_started",
                     "token_count",
                 }:
+                    kind = str(payload["type"])
+                else:
                     continue
                 timestamp = event.get("timestamp")
                 if (
@@ -988,10 +1006,13 @@ def _rollout_usage(
                     or datetime.fromisoformat(timestamp).timestamp() < started
                 ):
                     return None
-                if payload["type"] == "task_started":
+                if kind == "task_started":
                     return None
-                info = payload.get("info")
-                totals = info.get("total_token_usage") if isinstance(info, dict) else None
+                if kind == "record":
+                    totals = payload.get("thread_token_usage")
+                else:
+                    info = payload.get("info")
+                    totals = info.get("total_token_usage") if isinstance(info, dict) else None
                 if isinstance(totals, dict):
                     usage = reported_usage({k: totals[k] for k in counters if k in totals})
                     if usage:
