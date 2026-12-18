@@ -39,9 +39,9 @@ from learning_os.store.contracts.json_schema import (
 )
 from learning_os.store.materials.presentation import material_open_url
 from learning_os.store.materials.slices import (
-    _select_pages,
     describe_page_request,
     parse_explicit_page_ranges,
+    select_pages,
 )
 from learning_os.store.strict_json import StrictJSONError, loads_strict
 
@@ -413,7 +413,7 @@ def _corresponds(result: dict[str, object], request: MaterialSpanRequest) -> boo
                 continue
             if type(total) is not int or total < 0:
                 return False
-            selected, _ = _select_pages(total, ranges)
+            selected, _ = select_pages(total, ranges)
             if pages != list(selected):
                 return False
             expected = describe_page_request(ranges, total, selected)

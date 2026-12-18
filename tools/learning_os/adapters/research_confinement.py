@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import functools
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -34,6 +33,8 @@ from learning_os.domain.failures import WriteRefused
 from learning_os.store.session_ledger import research_checkout_env
 
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
+# Never a PATH lookup: otool output decides which directories the child may read.
+OTOOL = "/usr/bin/otool"
 DEFAULT_PYTHON_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 RESPONSE_FORMATS = ("legacy", "evidence-v1")
 
@@ -189,10 +190,7 @@ def _dependency_lib_roots(framework_root_text: str) -> tuple[Path, ...]:
     directories of libraries the interpreter actually links are added.
     """
     framework_root = Path(framework_root_text)
-    otool = shutil.which("otool") or (
-        "/usr/bin/otool" if Path("/usr/bin/otool").is_file() else None
-    )
-    if otool is None:
+    if not Path(OTOOL).is_file():
         return ()
     targets: list[Path] = []
     for name in ("Python",):
@@ -210,7 +208,7 @@ def _dependency_lib_roots(framework_root_text: str) -> tuple[Path, ...]:
     for target in _unique_paths(targets):
         try:
             completed = subprocess.run(
-                [otool, "-L", str(target)],
+                [OTOOL, "-L", str(target)],
                 capture_output=True,
                 text=True,
                 timeout=5,

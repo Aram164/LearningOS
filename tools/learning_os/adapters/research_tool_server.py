@@ -407,26 +407,26 @@ class ResearchToolServer:
                 self._workers.discard(worker)
             self._send(_jsonrpc_error(request_id, -32603, "internal error"))
 
-    def _handle(self, message: object) -> None:
-        if not isinstance(message, dict):
+    def _handle(self, frame: object) -> None:
+        if not isinstance(frame, dict):
             self._send(_jsonrpc_error(None, -32600, "invalid request"))
             return
-        method = message.get("method")
+        method = frame.get("method")
         if not isinstance(method, str):
             # A client response to a server request (never sent here) or garbage.
             return
-        request_id = message.get("id")
-        is_notification = "id" not in message
+        request_id = frame.get("id")
+        is_notification = "id" not in frame
         if not is_notification and request_id is not None and (
             isinstance(request_id, bool) or not isinstance(request_id, (str, int))
         ):
             self._send(_jsonrpc_error(None, -32600, "invalid request id"))
             return
-        if message.get("jsonrpc") != "2.0":
+        if frame.get("jsonrpc") != "2.0":
             response_id = None if is_notification else request_id
             self._send(_jsonrpc_error(response_id, -32600, "invalid jsonrpc version"))
             return
-        params = message.get("params")
+        params = frame.get("params")
         if method == "notifications/cancelled":
             if isinstance(params, dict):
                 self._cancel(params.get("requestId"))

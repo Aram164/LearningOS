@@ -465,7 +465,7 @@ def parse_explicit_page_ranges(locator: str) -> list[tuple[int, int]]:
     return list(dict.fromkeys(ranges))
 
 
-def _select_pages(total: int, requested: list[tuple[int, int]]) -> tuple[tuple[int, ...], str]:
+def select_pages(total: int, requested: list[tuple[int, int]]) -> tuple[tuple[int, ...], str]:
     """Clamp requested (or default) pages to ``MAX_SLICE_PAGES`` with a status."""
     if total < 1:
         return (), "out-of-range" if requested else "complete"
@@ -496,7 +496,7 @@ def _read_pdf_part(route_id: str, material_uri: str, path: Path, locator: str,
     request field, already parsed from the locator house style). When given
     it REPLACES the locator-derived selection for this call; when absent the
     selection comes from the locator exactly as before. Either way
-    ``_select_pages`` caps the selection at ``MAX_SLICE_PAGES``.
+    ``select_pages`` caps the selection at ``MAX_SLICE_PAGES``.
     """
     try:
         content = path.read_bytes()
@@ -506,7 +506,7 @@ def _read_pdf_part(route_id: str, material_uri: str, path: Path, locator: str,
         raise SliceResolutionError(
             route_id, f"its file cannot be parsed as PDF: {exc}") from exc
     requested = parse_locator_page_ranges(locator) if pages is None else pages
-    selected, status = _select_pages(total, requested)
+    selected, status = select_pages(total, requested)
     return _pdf_part_for_pages(route_id, material_uri, reader, total, selected, status,
                                sha256_bytes(content), requested_ranges=requested)
 
@@ -645,7 +645,7 @@ def pdf_part_from_bytes(label: str, content: bytes,
     except Exception as exc:
         raise SliceResolutionError(
             label, f"its file cannot be parsed as PDF: {exc}") from exc
-    selected, status = _select_pages(total, pages)
+    selected, status = select_pages(total, pages)
     return _pdf_part_for_pages(label, "", reader, total, selected, status,
                                sha256_bytes(content), requested_ranges=pages)
 

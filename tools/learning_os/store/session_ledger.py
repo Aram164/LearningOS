@@ -141,7 +141,7 @@ def research_checkout_env(root: Path) -> dict[str, str]:
     anchor = root.resolve() / ".git"
     if anchor.is_symlink() or (anchor.exists() and not anchor.is_dir()):
         raise WriteRefused("managed research requires an in-checkout .git directory")
-    git_dir = _resolve_git_dir(root)
+    git_dir = _git_dir(root)
     if git_dir is None:
         return {}  # synthetic checkout, ordinary temporary lock
     if git_dir != anchor:
