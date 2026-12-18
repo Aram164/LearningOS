@@ -52,8 +52,8 @@
 
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
-  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
-  reason: "Launches the configured provider read-only, runs projection preflight, and writes private turn stderr logs."
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**", "<TMPDIR>/los-mre-*/**"]
+  reason: "Launches the configured provider read-only, runs projection preflight, writes private turn stderr logs, and makes each managed-PDF turn's research scratch folder."
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
@@ -81,6 +81,18 @@
   effect: operational
   destinations: ["<EXPLICIT_OUT_DIR>/**"]
   reason: "Forwards bounded stdin to supervised children over pipes and guards log-tail truncation to explicit external paths."
+  witness: external
+
+"tools/learning_os/adapters/research_confinement.py":
+  effect: operational
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "Execs /usr/bin/sandbox-exec into the confined research tool server once session_ledger has prepared the shared operator lock."
+  witness: external
+
+"tools/learning_os/adapters/research_executor.py":
+  effect: operational
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "Spawns one bounded child per material_span call through the research_confinement launcher; it writes no file itself."
   witness: external
 
 "tools/obsidian_chat_plugin.py":
@@ -423,8 +435,8 @@
 
 "tools/learning_os/store/session_ledger.py":
   effect: operational
-  destinations: ["<STATE>/learningos-*-touched.json", "<STATE>/learningos-*-released.json", "<STATE>/sealed-requests/**", "<STATE>/review-checks-*.json"]
-  reason: "Manages operational session ledgers, sealed-request retry state, and review-check evidence in <STATE>/."
+  destinations: ["<STATE>/learningos-*-touched.json", "<STATE>/learningos-*-released.json", "<STATE>/sealed-requests/**", "<STATE>/review-checks-*.json", "<STATE>/operator.lock"]
+  reason: "Manages operational session ledgers, sealed-request retry state, and review-check evidence in <STATE>/, and creates the shared operator lock before a confined research child starts."
   witness: external
 
 "tools/learning_os/store/study_fence.py":

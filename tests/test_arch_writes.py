@@ -386,6 +386,8 @@ _PINNED_PLACEHOLDER_OWNERS = {
         "tools/learning_os/adapters/study_broker.py",
         "tools/learning_os/adapters/obsidian_chat.py",
         "tools/learning_os/adapters/obsidian_chat_core.py",
+        "tools/learning_os/adapters/research_confinement.py",
+        "tools/learning_os/adapters/research_executor.py",
     }),
     # Phase A closed the Bar 4 v2 NF-5 exception. Keep the token reserved.
     "<AGENT_WORKSPACE_WRITE_LAUNCHER>": frozenset(),
@@ -1012,6 +1014,10 @@ def _is_readonly_other_subprocess(
         return True
     if rel == "tools/learning_os/store/materials/evidence_verify.py" \
             and strs == ["pdftotext", "-layout", "-", "-"]:
+        return True
+    # The confinement launcher lists a runtime file's linked libraries; otool -L writes nothing.
+    if rel == "tools/learning_os/adapters/research_confinement.py" \
+            and len(strs) == 3 and strs[:2] == ["/usr/bin/otool", "-L"]:
         return True
     if head == "pdftotext" and len(strs) == 7 and strs[1] == "-f" and strs[3] == "-l" and strs[6] == "-":
         return True
@@ -1796,6 +1802,17 @@ class _Visitor(ast.NodeVisitor):
                 and fd_arg.id not in self._mod_aliases
                 and fd_arg.id not in self._from_aliases
                 and isinstance(env.get(fd_arg.id), _LocalPipeWriteFd)
+            ):
+                primitive = None
+            elif (
+                # The MCP stdio transport: bounded non-blocking writes of JSON-RPC
+                # frames to the stream its client gave this process. No file target.
+                self._rel == "tools/learning_os/adapters/research_tool_server.py"
+                and self._funcs[-1:] == ["_send"]
+                and isinstance(fd_arg, ast.Name)
+                and fd_arg.id == "fd"
+                and isinstance(env.get("fd"), ast.Call)
+                and ast.unparse(env["fd"]) == "self._output.fileno()"
             ):
                 primitive = None
         if primitive is not None:
@@ -3635,6 +3652,12 @@ class _ModuleWriteSites:
                 and tuple(map(ast.unparse, scope.assigns.get("python", ()))) == ("ROOT / '.venv/bin/python'",)
                 and ast.unparse(call) == "os.execv(python, [str(python), __file__, *sys.argv[1:]])"):
             return [_DelegatedLauncher(f"{self.rel}::{scope.qualname}", _DELEGATED_LAUNCHER_TOKEN)]
+        if (primitive == "os.execve" and self.rel == "tools/learning_os/adapters/research_confinement.py"
+                and scope.qualname == "main"
+                and tuple(map(ast.unparse, self.module.assigns.get("SANDBOX_EXEC", ())))
+                == ("Path('/usr/bin/sandbox-exec')",)
+                and ast.unparse(call) == "os.execve(str(SANDBOX_EXEC), confined_argv, env)"):
+            return [_DelegatedLauncher(f"{self.rel}::{scope.qualname}", _DELEGATED_LAUNCHER_TOKEN)]
         if self.rel == "tools/learning_os/store/study_fence.py" and primitive == "os.mkdir" \
                 and scope.qualname == "open_dir_chain_nofollow" and getattr(call, "_los_synthetic", False) \
                 and self._study_fence_chain_mkdir_bound():
@@ -3880,6 +3903,8 @@ class _ModuleWriteSites:
             ("tools/learning_os/adapters/obsidian_chat.py", "projection_preflight", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat_core.py", "run_core", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/research_executor.py", "ResearchExecutor.execute", "argv"):
                 _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))
