@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-evidence-v1",
+  "title": "Managed material_span response inside MCP content[0].text",
+  "x-governs": "artifact",
+  "type": "object",
+  "required": ["format", "state"],
+  "properties": {"format": {"const": "evidence-v1"}},
+  "oneOf": [
+    {
+      "required": ["result"],
+      "properties": {
+        "state": {"const": "completed"},
+        "result": {"oneOf": [
+          {"$ref": "https://learningos.local/schema/material-span-compact-v1"},
+          {"$ref": "https://learningos.local/schema/material-span-v1"}
+        ]}
+      }
+    },
+    {
+      "required": ["failure", "reason"],
+      "properties": {
+        "state": {"const": "cancelled"},
+        "failure": {"const": "cancelled"},
+        "reason": {"enum": [null, "queued"]}
+      }
+    },
+    {
+      "required": ["failure", "reason"],
+      "properties": {"state": {"const": "failed"}},
+      "oneOf": [
+        {"properties": {
+          "failure": {"const": "invalid_request"},
+          "reason": {"anyOf": [
+            {"enum": [null, "request:not_an_object", "request:unknown_field", "compact:not_a_boolean",
+              "file_sha256:invalid_digest", "material:conflicting_form", "material:not_relative_materials_path",
+              "pages:required_with_material", "unit:required", "route:required"]},
+            {"type": "string", "pattern": "^(material|pages|unit|route|file_sha256):(not_a_string|empty_or_too_long|control_character|leading_dash)$"}
+          ]}
+        }},
+        {"properties": {"failure": {"const": "spawn_failed"}, "reason": {"enum": [null, "oserror"]}}},
+        {"properties": {"failure": {"enum": ["timeout", "exit_nonzero"]}, "reason": {"type": "null"}}},
+        {"properties": {"failure": {"const": "output_limit"}, "reason": {"enum": [null, "stdout", "stderr"]}}},
+        {"properties": {"failure": {"const": "malformed_result"}, "reason": {"enum": [null, "json", "not_an_object"]}}},
+        {"properties": {"failure": {"const": "contract_mismatch"}, "reason": {"enum": [null, "material-span.schema.json", "material-span-compact.schema.json"]}}},
+        {"properties": {"failure": {"const": "uncertain_termination"}, "reason": {"enum": [null, "cleanup"]}}}
+      ]
+    }
+  ],
+  "unevaluatedProperties": false
+}

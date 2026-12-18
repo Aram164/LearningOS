@@ -1,6 +1,6 @@
 """Minimal stdio MCP server exposing the managed ``material_span`` operation.
 
-Phase II prototype of the Managed Research Executor. It speaks newline-delimited
+Read-only adapter for the Managed Research Executor. It speaks newline-delimited
 JSON-RPC 2.0 over stdin/stdout (the MCP stdio transport) without a third-party
 dependency, exposes exactly one read-only tool (``material_span``), and runs each
 call through :class:`learning_os.adapters.research_executor.ResearchExecutor`.
@@ -38,6 +38,7 @@ from learning_os.adapters.research_executor import (
     OutcomeState,
     ResearchExecutor,
 )
+from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.strict_json import StrictJSONError, loads_strict
 
 SERVER_NAME = "learningos-research-tool"
@@ -372,6 +373,9 @@ class ResearchToolServer:
                 outcome = self.executor.execute(arguments, cancel_event=cancel_event)
                 if self.response_format == RESPONSE_FORMAT_EVIDENCE_V1:
                     payload_dict, is_error = render_evidence_v1(outcome)
+                    validate_contract(
+                        self.executor.core_root, "research-evidence-v1.schema.json", payload_dict
+                    )
                 else:
                     payload_dict = outcome.to_dict()
                     is_error = outcome.state is not OutcomeState.COMPLETED

@@ -796,6 +796,14 @@ fails validation. The historical Project collections and their manifest keys
 are retired. Producer/consumer change mechanics:
 [projection component](developer/components/projection.md).
 
+## Managed PDF reads in chat
+
+On macOS, Codex chat can opt into a per-turn read-only MCP server for PDF
+extraction. [ADR-026](adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md) defines
+the boundary with study mode, the evidence contract and failure handling.
+See the [CLI adapter](developer/components/cli-adapter.md#managed-pdf-reads)
+for configuration and checks.
+
 ## Sandboxed study mode
 
 Study-mode agents run under a launcher-built macOS Seatbelt sandbox

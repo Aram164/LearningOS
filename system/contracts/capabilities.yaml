@@ -46,6 +46,7 @@ queries:
     - layout_pages_delivered, layout_pages_partially_delivered and layout_pages_unreadable describe layout_text under its own 6,000-character budget
     - both material and route extracts with an explicit or locator-derived PDF range report requested_pages, pages_outside_file and pages_unselected; next_action discloses pages beyond the file or the 20-page ceiling
     - --compact selects the material-span-compact-v1 evidence-reading projection (system/schema/material-span-compact.schema.json), keeping file identity, delivered text and extraction disclosures
+    - the opt-in macOS Codex chat material_span tool wraps this read in system/schema/research-evidence-v1.schema.json (ADR-026), with compact output by default and no study or write authority
   material.study-span:
     handler: material_study_span
     cli_command: material-study-span

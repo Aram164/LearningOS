@@ -32,6 +32,10 @@ Used by: none.
 - Admit a provider CLI only at a verified version, cached by (real path, mtime, size). Residual (H-05, #127): that is identity by stat, not cryptographic provenance, and the file is launched by path after the check; accepted because whoever can replace it can already edit Core. Pinning: `tests/test_obsidian_chat_providers.py`.
 - Confine the managed research MCP server and its descendants with an explicit Seatbelt read allowlist, scratch-only writes, no network and Python-only exec; refuse broad runtime read roots and any scratch directory overlapping protected data or containing hard links. Pinning: `tests/test_research_confinement.py`.
 
+### Managed PDF reads
+
+- The opt-in macOS Codex chat setting `managed_pdf` uses the per-turn server and validated evidence-v1 response. See [configuration and delivery](../../adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md#configuration-and-delivery). The study broker keeps its separate session authority. Pinning: `tests/test_obsidian_chat_sessions.py`.
+
 ## Pinning tests
 
 - `tests/test_cli.py`
@@ -41,6 +45,9 @@ Used by: none.
 - `tests/test_obsidian_chat_providers.py`
 - `tests/test_claude_token_delivery.py`
 - `tests/test_research_confinement.py`
+- `tests/test_research_executor.py`
+- `tests/test_research_tool_server.py`
+- `tests/test_obsidian_chat_sessions.py`
 
 Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 
@@ -56,3 +63,4 @@ Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 
 - `system/adr/ADR-018-operations-boundary-and-enforced-architecture-2026-10-03.md`
 - `system/adr/ADR-022-sandboxed-study-isolation-2026-11-13.md`
+- `system/adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md`

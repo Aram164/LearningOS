@@ -1422,6 +1422,18 @@ documents:
       overflow links on semester, module, and domain boards.
     amends: []
 
+  - path: system/adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      The opt-in macOS Codex chat PDF route uses a confined read-only
+      material_span server and evidence-v1, independently of study sessions.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

@@ -1594,3 +1594,26 @@ sys.exit(server.serve())
             if child.poll() is None:
                 child.kill()
                 child.wait(timeout=5)
+
+
+def test_registered_evidence_contract_binds_states_and_forbids_diagnostics():
+    from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
+
+    def check(payload):
+        validate_contract(REPO_ROOT, "research-evidence-v1.schema.json", payload)
+
+    good = {"format": "evidence-v1", "state": "completed", "result": VALID_COMPACT}
+    check(good)
+    failure = {"format": "evidence-v1", "state": "failed", "failure": "timeout", "reason": None}
+    check(failure)
+    check(dict(failure, state="cancelled", failure="cancelled", reason="queued"))
+    for bad in (
+        dict(good, exit_code=0),
+        dict(good, result={}),
+        dict(failure, stderr_excerpt="text"),
+        dict(failure, reason="queued"),
+        dict(failure, state="cancelled"),
+        dict(failure, result=VALID_COMPACT),
+    ):
+        with pytest.raises(ContractValidationError):
+            check(bad)
