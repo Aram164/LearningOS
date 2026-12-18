@@ -1222,6 +1222,19 @@ def _may_be_option(expr: ast.AST, env: dict[str, ast.AST], depth: int = 0) -> bo
     return False
 
 
+_STDOUT_GUARD = "self._output is not getattr(sys.stdout, 'buffer', None)"
+
+
+def _raw_write_needs_stdout(func: ast.AST) -> bool:
+    """True when ``func`` returns early unless its output stream is the process's own stdout."""
+    return any(
+        isinstance(node, ast.If)
+        and ast.unparse(node.test) == _STDOUT_GUARD
+        and isinstance(node.body[-1], ast.Return)
+        for node in ast.walk(func)
+    )
+
+
 class _LocalPipeWriteFd(ast.AST):
     """Synthetic binding for the write end unpacked directly from ``os.pipe()``."""
     _fields = ()
@@ -1231,6 +1244,7 @@ class _Visitor(ast.NodeVisitor):
     def __init__(self, rel: str):
         self._rel = rel
         self._funcs: list[str] = []
+        self._func_nodes: list[ast.AST] = []
         self._env_stack: list[dict[str, ast.AST]] = [{}]
         self._mod_aliases: dict[str, str] = {}
         self._from_aliases: dict[str, tuple[str, str]] = {}
@@ -1288,9 +1302,11 @@ class _Visitor(ast.NodeVisitor):
 
     def _push_func(self, name: str, node: ast.AST) -> None:
         self._funcs.append(name)
+        self._func_nodes.append(node)
         self._env_stack.append({})
         self.generic_visit(node)
         self._env_stack.pop()
+        self._func_nodes.pop()
         self._funcs.pop()
 
     def _refuse(self, node: ast.AST, message: str) -> None:
@@ -1809,6 +1825,7 @@ class _Visitor(ast.NodeVisitor):
                 # frames to the stream its client gave this process. No file target.
                 self._rel == "tools/learning_os/adapters/research_tool_server.py"
                 and self._funcs[-1:] == ["_send"]
+                and _raw_write_needs_stdout(self._func_nodes[-1])
                 and isinstance(fd_arg, ast.Name)
                 and fd_arg.id == "fd"
                 and isinstance(env.get("fd"), ast.Call)
@@ -4220,6 +4237,21 @@ def test_static_lint_matches_baseline():
     )["checks"].get(RULE, [])
     failures = scan_tools_census(ROOT, effects_raw, ratchet_entries)
     assert not failures, "\n".join(failures)
+
+
+def test_research_server_raw_write_is_exempt_only_behind_its_stdout_guard():
+    rel = "tools/learning_os/adapters/research_tool_server.py"
+    source = (ROOT / rel).read_text(encoding="utf-8")
+    guard = "if self._output is not getattr(sys.stdout, \"buffer\", None):"
+    assert source.count(guard) == 1
+
+    def raw_writes(text: str) -> list[str]:
+        visitor = _Visitor(rel)
+        visitor.visit(ast.parse(text, filename=rel))
+        return [hit for hit, _ in visitor.hits if hit.endswith("::_send::os.write")]
+
+    assert raw_writes(source) == []
+    assert raw_writes(source.replace(guard, "if False:")) == [f"{rel}::_send::os.write"]
 
 
 def test_whole_pdf_layout_only_reads_stdin_and_writes_stdout():
