@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -475,3 +476,55 @@ def test_failed_turn_records_known_or_unavailable_usage(
     report = capsys.readouterr().out
     assert "incomplete turn" in report
     assert ("unavailable" if exit_kind == "before-thread" else "input_tokens 55") in report
+
+
+def test_interrupted_managed_turn_records_its_usage_and_cleans_up(
+    mini_repo, tmp_path, monkeypatch
+):
+    """Both branches together: a managed-PDF turn killed during a tool call keeps the usage of
+    its last response and still removes its scratch folder and releases its research view."""
+    from learning_os.adapters.obsidian_chat_provider import CodexProvider
+
+    root, state = _world(mini_repo, tmp_path, monkeypatch)
+    (state / "config.json").write_text(
+        json.dumps({"schema": "learningos-chat-config/2", "managed_pdf": True})
+    )
+    build = CodexProvider.build_env
+    monkeypatch.setattr(
+        CodexProvider, "build_env", lambda self, b: dict(build(self, b), HOME=str(tmp_path))
+    )
+    scratch: list[Path] = []
+
+    class RecordedScratch(tempfile.TemporaryDirectory):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            scratch.append(Path(self.name))
+
+    released: list[Path] = []
+    release = obsidian_chat.cleanup_research_view_leaf
+
+    def recording_release(leaf, owner_fd):
+        released.append(leaf)
+        release(leaf, owner_fd)
+
+    def interrupted_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+        on_thread(THREAD)
+        now = datetime.now(UTC).timestamp()
+        _write_rollout(tmp_path, now, [
+            _turn_started(now, 0.1),
+            _record(now, 0.2, 229_362),
+            _counter(now, 0.3, 229_362),
+            _record(now, 0.4, 271_949),  # its counter never comes: the tool call is killed
+        ])
+        raise subprocess.TimeoutExpired("codex", 1)
+
+    monkeypatch.setattr(obsidian_chat.tempfile, "TemporaryDirectory", RecordedScratch)
+    monkeypatch.setattr(obsidian_chat, "cleanup_research_view_leaf", recording_release)
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", interrupted_turn)
+    request = _request(root, "Explain")
+    assert handle_chat(root, request, lambda: "/fake/codex") != 0
+    data = json.loads((state / "usage" / f"{request.key}.json").read_bytes())
+    assert data["incomplete"] is True and data["reported"] == {"input_tokens": 271_949}
+    assert len(scratch) == 1 and scratch[0].name.startswith("los-mre-")
+    assert not scratch[0].exists()
+    assert len(released) == 1 and not released[0].exists()
