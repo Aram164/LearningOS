@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from types import FrameType
 from typing import IO, TypedDict
@@ -112,11 +113,13 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfig,
     ProviderConfigError,
     get_provider,
+    is_valid_codex_thread_id,
     lookup_registered_provider,
     provider_gateway_channel,
     provider_request_id_prefix,
     read_codex_events,
     register_provider,
+    reported_usage,
 )
 from learning_os.adapters.obsidian_chat_provider import (
     DEPUTY_FEATURES as DEPUTY_FEATURES,
@@ -929,9 +932,84 @@ def _read_usage(state_dir: Path, key: str) -> dict[str, object] | None:
     return data if isinstance(data, dict) else None
 
 
+def _rollout_usage(
+    home: str | None, thread_id: str | None, started: float
+) -> dict[str, int] | None:
+    """Codex emits totals only on success. Read only this thread's recent accounting events."""
+    if not home or not is_valid_codex_thread_id(thread_id):
+        return None
+    # Rollouts are filed by local creation day (UUIDv7), even on resume.
+    try:
+        created = (
+            int(thread_id.replace("-", "")[:12], 16) / 1000 if thread_id[14] == "7" else started
+        )
+        day = Path(home) / ".codex/sessions" / datetime.fromtimestamp(created).strftime("%Y/%m/%d")
+        paths = day.glob(f"rollout-*-{thread_id}.jsonl")
+        path = next(paths, None)
+        if path is None or next(paths, None) is not None or path.resolve() != path:
+            return None
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            meta = os.fstat(stream.fileno())
+            if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid():
+                return None
+            header = loads_strict(stream.readline(256 * 1024))
+            if not isinstance(header, dict) or header.get("type") != "session_meta":
+                return None
+            session = header.get("payload")
+            if not isinstance(session, dict) or session.get("id") != thread_id:
+                return None
+            limit = 8 * 1024 * 1024
+            offset = max(stream.tell(), meta.st_size - limit)
+            stream.seek(offset)
+            lines = stream.read(limit).split(b"\n")
+        counters = {
+            "input_tokens",
+            "cached_input_tokens",
+            "cache_write_input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens",
+        }
+        for line in reversed(lines):
+            if b'"token_count"' not in line and b'"task_started"' not in line:
+                continue
+            with suppress(ValueError):
+                event = loads_strict(line)
+                if not isinstance(event, dict) or event.get("type") != "event_msg":
+                    continue
+                payload = event.get("payload")
+                if not isinstance(payload, dict) or payload.get("type") not in {
+                    "task_started",
+                    "token_count",
+                }:
+                    continue
+                timestamp = event.get("timestamp")
+                if (
+                    not isinstance(timestamp, str)
+                    or datetime.fromisoformat(timestamp).timestamp() < started
+                ):
+                    return None
+                if payload["type"] == "task_started":
+                    return None
+                info = payload.get("info")
+                totals = info.get("total_token_usage") if isinstance(info, dict) else None
+                if isinstance(totals, dict):
+                    usage = reported_usage({k: totals[k] for k in counters if k in totals})
+                    if usage:
+                        return usage
+    except (OSError, ValueError, OverflowError):
+        pass
+    return None
+
+
 def record_turn_usage(
-    state_dir: Path, key: str, provider_name: str, thread_id: str | None, usage: dict[str, int],
-    *, scope: str = "conversation",
+    state_dir: Path,
+    key: str,
+    provider_name: str,
+    thread_id: str | None,
+    usage: dict[str, int] | None,
+    *,
+    scope: str = "conversation",
+    incomplete: bool = False,
 ) -> None:
     """Keep the provider's last reported usage, and the one before it in the same conversation.
 
@@ -942,10 +1020,24 @@ def record_turn_usage(
     prior = None
     if previous is not None and previous.get("provider") == provider_name and previous.get("thread_id") == thread_id:
         prior = previous.get("reported")
-    write_private(_usage_path(state_dir, key), (json.dumps({
-        "provider": provider_name, "thread_id": thread_id, "reported": usage, "scope": scope,
-        "previous": prior if isinstance(prior, dict) else None, "at": utc_now(),
-    }, sort_keys=True) + "\n").encode())
+    write_private(
+        _usage_path(state_dir, key),
+        (
+            json.dumps(
+                {
+                    "provider": provider_name,
+                    "thread_id": thread_id,
+                    "reported": usage,
+                    "scope": scope,
+                    "incomplete": incomplete,
+                    "previous": prior if isinstance(prior, dict) else None,
+                    "at": utc_now(),
+                },
+                sort_keys=True,
+            )
+            + "\n"
+        ).encode(),
+    )
 
 
 def _forget_usage(state_dir: Path, key: str) -> None:
@@ -997,14 +1089,29 @@ def _pending_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None
 def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:
     data = _read_usage(state_dir, request.key)
     reported = data.get("reported") if data is not None else None
-    if (data is None or saved is None or saved.state == "reset" or not saved.thread_id
-            or data.get("thread_id") != saved.thread_id or not isinstance(reported, dict)):
+    if (
+        data is None
+        or saved is None
+        or saved.state == "reset"
+        or data.get("thread_id") != saved.thread_id
+        or data.get("provider") != (saved.provider or DEFAULT_PROVIDER)
+    ):
         return "none reported yet for this conversation"
-    fields = ", ".join(f"{name} {value:,}" for name, value in reported.items() if type(value) is int)
+    prefix = "incomplete turn, last known usage — " if data.get("incomplete") else ""
+    if not isinstance(reported, dict):
+        return prefix + "unavailable"
+    fields = ", ".join(
+        f"{name} {value:,}" for name, value in reported.items() if type(value) is int
+    )
     if data.get("scope") == "turn":
-        return (f"as reported by {data.get('provider')} for the last turn, summed over all its calls: "
-                f"{fields}. These totals are not the context size of a single call.")
-    text = f"as reported by {data.get('provider')}, cumulative for this conversation: {fields}"
+        return prefix + (
+            f"as reported by {data.get('provider')} for the last turn, summed over all its calls: "
+            f"{fields}. These totals are not the context size of a single call."
+        )
+    text = (
+        prefix
+        + f"as reported by {data.get('provider')}, cumulative for this conversation: {fields}"
+    )
     previous = data.get("previous")
     before = previous.get("input_tokens") if isinstance(previous, dict) else None
     after = reported.get("input_tokens")
@@ -1258,17 +1365,39 @@ def handle_chat(
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
                 usage_token = TURN_USAGE.set(None)
                 outcome_token = TURN_OUTCOME.set(None)
-                progress_token = TURN_PROGRESS.set(ActivityLines() if chat_config.progress else None)
+                progress_token = TURN_PROGRESS.set(
+                    ActivityLines() if chat_config.progress else None
+                )
+                started = time.time()
+                complete = False
                 try:
                     status, answer = run_session_turn(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
                     )
-                    usage = TURN_USAGE.get()
                     outcome = TURN_OUTCOME.get()
+                    complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
+                    usage = TURN_USAGE.get()
                     TURN_PROGRESS.reset(progress_token)
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
+                    if (
+                        usage is None
+                        and not complete
+                        and saw_thread
+                        and active_provider.name == "codex"
+                    ):
+                        usage = _rollout_usage(turn_env.get("HOME"), chat.thread_id, started)
+                    usage_scope = getattr(active_provider, "usage_scope", "conversation")
+                    record_turn_usage(
+                        state_dir,
+                        request.key,
+                        active_provider.name,
+                        chat.thread_id,
+                        usage,
+                        scope="turn" if usage_scope == "turn" else "conversation",
+                        incomplete=not complete,
+                    )
             finally:
                 cleanup_research_view_leaf(leaf, owner_fd)
                 finish_turn = getattr(active_provider, "finish_turn", None)
@@ -1288,10 +1417,6 @@ def handle_chat(
                 print(f"LearningOS: the {active_provider.name} turn did not complete ({outcome}). "
                       "No answer was kept; send the message again.")
                 return 2
-            if usage is not None:
-                usage_scope = getattr(active_provider, "usage_scope", "conversation")
-                record_turn_usage(state_dir, request.key, active_provider.name, chat.thread_id, usage,
-                                  scope="turn" if usage_scope == "turn" else "conversation")
             decoded_answer, proposed = decode_answer(answer, provider=active_provider)
             # R01: judge the decoded answer, not the raw bytes. Only a completed turn with
             # a meaningful outcome advances the brief (#115): non-empty decoded text, or a
