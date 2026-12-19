@@ -136,7 +136,8 @@ def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
 
 
 def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | None,
-         extra_roots: tuple[Path, ...]) -> tuple[list[dict[str, object]], StubLog, Path]:
+         extra_roots: tuple[Path, ...], *, study_prompt: bool = False,
+         ) -> tuple[list[dict[str, object]], StubLog, Path]:
     binary = claude.claude_binary()
     assert binary is not None
     env = claude._base_env()  # the version gate is unit-tested; this kit is how a build gets verified
@@ -145,8 +146,10 @@ def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | 
         with stub_messages_api(steps) as (port, log):
             steps_text = json.dumps(steps).replace("@PORT@", str(port))
             log.steps = json.loads(steps_text)
-            argv = claude.claude_argv(binary, paths["root"], session, SCHEMA, config=claude.DEFAULT_CLAUDE_CONFIG,
-                                      extra_read_roots=extra_roots, turn_scratch=scratch)
+            argv = claude.CLAUDE_PROVIDER.build_argv(
+                binary, paths["root"], session, SCHEMA, config=claude.DEFAULT_CLAUDE_CONFIG,
+                extra_read_roots=extra_roots, turn_scratch=scratch, study_prompt=study_prompt,
+            )
             proc = subprocess.run(
                 argv, cwd=paths["root"], input=b"Run the kit.", capture_output=True, timeout=240,
                 env=env | process_env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"},
@@ -309,3 +312,81 @@ PY"""
             obsidian_chat_research.cleanup_research_view_leaf(leaf, owner_fd)
     finally:
         shutil.rmtree(var_base, ignore_errors=True)
+
+
+def test_study_prompt_on_first_turn_and_resume(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths = _world(mini_repo, tmp_path, monkeypatch)
+    extra = (REPO / ".venv", REPO / "tools", REPO / "system")
+    command = 'command -v los && /bin/sh -c true && los --root "$PWD" capabilities --compact --json'
+    steps = [{"tool": "Bash", "input": {"command": command, "description": "local capabilities"}},
+             {"tool": "StructuredOutput", "input": ANSWER}]
+    events, first, scratch = _run(paths, steps, None, extra, study_prompt=True)
+    session = events[-1]["session_id"]
+    assert isinstance(session, str)
+    assert events[-1]["structured_output"] == ANSWER
+    [output] = first.tool_results().values()
+    executable, payload = output.split("\n", 1)
+    assert Path(executable) == REPO / ".venv/bin/los"
+    assert "Error opening /private/var/select" not in output
+    assert "stage.progress.update" in payload
+    resumed, second, fresh = _run(paths, steps[1:], session, extra, study_prompt=True)
+    assert fresh != scratch and not fresh.exists() and not scratch.exists()
+    assert resumed[-1]["session_id"] == session and resumed[-1]["structured_output"] == ANSWER
+    prompt = SCHEMA.with_name("obsidian_chat_claude_system.md").read_text()
+    bodies = [request["body"] for log in (first, second) for request in log.requests if request["main_loop"]]
+    assert len(bodies) == 3
+    for body in bodies:
+        assert isinstance(body, dict)
+        assert body["model"] == "claude-opus-5-5" and body["output_config"]["effort"] == "high"
+        assert [tool["name"] for tool in body["tools"]] == ["Bash", "StructuredOutput"]
+        assert [block["text"] for block in body["system"]].count(prompt) == 1
+        assert body["system"] == bodies[0]["system"] and body["tools"] == bodies[0]["tools"]
+        wire = json.dumps(body)
+        for marker in (TOKEN, "software engineering tasks", "Co-Authored-By", "# gitStatus", "# Git\\n",
+                       "KIT-CLAUDE-MD-CANARY", "KIT-AGENTS-MD-CANARY", "<total_tokens>"):
+            assert marker not in wire
+        assert "Bash command sandbox" in wire and "Today's date" in wire
+    assert executable in json.dumps(bodies[-1]["messages"])
+    assert not (tmp_path / "HOOK-RAN").exists()
+
+
+def test_real_cli_refusal_reports_one_line_and_keeps_failed_usage(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    import claude_stub_api
+
+    from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat, load_map
+    from learning_os.adapters.obsidian_chat_core import ChatContext
+
+    paths = _world(mini_repo, tmp_path, monkeypatch)
+    root = paths["root"]
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2", "provider": "claude",
+        "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"}},
+    }))
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    encode = claude_stub_api._sse
+
+    def refusal(event: str, data: dict) -> bytes:
+        if event == "message_delta":
+            data["delta"]["stop_reason"] = "refusal"
+        return encode(event, data)
+
+    monkeypatch.setattr(claude_stub_api, "_sse", refusal)
+    env = claude._base_env()
+    req = ChatRequest("chat-u7-claude", False, "0" * 16, "Try this", ChatContext(root, None, None, None, None))
+    with stub_messages_api([{"text": "PRIVATE-REFUSAL"}] * 8) as (port, log):
+        monkeypatch.setattr(claude, "_base_env", lambda: env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"})
+        status = handle_chat(root, req, claude.claude_binary)
+    captured = capsys.readouterr()
+    assert log.requests and status == 1
+    assert captured.out.count("Claude declined this request. Rephrase it or start a new chat with /use codex.") == 1
+    assert "PRIVATE-REFUSAL" not in captured.out + captured.err
+    chat = load_map(state, req, provider=claude.CLAUDE_PROVIDER)
+    assert chat is not None and chat.last_brief_inputs is None and chat.brief_sha256 is None
+    usage = json.loads((state / "usage" / f"{req.key}.json").read_text())
+    assert usage["incomplete"] is True and usage["reported"]["output_tokens"] > 0

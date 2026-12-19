@@ -150,7 +150,7 @@ def test_first_turn_argv_offers_only_bash_and_the_sandbox(tmp_path: Path) -> Non
     scratch = str((tmp_path / "scratch").resolve())
     assert files["denyRead"] == ["/"]
     assert files["allowRead"] == [root, materials, "/opt/homebrew", "/usr", "/System", "/Library", "/bin",
-                                  "/dev", str(leaf.resolve()), scratch]
+                                  "/dev", "/private/var/select/sh", str(leaf.resolve()), scratch]
     assert files["allowWrite"] == [scratch]
     assert files["denyWrite"] == [root, materials]
     # D-14: no temp root, home or the chat's own home is readable.
@@ -539,3 +539,271 @@ def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
             assert not any(entry in {"/", "/var", "/tmp", "/private/var", "/private/tmp"} for entry in allow_read)
         finally:
             shutil.rmtree(var_base, ignore_errors=True)
+
+
+def test_study_prompt_covers_the_brief_and_proposal_contract(tmp_path: Path) -> None:
+    import re
+
+    adapters = Path(obsidian_chat_provider_claude.__file__).parent
+    argv = _argv(tmp_path, study_prompt=True)
+    file = Path(argv[argv.index("--system-prompt-file") + 1])
+    assert file == adapters / "obsidian_chat_claude_system.md"
+    prompt = file.read_text()
+    assert len(prompt.encode()) <= 6144
+    assert "--system-prompt-file" not in _argv(tmp_path)  # legacy controller still sends its brief
+    assert str(tmp_path) not in prompt and "codex" not in prompt.lower()
+    assert "600 seconds" in prompt and "30,000 characters" in prompt
+    routes = adapters / "obsidian_chat_routes.md"
+    reference = (routes if routes.exists() else adapters / "obsidian_chat_brief.md").read_text()
+    commands = set(re.findall(r"`los ([a-z][a-z-]+)", reference)) | {"material-span", "capabilities"}
+    assert commands <= set(re.findall(r"`los ([a-z][a-z-]+)", prompt))
+    schema = json.loads((adapters / "obsidian_chat_answer.schema.json").read_text())
+    proposal = schema["properties"]["proposal"]["anyOf"][1]
+    for capability in proposal["properties"]["capability"]["enum"]:
+        assert capability in prompt
+    for field in proposal["required"]:
+        assert field in prompt
+
+
+@pytest.mark.parametrize("changes", [
+    {"is_error": True}, {"subtype": "error_max_structured_output_retries"},
+    {"structured_output": None}, {"terminal_reason": "api_error"},
+    {"stop_reason": "max_tokens"}, {"stop_reason": None}, {"stop_reason": "unknown"},
+    {"structured_output": {"answer_markdown": 12, "proposal": None}},
+    {"structured_output": {"answer_markdown": "No proposal key"}},
+    {"structured_output": {"answer_markdown": "", "proposal": None}},
+    {"structured_output": {"answer_markdown": "ok", "proposal": {"capability": "unknown"}}},
+    {"structured_output": {"answer_markdown": "ok", "proposal": None, "extra": 1}},
+    {"structured_output": {"answer_markdown": "ok", "proposal": {
+        "capability": "research.capture", "payload_json": "{}", "rationale": "x" * 1001}}},
+    {"is_error": None}, {"session_id": None},
+])
+def test_unsuccessful_terminal_never_completes(changes: dict) -> None:
+    init = {"type": "system", "subtype": "init", "session_id": SESSION}
+    result = {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+              "usage": {"output_tokens": 9}, "structured_output": {"answer_markdown": "ok", "proposal": None}}
+    outcome = obsidian_chat_provider.TURN_OUTCOME
+    token = outcome.set(None)
+    try:
+        answer, usage = _read([init, result | changes], [])
+        assert answer == "" and outcome.get() not in (None, "completed")
+        assert usage == {"output_tokens": 9}
+    finally:
+        outcome.reset(token)
+
+
+def test_refusal_uses_only_terminal_signal_and_keeps_usage() -> None:
+    init = {"type": "system", "subtype": "init", "session_id": SESSION}
+    result = {"type": "result", "subtype": "success", "is_error": True, "session_id": SESSION,
+              "stop_reason": "refusal", "terminal_reason": "api_error",
+              "usage": {"input_tokens": 200}, "result": "UNTRUSTED"}
+    outcome = obsidian_chat_provider.TURN_OUTCOME
+    token = outcome.set(None)
+    try:
+        assert _read([init, result], []) == ("", {"input_tokens": 200})
+        assert outcome.get() == "Claude declined the request"
+        for events in ([init, result | {"stop_reason": None, "result": "refusal"}],
+                       [init, result, result], [init, result | {"session_id": "other"}]):
+            assert _read(events, [])[0] == ""
+            assert outcome.get() not in ("Claude declined the request", "completed", None)
+    finally:
+        outcome.reset(token)
+
+
+def test_repeated_or_mismatched_terminals_cannot_release_an_answer() -> None:
+    init = {"type": "system", "subtype": "init", "session_id": SESSION}
+    result = {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+              "structured_output": {"answer_markdown": "ok", "proposal": None}}
+    other = "44444444-4444-4444-8444-444444444444"
+    for events in ([result], [init, init, result], [init, result, result],
+                   [{"type": "assistant", "session_id": other}, init, result],
+                   [init, result | {"session_id": other}], [init, result, {"type": "assistant", "session_id": SESSION}]):
+        assert _read(events, [])[0] == ""
+
+
+@pytest.mark.parametrize("failure", ["refusal", "error", "missing"])
+def test_failed_turn_preserves_usage_and_does_not_advance_the_brief(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    failure: str,
+) -> None:
+    root, state = _world(mini_repo, tmp_path, monkeypatch)
+    _fake_home(tmp_path, monkeypatch)
+    binary = _fake_binary(tmp_path)
+    if failure == "missing":
+        _control(tmp_path, FAKE_CLAUDE_NO_RESULT="1")
+    else:
+        terminal = {"is_error": True, "terminal_reason": "api_error", "result": "DO-NOT-PRINT"}
+        if failure == "refusal":
+            terminal["stop_reason"] = "refusal"
+        else:
+            terminal["subtype"] = "error_max_structured_output_retries"
+        _control(tmp_path, FAKE_CLAUDE_TERMINAL=json.dumps(terminal), FAKE_CLAUDE_EXIT="1")
+    req = _request(root, "Try this")
+    handle_chat(root, req, lambda: str(binary))
+    captured = capsys.readouterr()
+    assert captured.out.count("Claude declined") == int(failure == "refusal")
+    assert "DO-NOT-PRINT" not in captured.out + captured.err
+    assert "Answer from Claude" not in captured.out
+    chat = obsidian_chat.load_map(state, req, provider=CLAUDE_PROVIDER)
+    # The controller counts launches before the child starts, even on failure.
+    assert chat is not None and chat.last_brief_inputs is None and chat.brief_sha256 is None
+    usage = json.loads((state / "usage" / f"{req.key}.json").read_text())
+    assert usage["incomplete"] is True
+    if failure == "missing":
+        assert usage["reported"] is None
+    else:
+        assert usage["reported"]["output_tokens"] == 9
+    launch = json.loads((tmp_path / "launches.jsonl").read_text())
+    assert not Path(launch["scratch"]).exists()
+
+
+def test_proposal_only_output_keeps_payload_bytes() -> None:
+    proposal = {"capability": "research.capture", "payload_json": '{ "text" : "[a](los:0123456789ab:1)" }',
+                "rationale": "Synthetic proposal"}
+    result = {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+              "structured_output": {"answer_markdown": "", "proposal": proposal}}
+    answer, _ = _read([{"type": "system", "subtype": "init", "session_id": SESSION}, result], [])
+    assert CLAUDE_PROVIDER.normalize_answer(answer) == ("", proposal)
+
+
+def _native_observation(
+    pair: list[dict], *, command: str, expected: dict, pdf: Path, origin: tuple, active: tuple,
+) -> str:
+    """Offline negative control for one fixed two-page fixture, never a source of identities.
+
+    Compare against independently generated, scoped input and output. Even a perfect
+    match cannot attest which executable Bash ran. No command from an event is run.
+    """
+    import hashlib
+
+    from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
+    from learning_os.store.strict_json import StrictJSONError, loads_strict
+
+    if origin != active or len(pair) != 2:
+        return "unbound"
+    use, reply = pair
+    if any(e.get("session_id") != origin[1] or e.get("parent_tool_use_id") is not None for e in pair):
+        return "unbound"
+    if use.get("type") != "assistant" or reply.get("type") != "user":
+        return "unbound"
+    calls = use["message"]["content"]
+    results = reply["message"]["content"]
+    if len(calls) != 1 or len(results) != 1:
+        return "mixed"
+    call, result = calls[0], results[0]
+    if (
+        call.get("type") != "tool_use" or call.get("name") != "Bash"
+        or not isinstance(call.get("id"), str) or not call["id"]
+        or call["id"] != result.get("tool_use_id") or result.get("type") != "tool_result"
+    ):
+        return "unjoined"
+    inp = call.get("input")
+    if not isinstance(inp, dict) or set(inp) - {"command", "description"} or inp.get("command") != command:
+        return "other invocation"
+    raw = result.get("content")
+    detail = reply.get("tool_use_result")
+    if (result.get("is_error") is not False or not isinstance(raw, str) or not isinstance(detail, dict)
+            or detail.get("interrupted") is not False or detail.get("stderr") or detail.get("stdout") != raw
+            or "persistedOutputPath" in detail or len(raw.encode()) > 30_000):
+        return "incomplete"
+    try:
+        value = loads_strict(raw)
+        schema = "material-span-compact.schema.json" if "--compact" in command else "material-span.schema.json"
+        validate_contract(FAKE_CLAUDE.parents[2], schema, value)
+    except (StrictJSONError, ContractValidationError):
+        return "invalid"
+    if not isinstance(value, dict) or value != expected:
+        return "different result"
+    span, = value["spans"]
+    if (span["file_sha256"] != "sha256:" + hashlib.sha256(pdf.read_bytes()).hexdigest()
+            or span.get("pages") != [1, 2] or span.get("pages_delivered") != [1, 2]
+            or span.get("excerpt_complete") is not True or span.get("excerpt_truncated") is not False
+            or any(span.get(k) for k in ("pages_partially_delivered", "pages_unreadable", "pages_undecoded"))
+            or not span.get("excerpt")):
+        return "unconfirmed"
+    return "matches fixture, executable unknown"
+
+
+@pytest.mark.parametrize("compact", [True, False])
+def test_native_bash_provenance_never_authorizes_a_citation(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], compact: bool,
+) -> None:
+    import copy
+    import shlex
+
+    import yaml
+    from repo_builders import _add_material_overview, write_minimal_pdf, write_yaml
+
+    root, _ = _world(mini_repo, tmp_path, monkeypatch)
+    _fake_home(tmp_path, monkeypatch)
+    binary = _fake_binary(tmp_path)
+    _add_material_overview(root)
+    source = root / "sources/sources.yaml"
+    sources = yaml.safe_load(source.read_text())
+    sources["sources"][0]["material"] = "material://demo"
+    write_yaml(source, sources)
+    pdf = root.parent / "materials/demo/lecture-01.pdf"
+    write_minimal_pdf(pdf, ["Direct synthetic evidence alpha", "Second page beta", "Third page gamma"])
+    # Host control only. Execute the fixed fixture request before creating any events.
+    repo = FAKE_CLAUDE.parents[2]
+    args = ["--root", str(root), "material-span", "--material", "demo/lecture-01.pdf",
+            "--extract", "--pages", "pdf pp. 1-2", "--json"]
+    if compact:
+        args.append("--compact")
+    raw = subprocess.check_output([sys.executable, str(repo / "tools/los.py"), *args], text=True).strip()
+    expected = json.loads(raw)
+    command = shlex.join([str(repo / ".venv/bin/los"), *args])
+    call = {"type": "tool_use", "name": "Bash", "id": "toolu_demo", "input": {"command": command}}
+    block = {"type": "tool_result", "tool_use_id": "toolu_demo", "content": raw, "is_error": False}
+    use = {"type": "assistant", "session_id": SESSION, "message": {"role": "assistant", "content": [call]}}
+    reply = {"type": "user", "session_id": SESSION, "message": {"role": "user", "content": [block]},
+             "tool_use_result": {"stdout": raw, "stderr": "", "interrupted": False}}
+    scope = ("claude", SESSION, str(root), "unit-demo-l01", 1)
+
+    def observe(*events: dict, active: tuple = scope) -> str:
+        return _native_observation(list(events), command=command, expected=expected,
+                                   pdf=pdf, origin=scope, active=active)
+
+    assert observe(use, reply) == "matches fixture, executable unknown"
+    for altered in ("printf '%s' " + shlex.quote(raw), "los " + shlex.join(args), command + " | head -150",
+                    command + " > out", command + "; true", "echo $(" + command + ")"):
+        other = copy.deepcopy(use)
+        other["message"]["content"][0]["input"]["command"] = altered
+        assert observe(other, reply) == "other invocation"
+    for index in range(len(scope)):
+        assert observe(use, reply, active=(*scope[:index], "other", *scope[index+1:])) == "unbound"
+    assert observe(use) == "unbound"
+    assert observe(use, reply | {"session_id": "other"}) == "unbound"
+    assert observe(use, reply | {"message": {"content": [block, block]}}) == "mixed"
+    assert observe(use, reply | {"message": {"content": []}}) == "mixed"
+    assert observe(use | {"message": {"content": [call, call]}}, reply) == "mixed"
+    assert observe(use | {"parent_tool_use_id": "foreign"}, reply) == "unbound"
+    detail = reply["tool_use_result"]
+    for change in ({"interrupted": True}, {"stderr": "warning"}, {"persistedOutputPath": "overflow"}):
+        assert observe(use, reply | {"tool_use_result": detail | change}) == "incomplete"
+    for mutation in ({"is_error": True}, {"tool_use_id": "other"}):
+        bad = reply | {"message": {"content": [block | mutation]}}
+        assert observe(use, bad) in ("incomplete", "unjoined")
+        assert observe(use, bad, use, reply) == "unbound"
+    assert observe(use, reply | {"tool_use_result": "Exit code 7\n" + raw}) == "incomplete"
+    for bad_raw in (raw[:-1], raw + raw, '{"spans":[],' + raw[1:], "{}", "x" * 30001):
+        bad = reply | {"message": {"content": [block | {"content": bad_raw}]},
+                       "tool_use_result": reply["tool_use_result"] | {"stdout": bad_raw}}
+        assert observe(use, bad) in ("invalid", "incomplete")
+    digest = expected["spans"][0]["file_sha256"]
+    for edit in ({"pages_delivered": [1, 3]}, {"pages_partially_delivered": [1]},
+                 {"excerpt_truncated": True}, {"file_sha256": digest[:-1] + ("0" if digest[-1] != "0" else "1")}):
+        changed = copy.deepcopy(expected)
+        changed["spans"][0].update(edit)
+        payload = json.dumps(changed)
+        assert observe(use, reply | {"message": {"content": [block | {"content": payload}]},
+                                     "tool_use_result": reply["tool_use_result"] | {"stdout": payload}}) in (
+            "different result", "invalid")
+    write_minimal_pdf(pdf, ["Later replacement", "Page two"])
+    assert observe(use, reply) == "unconfirmed"
+    url = expected["spans"][0]["open_url"]
+    answer = f"[p1]({url}) [p3]({url.replace('page=1', 'page=3')})"
+    _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps([use, reply]), FAKE_CLAUDE_ANSWER=answer)
+    assert handle_chat(root, _request(root, "Show sources"), lambda: str(binary)) == 0
+    assert answer in capsys.readouterr().out

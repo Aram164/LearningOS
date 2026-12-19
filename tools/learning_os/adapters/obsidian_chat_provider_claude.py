@@ -42,6 +42,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import IO, TypeGuard
 
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+
 from learning_os.adapters.claude_token import (
     CLAUDE_TOKEN_FD_ENV,
     read_claude_study_token,
@@ -63,6 +65,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     read_jsonl_events,
     reported_usage,
 )
+from learning_os.store.strict_json import loads_strict
 
 #: Builds whose sandbox settings were verified by the confinement kit.
 CLAUDE_VERIFIED_VERSIONS = frozenset({"2.1.283"})
@@ -76,7 +79,12 @@ CLAUDE_HOME_REL = Path(".local/state/learningos/chat-runtimes/claude")
 _PER_UID_TMP_LIMIT = 44
 _SCRATCH_PREFIX = "los-c-"
 _SCRATCH_PARENT = Path("/private/tmp") if sys.platform == "darwin" else Path("/tmp")
-_SYSTEM_READ_ROOTS = ("/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev")
+# /bin/sh reads this selector symlink on macOS. Its parent need not be readable.
+_SYSTEM_READ_ROOTS = (
+    "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev", "/private/var/select/sh",
+)
+_REFUSAL = "Claude declined the request"
+_STUDY_PROMPT = Path(__file__).with_name("obsidian_chat_claude_system.md")
 _DENIED_CREDENTIAL_ENV = (CLAUDE_TOKEN_ENV, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
 #: Each prepared turn's token pipe (read end), by scratch folder, until ``finish_turn`` closes it.
@@ -108,7 +116,8 @@ def claude_home() -> Path:
 
 def _base_env() -> dict[str, str]:
     account = pwd.getpwuid(os.getuid())
-    paths = ["/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    local_bin = Path(__file__).resolve().parents[3] / ".venv/bin"
+    paths = [str(local_bin), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     return {
         "HOME": str(_account_home()),
         "PATH": os.pathsep.join(dict.fromkeys(path for path in paths if Path(path).is_dir())),
@@ -124,6 +133,8 @@ def _base_env() -> dict[str, str]:
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+        # Suppress the CLI's unrelated token countdown. The sandbox and date remain.
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
         # Git inside the sandbox may not read ~/.gitconfig or /etc/gitconfig; skip both.
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -210,6 +221,8 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
     return {
         "permissions": {"allow": ["Bash"], "defaultMode": "dontAsk"},
         "autoMemoryEnabled": False,
+        # Also removes git status and commit/PR attribution reminders on 2.1.283.
+        "includeGitInstructions": False,
         "sandbox": {
             "enabled": True,
             "failIfUnavailable": True,
@@ -237,6 +250,7 @@ def claude_argv(
     config: ProviderConfig | None = None,
     extra_read_roots: Sequence[Path] = (),
     turn_scratch: Path | None = None,
+    study_prompt: bool = False,
 ) -> list[str]:
     """Build the confined ``claude -p`` argv for a first (Claude mints the id) or resumed turn."""
     if web:
@@ -263,6 +277,10 @@ def claude_argv(
         "--model", resolved.model,
         "--effort", resolved.effort,
     ]
+    # The current controller sends its own full brief. Only callers supplying
+    # context without that brief can opt in, including on a compatible resume.
+    if study_prompt:
+        argv.extend(("--system-prompt-file", str(_STUDY_PROMPT)))
     if session_id is not None:
         argv.extend(("--resume", session_id))
     return argv
@@ -275,12 +293,26 @@ def is_valid_claude_session_id(value: object) -> TypeGuard[str]:
 
 def _structured_answer(event: dict[str, object]) -> str:
     """The ``result`` event's answer as JSON text, or ``""`` when the turn produced none."""
-    if event.get("subtype") != "success" or event.get("is_error") is True:
+    if (
+        event.get("subtype") != "success"
+        or event.get("is_error") is not False
+        # Legacy streams omit the reasons. Reject any explicit conflict with
+        # the completed StructuredOutput call observed on 2.1.283.
+        or ("terminal_reason" in event and event["terminal_reason"] != "completed")
+        or ("stop_reason" in event and event["stop_reason"] != "tool_use")
+    ):
         return ""
     structured = event.get("structured_output")
-    if isinstance(structured, dict):
-        return json.dumps(structured, ensure_ascii=False)
-    return ""
+    if not isinstance(structured, dict):
+        return ""
+    schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
+    # This self-contained CLI schema has no $schema dialect for registry lookup.
+    contract = loads_strict(schema.read_bytes())
+    if not isinstance(contract, dict) or not Draft202012Validator(contract).is_valid(structured):
+        return ""
+    if not structured["answer_markdown"].strip() and structured["proposal"] is None:
+        return ""
+    return json.dumps(structured, ensure_ascii=False)
 
 
 def read_claude_events(
@@ -290,40 +322,57 @@ def read_claude_events(
     *,
     timeout: float = TURN_TIMEOUT,
 ) -> str:
-    """Parse ``--output-format stream-json`` and return the structured answer as JSON text.
+    """Require one initialized session and one successful, structured terminal.
 
-    The session id comes from the ``system``/``init`` event; every later event must carry the same
-    id. The answer is the final ``result`` event's ``structured_output``; a turn without one (an
-    error, or exhausted structured-output retries) returns ``""``, which the controller reports.
-    The ``result`` event is Claude Code's terminal event: a stream that ends without it is an
-    incomplete turn (``TURN_OUTCOME``, #115).
+    On 2.1.283 a refusal can have subtype success and exit 1. Keep the
+    outcome distinct from completion and retain any usage even on error.
+    No Bash output authenticates the executed program, so it supplies no citations.
     """
-    answer = ""
     session: str | None = None
-    finished = False
+    terminal: dict[str, object] | None = None
+    invalid = False
 
     def on_event(event: dict[str, object]) -> None:
-        nonlocal answer, session, finished
+        nonlocal session, terminal, invalid
         kind = event.get("type")
-        if kind == "system" and event.get("subtype") == "init" and session is None:
-            on_session(event.get("session_id"))
-            raw_session = event.get("session_id")
-            session = raw_session if isinstance(raw_session, str) else None
+        current = event.get("session_id")
+        if terminal is not None:
+            invalid = True
             return
-        if session is not None and "session_id" in event and event.get("session_id") != session:
-            on_session(event.get("session_id"))
-        if kind == "assistant":
-            _claude_progress(event)
         if kind == "result":
-            finished = True
+            terminal = event
             usage = reported_usage(event.get("usage"))
             if usage is not None:
                 TURN_USAGE.set(usage)
-            answer = _structured_answer(event)
+        if kind == "system" and event.get("subtype") == "init":
+            on_session(current)
+            if session is not None or not is_valid_claude_session_id(current):
+                invalid = True
+            else:
+                session = current
+            return
+        if session is not None and current != session:
+            invalid = True
+            on_session(current)
+        if kind in ("assistant", "user") and session is None:
+            invalid = True
+        if kind == "assistant":
+            _claude_progress(event)
 
     read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
-    TURN_OUTCOME.set(TURN_COMPLETED if finished else "Claude Code ended its output before its result event")
-    return answer
+    if terminal is None:
+        TURN_OUTCOME.set("Claude Code ended its output before its result event")
+    elif invalid or session is None:
+        TURN_OUTCOME.set("Claude Code returned an inconsistent session or event sequence")
+    elif terminal.get("stop_reason") == "refusal":
+        TURN_OUTCOME.set(_REFUSAL)
+    else:
+        answer = _structured_answer(terminal)
+        if answer:
+            TURN_OUTCOME.set(TURN_COMPLETED)
+            return answer
+        TURN_OUTCOME.set("Claude Code did not return a successful structured answer")
+    return ""
 
 
 def _claude_progress(event: dict[str, object]) -> None:
@@ -389,10 +438,12 @@ class ClaudeProvider:
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
+        study_prompt: bool = False,
     ) -> list[str]:
         return claude_argv(
             binary, root, session_id, schema_path, web,
             config=config, extra_read_roots=extra_read_roots, turn_scratch=turn_scratch,
+            study_prompt=study_prompt,
         )
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:
@@ -404,7 +455,15 @@ class ClaudeProvider:
         deadline: float,
         on_session: Callable[[object], None],
     ) -> str:
-        return read_claude_events(stdout, deadline, on_session)
+        answer = read_claude_events(stdout, deadline, on_session)
+        if TURN_OUTCOME.get() == _REFUSAL:
+            # The CLI exits nonzero, so the controller will only log a generic error.
+            # Let it reap the child normally. Never echo the refusal text or category.
+            print(
+                "LearningOS: Claude declined this request. Rephrase it or start a new chat with /use codex.",
+                flush=True,
+            )
+        return answer
 
     def normalize_answer(self, raw: str) -> tuple[str, object]:
         return normalize_structured_answer(raw)
