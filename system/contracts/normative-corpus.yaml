@@ -1434,6 +1434,18 @@ documents:
       material_span server and evidence-v1, independently of study sessions.
     amends: []
 
+  - path: system/adr/ADR-027-codex-research-navigation-2026-12-19.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Codex chat has opt-in research guidance. Research context can expose
+      ranked page alternatives from the same scoped material search.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

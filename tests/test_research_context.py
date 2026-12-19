@@ -753,3 +753,47 @@ def test_excluded_concepts_stay_unrequested_through_budget_overflow(world, monke
     assert answer["budget"]["overflow"] is True
     assert answer["concept_neighbourhood"] == {"requested": False}
     assert answer["budget"]["used_bytes"] == len(canonical_json_bytes(answer))
+
+
+def test_page_guide_is_ranked_scoped_and_budgeted(indexed_world):
+    def read(*extra):
+        data = _ok(_los(indexed_world, "research-context", "filler", "--page-guide",
+                        "--include", "passages", *extra))
+        validate_contract(ROOT, "research-context-v3.schema.json", data)
+        assert data["budget"]["used_bytes"] == len(canonical_json_bytes(data))
+        return data
+
+    answer = read("--budget-chars", "20000")
+    first, = answer["primary_material_passages"]["items"]
+    guide, = answer["page_guide"]
+    assert guide["rank"] == first["rank"] and first["page"] == 1
+    assert first["verified_material"] == MLE_PDF
+    assert [row["page"] for row in guide["alternatives"]] == [2, 3, 4]
+    assert guide["omitted"] == 6
+    for alt in guide["alternatives"]:
+        assert f"Filler page {alt['page']}" in alt["snippet"]
+        assert alt["pages"] == f"pdf p. {alt['page']}"
+    smaller = read("--budget-chars", str(answer["budget"]["used_bytes"] - 10))
+    row, = smaller["page_guide"]
+    assert row["omitted"] == 7 and len(row["alternatives"]) == 2
+    assert smaller["primary_material_passages"] == answer["primary_material_passages"]
+    assert read("--budget-chars", "1000")["page_guide"] == []
+    legacy = _ok(_los(indexed_world, "research-context", "filler", "--include", "passages"))
+    assert "page_guide" not in legacy and legacy["contract"] == "research-context-v2"
+    assert first["page"] == legacy["primary_material_passages"]["items"][0]["page"]
+    (indexed_world.parent / "materials" / MLE_PDF).write_bytes(b"changed")
+    assert read()["page_guide"] == []
+
+
+def test_page_guide_keeps_owner_boundaries(indexed_world, monkeypatch):
+    called = _spy_owners(monkeypatch)
+    data = _direct(indexed_world, page_guide=True, include=["concepts"])
+    validate_contract(ROOT, "research-context-v3.schema.json", data)
+    assert called == ["concepts"] and data["page_guide"] == []
+    assert data["primary_material_passages"]["requested"] is False
+    data = _direct(indexed_world, page_guide=True, source=SRC, mode="hybrid")
+    validate_contract(ROOT, "research-context-v3.schema.json", data)
+    bucket = data["primary_material_passages"]
+    assert bucket["retrieval_mode"] == "lexical-fallback"
+    assert all(SRC in hit["source_ids"] for hit in bucket["items"])
+    assert [g["rank"] for g in data["page_guide"]] == [h["rank"] for h in bucket["items"]]

@@ -32,6 +32,10 @@ Used by: none.
 - Admit a provider CLI only at a verified version, cached by (real path, mtime, size). Residual (H-05, #127): that is identity by stat, not cryptographic provenance, and the file is launched by path after the check; accepted because whoever can replace it can already edit Core. Pinning: `tests/test_obsidian_chat_providers.py`.
 - Confine the managed research MCP server and its descendants with an explicit Seatbelt read allowlist, scratch-only writes, no network and Python-only exec; refuse broad runtime read roots and any scratch directory overlapping protected data or containing hard links. Pinning: `tests/test_research_confinement.py`.
 
+### Codex research guidance
+
+- The opt-in `codex_research` setting and scoped `research-context --page-guide` projection are described in [ADR-027](../../adr/ADR-027-codex-research-navigation-2026-12-19.md). Pinning: `tests/test_obsidian_chat_sessions.py` and `tests/test_research_context.py`.
+
 ### Managed PDF reads
 
 - The opt-in macOS Codex chat setting `managed_pdf` uses the per-turn server and validated evidence-v1 response. See [configuration and delivery](../../adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md#configuration-and-delivery). The study broker keeps its separate session authority. Pinning: `tests/test_obsidian_chat_sessions.py`.

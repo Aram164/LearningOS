@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/research-context-v3",
+  "title": "Research context with ranked page navigation",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "status",
+    "query",
+    "snapshot_id",
+    "primary_material_passages",
+    "concept_neighbourhood",
+    "budget",
+    "next_commands",
+    "private_research_observations",
+    "canonical_notes_and_claims",
+    "coverage_note",
+    "page_guide"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/schema_version"
+    },
+    "contract": {
+      "const": "research-context-v3"
+    },
+    "status": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/status"
+    },
+    "query": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/query"
+    },
+    "snapshot_id": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/snapshot_id"
+    },
+    "primary_material_passages": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/primary_material_passages"
+    },
+    "concept_neighbourhood": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/concept_neighbourhood"
+    },
+    "budget": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/budget"
+    },
+    "next_commands": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/next_commands"
+    },
+    "private_research_observations": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/private_research_observations"
+    },
+    "canonical_notes_and_claims": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/canonical_notes_and_claims"
+    },
+    "coverage_note": {
+      "$ref": "https://learningos.local/schema/research-context-v2#/properties/coverage_note"
+    },
+    "page_guide": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Join rank to the primary passage for section, verified_material, sha256 and heuristic block attribution. Alternative pages are navigation, never evidence. Omitted counts other matched pages in that scanned group.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rank",
+          "alternatives",
+          "omitted"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "alternatives": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "page",
+                "pages",
+                "snippet",
+                "blocks"
+              ],
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "pages": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^pdf p[.] [1-9][0-9]*$"
+                },
+                "snippet": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "blocks": {
+                  "$ref": "https://learningos.local/schema/material-search.schema.json#/properties/hits/items/properties/blocks"
+                }
+              }
+            }
+          },
+          "omitted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

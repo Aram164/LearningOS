@@ -606,3 +606,11 @@ approvals:
     change: changed
     plan_ref: "outputs/2026-12-15-research-efficiency/phase4-review/PLAN-REVISED.md (RECE Phase 2c request schema)"
     pre_approved_by: "Aram 2026-12-15: explicit A11 approval for request_schemas.research.inspect.schema.json Phase 2 changes"
+  - key: cli.research-context
+    change: changed
+    plan_ref: "outputs/2026-12-19-codex-chat-optimization/PHASES.md (Phase 2, opt-in --page-guide)"
+    pre_approved_by: "Aram 2026-12-19: 'Implement the plan.' The plan explicitly names research-context --page-guide."
+  - key: request_schemas.research.context.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-19-codex-chat-optimization/PHASES.md (Phase 2, optional page_guide boolean)"
+    pre_approved_by: "Aram 2026-12-19: 'Implement the plan.' The plan specifies the --page-guide request and versioned response."

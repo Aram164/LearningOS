@@ -30,7 +30,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused
 from learning_os.domain.material_refs import unit_routes
@@ -715,6 +715,14 @@ class SearchHit:
         }
 
 
+class PageGuide(TypedDict):
+    """Additional pages of one ranked group, sharing its verified path and digest."""
+
+    rank: int
+    alternatives: list[dict[str, object]]
+    omitted: int
+
+
 @dataclass
 class SearchResult:
     status: str  # "ok" or "unavailable"
@@ -737,6 +745,8 @@ class SearchResult:
     # Internal to the request. Research context needs all registry owners of
     # each hit path, even when one exact-file owner supplies its bibliography.
     source_owners: dict[str, list[str]] = field(default_factory=dict)
+    # Research-only projection. Never changes the material-search wire format.
+    page_guide: list[PageGuide] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -2489,6 +2499,7 @@ def _query_hits(
     dense: list[DensePage],
     fusion: Fusion,
     bibliography: Mapping[str, BibliographicIdentity] | None = None,
+    page_guide: list[PageGuide] | None = None,
 ) -> tuple[bool, bool, list[dict[str, object]], str]:
     """Rank eligible pages, group by outline section, and page over groups.
 
@@ -2524,6 +2535,17 @@ def _query_hits(
         "SELECT snippet(material_fts, 0, '[', ']', ' … ', 20) "
         "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
     )
+
+    def snippet(candidate: _PageCandidate, *, plain: bool = False) -> str:
+        if candidate.rowid is None:
+            return candidate.dense.snippet if candidate.dense is not None else ""
+        sql = snippet_sql if not plain else (
+            "SELECT snippet(material_fts, 0, '', '', '', 20) "
+            "FROM material_fts WHERE material_fts MATCH ? AND rowid = ?;"
+        )
+        cur.execute(sql, (candidate.fts_expression, candidate.rowid))
+        row = cur.fetchone()
+        return str(row[0]) if row and row[0] is not None else ""
 
     block_terms = content_words(normalize_query_terms(clean_query))
     try:
@@ -2579,14 +2601,7 @@ def _query_hits(
             members = groups[group_key]
             best = members[0]
             sha, page_no = best.key
-            snippet_text = ""
-            if best.rowid is not None:
-                cur.execute(snippet_sql, (best.fts_expression, best.rowid))
-                snip_row = cur.fetchone()
-                if snip_row and snip_row[0] is not None:
-                    snippet_text = str(snip_row[0])
-            elif best.dense is not None:
-                snippet_text = best.dense.snippet
+            snippet_text = snippet(best, plain=page_guide is not None)
             doc_rec = reader.docs.get(sha)
             material_rel = (
                 (preferred_paths or {}).get(sha)
@@ -2641,6 +2656,22 @@ def _query_hits(
                 channels=best.channels,
             )
             hits.append(hit.to_dict())
+            if page_guide is not None:
+                # The public matched-page list is sorted by page number. Only the
+                # group members here still preserve the original retrieval rank.
+                alternatives: list[dict[str, object]] = [
+                    {
+                        "page": other.page_no,
+                        "pages": f"pdf p. {other.page_no}" if reference else None,
+                        "snippet": snippet(other, plain=True)[:300],
+                        "blocks": hit_blocks(reader.page_blocks(sha, other.page_no), block_terms),
+                    }
+                    for other in members[1:4]
+                ]
+                page_guide.append(PageGuide(
+                    rank=rank_idx, alternatives=alternatives,
+                    omitted=len(members) - 1 - len(alternatives),
+                ))
         return has_more, scan_truncated, hits, grouping_digest
     except sqlite3.DatabaseError as exc:
         if budget_exceeded:
@@ -2671,6 +2702,7 @@ def execute_search(
     *,
     mode: RetrievalMode | None = None,
     fusion: Fusion | None = None,
+    page_guide: bool = False,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -2859,6 +2891,7 @@ def execute_search(
             scope_complete=scope_complete,
         )
 
+        guide: list[PageGuide] = []
         if allowed_shas is not None and not allowed_shas:
             has_more = False
             scan_truncated = False
@@ -2887,6 +2920,7 @@ def execute_search(
                     dense=dense,
                     fusion=fusion,
                     bibliography=bibliography,
+                    page_guide=guide if page_guide else None,
                 )
             except GenerationError as err:
                 return SearchResult(
@@ -2918,6 +2952,7 @@ def execute_search(
             retrieval_mode=retrieval_mode,
             semantic_index_status=semantic_status,
             semantic=semantic if requested_mode != "lexical" else None,
+            page_guide=guide,
             source_owners={
                 path: [source_id for source_id, _ in source_claims[path]]
                 for path in {str(hit["material"]) for hit in hits}

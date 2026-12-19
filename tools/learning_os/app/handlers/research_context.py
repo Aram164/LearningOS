@@ -29,6 +29,7 @@ from learning_os.store.materials.research_store import (
 )
 from learning_os.store.materials.search_index import (
     MAX_QUERY_TERMS,
+    PageGuide,
     RetrievalMode,
     content_words,
     execute_search,
@@ -46,6 +47,7 @@ _CONDITIONS_BYTES = 600
 QUALIFIED_UNIT_BYTES = 2500
 CONTRACT_V1 = "research-context-v1"
 CONTRACT_V2 = "research-context-v2"
+CONTRACT_V3 = "research-context-v3"
 # RECE 2a: the retrieval owners a v2 request may select; an unselected owner never runs.
 CATEGORIES = ("passages", "observations", "claims", "concepts")
 _DENIED_SITE = "research.context.workspace-not-delegated"
@@ -87,6 +89,7 @@ class ResearchContextRequest(TypedDict):
     concept: str | None
     mode: RetrievalMode | None
     qualified: bool
+    page_guide: bool
     include: frozenset[str]
 
 
@@ -153,6 +156,7 @@ def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
             exit_code=2,
         )
     include = _parse_include(req.get("include"))
+    page_guide = req.get("page_guide", False) is True
     return ResearchContextRequest(
         query=query,
         budget_chars=budget,
@@ -161,7 +165,8 @@ def _parse_request(req: dict[str, object]) -> ResearchContextRequest:
         workspace=_optional_str(req, "workspace"),
         concept=_optional_str(req, "concept"),
         mode=mode,
-        qualified=bool(req.get("qualified", False)) or include is not None,
+        qualified=bool(req.get("qualified", False)) or include is not None or page_guide,
+        page_guide=page_guide,
         include=include if include is not None else frozenset(CATEGORIES),
     )
 
@@ -209,11 +214,14 @@ def _passage_follow_up(reference: Mapping[str, object]) -> str:
 
 def _passages(
     ctx: OpContext, repo: Repo, query: str, unit: str | None, source: str | None,
-    mode: RetrievalMode | None,
+    mode: RetrievalMode | None, guide: list[PageGuide] | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     result = execute_search(
         ctx.root, query, limit=_LIMIT, unit_id=unit, repo=repo, source_id=source, mode=mode,
+        page_guide=guide is not None,
     )
+    if guide is not None:
+        guide.extend(result.page_guide)
     answer = result.to_dict()
     items: list[dict[str, object]] = []
     for hit in result.hits:
@@ -408,7 +416,10 @@ def _apply_budget(
     graph: Neighbourhood | None,
     limit: int,
     qualified: bool = False,
+    guide: list[PageGuide] | None = None,
 ) -> None:
+    if guide is not None:
+        payload["page_guide"] = guide
     ordered = {"claims": claims, "observations": private, "passages": passages}
     omitted = {**dict.fromkeys(ordered, 0), "neighbourhood_nodes": 0}
     budget: dict[str, object] = {"limit_bytes": limit, "used_bytes": 0, "overflow": False, "omitted": omitted}
@@ -425,9 +436,19 @@ def _apply_budget(
         payload["next_commands"] = list(dict.fromkeys(commands))[:5]
         if _measure(payload, budget) <= limit:
             return
+        if guide:
+            # Drop weaker alternatives before removing any complete evidence.
+            # Ties go to the last group, preserving the highest ranked hits.
+            group = max(reversed(guide), key=lambda row: len(row["alternatives"]))
+            if group["alternatives"]:
+                group["alternatives"].pop()
+                group["omitted"] += 1
+                continue
         largest = max(ordered, key=lambda bucket: len(ordered[bucket]))
         if ordered[largest]:
             ordered[largest].pop()
+            if largest == "passages" and guide:
+                guide.pop()
             omitted[largest] += 1
         elif graph is not None and graph.paths:
             removed = graph.nodes.pop()["concept_id"]
@@ -479,8 +500,9 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
     qualified = request["qualified"]
     include = request["include"]
     unrequested: dict[str, object] = {"requested": False, "items": []}
+    guide: list[PageGuide] | None = [] if request["page_guide"] else None
     primary, passages = (
-        _passages(ctx, repo, query, unit, source, request["mode"]) if "passages" in include
+        _passages(ctx, repo, query, unit, source, request["mode"], guide) if "passages" in include
         else (dict(unrequested), []))
     private, observation_items = (
         _observations(ctx, repo, terms, allowed_workspaces, workspace, qualified) if "observations" in include
@@ -494,7 +516,7 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         graph = neighbourhood(repo.relations, seeds)
     payload = {
         "schema_version": 1,
-        "contract": CONTRACT_V2 if qualified else CONTRACT_V1,
+        "contract": CONTRACT_V3 if guide is not None else CONTRACT_V2 if qualified else CONTRACT_V1,
         "status": "ok",
         "query": query,
         "snapshot_id": ctx.snapshot_id(),
@@ -503,5 +525,5 @@ def research_context(ctx: OpContext, req: dict[str, object]) -> Result:
         "canonical_notes_and_claims": canonical,
         "coverage_note": COVERAGE_NOTE_V2 if qualified else COVERAGE_NOTE,
     }
-    _apply_budget(payload, passages, observation_items, claims, graph, budget, qualified)
+    _apply_budget(payload, passages, observation_items, claims, graph, budget, qualified, guide)
     return Result(payload)
