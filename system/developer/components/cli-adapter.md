@@ -35,6 +35,7 @@ Used by: none.
 ### Codex research guidance
 
 - The opt-in `codex_research` setting and scoped `research-context --page-guide` projection are described in [ADR-027](../../adr/ADR-027-codex-research-navigation-2026-12-19.md). Pinning: `tests/test_obsidian_chat_sessions.py` and `tests/test_research_context.py`.
+- `obsidian_chat_citations.py::resolve_citations` is the pure shared citation boundary: it verifies recognized inline Markdown citation destinations against controller-supplied `(digest, page)` identities, rewrites only eligible destinations to canonical `material_open_url` links, keeps labels, marks recognized-but-unresolved references `page not verified`, and leaves code, quotes, images, comments, ordinary URLs and unsupported syntax unchanged. Pinning: `tests/test_obsidian_chat_citations.py`.
 
 ### Managed PDF reads
 
@@ -52,6 +53,7 @@ Used by: none.
 - `tests/test_research_executor.py`
 - `tests/test_research_tool_server.py`
 - `tests/test_obsidian_chat_sessions.py`
+- `tests/test_obsidian_chat_citations.py`
 
 Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 
