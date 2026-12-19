@@ -3,7 +3,8 @@
 
 Environment: FAKE_CLAUDE_LOG (required), FAKE_CLAUDE_SESSION (the id a first turn reports),
 FAKE_CLAUDE_REPORT_SESSION (force the id every turn reports), FAKE_CLAUDE_ANSWER (answer markdown),
-FAKE_CLAUDE_EXIT. Reported usage covers this run only, as Claude Code's `result.usage` does.
+FAKE_CLAUDE_EXIT. Optional FAKE_CLAUDE_HISTORY replays native blocks without running commands.
+FAKE_CLAUDE_TERMINAL overrides fields on the final result. Reported usage covers this run only, as Claude Code's `result.usage` does.
 """
 
 import json
@@ -48,6 +49,10 @@ events = [
      "usage": {"input_tokens": 120, "cache_read_input_tokens": 64, "output_tokens": 9,
                "service_tier": "standard", "cache_creation": {"ephemeral_5m_input_tokens": 0}}},
 ]
+events[1:1] = json.loads(os.environ.get("FAKE_CLAUDE_HISTORY", "[]"))
+events[-1].update(json.loads(os.environ.get("FAKE_CLAUDE_TERMINAL", "{}")))
+if os.environ.get("FAKE_CLAUDE_NO_RESULT"):
+    events.pop()
 for event in events:
     print(json.dumps(event), flush=True)
 raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
