@@ -350,6 +350,7 @@ class ChatConfig:
     #: RECE Phase 5: activity lines while a turn runs; v2 ``"progress": false`` turns them off.
     progress: bool = True
     managed_pdf: bool = False
+    codex_research: bool = False
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -394,11 +395,15 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 "providers",
                 "progress",
                 "managed_pdf",
+                "codex_research",
             }:
                 raise ValueError("invalid v2 chat configuration")
             managed_pdf = config.get("managed_pdf", False)
             if not isinstance(managed_pdf, bool):
                 raise ValueError("invalid managed_pdf flag")
+            codex_research = config.get("codex_research", False)
+            if not isinstance(codex_research, bool):
+                raise ValueError("invalid codex_research flag")
             progress = config.get("progress", True)
             if not isinstance(progress, bool):
                 raise ValueError("invalid progress flag")
@@ -412,6 +417,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 providers=providers,
                 progress=progress,
                 managed_pdf=managed_pdf,
+                codex_research=codex_research,
             )
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
@@ -456,10 +462,16 @@ def render_brief(root: Path, inputs: dict[str, str]) -> str:
     inputs = {
         "pdf": '`los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).'
     } | inputs
+    routes = "obsidian_chat_navigation.md" if inputs.get("research") else "obsidian_chat_routes.md"
+    inputs["routes"] = Path(__file__).with_name(routes).read_text(encoding="utf-8").format(pdf=inputs["pdf"])
     los = shlex.quote(str(root / ".venv/bin/los"))
     brief = template.format(los=los, **inputs)
     if len(brief.encode()) > 4096:
-        brief = template.format(los=los, **(inputs | {"preflight": "", "scope": inputs["scope"][:400]}))
+        # Bound the fallback in UTF-8 bytes even for CJK filenames. Keep all fixed instructions.
+        fixed = template.format(los=los, **(inputs | {"preflight": "", "scope": ""}))
+        room = max(0, 4096 - len(fixed.encode()))
+        scope = inputs["scope"][:400].encode()[:room].decode(errors="ignore")
+        brief = template.format(los=los, **(inputs | {"preflight": "", "scope": scope}))
     if len(brief.encode()) > 4096:
         raise ChatRefusal("The operational brief is too large for this vault path.")
     return brief
@@ -1176,6 +1188,8 @@ def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: Chat
     config_error = settings.error
     if settings.managed_pdf and provider == "codex":
         config_lines = ("- PDF route configured: material_span (evidence-v1, cap 8)",)
+    if settings.codex_research and provider == "codex":
+        config_lines += ("- Codex research guidance: on",)
     if config_error is not None:
         config_lines = (f"- Chat configuration: refused, so model turns are refused until it is fixed: "
                         f"{config_error}",)
@@ -1314,6 +1328,8 @@ def handle_chat(
             preflight = reconciled_note + projection_preflight(root, scope, env)
             chat_event(state_dir, request.key, "preflight_ms", str(round((time.monotonic() - began) * 1000)))
             inputs = _brief_inputs(scope, request.context.active_file_path, web, preflight)
+            if chat_config.codex_research and active_provider.name == "codex":
+                inputs["research"] = "1"
             managed_pdf = chat_config.managed_pdf and active_provider.name == "codex"
             if managed_pdf:
                 inputs["pdf"] = (
@@ -1321,8 +1337,8 @@ def handle_chat(
                     'material or unit and route, and pages "pdf p. N".'
                 )
             # Switching the route must also replace the directions on a resumed thread.
-            if chat.last_brief_inputs is None or chat.last_brief_inputs.get("pdf") != inputs.get(
-                "pdf"
+            if chat.last_brief_inputs is None or any(
+                chat.last_brief_inputs.get(key) != inputs.get(key) for key in ("pdf", "research")
             ):
                 context = render_brief(root, inputs)
             else:

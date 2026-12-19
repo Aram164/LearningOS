@@ -534,3 +534,33 @@ def test_unremovable_scratch_still_releases_the_research_view(vault, tmp_path, m
     assert len(released) == 1
     leaf = released[0]
     assert not leaf.exists() and not (leaf.parent / f"{leaf.name}.owner").exists()
+
+
+def test_research_guidance_is_opt_in_and_replaced_on_resume(vault, standin, monkeypatch):
+    invoke, log, state = standin
+    request = _request(vault)
+    assert invoke(request).returncode == 0
+    config = state / "config.json"
+    for enabled in (True, True, False):
+        config.write_text(json.dumps({"schema": "learningos-chat-config/2", "codex_research": enabled}))
+        response = invoke(_request(vault, request.chat_id, resume=True))
+        assert response.returncode == 0, response.stderr
+    native, enabled_call, unchanged, restored = _calls(log)
+    assert native["prompt"] == restored["prompt"]
+    assert "los related" not in native["prompt"] + unchanged["prompt"]
+    for token in ("los related", "los material-context", "--type note --content",
+                  "1000..20000", "German", "statement.truncated", "diagnostics", "two rounds"):
+        assert token in enabled_call["prompt"]
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    for schema, value in [(1, True), (2, 1), (2, "false")]:
+        config.write_text(json.dumps({"schema": f"learningos-chat-config/{schema}", "codex_research": value}))
+        assert obsidian_chat.load_chat_config(state).error
+
+
+def test_research_guidance_fits_long_vault_path():
+    root = Path("/" + "d" * 203) / "LearningOS" / "repository"
+    inputs = {"scope": "界" * 420, "web": "Web search is OFF.", "preflight": "long" * 60,
+              "research": "1"}
+    brief = render_brief(root, inputs)
+    assert len(brief.encode()) <= 4096
+    assert "los related" in brief and "research.capture" in brief and "explicitly approves" in brief
