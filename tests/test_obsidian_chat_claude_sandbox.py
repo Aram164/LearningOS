@@ -352,6 +352,53 @@ def test_study_prompt_on_first_turn_and_resume(
     assert not (tmp_path / "HOOK-RAN").exists()
 
 
+def _controller_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2", "provider": "claude",
+        "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"}},
+    }))
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    return state
+
+
+def test_controller_delivers_claude_scope_and_preflight_on_first_turn_and_resume(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Check actual model requests so a future prompt switch cannot discard the dynamic brief."""
+    from learning_os.adapters import obsidian_chat
+    from learning_os.adapters.obsidian_chat_core import ChatContext, ChatRequest
+
+    root = _world(mini_repo, tmp_path, monkeypatch)["root"]
+    _controller_state(tmp_path, monkeypatch)
+    env = claude._base_env()
+    notices = iter(("PRECHECK-ALPHA", "PRECHECK-BETA"))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *_: next(notices))
+    unit = "curriculum/modules/module-demo/units/unit-demo-l01"
+    paths = (unit + "/stages/stage-demo/notes.md", unit + "/other.md")
+    with stub_messages_api([{"tool": "StructuredOutput", "input": ANSWER}] * 2) as (port, log):
+        monkeypatch.setattr(claude, "_base_env", lambda: env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"})
+        for i, path in enumerate(paths):
+            # Unchanged text is deliberately resent even with a different note path.
+            context = ChatContext(root, path, "NOTE-CANARY", f"SELECTION-{i}", None)
+            req = ChatRequest("chat-u7-claude", bool(i), "0" * 16, f"QUESTION-{i}", context)
+            assert obsidian_chat.handle_chat(root, req, claude.claude_binary) == 0
+
+    first, resumed = [entry["body"] for entry in log.requests if entry["main_loop"]]
+    for i, body in enumerate((first, resumed)):
+        assert "Web search is OFF" in json.dumps(body["messages"])
+        current = [m for m in body["messages"] if m["role"] == "user"][-1]
+        text = json.dumps(current["content"])
+        for value in (paths[i], "module-demo, unit-demo-l01", "NOTE-CANARY",
+                      f"SELECTION-{i}", f"QUESTION-{i}", ("PRECHECK-ALPHA", "PRECHECK-BETA")[i]):
+            assert value in text
+        assert ("stage-demo" in text) == (i == 0)
+        assert ("PRECHECK-ALPHA" in text) == (i == 0)
+        assert TOKEN not in json.dumps(body)
+    assert "QUESTION-0" in json.dumps(resumed["messages"])
+
+
 def test_real_cli_refusal_reports_one_line_and_keeps_failed_usage(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -362,13 +409,7 @@ def test_real_cli_refusal_reports_one_line_and_keeps_failed_usage(
 
     paths = _world(mini_repo, tmp_path, monkeypatch)
     root = paths["root"]
-    state = tmp_path / "chat-state"
-    state.mkdir(mode=0o700)
-    (state / "config.json").write_text(json.dumps({
-        "schema": "learningos-chat-config/2", "provider": "claude",
-        "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"}},
-    }))
-    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    state = _controller_state(tmp_path, monkeypatch)
     encode = claude_stub_api._sse
 
     def refusal(event: str, data: dict) -> bytes:

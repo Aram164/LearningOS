@@ -30,6 +30,14 @@ py-modules = ["los"]
 where = ["tools"]
 include = ["learning_os*"]
 
+[tool.setuptools.package-data]
+"learning_os.adapters" = [
+  "obsidian_chat_claude_system.md",
+  "obsidian_chat_brief.md",
+  "obsidian_chat_answer.schema.json",
+  "obsidian_chat_proposals/*.schema.json",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["tools"]
 testpaths = ["tests"]
