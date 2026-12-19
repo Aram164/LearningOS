@@ -631,9 +631,10 @@ def test_codex_turns_refuse_unverified_executables(tmp_path):
         codex_env,
     )
 
-    assert CODEX_VERIFIED_VERSIONS == frozenset({"0.177.4"})
-    env = codex_env(str(_version_stub(tmp_path, "codex-cli 0.177.4")))
-    assert set(env) >= {"HOME", "PATH"}
+    assert CODEX_VERIFIED_VERSIONS == frozenset({"0.177.4", "0.179.0"})
+    for version in CODEX_VERIFIED_VERSIONS:
+        env = codex_env(str(_version_stub(tmp_path, f"codex-cli {version}")))
+        assert set(env) >= {"HOME", "PATH"}
     for output, code, refusal in (
         ("codex-cli 0.178.0", 0, "Codex 0.178.0 is not verified"),
         ("codex 0.177.4", 0, "did not report its version"),

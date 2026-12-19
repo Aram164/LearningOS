@@ -230,7 +230,8 @@ def load_codex_config(root: Path) -> ProviderConfig:
 #: S-5/S-6 and the D-14 effect test (``tests/test_obsidian_chat_security.py``) ran on 0.177.4.
 #: A Codex upgrade can change what those flags mean under an unchanged Core commit, so other
 #: builds are refused for model turns until that test passes on them and they join this set.
-CODEX_VERIFIED_VERSIONS = frozenset({"0.177.4"})
+#: D-14, research-view confinement and git/semantic effects passed on 0.179.0 (macOS).
+CODEX_VERIFIED_VERSIONS = frozenset({"0.177.4", "0.179.0"})
 _CODEX_VERSION_CACHE: dict[tuple[str, int, int], str] = {}
 
 
