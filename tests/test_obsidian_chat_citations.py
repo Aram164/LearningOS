@@ -883,6 +883,501 @@ def test_second_pass_is_identical_and_results_are_deterministic() -> None:
     assert again == first
 
 
+def test_review_unresolved_inner_does_not_activate_outer_citation() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})]({alias(ALIAS_A, 3)})"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    expected = (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})]({alias(ALIAS_A, 3)})"
+    )
+    assert result.rendered == expected
+    assert result.resolved == 0
+    assert result.unverified == 1
+    assert result.reasons == ("unknown_page",)
+
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+    assert again.resolved == 0
+    assert again.unverified == 0
+    assert again.reasons == ()
+
+
+def test_review_unresolved_inner_does_not_activate_unauthorized_outer() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})]({alias(ALIAS_A, 98)})"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    expected = (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})]({alias(ALIAS_A, 98)})"
+    )
+    assert result.rendered == expected
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+    assert again.unverified == 0
+
+
+def test_review_unresolved_inner_does_not_activate_outer_ordinary_link() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})](https://example.com/x)"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    expected = (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})](https://example.com/x)"
+    )
+    assert result.rendered == expected
+    assert result.resolved == 0
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+    assert again.resolved == 0
+    assert again.unverified == 0
+
+
+def test_review_unresolved_inner_does_not_activate_outer_reference_link() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})][ref]\n"
+        "\n"
+        "[ref]: https://example.com/ref\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    expected = (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})][ref]\n"
+        "\n"
+        "[ref]: https://example.com/ref\n"
+    )
+    assert result.rendered == expected
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+    assert again.unverified == 0
+
+
+def test_review_multiple_enclosing_inactive_links_are_neutralized() -> None:
+    markdown = (
+        f"[A [B [Inner]({alias(ALIAS_A, 99)})]({alias(ALIAS_A, 3)})]"
+        "(https://example.com/outer)"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    expected = (
+        f"\\[A \\[B Inner ({NOT_VERIFIED_LABEL})]({alias(ALIAS_A, 3)})]"
+        "(https://example.com/outer)"
+    )
+    assert result.rendered == expected
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+    assert again.unverified == 0
+
+
+def test_review_unmatched_enclosing_bracket_is_left_unchanged() -> None:
+    markdown = f"[unmatched [p]({alias(ALIAS_A, 99)})"
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == f"[unmatched p ({NOT_VERIFIED_LABEL})"
+    assert result.unverified == 1
+
+
+def test_review_image_description_with_citation_is_unchanged() -> None:
+    for destination in (alias(ALIAS_A, 3), alias(ALIAS_A, 99)):
+        markdown = (
+            f"![Figure [Inner]({destination})](https://example.com/figure.png)"
+        )
+        result = resolve(markdown, current={(DIGEST_A, 3)})
+
+        assert result.rendered == markdown
+        assert result.resolved == 0
+        assert result.unverified == 0
+        assert result.reasons == ()
+
+
+@pytest.mark.parametrize(
+    ("opening", "indent", "closing"),
+    [
+        ("- ```text", "  ", "  ```"),
+        ("* ~~~text", "  ", "  ~~~"),
+        ("1. ```text", "   ", "   ```"),
+        ("1) ~~~text", "   ", "   ~~~"),
+        ("- - ```text", "    ", "    ```"),
+        ("  1. ~~~text", "     ", "     ~~~"),
+    ],
+)
+def test_review_fenced_code_inside_list_item_is_unchanged(
+    opening: str, indent: str, closing: str
+) -> None:
+    markdown = (
+        f"{opening}\n"
+        f"{indent}[Example]({alias(ALIAS_A, 3)})\n"
+        f"{closing}\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == markdown
+    assert result.resolved == 0
+    assert result.unverified == 0
+    assert result.reasons == ()
+
+
+def test_review_unclosed_list_fence_stops_before_unindented_text() -> None:
+    markdown = (
+        "- ```text\n"
+        f"  [inside]({alias(ALIAS_A, 3)})\n"
+        f"After [real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        "- ```text\n"
+        f"  [inside]({alias(ALIAS_A, 3)})\n"
+        f"After [real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_lazy_blockquote_continuation_is_unchanged() -> None:
+    markdown = (
+        "> This is a quoted example.\n"
+        f"[Example]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"Answered [real]({alias(ALIAS_A, 3)}).\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        "> This is a quoted example.\n"
+        f"[Example]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"Answered [real]({full(DIGEST_A, 3)}).\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+    assert result.reasons == ()
+
+
+def test_review_nested_lazy_blockquote_continuation_is_unchanged() -> None:
+    markdown = (
+        f"> > Nested [quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [continuation]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"> > Nested [quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [continuation]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_lazy_blockquote_ends_at_interrupting_block() -> None:
+    markdown = (
+        "> Quoted line\n"
+        f"lazy [continuation]({alias(ALIAS_A, 3)})\n"
+        f"# Heading [real]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"After [real2]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        "> Quoted line\n"
+        f"lazy [continuation]({alias(ALIAS_A, 3)})\n"
+        f"# Heading [real]({full(DIGEST_A, 3)})\n"
+        "\n"
+        f"After [real2]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 2
+    assert result.unverified == 0
+
+
+def test_review_blockquote_fence_and_indented_code_do_not_take_lazy_lines() -> None:
+    markdown = (
+        "> ```text\n"
+        f"outside [real]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        ">     code\n"
+        f"also [real2]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        "> ```text\n"
+        f"outside [real]({full(DIGEST_A, 3)})\n"
+        "\n"
+        ">     code\n"
+        f"also [real2]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 2
+    assert result.unverified == 0
+
+
+@pytest.mark.parametrize(
+    ("opening", "indent", "closing"),
+    [
+        ("- item\n  ```text", "  ", "  ```"),
+        ("- item\n    ~~~text", "    ", "    ~~~"),
+        ("1. item\n   ```text", "   ", "   ```"),
+        ("- item\n  - ```text", "    ", "    ```"),
+    ],
+)
+def test_review_list_fence_on_continuation_line_is_unchanged(
+    opening: str, indent: str, closing: str
+) -> None:
+    markdown = (
+        f"{opening}\n"
+        f"{indent}[Example]({alias(ALIAS_A, 3)})\n"
+        f"{closing}\n"
+        f"After [real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"{opening}\n"
+        f"{indent}[Example]({alias(ALIAS_A, 3)})\n"
+        f"{closing}\n"
+        f"After [real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_unclosed_continuation_fence_ends_with_list_item() -> None:
+    for opening, content_indent in (
+        ("  ```text", "  "),
+        ("    ~~~text", "  "),
+    ):
+        markdown = (
+            f"- item\n"
+            f"{opening}\n"
+            f"{content_indent}[inside]({alias(ALIAS_A, 3)})\n"
+            f"After [real]({alias(ALIAS_A, 3)})\n"
+        )
+        result = resolve(markdown, current={(DIGEST_A, 3)})
+
+        assert result.rendered == (
+            "- item\n"
+            f"{opening}\n"
+            f"{content_indent}[inside]({alias(ALIAS_A, 3)})\n"
+            f"After [real]({full(DIGEST_A, 3)})\n"
+        )
+        assert result.resolved == 1
+        assert result.unverified == 0
+
+
+def test_review_blockquote_fence_paragraph_takes_lazy_continuation() -> None:
+    markdown = (
+        "> ```text\n"
+        "> code\n"
+        "> ```\n"
+        f"> Quoted [still quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        "> ```text\n"
+        "> code\n"
+        "> ```\n"
+        f"> Quoted [still quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_lazy_blockquote_stops_after_empty_list_item() -> None:
+    for marker in ("-", "*", "1.", "1)"):
+        markdown = (
+            f"> {marker}\n"
+            f"lazy [outside]({alias(ALIAS_A, 3)})\n"
+        )
+        result = resolve(markdown, current={(DIGEST_A, 3)})
+
+        assert result.rendered == (
+            f"> {marker}\n"
+            f"lazy [outside]({full(DIGEST_A, 3)})\n"
+        )
+        assert result.resolved == 1
+        assert result.unverified == 0
+
+
+def test_review_blockquote_list_item_paragraph_keeps_lazy_line() -> None:
+    markdown = (
+        f"> - item [quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"> - item [quoted]({alias(ALIAS_A, 3)})\n"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_unresolved_inner_does_not_expose_shortcut_reference() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})]\n"
+        "\n"
+        f"[Outer Inner ({NOT_VERIFIED_LABEL})]: https://example.com/ref\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})]\n"
+        "\n"
+        f"[Outer Inner ({NOT_VERIFIED_LABEL})]: https://example.com/ref\n"
+    )
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+
+
+def test_review_unresolved_inner_does_not_expose_collapsed_reference() -> None:
+    markdown = (
+        f"[Outer [Inner]({alias(ALIAS_A, 99)})][]\n"
+        "\n"
+        f"[Outer Inner ({NOT_VERIFIED_LABEL})]: https://example.com/ref\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"\\[Outer Inner ({NOT_VERIFIED_LABEL})][]\n"
+        "\n"
+        f"[Outer Inner ({NOT_VERIFIED_LABEL})]: https://example.com/ref\n"
+    )
+    assert result.unverified == 1
+    again = resolve(result.rendered, current={(DIGEST_A, 3)})
+    assert again.rendered == result.rendered
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "> a\n>     code\n",
+        "> - item\n>       code\n",
+    ],
+)
+def test_review_blockquote_indented_continuation_keeps_lazy_line_quoted(
+    quote: str,
+) -> None:
+    markdown = (
+        f"{quote}"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"{quote}"
+        f"lazy [quoted too]({alias(ALIAS_A, 3)})\n"
+        "\n"
+        f"[real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
+def test_review_ordered_start_after_paragraph_does_not_create_a_list() -> None:
+    markdown = (
+        f"Paragraph [first]({alias(ALIAS_A, 3)})\n"
+        "2. item\n"
+        "   ```text\n"
+        f"   [inside]({alias(ALIAS_A, 3)})\n"
+        "```\n"
+        f"After [last]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"Paragraph [first]({full(DIGEST_A, 3)})\n"
+        "2. item\n"
+        "   ```text\n"
+        f"   [inside]({alias(ALIAS_A, 3)})\n"
+        "```\n"
+        f"After [last]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 2
+    assert result.unverified == 0
+
+
+@pytest.mark.parametrize(
+    ("opening", "second", "continuation_indent"),
+    [
+        ("1. item", "2. next", "   "),
+        ("- item", "2. next", "   "),
+        ("- item", "- next", "  "),
+    ],
+)
+def test_review_sibling_list_item_fence_stops_before_unindented_text(
+    opening: str, second: str, continuation_indent: str
+) -> None:
+    markdown = (
+        f"{opening} [first]({alias(ALIAS_A, 3)})\n"
+        f"{second} [second]({alias(ALIAS_A, 3)})\n"
+        f"{continuation_indent}```text\n"
+        f"{continuation_indent}[inside]({alias(ALIAS_A, 3)})\n"
+        f"After [last]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"{opening} [first]({full(DIGEST_A, 3)})\n"
+        f"{second} [second]({full(DIGEST_A, 3)})\n"
+        f"{continuation_indent}```text\n"
+        f"{continuation_indent}[inside]({alias(ALIAS_A, 3)})\n"
+        f"After [last]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 3
+    assert result.unverified == 0
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        "-     ",
+        "1.     ",
+        "- -     ",
+    ],
+)
+def test_review_indented_code_inside_list_item_is_unchanged(
+    opening: str,
+) -> None:
+    markdown = (
+        f"{opening}[code]({alias(ALIAS_A, 3)})\n"
+        f"After [real]({alias(ALIAS_A, 3)})\n"
+    )
+    result = resolve(markdown, current={(DIGEST_A, 3)})
+
+    assert result.rendered == (
+        f"{opening}[code]({alias(ALIAS_A, 3)})\n"
+        f"After [real]({full(DIGEST_A, 3)})\n"
+    )
+    assert result.resolved == 1
+    assert result.unverified == 0
+
+
 def test_inputs_are_not_mutated_and_mutable_sets_are_accepted() -> None:
     current = {(DIGEST_A, 3)}
     prior = {(DIGEST_B, 2)}
