@@ -343,8 +343,13 @@ class ExecutionOutcome:
         }
 
 
-def _corresponds(result: dict[str, object], request: MaterialSpanRequest) -> bool:
-    """Check identity and selection, preserving legitimate unreadable or clipped PDFs."""
+def result_corresponds(result: dict[str, object], request: MaterialSpanRequest) -> bool:
+    """Check identity and selection, preserving legitimate unreadable or clipped PDFs.
+
+    The chat's citation evidence reuses this check on the result a Codex event
+    carries, so it asks the same questions the executor asked before replying.
+    It does not establish delivery: clipped and unreadable pages still pass.
+    """
     if (result.get("material"), result.get("unit_id"), result.get("route_id")) != (
         request.material,
         request.unit,
@@ -572,7 +577,7 @@ class ResearchExecutor:
             validate_contract(self.core_root, schema_name, parsed)
         except ContractValidationError:
             return None, FailureKind.CONTRACT_MISMATCH, schema_name
-        if not _corresponds(parsed, request):
+        if not result_corresponds(parsed, request):
             return None, FailureKind.CONTRACT_MISMATCH, schema_name
         return cast("dict[str, object]", parsed), None, None
 

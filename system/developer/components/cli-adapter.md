@@ -40,6 +40,7 @@ Used by: none.
 ### Managed PDF reads
 
 - The opt-in macOS Codex chat setting `managed_pdf` uses the per-turn server and validated evidence-v1 response. See [configuration and delivery](../../adr/ADR-026-managed-chat-pdf-reads-2026-12-18.md#configuration-and-delivery). The study broker keeps its separate session authority. Pinning: `tests/test_obsidian_chat_sessions.py`.
+- With both settings on and a probed Codex build (`CODEX_EVIDENCE_VERSIONS`), `obsidian_chat_evidence.py::ManagedReadCollector` pairs this turn's started and completed `material_span` items by id and arguments, admits a completed item only as one validated evidence-v1 text that corresponds to its request, and supplies the pages it delivered in full; anything else supplies none, and a turn it cannot follow is unchecked. The controller resolves the decoded answer once, after decoding and before printing. A completed item proves the server's reply reached Codex, not the model's context. Pinning: `tests/test_obsidian_chat_evidence.py`.
 
 ## Pinning tests
 
@@ -54,6 +55,7 @@ Used by: none.
 - `tests/test_research_tool_server.py`
 - `tests/test_obsidian_chat_sessions.py`
 - `tests/test_obsidian_chat_citations.py`
+- `tests/test_obsidian_chat_evidence.py`
 
 Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 
@@ -63,7 +65,7 @@ Boundary regression corpus (#127): one deterministic refusal per trust boundary.
 - Strict JSON and budgets: `tests/test_study_broker.py::test_ingress_refuses_duplicate_key_requests`, `tests/test_obsidian_chat_security.py::test_private_artifact_reads_are_bounded`
 - Turn outcome: `tests/test_obsidian_chat_status.py::test_brief_advances_only_on_a_completed_turn_with_an_answer`
 - Process groups: `tests/test_study_launch.py::test_descendants_end_when_the_launcher_child_exits_first`, `tests/test_obsidian_chat_security.py::test_legacy_model_turn_ends_descendants_and_bounds_output`
-- Token and confinement on the admitted builds (macOS CI): `tests/test_claude_token_delivery.py::test_study_tool_children_cannot_read_the_token_from_claude`, `tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots`
+- Token and confinement on the admitted builds (macOS CI): `tests/test_claude_token_delivery.py::test_study_tool_children_cannot_read_the_token_from_claude`, `tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots`, `tests/test_obsidian_chat_evidence.py::test_runtime_witness_real_codex_launcher_and_collector`
 
 ## Binding ADRs
 

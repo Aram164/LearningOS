@@ -550,6 +550,7 @@ jobs:
           if [ "${PROVIDER_KITS:-}" = 1 ]; then
             kits="tests/test_obsidian_chat_claude_sandbox.py tests/test_claude_token_delivery.py"
             kits="$kits tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots"
+            kits="$kits tests/test_obsidian_chat_evidence.py::test_runtime_witness_real_codex_launcher_and_collector"
           fi
           # $kits is a word list of test ids; none contains a space.
           # shellcheck disable=SC2086

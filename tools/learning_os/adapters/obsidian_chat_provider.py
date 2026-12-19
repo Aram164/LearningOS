@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +48,12 @@ TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", def
 #: RECE Phase 5: the controller's per-turn activity sink. Readers pass it a label from
 #: ``progress_activity`` only, never provider text; ``None`` (the default) disables progress.
 TURN_PROGRESS: ContextVar[Callable[[str], None] | None] = ContextVar("learningos_turn_progress", default=None)
+#: Phase 4: the controller's per-turn managed-read evidence sink. The Codex reader passes it
+#: each ``turn.started`` and each ``mcp_tool_call`` item event, never command output or
+#: assistant text; ``None`` (the default) disables it. The sink must not raise.
+TURN_EVIDENCE: ContextVar[Callable[[str, Mapping[str, object]], None] | None] = ContextVar(
+    "learningos_turn_evidence", default=None
+)
 
 _ACTIVITY = {
     "research-context": "searching the library", "material-search": "searching the library",
@@ -88,6 +94,15 @@ def note_progress(label: str) -> None:
             sink(label)
         except Exception:  # noqa: BLE001 - progress is advisory; the answer path must not depend on it
             TURN_PROGRESS.set(None)
+
+
+def note_evidence(kind: str, item: Mapping[str, object]) -> None:
+    """Pass one turn boundary or managed-tool item event to the turn's evidence sink, if any."""
+    sink = TURN_EVIDENCE.get()
+    if sink is not None:
+        sink(kind, item)
+
+
 TURN_COMPLETED = "completed"
 _MAX_EVENT_LINE = 8 * 1024 * 1024
 
@@ -503,6 +518,14 @@ def read_codex_events(
         elif kind in ("turn.failed", "error") and failure is None:
             failure = f"Codex reported {kind}"
         item = event.get("item")
+        if kind == "turn.started":
+            note_evidence(kind, {})
+        elif (
+            kind in ("item.started", "item.completed")
+            and isinstance(item, dict)
+            and item.get("type") == "mcp_tool_call"
+        ):
+            note_evidence(kind, item)
         if kind == "item.started" and isinstance(item, dict):
             if item.get("type") == "command_execution":
                 note_progress(progress_activity(item.get("command")))

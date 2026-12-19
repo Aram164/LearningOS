@@ -259,7 +259,9 @@ def test_hosted_gates_run_macos_seatbelt_without_skips():
         assert "--zero-skip-junit ../seatbelt-out/seatbelt.xml" in runs, workflow.name
         # #114: the chat confinement kits run on the exact builds the chat admits, unskipped.
         for kit in ("tests/test_obsidian_chat_claude_sandbox.py", "tests/test_claude_token_delivery.py",
-                    "tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots"):
+                    "tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots",
+                    # Phase 4: managed-read evidence through the real launcher on the admitted build.
+                    "tests/test_obsidian_chat_evidence.py::test_runtime_witness_real_codex_launcher_and_collector"):
             assert kit in runs, (workflow.name, kit)
         assert "npm ci --prefix ../provider-clis" in runs, workflow.name
         gate = jobs["gate"]

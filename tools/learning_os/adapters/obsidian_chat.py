@@ -26,6 +26,10 @@ from typing import IO, TypedDict
 from uuid import uuid4
 
 from learning_os.adapters.claude_token import inherited_token_fds
+from learning_os.adapters.obsidian_chat_citations import (
+    CitationLimitExceeded,
+    resolve_citations,
+)
 from learning_os.adapters.obsidian_chat_core import (
     MARKER_RE as MARKER_RE,
 )
@@ -90,6 +94,11 @@ from learning_os.adapters.obsidian_chat_core import (
 from learning_os.adapters.obsidian_chat_core import (
     unreceipted_changes as _core_unreceipted_changes,
 )
+from learning_os.adapters.obsidian_chat_evidence import (
+    CODEX_EVIDENCE_VERSIONS,
+    ManagedReadCollector,
+    TurnEvidence,
+)
 from learning_os.adapters.obsidian_chat_proposals import (
     cleanup_proposal_artifacts,
     decode_answer,
@@ -104,6 +113,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     DEFAULT_PROVIDER,
     SUPPORTED_PROVIDERS,
     TURN_COMPLETED,
+    TURN_EVIDENCE,
     TURN_OUTCOME,
     TURN_PROGRESS,
     TURN_USAGE,
@@ -112,6 +122,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     ChatProvider,
     ProviderConfig,
     ProviderConfigError,
+    codex_version,
     get_provider,
     is_valid_codex_thread_id,
     lookup_registered_provider,
@@ -457,10 +468,27 @@ def _brief_inputs(
     }
 
 
+#: The brief's default citation sentence, unchanged from before citation checks.
+CITE_LINKS = (
+    "Cite inspected excerpts as `[short title, p. N](open_url)` with the span's link; "
+    "for a multi-page span, you may adjust `page=N` to the exact cited physical page inside "
+    "`pages`."
+)
+#: The citation sentence on the checked path (Phase 4): short aliases the controller
+#: resolves against this turn's delivered pages, so a reused or invented page shows.
+CITE_ALIASES = (
+    "Cite only pages `material_span` delivered in full this turn, as "
+    "`[short title, p. N](los:H:N)`: H is the first 12 hex digits of the span's "
+    "`file_sha256`, N a page in its `pages_delivered`. Other material links show as "
+    "unverified."
+)
+
+
 def render_brief(root: Path, inputs: dict[str, str]) -> str:
     template = Path(__file__).with_name("obsidian_chat_brief.md").read_text(encoding="utf-8")
     inputs = {
-        "pdf": '`los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).'
+        "pdf": '`los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).',
+        "cite": CITE_LINKS,
     } | inputs
     routes = "obsidian_chat_navigation.md" if inputs.get("research") else "obsidian_chat_routes.md"
     inputs["routes"] = Path(__file__).with_name(routes).read_text(encoding="utf-8").format(pdf=inputs["pdf"])
@@ -480,6 +508,60 @@ def render_brief(root: Path, inputs: dict[str, str]) -> str:
 def brief_delta(previous: dict[str, str], current: dict[str, str]) -> str:
     return "\n".join(f"{key.title()}: {value or '(cleared)'}"
                      for key, value in current.items() if previous.get(key) != value)
+
+
+def advertise_aliases(root: Path, inputs: dict[str, str]) -> bool:
+    """Put the alias sentence into the brief when it fits the 4,096-byte limit.
+
+    Otherwise ``inputs`` keep the full-link sentence and the caller verifies full
+    links only.
+    """
+    try:
+        render_brief(root, inputs | {"cite": CITE_ALIASES})
+    except ChatRefusal:
+        return False
+    inputs["cite"] = CITE_ALIASES
+    return True
+
+
+def citation_checks(
+    provider_name: str, managed_pdf: bool, codex_research: bool, binary: str, env: dict[str, str],
+) -> bool:
+    """Phase 4 activation: Codex, both opt-ins, and a binary whose events passed the probe.
+
+    The version is the one the admitted binary reports, never a configuration string.
+    A version that cannot be read keeps ordinary links.
+    """
+    if provider_name != "codex" or not (managed_pdf and codex_research):
+        return False
+    try:
+        return codex_version(binary, env) in CODEX_EVIDENCE_VERSIONS
+    except ProviderConfigError:
+        return False
+
+
+def verify_citations(
+    state_dir: Path, key: str, markdown: str, evidence: TurnEvidence, *, allow_aliases: bool,
+) -> str:
+    """Resolve the decoded answer's citations once against this turn's delivered pages.
+
+    Nothing from an earlier turn counts. An unreliable collector, or an answer past
+    the resolver's bounds, keeps the decoded text as written: no link is rewritten
+    and nothing is marked unverified.
+    """
+    chat_event(state_dir, key, "citation-evidence",
+               " ".join(f"{name}={count}" for name, count in evidence.counts.items()))
+    if not evidence.reliable:
+        chat_event(state_dir, key, "citations-unchecked", "collector")
+        return markdown
+    try:
+        resolution = resolve_citations(markdown, evidence.pages, frozenset(), allow_aliases)
+    except CitationLimitExceeded:
+        chat_event(state_dir, key, "citations-unchecked", "limit")
+        return markdown
+    chat_event(state_dir, key, "citations",
+               f"resolved={resolution.resolved} unverified={resolution.unverified}")
+    return resolution.rendered
 
 
 class _ArgvOptions(TypedDict, total=False):
@@ -1336,9 +1418,18 @@ def handle_chat(
                     "Use only the learningos_research MCP tool `material_span` with "
                     'material or unit and route, and pages "pdf p. N".'
                 )
-            # Switching the route must also replace the directions on a resumed thread.
+            checks = citation_checks(
+                active_provider.name, chat_config.managed_pdf, chat_config.codex_research, binary, env,
+            )
+            allow_aliases = checks and advertise_aliases(root, inputs)
+            if checks and not allow_aliases:
+                # The alias sentence is longer. When it cannot fit, the model gets full links.
+                chat_event(state_dir, request.key, "citation-aliases-off", "brief-size")
+            # Switching the route or the citation form must also replace the directions on a
+            # resumed thread.
             if chat.last_brief_inputs is None or any(
-                chat.last_brief_inputs.get(key) != inputs.get(key) for key in ("pdf", "research")
+                chat.last_brief_inputs.get(key) != inputs.get(key)
+                for key in ("pdf", "research", "cite")
             ):
                 context = render_brief(root, inputs)
             else:
@@ -1436,8 +1527,13 @@ def handle_chat(
 
                 turns = private_directory(state_dir / "turns")
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
+                collector = ManagedReadCollector() if checks else None
+                evidence: TurnEvidence | None = None
                 usage_token = TURN_USAGE.set(None)
                 outcome_token = TURN_OUTCOME.set(None)
+                evidence_token = TURN_EVIDENCE.set(
+                    collector.observe if collector is not None else None
+                )
                 progress_token = TURN_PROGRESS.set(
                     ActivityLines() if chat_config.progress else None
                 )
@@ -1451,7 +1547,10 @@ def handle_chat(
                     complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
                     usage = TURN_USAGE.get()
+                    if collector is not None:
+                        evidence = collector.snapshot()
                     TURN_PROGRESS.reset(progress_token)
+                    TURN_EVIDENCE.reset(evidence_token)
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
                     if (
@@ -1499,6 +1598,12 @@ def handle_chat(
                       "No answer was kept; send the message again.")
                 return 2
             decoded_answer, proposed = decode_answer(answer, provider=active_provider)
+            shown_answer = decoded_answer
+            if evidence is not None:
+                # Phase 4: once, on the decoded text only; raw JSON and proposals are untouched.
+                shown_answer = verify_citations(
+                    state_dir, request.key, decoded_answer, evidence, allow_aliases=allow_aliases,
+                )
             # R01: judge the decoded answer, not the raw bytes. Only a completed turn with
             # a meaningful outcome advances the brief (#115): non-empty decoded text, or a
             # proposal (proposal-only still advances because its preview was shown and its
@@ -1511,7 +1616,7 @@ def handle_chat(
             save_map(state_dir, request.key, chat)
             finish_answer(
                 root, state_dir, request, chat, scope, answer, provider=active_provider,
-                decoded=(decoded_answer, proposed),
+                decoded=(shown_answer, proposed),
             )
             return 0
     except ChatRefusal as exc:
