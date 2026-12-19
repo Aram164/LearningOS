@@ -21,11 +21,19 @@ examples, images, ordinary URLs, reference-style links, autolinks and other
 unsupported syntax stay byte-for-byte unchanged.  Removing an unresolved nested
 link neutralizes rather than activates any enclosing inactive link opener.  A
 second pass over the rendered text returns the same text.
+
+Work is bounded.  Each scan is memoized per start, so nested or unmatched
+brackets cost amortized constant work, and a deterministic step budget
+proportional to the answer length backs that up.  An answer longer than
+``MAX_MARKDOWN_CHARACTERS``, nested deeper than the label bound, or past the
+budget raises ``CitationLimitExceeded`` instead of rendering anything; the
+caller keeps its fallback.
 """
 
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
@@ -61,6 +69,20 @@ _MATERIAL_PREFIX = "obsidian://learningos-material"
 _WHITESPACE = " \t\r\n"
 _DESTINATION_TITLE_OPENERS = "\"'("
 
+#: Bounds on one call: input size, inline scanning steps per character (plus a
+#: floor), and links nested inside link labels.
+MAX_MARKDOWN_CHARACTERS = 262_144
+_WORK_PER_CHARACTER = 16
+_WORK_FLOOR = 65_536
+_MAX_LABEL_NESTING = 32
+
+# Where an unbracketed destination scan stops.
+_STOP_CLOSE = 0
+_STOP_BREAK = 1
+_STOP_ANGLE = 2
+_STOP_END = 3
+_STOP_PAST_END = 4
+
 
 @dataclass(frozen=True)
 class CitationResolution:
@@ -77,11 +99,8 @@ class CitationResolution:
     reasons: tuple[str, ...]
 
 
-class _InlineLink(NamedTuple):
-    label: str
-    destination: str
-    title: str | None
-    end: int
+class CitationLimitExceeded(Exception):
+    """The answer exceeds a size, work or nesting bound; nothing was rendered."""
 
 
 @dataclass(frozen=True)
@@ -100,16 +119,16 @@ class _Resolver:
         return self._resolve_full(destination)
 
     def _resolve_alias(self, destination: str) -> tuple[str | None, str | None]:
-        prefix, separator, page_text = destination[4:].partition(":")
-        if not separator or ":" in page_text:
+        prefix, separator, page_digits = destination[4:].partition(":")
+        if not separator or ":" in page_digits:
             return None, MALFORMED_REFERENCE
         if _PREFIX_RE.fullmatch(prefix) is None:
             return None, MALFORMED_REFERENCE
-        if _PAGE_RE.fullmatch(page_text) is None:
+        if _PAGE_RE.fullmatch(page_digits) is None:
             return None, INVALID_PAGE
         if not self.allow_aliases:
             return None, ALIASES_DISABLED
-        page = int(page_text)
+        page = int(page_digits)
         candidates = self.current_by_prefix.get(prefix)
         if not candidates:
             return None, UNKNOWN_PREFIX
@@ -127,14 +146,14 @@ class _Resolver:
         body = destination[len(query_prefix):]
         if not body.startswith("sha256="):
             return None, MALFORMED_REFERENCE
-        digest_hex, separator, page_text = body[len("sha256="):].partition("&page=")
-        if not separator or "&" in page_text:
+        digest_hex, separator, page_digits = body[len("sha256="):].partition("&page=")
+        if not separator or "&" in page_digits:
             return None, MALFORMED_REFERENCE
         if _HEX64_RE.fullmatch(digest_hex) is None:
             return None, MALFORMED_REFERENCE
-        if _PAGE_RE.fullmatch(page_text) is None:
+        if _PAGE_RE.fullmatch(page_digits) is None:
             return None, INVALID_PAGE
-        page = int(page_text)
+        page = int(page_digits)
         digest = "sha256:" + digest_hex
         if (digest, page) in self.eligible:
             return material_open_url(digest, page), None
@@ -183,285 +202,444 @@ def _run_length(text: str, start: int, char: str) -> int:
     return end - start
 
 
-def _find_code_span_close(text: str, start: int, run: int) -> int | None:
-    index = start
-    while index < len(text):
-        if text[index] == "`":
-            size = _run_length(text, index, "`")
-            if size == run:
-                return index + size
-            index += size
-        else:
+class _Budget:
+    """Deterministic step counter shared by every inline scan of one call."""
+
+    __slots__ = ("remaining",)
+
+    def __init__(self, steps: int) -> None:
+        self.remaining = steps
+
+    def spend(self, steps: int = 1) -> None:
+        self.remaining -= steps
+        if self.remaining < 0:
+            raise CitationLimitExceeded("citation resolution exceeded its work bound")
+
+
+class _Destination(NamedTuple):
+    start: int
+    end: int
+    title_start: int  # -1 when the link has no title
+    title_end: int
+    close: int  # index just past the closing parenthesis
+
+
+class _InlineLink(NamedTuple):
+    closing: int  # the label is source[opener + 1:closing]
+    destination: _Destination
+
+
+class _Scanner:
+    """Exact, memoized forms of the inline scans over one paragraph chunk.
+
+    Every scan returns what a fresh left-to-right scan from its start over
+    ``source[:limit]`` would return; a link label is scanned with ``limit`` at
+    its closing bracket.  Bracket matches, parenthesized destination runs,
+    destinations and label verdicts are memoized per start, code spans and
+    comment ends are looked up in precomputed tables, so nested or unmatched
+    brackets cost amortized constant work instead of a new forward scan each.
+    """
+
+    def __init__(self, source: str, budget: _Budget) -> None:
+        self.source = source
+        self.length = len(source)
+        self.budget = budget
+        self.nesting = 0
+        self._run_starts: list[int] = []
+        self._run_ends: list[int] = []
+        self._runs_by_size: dict[int, list[int]] = {}
+        index = source.find("`")
+        while index != -1:
+            end = index + _run_length(source, index, "`")
+            self._run_starts.append(index)
+            self._run_ends.append(end)
+            self._runs_by_size.setdefault(end - index, []).append(index)
+            index = source.find("`", end)
+        self._comment_ends: list[int] = []
+        index = source.find("-->")
+        while index != -1:
+            self._comment_ends.append(index)
+            index = source.find("-->", index + 1)
+        self._matches: dict[tuple[int, int], int | None] = {}
+        self._closes: dict[int, int | None] = {}
+        self._stops: dict[int, tuple[int, int]] = {}
+        self._destinations: dict[int, _Destination | None] = {}
+        self._labels: dict[tuple[int, int], bool] = {}
+
+    def skip_code(self, index: int, limit: int) -> int:
+        """Index after the code span, or bare backtick run, opening at ``index``."""
+        run_end = self._run_ends[bisect_right(self._run_starts, index) - 1]
+        size = run_end - index
+        starts = self._runs_by_size.get(size, [])
+        position = bisect_left(starts, run_end)
+        if position < len(starts) and starts[position] < limit:
+            return starts[position] + size
+        return run_end
+
+    def comment_end(self, start: int) -> int:
+        """``source.find("-->", start)`` without rescanning the source."""
+        position = bisect_left(self._comment_ends, start)
+        if position == len(self._comment_ends):
+            return -1
+        return self._comment_ends[position]
+
+    def _known_match(self, start: int, limit: int) -> tuple[bool, int | None]:
+        key = (start, limit)
+        if key in self._matches:
+            return True, self._matches[key]
+        if limit != self.length:
+            # An opener that closes before ``limit`` in the whole source closes
+            # at the same bracket in the shorter label.
+            full = self._matches.get((start, self.length))
+            if full is not None and full < limit:
+                self._matches[key] = full
+                return True, full
+        return False, None
+
+    def match(self, start: int, limit: int) -> int | None:
+        """Closing bracket for the opener at ``start`` within ``source[:limit]``."""
+        found, closing = self._known_match(start, limit)
+        if found:
+            return closing
+        source = self.source
+        memo = self._matches
+        openers = [start]
+        index = start + 1
+        while True:
+            self.budget.spend()
+            if index >= limit:
+                for opener in openers:
+                    memo[(opener, limit)] = None
+                return None
+            char = source[index]
+            if char == "\\":
+                index += 2
+            elif char == "`":
+                index = self.skip_code(index, limit)
+            elif char == "[":
+                found, closing = self._known_match(index, limit)
+                if not found:
+                    openers.append(index)
+                    index += 1
+                elif closing is None:
+                    for opener in openers:
+                        memo[(opener, limit)] = None
+                    return None
+                else:
+                    index = closing + 1
+            elif char == "]":
+                opener = openers.pop()
+                memo[(opener, limit)] = index
+                if not openers:
+                    return index
+                index += 1
+            else:
+                index += 1
+
+    def has_close(self, start: int) -> bool:
+        """Whether the opener at ``start`` has a balanced closing bracket.
+
+        Unlike link matching, this scan also steps over HTML comments.
+        """
+        memo = self._closes
+        if start in memo:
+            return memo[start] is not None
+        source = self.source
+        length = self.length
+        openers = [start]
+        index = start + 1
+        while True:
+            self.budget.spend()
+            if index >= length:
+                for opener in openers:
+                    memo[opener] = None
+                return False
+            char = source[index]
+            if char == "\\":
+                index += 2
+            elif char == "`":
+                index = self.skip_code(index, length)
+            elif char == "<" and source.startswith("<!--", index):
+                end = self.comment_end(index + 4)
+                index = index + 4 if end == -1 else end + 3
+            elif char == "[":
+                if index not in memo:
+                    openers.append(index)
+                    index += 1
+                    continue
+                closing = memo[index]
+                if closing is None:
+                    for opener in openers:
+                        memo[opener] = None
+                    return False
+                index = closing + 1
+            elif char == "]":
+                opener = openers.pop()
+                memo[opener] = index
+                if not openers:
+                    return True
+                index += 1
+            else:
+                index += 1
+
+    def destination_stop(self, start: int) -> tuple[int, int]:
+        """Where the unbracketed destination scan from ``start`` stops.
+
+        Returns ``(kind, index)`` for the first unmatched ``)``, whitespace or
+        control character, ``<``, the end of the source, or an escape past it.
+        Each parenthesized group is matched once and memoized by its start.
+        """
+        stops = self._stops
+        if start in stops:
+            return stops[start]
+        source = self.source
+        length = self.length
+        levels = [start]
+        index = start
+        while True:
+            self.budget.spend()
+            if index > length:
+                stop = (_STOP_PAST_END, index)
+            elif index == length:
+                stop = (_STOP_END, index)
+            else:
+                char = source[index]
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == "(":
+                    inner = stops.get(index + 1)
+                    if inner is None:
+                        levels.append(index + 1)
+                        index += 1
+                        continue
+                    if inner[0] == _STOP_CLOSE:
+                        index = inner[1] + 1
+                        continue
+                    stop = inner
+                elif char == ")":
+                    stop = (_STOP_CLOSE, index)
+                elif char == "<":
+                    stop = (_STOP_ANGLE, index)
+                elif char in _WHITESPACE or ord(char) < 0x20 or ord(char) == 0x7F:
+                    stop = (_STOP_BREAK, index)
+                else:
+                    index += 1
+                    continue
+            stops[levels.pop()] = stop
+            if stop[0] == _STOP_CLOSE and levels:
+                index = stop[1] + 1
+                continue
+            for level in levels:
+                stops[level] = stop
+            return stops[start]
+
+    def destination(self, index: int) -> _Destination | None:
+        """The destination and optional title that open at ``index``."""
+        if index not in self._destinations:
+            self._destinations[index] = self._scan_destination(index)
+        return self._destinations[index]
+
+    def _scan_destination(self, index: int) -> _Destination | None:
+        source = self.source
+        length = self.length
+        spend = self.budget.spend
+        while index < length and source[index] in _WHITESPACE:
+            spend()
             index += 1
-    return None
+        if index >= length:
+            return None
+        if source[index] == "<":
+            index += 1
+            start = index
+            while True:
+                if index >= length:
+                    return None
+                spend()
+                char = source[index]
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == ">":
+                    break
+                if char in "<\r\n" or ord(char) < 0x20 or ord(char) == 0x7F:
+                    return None
+                index += 1
+            end = index
+            index += 1
+        else:
+            start = index
+            kind, index = self.destination_stop(index)
+            if kind in (_STOP_ANGLE, _STOP_PAST_END):
+                return None
+            end = index
+            if end == start:
+                return None
+        whitespace_start = index
+        while index < length and source[index] in _WHITESPACE:
+            spend()
+            index += 1
+        if index >= length:
+            return None
+        if source[index] == ")":
+            return _Destination(start, end, -1, -1, index + 1)
+        if index == whitespace_start:
+            return None
+        title_end = self._title_end(index)
+        if title_end is None:
+            return None
+        title_start = index
+        index = title_end
+        while index < length and source[index] in _WHITESPACE:
+            spend()
+            index += 1
+        if index >= length or source[index] != ")":
+            return None
+        return _Destination(start, end, title_start, title_end, index + 1)
 
-
-def _bracket_has_close(text: str, start: int) -> bool:
-    """True when the bracket at ``start`` has a balanced closing bracket."""
-    depth = 0
-    index = start
-    length = len(text)
-    while index < length:
-        char = text[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == "`":
-            run = _run_length(text, index, "`")
-            end = _find_code_span_close(text, index + run, run)
-            index = index + run if end is None else end
-            continue
-        if char == "<" and text.startswith("<!--", index):
-            end = text.find("-->", index + 4)
-            index = index + 4 if end == -1 else end + 3
-            continue
-        if char == "[":
-            depth += 1
-        elif char == "]":
-            depth -= 1
-            if depth == 0:
-                return True
-        index += 1
-    return False
-
-
-def _parse_title(text: str, index: int) -> tuple[str, int] | None:
-    opener = text[index]
-    if opener not in _DESTINATION_TITLE_OPENERS:
-        return None
-    if opener == "(":
+    def _title_end(self, index: int) -> int | None:
+        source = self.source
+        opener = source[index]
+        if opener not in _DESTINATION_TITLE_OPENERS:
+            return None
+        closer = ")" if opener == "(" else opener
         scan = index + 1
-        while scan < len(text):
-            char = text[scan]
+        while scan < self.length:
+            self.budget.spend()
+            char = source[scan]
             if char == "\\":
                 scan += 2
                 continue
-            if char == "(":
+            if char == closer:
+                return scan + 1
+            if opener == "(" and char == "(":
                 return None
-            if char == ")":
-                return text[index:scan + 1], scan + 1
             scan += 1
         return None
-    closer = opener
-    scan = index + 1
-    while scan < len(text):
-        char = text[scan]
-        if char == "\\":
-            scan += 2
-            continue
-        if char == closer:
-            return text[index:scan + 1], scan + 1
-        scan += 1
-    return None
 
+    def link(
+        self, start: int, limit: int, *, reject_label_link: bool = True
+    ) -> _InlineLink | None:
+        """The inline link, or image body, whose label opens at ``start``."""
+        closing = self.match(start, limit)
+        if closing is None or closing + 1 >= limit or self.source[closing + 1] != "(":
+            return None
+        if reject_label_link and self.label_has_link(start + 1, closing):
+            return None
+        destination = self.destination(closing + 2)
+        # A destination that ends past ``limit`` does not fit inside the label.
+        if destination is None or destination.close > limit:
+            return None
+        return _InlineLink(closing, destination)
 
-def _parse_destination_and_title(
-    text: str, index: int
-) -> tuple[str, str | None, int] | None:
-    length = len(text)
-    while index < length and text[index] in _WHITESPACE:
-        index += 1
-    if index >= length:
-        return None
-    if text[index] == "<":
-        index += 1
-        start = index
-        while index < length:
-            char = text[index]
+    def label_has_link(self, start: int, limit: int) -> bool:
+        """True when an inline link sits inside a link label (CommonMark precedence)."""
+        key = (start, limit)
+        if key in self._labels:
+            return self._labels[key]
+        if self.nesting >= _MAX_LABEL_NESTING:
+            raise CitationLimitExceeded("citation resolution exceeded its nesting bound")
+        self.nesting += 1
+        try:
+            found = self._scan_label(start, limit)
+        finally:
+            self.nesting -= 1
+        self._labels[key] = found
+        return found
+
+    def _scan_label(self, index: int, limit: int) -> bool:
+        source = self.source
+        while index < limit:
+            self.budget.spend()
+            char = source[index]
             if char == "\\":
                 index += 2
                 continue
-            if char == ">":
-                destination = text[start:index]
-                index += 1
-                break
-            if char in "<\r\n" or ord(char) < 0x20 or ord(char) == 0x7F:
-                return None
+            if char == "`":
+                index = self.skip_code(index, limit)
+                continue
+            if char == "!" and index + 1 < limit and source[index + 1] == "[":
+                image = self.link(index + 1, limit, reject_label_link=False)
+                if image is not None:
+                    index = image.destination.close
+                    continue
+            if char == "[" and self.link(index, limit) is not None:
+                return True
             index += 1
-        else:
-            return None
-    else:
-        start = index
-        depth = 0
-        while index < length:
-            char = text[index]
-            if char == "\\":
-                index += 2
-                continue
-            if char == "(":
-                depth += 1
-                index += 1
-                continue
-            if char == ")":
-                if depth == 0:
-                    break
-                depth -= 1
-                index += 1
-                continue
-            if char == "<":
-                return None
-            if char in _WHITESPACE or ord(char) < 0x20 or ord(char) == 0x7F:
-                break
-            index += 1
-        if index > length:
-            return None
-        destination = text[start:index]
-        if not destination:
-            return None
-    whitespace_start = index
-    while index < length and text[index] in _WHITESPACE:
-        index += 1
-    if index >= length:
-        return None
-    if text[index] == ")":
-        return destination, None, index + 1
-    if index == whitespace_start:
-        return None
-    parsed_title = _parse_title(text, index)
-    if parsed_title is None:
-        return None
-    title, index = parsed_title
-    while index < length and text[index] in _WHITESPACE:
-        index += 1
-    if index >= length or text[index] != ")":
-        return None
-    return destination, title, index + 1
-
-
-def _label_has_link(label: str) -> bool:
-    """True when an inline link sits inside a link label (CommonMark precedence)."""
-    index = 0
-    length = len(label)
-    while index < length:
-        char = label[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == "`":
-            run = _run_length(label, index, "`")
-            end = _find_code_span_close(label, index + run, run)
-            index = index + run if end is None else end
-            continue
-        if char == "!" and index + 1 < length and label[index + 1] == "[":
-            image = _parse_inline_link(label, index + 1, reject_label_link=False)
-            if image is not None:
-                index = image.end
-                continue
-        if char == "[" and _parse_inline_link(label, index) is not None:
-            return True
-        index += 1
-    return False
-
-
-def _parse_inline_link(
-    text: str, start: int, *, reject_label_link: bool = True
-) -> _InlineLink | None:
-    if start >= len(text) or text[start] != "[":
-        return None
-    depth = 0
-    index = start
-    closing = -1
-    while index < len(text):
-        char = text[index]
-        if char == "\\":
-            index += 2
-            continue
-        if char == "`":
-            run = _run_length(text, index, "`")
-            end = _find_code_span_close(text, index + run, run)
-            index = index + run if end is None else end
-            continue
-        if char == "[":
-            depth += 1
-        elif char == "]":
-            depth -= 1
-            if depth == 0:
-                closing = index
-                break
-        index += 1
-    if closing == -1 or closing + 1 >= len(text) or text[closing + 1] != "(":
-        return None
-    label = text[start + 1:closing]
-    if reject_label_link and _label_has_link(label):
-        return None
-    parsed = _parse_destination_and_title(text, closing + 2)
-    if parsed is None:
-        return None
-    destination, title, end = parsed
-    return _InlineLink(label, destination, title, end)
+        return False
 
 
 def _render_inline(
-    text: str, resolver: _Resolver
+    chunk: str, resolver: _Resolver, budget: _Budget
 ) -> tuple[str, int, int, set[str]]:
+    scanner = _Scanner(chunk, budget)
     output: list[str] = []
     pending: list[tuple[int, int]] = []
     resolved = 0
     unverified = 0
     reasons: set[str] = set()
     index = 0
-    length = len(text)
+    length = len(chunk)
     while index < length:
-        char = text[index]
+        budget.spend()
+        char = chunk[index]
         if char == "\\":
-            output.append(text[index:index + 2])
+            output.append(chunk[index:index + 2])
             index += 2
             continue
         if char == "`":
-            run = _run_length(text, index, "`")
-            end = _find_code_span_close(text, index + run, run)
-            if end is None:
-                output.append(text[index:index + run])
-                index += run
-            else:
-                output.append(text[index:end])
-                index = end
+            end = scanner.skip_code(index, length)
+            output.append(chunk[index:end])
+            index = end
             continue
-        if char == "<" and text.startswith("<!--", index):
-            end = text.find("-->", index + 4)
+        if char == "<" and chunk.startswith("<!--", index):
+            end = scanner.comment_end(index + 4)
             if end == -1:
                 output.append("<!--")
                 index += 4
                 continue
-            output.append(text[index:end + 3])
+            output.append(chunk[index:end + 3])
             index = end + 3
             continue
-        if char == "!" and index + 1 < length and text[index + 1] == "[":
-            parsed_image = _parse_inline_link(
-                text, index + 1, reject_label_link=False
-            )
-            if parsed_image is not None:
-                output.append(text[index:parsed_image.end])
-                index = parsed_image.end
+        if char == "!" and index + 1 < length and chunk[index + 1] == "[":
+            image = scanner.link(index + 1, length, reject_label_link=False)
+            if image is not None:
+                output.append(chunk[index:image.destination.close])
+                index = image.destination.close
                 continue
         if char == "[":
-            parsed = _parse_inline_link(text, index)
+            parsed = scanner.link(index, length)
             if parsed is None:
                 output.append(char)
                 pending.append((len(output) - 1, index))
                 index += 1
                 continue
-            kind = _citation_kind(parsed.destination)
+            target = parsed.destination
+            destination = chunk[target.start:target.end]
+            kind = _citation_kind(destination)
             if kind is None:
-                output.append(text[index:parsed.end])
-                index = parsed.end
+                output.append(chunk[index:target.close])
+                index = target.close
                 continue
-            canonical, reason = resolver.resolve(parsed.destination, kind)
+            label = chunk[index + 1:parsed.closing]
+            canonical, reason = resolver.resolve(destination, kind)
             if canonical is not None:
-                title = "" if parsed.title is None else f" {parsed.title}"
-                output.append(f"[{parsed.label}]({canonical}{title})")
+                title = ""
+                if target.title_start >= 0:
+                    title = " " + chunk[target.title_start:target.title_end]
+                output.append(f"[{label}]({canonical}{title})")
                 resolved += 1
             else:
                 assert reason is not None
                 if pending:
                     for output_index, text_index in pending:
-                        if _bracket_has_close(text, text_index):
+                        if scanner.has_close(text_index):
                             output[output_index] = "\\["
                     pending.clear()
-                output.append(f"{parsed.label} ({NOT_VERIFIED_LABEL})")
+                output.append(f"{label} ({NOT_VERIFIED_LABEL})")
                 unverified += 1
                 reasons.add(reason)
-            index = parsed.end
+            index = target.close
             continue
         if char == "]":
             if pending:
@@ -504,8 +682,8 @@ def _split_ending(raw: str) -> tuple[str, str]:
     return raw, ""
 
 
-def _indent_end(text: str) -> tuple[int, int]:
-    index = 0
+def _indent_end(text: str, start: int = 0) -> tuple[int, int]:
+    index = start
     width = 0
     while index < len(text):
         char = text[index]
@@ -534,14 +712,14 @@ def _is_blockquote_line(body: str) -> bool:
 
 
 def _strip_blockquotes(body: str) -> str:
-    text = body
+    start = 0
     while True:
-        index, width = _indent_end(text)
-        if width > 3 or index >= len(text) or text[index] != ">":
-            return text
-        text = text[index + 1:]
-        if text.startswith(" "):
-            text = text[1:]
+        index, width = _indent_end(body, start)
+        if width > 3 or index >= len(body) or body[index] != ">":
+            return body[start:]
+        start = index + 1
+        if body.startswith(" ", start):
+            start += 1
 
 
 def _fence_at_start(text: str) -> tuple[str, int] | None:
@@ -650,7 +828,7 @@ def _scan_line(
 ) -> _LineScan:
     lead_index, lead_col = _indent_end(body)
     if lead_index >= len(body):
-        return _LineScan(list(bases), True, None, lead_index, 0)
+        return _LineScan(bases, True, None, lead_index, 0)
     first = body[lead_index:]
     first_marker = _list_marker_at(body, lead_index, lead_col)
     block_like = (
@@ -661,13 +839,15 @@ def _scan_line(
         or first.startswith(">")
         or first.startswith("<!--")
     )
-    new_bases = list(bases)
+    # The stack is copied only when this line changes it, so a long run of
+    # lines under deep nesting costs no per-line copy.
+    keep = len(bases)
     popped = False
-    if (new_bases and lead_col < new_bases[-1]
-            and (after_blank or block_like)):
-        while new_bases and lead_col < new_bases[-1]:
-            new_bases.pop()
+    if keep and lead_col < bases[-1] and (after_blank or block_like):
+        while keep and lead_col < bases[keep - 1]:
+            keep -= 1
             popped = True
+    new_bases = bases if keep == len(bases) else bases[:keep]
     parent = new_bases[-1] if new_bases else 0
     fences: tuple[str, int, int] | None = None
     content_index = lead_index
@@ -695,7 +875,7 @@ def _scan_line(
                 cursor_index = marker.content_index
                 cursor_col = marker.content_column
             if markers:
-                new_bases.extend(markers)
+                new_bases = new_bases + markers
                 content_index = cursor_index
                 extra_index, extra_width = _indent_end(
                     body[content_index:]
@@ -848,7 +1028,7 @@ def _consume_blockquote(
 
 
 def _render_markdown(
-    resolver: _Resolver, markdown: str
+    resolver: _Resolver, markdown: str, budget: _Budget
 ) -> tuple[str, int, int, tuple[str, ...]]:
     lines = _split_lines(markdown)
     output: list[str] = []
@@ -940,7 +1120,7 @@ def _render_markdown(
                 paragraph_open and lead_col >= prior_bases + 4
             )
             candidate = _scan_line(
-                body2, list(bases), False, paragraph_open=paragraph_open
+                body2, bases, False, paragraph_open=paragraph_open
             )
             if (_is_comment_block_start(body2)
                     or candidate.fence is not None
@@ -957,7 +1137,7 @@ def _render_markdown(
             index += 1
         chunk = "".join(lines[start:index])
         rendered, chunk_resolved, chunk_unverified, chunk_reasons = _render_inline(
-            chunk, resolver
+            chunk, resolver, budget
         )
         output.append(rendered)
         resolved += chunk_resolved
@@ -979,6 +1159,10 @@ def resolve_citations(
     pairs supplied only by the chat controller.  Aliases resolve only against
     an unambiguous current-turn digest prefix and only when ``allow_aliases``
     is true; prior identities permit full material links only.
+
+    Raises ``CitationLimitExceeded`` when the answer is longer than
+    ``MAX_MARKDOWN_CHARACTERS``, nests links in link labels deeper than the
+    label bound, or needs more inline scanning than its step budget.
     """
     if not isinstance(markdown, str):
         raise TypeError("markdown must be a string")
@@ -986,6 +1170,8 @@ def resolve_citations(
         raise TypeError("allow_aliases must be a bool")
     current = _canonical_pages(current_pages, "current_pages")
     prior = _canonical_pages(prior_pages, "prior_pages")
+    if len(markdown) > MAX_MARKDOWN_CHARACTERS:
+        raise CitationLimitExceeded("answer exceeds the citation resolution size bound")
     eligible = current | prior
     known_digests = frozenset(digest for digest, _page in eligible)
     grouped: dict[str, set[str]] = {}
@@ -1002,7 +1188,10 @@ def resolve_citations(
         current_by_prefix=current_by_prefix,
         allow_aliases=allow_aliases,
     )
-    rendered, resolved, unverified, reasons = _render_markdown(resolver, markdown)
+    budget = _Budget(_WORK_PER_CHARACTER * len(markdown) + _WORK_FLOOR)
+    rendered, resolved, unverified, reasons = _render_markdown(
+        resolver, markdown, budget
+    )
     return CitationResolution(
         rendered=rendered,
         resolved=resolved,

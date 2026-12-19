@@ -35,7 +35,7 @@ Used by: none.
 ### Codex research guidance
 
 - The opt-in `codex_research` setting and scoped `research-context --page-guide` projection are described in [ADR-027](../../adr/ADR-027-codex-research-navigation-2026-12-19.md). Pinning: `tests/test_obsidian_chat_sessions.py` and `tests/test_research_context.py`.
-- `obsidian_chat_citations.py::resolve_citations` is the pure shared citation boundary: it verifies recognized inline Markdown citation destinations against controller-supplied `(digest, page)` identities, rewrites only eligible destinations to canonical `material_open_url` links, keeps labels, marks recognized-but-unresolved references `page not verified`, and leaves code, quotes, images, comments, ordinary URLs and unsupported syntax unchanged. Pinning: `tests/test_obsidian_chat_citations.py`.
+- `obsidian_chat_citations.py::resolve_citations` is the pure shared citation boundary: it verifies recognized inline Markdown citation destinations against controller-supplied `(digest, page)` identities, rewrites only eligible destinations to canonical `material_open_url` links, keeps labels, marks recognized-but-unresolved references `page not verified`, and leaves code, quotes, images, comments, ordinary URLs and unsupported syntax unchanged. Its work is bounded: scans are memoized per start, and an answer past `MAX_MARKDOWN_CHARACTERS`, its label nesting or its step budget raises `CitationLimitExceeded` rather than rendering. Pinning: `tests/test_obsidian_chat_citations.py`.
 
 ### Managed PDF reads
 

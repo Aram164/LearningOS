@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import threading
 from pathlib import Path
 
 import pytest
@@ -1499,6 +1500,7 @@ def test_module_is_pure_and_imports_only_the_allowed_helper() -> None:
 
     assert imported == {
         "__future__",
+        "bisect",
         "collections.abc",
         "dataclasses",
         "re",
@@ -1521,3 +1523,121 @@ def test_module_is_pure_and_imports_only_the_allowed_helper() -> None:
     assert result.rendered == (
         f"[p]({full(DIGEST_A, 3)}) q ({NOT_VERIFIED_LABEL})"
     )
+
+
+# --- bounded work on hostile answers --------------------------------------
+
+TIME_LIMIT_S = 5.0
+
+
+def resolve_within(
+    markdown: str,
+    current: object = (),
+    seconds: float = TIME_LIMIT_S,
+) -> citations.CitationResolution:
+    """Resolve on a daemon thread so that a regression fails instead of hanging."""
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(resolve(markdown, current=current))
+        except Exception as exc:
+            outcome.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    assert not worker.is_alive(), f"citation resolution took longer than {seconds} s"
+    (result,) = outcome
+    if isinstance(result, Exception):
+        raise result
+    assert isinstance(result, citations.CitationResolution)
+    return result
+
+
+def test_nested_ordinary_links_resolve_in_bounded_time() -> None:
+    markdown = "[" * 26 + "a" + "](https://example.org)" * 26
+
+    assert resolve_within(markdown).rendered == markdown
+
+
+def test_nested_citations_resolve_in_bounded_time() -> None:
+    link = f"]({full(DIGEST_A, 3)})"
+    markdown = "[" * 26 + "a" + link * 26
+
+    verified = resolve_within(markdown, current={(DIGEST_A, 3)})
+    assert verified.rendered == markdown
+    assert (verified.resolved, verified.unverified) == (1, 0)
+
+    unverified = resolve_within(markdown)
+    assert unverified.rendered == "\\[" * 25 + f"a ({NOT_VERIFIED_LABEL})" + link * 25
+    assert (unverified.resolved, unverified.unverified) == (0, 1)
+
+
+def test_unmatched_openers_resolve_in_bounded_time() -> None:
+    markdown = "[" * 100_000
+
+    assert resolve_within(markdown).rendered == markdown
+
+
+def test_unclosed_link_destinations_resolve_in_bounded_time() -> None:
+    markdown = "[a](" * 25_000
+
+    assert resolve_within(markdown).rendered == markdown
+
+
+def test_nested_alias_openers_resolve_in_bounded_time() -> None:
+    markdown = "[a" * 40_000 + f"]({alias(ALIAS_A, 3)})"
+
+    result = resolve_within(markdown)
+    assert result.rendered == "[a" * 39_999 + f"a ({NOT_VERIFIED_LABEL})"
+    assert result.reasons == ("unknown_prefix",)
+
+
+def test_deep_list_with_lazy_lines_resolves_in_bounded_time() -> None:
+    markdown = "- " * 60_000 + "x\n" + "y\n" * 60_000
+
+    assert resolve_within(markdown).rendered == markdown
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        " ".join("`" * size for size in range(1, 700)),
+        "a " + "<!--" * 50_000,
+        ">" * 200_000 + " a\n",
+        "[a](" + "(" * 100_000 + ")" * 99_999,
+        '[a](b "' + "[a](b '" * 28_000,
+        "[" + "![i](x`y) " * 10_000 + "](z)",
+        "a " + "<!-- ` --> [" * 15_000,
+    ],
+    ids=["backtick-runs", "comment-opens", "quote-markers", "parentheses", "titles",
+         "images-in-label", "comment-code-desync"],
+)
+def test_other_hostile_shapes_resolve_in_bounded_time(markdown: str) -> None:
+    assert resolve_within(markdown).rendered == markdown
+
+
+def test_links_nested_past_the_label_bound_are_refused() -> None:
+    markdown = "[" * 40 + "a" + "](https://example.org)" * 40
+
+    with pytest.raises(citations.CitationLimitExceeded):
+        resolve_within(markdown)
+
+
+def test_answers_over_the_size_bound_are_refused() -> None:
+    at_bound = "a" * citations.MAX_MARKDOWN_CHARACTERS
+
+    assert resolve_within(at_bound).rendered == at_bound
+    with pytest.raises(citations.CitationLimitExceeded):
+        resolve(at_bound + "a")
+
+
+def test_work_budget_refuses_instead_of_running_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(citations, "_WORK_PER_CHARACTER", 0)
+    monkeypatch.setattr(citations, "_WORK_FLOOR", 8)
+
+    with pytest.raises(citations.CitationLimitExceeded):
+        resolve(f"[a]({alias(ALIAS_A, 3)}) and more text", current={(DIGEST_A, 3)})
