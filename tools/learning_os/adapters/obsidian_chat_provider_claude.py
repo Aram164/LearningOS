@@ -84,6 +84,7 @@ _SYSTEM_READ_ROOTS = (
     "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev", "/private/var/select/sh",
 )
 _REFUSAL = "Claude declined the request"
+_STUDY_PROMPT_MAX_BYTES = 6144
 _STUDY_PROMPT = Path(__file__).with_name("obsidian_chat_claude_system.md")
 _DENIED_CREDENTIAL_ENV = (CLAUDE_TOKEN_ENV, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
@@ -280,6 +281,15 @@ def claude_argv(
     # The current controller sends its own full brief. Only callers supplying
     # context without that brief can opt in, including on a compatible resume.
     if study_prompt:
+        # The caller omits the common brief here. Never fall back to the CLI's
+        # default instructions if the installed resource is missing or damaged.
+        try:
+            with _STUDY_PROMPT.open("rb") as stream:
+                data = stream.read(_STUDY_PROMPT_MAX_BYTES + 1)
+            if len(data) > _STUDY_PROMPT_MAX_BYTES or not data.decode("utf-8").strip():
+                raise ValueError("invalid study prompt")
+        except (OSError, ValueError) as exc:
+            raise ProviderConfigError("Claude study prompt unavailable. Check the Core installation.") from exc
         argv.extend(("--system-prompt-file", str(_STUDY_PROMPT)))
     if session_id is not None:
         argv.extend(("--resume", session_id))
@@ -326,6 +336,9 @@ def read_claude_events(
 
     On 2.1.283 a refusal can have subtype success and exit 1. Keep the
     outcome distinct from completion and retain any usage even on error.
+    The shared strict JSONL decoder skips malformed and non-object lines.
+    Only decoded objects count, so a malformed terminal alone leaves the
+    turn incomplete and unreadable noise cannot override a valid result.
     No Bash output authenticates the executed program, so it supplies no citations.
     """
     session: str | None = None
