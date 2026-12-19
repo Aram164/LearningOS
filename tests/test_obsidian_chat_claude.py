@@ -274,7 +274,9 @@ def test_prepare_turn_refuses_without_a_safe_token(tmp_path: Path, monkeypatch: 
 
 def _read(events: list[object], seen: list[object]) -> tuple[str, dict[str, int] | None]:
     read_fd, write_fd = os.pipe()
-    os.write(write_fd, "".join((json.dumps(e) if not isinstance(e, str) else e) + "\n" for e in events).encode())
+    for event in events:
+        line = event if isinstance(event, (str, bytes)) else json.dumps(event)
+        os.write(write_fd, (line.encode() if isinstance(line, str) else line) + b"\n")
     os.close(write_fd)
     token = TURN_USAGE.set(None)
     try:
@@ -807,3 +809,62 @@ def test_native_bash_provenance_never_authorizes_a_citation(
     _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps([use, reply]), FAKE_CLAUDE_ANSWER=answer)
     assert handle_chat(root, _request(root, "Show sources"), lambda: str(binary)) == 0
     assert answer in capsys.readouterr().out
+
+
+def test_claude_distribution_contains_its_chat_resources() -> None:
+    import tomllib
+
+    adapters = Path(obsidian_chat_provider_claude.__file__).parent
+    project = tomllib.loads((adapters.parents[2] / "pyproject.toml").read_text())
+    patterns = project["tool"]["setuptools"]["package-data"]["learning_os.adapters"]
+    files = {path for pattern in patterns for path in adapters.glob(pattern)}
+    expected = {
+        adapters / "obsidian_chat_claude_system.md",
+        adapters / "obsidian_chat_brief.md",
+        adapters / "obsidian_chat_answer.schema.json",
+        *(adapters / "obsidian_chat_proposals").glob("*.schema.json"),
+    }
+    assert expected <= files
+    assert all(path.is_file() for path in expected)
+
+
+@pytest.mark.parametrize("data", [None, b" \n", b"\xff", b"x" * 6145],
+                         ids=["missing", "blank", "invalid-utf8", "oversize"])
+def test_unusable_study_prompt_refuses_only_opted_in_launches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: bytes | None,
+) -> None:
+    prompt = tmp_path / "prompt.md"
+    if data is not None:
+        prompt.write_bytes(data)
+    monkeypatch.setattr(obsidian_chat_provider_claude, "_STUDY_PROMPT", prompt)
+    assert "--system-prompt-file" not in _argv(tmp_path)
+    with pytest.raises(ProviderConfigError, match="study prompt"):
+        _argv(tmp_path, study_prompt=True)
+
+
+def test_malformed_stream_lines_never_supply_session_answer_usage_or_refusal() -> None:
+    init = {"type": "system", "subtype": "init", "session_id": SESSION}
+    result = {"type": "result", "subtype": "success", "session_id": SESSION, "is_error": False,
+              "usage": {"output_tokens": 7}, "structured_output": {"answer_markdown": "ok", "proposal": None}}
+    duplicate_init = '{"session_id":"other",' + json.dumps(init)[1:]
+    duplicate_result = '{"stop_reason":"refusal","stop_reason":"tool_use",' + json.dumps(result)[1:]
+    bad_lines = [duplicate_result, json.dumps(result)[:-1], json.dumps([result]),
+                 '{"usage":1e999,' + json.dumps(result)[1:], b'{"type":"result","bad":"\xff"}']
+    outcome = obsidian_chat_provider.TURN_OUTCOME
+    token = outcome.set(None)
+    try:
+        seen: list[object] = []
+        assert _read([duplicate_init, result], seen) == ("", {"output_tokens": 7})
+        assert seen == [] and outcome.get() != "completed"
+        for line in bad_lines:
+            assert _read([init, line], []) == ("", None)
+            assert outcome.get() == "Claude Code ended its output before its result event"
+        # The shared decoder skips unreadable lines, including a partial trailing
+        # record. Only valid objects participate in the single-terminal check.
+        text, usage = _read([init, *bad_lines, result, *bad_lines], [])
+        assert json.loads(text) == result["structured_output"]
+        assert outcome.get() == "completed" and usage == {"output_tokens": 7}
+        assert _read([init, result, *bad_lines, result], [])[0] == ""
+        assert outcome.get() != "completed"
+    finally:
+        outcome.reset(token)
