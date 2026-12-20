@@ -208,13 +208,14 @@ def test_env_carries_no_token_and_refuses_unverified_builds(
     for name in ("DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
                  "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_CLAUDE_MDS", "GIT_CONFIG_NOSYSTEM"):
         assert env[name] == "1"
+    assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
     assert env["GIT_CONFIG_GLOBAL"] == "/dev/null"
 
     other = tmp_path / "bin2" / "claude"
     other.parent.mkdir()
     other.write_text(f"#!{sys.executable}\nprint('2.1.999 (Claude Code)')\n")
     other.chmod(0o700)
-    with pytest.raises(ProviderConfigError, match=r"Claude Code 2\.1\.999 is not verified"):
+    with pytest.raises(ProviderConfigError, match=r"Claude Code 2\.1\.999 is not verified.*2\.1\.283"):
         claude_env(str(other))
     broken = tmp_path / "bin3" / "claude"
     broken.parent.mkdir()
@@ -569,6 +570,9 @@ def test_study_prompt_covers_the_brief_and_proposal_contract(tmp_path: Path) -> 
     assert file == adapters / "obsidian_chat_claude_system.md"
     prompt = file.read_text()
     assert len(prompt.encode()) <= 6144
+    assert "los note-read ID --limit 12000" in prompt and "expand.next" in prompt
+    assert "Do not use cat, sed or head on knowledge/ or work/" in prompt
+    assert "For workspaces use `los inspect ID`" in prompt
     assert "--system-prompt-file" not in _argv(tmp_path)  # legacy controller still sends its brief
     assert str(tmp_path) not in prompt and "codex" not in prompt.lower()
     assert "600 seconds" in prompt and "30,000 characters" in prompt

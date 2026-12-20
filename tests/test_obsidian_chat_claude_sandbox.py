@@ -342,6 +342,7 @@ def test_study_prompt_on_first_turn_and_resume(
         assert body["model"] == "claude-opus-5-5" and body["output_config"]["effort"] == "high"
         assert [tool["name"] for tool in body["tools"]] == ["Bash", "StructuredOutput"]
         assert [block["text"] for block in body["system"]].count(prompt) == 1
+        assert "run_in_background" not in body["tools"][0]["input_schema"]["properties"]
         assert body["system"] == bodies[0]["system"] and body["tools"] == bodies[0]["tools"]
         wire = json.dumps(body)
         for marker in (TOKEN, "software engineering tasks", "Co-Authored-By", "# gitStatus", "# Git\\n",

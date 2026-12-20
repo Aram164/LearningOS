@@ -141,6 +141,8 @@ def _base_env() -> dict[str, str]:
         "USER": account.pw_name,
         "LOGNAME": account.pw_name,
         "CLAUDE_CONFIG_DIR": str(claude_home()),
+        # Background Bash can emit task notifications after the terminal result.
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         "DISABLE_AUTOUPDATER": "1",
         "DISABLE_TELEMETRY": "1",
         "DISABLE_ERROR_REPORTING": "1",
@@ -191,9 +193,9 @@ def claude_env(binary: str) -> dict[str, str]:
     version = claude_version(binary, env)
     if version not in CLAUDE_VERIFIED_VERSIONS:
         raise ProviderConfigError(
-            f"Claude Code {version} is not verified for the confined chat. Run the zero-credit "
-            "confinement kit (tests/test_obsidian_chat_claude_sandbox.py) on it, then add it to "
-            "CLAUDE_VERIFIED_VERSIONS."
+            f"Claude Code {version} is not verified for the confined chat. "
+            f"Use a verified version ({', '.join(sorted(CLAUDE_VERIFIED_VERSIONS))}) "
+            "or start a new chat with /use codex."
         )
     return env
 
