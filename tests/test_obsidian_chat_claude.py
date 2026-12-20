@@ -937,7 +937,7 @@ def test_phase6_prompt_composition_order_tags_and_note_dedup_disabled(
 ) -> None:
     """Context first, uniquely tagged open note, selection, Aram's message last.
 
-    The fake reports no per-call context size, so reuse is never proven and every turn re-sends the note.
+    The note is sent every turn because the next call's retained context is unknown.
     """
     import re
 
@@ -1686,7 +1686,7 @@ def test_missing_claude_transcript_never_adopts_an_id() -> None:
         outcome.reset(token)
 
 
-def test_reader_reports_compaction_and_the_last_call_context_size() -> None:
+def test_reader_reports_compaction_and_the_largest_call_context_size() -> None:
     answer = {"answer_markdown": "ok", "proposal": None}
     token = obsidian_chat_provider.TURN_CONTEXT.set(None)
     try:
@@ -1720,63 +1720,42 @@ def test_reader_reports_compaction_and_the_last_call_context_size() -> None:
                  "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 3, "output_tokens": 5}},
             ], [])
             assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": False, "context_tokens": None}
+        # Invalid JSON can hide a larger call or even a compaction event.
+        _read([
+            {"type": "system", "subtype": "init", "session_id": SESSION},
+            {"type": "assistant", "session_id": SESSION, "message": {
+                "usage": {"input_tokens": 60, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
+            '{"type":"assistant","message":{"usage":{"input_tokens":199999,"input_tokens":5}}}',
+            {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+             "structured_output": answer},
+        ], [])
+        assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": None, "context_tokens": None}
     finally:
         obsidian_chat_provider.TURN_CONTEXT.reset(token)
 
 
-def test_an_unchanged_note_is_only_stubbed_when_the_controller_says_so(tmp_path: Path) -> None:
+def test_open_note_always_includes_text_and_discloses_truncation(tmp_path: Path) -> None:
     request = _req(tmp_path, message="next question", path="knowledge/a.md", note="NOTE-BODY " * 50,
                    selection="picked")
     full = obsidian_chat_provider_claude.compose_claude_prompt(request, {})
-    stub = obsidian_chat_provider_claude.compose_claude_prompt(request, {}, note_unchanged=True)
-    assert "NOTE-BODY" in full and "NOTE-BODY" not in stub
-    assert "Path: knowledge/a.md" in stub
-    assert "most recent message in this conversation that included this note's text" in stub
-    assert "truncated" not in stub
-    assert "picked" in stub and stub.endswith("## Aram's message\nnext question")
-    long = _req(tmp_path, message="q", path="knowledge/a.md", note="x" * 300)
+    assert "NOTE-BODY " * 50 in full and "Path: knowledge/a.md" in full
+    assert "picked" in full and full.endswith("## Aram's message\nnext question")
+    long = _req(tmp_path, message="q", path="knowledge/a.md", note="x" * 99 + "🧠" * 50)
     cut = obsidian_chat_provider_claude.compose_claude_prompt(long, {}, max_note_bytes=100)
-    cut_stub = obsidian_chat_provider_claude.compose_claude_prompt(long, {}, max_note_bytes=100, note_unchanged=True)
-    assert "200 bytes omitted" in cut and "x" * 300 not in cut
-    assert "That copy was truncated too: 200 bytes were omitted from it." in cut_stub and "xxxx" not in cut_stub
+    assert "x" * 99 in cut and "200 bytes omitted" in cut and "�" not in cut
 
 
-def test_open_note_reuse_needs_a_completed_uncompacted_small_turn_with_the_same_note(tmp_path: Path) -> None:
+def test_reset_removes_legacy_note_record(tmp_path: Path) -> None:
     state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    request = _req(tmp_path, message="q", path="knowledge/a.md", note="body")
-    digest = obsidian_chat_provider_claude.claude_note_digest(request)
-    def delivered(state, request, thread, digest, next_prompt_bytes=1_000):
-        return obsidian_chat.claude_note_already_delivered(state, request, thread, digest, next_prompt_bytes)
-
-    record = obsidian_chat._record_claude_note
-    small = {"compacted": False, "context_tokens": 20_000}
-
-    assert digest is not None and not delivered(state, request, SESSION, digest)
-    record(state, request, SESSION, digest, small, True)
-    assert delivered(state, request, SESSION, digest)
-    assert not delivered(state, request, None, digest)
-    assert not delivered(state, request, SESSION, digest, next_prompt_bytes=80_000)
-    assert not delivered(state, request, "44444444-4444-4444-8444-444444444444", digest)
-    edited = _req(tmp_path, message="q", path="knowledge/a.md", note="body, edited")
-    assert not delivered(state, edited, SESSION, obsidian_chat_provider_claude.claude_note_digest(edited))
-    moved = _req(tmp_path, message="q", path="knowledge/b.md", note="body")
-    assert obsidian_chat_provider_claude.claude_note_digest(moved) != digest
-
-    for context in ({"compacted": True, "context_tokens": 20_000}, {"compacted": False, "context_tokens": 100_000},
-                    {"compacted": False, "context_tokens": None}, None):
-        record(state, request, SESSION, digest, context, True)
-        assert not delivered(state, request, SESSION, digest), context
-    record(state, request, SESSION, digest, small, True)
-    record(state, request, SESSION, digest, small, False)
-    assert not delivered(state, request, SESSION, digest)
-    record(state, request, SESSION, digest, small, True)
-    obsidian_chat._forget_claude_session(state, request.key)
-    assert not delivered(state, request, SESSION, digest)
-    assert obsidian_chat_provider_claude.claude_note_digest(_req(tmp_path, message="q", path="knowledge/a.md")) is None
+    request = _req(tmp_path, message="/reset", path="knowledge/a.md", note="body")
+    path = state / "claude-notes" / f"{request.key}.json"
+    path.parent.mkdir(mode=0o700, parents=True)
+    path.write_text("{}")
+    obsidian_chat.reset_chat(state, request, None)
+    assert not path.exists()
 
 
-def test_controller_stubs_an_unchanged_note_only_while_its_earlier_copy_is_safe(
+def test_controller_resends_the_note_even_when_the_resumed_turn_compacts(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world, _state_dir = _world(mini_repo, tmp_path, monkeypatch)
@@ -1803,21 +1782,29 @@ def test_controller_stubs_an_unchanged_note_only_while_its_earlier_copy_is_safe(
     monkeypatch.setattr(obsidian_chat, "run_session_turn", watched_turn)
     plan = [
         ("Q1", False, note_a, None),        # new conversation: full note
-        ("Q2", True, note_a, [reading, compacted]),  # unchanged, safe: stub; this turn compacts
+        ("Q2", True, note_a, [reading, compacted]),  # compaction only becomes observable after launch
         ("Q3", True, note_a, [reading]),    # previous turn compacted: full again
         ("Q4", True, note_b, [reading]),    # edited note: full
-        ("Q5", True, note_b, [reading]),    # unchanged, safe: stub
+        ("Q5", True, note_b, [reading]),    # unchanged after a small call
     ]
     for message, resume, note, history in plan:
+        request = _req(world, message, chat_id=cid, resume=resume, path="notes/a.md", note=note)
+        if message == "Q2":
+            # Simulate the old candidate's positive record, including the exact digest.
+            digest = hashlib.sha256()
+            for part in (b"notes/a.md", note.encode()):
+                digest.update(len(part).to_bytes(8, "big") + part)
+            obsidian_chat.write_private(_state_dir / "claude-notes" / f"{request.key}.json", json.dumps({
+                "schema": "learningos-chat-claude-note/1", "chat_key": request.key, "chat_id": cid,
+                "thread_id": SESSION, "note_sha256": digest.hexdigest(), "compacted": False,
+                "context_tokens": 20_055,
+            }).encode())
         if history is not None:
             _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps(history))
-        request = _req(world, message, chat_id=cid, resume=resume, path="notes/a.md", note=note)
         assert handle_chat(world, request, lambda: str(binary)) == 0
     stdins = [json.loads(line)["stdin"] for line in log.read_text().splitlines()]
     assert len(stdins) == 5
-    full = [("Body A" in s) or ("Body B" in s) for s in stdins]
-    assert full == [True, False, True, True, False]
-    for index in (1, 4):
-        assert "Path: notes/a.md" in stdins[index] and "Not repeated: unchanged since" in stdins[index]
+    for prompt, (_, _, note, _) in zip(stdins, plan, strict=True):
+        assert note in prompt and "Path: notes/a.md" in prompt and "Not repeated:" not in prompt
     assert record_seen_by_provider == [False] * 5
-    assert any((_state_dir / "claude-notes").glob("*.json"))
+    assert not any((_state_dir / "claude-notes").glob("*.json"))

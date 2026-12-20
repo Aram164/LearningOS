@@ -45,9 +45,8 @@ _USAGE_MAX_FIELDS = 16
 #: (stream ended early, provider-reported failure). ``None`` means the reader
 #: did not report; both built-in readers always do.
 TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", default=None)
-#: What the turn just read did to the provider's context (Claude only): whether it compacted, and the
-#: context size of its largest model call (None when any call's usage was missing or malformed). The controller re-sends an unchanged open note unless both are
-#: known and safe. ``None`` means the reader did not report.
+#: Observed compaction and largest input size for Claude. A gap in the stream makes
+#: unobserved compaction and size unknown. Neither value establishes future retention.
 TURN_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar("learningos_turn_context", default=None)
 #: RECE Phase 5: the controller's per-turn activity sink. Readers pass it a label from
 #: ``progress_activity`` only, never provider text; ``None`` (the default) disables progress.
@@ -456,24 +455,29 @@ def read_jsonl_events(
     provider: str,
     timeout: float = TURN_TIMEOUT,
     max_line: int = _MAX_EVENT_LINE,
-) -> None:
+) -> bool:
     """Feed each JSON object line of a provider's event stream to ``on_event``.
 
     Shared by every provider reader. Lines decode strictly (a duplicated key
     makes the line unreadable, never "last key wins", #123); non-object and
     unreadable lines are skipped. At EOF a final line without a trailing
     newline is still delivered (#115). The deadline, or a line longer than
-    ``max_line``, raises ``subprocess.TimeoutExpired``.
+    ``max_line``, raises ``subprocess.TimeoutExpired``. Return False if any
+    nonblank line could not be decoded as an object.
     """
+    intact = True
     partial = b""
 
     def deliver(line: bytes) -> None:
+        nonlocal intact
         try:
             event = loads_strict(line)
         except ValueError:
-            return
+            event = None
         if isinstance(event, dict):
             on_event(event)
+        elif line.strip():
+            intact = False
 
     with selectors.DefaultSelector() as selector:
         selector.register(stdout, selectors.EVENT_READ)
@@ -482,7 +486,7 @@ def read_jsonl_events(
             if not data:
                 if partial.strip():
                     deliver(partial)
-                return
+                return intact
             lines = (partial + data).split(b"\n")
             partial = lines.pop()
             if len(partial) > max_line or time.monotonic() >= deadline:

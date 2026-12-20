@@ -30,7 +30,6 @@ API). Other builds are refused until that kit passes on them (``CLAUDE_VERIFIED_
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import pwd
@@ -296,13 +295,12 @@ def compose_claude_prompt(
     context_inputs: Mapping[str, str],
     *,
     max_note_bytes: int = _MAX_CLAUDE_NOTE_BYTES,
-    note_unchanged: bool = False,
 ) -> str:
     """Compose Claude's user turn: full dynamic context first, tagged note, selection, question last.
 
-    Dynamic context is always sent in full. The open note is sent in full unless the controller
-    passes ``note_unchanged`` (see ``claude_note_already_delivered`` for when it may). The reference
-    then names the latest message that carried the note's text, truncated exactly as it was there.
+    Both dynamic-context deduplication and open-note deduplication remain intentionally
+    disabled because Claude Code's automatic compaction (or an interrupted turn) can
+    discard previously delivered context before the controller can observe it.
     """
     sections: list[str] = []
     turn_context = render_claude_turn_context(context_inputs)
@@ -316,19 +314,10 @@ def compose_claude_prompt(
         if context.active_file_text:
             raw = context.active_file_text.encode("utf-8", errors="replace")
             prefix = raw[:max_note_bytes].decode("utf-8", errors="ignore")
-            omitted = len(raw) - len(prefix.encode("utf-8"))
-            if note_unchanged:
-                # Consecutive reuses point at the same delivery: the latest message that carried the note.
-                note_lines.append(
-                    "[Not repeated: unchanged since the most recent message in this conversation that "
-                    "included this note's text. Use that copy."
-                    + (f" That copy was truncated too: {omitted} bytes were omitted from it." if omitted else "")
-                    + "]"
-                )
-            else:
-                note_lines.append(prefix)
-                if omitted:
-                    note_lines.append(f"[Open note truncated. {omitted} bytes omitted.]")
+            note_lines.append(prefix)
+            if len(raw) > max_note_bytes:
+                omitted = len(raw) - len(prefix.encode("utf-8"))
+                note_lines.append(f"[Open note truncated. {omitted} bytes omitted.]")
         note_body = "\n".join(note_lines)
         note_tag = _per_turn_tag("open_note", note_body)
         sections.append(
@@ -343,18 +332,6 @@ def compose_claude_prompt(
         )
     sections.append(f"## Aram's message\n{request.user_message}")
     return "\n\n".join(sections)
-
-
-def claude_note_digest(request: ChatRequest) -> str | None:
-    """Identify the open note as delivered: its path and its full text, or None without a note."""
-    context = request.context
-    if not context.active_file_text:
-        return None
-    digest = hashlib.sha256()
-    for part in (context.active_file_path or "", context.active_file_text):
-        data = part.encode("utf-8", errors="replace")
-        digest.update(len(data).to_bytes(8, "big") + data)
-    return digest.hexdigest()
 
 
 def claude_argv(
@@ -519,8 +496,7 @@ def read_claude_events(
                     n = call.get(key)
                     if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
                         counts.append(n)
-            # The turn's largest call, so a compaction the stream did not announce still shows as a large
-            # call. One call with missing or malformed usage makes the size unknown for the whole turn.
+            # Largest observed input, never a guarantee of retained content on resume.
             if len(counts) == len(_CLAUDE_CONTEXT_USAGE_KEYS):
                 if not context["size_unknown"]:
                     previous = context["context_tokens"]
@@ -534,10 +510,14 @@ def read_claude_events(
             info = event.get("rate_limit_info")
             limit = info if isinstance(info, dict) else {}
 
+    intact = False
     try:
-        read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
+        intact = read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
     finally:
-        TURN_CONTEXT.set({"compacted": context["compacted"], "context_tokens": context["context_tokens"]})
+        TURN_CONTEXT.set({
+            "compacted": context["compacted"] if intact or context["compacted"] else None,
+            "context_tokens": context["context_tokens"] if intact else None,
+        })
     if terminal is None:
         TURN_OUTCOME.set("Claude Code ended its output before its result event")
     elif (not invalid and session is None and terminal.get("subtype") == "error_during_execution"

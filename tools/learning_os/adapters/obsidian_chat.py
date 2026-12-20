@@ -146,7 +146,6 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.adapters.obsidian_chat_provider_claude import (
     CLAUDE_PROVIDER,
     ClaudeProvider,
-    claude_note_digest,
     compose_claude_prompt,
     load_claude_study_prompt,
     render_claude_turn_context,
@@ -1320,67 +1319,9 @@ def _forget_claude_session(state_dir: Path, key: str) -> None:
             remove_private_file(path)
 
 
-_CLAUDE_NOTE_SCHEMA = "learningos-chat-claude-note/1"
-#: A conservative local heuristic, not a provider guarantee. Claude Code does not document when it
-#: compacts; observed auto-compaction happens near the end of a 200k-token window. Reuse requires the
-#: previous turn's largest call plus the next prompt (counted in bytes, at least its token count) to
-#: stay below half of that window, so no compaction can have happened in that turn even if its stream
-#: did not announce one. An unknown or unparseable size always means the full note.
-_CLAUDE_NOTE_REUSE_MAX_CONTEXT = 100_000
-
-
 def _claude_note_path(state_dir: Path, key: str) -> Path:
+    """Legacy reuse marker. Remove before launch and on reset, never trust or republish it."""
     return state_dir / "claude-notes" / path_segment(f"{key}.json")
-
-
-def claude_note_already_delivered(
-    state_dir: Path, request: ChatRequest, thread_id: str | None, digest: str | None,
-    next_prompt_bytes: int,
-) -> bool:
-    """True only when this thread's previous turn completed with this exact note and, by the
-    heuristic above, cannot have lost it before the next prompt is read."""
-    if thread_id is None or digest is None:
-        return False
-    try:
-        data = loads_strict(read_verified_private_file(
-            _claude_note_path(state_dir, request.key), max_bytes=_CLAUDE_SESSION_MAX_BYTES))
-    except (OSError, ValueError, RecursionError):
-        return False
-    tokens = data.get("context_tokens") if isinstance(data, dict) else None
-    return (
-        isinstance(data, dict)
-        and data.get("schema") == _CLAUDE_NOTE_SCHEMA
-        and data.get("chat_key") == request.key
-        and data.get("chat_id") == request.chat_id
-        and data.get("thread_id") == thread_id
-        and data.get("note_sha256") == digest
-        and data.get("compacted") is False
-        and isinstance(tokens, int) and not isinstance(tokens, bool)
-        and tokens >= 0 and next_prompt_bytes >= 0
-        and tokens + next_prompt_bytes < _CLAUDE_NOTE_REUSE_MAX_CONTEXT
-    )
-
-
-def _record_claude_note(
-    state_dir: Path, request: ChatRequest, thread_id: str | None, digest: str | None,
-    context: dict[str, object] | None, complete: bool,
-) -> None:
-    """Remember the note a completed turn delivered; anything else forgets it, so the next turn re-sends."""
-    path = _claude_note_path(state_dir, request.key)
-    if not complete or thread_id is None or digest is None or not isinstance(context, dict):
-        if path.parent.is_dir() and not path.parent.is_symlink():
-            remove_private_file(path)
-        return
-    record = {
-        "schema": _CLAUDE_NOTE_SCHEMA,
-        "chat_key": request.key,
-        "chat_id": request.chat_id,
-        "thread_id": thread_id,
-        "note_sha256": digest,
-        "compacted": context.get("compacted") is not False,
-        "context_tokens": context.get("context_tokens"),
-    }
-    write_private(path, (json.dumps(record, sort_keys=True) + "\n").encode())
 
 
 def _format_research_view(view: ResearchView) -> str:
@@ -1704,22 +1645,18 @@ def handle_chat(
                 argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
             mre_dir: tempfile.TemporaryDirectory[str] | None = None
-            note_digest: str | None = None
             try:
                 if claude_study_prompt:
                     brief_inputs = inputs | {
                         "research_memory": _format_research_view(research_view),
                         "semantic_retrieval": _semantic_status(root),
                     }
-                    # Always send full dynamic context on every Claude turn: compaction or
-                    # interruption can discard earlier context before the controller observes it.
-                    # The open note is the exception, and only when its earlier copy provably survives.
-                    note_digest = claude_note_digest(request)
-                    prompt = compose_claude_prompt(request, brief_inputs, note_unchanged=True)
-                    if not claude_note_already_delivered(
-                        state_dir, request, expected_thread, note_digest, len(prompt.encode("utf-8")),
-                    ):
-                        prompt = compose_claude_prompt(request, brief_inputs)
+                    # A previous call's size cannot prove what a resumed call will retain.
+                    # Even a compact_boundary event arrives only after this prompt has been sent.
+                    prompt = compose_claude_prompt(request, brief_inputs)
+                    marker = _claude_note_path(state_dir, request.key)
+                    if marker.parent.is_dir() and not marker.parent.is_symlink():
+                        remove_private_file(marker)
                     local_venv_bin = root / ".venv/bin"
                     if (local_venv_bin / "los").is_file():
                         existing_path = turn_env.get("PATH", "")
@@ -1825,10 +1762,6 @@ def handle_chat(
                 )
                 started = time.time()
                 complete = False
-                if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
-                    # Consumed before the provider runs: if this process is killed mid-turn, no record
-                    # survives to vouch for a delivery. Only a completed turn publishes a fresh one.
-                    _record_claude_note(state_dir, request, None, None, None, False)
                 try:
                     status, answer = run_session_turn(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
@@ -1837,7 +1770,6 @@ def handle_chat(
                     complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
                     usage = TURN_USAGE.get()
-                    turn_context = TURN_CONTEXT.get()
                     TURN_CONTEXT.reset(context_token)
                     if collector is not None:
                         evidence = collector.snapshot()
@@ -1862,9 +1794,6 @@ def handle_chat(
                         scope="turn" if usage_scope == "turn" else "conversation",
                         incomplete=not complete,
                     )
-                    if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
-                        _record_claude_note(
-                            state_dir, request, chat.thread_id, note_digest, turn_context, complete)
             finally:
                 # Each cleanup runs even if an earlier one fails: a scratch folder that cannot be
                 # removed must not leave the research view, and its owner lock, held.
