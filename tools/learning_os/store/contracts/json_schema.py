@@ -140,11 +140,12 @@ def load_standalone_validator(
     schema_path: Path,
     *,
     format_checker: bool = False,
+    local_references: bool = True,
 ) -> Draft202012Validator:
-    """Compile and cache a standalone validator keyed by live schema text."""
+    """Compile a schema, registering sibling schemas only when they can be referenced."""
     return _compiled_validator_for_dir(
         schema_path.read_text(encoding="utf-8"),
-        _registry_snapshot(schema_path.parent),
+        _registry_snapshot(schema_path.parent) if local_references else (),
         use_format=format_checker,
     )
 

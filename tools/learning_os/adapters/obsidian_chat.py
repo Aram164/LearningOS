@@ -112,6 +112,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
     DEFAULT_PROVIDER,
+    EXPERIMENTAL_PROVIDERS,
     SUPPORTED_PROVIDERS,
     TURN_COMPLETED,
     TURN_EVIDENCE,
@@ -149,6 +150,13 @@ from learning_os.adapters.obsidian_chat_provider_claude import (
     load_claude_study_prompt,
     render_claude_turn_context,
 )
+from learning_os.adapters.obsidian_chat_provider_gemini import (
+    GEMINI_PROVIDER,
+    GeminiProvider,
+    encode_gemini_stdin,
+    gemini_status_label,
+    load_gemini_study_prompt,
+)
 from learning_os.adapters.obsidian_chat_research import (
     cleanup_research_view_leaf,
     prepare_turn_research_view,
@@ -174,8 +182,10 @@ from learning_os.store.materials.semantic_index import open_semantic_index
 from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
 from learning_os.store.strict_json import loads_strict
 
-# Backends this controller can launch; each is still selectable only once in VERIFIED_PROVIDERS.
+# Backends this controller can launch; selecting one requires VERIFIED_PROVIDERS
+# or an explicit experimental opt-in in obsidian-chat.json.
 register_provider(CLAUDE_PROVIDER)
+register_provider(GEMINI_PROVIDER)
 
 _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
@@ -269,6 +279,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
         research_workspaces=None,
     ))
     _forget_claude_session(state_dir, request.key)
+    _forget_gemini_session(state_dir, request.key)
 
 
 def _current_stages(repo: Repo, unit: Unit) -> list[dict[str, object]]:
@@ -370,6 +381,7 @@ class ChatConfig:
     progress: bool = True
     managed_pdf: bool = False
     codex_research: bool = False
+    experimental_gemini: bool = False
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -415,6 +427,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 "progress",
                 "managed_pdf",
                 "codex_research",
+                "experimental_gemini",
             }:
                 raise ValueError("invalid v2 chat configuration")
             managed_pdf = config.get("managed_pdf", False)
@@ -423,6 +436,9 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
             codex_research = config.get("codex_research", False)
             if not isinstance(codex_research, bool):
                 raise ValueError("invalid codex_research flag")
+            experimental_gemini = config.get("experimental_gemini", False)
+            if not isinstance(experimental_gemini, bool):
+                raise ValueError("invalid experimental_gemini flag")
             progress = config.get("progress", True)
             if not isinstance(progress, bool):
                 raise ValueError("invalid progress flag")
@@ -437,6 +453,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 progress=progress,
                 managed_pdf=managed_pdf,
                 codex_research=codex_research,
+                experimental_gemini=experimental_gemini,
             )
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
@@ -899,7 +916,7 @@ def run_session_turn(
                 root, cmd, env, prompt, stderr_path, on_thread, read_events=reader,
             )
         except subprocess.TimeoutExpired:
-            if not isinstance(provider, ClaudeProvider):
+            if not isinstance(provider, (ClaudeProvider, GeminiProvider)):
                 print(f"LearningOS: {provider.name} timed out.", file=sys.stderr)
             status, answer = 124, ""
         except _TurnTerminated:
@@ -1015,7 +1032,10 @@ def run_model_turn(
     return status if status_known or status != 0 else 2
 
 
-def _handle_use(state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> int | None:
+def _handle_use(
+    state_dir: Path, request: ChatRequest, saved: ChatMap | None,
+    *, allow_experimental: bool = False,
+) -> int | None:
     normalized = normalize_user_message(request.user_message)
     if normalized != "/use" and not normalized.startswith("/use "):
         return None
@@ -1032,13 +1052,19 @@ def _handle_use(state_dir: Path, request: ChatRequest, saved: ChatMap | None) ->
     chosen = tokens[1]
     if chosen not in SUPPORTED_PROVIDERS:
         raise ChatRefusal(f"Unknown provider {chosen!r}. Choose codex, claude, or gemini.")
-    if chosen not in VERIFIED_PROVIDERS:
+    experimental_selected = (
+        chosen not in VERIFIED_PROVIDERS
+        and allow_experimental
+        and chosen in EXPERIMENTAL_PROVIDERS
+    )
+    if chosen not in VERIFIED_PROVIDERS and not experimental_selected:
         raise ChatRefusal(f"{chosen.capitalize()} is not verified for this chat yet.")
     current = saved or replace(ChatMap.new(request), state="reset")
     save_map(state_dir, request.key, replace(
         current, state="reset", thread_id=None, provider=chosen, updated_at=utc_now(),
     ))
-    print(f"Using {chosen} for this chat.", flush=True)
+    suffix = " (experimental)" if experimental_selected else ""
+    print(f"Using {chosen}{suffix} for this chat.", flush=True)
     return 0
 
 
@@ -1274,6 +1300,76 @@ def _forget_claude_session(state_dir: Path, key: str) -> None:
         remove_private_file(path)
 
 
+_GEMINI_SESSION_SCHEMA = "learningos-chat-gemini-session/1"
+_GEMINI_SESSION_MAX_BYTES = 4096
+
+
+def _gemini_session_path(state_dir: Path, key: str) -> Path:
+    return state_dir / "gemini" / path_segment(f"{key}.json")
+
+
+def _read_gemini_session(
+    state_dir: Path, request: ChatRequest, thread_id: str,
+) -> tuple[Literal["valid", "absent", "corrupt"], dict[str, str] | None]:
+    """Load and classify the private Gemini session marker bound to this chat and thread."""
+    path = _gemini_session_path(state_dir, request.key)
+    try:
+        raw = read_verified_private_file(path, max_bytes=_GEMINI_SESSION_MAX_BYTES)
+    except FileNotFoundError:
+        return "absent", None
+    except (OSError, ValueError):
+        return "corrupt", None
+    try:
+        data = loads_strict(raw)
+    except (ValueError, RecursionError):
+        return "corrupt", None
+    if (
+        not isinstance(data, dict)
+        or set(data) != {
+            "schema",
+            "chat_key",
+            "vault_path",
+            "chat_id",
+            "provider",
+            "thread_id",
+            "system_prompt_sha256",
+        }
+        or data.get("schema") != _GEMINI_SESSION_SCHEMA
+        or data.get("chat_key") != request.key
+        or data.get("vault_path") != str(request.context.vault_path)
+        or data.get("chat_id") != request.chat_id
+        or data.get("provider") != GEMINI_PROVIDER.name
+        or data.get("thread_id") != thread_id
+        or not _is_sha256_hex(data.get("system_prompt_sha256"))
+    ):
+        return "corrupt", None
+    return "valid", {key: str(value) for key, value in data.items()}
+
+
+def _write_gemini_session(
+    state_dir: Path, request: ChatRequest, thread_id: str, prompt_sha256: str,
+) -> None:
+    record = {
+        "schema": _GEMINI_SESSION_SCHEMA,
+        "chat_key": request.key,
+        "vault_path": str(request.context.vault_path),
+        "chat_id": request.chat_id,
+        "provider": GEMINI_PROVIDER.name,
+        "thread_id": thread_id,
+        "system_prompt_sha256": prompt_sha256,
+    }
+    write_private(
+        _gemini_session_path(state_dir, request.key),
+        (json.dumps(record, sort_keys=True) + "\n").encode(),
+    )
+
+
+def _forget_gemini_session(state_dir: Path, key: str) -> None:
+    path = _gemini_session_path(state_dir, key)
+    if path.parent.is_dir() and not path.parent.is_symlink():
+        remove_private_file(path)
+
+
 def _format_research_view(view: ResearchView) -> str:
     if view.state == "available":
         where = ", ".join(view.allowed_workspaces) or "this scope"
@@ -1373,6 +1469,10 @@ def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: Chat
     if config_error is not None:
         config_lines = (f"- Chat configuration: refused, so model turns are refused until it is fixed: "
                         f"{config_error}",)
+    elif provider == "gemini" or settings.experimental_gemini:
+        config_lines += (
+            f"- Gemini status: {gemini_status_label(experimental_enabled=settings.experimental_gemini)}",
+        )
     return "\n".join((
         "LearningOS chat status (from the controller; no model ran)",
         f"- Provider: {provider}; {conversation}",
@@ -1417,7 +1517,9 @@ def handle_chat(
                         "Start a new conversation or type /reset."
                     )
             if saved is not None and saved.state == "ready":
-                validator = provider or lookup_registered_provider(saved.provider or DEFAULT_PROVIDER)
+                validator = provider or lookup_registered_provider(
+                    saved.provider or DEFAULT_PROVIDER, allow_experimental=True,
+                )
                 if validator is not None and not validator.is_valid_session_id(saved.thread_id):
                     chat_event(state_dir, request.key, "map-corrupt")
                     saved = None
@@ -1447,12 +1549,18 @@ def handle_chat(
                 reconciled_note += f"Logged earlier: {rec_text[:80]} (receipt {rec_tx}). "
             if log_line is not None:
                 log_provider = (
-                    lookup_registered_provider(saved.provider)
+                    lookup_registered_provider(saved.provider, allow_experimental=True)
                     if saved is not None and saved.provider is not None
                     else provider
                 )
                 return record_log_line(root, state_dir, request, saved, log_line, provider=log_provider)
-            use_status = _handle_use(state_dir, request, saved)
+            use_config = load_chat_config(state_dir)
+            use_status = _handle_use(
+                state_dir,
+                request,
+                saved,
+                allow_experimental=use_config.error is None and use_config.experimental_gemini,
+            )
             if use_status is not None:
                 return use_status
             if controller_message(request.user_message):
@@ -1485,7 +1593,9 @@ def handle_chat(
                         or DEFAULT_PROVIDER
                     )
                 try:
-                    active_provider = get_provider(chosen_name)
+                    active_provider = get_provider(
+                        chosen_name, allow_experimental=chat_config.experimental_gemini,
+                    )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
             chat = start_turn(request, saved, provider_name=active_provider.name)
@@ -1527,6 +1637,8 @@ def handle_chat(
             argv_parameters = inspect.signature(active_provider.build_argv).parameters
             claude_study_prompt = False
             claude_sidecar: dict[str, str] | None = None
+            gemini_study_prompt = False
+            gemini_sidecar: dict[str, str] | None = None
             if isinstance(active_provider, ClaudeProvider):
                 if expected_thread is None:
                     claude_study_prompt = True
@@ -1556,6 +1668,18 @@ def handle_chat(
                         claude_study_prompt = False
                     else:
                         claude_study_prompt = True
+            elif isinstance(active_provider, GeminiProvider):
+                gemini_study_prompt = True
+                if expected_thread is not None:
+                    sidecar_status, gemini_sidecar = _read_gemini_session(
+                        state_dir, request, expected_thread,
+                    )
+                    if sidecar_status != "valid":
+                        chat_event(state_dir, request.key, "gemini-session-invalid")
+                        raise ChatRefusal(
+                            "The saved Gemini session state is missing or unreadable. "
+                            "Type /reset to start a fresh conversation."
+                        )
             study_prompt_bytes: bytes | None = None
             study_prompt_sha256: str | None = None
             if claude_study_prompt:
@@ -1571,6 +1695,21 @@ def handle_chat(
                     chat_event(state_dir, request.key, "claude-prompt-changed")
                     raise ChatRefusal(
                         "The Claude study prompt changed since this conversation started. "
+                        "Type /reset or start a new chat to use the updated prompt."
+                    )
+            elif gemini_study_prompt:
+                try:
+                    _prompt_path, study_prompt_bytes = load_gemini_study_prompt()
+                except ProviderConfigError as exc:
+                    raise ChatRefusal(str(exc)) from exc
+                study_prompt_sha256 = hashlib.sha256(study_prompt_bytes).hexdigest()
+                if (
+                    gemini_sidecar is not None
+                    and gemini_sidecar["system_prompt_sha256"] != study_prompt_sha256
+                ):
+                    chat_event(state_dir, request.key, "gemini-prompt-changed")
+                    raise ChatRefusal(
+                        "The Gemini study prompt changed since this conversation started. "
                         "Type /reset or start a new chat to use the updated prompt."
                     )
             schema_path = state_dir / "answer.schema.json"
@@ -1609,6 +1748,14 @@ def handle_chat(
                         existing_path = turn_env.get("PATH", "")
                         parts = [str(local_venv_bin), *(p for p in existing_path.split(os.pathsep) if p)]
                         turn_env["PATH"] = os.pathsep.join(dict.fromkeys(parts))
+                elif gemini_study_prompt:
+                    brief_inputs = inputs | {
+                        "research_memory": _format_research_view(research_view),
+                        "semantic_retrieval": _semantic_status(root),
+                    }
+                    # Send full dynamic context on every Gemini turn (no deduplication) and
+                    # encode as one stream-json user message line for `agy --input-format stream-json`.
+                    prompt = encode_gemini_stdin(compose_claude_prompt(request, brief_inputs))
                 else:
                     brief_inputs = inputs
                     # Switching the route or the citation form must also replace the directions on a
@@ -1659,6 +1806,19 @@ def handle_chat(
                         turn_scratch, process_env = prepare_turn()
                         turn_env.update(process_env)
                         argv_options["turn_scratch"] = turn_scratch
+                        prepare_context = getattr(active_provider, "prepare_context", None)
+                        if callable(prepare_context):
+                            read_scope = scope
+                            if scope.workspace_id is None and len(research_view.allowed_workspaces) == 1:
+                                read_scope = replace(scope, workspace_id=research_view.allowed_workspaces[0])
+                            has_research = research_view.state == "available"
+                            if "has_research" in inspect.signature(prepare_context).parameters:
+                                prepare_context(
+                                    root, read_scope, tuple(extra_roots), turn_scratch,
+                                    has_research=has_research,
+                                )
+                            else:
+                                prepare_context(root, read_scope, tuple(extra_roots), turn_scratch)
                     if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
                         cmd = active_provider.build_argv(
                             binary, root, expected_thread, schema_path, web,
@@ -1689,6 +1849,8 @@ def handle_chat(
                     if chat.state == "creating":
                         if claude_study_prompt and study_prompt_sha256 is not None:
                             _write_claude_session(state_dir, request, thread_id, study_prompt_sha256)
+                        elif gemini_study_prompt and study_prompt_sha256 is not None:
+                            _write_gemini_session(state_dir, request, thread_id, study_prompt_sha256)
                         chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
                         save_map(state_dir, request.key, chat)
                         print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
@@ -1752,7 +1914,7 @@ def handle_chat(
                         finish_turn = getattr(active_provider, "finish_turn", None)
                         if turn_scratch is not None and callable(finish_turn):
                             finish_turn(turn_scratch)
-            if isinstance(active_provider, ClaudeProvider) and (status != 0 or not complete):
+            if isinstance(active_provider, (ClaudeProvider, GeminiProvider)) and (status != 0 or not complete):
                 if outcome and outcome != TURN_COMPLETED:
                     chat_event(state_dir, request.key, "turn-incomplete", outcome)
                 # The host appends stdout to the conversation. Show one local explanation
@@ -1785,7 +1947,7 @@ def handle_chat(
             # proposal (proposal-only still advances because its preview was shown and its
             # pending id saved). An empty structured answer keeps the brief unchanged.
             if decoded_answer.strip() or proposed is not None:
-                if claude_study_prompt and study_prompt_bytes is not None:
+                if (claude_study_prompt or gemini_study_prompt) and study_prompt_bytes is not None:
                     full_context = render_claude_turn_context(brief_inputs)
                     brief_digest = hashlib.sha256(
                         study_prompt_bytes + b"\0" + full_context.encode("utf-8")
