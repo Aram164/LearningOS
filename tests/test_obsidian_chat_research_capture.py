@@ -121,7 +121,7 @@ def test_research_capture_full_flow_provenance_and_u21_retrieval(
     if provider_name == "gemini":
         provider = GeminiProvider()
         monkeypatch.setattr(provider, "build_env", lambda _b: {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
-        monkeypatch.setattr(provider, "prepare_turn", None)
+        monkeypatch.setattr(provider, "prepare_turn", lambda **_kw: (None, {}))
         monkeypatch.setattr(provider, "build_argv", lambda *args, **kwargs: ["/fake/agy"])
 
     def send(message: str, *, resume: bool = False) -> int:

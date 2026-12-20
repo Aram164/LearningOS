@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import inspect
 import json
 import os
 import re
@@ -22,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from types import FrameType
-from typing import IO, Literal, TypedDict
+from typing import IO, Literal
 from uuid import uuid4
 
 from learning_os.adapters.claude_token import inherited_token_fds
@@ -619,14 +618,6 @@ def verify_citations(
     chat_event(state_dir, key, "citations",
                f"resolved={resolution.resolved} unverified={resolution.unverified}")
     return resolution.rendered
-
-
-class _ArgvOptions(TypedDict, total=False):
-    """Keyword options ``handle_chat`` passes to a provider's ``build_argv``."""
-
-    config: ProviderConfig
-    extra_read_roots: tuple[Path, ...]
-    turn_scratch: Path
 
 
 def model_prompt(request: ChatRequest) -> str:
@@ -1687,7 +1678,6 @@ def handle_chat(
                 # The alias sentence is longer. When it cannot fit, the model gets full links.
                 chat_event(state_dir, request.key, "citation-aliases-off", "brief-size")
             expected_thread = chat.thread_id
-            argv_parameters = inspect.signature(active_provider.build_argv).parameters
             claude_study_prompt = False
             claude_sidecar: dict[str, str] | None = None
             gemini_study_prompt = False
@@ -1773,21 +1763,16 @@ def handle_chat(
             leaf, owner_fd, research_view = prepare_turn_research_view(
                 root, state_dir, request.key, scope=scope,
             )
-            resolved_leaf = leaf.resolve()
-            turn_env = dict(env)
-            turn_env[RESEARCH_VIEW_ENV] = str(resolved_leaf)
-            extra_roots: list[Path] = [resolved_leaf]
-            semantic_dir = model_dir()
-            if not semantic_dir.is_symlink() and semantic_dir.is_dir():
-                extra_roots.append(semantic_dir.resolve())
-            argv_options: _ArgvOptions = {}
-            if provider_config is not None:
-                argv_options["config"] = provider_config
-            if "extra_read_roots" in argv_parameters:
-                argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
             mre_dir: tempfile.TemporaryDirectory[str] | None = None
             try:
+                resolved_leaf = leaf.resolve()
+                turn_env = dict(env)
+                turn_env[RESEARCH_VIEW_ENV] = str(resolved_leaf)
+                extra_roots: list[Path] = [resolved_leaf]
+                semantic_dir = model_dir()
+                if not semantic_dir.is_symlink() and semantic_dir.is_dir():
+                    extra_roots.append(semantic_dir.resolve())
                 if claude_study_prompt:
                     brief_inputs = inputs | {
                         "research_memory": _format_research_view(research_view),
@@ -1850,40 +1835,53 @@ def handle_chat(
                             "(or type /reset) so that research does not carry into it."
                         )
                 recorded = sorted(set(chat.research_workspaces or ()) | shown)
-                prepare_turn = getattr(active_provider, "prepare_turn", None)
+                read_scope = scope
+                if scope.workspace_id is None and len(research_view.allowed_workspaces) == 1:
+                    read_scope = replace(scope, workspace_id=research_view.allowed_workspaces[0])
+                has_research = research_view.state == "available"
                 try:
                     if managed_pdf:
                         mre_dir = tempfile.TemporaryDirectory(prefix="los-mre-")
-                        argv_options["turn_scratch"] = Path(mre_dir.name).resolve()
+                        argv_scratch: Path | None = Path(mre_dir.name).resolve()
                         turn_env["LOS_CHAT_MANAGED_PDF"] = "1"
-                    elif callable(prepare_turn):
+                    else:
                         # A provider's per-turn folder, and variables only its own process gets
                         # (Claude: the sign-in token, never the controller's preflight).
-                        turn_scratch, process_env = prepare_turn()
+                        turn_scratch, process_env = active_provider.prepare_turn(
+                            root=root,
+                            scope=read_scope,
+                            read_roots=tuple(extra_roots),
+                            has_research=has_research,
+                        )
                         turn_env.update(process_env)
-                        argv_options["turn_scratch"] = turn_scratch
-                        prepare_context = getattr(active_provider, "prepare_context", None)
-                        if callable(prepare_context):
-                            read_scope = scope
-                            if scope.workspace_id is None and len(research_view.allowed_workspaces) == 1:
-                                read_scope = replace(scope, workspace_id=research_view.allowed_workspaces[0])
-                            has_research = research_view.state == "available"
-                            if "has_research" in inspect.signature(prepare_context).parameters:
-                                prepare_context(
-                                    root, read_scope, tuple(extra_roots), turn_scratch,
-                                    has_research=has_research,
-                                )
-                            else:
-                                prepare_context(root, read_scope, tuple(extra_roots), turn_scratch)
-                    if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web,
-                            study_prompt=True, **argv_options,
-                        )
-                    else:
-                        cmd = active_provider.build_argv(
-                            binary, root, expected_thread, schema_path, web, **argv_options,
-                        )
+                        argv_scratch = turn_scratch
+                    if claude_study_prompt and study_prompt_sha256 is not None:
+                        _p, fresh_prompt = load_claude_study_prompt()
+                        if hashlib.sha256(fresh_prompt).hexdigest() != study_prompt_sha256:
+                            chat_event(state_dir, request.key, "claude-prompt-changed")
+                            raise ChatRefusal(
+                                "The Claude study prompt changed during turn preparation. "
+                                "Type /reset or start a new chat to use the updated prompt."
+                            )
+                    elif gemini_study_prompt and study_prompt_sha256 is not None:
+                        _p, fresh_prompt = load_gemini_study_prompt()
+                        if hashlib.sha256(fresh_prompt).hexdigest() != study_prompt_sha256:
+                            chat_event(state_dir, request.key, "gemini-prompt-changed")
+                            raise ChatRefusal(
+                                "The Gemini study prompt changed during turn preparation. "
+                                "Type /reset or start a new chat to use the updated prompt."
+                            )
+                    cmd = active_provider.build_argv(
+                        binary,
+                        root,
+                        expected_thread,
+                        schema_path,
+                        web,
+                        config=provider_config,
+                        extra_read_roots=tuple(extra_roots),
+                        turn_scratch=argv_scratch,
+                        study_prompt=claude_study_prompt,
+                    )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
                 grew = recorded != (chat.research_workspaces or [])
@@ -1958,14 +1956,13 @@ def handle_chat(
                         and active_provider.name == "codex"
                     ):
                         usage = _rollout_usage(turn_env.get("HOME"), chat.thread_id, started)
-                    usage_scope = getattr(active_provider, "usage_scope", "conversation")
                     record_turn_usage(
                         state_dir,
                         request.key,
                         active_provider.name,
                         chat.thread_id,
                         usage,
-                        scope="turn" if usage_scope == "turn" else "conversation",
+                        scope=active_provider.usage_scope,
                         incomplete=not complete,
                     )
             finally:
@@ -1978,9 +1975,8 @@ def handle_chat(
                     try:
                         cleanup_research_view_leaf(leaf, owner_fd)
                     finally:
-                        finish_turn = getattr(active_provider, "finish_turn", None)
-                        if turn_scratch is not None and callable(finish_turn):
-                            finish_turn(turn_scratch)
+                        if turn_scratch is not None:
+                            active_provider.finish_turn(turn_scratch)
             if isinstance(active_provider, (ClaudeProvider, GeminiProvider)) and (status != 0 or not complete):
                 if isinstance(active_provider, GeminiProvider) and status != 0:
                     outcome = active_provider.refine_failure(outcome, stderr_path)

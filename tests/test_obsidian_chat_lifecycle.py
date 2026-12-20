@@ -406,7 +406,13 @@ def test_provider_ownership_blocks_cross_provider_resumption(mini_repo, tmp_path
     class _UuidProvider:
         def __init__(self, name: str, session_id: str) -> None:
             self.name = name
+            self.gateway_channel = "codex"
+            self.request_id_prefix = f"{name}-"
             self._session_id = session_id
+
+        @property
+        def usage_scope(self) -> str:
+            return "conversation"
 
         def discover_binary(self) -> str:
             return f"/fake/{self.name}"
@@ -417,8 +423,17 @@ def test_provider_ownership_blocks_cross_provider_resumption(mini_repo, tmp_path
         def build_env(self, binary: str) -> dict[str, str]:
             return {"LEARNINGOS_TEST_PROVIDER": self.name}
 
+        def prepare_turn(self, *, root: Path, scope: object, read_roots=(), has_research: bool = False):
+            del root, scope, read_roots, has_research
+            return None, {}
+
+        def finish_turn(self, scratch: Path | None) -> None:
+            del scratch
+
         def build_argv(self, binary: str, root: Path, thread_id: str | None,
-                       schema_path: Path, web: bool) -> list[str]:
+                       schema_path: Path, web: bool, *, config=None, extra_read_roots=(),
+                       turn_scratch=None, study_prompt: bool = False) -> list[str]:
+            del config, extra_read_roots, turn_scratch, study_prompt
             return [binary, "--thread", thread_id or "new"]
 
         def is_valid_session_id(self, value: object) -> bool:
@@ -507,6 +522,12 @@ def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, 
 
     class _AltExecutableProvider:
         name = "alt-cli"
+        gateway_channel = "codex"
+        request_id_prefix = "alt-cli-"
+
+        @property
+        def usage_scope(self) -> str:
+            return "conversation"
 
         def discover_binary(self) -> str:
             return str(fake_bin)
@@ -517,8 +538,17 @@ def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, 
         def build_env(self, binary: str) -> dict[str, str]:
             return {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
 
+        def prepare_turn(self, *, root: Path, scope: object, read_roots=(), has_research: bool = False):
+            del root, scope, read_roots, has_research
+            return None, {}
+
+        def finish_turn(self, scratch: Path | None) -> None:
+            del scratch
+
         def build_argv(self, binary: str, repo_root: Path, thread_id: str | None,
-                       schema_path: Path, web: bool) -> list[str]:
+                       schema_path: Path, web: bool, *, config=None, extra_read_roots=(),
+                       turn_scratch=None, study_prompt: bool = False) -> list[str]:
+            del config, extra_read_roots, turn_scratch, study_prompt
             return [binary, "--session", thread_id or "fresh"]
 
         def is_valid_session_id(self, value: object) -> bool:

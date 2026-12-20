@@ -51,7 +51,12 @@ from learning_os.adapters.claude_token import (
     read_claude_study_token,
     token_pipe,
 )
-from learning_os.adapters.obsidian_chat_core import ChatRefusal, ChatRequest, private_directory
+from learning_os.adapters.obsidian_chat_core import (
+    ChatRefusal,
+    ChatRequest,
+    Scope,
+    private_directory,
+)
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
     TURN_CONTEXT,
@@ -61,6 +66,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     UUID_RE,
     ProviderConfig,
     ProviderConfigError,
+    UsageScope,
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
@@ -556,8 +562,11 @@ class ClaudeProvider:
     name = "claude"
     gateway_channel = "codex"
     request_id_prefix = "claude-"
-    #: ``result.usage`` covers this ``claude -p`` run only, summed over its calls.
-    usage_scope = "turn"
+
+    @property
+    def usage_scope(self) -> UsageScope:
+        """``result.usage`` covers this ``claude -p`` run only, summed over its calls."""
+        return "turn"
 
     def discover_binary(self) -> str | None:
         return claude_binary()
@@ -568,8 +577,16 @@ class ClaudeProvider:
     def build_env(self, binary: str) -> dict[str, str]:
         return claude_env(binary)
 
-    def prepare_turn(self) -> tuple[Path, dict[str, str]]:
+    def prepare_turn(
+        self,
+        *,
+        root: Path,
+        scope: Scope,
+        read_roots: Sequence[Path],
+        has_research: bool,
+    ) -> tuple[Path | None, dict[str, str]]:
         """Per-turn scratch folder and the variables only the ``claude`` process gets."""
+        del root, scope, read_roots, has_research
         try:
             token = read_claude_study_token(_account_home(), refusal="Claude chat refused")
         except ValueError as exc:
@@ -583,8 +600,10 @@ class ClaudeProvider:
         _TURN_TOKEN_FDS[str(scratch)] = token_fd
         return scratch, {CLAUDE_TOKEN_FD_ENV: str(token_fd), "CLAUDE_CODE_TMPDIR": str(scratch)}
 
-    def finish_turn(self, scratch: Path) -> None:
+    def finish_turn(self, scratch: Path | None) -> None:
         """Close the turn's token pipe, and remove its folder once its process group is gone."""
+        if scratch is None:
+            return
         token_fd = _TURN_TOKEN_FDS.pop(str(scratch), None)
         if token_fd is not None:
             with suppress(OSError):

@@ -56,6 +56,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     UUID_RE,
     ProviderConfig,
     ProviderConfigError,
+    UsageScope,
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
@@ -768,8 +769,11 @@ class GeminiProvider:
     name = "gemini"
     gateway_channel = "codex"
     request_id_prefix = "gemini-"
-    #: Verified on ``agy 1.6.1``: ``result.usage`` accumulates over the conversation.
-    usage_scope = "conversation"
+
+    @property
+    def usage_scope(self) -> UsageScope:
+        """Verified on ``agy 1.6.1``: ``result.usage`` accumulates over the conversation."""
+        return "conversation"
 
     def discover_binary(self) -> str | None:
         return gemini_binary()
@@ -780,24 +784,27 @@ class GeminiProvider:
     def build_env(self, binary: str) -> dict[str, str]:
         return gemini_env(binary)
 
-    def prepare_turn(self) -> tuple[Path, dict[str, str]]:
-        home = gemini_home()
-        _require_clean_gemini_home(home)
-        scratch = create_turn_scratch()
-        return scratch, {"TMPDIR": str(scratch)}
-
-    def prepare_context(
+    def prepare_turn(
         self,
+        *,
         root: Path,
         scope: Scope,
         read_roots: Sequence[Path],
-        scratch: Path,
-        *,
-        has_research: bool = False,
-    ) -> None:
-        configure_turn(root, scratch, scope, read_roots, has_research=has_research)
+        has_research: bool,
+    ) -> tuple[Path | None, dict[str, str]]:
+        home = gemini_home()
+        _require_clean_gemini_home(home)
+        scratch = create_turn_scratch()
+        try:
+            configure_turn(root, scratch, scope, read_roots, has_research=has_research)
+        except BaseException:
+            remove_turn_scratch(scratch)
+            raise
+        return scratch, {"TMPDIR": str(scratch)}
 
-    def finish_turn(self, scratch: Path) -> None:
+    def finish_turn(self, scratch: Path | None) -> None:
+        if scratch is None:
+            return
         remove_turn_scratch(scratch)
 
     def worker_cleanup_uncertain(self, scratch: Path) -> bool:
@@ -816,7 +823,9 @@ class GeminiProvider:
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
+        study_prompt: bool = False,
     ) -> list[str]:
+        del study_prompt
         return gemini_argv(
             binary,
             root,

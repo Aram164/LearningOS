@@ -105,6 +105,10 @@ def _make_fake_provider(
             self.gateway_channel = "codex"
             self.request_id_prefix = prefix
 
+        @property
+        def usage_scope(self) -> str:
+            return "conversation"
+
         def discover_binary(self) -> str:
             return binary_path or f"/fake/{self.name}"
 
@@ -113,6 +117,13 @@ def _make_fake_provider(
 
         def build_env(self, _binary: str) -> dict[str, str]:
             return {k: v for k, v in os.environ.items() if k != "CODEX_HOME"} | {"FAKE_PROVIDER": self.name}
+
+        def prepare_turn(self, *, root: Path, scope: object, read_roots=(), has_research: bool = False):
+            del root, scope, read_roots, has_research
+            return None, {}
+
+        def finish_turn(self, scratch: Path | None) -> None:
+            del scratch
 
         def build_argv(
             self,
@@ -123,7 +134,11 @@ def _make_fake_provider(
             web: bool = False,
             *,
             config: ProviderConfig | None = None,
+            extra_read_roots=(),
+            turn_scratch: Path | None = None,
+            study_prompt: bool = False,
         ) -> list[str]:
+            del extra_read_roots, turn_scratch, study_prompt
             cmd = [
                 binary,
                 "--session",

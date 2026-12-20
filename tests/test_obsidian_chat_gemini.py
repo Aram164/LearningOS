@@ -1079,8 +1079,7 @@ def test_controller_gemini_session_integrity_use_status_and_reset(
     seen_prompts: list[str] = []
     monkeypatch.setattr(GEMINI_PROVIDER, "discover_binary", lambda: "/fake/agy")
     monkeypatch.setattr(GEMINI_PROVIDER, "build_env", lambda _b: {"HOME": str(tmp_path / "ghome"), "PATH": "/usr/bin:/bin"})
-    monkeypatch.setattr(GEMINI_PROVIDER, "prepare_turn", lambda: (tmp_path / "los-g-mock", {}))
-    monkeypatch.setattr(GEMINI_PROVIDER, "prepare_context", lambda *a, **kw: None)
+    monkeypatch.setattr(GEMINI_PROVIDER, "prepare_turn", lambda **_kw: (tmp_path / "los-g-mock", {}))
     monkeypatch.setattr(GEMINI_PROVIDER, "finish_turn", lambda _s: None)
     monkeypatch.setattr(GEMINI_PROVIDER, "build_argv", lambda *a, **kw: ["/fake/agy"])
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *a: "")

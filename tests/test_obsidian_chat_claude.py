@@ -29,7 +29,7 @@ from learning_os.adapters import (
     obsidian_chat_provider_claude,
 )
 from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
-from learning_os.adapters.obsidian_chat_core import ChatContext
+from learning_os.adapters.obsidian_chat_core import ChatContext, Scope
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_USAGE,
     ProviderConfig,
@@ -238,7 +238,8 @@ def test_prepare_turn_reads_the_token_and_makes_a_short_private_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _fake_home(tmp_path, monkeypatch)
-    scratch, extra = CLAUDE_PROVIDER.prepare_turn()
+    scratch, extra = CLAUDE_PROVIDER.prepare_turn(root=tmp_path, scope=Scope(), read_roots=(), has_research=False)
+    assert scratch is not None
     try:
         # #125: only a descriptor number travels in the environment; the pipe holds the token.
         assert set(extra) == {"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_TMPDIR"}
@@ -258,19 +259,19 @@ def test_prepare_turn_reads_the_token_and_makes_a_short_private_folder(
     monkeypatch.setattr(obsidian_chat_provider_claude, "_PER_UID_TMP_LIMIT", 10)
     before = set(Path(scratch.parent).glob("los-c-*"))
     with pytest.raises(ProviderConfigError, match="too long for Claude Code"):
-        CLAUDE_PROVIDER.prepare_turn()
+        CLAUDE_PROVIDER.prepare_turn(root=tmp_path, scope=Scope(), read_roots=(), has_research=False)
     assert set(Path(scratch.parent).glob("los-c-*")) == before
 
 
 def test_prepare_turn_refuses_without_a_safe_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = _fake_home(tmp_path, monkeypatch, token=None)
     with pytest.raises(ProviderConfigError, match="Claude chat refused: missing study token"):
-        CLAUDE_PROVIDER.prepare_turn()
+        CLAUDE_PROVIDER.prepare_turn(root=tmp_path, scope=Scope(), read_roots=(), has_research=False)
     path = home / ".config/learningos/claude_study_token"
     path.write_text(TOKEN)
     path.chmod(0o644)
     with pytest.raises(ProviderConfigError, match="unsafe permissions") as refused:
-        CLAUDE_PROVIDER.prepare_turn()
+        CLAUDE_PROVIDER.prepare_turn(root=tmp_path, scope=Scope(), read_roots=(), has_research=False)
     assert TOKEN not in str(refused.value)
 
 

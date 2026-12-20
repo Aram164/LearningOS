@@ -1101,3 +1101,84 @@ def test_cleanup_teardown_failure_still_releases_sibling_resources(
     assert len(cleaned_leaves) == 1
     assert obsidian_chat_provider_claude._TURN_TOKEN_FDS == {}
     assert not Path(str(world.launches()[-1]["scratch"])).exists()
+
+
+def test_explicit_provider_lifecycle_contract_and_no_dynamic_discovery() -> None:
+    """Phase 4: all production providers satisfy ChatProvider explicitly and H uses no dynamic lifecycle discovery."""
+    from learning_os.adapters.obsidian_chat_core import Scope
+    from learning_os.adapters.obsidian_chat_provider import CODEX_PROVIDER, ChatProvider
+    from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_PROVIDER
+    from learning_os.adapters.obsidian_chat_provider_gemini import GEMINI_PROVIDER
+
+    providers: tuple[ChatProvider, ...] = (CODEX_PROVIDER, CLAUDE_PROVIDER, GEMINI_PROVIDER)
+    assert [p.usage_scope for p in providers] == ["conversation", "turn", "conversation"]
+    assert CODEX_PROVIDER.prepare_turn(root=Path("."), scope=Scope(), read_roots=(), has_research=False) == (None, {})
+    CODEX_PROVIDER.finish_turn(None)
+    assert not hasattr(GEMINI_PROVIDER, "prepare_context")
+
+    source = Path(obsidian_chat.__file__).read_text(encoding="utf-8")
+    assert "inspect.signature" not in source
+    for attr in ("prepare_turn", "prepare_context", "finish_turn", "usage_scope"):
+        assert f'getattr(active_provider, "{attr}"' not in source
+        assert f"getattr(active_provider, '{attr}'" not in source
+
+
+def test_pre_guard_leaf_cleanup_gemini_prepare_rollback_and_prepare_time_prompt_drift(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Phase 4: failure right after leaf acquisition cleans up leaf; Gemini prepare failure rolls back scratch; prepare-time drift refuses."""
+    world = _setup_conformance_world(mini_repo, tmp_path, monkeypatch)
+
+    # 1. Failure right after prepare_turn_research_view (inside model_dir) still releases leaf & owner lock.
+    world.set_config({"schema": "learningos-chat-config/2", "provider": "codex"})
+    real_model_dir = obsidian_chat.model_dir
+    monkeypatch.setattr(obsidian_chat, "model_dir", lambda: (_ for _ in ()).throw(OSError("synthetic model_dir error")))
+    assert handle_chat(world.root, world.request("Model dir boom", chat_id=str(uuid4()))) == 2
+    capsys.readouterr()
+    monkeypatch.setattr(obsidian_chat, "model_dir", real_model_dir)
+    _assert_no_leftover_views(world.state_dir)
+
+    # 2. Gemini prepare_turn failure inside configure_turn cleans up its allocated scratch folder immediately.
+    from learning_os.adapters.obsidian_chat_core import Scope
+    from learning_os.adapters.obsidian_chat_provider import ProviderConfigError
+    from learning_os.adapters.obsidian_chat_provider_gemini import GEMINI_PROVIDER
+
+    scratch_parent = obsidian_chat_provider_gemini._SCRATCH_PARENT
+    before_scratch = set(scratch_parent.glob("los-g-*"))
+    real_configure = obsidian_chat_provider_gemini.configure_turn
+
+    def fail_configure(*args: object, **kwargs: object) -> Path:
+        raise ProviderConfigError("synthetic configure_turn failure")
+
+    monkeypatch.setattr(obsidian_chat_provider_gemini, "configure_turn", fail_configure)
+    with pytest.raises(ProviderConfigError, match="synthetic configure_turn failure"):
+        GEMINI_PROVIDER.prepare_turn(root=world.root, scope=Scope(), read_roots=(tmp_path,), has_research=False)
+    monkeypatch.setattr(obsidian_chat_provider_gemini, "configure_turn", real_configure)
+    assert set(scratch_parent.glob("los-g-*")) == before_scratch
+
+    # 3. Prepare-time study prompt drift (prompt changes between initial digest read and post-prepare check) refuses before launch.
+    for provider_name, loader_name in (
+        ("claude", "load_claude_study_prompt"),
+        ("gemini", "load_gemini_study_prompt"),
+    ):
+        world.set_config({
+            "schema": "learningos-chat-config/2",
+            "provider": provider_name,
+            "experimental_gemini": True,
+        })
+        real_loader = getattr(obsidian_chat, loader_name)
+        calls = [0]
+
+        def drifting_loader(_real=real_loader, _calls=calls) -> tuple[Path, bytes]:
+            path, data = _real()
+            _calls[0] += 1
+            return (path, data) if _calls[0] == 1 else (path, data + b"\n# drifted\n")
+
+        monkeypatch.setattr(obsidian_chat, loader_name, drifting_loader)
+        launches_before = len(world.launches())
+        assert handle_chat(world.root, world.request("Prompt drift", chat_id=str(uuid4()))) == 0
+        assert "study prompt changed during turn preparation" in capsys.readouterr().out
+        assert len(world.launches()) == launches_before
+        monkeypatch.setattr(obsidian_chat, loader_name, real_loader)
+        _assert_no_leftover_views(world.state_dir)
+    assert obsidian_chat_provider_claude._TURN_TOKEN_FDS == {}

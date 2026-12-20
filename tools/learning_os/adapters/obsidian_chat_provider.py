@@ -17,8 +17,9 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Protocol, TypeGuard
+from typing import IO, Literal, Protocol, TypeGuard
 
+from learning_os.adapters.obsidian_chat_core import Scope
 from learning_os.store.strict_json import loads_strict
 
 DEPUTY_FEATURES = (
@@ -134,24 +135,27 @@ class ProviderConfig:
     effort: str
 
 
+UsageScope = Literal["conversation", "turn"]
+
+
 class ChatProvider(Protocol):
     """Minimal plumbing boundary for Obsidian chat backends.
 
-    This protocol abstracts binary discovery, launch flags, session IDs, and
-    output parsing. It does not itself supply filesystem or network
-    confinement: any future provider must bring its own inherited OS sandbox
-    verified by equivalents of spike tests S-1 through S-5 before enablement.
-
-    Optional members, read with ``getattr``: ``prepare_turn()`` returns a
-    per-turn private folder (passed back as ``build_argv(turn_scratch=...)``
-    and handed to ``finish_turn()`` after the turn) and variables only the
-    provider's own process receives; ``usage_scope`` says what reported usage covers, ``"conversation"``
-    (the default, Codex) or ``"turn"`` (Claude).
+    This protocol abstracts binary discovery, per-turn preparation and cleanup,
+    launch flags, session IDs, and output parsing. It does not itself supply
+    filesystem or network confinement: any future provider must bring its own
+    inherited OS sandbox verified by equivalents of spike tests S-1 through S-5
+    before enablement.
     """
 
     name: str
     gateway_channel: str
     request_id_prefix: str
+
+    @property
+    def usage_scope(self) -> UsageScope:
+        """Whether reported usage covers the whole ``"conversation"`` or one ``"turn"``."""
+        ...
 
     def discover_binary(self) -> str | None:
         """Locate the configured CLI binary on the host."""
@@ -165,6 +169,21 @@ class ChatProvider(Protocol):
         """Build the minimal clean environment for launching the provider."""
         ...
 
+    def prepare_turn(
+        self,
+        *,
+        root: Path,
+        scope: Scope,
+        read_roots: Sequence[Path],
+        has_research: bool,
+    ) -> tuple[Path | None, dict[str, str]]:
+        """Prepare provider-local per-turn scratch and process-only environment variables."""
+        ...
+
+    def finish_turn(self, scratch: Path | None) -> None:
+        """Release any provider-local turn resources after the child process group exits."""
+        ...
+
     def build_argv(
         self,
         binary: str,
@@ -176,6 +195,7 @@ class ChatProvider(Protocol):
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
+        study_prompt: bool = False,
     ) -> list[str]:
         """Build the provider command argv (must enforce inherited OS sandbox where supported)."""
         ...
@@ -563,6 +583,10 @@ class CodexProvider:
     gateway_channel = "codex"
     request_id_prefix = ""
 
+    @property
+    def usage_scope(self) -> UsageScope:
+        return "conversation"
+
     def discover_binary(self) -> str | None:
         return codex_binary()
 
@@ -571,6 +595,20 @@ class CodexProvider:
 
     def build_env(self, binary: str) -> dict[str, str]:
         return codex_env(binary)
+
+    def prepare_turn(
+        self,
+        *,
+        root: Path,
+        scope: Scope,
+        read_roots: Sequence[Path],
+        has_research: bool,
+    ) -> tuple[Path | None, dict[str, str]]:
+        del root, scope, read_roots, has_research
+        return None, {}
+
+    def finish_turn(self, scratch: Path | None) -> None:
+        del scratch
 
     def build_argv(
         self,
@@ -583,7 +621,9 @@ class CodexProvider:
         config: ProviderConfig | None = None,
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
+        study_prompt: bool = False,
     ) -> list[str]:
+        del study_prompt
         return codex_argv(
             binary,
             root,

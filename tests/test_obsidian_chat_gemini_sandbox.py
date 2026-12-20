@@ -166,9 +166,11 @@ def _run_real_agy(
     binary = gemini.gemini_binary()
     assert binary is not None
     env = gemini._base_env()
-    scratch, proc_env = gemini.GEMINI_PROVIDER.prepare_turn()
+    scratch, proc_env = gemini.GEMINI_PROVIDER.prepare_turn(
+        root=root, scope=scope, read_roots=_runtime_extra_roots(view), has_research=has_research,
+    )
+    assert scratch is not None
     try:
-        gemini.configure_turn(root, scratch, scope, _runtime_extra_roots(view), has_research=has_research)
         argv = gemini.gemini_argv(
             binary, root, session_id, SCHEMA, web=False,
             config=ProviderConfig(MODEL, "none"), turn_scratch=scratch,

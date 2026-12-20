@@ -456,6 +456,12 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
 
     class StubProvider:
         name = "stub-provider"
+        gateway_channel = "codex"
+        request_id_prefix = "stub-"
+
+        @property
+        def usage_scope(self):
+            return "conversation"
 
         def discover_binary(self):
             return "/fake/stub"
@@ -466,7 +472,16 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
         def build_env(self, _binary):
             return {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
 
-        def build_argv(self, binary, _root, session_id, _schema_path, web=False):
+        def prepare_turn(self, *, root, scope, read_roots=(), has_research=False):
+            del root, scope, read_roots, has_research
+            return None, {}
+
+        def finish_turn(self, scratch):
+            del scratch
+
+        def build_argv(self, binary, _root, session_id, _schema_path, web=False, *,
+                       config=None, extra_read_roots=(), turn_scratch=None, study_prompt=False):
+            del config, extra_read_roots, turn_scratch, study_prompt
             return [binary, "--session", session_id or "new"]
 
         def is_valid_session_id(self, value):

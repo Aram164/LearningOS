@@ -24,7 +24,7 @@ from repo_builders import add_curriculum
 
 from learning_os.adapters import obsidian_chat_provider_claude as claude
 from learning_os.adapters.claude_token import inherited_token_fds
-from learning_os.adapters.obsidian_chat_core import process_sandbox_status
+from learning_os.adapters.obsidian_chat_core import Scope, process_sandbox_status
 
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = REPO / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
@@ -79,7 +79,7 @@ def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     (materials / "kit-material.txt").write_text("MATERIAL\n")
     (materials / "kit_check.py").write_text(
         f"import sys\nsys.path.insert(0, {str(REPO / 'tools')!r})\n"
-        "from learning_os.adapters.obsidian_chat_core import process_sandbox_status\n"
+        "from learning_os.adapters.obsidian_chat_core import Scope, process_sandbox_status\n"
         "print(process_sandbox_status()[0])\n")
     home = tmp_path / "home"
     secrets = home / ".config/learningos"
@@ -141,7 +141,10 @@ def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | 
     binary = claude.claude_binary()
     assert binary is not None
     env = claude._base_env()  # the version gate is unit-tested; this kit is how a build gets verified
-    scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn()
+    scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn(
+        root=paths["root"], scope=Scope(), read_roots=extra_roots, has_research=False,
+    )
+    assert scratch is not None
     try:
         with stub_messages_api(steps) as (port, log):
             steps_text = json.dumps(steps).replace("@PORT@", str(port))
@@ -284,7 +287,10 @@ PY"""
             binary = claude.claude_binary()
             assert binary is not None
             env = claude._base_env()
-            scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn()
+            scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn(
+                root=resolved_world, scope=Scope(), read_roots=extra_roots, has_research=False,
+            )
+            assert scratch is not None
             try:
                 with stub_messages_api(steps) as (port, log):
                     argv = claude.claude_argv(
