@@ -36,12 +36,11 @@ from learning_os.adapters.obsidian_chat_gemini_read import (
 from learning_os.adapters.obsidian_chat_provider import (
     EXPERIMENTAL_PROVIDERS,
     TURN_COMPLETED,
-    TURN_OUTCOME,
     TURN_PROGRESS,
-    TURN_USAGE,
     VERIFIED_PROVIDERS,
     ProviderConfig,
     ProviderConfigError,
+    TurnRecorder,
     get_provider,
 )
 from learning_os.adapters.obsidian_chat_provider_gemini import (
@@ -107,17 +106,14 @@ def _feed_events(lines: list[bytes | str | dict[str, object]]) -> tuple[str, lis
         writer.write(payload)
     seen: list[object] = []
     progress: list[str] = []
-    u_tok = TURN_USAGE.set(None)
-    o_tok = TURN_OUTCOME.set(None)
+    recorder = TurnRecorder()
     p_tok = TURN_PROGRESS.set(progress.append)
     try:
         with os.fdopen(read_fd, "rb", buffering=0) as reader:
-            answer = read_gemini_events(reader, time.monotonic() + 5, seen.append)
-        return answer, seen, TURN_OUTCOME.get(), TURN_USAGE.get(), progress
+            answer = read_gemini_events(reader, time.monotonic() + 5, seen.append, recorder)
+        return answer, seen, recorder.outcome, recorder.usage, progress
     finally:
         TURN_PROGRESS.reset(p_tok)
-        TURN_OUTCOME.reset(o_tok)
-        TURN_USAGE.reset(u_tok)
 
 
 def test_gemini_is_experimental_opt_in_and_not_production_verified() -> None:
@@ -1084,7 +1080,7 @@ def test_controller_gemini_session_integrity_use_status_and_reset(
     monkeypatch.setattr(GEMINI_PROVIDER, "build_argv", lambda *a, **kw: ["/fake/agy"])
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *a: "")
 
-    def fake_turn(_r, _cmd, _env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_turn(_r, _cmd, _env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
         seen_prompts.append(prompt)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("", encoding="utf-8")
@@ -1103,8 +1099,9 @@ def test_controller_gemini_session_integrity_use_status_and_reset(
         read_fd, write_fd = os.pipe()
         with os.fdopen(write_fd, "wb") as writer:
             writer.write("".join(json.dumps(e) + "\n" for e in events).encode())
+        assert recorder is not None
         with os.fdopen(read_fd, "rb", buffering=0) as reader:
-            return 0, provider.read_events(reader, time.monotonic() + 5, on_thread)
+            return 0, provider.read_events(reader, time.monotonic() + 5, on_thread, recorder)
 
     monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
 

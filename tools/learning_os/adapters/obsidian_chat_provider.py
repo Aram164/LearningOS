@@ -36,20 +36,8 @@ VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex", "claude"})
 EXPERIMENTAL_PROVIDERS: frozenset[str] = frozenset({"gemini"})
 
 
-#: Usage the provider reported for the turn just read, if any (U5, C-04). For Codex
-#: this is ``turn.completed.usage`` from ``codex exec --json``: the conversation's
-#: cumulative token totals, not one call's context (trial evidence, Codex 0.171.0).
-TURN_USAGE: ContextVar[dict[str, int] | None] = ContextVar("learningos_turn_usage", default=None)
 _USAGE_MAX_FIELDS = 16
 
-#: How the turn just read ended (#115): ``TURN_COMPLETED`` when the provider's
-#: own terminal event confirmed it, otherwise the reason it is incomplete
-#: (stream ended early, provider-reported failure). ``None`` means the reader
-#: did not report; both built-in readers always do.
-TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", default=None)
-#: Observed compaction and largest input size for Claude. A gap in the stream makes
-#: unobserved compaction and size unknown. Neither value establishes future retention.
-TURN_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar("learningos_turn_context", default=None)
 #: RECE Phase 5: the controller's per-turn activity sink. Readers pass it a label from
 #: ``progress_activity`` only, never provider text; ``None`` (the default) disables progress.
 TURN_PROGRESS: ContextVar[Callable[[str], None] | None] = ContextVar("learningos_turn_progress", default=None)
@@ -138,6 +126,16 @@ class ProviderConfig:
 UsageScope = Literal["conversation", "turn"]
 
 
+@dataclass(slots=True)
+class TurnRecorder:
+    """Controller-owned per-turn terminal observations preserved across reader exceptions."""
+
+    usage: dict[str, int] | None = None
+    outcome: str | None = None
+    compacted: bool | None = None
+    largest_input_tokens: int | None = None
+
+
 class ChatProvider(Protocol):
     """Minimal plumbing boundary for Obsidian chat backends.
 
@@ -209,6 +207,7 @@ class ChatProvider(Protocol):
         stdout: IO[bytes],
         deadline: float,
         on_session: Callable[[object], None],
+        recorder: TurnRecorder,
     ) -> str:
         """Consume provider output events, surfacing session ids and raw answer text."""
         ...
@@ -523,6 +522,7 @@ def read_codex_events(
     stdout: IO[bytes],
     deadline: float,
     on_thread: Callable[[object], None],
+    recorder: TurnRecorder,
     *,
     timeout: float = TURN_TIMEOUT,
 ) -> str:
@@ -530,7 +530,7 @@ def read_codex_events(
 
     The turn is complete only when Codex emits ``turn.completed`` and neither
     ``turn.failed`` nor a stream ``error`` event; anything else leaves the
-    reason in ``TURN_OUTCOME`` (#115).
+    reason in ``recorder.outcome`` (#115).
     """
     answer = ""
     completed = False
@@ -545,7 +545,7 @@ def read_codex_events(
             completed = True
             usage = reported_usage(event.get("usage"))
             if usage is not None:
-                TURN_USAGE.set(usage)
+                recorder.usage = usage
         elif kind in ("turn.failed", "error") and failure is None:
             failure = f"Codex reported {kind}"
         item = event.get("item")
@@ -568,11 +568,11 @@ def read_codex_events(
 
     read_jsonl_events(stdout, deadline, on_event, provider="codex", timeout=timeout)
     if failure is not None:
-        TURN_OUTCOME.set(failure)
+        recorder.outcome = failure
     elif not completed:
-        TURN_OUTCOME.set("Codex ended its output before turn.completed")
+        recorder.outcome = "Codex ended its output before turn.completed"
     else:
-        TURN_OUTCOME.set(TURN_COMPLETED)
+        recorder.outcome = TURN_COMPLETED
     return answer
 
 
@@ -643,8 +643,9 @@ class CodexProvider:
         stdout: IO[bytes],
         deadline: float,
         on_session: Callable[[object], None],
+        recorder: TurnRecorder,
     ) -> str:
-        return read_codex_events(stdout, deadline, on_session)
+        return read_codex_events(stdout, deadline, on_session, recorder)
 
     def normalize_answer(self, raw: str) -> tuple[str, object]:
         return normalize_structured_answer(raw)

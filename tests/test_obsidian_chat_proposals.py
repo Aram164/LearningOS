@@ -487,7 +487,7 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
         def is_valid_session_id(self, value):
             return isinstance(value, str) and value.startswith("stub-sess-")
 
-        def read_events(self, _stdout, _deadline, on_session):
+        def read_events(self, _stdout, _deadline, on_session, _recorder):
             on_session("stub-sess-1")
             return "RAW"
 
@@ -500,7 +500,8 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
                 }),
             )
 
-    def fake_turn(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_turn(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del r, cmd, env, prompt, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
         on_thread("stub-sess-1")

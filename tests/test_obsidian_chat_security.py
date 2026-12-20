@@ -78,7 +78,8 @@ def _record_fake_codex(monkeypatch, *, result=0):
         calls.append((argv, kwargs["input"]))
         return subprocess.CompletedProcess(argv, result)
 
-    def run_session(root, argv, env, prompt, stderr_path, on_thread, *, provider=None):
+    def run_session(root, argv, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del root, env, provider, recorder
         calls.append((argv, prompt))
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
@@ -625,7 +626,7 @@ def test_active_turn_stderr_is_bounded_while_the_provider_runs(tmp_path, monkeyp
     log = turns / "1-flood.stderr.txt"
     status, answer = obsidian_chat._run_session_child(
         tmp_path, [sys.executable, "-c", flood], dict(os.environ), "prompt", log,
-        lambda _thread: None, read_events=lambda _stdout, _deadline, _on: "",
+        lambda _thread: None, read_events=lambda _stdout, _deadline, _on, _rec: "",
     )
     assert (status, answer) == (0, "")
     data = log.read_bytes()
@@ -635,7 +636,7 @@ def test_active_turn_stderr_is_bounded_while_the_provider_runs(tmp_path, monkeyp
     quiet = turns / "1-quiet.stderr.txt"
     status, _answer = obsidian_chat._run_session_child(
         tmp_path, [sys.executable, "-c", "pass"], dict(os.environ), "prompt", quiet,
-        lambda _thread: None, read_events=lambda _stdout, _deadline, _on: "",
+        lambda _thread: None, read_events=lambda _stdout, _deadline, _on, _rec: "",
     )
     assert status == 0
     assert quiet.read_bytes() == b""

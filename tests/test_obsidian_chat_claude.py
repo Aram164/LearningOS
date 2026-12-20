@@ -31,9 +31,9 @@ from learning_os.adapters import (
 from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
 from learning_os.adapters.obsidian_chat_core import ChatContext, Scope
 from learning_os.adapters.obsidian_chat_provider import (
-    TURN_USAGE,
     ProviderConfig,
     ProviderConfigError,
+    TurnRecorder,
     get_provider,
 )
 from learning_os.adapters.obsidian_chat_provider_claude import (
@@ -275,19 +275,21 @@ def test_prepare_turn_refuses_without_a_safe_token(tmp_path: Path, monkeypatch: 
     assert TOKEN not in str(refused.value)
 
 
-def _read(events: list[object], seen: list[object]) -> tuple[str, dict[str, int] | None]:
+def _read(
+    events: list[object],
+    seen: list[object],
+    *,
+    recorder: TurnRecorder | None = None,
+) -> tuple[str, dict[str, int] | None]:
     read_fd, write_fd = os.pipe()
     for event in events:
         line = event if isinstance(event, (str, bytes)) else json.dumps(event)
         os.write(write_fd, (line.encode() if isinstance(line, str) else line) + b"\n")
     os.close(write_fd)
-    token = TURN_USAGE.set(None)
-    try:
-        with os.fdopen(read_fd, "rb", buffering=0) as stream:
-            answer = read_claude_events(stream, time.monotonic() + 5, seen.append)
-        return answer, TURN_USAGE.get()
-    finally:
-        TURN_USAGE.reset(token)
+    rec = recorder if recorder is not None else TurnRecorder()
+    with os.fdopen(read_fd, "rb", buffering=0) as stream:
+        answer = read_claude_events(stream, time.monotonic() + 5, seen.append, rec)
+    return answer, rec.usage
 
 
 def test_reader_takes_the_session_answer_and_usage_from_the_stream() -> None:
@@ -332,7 +334,7 @@ def test_reader_times_out() -> None:
     read_fd, write_fd = os.pipe()
     try:
         with os.fdopen(read_fd, "rb", buffering=0) as stream, pytest.raises(subprocess.TimeoutExpired):
-            read_claude_events(stream, time.monotonic() + 0.2, lambda _value: None)
+            read_claude_events(stream, time.monotonic() + 0.2, lambda _value: None, TurnRecorder())
     finally:
         os.close(write_fd)
 
@@ -558,14 +560,25 @@ def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
             monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(var_state))
             seen: list[tuple[Path, list[str], dict[str, str], str]] = []
 
-            def spy_turn(r: Path, c: list[str], e: dict[str, str], p: str, sp: Path, cb: object, *, provider: object = None) -> tuple[int, str]:
+            def spy_turn(
+                r: Path,
+                c: list[str],
+                e: dict[str, str],
+                p: str,
+                sp: Path,
+                cb: object,
+                *,
+                provider: object = None,
+                recorder: TurnRecorder | None = None,
+            ) -> tuple[int, str]:
                 del provider
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.touch()
                 seen.append((r, c, dict(e), p))
                 cb(SESSION)  # type: ignore[operator]
                 # Model the real reader's terminal signal, not just its child exit code.
-                obsidian_chat_provider.TURN_OUTCOME.set(obsidian_chat_provider.TURN_COMPLETED)
+                assert recorder is not None
+                recorder.outcome = obsidian_chat_provider.TURN_COMPLETED
                 return 0, json.dumps({"answer_markdown": "Normalized ok", "proposal": None})
 
             monkeypatch.setattr(obsidian_chat, "run_session_turn", spy_turn)
@@ -632,14 +645,10 @@ def test_unsuccessful_terminal_never_completes(changes: dict) -> None:
     init = {"type": "system", "subtype": "init", "session_id": SESSION}
     result = {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
               "usage": {"output_tokens": 9}, "structured_output": {"answer_markdown": "ok", "proposal": None}}
-    outcome = obsidian_chat_provider.TURN_OUTCOME
-    token = outcome.set(None)
-    try:
-        answer, usage = _read([init, result | changes], [])
-        assert answer == "" and outcome.get() not in (None, "completed")
-        assert usage == {"output_tokens": 9}
-    finally:
-        outcome.reset(token)
+    rec = TurnRecorder()
+    answer, usage = _read([init, result | changes], [], recorder=rec)
+    assert answer == "" and rec.outcome not in (None, "completed")
+    assert usage == {"output_tokens": 9}
 
 
 def test_refusal_uses_only_terminal_signal_and_keeps_usage() -> None:
@@ -647,17 +656,14 @@ def test_refusal_uses_only_terminal_signal_and_keeps_usage() -> None:
     result = {"type": "result", "subtype": "success", "is_error": True, "session_id": SESSION,
               "stop_reason": "refusal", "terminal_reason": "api_error",
               "usage": {"input_tokens": 200}, "result": "UNTRUSTED"}
-    outcome = obsidian_chat_provider.TURN_OUTCOME
-    token = outcome.set(None)
-    try:
-        assert _read([init, result], []) == ("", {"input_tokens": 200})
-        assert outcome.get() == "Claude declined the request"
-        for events in ([init, result | {"stop_reason": None, "result": "refusal"}],
-                       [init, result, result], [init, result | {"session_id": "other"}]):
-            assert _read(events, [])[0] == ""
-            assert outcome.get() not in ("Claude declined the request", "completed", None)
-    finally:
-        outcome.reset(token)
+    rec = TurnRecorder()
+    assert _read([init, result], [], recorder=rec) == ("", {"input_tokens": 200})
+    assert rec.outcome == "Claude declined the request"
+    for events in ([init, result | {"stop_reason": None, "result": "refusal"}],
+                   [init, result, result], [init, result | {"session_id": "other"}]):
+        case_rec = TurnRecorder()
+        assert _read(events, [], recorder=case_rec)[0] == ""
+        assert case_rec.outcome not in ("Claude declined the request", "completed", None)
 
 
 def test_repeated_or_mismatched_terminals_cannot_release_an_answer() -> None:
@@ -900,24 +906,23 @@ def test_malformed_stream_lines_never_supply_session_answer_usage_or_refusal() -
     duplicate_result = '{"stop_reason":"refusal","stop_reason":"tool_use",' + json.dumps(result)[1:]
     bad_lines = [duplicate_result, json.dumps(result)[:-1], json.dumps([result]),
                  '{"usage":1e999,' + json.dumps(result)[1:], b'{"type":"result","bad":"\xff"}']
-    outcome = obsidian_chat_provider.TURN_OUTCOME
-    token = outcome.set(None)
-    try:
-        seen: list[object] = []
-        assert _read([duplicate_init, result], seen) == ("", {"output_tokens": 7})
-        assert seen == [] and outcome.get() != "completed"
-        for line in bad_lines:
-            assert _read([init, line], []) == ("", None)
-            assert outcome.get() == "Claude Code ended its output before its result event"
-        # The shared decoder skips unreadable lines, including a partial trailing
-        # record. Only valid objects participate in the single-terminal check.
-        text, usage = _read([init, *bad_lines, result, *bad_lines], [])
-        assert json.loads(text) == result["structured_output"]
-        assert outcome.get() == "completed" and usage == {"output_tokens": 7}
-        assert _read([init, result, *bad_lines, result], [])[0] == ""
-        assert outcome.get() != "completed"
-    finally:
-        outcome.reset(token)
+    seen: list[object] = []
+    rec = TurnRecorder()
+    assert _read([duplicate_init, result], seen, recorder=rec) == ("", {"output_tokens": 7})
+    assert seen == [] and rec.outcome != "completed"
+    for line in bad_lines:
+        bad_rec = TurnRecorder()
+        assert _read([init, line], [], recorder=bad_rec) == ("", None)
+        assert bad_rec.outcome == "Claude Code ended its output before its result event"
+    # The shared decoder skips unreadable lines, including a partial trailing
+    # record. Only valid objects participate in the single-terminal check.
+    ok_rec = TurnRecorder()
+    text, usage = _read([init, *bad_lines, result, *bad_lines], [], recorder=ok_rec)
+    assert json.loads(text) == result["structured_output"]
+    assert ok_rec.outcome == "completed" and usage == {"output_tokens": 7}
+    dup_rec = TurnRecorder()
+    assert _read([init, result, *bad_lines, result], [], recorder=dup_rec)[0] == ""
+    assert dup_rec.outcome != "completed"
 
 
 def _req(
@@ -1185,7 +1190,18 @@ def test_phase6_provider_routing_config_isolation_and_no_silent_fallback(
     (codex_dir / "config.toml").write_text('model = "codex-pinned"\nmodel_reasoning_effort = "high"\n')
     seen_codex: list[tuple[list[str], str]] = []
 
-    def spy_codex(_r: Path, cmd: list[str], _e: dict[str, str], p: str, sp: Path, cb: object, *, provider: object = None) -> tuple[int, str]:
+    def spy_codex(
+        _r: Path,
+        cmd: list[str],
+        _e: dict[str, str],
+        p: str,
+        sp: Path,
+        cb: object,
+        *,
+        provider: object = None,
+        recorder: TurnRecorder | None = None,
+    ) -> tuple[int, str]:
+        del recorder
         assert provider is obsidian_chat.CODEX_PROVIDER
         sp.parent.mkdir(parents=True, exist_ok=True)
         sp.touch()
@@ -1656,83 +1672,88 @@ def test_failure_diagnosis_is_terminal_and_local(
     ]
     failed = dict(shared, type="result", is_error=True, terminal_reason="api_error",
                   api_error_status=status, result="PRIVATE", usage={"output_tokens": 2})
-    outcome = obsidian_chat_provider.TURN_OUTCOME
-    token = outcome.set(None)
-    try:
-        assert _read([*history, failed], []) == ("", {"output_tokens": 2})
-        message = CLAUDE_PROVIDER.failure_message(1, outcome.get())
-        assert expected in message and "PRIVATE" not in message
-        ok = dict(shared, type="result", subtype="success", is_error=False, terminal_reason="completed",
-                  structured_output={"answer_markdown": "ok", "proposal": None})
-        assert _read([*history, ok], [])[0] and outcome.get() == "completed"
-        assert not _read([*history, failed, ok], [])[0]
-        assert "inconsistent" in str(outcome.get())
-    finally:
-        outcome.reset(token)
+    rec_fail = TurnRecorder()
+    assert _read([*history, failed], [], recorder=rec_fail) == ("", {"output_tokens": 2})
+    message = CLAUDE_PROVIDER.failure_message(1, rec_fail.outcome)
+    assert expected in message and "PRIVATE" not in message
+    ok = dict(shared, type="result", subtype="success", is_error=False, terminal_reason="completed",
+              structured_output={"answer_markdown": "ok", "proposal": None})
+    rec_ok = TurnRecorder()
+    assert _read([*history, ok], [], recorder=rec_ok)[0] and rec_ok.outcome == "completed"
+    rec_dup = TurnRecorder()
+    assert not _read([*history, failed, ok], [], recorder=rec_dup)[0]
+    assert "inconsistent" in str(rec_dup.outcome)
 
 
 def test_missing_claude_transcript_never_adopts_an_id() -> None:
     event = {"type": "result", "session_id": SESSION, "subtype": "error_during_execution", "is_error": True,
              "errors": [f"No conversation found with session ID: {SESSION}"]}
     seen: list[object] = []
-    outcome = obsidian_chat_provider.TURN_OUTCOME
-    token = outcome.set(None)
-    try:
-        assert _read([event], seen) == ("", None)
-        assert not seen and "/reset" in str(outcome.get())
-        assert "10 minutes" in CLAUDE_PROVIDER.failure_message(124, None)
-        assert "interrupted" in CLAUDE_PROVIDER.failure_message(143, None)
-        assert "interrupted" in CLAUDE_PROVIDER.failure_message(130, None)
-    finally:
-        outcome.reset(token)
+    rec = TurnRecorder()
+    assert _read([event], seen, recorder=rec) == ("", None)
+    assert not seen and "/reset" in str(rec.outcome)
+    assert "10 minutes" in CLAUDE_PROVIDER.failure_message(124, None)
+    assert "interrupted" in CLAUDE_PROVIDER.failure_message(143, None)
+    assert "interrupted" in CLAUDE_PROVIDER.failure_message(130, None)
 
 
 def test_reader_reports_compaction_and_the_largest_call_context_size() -> None:
     answer = {"answer_markdown": "ok", "proposal": None}
-    token = obsidian_chat_provider.TURN_CONTEXT.set(None)
-    try:
+    rec = TurnRecorder()
+    _read([
+        {"type": "system", "subtype": "init", "session_id": SESSION, "tools": ["Bash", "StructuredOutput"]},
+        {"type": "assistant", "session_id": SESSION, "message": {
+            "content": [{"type": "text", "text": "x"}],
+            "usage": {"input_tokens": 9, "cache_read_input_tokens": 90_000, "cache_creation_input_tokens": 1}}},
+        {"type": "system", "subtype": "compact_boundary", "session_id": SESSION},
+        {"type": "assistant", "session_id": SESSION, "message": {
+            "content": [{"type": "text", "text": "y"}],
+            "usage": {"input_tokens": 2, "cache_read_input_tokens": 30, "cache_creation_input_tokens": 8}}},
+        {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+         "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 11, "output_tokens": 5}},
+    ], [], recorder=rec)
+    assert rec.compacted is True and rec.largest_input_tokens == 90_010
+    for last_usage in (None, {"input_tokens": 2}, {"input_tokens": "2", "cache_read_input_tokens": 1,
+                                                   "cache_creation_input_tokens": 1},
+                       {"input_tokens": True, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1},
+                       {"input_tokens": 2, "cache_read_input_tokens": -1, "cache_creation_input_tokens": 1}):
+        message: dict[str, object] = {"content": [{"type": "text", "text": "z"}]}
+        if last_usage is not None:
+            message["usage"] = last_usage
+        case_rec = TurnRecorder()
         _read([
             {"type": "system", "subtype": "init", "session_id": SESSION, "tools": ["Bash", "StructuredOutput"]},
             {"type": "assistant", "session_id": SESSION, "message": {
                 "content": [{"type": "text", "text": "x"}],
-                "usage": {"input_tokens": 9, "cache_read_input_tokens": 90_000, "cache_creation_input_tokens": 1}}},
-            {"type": "system", "subtype": "compact_boundary", "session_id": SESSION},
-            {"type": "assistant", "session_id": SESSION, "message": {
-                "content": [{"type": "text", "text": "y"}],
-                "usage": {"input_tokens": 2, "cache_read_input_tokens": 30, "cache_creation_input_tokens": 8}}},
+                "usage": {"input_tokens": 1, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
+            {"type": "assistant", "session_id": SESSION, "message": message},
             {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
-             "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 11, "output_tokens": 5}},
-        ], [])
-        assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": True, "context_tokens": 90_010}
-        for last_usage in (None, {"input_tokens": 2}, {"input_tokens": "2", "cache_read_input_tokens": 1,
-                                                       "cache_creation_input_tokens": 1},
-                           {"input_tokens": True, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1},
-                           {"input_tokens": 2, "cache_read_input_tokens": -1, "cache_creation_input_tokens": 1}):
-            message: dict[str, object] = {"content": [{"type": "text", "text": "z"}]}
-            if last_usage is not None:
-                message["usage"] = last_usage
-            _read([
-                {"type": "system", "subtype": "init", "session_id": SESSION, "tools": ["Bash", "StructuredOutput"]},
-                {"type": "assistant", "session_id": SESSION, "message": {
-                    "content": [{"type": "text", "text": "x"}],
-                    "usage": {"input_tokens": 1, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
-                {"type": "assistant", "session_id": SESSION, "message": message},
-                {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
-                 "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 3, "output_tokens": 5}},
-            ], [])
-            assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": False, "context_tokens": None}
-        # Invalid JSON can hide a larger call or even a compaction event.
-        _read([
-            {"type": "system", "subtype": "init", "session_id": SESSION},
-            {"type": "assistant", "session_id": SESSION, "message": {
-                "usage": {"input_tokens": 60, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
-            '{"type":"assistant","message":{"usage":{"input_tokens":199999,"input_tokens":5}}}',
-            {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
-             "structured_output": answer},
-        ], [])
-        assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": None, "context_tokens": None}
-    finally:
-        obsidian_chat_provider.TURN_CONTEXT.reset(token)
+             "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 3, "output_tokens": 5}},
+        ], [], recorder=case_rec)
+        assert case_rec.compacted is False and case_rec.largest_input_tokens is None
+    # Invalid JSON can hide a larger call or even a compaction event.
+    gap_rec = TurnRecorder()
+    _read([
+        {"type": "system", "subtype": "init", "session_id": SESSION},
+        {"type": "assistant", "session_id": SESSION, "message": {
+            "usage": {"input_tokens": 60, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
+        '{"type":"assistant","message":{"usage":{"input_tokens":199999,"input_tokens":5}}}',
+        {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+         "structured_output": answer},
+    ], [], recorder=gap_rec)
+    assert gap_rec.compacted is None and gap_rec.largest_input_tokens is None
+    # On gaps, a witnessed compaction still stays True while unreliable size is cleared.
+    gap_compacted = TurnRecorder()
+    _read([
+        {"type": "system", "subtype": "init", "session_id": SESSION},
+        {"type": "system", "subtype": "compact_boundary", "session_id": SESSION},
+        {"type": "assistant", "session_id": SESSION, "message": {
+            "usage": {"input_tokens": 60, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
+        '{"type":"assistant","message":{"usage":{"input_tokens":199999,"input_tokens":5}}}',
+        {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+         "structured_output": answer},
+    ], [], recorder=gap_compacted)
+    assert gap_compacted.compacted is True and gap_compacted.largest_input_tokens is None
 
 
 def test_open_note_always_includes_text_and_discloses_truncation(tmp_path: Path) -> None:

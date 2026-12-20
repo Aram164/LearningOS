@@ -59,13 +59,11 @@ from learning_os.adapters.obsidian_chat_core import (
 )
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
-    TURN_CONTEXT,
-    TURN_OUTCOME,
     TURN_TIMEOUT,
-    TURN_USAGE,
     UUID_RE,
     ProviderConfig,
     ProviderConfigError,
+    TurnRecorder,
     UsageScope,
     extra_read_paths,
     normalize_structured_answer,
@@ -447,6 +445,7 @@ def read_claude_events(
     stdout: IO[bytes],
     deadline: float,
     on_session: Callable[[object], None],
+    recorder: TurnRecorder,
     *,
     timeout: float = TURN_TIMEOUT,
 ) -> str:
@@ -464,10 +463,13 @@ def read_claude_events(
     invalid = False
     limit: dict[str, object] = {}
     assistant_error: object = None
-    context: dict[str, object] = {"compacted": False, "context_tokens": None, "size_unknown": False}
+    compacted_seen = False
+    largest_input: int | None = None
+    size_unknown = False
 
     def on_event(event: dict[str, object]) -> None:
         nonlocal session, terminal, invalid, limit, assistant_error
+        nonlocal compacted_seen, largest_input, size_unknown
         kind = event.get("type")
         current = event.get("session_id")
         if terminal is not None:
@@ -477,9 +479,9 @@ def read_claude_events(
             terminal = event
             usage = reported_usage(event.get("usage"))
             if usage is not None:
-                TURN_USAGE.set(usage)
+                recorder.usage = usage
         if kind == "system" and event.get("subtype") == "compact_boundary":
-            context["compacted"] = True
+            compacted_seen = True
         if kind == "system" and event.get("subtype") == "init":
             on_session(current)
             if session is not None or not is_valid_claude_session_id(current):
@@ -504,13 +506,12 @@ def read_claude_events(
                         counts.append(n)
             # Largest observed input, never a guarantee of retained content on resume.
             if len(counts) == len(_CLAUDE_CONTEXT_USAGE_KEYS):
-                if not context["size_unknown"]:
-                    previous = context["context_tokens"]
+                if not size_unknown:
                     size = sum(counts)
-                    context["context_tokens"] = size if not isinstance(previous, int) else max(previous, size)
+                    largest_input = size if largest_input is None else max(largest_input, size)
             else:
-                context["size_unknown"] = True
-                context["context_tokens"] = None
+                size_unknown = True
+                largest_input = None
             _claude_progress(event)
         if kind == "rate_limit_event":
             info = event.get("rate_limit_info")
@@ -520,28 +521,26 @@ def read_claude_events(
     try:
         intact = read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
     finally:
-        TURN_CONTEXT.set({
-            "compacted": context["compacted"] if intact or context["compacted"] else None,
-            "context_tokens": context["context_tokens"] if intact else None,
-        })
+        recorder.compacted = compacted_seen if intact or compacted_seen else None
+        recorder.largest_input_tokens = largest_input if intact else None
     if terminal is None:
-        TURN_OUTCOME.set("Claude Code ended its output before its result event")
+        recorder.outcome = "Claude Code ended its output before its result event"
     elif (not invalid and session is None and terminal.get("subtype") == "error_during_execution"
           and terminal.get("is_error") is True and is_valid_claude_session_id(terminal.get("session_id"))
           and terminal.get("errors") == [f"No conversation found with session ID: {terminal['session_id']}"]):
-        TURN_OUTCOME.set("Claude could not find the saved conversation. Type /reset or start a new chat.")
+        recorder.outcome = "Claude could not find the saved conversation. Type /reset or start a new chat."
     elif invalid or session is None:
-        TURN_OUTCOME.set("Claude Code returned an inconsistent session or event sequence")
+        recorder.outcome = "Claude Code returned an inconsistent session or event sequence"
     elif terminal.get("stop_reason") == "refusal":
-        TURN_OUTCOME.set(_REFUSAL)
+        recorder.outcome = _REFUSAL
     elif terminal.get("terminal_reason") == "api_error" and terminal.get("is_error") is True:
-        TURN_OUTCOME.set(_api_failure(terminal, limit, assistant_error))
+        recorder.outcome = _api_failure(terminal, limit, assistant_error)
     else:
         answer = _structured_answer(terminal)
         if answer:
-            TURN_OUTCOME.set(TURN_COMPLETED)
+            recorder.outcome = TURN_COMPLETED
             return answer
-        TURN_OUTCOME.set("Claude Code did not return a successful structured answer")
+        recorder.outcome = "Claude Code did not return a successful structured answer"
     return ""
 
 
@@ -637,8 +636,9 @@ class ClaudeProvider:
         stdout: IO[bytes],
         deadline: float,
         on_session: Callable[[object], None],
+        recorder: TurnRecorder,
     ) -> str:
-        return read_claude_events(stdout, deadline, on_session)
+        return read_claude_events(stdout, deadline, on_session, recorder)
 
     def failure_message(self, status: int, outcome: str | None) -> str:
         """Keep raw stderr and model content out of the host, including on nonzero exits."""

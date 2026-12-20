@@ -156,7 +156,7 @@ def _make_fake_provider(
         def is_valid_session_id(self, value: object) -> bool:
             return isinstance(value, str) and value.startswith("alt-session-")
 
-        def read_events(self, stdout, _deadline: float, on_session) -> str:
+        def read_events(self, stdout, _deadline: float, on_session, _recorder) -> str:
             if events_log is not None:
                 events_log.append(self.name)
             on_session(session_id)
@@ -216,7 +216,8 @@ def test_config_v1_v2_and_codex_fallback(mini_repo, tmp_path, monkeypatch, capsy
 
     seen_cmds: list[list[str]] = []
 
-    def fake_session(_r, cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
+    def fake_session(_r, cmd, _env, _prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del provider, recorder
         seen_cmds.append(cmd)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
@@ -330,7 +331,8 @@ def test_use_command_refusals_persistence_and_reset_fallback(mini_repo, tmp_path
 
     codex_calls: list[str] = []
 
-    def fake_codex_turn(_r, cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
+    def fake_codex_turn(_r, cmd, _env, _prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del recorder
         codex_calls.append(provider.name)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
@@ -577,7 +579,8 @@ def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
 
     seen_providers: list[str] = []
 
-    def fake_turn(_r, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None):
+    def fake_turn(_r, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del recorder
         seen_providers.append(provider.name)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()

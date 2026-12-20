@@ -52,8 +52,8 @@ from learning_os.adapters.obsidian_chat_evidence import (
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
     TURN_EVIDENCE,
-    TURN_OUTCOME,
     ProviderConfig,
+    TurnRecorder,
     codex_argv,
     codex_binary,
     codex_env,
@@ -408,29 +408,24 @@ def test_codex_reader_forwards_only_turn_starts_and_managed_tool_items(tmp_path,
     ]
     data = "".join(json.dumps(line) + "\n" for line in lines).encode()
 
-    def read() -> str:
+    def read(recorder: TurnRecorder) -> str:
         reader, writer = os.pipe()
         os.write(writer, data)
         os.close(writer)
         with os.fdopen(reader, "rb") as handle:
-            return read_codex_events(handle, time.monotonic() + 30, lambda _thread: None)
+            return read_codex_events(handle, time.monotonic() + 30, lambda _thread: None, recorder)
 
     seen: list[tuple[str, object]] = []
     token = TURN_EVIDENCE.set(lambda kind, item: seen.append((kind, item.get("id"))))
-    outcome = TURN_OUTCOME.set(None)
+    recorder = TurnRecorder()
     try:
-        text = read()
-        assert TURN_OUTCOME.get() == TURN_COMPLETED
+        text = read(recorder)
+        assert recorder.outcome == TURN_COMPLETED
     finally:
-        TURN_OUTCOME.reset(outcome)
         TURN_EVIDENCE.reset(token)
     assert text == answer
     assert seen == [("turn.started", None), ("item.started", "item_2"), ("item.completed", "item_2")]
-    outcome = TURN_OUTCOME.set(None)
-    try:
-        assert read() == answer
-    finally:
-        TURN_OUTCOME.reset(outcome)
+    assert read(TurnRecorder()) == answer
 
 
 # --- activation, guidance and the single post-decode pass ---
@@ -812,16 +807,15 @@ def test_runtime_witness_real_codex_launcher_and_collector(tmp_path, model_stub,
     process = subprocess.Popen(argv, cwd=data_root, env=env, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=stderr)
     evidence_token = TURN_EVIDENCE.set(collector.observe)
-    outcome_token = TURN_OUTCOME.set(None)
+    recorder = TurnRecorder()
     try:
         assert process.stdin is not None and process.stdout is not None
         process.stdin.write(b"Synthetic fixture. No user information.")
         process.stdin.close()
         answer = read_codex_events(process.stdout, time.monotonic() + 180, lambda _t: None,
-                                   timeout=180)
-        outcome = TURN_OUTCOME.get()
+                                   recorder, timeout=180)
+        outcome = recorder.outcome
     finally:
-        TURN_OUTCOME.reset(outcome_token)
         TURN_EVIDENCE.reset(evidence_token)
         if process.poll() is None:
             process.wait(timeout=60)

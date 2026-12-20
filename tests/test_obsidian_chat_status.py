@@ -17,7 +17,7 @@ from learning_os.adapters import obsidian_chat
 from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
 from learning_os.adapters.obsidian_chat_core import ChatContext, controller_message
 from learning_os.adapters.obsidian_chat_provider import (
-    TURN_USAGE,
+    TurnRecorder,
     read_codex_events,
     reported_usage,
 )
@@ -100,16 +100,13 @@ def test_codex_reader_records_turn_completed_usage() -> None:
     os.write(write_fd, "".join(json.dumps(event) + "\n" for event in events).encode())
     os.close(write_fd)
     seen: list[object] = []
-    token = TURN_USAGE.set(None)
-    try:
-        with os.fdopen(read_fd, "rb", buffering=0) as stream:
-            import time
-            answer = read_codex_events(stream, time.monotonic() + 5, seen.append)
-        assert answer == "done" and seen == [THREAD]
-        assert TURN_USAGE.get() == {"cached_input_tokens": 406656, "input_tokens": 449712,
-                                    "output_tokens": 2541, "reasoning_output_tokens": 320}
-    finally:
-        TURN_USAGE.reset(token)
+    recorder = TurnRecorder()
+    with os.fdopen(read_fd, "rb", buffering=0) as stream:
+        import time
+        answer = read_codex_events(stream, time.monotonic() + 5, seen.append, recorder)
+    assert answer == "done" and seen == [THREAD]
+    assert recorder.usage == {"cached_input_tokens": 406656, "input_tokens": 449712,
+                              "output_tokens": 2541, "reasoning_output_tokens": 320}
 
 
 def test_status_runs_no_model_reports_usage_and_forgets_it_on_reset(
@@ -167,8 +164,8 @@ def test_status_shows_only_this_chats_pending_proposal(
                      "payload_json": json.dumps({"module_id": "module-demo", "status": "paused"})},
     })
 
-    def fake_turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
-        del root, cmd, env, prompt, provider
+    def fake_turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
+        del root, cmd, env, prompt, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("", encoding="utf-8")
         on_thread(THREAD)
@@ -212,21 +209,15 @@ def _read_raw(raw: bytes, reader=None) -> tuple[str, list[object], str | None]:
     """Run a provider reader over raw stream bytes; return answer, sessions, outcome."""
     import time
 
-    from learning_os.adapters.obsidian_chat_provider import TURN_OUTCOME
-
     reader = reader or read_codex_events
     read_fd, write_fd = os.pipe()
     os.write(write_fd, raw)
     os.close(write_fd)
     seen: list[object] = []
-    usage_token, outcome_token = TURN_USAGE.set(None), TURN_OUTCOME.set(None)
-    try:
-        with os.fdopen(read_fd, "rb", buffering=0) as stream:
-            answer = reader(stream, time.monotonic() + 5, seen.append)
-        return answer, seen, TURN_OUTCOME.get()
-    finally:
-        TURN_OUTCOME.reset(outcome_token)
-        TURN_USAGE.reset(usage_token)
+    recorder = TurnRecorder()
+    with os.fdopen(read_fd, "rb", buffering=0) as stream:
+        answer = reader(stream, time.monotonic() + 5, seen.append, recorder)
+    return answer, seen, recorder.outcome
 
 
 def _lines(*events: object) -> bytes:
@@ -306,13 +297,13 @@ def test_brief_advances_only_on_a_completed_turn_with_an_answer(
     (an empty structured answer reports "(no answer text)" and keeps the brief;
     a proposal-only turn advances because the preview and pending id were saved)."""
     from learning_os.adapters.obsidian_chat_core import load_map
-    from learning_os.adapters.obsidian_chat_provider import TURN_OUTCOME
 
     root, state = _world(mini_repo, tmp_path, monkeypatch)
 
-    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None, recorder=None):
         on_thread(THREAD)
-        TURN_OUTCOME.set(outcome)
+        assert recorder is not None
+        recorder.outcome = outcome
         return 0, answer
 
     monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
@@ -458,11 +449,12 @@ def test_failed_turn_records_known_or_unavailable_usage(
 ):
     root, state = _world(mini_repo, tmp_path, monkeypatch)
 
-    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None, recorder=None):
         if exit_kind == "before-thread":
             raise OSError("provider unavailable")
         on_thread(THREAD)
-        TURN_USAGE.set({"input_tokens": 55})
+        assert recorder is not None
+        recorder.usage = {"input_tokens": 55}
         if exit_kind == "timeout":
             raise subprocess.TimeoutExpired("stub", 1)
         return 1, ""
@@ -507,7 +499,8 @@ def test_interrupted_managed_turn_records_its_usage_and_cleans_up(
         released.append(leaf)
         release(leaf, owner_fd)
 
-    def interrupted_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+    def interrupted_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None, recorder=None):
+        del recorder
         on_thread(THREAD)
         now = datetime.now(UTC).timestamp()
         _write_rollout(tmp_path, now, [

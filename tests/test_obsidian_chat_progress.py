@@ -28,6 +28,7 @@ from learning_os.adapters.obsidian_chat import (
 )
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_PROGRESS,
+    TurnRecorder,
     note_progress,
     progress_activity,
     read_codex_events,
@@ -87,7 +88,7 @@ def test_codex_reader_reports_started_commands_in_order_and_keeps_the_answer():
 
     def run() -> str:
         TURN_PROGRESS.set(seen.append)
-        return read_codex_events(stream, time.monotonic() + 30, lambda _thread: None)
+        return read_codex_events(stream, time.monotonic() + 30, lambda _thread: None, TurnRecorder())
 
     assert contextvars.copy_context().run(run) == answer
     assert seen == ["searching the library", "reading PDF pages", "running a command", "searching the web"]
@@ -108,7 +109,9 @@ def test_claude_reader_reports_tool_calls_with_fixed_labels():
 
     def run() -> None:
         TURN_PROGRESS.set(seen.append)
-        obsidian_chat_provider_claude.read_claude_events(stream, time.monotonic() + 30, lambda _s: None)
+        obsidian_chat_provider_claude.read_claude_events(
+            stream, time.monotonic() + 30, lambda _s: None, TurnRecorder(),
+        )
 
     contextvars.copy_context().run(run)
     assert seen == ["reading notes", "running a tool"]
@@ -182,7 +185,8 @@ def test_progress_precedes_an_unchanged_answer_and_is_never_fed_back(mini_repo, 
     prompts: list[str] = []
     answer = {"answer_markdown": "The answer.", "proposal": None}
 
-    def fake_session(_r, _cmd, _env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_session(_r, _cmd, _env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del provider, recorder
         prompts.append(prompt)
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
@@ -235,7 +239,7 @@ def test_concurrent_turns_report_only_their_own_activity():
     def turn(key: str) -> None:
         TURN_PROGRESS.set(results[key].append)
         start.wait()
-        read_codex_events(streams[key], time.monotonic() + 30, lambda _thread: None)
+        read_codex_events(streams[key], time.monotonic() + 30, lambda _thread: None, TurnRecorder())
 
     threads = [threading.Thread(target=contextvars.copy_context().run, args=(turn, key)) for key in results]
     for thread in threads:

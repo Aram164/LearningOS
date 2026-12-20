@@ -75,7 +75,7 @@ def _mock_turn(
     }
     response_json = json.dumps({"answer_markdown": answer_markdown, "proposal": proposed})
 
-    def _fake_turn(root, cmd, env, prompt, stderr_path, cb, *, provider=None):  # type: ignore[no-untyped-def]
+    def _fake_turn(root, cmd, env, prompt, stderr_path, cb, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
         del root, cmd, env, prompt
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("", encoding="utf-8")
@@ -95,8 +95,9 @@ def _mock_turn(
             read_fd, write_fd = os.pipe()
             with os.fdopen(write_fd, "wb") as stream:
                 stream.write("".join(json.dumps(event) + "\n" for event in events).encode())
+            assert recorder is not None
             with os.fdopen(read_fd, "rb", buffering=0) as stream:
-                return 0, provider.read_events(stream, time.monotonic() + 2, cb)
+                return 0, provider.read_events(stream, time.monotonic() + 2, cb, recorder)
         cb(thread_id)
         return 0, response_json
 

@@ -29,9 +29,8 @@ from learning_os.adapters import obsidian_chat_provider_gemini as gemini
 from learning_os.adapters.obsidian_chat_core import Scope
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
-    TURN_OUTCOME,
-    TURN_USAGE,
     ProviderConfig,
+    TurnRecorder,
 )
 from learning_os.derive.projection import generate_all
 from learning_os.store.loader import load_repo
@@ -194,12 +193,11 @@ def _run_real_agy(
             proc.stdin.write(gemini.encode_gemini_stdin(prompt_text).encode("utf-8"))
             proc.stdin.close()
             seen: list[object] = []
-            u_tok = TURN_USAGE.set(None)
-            o_tok = TURN_OUTCOME.set(None)
+            recorder = TurnRecorder()
             try:
                 try:
                     answer = gemini.read_gemini_events(
-                        proc.stdout, time.monotonic() + deadline_seconds, seen.append,
+                        proc.stdout, time.monotonic() + deadline_seconds, seen.append, recorder,
                         timeout=deadline_seconds,
                     )
                     rc = proc.wait(timeout=15)
@@ -208,13 +206,11 @@ def _run_real_agy(
                         os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait(timeout=5)
                     rc, answer = 124, ""
-                outcome = TURN_OUTCOME.get()
+                outcome = recorder.outcome
                 if rc != 0 and outcome is gemini.GeminiFailure.REQUEST:
                     outcome = gemini.gemini_request_failure(proc.stderr.read(16 * 1024))
-                usage = TURN_USAGE.get()
+                usage = recorder.usage
             finally:
-                TURN_OUTCOME.reset(o_tok)
-                TURN_USAGE.reset(u_tok)
                 proc.stdout.close()
                 proc.stderr.close()
         return rc, answer, outcome, usage, seen, req_log

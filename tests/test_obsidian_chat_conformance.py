@@ -8,11 +8,15 @@ usage persistence, research exposure, proposal governance, and resource cleanup 
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import subprocess
 import sys
+import tempfile
 import textwrap
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,7 +44,12 @@ from learning_os.adapters.obsidian_chat_core import (
 from learning_os.adapters.obsidian_chat_core import (
     load_map as core_load_map,
 )
-from learning_os.adapters.obsidian_chat_provider import TURN_PROGRESS
+from learning_os.adapters.obsidian_chat_provider import (
+    TURN_COMPLETED,
+    TURN_EVIDENCE,
+    TURN_PROGRESS,
+    TurnRecorder,
+)
 from learning_os.store.materials.research_store import DELEGATION_RELPATH
 from learning_os.store.receipt_chain import load_receipts
 
@@ -1182,3 +1191,231 @@ def test_pre_guard_leaf_cleanup_gemini_prepare_rollback_and_prepare_time_prompt_
         monkeypatch.setattr(obsidian_chat, loader_name, real_loader)
         _assert_no_leftover_views(world.state_dir)
     assert obsidian_chat_provider_claude._TURN_TOKEN_FDS == {}
+
+
+def test_turn_recorder_contract_and_no_ambient_terminal_vars() -> None:
+    """Phase 5: TurnRecorder has exact 4 slotted fields and ambient terminal ContextVars are removed."""
+    for removed in ("TURN_USAGE", "TURN_OUTCOME", "TURN_CONTEXT"):
+        assert not hasattr(obsidian_chat_provider, removed)
+    assert TurnRecorder.__slots__ == ("usage", "outcome", "compacted", "largest_input_tokens")
+    rec = TurnRecorder()
+    assert (rec.usage, rec.outcome, rec.compacted, rec.largest_input_tokens) == (None, None, None, None)
+    for mod in (
+        obsidian_chat,
+        obsidian_chat_provider,
+        obsidian_chat_provider_claude,
+        obsidian_chat_provider_gemini,
+    ):
+        src = Path(mod.__file__).read_text(encoding="utf-8")
+        for removed in ("TURN_USAGE", "TURN_OUTCOME", "TURN_CONTEXT"):
+            assert removed not in src, (mod.__name__, removed)
+
+
+@pytest.mark.parametrize("provider_name", PROVIDERS)
+def test_turn_recorder_preserves_usage_across_reader_exception_and_unknown_vs_zero(
+    mini_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    provider_name: str,
+) -> None:
+    """Phase 5: usage observed before a reader exception is preserved with incomplete=True, and zero stays distinct from None."""
+    world = _setup_conformance_world(mini_repo, tmp_path, monkeypatch)
+    world.set_config({
+        "schema": "learningos-chat-config/2",
+        "provider": provider_name,
+        "experimental_gemini": True,
+    })
+
+    real_read_jsonl = obsidian_chat_provider.read_jsonl_events
+
+    def boom_after_usage(stdout, deadline, on_event, *, provider, timeout=600.0, max_line=8 * 1024 * 1024):  # type: ignore[no-untyped-def]
+        def wrapped(event: dict[str, object]) -> None:
+            on_event(event)
+            if event.get("type") in ("turn.completed", "result") or event.get("event") == "result":
+                raise ValueError("synthetic reader boom after usage")
+
+        return real_read_jsonl(stdout, deadline, wrapped, provider=provider, timeout=timeout, max_line=max_line)
+
+    monkeypatch.setattr(obsidian_chat_provider, "read_jsonl_events", boom_after_usage)
+    monkeypatch.setattr(obsidian_chat_provider_claude, "read_jsonl_events", boom_after_usage)
+    monkeypatch.setattr(obsidian_chat_provider_gemini, "read_jsonl_events", boom_after_usage)
+
+    # 1. Non-zero spend observed before reader throws -> preserved with incomplete=True and answer withheld.
+    cid_spend = str(uuid4())
+    world.set_scenarios({
+        "session_id": UUID_1,
+        "answer_markdown": "MUST-NOT-SHOW",
+        "usage": {"input_tokens": 321, "output_tokens": 45},
+    })
+    assert handle_chat(world.root, world.request("Spend before boom", chat_id=cid_spend)) == 2
+    captured = capsys.readouterr()
+    assert "MUST-NOT-SHOW" not in captured.out
+    assert "synthetic reader boom after usage" in captured.err
+    assert TURN_PROGRESS.get() is None and TURN_EVIDENCE.get() is None
+    req_spend = world.request("", chat_id=cid_spend)
+    saved_spend = json.loads((world.state_dir / "usage" / f"{req_spend.key}.json").read_text(encoding="utf-8"))
+    assert saved_spend["incomplete"] is True
+    assert saved_spend["reported"] == {"input_tokens": 321, "output_tokens": 45}
+    expected_scope = "turn" if provider_name == "claude" else "conversation"
+    assert saved_spend["scope"] == expected_scope
+    _assert_no_leftover_views(world.state_dir)
+
+    # 2. Zero usage observed before reader throws stays zero (never collapsed to None).
+    cid_zero = str(uuid4())
+    world.set_scenarios({"mode": "zero_usage_ok", "session_id": UUID_2, "answer_markdown": "WITHHELD"})
+    assert handle_chat(world.root, world.request("Zero before boom", chat_id=cid_zero)) == 2
+    capsys.readouterr()
+    req_zero = world.request("", chat_id=cid_zero)
+    saved_zero = json.loads((world.state_dir / "usage" / f"{req_zero.key}.json").read_text(encoding="utf-8"))
+    assert saved_zero["incomplete"] is True
+    assert saved_zero["reported"] == {"input_tokens": 0, "output_tokens": 0}
+
+    # 3. Missing usage before reader throws stays unknown (None), with zero leakage from prior chats.
+    cid_unk = str(uuid4())
+    world.set_scenarios({"mode": "missing_usage_ok", "session_id": UUID_3, "answer_markdown": "WITHHELD"})
+    assert handle_chat(world.root, world.request("Unknown before boom", chat_id=cid_unk)) == 2
+    capsys.readouterr()
+    req_unk = world.request("", chat_id=cid_unk)
+    saved_unk = json.loads((world.state_dir / "usage" / f"{req_unk.key}.json").read_text(encoding="utf-8"))
+    assert saved_unk["incomplete"] is True
+    assert saved_unk["reported"] is None
+    _assert_no_leftover_views(world.state_dir)
+    if provider_name == "claude":
+        assert obsidian_chat_provider_claude._TURN_TOKEN_FDS == {}
+
+
+def test_evidence_snapshot_failure_resets_sinks_records_incomplete_usage_cleans_up_and_propagates(
+    mini_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Phase 5: snapshot() failure resets sinks, records incomplete usage, cleans up scratch/views, and propagates."""
+    world = _setup_conformance_world(mini_repo, tmp_path, monkeypatch)
+    world.set_config({
+        "schema": "learningos-chat-config/2",
+        "provider": "codex",
+        "managed_pdf": True,
+        "codex_research": True,
+        "progress": True,
+    })
+
+    scratches: list[Path] = []
+    real_tmpdir = tempfile.TemporaryDirectory
+
+    class TrackedTmpDir(real_tmpdir):  # type: ignore[misc,valid-type]
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            scratches.append(Path(self.name))
+
+    monkeypatch.setattr(obsidian_chat.tempfile, "TemporaryDirectory", TrackedTmpDir)
+
+    def boom_snapshot(self: object) -> object:
+        raise RuntimeError("synthetic snapshot failure")
+
+    monkeypatch.setattr(obsidian_chat_evidence.ManagedReadCollector, "snapshot", boom_snapshot)
+
+    # 1. On an incomplete turn, snapshot() must NEVER be called.
+    cid_inc = str(uuid4())
+    world.set_scenarios({"mode": "eof_no_terminal", "session_id": UUID_1, "answer_markdown": "PARTIAL"})
+    assert handle_chat(world.root, world.request("Incomplete turn skips snapshot", chat_id=cid_inc)) == 2
+    capsys.readouterr()
+    assert TURN_PROGRESS.get() is None and TURN_EVIDENCE.get() is None
+    assert len(scratches) == 1 and not scratches[0].exists()
+    _assert_no_leftover_views(world.state_dir)
+
+    # 2. On a completed turn where snapshot() raises, error propagates, sinks reset, usage saved incomplete=True, cleanup runs.
+    cid_snap = str(uuid4())
+    world.set_scenarios({
+        "session_id": UUID_2,
+        "answer_markdown": "MUST-NOT-LEAK",
+        "usage": {"input_tokens": 88, "output_tokens": 12},
+        "progress": True,
+    })
+    with pytest.raises(RuntimeError, match="synthetic snapshot failure"):
+        handle_chat(world.root, world.request("Completed turn fails snapshot", chat_id=cid_snap))
+    captured = capsys.readouterr()
+    assert "MUST-NOT-LEAK" not in captured.out
+    assert TURN_PROGRESS.get() is None and TURN_EVIDENCE.get() is None
+    req_snap = world.request("", chat_id=cid_snap)
+    usage_snap = json.loads((world.state_dir / "usage" / f"{req_snap.key}.json").read_text(encoding="utf-8"))
+    assert usage_snap["incomplete"] is True
+    assert usage_snap["reported"] == {"input_tokens": 88, "output_tokens": 12}
+    assert len(scratches) == 2 and not scratches[1].exists()
+    _assert_no_leftover_views(world.state_dir)
+
+
+def test_simultaneous_and_successive_recorders_never_leak_across_turns() -> None:
+    """Phase 5: concurrent and sequential provider reads keep TurnRecorder metadata strictly isolated."""
+    codex_events = [
+        {"type": "thread.started", "thread_id": UUID_1},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "codex-a"}},
+        {"type": "turn.completed", "usage": {"input_tokens": 111, "output_tokens": 11}},
+    ]
+    claude_events = [
+        {"type": "system", "subtype": "init", "session_id": UUID_2},
+        {"type": "system", "subtype": "compact_boundary", "session_id": UUID_2},
+        {"type": "assistant", "session_id": UUID_2, "message": {
+            "usage": {"input_tokens": 10, "cache_read_input_tokens": 500, "cache_creation_input_tokens": 5},
+        }},
+        {"type": "result", "subtype": "success", "is_error": False, "session_id": UUID_2,
+         "structured_output": {"answer_markdown": "claude-b", "proposal": None},
+         "usage": {"input_tokens": 222, "output_tokens": 22}},
+    ]
+    gemini_events = [
+        {"event": "init", "conversation_id": UUID_3, "init": {}},
+        {"event": "result", "result": {
+            "conversation_id": UUID_3,
+            "status": "ERROR",
+            "finished_reason": "error",
+            "usage": {"input_tokens": 333, "output_tokens": 33},
+        }},
+    ]
+
+    def make_pipe(events: list[dict[str, object]]) -> int:
+        r_fd, w_fd = os.pipe()
+        with os.fdopen(w_fd, "wb") as writer:
+            writer.write("".join(json.dumps(e) + "\n" for e in events).encode("utf-8"))
+        return r_fd
+
+    recorders = {"codex": TurnRecorder(), "claude": TurnRecorder(), "gemini": TurnRecorder()}
+    answers: dict[str, str] = {}
+    barrier = threading.Barrier(3)
+
+    def run_reader(name: str, fd: int) -> None:
+        barrier.wait()
+        with os.fdopen(fd, "rb", buffering=0) as stream:
+            deadline = time.monotonic() + 10
+            if name == "codex":
+                answers[name] = obsidian_chat_provider.read_codex_events(stream, deadline, lambda _: None, recorders[name])
+            elif name == "claude":
+                answers[name] = obsidian_chat_provider_claude.read_claude_events(stream, deadline, lambda _: None, recorders[name])
+            else:
+                answers[name] = obsidian_chat_provider_gemini.read_gemini_events(stream, deadline, lambda _: None, recorders[name])
+
+    fds = {
+        "codex": make_pipe(codex_events),
+        "claude": make_pipe(claude_events),
+        "gemini": make_pipe(gemini_events),
+    }
+    threads = [threading.Thread(target=run_reader, args=(name, fd)) for name, fd in fds.items()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+
+    assert answers["codex"] == "codex-a"
+    assert recorders["codex"].outcome == TURN_COMPLETED
+    assert recorders["codex"].usage == {"input_tokens": 111, "output_tokens": 11}
+    assert recorders["codex"].compacted is None and recorders["codex"].largest_input_tokens is None
+
+    assert json.loads(answers["claude"])["answer_markdown"] == "claude-b"
+    assert recorders["claude"].outcome == TURN_COMPLETED
+    assert recorders["claude"].usage == {"input_tokens": 222, "output_tokens": 22}
+    assert recorders["claude"].compacted is True and recorders["claude"].largest_input_tokens == 515
+
+    assert answers["gemini"] == ""
+    assert recorders["gemini"].outcome is obsidian_chat_provider_gemini.GeminiFailure.REQUEST
+    assert recorders["gemini"].usage == {"input_tokens": 333, "output_tokens": 33}
+    assert recorders["gemini"].compacted is None and recorders["gemini"].largest_input_tokens is None

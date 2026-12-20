@@ -121,8 +121,8 @@ def test_handle_chat_cleans_up_view_on_turn_failure(
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     captured_leaves: list[Path] = []
 
-    def _failing_turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
-        del root, cmd, prompt, on_thread, provider
+    def _failing_turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
+        del root, cmd, prompt, on_thread, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("simulated failure", encoding="utf-8")
         leaf = Path(env[RESEARCH_VIEW_ENV])
@@ -474,7 +474,7 @@ def test_resumed_chat_refuses_when_research_scope_narrows(
     from dataclasses import replace
 
     from learning_os.adapters.obsidian_chat_core import load_map
-    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED, TURN_OUTCOME
+    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED
 
     world = trm._setup_world(mini_repo)
     _install_codex_config(world)
@@ -488,10 +488,12 @@ def test_resumed_chat_refuses_when_research_scope_narrows(
     thread = "33333333-3333-4333-8333-333333333333"
     launched: list[str] = []
 
-    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
+    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
+        del root, cmd, env, stderr_path, provider
         launched.append(prompt)
         on_thread(thread)
-        TURN_OUTCOME.set(TURN_COMPLETED)
+        assert recorder is not None
+        recorder.outcome = TURN_COMPLETED
         return 0, '{"answer_markdown": "ok", "proposal": null}'
 
     monkeypatch.setattr(obsidian_chat, "run_session_turn", _turn)
@@ -529,7 +531,7 @@ def test_legacy_conversation_with_unknown_research_exposure_refuses_to_resume(
     from dataclasses import replace
 
     from learning_os.adapters.obsidian_chat_core import load_map
-    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED, TURN_OUTCOME
+    from learning_os.adapters.obsidian_chat_provider import TURN_COMPLETED
 
     world = trm._setup_world(mini_repo)
     _install_codex_config(world)
@@ -543,10 +545,12 @@ def test_legacy_conversation_with_unknown_research_exposure_refuses_to_resume(
     thread = "44444444-4444-4444-8444-444444444444"
     launched: list[str] = []
 
-    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None):  # type: ignore[no-untyped-def]
+    def _turn(root, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
+        del root, cmd, env, stderr_path, provider
         launched.append(prompt)
         on_thread(thread)
-        TURN_OUTCOME.set(TURN_COMPLETED)
+        assert recorder is not None
+        recorder.outcome = TURN_COMPLETED
         return 0, '{"answer_markdown": "ok", "proposal": null}'
 
     monkeypatch.setattr(obsidian_chat, "run_session_turn", _turn)

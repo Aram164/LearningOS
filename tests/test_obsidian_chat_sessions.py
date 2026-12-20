@@ -534,7 +534,8 @@ def test_unremovable_scratch_still_releases_the_research_view(vault, tmp_path, m
         released.append(leaf)
         release(leaf, owner_fd)
 
-    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None):
+    def fake_turn(_root, _cmd, _env, _prompt, _stderr, on_thread, *, provider=None, recorder=None):
+        del provider, recorder
         on_thread("33333333-3333-4333-8333-333333333333")
         return 0, "Answer"
 

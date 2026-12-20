@@ -118,8 +118,8 @@ def _mock_turn(
         },
     })
 
-    def _fake_turn(root, cmd, env, prompt, stderr_path, cb, *, provider=None):  # type: ignore[no-untyped-def]
-        del root, cmd, env, prompt, provider
+    def _fake_turn(root, cmd, env, prompt, stderr_path, cb, *, provider=None, recorder=None):  # type: ignore[no-untyped-def]
+        del root, cmd, env, prompt, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("", encoding="utf-8")
         cb(thread_id)

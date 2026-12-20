@@ -114,16 +114,14 @@ from learning_os.adapters.obsidian_chat_provider import (
     EXPERIMENTAL_PROVIDERS,
     SUPPORTED_PROVIDERS,
     TURN_COMPLETED,
-    TURN_CONTEXT,
     TURN_EVIDENCE,
-    TURN_OUTCOME,
     TURN_PROGRESS,
-    TURN_USAGE,
     VALID_EFFORTS,
     VERIFIED_PROVIDERS,
     ChatProvider,
     ProviderConfig,
     ProviderConfigError,
+    TurnRecorder,
     codex_version,
     get_provider,
     is_valid_codex_thread_id,
@@ -819,10 +817,12 @@ def _run_session_child(
     stderr_path: Path,
     on_thread: Callable[[object], None],
     *,
-    read_events: Callable[[IO[bytes], float, Callable[[object], None]], str] = read_codex_events,
+    read_events: Callable[[IO[bytes], float, Callable[[object], None], TurnRecorder], str] = read_codex_events,
+    recorder: TurnRecorder | None = None,
 ) -> tuple[int, str]:
     target = guard_tool_output_path(stderr_path)
     directory = private_directory(stderr_path.parent)
+    active_recorder = recorder if recorder is not None else TurnRecorder()
     deadline = time.monotonic() + _TURN_TIMEOUT
     with tempfile.TemporaryFile(dir=directory) as input_file:
         input_file.write(prompt.encode("utf-8", "replace"))
@@ -841,7 +841,7 @@ def _run_session_child(
             try:
                 try:
                     assert child.stdout is not None
-                    answer = read_events(child.stdout, deadline, on_thread)
+                    answer = read_events(child.stdout, deadline, on_thread, active_recorder)
                     while not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
                         if time.monotonic() >= deadline:
                             raise subprocess.TimeoutExpired(cmd, _TURN_TIMEOUT)
@@ -945,14 +945,23 @@ def run_session_turn(
     on_thread: Callable[[object], None],
     *,
     provider: ChatProvider = CODEX_PROVIDER,
+    recorder: TurnRecorder | None = None,
 ) -> tuple[int, str]:
     before = snapshot_tree(root)
+    active_recorder = recorder if recorder is not None else TurnRecorder()
     previous_handler = signal.signal(signal.SIGTERM, _interrupt_on_term)
     try:
         try:
             reader = provider.read_events
             status, answer = _run_session_child(
-                root, cmd, env, prompt, stderr_path, on_thread, read_events=reader,
+                root,
+                cmd,
+                env,
+                prompt,
+                stderr_path,
+                on_thread,
+                read_events=reader,
+                recorder=active_recorder,
             )
         except subprocess.TimeoutExpired:
             if not isinstance(provider, (ClaudeProvider, GeminiProvider)):
@@ -1914,9 +1923,7 @@ def handle_chat(
                 stderr_path = turns / request.key / f"{chat.turns}-{uuid4().hex}.stderr.txt"
                 collector = ManagedReadCollector() if checks else None
                 evidence: TurnEvidence | None = None
-                usage_token = TURN_USAGE.set(None)
-                outcome_token = TURN_OUTCOME.set(None)
-                context_token = TURN_CONTEXT.set(None)
+                recorder = TurnRecorder()
                 evidence_token = TURN_EVIDENCE.set(
                     collector.observe if collector is not None else None
                 )
@@ -1925,30 +1932,43 @@ def handle_chat(
                 )
                 started = time.time()
                 complete = False
+                outcome: str | None = None
                 try:
-                    status, answer = run_session_turn(
-                        root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
-                    )
-                    outcome = TURN_OUTCOME.get()
-                    if (
-                        isinstance(active_provider, GeminiProvider)
-                        and turn_scratch is not None
-                        and active_provider.worker_cleanup_uncertain(turn_scratch)
-                    ):
-                        outcome = "Gemini read worker cleanup could not be verified. No answer was kept."
-                        answer = ""
-                        complete = False
-                    else:
-                        complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
+                    try:
+                        status, answer = run_session_turn(
+                            root,
+                            cmd,
+                            turn_env,
+                            prompt,
+                            stderr_path,
+                            on_thread,
+                            provider=active_provider,
+                            recorder=recorder,
+                        )
+                        outcome = recorder.outcome
+                        if (
+                            isinstance(active_provider, GeminiProvider)
+                            and turn_scratch is not None
+                            and active_provider.worker_cleanup_uncertain(turn_scratch)
+                        ):
+                            outcome = "Gemini read worker cleanup could not be verified. No answer was kept."
+                            answer = ""
+                            complete = False
+                        else:
+                            complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
+                    finally:
+                        try:
+                            TURN_PROGRESS.reset(progress_token)
+                        finally:
+                            TURN_EVIDENCE.reset(evidence_token)
+                    if collector is not None and complete:
+                        try:
+                            evidence = collector.snapshot()
+                        except BaseException:
+                            complete = False
+                            raise
                 finally:
-                    usage = TURN_USAGE.get()
-                    TURN_CONTEXT.reset(context_token)
-                    if collector is not None:
-                        evidence = collector.snapshot()
-                    TURN_PROGRESS.reset(progress_token)
-                    TURN_EVIDENCE.reset(evidence_token)
-                    TURN_OUTCOME.reset(outcome_token)
-                    TURN_USAGE.reset(usage_token)
+                    usage = recorder.usage
                     if (
                         usage is None
                         and not complete

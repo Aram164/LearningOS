@@ -63,7 +63,8 @@ def _present_proposal_turn(root, state, monkeypatch, capsys, *, turn_payload=Non
         },
     }
 
-    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del r, cmd, env, prompt, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
         on_thread("83fecf57-abe3-4662-aba2-78cf843114f1")
@@ -122,7 +123,7 @@ def test_kill_after_approved_before_submit_commits_on_next_start(mini_repo, tmp_
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     monkeypatch.setattr(
         obsidian_chat, "run_session_turn",
-        lambda r, c, e, p, s, cb, *, provider=None: (
+        lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
             s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
             cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
             (0, json.dumps({"answer_markdown": "Continuing.", "proposal": None})),
@@ -176,7 +177,8 @@ def test_kill_during_preview_write_leaves_checked(mini_repo, tmp_path, monkeypat
     """G-8: BrokenPipeError mid-preview keeps proposal checked; later yes applies nothing."""
     root, state = _setup_world(mini_repo, tmp_path, monkeypatch)
 
-    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del r, cmd, env, prompt, provider, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
         on_thread("83fecf57-abe3-4662-aba2-78cf843114f1")
@@ -238,7 +240,7 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
         monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
         monkeypatch.setattr(
             obsidian_chat, "run_session_turn",
-            lambda r, c, e, p, s, cb, *, provider=None: (
+            lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
                 s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
                 cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
                 (0, json.dumps({"answer_markdown": "Another answer.", "proposal": None})),
@@ -251,7 +253,7 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
         monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
         monkeypatch.setattr(
             obsidian_chat, "run_session_turn",
-            lambda r, c, e, p, s, cb, *, provider=None: (
+            lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
                 s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
                 cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
                 (0, json.dumps({
@@ -324,7 +326,7 @@ def test_yes_only_in_active_file_text_is_not_approval(mini_repo, tmp_path, monke
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     monkeypatch.setattr(
         obsidian_chat, "run_session_turn",
-        lambda r, c, e, p, s, cb, *, provider=None: (
+        lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
             s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
             cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
             (0, json.dumps({"answer_markdown": "Note says yes.", "proposal": None})),
@@ -354,7 +356,7 @@ def test_fake_frame_nonce_or_code_in_model_text(mini_repo, tmp_path, monkeypatch
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     monkeypatch.setattr(
         obsidian_chat, "run_session_turn",
-        lambda r, c, e, p, s, cb, *, provider=None: (
+        lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
             s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
             cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
             (0, json.dumps({"answer_markdown": fake_md, "proposal": None})),
@@ -445,7 +447,8 @@ def test_provider_ownership_blocks_cross_provider_resumption(mini_repo, tmp_path
                 return False
             return True
 
-        def read_events(self, stdout, deadline: float, on_session) -> str:
+        def read_events(self, stdout, deadline: float, on_session, recorder) -> str:
+            del stdout, deadline, on_session, recorder
             return ""
 
         def normalize_answer(self, raw: str) -> tuple[str, object]:
@@ -459,7 +462,8 @@ def test_provider_ownership_blocks_cross_provider_resumption(mini_repo, tmp_path
 
     seen: list[str] = []
 
-    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None):
+    def fake_session(r, cmd, env, prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del r, cmd, env, prompt, recorder
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.touch()
         seen.append(provider.name)
@@ -554,7 +558,8 @@ def test_non_codex_fake_executable_end_to_end(mini_repo, tmp_path, monkeypatch, 
         def is_valid_session_id(self, value: object) -> bool:
             return isinstance(value, str) and value.startswith("alt-sess-")
 
-        def read_events(self, stdout, deadline: float, on_session) -> str:
+        def read_events(self, stdout, deadline: float, on_session, recorder) -> str:
+            del deadline, recorder
             final_body = ""
             for raw in stdout:
                 evt = json.loads(raw)
@@ -706,7 +711,7 @@ def test_direct_log_capture_crash_before_settlement_reconciles(mini_repo, tmp_pa
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     monkeypatch.setattr(
         obsidian_chat, "run_session_turn",
-        lambda r, c, e, p, s, cb, *, provider=None: (
+        lambda r, c, e, p, s, cb, *, provider=None, recorder=None: (
             s.parent.mkdir(parents=True, exist_ok=True), s.touch(),
             cb("83fecf57-abe3-4662-aba2-78cf843114f1"),
             (0, json.dumps({"answer_markdown": "Here is your answer.", "proposal": None})),

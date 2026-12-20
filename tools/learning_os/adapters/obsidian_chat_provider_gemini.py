@@ -50,12 +50,11 @@ from learning_os.adapters.obsidian_chat_gemini_read import (
 )
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
-    TURN_OUTCOME,
     TURN_TIMEOUT,
-    TURN_USAGE,
     UUID_RE,
     ProviderConfig,
     ProviderConfigError,
+    TurnRecorder,
     UsageScope,
     extra_read_paths,
     normalize_structured_answer,
@@ -640,6 +639,7 @@ def read_gemini_events(
     stdout: IO[bytes],
     deadline: float,
     on_session: Callable[[object], None],
+    recorder: TurnRecorder,
     *,
     timeout: float = TURN_TIMEOUT,
 ) -> str:
@@ -692,7 +692,7 @@ def read_gemini_events(
             terminal = res
             usage = _extract_usage(res.get("usage"))
             if usage is not None:
-                TURN_USAGE.set(usage)
+                recorder.usage = usage
             conv_id = res.get("conversation_id")
             if session is not None and conv_id != session:
                 invalid = True
@@ -702,10 +702,10 @@ def read_gemini_events(
 
     read_jsonl_events(stdout, deadline, on_event, provider="gemini", timeout=timeout, max_line=_MAX_LINE)
     if terminal is None:
-        TURN_OUTCOME.set("Gemini ended its output before its result event")
+        recorder.outcome = "Gemini ended its output before its result event"
         return ""
     if unauthorized_tool:
-        TURN_OUTCOME.set("Gemini attempted to invoke an unavailable tool")
+        recorder.outcome = "Gemini attempted to invoke an unavailable tool"
         return ""
     # A failed resume can terminate before init. No error prose is needed.
     turns = terminal.get("num_turns")
@@ -717,24 +717,24 @@ def read_gemini_events(
         and is_valid_gemini_session_id(terminal.get("conversation_id"))
         and type(turns) is int and turns == 0
     ):
-        TURN_OUTCOME.set(GeminiFailure.RESUME)
+        recorder.outcome = GeminiFailure.RESUME
         return ""
     if invalid or session is None:
-        TURN_OUTCOME.set("Gemini returned an inconsistent session or event sequence")
+        recorder.outcome = "Gemini returned an inconsistent session or event sequence"
         return ""
     if terminal.get("status") != "SUCCESS":
         if terminal.get("status") != "ERROR":
-            TURN_OUTCOME.set("Gemini returned an unknown result status")
+            recorder.outcome = "Gemini returned an unknown result status"
         elif terminal.get("finished_reason") == "print_timeout":
-            TURN_OUTCOME.set(GeminiFailure.TIMEOUT)
+            recorder.outcome = GeminiFailure.TIMEOUT
         else:
-            TURN_OUTCOME.set(GeminiFailure.REQUEST)
+            recorder.outcome = GeminiFailure.REQUEST
         return ""
     answer = _validate_structured_output(terminal.get("structured_output"))
     if not answer:
-        TURN_OUTCOME.set("Gemini did not return a valid structured answer")
+        recorder.outcome = "Gemini did not return a valid structured answer"
         return ""
-    TURN_OUTCOME.set(TURN_COMPLETED)
+    recorder.outcome = TURN_COMPLETED
     return answer
 
 
@@ -845,8 +845,9 @@ class GeminiProvider:
         stdout: IO[bytes],
         deadline: float,
         on_session: Callable[[object], None],
+        recorder: TurnRecorder,
     ) -> str:
-        return read_gemini_events(stdout, deadline, on_session)
+        return read_gemini_events(stdout, deadline, on_session, recorder)
 
     def refine_failure(self, outcome: str | None, stderr_path: Path) -> str | None:
         """Refine only a terminal request error, never a protocol or tool refusal."""
