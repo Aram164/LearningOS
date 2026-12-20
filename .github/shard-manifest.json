@@ -224,6 +224,7 @@
    "tests/test_obsidian_chat_citations.py",
    "tests/test_obsidian_chat_claude.py",
    "tests/test_obsidian_chat_claude_sandbox.py",
+   "tests/test_obsidian_chat_conformance.py",
    "tests/test_obsidian_chat_evidence.py",
    "tests/test_obsidian_chat_gemini.py",
    "tests/test_obsidian_chat_gemini_sandbox.py",
