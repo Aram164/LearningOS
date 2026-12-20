@@ -7,6 +7,7 @@ binary is `test_obsidian_chat_claude_sandbox.py`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -1290,6 +1291,64 @@ def test_phase6_legacy_session_corrupt_sidecar_prompt_drift_and_map_rollback(
     assert "--system-prompt-file" in json.loads(log.read_text().splitlines()[-1])["argv"]
 
 
+def test_phase6_turn1_init_failure_then_deleted_sidecar_refuses_fail_closed(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Finding A regression: Turn 1 failure after init + sidecar deletion must refuse fail-closed, never fall back."""
+    world, state_dir = _world(mini_repo, tmp_path, monkeypatch)
+    _fake_home(tmp_path, monkeypatch)
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    log = tmp_path / "launches.jsonl"
+
+    # Case 1: Turn 1 init arrives (sidecar written, state=ready, last_brief_inputs=None), sidecar intact -> recovers.
+    ok_cid = "11111111-1111-4111-8111-111111111191"
+    _control(tmp_path, FAKE_CLAUDE_NO_RESULT="1")
+    assert handle_chat(world, _req(world, "First fail", chat_id=ok_cid, path="notes/a.md", note="N1"),
+                       lambda: str(binary)) == 2
+    ok_req = _req(world, "Second intact", chat_id=ok_cid, resume=True, path="notes/a.md", note="N1")
+    ok_map = obsidian_chat.load_map(state_dir, ok_req, provider=CLAUDE_PROVIDER)
+    assert ok_map is not None and ok_map.state == "ready" and ok_map.thread_id == SESSION
+    assert ok_map.last_brief_inputs is None
+    assert (state_dir / "claude" / f"{ok_req.key}.json").is_file()
+
+    _control(tmp_path, FAKE_CLAUDE_NO_RESULT="")
+    assert handle_chat(world, ok_req, lambda: str(binary)) == 0
+    ok_launch = json.loads(log.read_text().splitlines()[-1])
+    assert ok_launch["argv"][-2:] == ["--resume", SESSION]
+    assert "--system-prompt-file" in ok_launch["argv"]
+    assert "<turn_context>" in ok_launch["stdin"]
+
+    # Case 2: Turn 1 init arrives (state=ready, last_brief_inputs=None), then sidecar is deleted -> fail closed.
+    lost_cid = "11111111-1111-4111-8111-111111111192"
+    _control(tmp_path, FAKE_CLAUDE_NO_RESULT="1")
+    assert handle_chat(world, _req(world, "First fail", chat_id=lost_cid, path="notes/a.md", note="N1"),
+                       lambda: str(binary)) == 2
+    lost_req = _req(world, "Second after sidecar loss", chat_id=lost_cid, resume=True, path="notes/a.md", note="N1")
+    lost_map = obsidian_chat.load_map(state_dir, lost_req, provider=CLAUDE_PROVIDER)
+    assert lost_map is not None and lost_map.state == "ready" and lost_map.thread_id == SESSION
+    assert lost_map.last_brief_inputs is None
+    lost_sidecar = state_dir / "claude" / f"{lost_req.key}.json"
+    assert lost_sidecar.is_file()
+    lost_sidecar.unlink()
+
+    _control(tmp_path, FAKE_CLAUDE_NO_RESULT="")
+    launches_before = len(log.read_text().splitlines())
+    capsys.readouterr()
+    assert handle_chat(world, lost_req, lambda: str(binary)) == 0
+    assert "session state is missing" in capsys.readouterr().out
+    assert len(log.read_text().splitlines()) == launches_before
+    assert "claude-session-invalid" in (state_dir / "log.jsonl").read_text()
+
+    # /reset recovers cleanly into a fresh Phase 6 study-prompt session.
+    assert handle_chat(world, _req(world, "/reset", chat_id=lost_cid, resume=True), lambda: str(binary)) == 0
+    assert handle_chat(world, _req(world, "Fresh after reset", chat_id=lost_cid, resume=True),
+                       lambda: str(binary)) == 0
+    recovered = json.loads(log.read_text().splitlines()[-1])
+    assert "--system-prompt-file" in recovered["argv"]
+    assert "<turn_context>" in recovered["stdin"]
+
+
 def test_phase6_usage_accounting_cache_missing_failed_and_resume(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1424,9 +1483,13 @@ def test_phase6_compaction_proposal_duplicate_terminal_scope_narrowing_and_cance
     inj_map = obsidian_chat.load_map(state_dir, _req(world, "", chat_id=inj_cid), provider=CLAUDE_PROVIDER)
     assert inj_map is not None and inj_map.pending_proposal_id is None
 
-    # 4. Scope narrowing on resumed Claude session refuses before launch.
+    # 4. Scope narrowing on a valid resumed Phase 6 Claude session refuses before launch.
     narrow_cid = "11111111-1111-4111-8111-111111111143"
     narrow_req = _req(world, "Continue", chat_id=narrow_cid, resume=True)
+    _, prompt_bytes = obsidian_chat_provider_claude.load_claude_study_prompt()
+    obsidian_chat._write_claude_session(
+        state_dir, narrow_req, SESSION, hashlib.sha256(prompt_bytes).hexdigest(),
+    )
     (state_dir / "chats" / f"{narrow_req.key}.json").write_text(json.dumps({
         "schema": "learningos-chat-map/1", "vault_path": str(world), "chat_id": narrow_cid,
         "state": "ready", "created_at": "2026-12-20T00:00:00+00:00", "updated_at": "2026-12-20T00:00:00+00:00",
