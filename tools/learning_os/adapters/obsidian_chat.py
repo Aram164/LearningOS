@@ -16,8 +16,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -114,6 +114,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     DEFAULT_PROVIDER,
     SUPPORTED_PROVIDERS,
     TURN_COMPLETED,
+    TURN_CONTEXT,
     TURN_EVIDENCE,
     TURN_OUTCOME,
     TURN_PROGRESS,
@@ -145,6 +146,7 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.adapters.obsidian_chat_provider_claude import (
     CLAUDE_PROVIDER,
     ClaudeProvider,
+    claude_note_digest,
     compose_claude_prompt,
     load_claude_study_prompt,
     render_claude_turn_context,
@@ -181,6 +183,7 @@ _MAX_NOTE_BYTES = 200_000
 _TURN_TIMEOUT = 600.0
 _UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
 _STATUS_COMMAND = "/status"
+_RESET_COMMAND = "/reset"
 _RESEARCH_STATE_TEXT = {
     "absent": "absent: there is no private research store yet",
     "empty": "empty: no observations for this chat's scope",
@@ -245,6 +248,33 @@ def start_turn(
             "Start a new conversation or type /reset."
         )
     return replace(chat, provider=owner)
+
+
+@contextmanager
+def _keep_fresh_chat(state_dir: Path, request: ChatRequest) -> Iterator[None]:
+    """Keep a chat resumable when its first message ends without a conversation.
+
+    After a first message the host asks to resume the chat, unless that message was /status.
+    A refusal or a controller-only reply saves no map, so every later message would meet
+    "I don't know this chat". Record the reset map that /use and log: already leave.
+    """
+    try:
+        yield
+    except ChatRefusal:
+        _record_fresh_chat(state_dir, request)
+        raise
+    _record_fresh_chat(state_dir, request)
+
+
+def _record_fresh_chat(state_dir: Path, request: ChatRequest) -> None:
+    if request.resume or normalize_user_message(request.user_message) == _STATUS_COMMAND:
+        return
+    path = state_dir / "chats" / path_segment(f"{request.key}.json")
+    if path.is_symlink() or path.exists():
+        return
+    # Best effort: the reply already explains itself. A failed write keeps the old behaviour.
+    with suppress(OSError):
+        save_map(state_dir, request.key, replace(ChatMap.new(request), state="reset"))
 
 
 def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> None:
@@ -1269,9 +1299,67 @@ def _write_claude_session(
 
 
 def _forget_claude_session(state_dir: Path, key: str) -> None:
-    path = _claude_session_path(state_dir, key)
-    if path.parent.is_dir() and not path.parent.is_symlink():
-        remove_private_file(path)
+    for path in (_claude_session_path(state_dir, key), _claude_note_path(state_dir, key)):
+        if path.parent.is_dir() and not path.parent.is_symlink():
+            remove_private_file(path)
+
+
+_CLAUDE_NOTE_SCHEMA = "learningos-chat-claude-note/1"
+#: Claude Code compacts near the end of its context window. A conversation whose last call stayed
+#: below this many tokens cannot compact before the next prompt is read, so the earlier copy of an
+#: unchanged open note is still in context. Half of the smallest window Claude chat runs with.
+_CLAUDE_NOTE_REUSE_MAX_CONTEXT = 100_000
+
+
+def _claude_note_path(state_dir: Path, key: str) -> Path:
+    return state_dir / "claude-notes" / path_segment(f"{key}.json")
+
+
+def claude_note_already_delivered(
+    state_dir: Path, request: ChatRequest, thread_id: str | None, digest: str | None,
+) -> bool:
+    """True only when this thread's previous turn completed with this exact note and cannot have lost it."""
+    if thread_id is None or digest is None:
+        return False
+    try:
+        data = loads_strict(read_verified_private_file(
+            _claude_note_path(state_dir, request.key), max_bytes=_CLAUDE_SESSION_MAX_BYTES))
+    except (OSError, ValueError, RecursionError):
+        return False
+    tokens = data.get("context_tokens") if isinstance(data, dict) else None
+    return (
+        isinstance(data, dict)
+        and data.get("schema") == _CLAUDE_NOTE_SCHEMA
+        and data.get("chat_key") == request.key
+        and data.get("chat_id") == request.chat_id
+        and data.get("thread_id") == thread_id
+        and data.get("note_sha256") == digest
+        and data.get("compacted") is False
+        and isinstance(tokens, int) and not isinstance(tokens, bool)
+        and 0 <= tokens < _CLAUDE_NOTE_REUSE_MAX_CONTEXT
+    )
+
+
+def _record_claude_note(
+    state_dir: Path, request: ChatRequest, thread_id: str | None, digest: str | None,
+    context: dict[str, object] | None, complete: bool,
+) -> None:
+    """Remember the note a completed turn delivered; anything else forgets it, so the next turn re-sends."""
+    path = _claude_note_path(state_dir, request.key)
+    if not complete or thread_id is None or digest is None or not isinstance(context, dict):
+        if path.parent.is_dir() and not path.parent.is_symlink():
+            remove_private_file(path)
+        return
+    record = {
+        "schema": _CLAUDE_NOTE_SCHEMA,
+        "chat_key": request.key,
+        "chat_id": request.chat_id,
+        "thread_id": thread_id,
+        "note_sha256": digest,
+        "compacted": context.get("compacted") is not False,
+        "context_tokens": context.get("context_tokens"),
+    }
+    write_private(path, (json.dumps(record, sort_keys=True) + "\n").encode())
 
 
 def _format_research_view(view: ResearchView) -> str:
@@ -1397,14 +1485,14 @@ def handle_chat(
             raise ChatRefusal("The chat controller must run outside the model sandbox.")
         root = root.resolve()
         state_dir = chat_state_dir()
-        with chat_lock(state_dir, request.key):
+        with chat_lock(state_dir, request.key), _keep_fresh_chat(state_dir, request):
             saved = _core_load_map(state_dir, request)
             if normalize_user_message(request.user_message) == _STATUS_COMMAND:
                 print(status_report(root, state_dir, request, saved), flush=True)
                 return 0
             reconciled = reconcile_all(root, state_dir, request.key)
             saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
-            if request.user_message.strip().lower() == "/reset":
+            if normalize_user_message(request.user_message) == _RESET_COMMAND:
                 reset_chat(state_dir, request, saved)
                 _forget_usage(state_dir, request.key)
                 print("Reset. The next message starts a fresh conversation.")
@@ -1595,6 +1683,7 @@ def handle_chat(
                 argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
             mre_dir: tempfile.TemporaryDirectory[str] | None = None
+            note_digest: str | None = None
             try:
                 if claude_study_prompt:
                     brief_inputs = inputs | {
@@ -1603,7 +1692,13 @@ def handle_chat(
                     }
                     # Always send full dynamic context on every Claude turn: compaction or
                     # interruption can discard earlier context before the controller observes it.
-                    prompt = compose_claude_prompt(request, brief_inputs)
+                    # The open note is the exception, and only when its earlier copy provably survives.
+                    note_digest = claude_note_digest(request)
+                    prompt = compose_claude_prompt(
+                        request, brief_inputs,
+                        note_unchanged=claude_note_already_delivered(
+                            state_dir, request, expected_thread, note_digest),
+                    )
                     local_venv_bin = root / ".venv/bin"
                     if (local_venv_bin / "los").is_file():
                         existing_path = turn_env.get("PATH", "")
@@ -1700,6 +1795,7 @@ def handle_chat(
                 evidence: TurnEvidence | None = None
                 usage_token = TURN_USAGE.set(None)
                 outcome_token = TURN_OUTCOME.set(None)
+                context_token = TURN_CONTEXT.set(None)
                 evidence_token = TURN_EVIDENCE.set(
                     collector.observe if collector is not None else None
                 )
@@ -1716,6 +1812,8 @@ def handle_chat(
                     complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
                     usage = TURN_USAGE.get()
+                    turn_context = TURN_CONTEXT.get()
+                    TURN_CONTEXT.reset(context_token)
                     if collector is not None:
                         evidence = collector.snapshot()
                     TURN_PROGRESS.reset(progress_token)
@@ -1739,6 +1837,9 @@ def handle_chat(
                         scope="turn" if usage_scope == "turn" else "conversation",
                         incomplete=not complete,
                     )
+                    if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
+                        _record_claude_note(
+                            state_dir, request, chat.thread_id, note_digest, turn_context, complete)
             finally:
                 # Each cleanup runs even if an earlier one fails: a scratch folder that cannot be
                 # removed must not leave the research view, and its owner lock, held.

@@ -30,6 +30,7 @@ API). Other builds are refused until that kit passes on them (``CLAUDE_VERIFIED_
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pwd
@@ -54,6 +55,7 @@ from learning_os.adapters.claude_token import (
 from learning_os.adapters.obsidian_chat_core import ChatRefusal, ChatRequest, private_directory
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
+    TURN_CONTEXT,
     TURN_OUTCOME,
     TURN_TIMEOUT,
     TURN_USAGE,
@@ -292,12 +294,14 @@ def compose_claude_prompt(
     context_inputs: Mapping[str, str],
     *,
     max_note_bytes: int = _MAX_CLAUDE_NOTE_BYTES,
+    note_unchanged: bool = False,
 ) -> str:
     """Compose Claude's user turn: full dynamic context first, tagged note, selection, question last.
 
-    Both dynamic-context deduplication and open-note deduplication remain intentionally
-    disabled because Claude Code's automatic compaction (or an interrupted turn) can
-    discard previously delivered context before the controller can observe it.
+    Dynamic context is always sent in full. The open note is sent in full unless the controller
+    passes ``note_unchanged``: it does so only when this conversation's previous turn completed with
+    the same note, did not compact, and ended far below the compaction size (see
+    ``claude_note_already_delivered``), so the earlier copy is still in the model's context.
     """
     sections: list[str] = []
     turn_context = render_claude_turn_context(context_inputs)
@@ -308,7 +312,10 @@ def compose_claude_prompt(
         note_lines: list[str] = []
         if context.active_file_path:
             note_lines.append(f"Path: {context.active_file_path}")
-        if context.active_file_text:
+        if context.active_file_text and note_unchanged:
+            note_lines.append("[Unchanged since your previous turn in this conversation. "
+                              "Its full text is in that turn's message.]")
+        elif context.active_file_text:
             raw = context.active_file_text.encode("utf-8", errors="replace")
             prefix = raw[:max_note_bytes].decode("utf-8", errors="ignore")
             note_lines.append(prefix)
@@ -329,6 +336,18 @@ def compose_claude_prompt(
         )
     sections.append(f"## Aram's message\n{request.user_message}")
     return "\n\n".join(sections)
+
+
+def claude_note_digest(request: ChatRequest) -> str | None:
+    """Identify the open note as delivered: its path and its full text, or None without a note."""
+    context = request.context
+    if not context.active_file_text:
+        return None
+    digest = hashlib.sha256()
+    for part in (context.active_file_path or "", context.active_file_text):
+        data = part.encode("utf-8", errors="replace")
+        digest.update(len(data).to_bytes(8, "big") + data)
+    return digest.hexdigest()
 
 
 def claude_argv(
@@ -455,6 +474,7 @@ def read_claude_events(
     invalid = False
     limit: dict[str, object] = {}
     assistant_error: object = None
+    context: dict[str, object] = {"compacted": False, "context_tokens": None}
 
     def on_event(event: dict[str, object]) -> None:
         nonlocal session, terminal, invalid, limit, assistant_error
@@ -468,6 +488,8 @@ def read_claude_events(
             usage = reported_usage(event.get("usage"))
             if usage is not None:
                 TURN_USAGE.set(usage)
+        if kind == "system" and event.get("subtype") == "compact_boundary":
+            context["compacted"] = True
         if kind == "system" and event.get("subtype") == "init":
             on_session(current)
             if session is not None or not is_valid_claude_session_id(current):
@@ -482,12 +504,21 @@ def read_claude_events(
             invalid = True
         if kind == "assistant":
             assistant_error = event.get("error")
+            message = event.get("message")
+            call = message.get("usage") if isinstance(message, dict) else None
+            if isinstance(call, dict):
+                parts = [call.get(k) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")]
+                if all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in parts):
+                    context["context_tokens"] = sum(parts)
             _claude_progress(event)
         if kind == "rate_limit_event":
             info = event.get("rate_limit_info")
             limit = info if isinstance(info, dict) else {}
 
-    read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
+    try:
+        read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
+    finally:
+        TURN_CONTEXT.set(context)
     if terminal is None:
         TURN_OUTCOME.set("Claude Code ended its output before its result event")
     elif (not invalid and session is None and terminal.get("subtype") == "error_during_execution"

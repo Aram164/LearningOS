@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const [, , bundlePath, mode = "spawn"] = process.argv;
 if (!bundlePath) {
-  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host|view]");
+  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host|view|session]");
   process.exit(2);
 }
 
@@ -39,6 +39,7 @@ vm.runInNewContext(
     setInterval,
     clearInterval,
     URL,
+    crypto: globalThis.crypto,
     window: globalThis,
     document: {},
     navigator: { clipboard: { writeText(text) {
@@ -106,6 +107,32 @@ if (mode === "spawn") {
     emitted.push(msg);
   }
   console.log(JSON.stringify(emitted));
+} else if (mode === "session") {
+  // The real 1.5.3 lifecycle: spawn, stream and close. Electron keeps the loop alive; node needs a timer.
+  const keepAlive = setInterval(() => {}, 1000);
+  console.debug = () => {}; // The host traces every spawn to stdout, which carries the result.
+  globalThis.addEventListener ??= () => {};
+  globalThis.removeEventListener ??= () => {};
+  const [binary, vault, prompts] = JSON.parse(fs.readFileSync(0, "utf8"));
+  const host = new mod.exports.SessionManager();
+  const errors = [];
+  host.onEvent((event) => { if (event.type === "error") errors.push(event.error); });
+  const id = host.createSession(new GenericCliAdapter(binary));
+  const rows = [];
+  for (const prompt of prompts) {
+    const complete = new Promise((resolve) => {
+      const off = host.onEvent((event) => {
+        if (event.sessionId === id && event.type === "complete") { off(); resolve(); }
+      });
+    });
+    await host.sendPrompt(id, prompt, { vaultPath: vault });
+    await complete;
+    const session = host.getSession(id);
+    rows.push([session.status, session.messageQueue.getMessages().map((m) => m.content).join(""), errors.splice(0)]);
+    session.messageQueue.clear();
+  }
+  clearInterval(keepAlive);
+  console.log(JSON.stringify(rows));
 } else {
   console.error(`unknown mode: ${mode}`);
   process.exit(2);

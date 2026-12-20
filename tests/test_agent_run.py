@@ -596,11 +596,13 @@ def test_takeover_global_deadline_bounds_readiness(tmp_path):
         calls.append(argv[0])
         return 0, json.dumps(result), ''
     started = time.monotonic()
-    report = _run({'deadline_s': 0.04, 'steps': [
+    # The global deadline (1 s) must cut the 5 s readiness wait short. It is long enough that setup on a
+    # loaded CI runner still reaches the write step (a 40 ms deadline expired before it in run 50635503238).
+    report = _run({'deadline_s': 1.0, 'steps': [
         {'id': 'w', 'argv': ['capture'], 'write': True},
         {'id': 'r', 'argv': ['inspect'], 'depends_on': ['w'], 'ready_timeout_s': 5}]},
         tmp_path, index=INDEX, executor=executor, poll_s=0.005)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 4
     assert report['steps'][1]['status'] == 'deadline'
     assert calls == ['capture']
 

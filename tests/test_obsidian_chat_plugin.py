@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import obsidian_chat_plugin as ocp
@@ -330,3 +331,55 @@ def test_resume_copies_chat_id_and_images_are_refused_before_clearing_draft(plug
     assert copied == "5f9f9572-864a-475c-ac32-3fc083ec4e7b"
     assert draft == "Explain this"
     assert "Remove the image" in error
+
+
+_STUB_CONTROLLER = """
+import json, os, sys, time
+request = json.loads(sys.stdin.readline())
+with open(os.environ["LEARNINGOS_TEST_LOG"], "a") as log:
+    log.write(json.dumps(request["resume"]) + "\\n")
+message, out = request["user_message"], sys.stdout.buffer
+def write(data, pause=0.03):
+    out.write(data); out.flush(); time.sleep(pause)
+if message == "declined":
+    write("*\\u00b7 working*\\n\\nLearningOS: Claude declined this request.\\n".encode()); sys.exit(2)
+if message == "stderr failure":
+    sys.stderr.write("real detail\\n"); sys.exit(1)
+if message == "silent failure":
+    sys.exit(3)
+if message == "split text":
+    for byte in "\\u00dcber \\u2211 \\U0001f9e0".encode():
+        write(bytes([byte]), 0.004)
+    sys.exit(0)
+if message == "paragraphs":
+    for part in (b"First.", b"\\n\\n", b"Second."):
+        write(part, 0.08)
+    sys.exit(0)
+write(b"ok\\n")
+"""
+
+
+def test_real_host_lifecycle_against_a_stub_controller(tmp_path, monkeypatch):
+    """Drive the verified 1.5.3 SessionManager itself; CI lacks the third-party bundle and skips."""
+    pristine = _real_pristine()
+    if pristine is None:
+        pytest.skip("the real Agentic Copilot 1.5.3 bundle is not installed here")
+    plugin_dir, vault = tmp_path / "plugin", tmp_path / "vault"
+    plugin_dir.mkdir()
+    vault.mkdir()
+    (plugin_dir / "main.js").write_bytes(pristine)
+    controller = vault / "codex_obsidian.py"
+    controller.write_text(f"#!{sys.executable}\n{_STUB_CONTROLLER}")
+    controller.chmod(0o700)
+    log = tmp_path / "resume.log"
+    monkeypatch.setenv("LEARNINGOS_TEST_LOG", str(log))
+    prompts = ["/status", "question", "declined", "stderr failure", "silent failure", "split text", "paragraphs"]
+    rows = _run_adapter(plugin_dir, "session", [str(controller), str(vault), prompts])
+    # The first real question after /status still starts the chat.
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [False, False, True, True, True, True, True]
+    declined, stderr_failure, silent_failure, split_text, paragraphs = rows[2:]
+    assert declined == ["error", "*\u00b7 working*\n\nLearningOS: Claude declined this request.\n", []]
+    assert stderr_failure == ["error", "", ["real detail"]]
+    assert silent_failure == ["error", "", ["Process exited with code 3"]]
+    assert split_text == ["idle", "\u00dcber \u2211 \U0001f9e0", []]
+    assert paragraphs == ["idle", "First.\n\nSecond.", []]

@@ -480,6 +480,43 @@ def test_legacy_cli_mode_uses_registry_and_config_v2(mini_repo, tmp_path, monkey
     assert "Gemini is not verified for this chat yet." in capsys.readouterr().err
 
 
+def test_first_message_without_a_conversation_leaves_the_chat_resumable(
+    mini_repo, tmp_path, monkeypatch, capsys,
+):
+    """The host resumes a chat after its first message, so a refusal must not strand it."""
+    root, state = _setup_vault(mini_repo, tmp_path, monkeypatch)
+    state.mkdir(mode=0o700)
+    no_model = lambda: pytest.fail("no model may start")  # noqa: E731
+    for first in ("/use opus", "/use gemini", "/use", "yes", "Explain"):
+        cid = str(uuid4())
+        if first == "Explain":
+            (state / "config.json").write_text("{")
+        assert handle_chat(root, _request(root, first, chat_id=cid), no_model) == 0
+        capsys.readouterr()
+        (state / "config.json").unlink(missing_ok=True)
+        saved = json.loads((state / "chats" / f"{_request(root, first, chat_id=cid).key}.json").read_bytes())
+        assert saved["state"] == "reset" and saved["provider"] is None and saved["turns"] == 0
+        assert handle_chat(root, _request(root, "/use claude", resume=True, chat_id=cid), no_model) == 0
+        assert "Using claude for this chat." in capsys.readouterr().out
+
+    # /status stays observational, and the host keeps that chat fresh.
+    status = _request(root, "/status", chat_id=str(uuid4()))
+    assert handle_chat(root, status, no_model) == 0
+    assert not (state / "chats" / f"{status.key}.json").exists()
+
+    # A pasted unknown id is still refused and is not recorded.
+    unknown = _request(root, "/use claude", resume=True, chat_id=str(uuid4()))
+    assert handle_chat(root, unknown, no_model) == 0
+    assert "don't know this chat" in capsys.readouterr().out
+    assert not (state / "chats" / f"{unknown.key}.json").exists()
+
+    # An unreadable map is never replaced.
+    damaged = _request(root, "yes", chat_id=str(uuid4()))
+    (state / "chats" / f"{damaged.key}.json").write_text("{damaged")
+    assert handle_chat(root, damaged, no_model) == 0
+    assert (state / "chats" / f"{damaged.key}.json").read_text() == "{damaged"
+
+
 def test_legacy_non_reset_conversation_resolves_to_codex_regardless_of_default(
     mini_repo, tmp_path, monkeypatch, capsys,
 ):

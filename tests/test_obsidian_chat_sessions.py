@@ -414,6 +414,18 @@ def test_separate_chats_and_reset(vault, standin):
     assert _calls(log)[-1]["argv"][1] == "--json"
 
 
+
+def test_reset_accepts_the_same_spellings_as_the_trusted_command_filter(vault, standin):
+    """Every spelling controller_message() treats as /reset must actually reset, never fall through."""
+    invoke, log, state = standin
+    a = _request(vault)
+    assert invoke(a).returncode == 0
+    reset = invoke(_request(vault, a.chat_id, resume=True, message="  /Reset! "))
+    assert reset.returncode == 0
+    assert "Reset." in reset.stdout
+    assert _map(state, a)["state"] == "reset"
+    assert len(_calls(log)) == 1
+
 def test_cancelled_turn_emits_no_later_progress_and_resumes_cleanly(vault, standin, tmp_path):
     invoke, log, state = standin
     first = _request(vault, message="with progress and start sleeper")
