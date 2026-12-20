@@ -1,0 +1,3 @@
+# A default search from a study session must avoid the Seatbelt-closed summary tree.
+# Summaries remain tracked by Git. Access restrictions are enforced by Seatbelt.
+/knowledge/summaries/

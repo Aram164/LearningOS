@@ -51,6 +51,7 @@ def _make_study_world(core: Path) -> Path:
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
     shutil.copy2(ROOT / ".gitignore", core / ".gitignore")
+    shutil.copy2(ROOT / ".rgignore", core / ".rgignore")
     (core / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
     write_minimal_pdf(
         learningos / "materials" / BOOK,
@@ -1192,6 +1193,12 @@ rg_bin = shutil.which("rg")
 if rg_bin:
     rg_ok = subprocess.run([rg_bin, "PUBLIC_GREP_NEEDLE"], cwd=str(core), capture_output=True, text=True)
     assert rg_ok.returncode == 0, rg_ok.stderr
+    assert "public.md" in rg_ok.stdout
+    summary = subprocess.run(
+        [rg_bin, "--no-ignore", "CANARY_SUMMARY", str(core / "knowledge/summaries")],
+        capture_output=True, text=True,
+    )
+    assert summary.returncode != 0 and "CANARY_SUMMARY" not in summary.stdout
     rg_raw = subprocess.run(
         [rg_bin, "--no-ignore", "CANARY_TEXT_CACHE", str(core / "generated/.text-cache")],
         capture_output=True, text=True,
