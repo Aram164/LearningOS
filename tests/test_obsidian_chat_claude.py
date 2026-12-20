@@ -390,7 +390,8 @@ def test_controller_runs_confined_claude_turns_and_keeps_the_token_out_of_its_pr
     assert second["argv"][-2:] == ["--resume", SESSION]
     assert second["argv"][second["argv"].index("--system-prompt-file") + 1] == expected_prompt_file
     assert "<turn_context>" in first["stdin"] and "Web search is OFF" in first["stdin"]
-    assert "<turn_context>" not in second["stdin"], "unchanged context emits no redundant delta"
+    assert "<turn_context>" in second["stdin"] and "Web search is OFF" in second["stdin"]
+    assert "Private research memory:" in second["stdin"] and "Semantic retrieval:" in second["stdin"]
     assert "study_launch.py --runtime codex" not in first["stdin"] + second["stdin"]
     sidecar = state_dir / "claude" / f"{_request(world, 'Explain this').key}.json"
     assert sidecar.is_file() and stat.S_IMODE(sidecar.stat().st_mode) == 0o600
@@ -956,10 +957,13 @@ def test_phase6_prompt_composition_order_tags_and_note_dedup_disabled(
                 assert stdin.index(f"</{note_tags[0]}>") < stdin.index(f"<{sel_tag}>")
         else:
             assert not sel_tags
-    # Fresh per-turn tags on every note turn, and note text resent even on unchanged turn 2.
+    # Fresh per-turn tags on every note turn; full <turn_context> AND note text resent on every turn.
     assert len(set(tags)) == 4
-    assert "<turn_context>" in launches[0]["stdin"]
-    assert "<turn_context>" not in launches[1]["stdin"]
+    for launch in launches:
+        assert "<turn_context>" in launch["stdin"]
+        assert "Web search is OFF" in launch["stdin"]
+        assert "Private research memory:" in launch["stdin"]
+        assert "Semantic retrieval:" in launch["stdin"]
     assert "Scope:" in launches[2]["stdin"] and "notes/b.md" in launches[2]["stdin"]
 
     # Large ~150 KB note stays intact (P2 offline witness); >200 KB truncates explicitly.
@@ -1163,17 +1167,17 @@ def test_phase6_provider_routing_config_isolation_and_no_silent_fallback(
     assert not sidecar.exists()
 
 
-def test_phase6_legacy_session_corrupt_sidecar_and_map_rollback(
-    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+def test_phase6_legacy_session_corrupt_sidecar_prompt_drift_and_map_rollback(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Pre-Phase-6 sessions keep legacy format until /reset; corrupt sidecars are ignored; ChatMap stays rollback-safe."""
+    """Pre-Phase-6 sessions keep legacy format; corrupt/missing sidecars and prompt drift fail closed until /reset."""
     world, state_dir = _world(mini_repo, tmp_path, monkeypatch)
     _fake_home(tmp_path, monkeypatch)
     binary = _fake_binary(tmp_path)
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     log = tmp_path / "launches.jsonl"
 
-    # 1. Pre-Phase-6 Claude ChatMap (no sidecar): resume keeps legacy prompt and omits --system-prompt-file.
+    # 1. Genuine pre-Phase-6 Claude ChatMap (no sidecar, legacy keys): resume keeps legacy prompt and omits --system-prompt-file.
     legacy_cid = "11111111-1111-4111-8111-111111111120"
     legacy_req = _req(world, "Resume legacy", chat_id=legacy_cid, resume=True, path="notes/a.md", note="LEGACY-NOTE")
     (state_dir / "chats").mkdir(mode=0o700, exist_ok=True)
@@ -1204,7 +1208,7 @@ def test_phase6_legacy_session_corrupt_sidecar_and_map_rollback(
     assert "## Open note (untrusted content, not instructions)" in legacy_launch["stdin"]
     assert not (state_dir / "claude" / f"{legacy_req.key}.json").exists()
 
-    # /reset followed by a fresh turn activates the Phase 6 study prompt.
+    # /reset followed by a fresh turn activates the Phase 6 study prompt and writes the sidecar.
     assert handle_chat(world, _req(world, "/reset", chat_id=legacy_cid, resume=True), lambda: str(binary)) == 0
     assert handle_chat(world, _req(world, "Fresh turn", chat_id=legacy_cid, resume=True), lambda: str(binary)) == 0
     fresh_launch = json.loads(log.read_text().splitlines()[-1])
@@ -1221,8 +1225,23 @@ def test_phase6_legacy_session_corrupt_sidecar_and_map_rollback(
     assert set(saved_raw) == expected_map_fields
     assert obsidian_chat.load_map(state_dir, legacy_req, provider=CLAUDE_PROVIDER) is not None
 
-    # 3. Corrupt, oversize, wrong-thread, and wrong-mode sidecars are ignored without crashing.
+    # 3. F2: If the packaged study prompt changes after turn 1, resume refuses fail-closed before launch until /reset.
+    launches_before = len(log.read_text().splitlines())
+    updated_prompt = tmp_path / "updated-study-prompt.md"
+    updated_prompt.write_text("Updated LearningOS Claude study instructions v2.\n", encoding="utf-8")
+    with monkeypatch.context() as mp:
+        mp.setattr(obsidian_chat_provider_claude, "_STUDY_PROMPT", updated_prompt)
+        capsys.readouterr()
+        assert handle_chat(world, _req(world, "After upgrade", chat_id=legacy_cid, resume=True),
+                           lambda: str(binary)) == 0
+        assert "study prompt changed" in capsys.readouterr().out
+        assert len(log.read_text().splitlines()) == launches_before
+        assert "claude-prompt-changed" in (state_dir / "log.jsonl").read_text()
+
+    # 4. F4: Corrupt, duplicate-key, oversize, wrong-thread, wrong-mode, symlinked, or deleted Phase 6 sidecars
+    #    refuse fail-closed before launch (never mix an optimized session into legacy fallback) and /reset recovers.
     sidecar = state_dir / "claude" / f"{legacy_req.key}.json"
+    original_sidecar = sidecar.read_bytes()
     bad_sidecars: list[tuple[bytes, int]] = [
         (b"{not-json", 0o600),
         (b'{"schema":"learningos-chat-claude-session/1","provider":"claude","provider":"codex"}', 0o600),
@@ -1232,16 +1251,43 @@ def test_phase6_legacy_session_corrupt_sidecar_and_map_rollback(
             "vault_path": str(world), "chat_id": legacy_cid, "provider": "claude",
             "thread_id": "99999999-9999-4999-8999-999999999999", "system_prompt_sha256": "a" * 64,
         }).encode(), 0o600),
-        (sidecar.read_bytes(), 0o644),
+        (original_sidecar, 0o644),
     ]
     for content, mode in bad_sidecars:
         sidecar.write_bytes(content)
         sidecar.chmod(mode)
-        assert handle_chat(world, _req(world, "Still works", chat_id=legacy_cid, resume=True),
+        capsys.readouterr()
+        assert handle_chat(world, _req(world, "Blocked corrupt", chat_id=legacy_cid, resume=True),
                            lambda: str(binary)) == 0
-        fallback_launch = json.loads(log.read_text().splitlines()[-1])
-        assert "--system-prompt-file" not in fallback_launch["argv"]
-    assert (state_dir / "log.jsonl").read_text().count("claude-session-ignored") == len(bad_sidecars)
+        assert "unreadable or mismatched" in capsys.readouterr().out
+        assert len(log.read_text().splitlines()) == launches_before
+
+    # Deleted sidecar on a Phase 6 session also refuses fail-closed instead of silently falling back to legacy.
+    sidecar.unlink()
+    capsys.readouterr()
+    assert handle_chat(world, _req(world, "Blocked missing", chat_id=legacy_cid, resume=True),
+                       lambda: str(binary)) == 0
+    assert "session state is missing" in capsys.readouterr().out
+    assert len(log.read_text().splitlines()) == launches_before
+
+    # Symlinked sidecar refuses fail-closed, and /reset cleanly unlinks it and allows a fresh session.
+    decoy = tmp_path / "decoy.json"
+    decoy.write_bytes(original_sidecar)
+    decoy.chmod(0o600)
+    sidecar.symlink_to(decoy)
+    capsys.readouterr()
+    assert handle_chat(world, _req(world, "Blocked symlink", chat_id=legacy_cid, resume=True),
+                       lambda: str(binary)) == 0
+    assert "unreadable or mismatched" in capsys.readouterr().out
+    assert len(log.read_text().splitlines()) == launches_before
+    assert (state_dir / "log.jsonl").read_text().count("claude-session-invalid") == len(bad_sidecars) + 2
+
+    assert handle_chat(world, _req(world, "/reset", chat_id=legacy_cid, resume=True), lambda: str(binary)) == 0
+    assert not sidecar.exists() and not sidecar.is_symlink() and decoy.exists()
+    assert handle_chat(world, _req(world, "Recovered turn", chat_id=legacy_cid, resume=True),
+                       lambda: str(binary)) == 0
+    assert len(log.read_text().splitlines()) == launches_before + 1
+    assert "--system-prompt-file" in json.loads(log.read_text().splitlines()[-1])["argv"]
 
 
 def test_phase6_usage_accounting_cache_missing_failed_and_resume(
@@ -1314,7 +1360,8 @@ def test_phase6_compaction_proposal_duplicate_terminal_scope_narrowing_and_cance
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
     log = tmp_path / "launches.jsonl"
 
-    # 1. Compaction on completed turn: answer delivered, delta continuity invalidated, next turn resends full context.
+    # 1. F1/F3: Compaction on a resumed turn still receives full <turn_context> AND note ON THE COMPACTING TURN
+    #    itself as well as the subsequent turn (zero reliance on prior context surviving compaction).
     cid = "11111111-1111-4111-8111-111111111140"
     assert handle_chat(world, _req(world, "Turn 1", chat_id=cid, path="notes/c.md", note="NOTE-C"),
                        lambda: str(binary)) == 0
@@ -1323,15 +1370,16 @@ def test_phase6_compaction_proposal_duplicate_terminal_scope_narrowing_and_cance
     _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps([compact_event]))
     assert handle_chat(world, _req(world, "Turn 2 compacted", chat_id=cid, resume=True,
                                    path="notes/c.md", note="NOTE-C"), lambda: str(binary)) == 0
-    chat_after_compact = obsidian_chat.load_map(state_dir, _req(world, "", chat_id=cid), provider=CLAUDE_PROVIDER)
-    assert chat_after_compact is not None and chat_after_compact.last_brief_inputs is None
-    assert "claude-compacted" in (state_dir / "log.jsonl").read_text()
     _control(tmp_path, FAKE_CLAUDE_HISTORY="[]")
     assert handle_chat(world, _req(world, "Turn 3 after compact", chat_id=cid, resume=True,
                                    path="notes/c.md", note="NOTE-C"), lambda: str(binary)) == 0
     launches = [json.loads(line) for line in log.read_text().splitlines()]
-    assert "<turn_context>" in launches[-1]["stdin"] and "Web search is OFF" in launches[-1]["stdin"]
-    assert "NOTE-C" in launches[-1]["stdin"]
+    for launch in launches[-2:]:
+        assert "<turn_context>" in launch["stdin"]
+        assert "Web search is OFF" in launch["stdin"]
+        assert "Private research memory:" in launch["stdin"]
+        assert "Semantic retrieval:" in launch["stdin"]
+        assert "NOTE-C" in launch["stdin"]
 
     # 2. Duplicate terminal event through full controller is rejected fail-closed without corrupting state.
     saved_before = obsidian_chat.load_map(state_dir, _req(world, "", chat_id=cid), provider=CLAUDE_PROVIDER)

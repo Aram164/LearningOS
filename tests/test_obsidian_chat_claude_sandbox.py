@@ -404,10 +404,9 @@ def test_controller_delivers_claude_scope_and_preflight_on_first_turn_and_resume
         for value in (paths[i], "module-demo, unit-demo-l01", "NOTE-CANARY",
                       f"SELECTION-{i}", f"QUESTION-{i}", ("PRECHECK-ALPHA", "PRECHECK-BETA")[i]):
             assert value in text
-        if i == 0:
-            assert "Private research memory:" in text and "Semantic retrieval:" in text
-        else:
-            assert "Private research memory:" not in text and "Semantic retrieval:" not in text
+        # Full dynamic context is always sent on both first turn and resume (F1/F3: safe under compaction).
+        assert "Web search is OFF" in text
+        assert "Private research memory:" in text and "Semantic retrieval:" in text
         assert ("stage-demo" in text) == (i == 0)
         assert ("PRECHECK-ALPHA" in text) == (i == 0)
         found_note = re.findall(r"<(open_note_[0-9a-f]{16})>", text)

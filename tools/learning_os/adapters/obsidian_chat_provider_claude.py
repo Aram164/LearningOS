@@ -40,7 +40,6 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from contextvars import ContextVar
 from pathlib import Path
 from typing import IO, TypeGuard
 
@@ -96,9 +95,6 @@ _CONTEXT_LABELS: dict[str, str] = {
     "semantic_retrieval": "Semantic retrieval",
     "preflight": "Preflight",
 }
-#: Whether the Claude turn just read emitted a ``system/compact_boundary`` for its session.
-#: Used by the controller to invalidate context-delta continuity on the following turn.
-TURN_COMPACTED: ContextVar[bool] = ContextVar("learningos_claude_turn_compacted", default=False)
 _DENIED_CREDENTIAL_ENV = (CLAUDE_TOKEN_ENV, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
 #: Each prepared turn's token pipe (read end), by scratch folder, until ``finish_turn`` closes it.
@@ -270,20 +266,13 @@ def load_claude_study_prompt() -> tuple[Path, bytes]:
     return _STUDY_PROMPT, data
 
 
-def render_claude_turn_context(
-    context_inputs: Mapping[str, str],
-    *,
-    previous_inputs: Mapping[str, str] | None = None,
-) -> str:
-    """Render Claude's dynamic context lines (full on unproven turns, deltas on continuation)."""
+def render_claude_turn_context(context_inputs: Mapping[str, str]) -> str:
+    """Render Claude's full dynamic context lines for every turn (no delta omission)."""
     lines: list[str] = []
     for key, value in context_inputs.items():
-        label = _CONTEXT_LABELS.get(key, key.replace("_", " ").title())
-        if previous_inputs is None:
-            if value:
-                lines.append(f"{label}: {value}")
-        elif previous_inputs.get(key) != value:
-            lines.append(f"{label}: {value or '(cleared)'}")
+        if value:
+            label = _CONTEXT_LABELS.get(key, key.replace("_", " ").title())
+            lines.append(f"{label}: {value}")
     return "\n".join(lines)
 
 
@@ -299,16 +288,16 @@ def compose_claude_prompt(
     request: ChatRequest,
     context_inputs: Mapping[str, str],
     *,
-    previous_inputs: Mapping[str, str] | None = None,
     max_note_bytes: int = _MAX_CLAUDE_NOTE_BYTES,
 ) -> str:
-    """Compose Claude's user turn: dynamic context first, tagged open note, selection, question last.
+    """Compose Claude's user turn: full dynamic context first, tagged note, selection, question last.
 
-    Note deduplication remains intentionally disabled because Claude Code's automatic
-    compaction can discard previously delivered notes before a resumed turn begins.
+    Both dynamic-context deduplication and open-note deduplication remain intentionally
+    disabled because Claude Code's automatic compaction (or an interrupted turn) can
+    discard previously delivered context before the controller can observe it.
     """
     sections: list[str] = []
-    turn_context = render_claude_turn_context(context_inputs, previous_inputs=previous_inputs)
+    turn_context = render_claude_turn_context(context_inputs)
     if turn_context:
         sections.append(f"<turn_context>\n{turn_context}\n</turn_context>")
     context = request.context
@@ -457,8 +446,6 @@ def read_claude_events(
         if session is not None and current != session:
             invalid = True
             on_session(current)
-        if kind == "system" and event.get("subtype") == "compact_boundary" and session is not None and current == session:
-            TURN_COMPACTED.set(True)
         if kind in ("assistant", "user") and session is None:
             invalid = True
         if kind == "assistant":
