@@ -1,4 +1,8 @@
-    if ((this.binaryName.split("/").pop() || "") === "codex_obsidian.py") {
+  get learningOSChat() {
+    return this.binaryName.split("/").pop() === "codex_obsidian.py";
+  }
+// @spawn
+    if (this.learningOSChat) {
       const context = opts.context;
       const request = {
         protocol: "learningos-chat/1",
@@ -24,7 +28,7 @@
       };
     }
 // @stream
-    if ((this.binaryName.split("/").pop() || "") === "codex_obsidian.py") {
+    if (this.learningOSChat) {
       const { StringDecoder } = require("string_decoder");
       const decoder = new StringDecoder("utf8");
       for await (const chunk of stdout) {
@@ -33,5 +37,10 @@
       }
       const tail = decoder.end();
       if (tail) yield { role: "assistant", content: tail, timestamp: Date.now() };
+      return;
+    }
+// @images
+    if (this.adapter.learningOSChat && this.pendingImages.length) {
+      this.showError("LearningOS chat accepts text only. Remove the image and paste its text or select a note.");
       return;
     }

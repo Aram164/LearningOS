@@ -43,6 +43,19 @@ SYNTHETIC_PRISTINE = (
     b'          });\n'
     b'  }\n'
     b'};\n'
+    b'var ChatView = class {\n'
+    b'  copySessionId() {\n'
+    b'    const session = this.sessionManager.getSession(this.sessionId);\n'
+    b'    const cmd = `${session.adapter.binaryName} --resume ${session.cliSessionId}`;\n'
+    b'    void navigator.clipboard.writeText(cmd);\n'
+    b'    this.notice = "Resume command copied to clipboard";\n'
+    b'    this.label = `click to copy resume command`;\n'
+    b'  }\n'
+    b'  async sendMessage() {\n'
+    b'    const imagePaths = this.pendingImages.map((img) => img.tempPath);\n'
+    b'    this.inputEl.value = "";\n'
+    b'  }\n'
+    b'};\n'
 )
 
 
@@ -311,3 +324,9 @@ def test_status_preserves_resume_and_only_duplicate_exit_notices_are_hidden(tmp_
         [False, []], [True, []], [True, ["real failure"]],
         [True, ["fallback"]], [True, ["fallback"]], [True, ["fallback"]],
     ]
+
+def test_resume_copies_chat_id_and_images_are_refused_before_clearing_draft(plugin_fixture):
+    copied, draft, error = _run_adapter(plugin_fixture[0], "view", None)
+    assert copied == "5f9f9572-864a-475c-ac32-3fc083ec4e7b"
+    assert draft == "Explain this"
+    assert "Remove the image" in error

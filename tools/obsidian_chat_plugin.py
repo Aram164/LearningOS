@@ -14,7 +14,7 @@ from learning_os.store.transactions import atomic_write_bytes
 
 PRISTINE_SHA256 = "76aeb229b1cf2551dcdeac517a383c380a25476c3e463b89dcf09cae871b0ee4"
 PREVIOUS_SHA256 = "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
-PATCHED_SHA256 = "eb2d98bd9ffc19ab884a2a7864eaf41090ed68f62b8b41a416b4f92d2df453fa"
+PATCHED_SHA256 = "3e8211763eeb12394a0abf02b5d82036cfcee5f0675f1f60712c62ff40b212bb"
 ROOT = Path(__file__).resolve().parent.parent
 _ADAPTER = b"var GenericCliAdapter = class {"
 _SPAWN = b"\n  buildSpawnArgs(opts) {\n"
@@ -22,6 +22,10 @@ _STREAM = b"\n  async *parseOutputStream(stdout) {\n"
 _INIT = b"      session.sessionInitialized = true;"
 _FLUSH = b"        session.messageQueue.flush();"
 _ERROR = b'          this.emit({\n            sessionId,\n            type: "error",\n            error: errMsg'
+_COPY = b'    const cmd = `${session.adapter.binaryName} --resume ${session.cliSessionId}`;'
+_NOTICE = b'"Resume command copied to clipboard"'
+_LABEL = b'click to copy resume command`'
+_IMAGES = b'    const imagePaths = this.pendingImages.map((img) => img.tempPath);'
 
 
 def digest(data: bytes) -> str:
@@ -32,17 +36,25 @@ def patch_bytes(pristine: bytes) -> bytes:
     if digest(pristine) != PRISTINE_SHA256 or pristine.count(_ADAPTER) != 1:
         raise ValueError("the Agentic Copilot bundle does not match the pinned original")
     before, adapter = pristine.split(_ADAPTER)
-    spawn, stream = Path(__file__).with_suffix(".patch.js").read_bytes().split(b"// @stream\n")
+    patch = Path(__file__).with_suffix(".patch.js").read_bytes()
+    getter, patch = patch.split(b"// @spawn\n")
+    spawn, patch = patch.split(b"// @stream\n")
+    stream, images = patch.split(b"// @images\n")
     # Keep /status observational. The controller refuses an unknown chat on resume.
     # Capture the current turn before flush clears it. Suppress only the redundant
     # fallback notice, never a real stderr message or the failed session status.
     edits = (
-        (_SPAWN, _SPAWN + spawn),
+        (_SPAWN, b"\n" + getter + _SPAWN.lstrip(b"\n") + spawn),
         (_STREAM, _STREAM + stream),
         (_INIT, b"      if (!spawnArgs.learningOSStatusOnly) session.sessionInitialized = true;"),
         (_FLUSH, b"        const reported = spawnArgs.learningOSDiagnostic?.(session.messageQueue.currentBuffer);\n"
                  + _FLUSH),
         (_ERROR, b"          if (!reported || stderrBuffer.trim()) " + _ERROR.lstrip()),
+        # The LearningOS resume field takes the chat ID. Only native CLIs accept --resume.
+        (_COPY, _COPY.replace(b" = ", b" = session.adapter.learningOSChat ? session.cliSessionId : ")),
+        (_NOTICE, b'this.adapter.learningOSChat ? "Chat ID copied to clipboard" : ' + _NOTICE),
+        (_LABEL, b'click to copy ${this.adapter.learningOSChat ? "chat ID" : "resume command"}`'),
+        (_IMAGES, images + _IMAGES),
     )
     for anchor, replacement in edits:
         if anchor not in adapter:

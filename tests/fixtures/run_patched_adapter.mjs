@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const [, , bundlePath, mode = "spawn"] = process.argv;
 if (!bundlePath) {
-  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host]");
+  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host|view]");
   process.exit(2);
 }
 
@@ -24,8 +24,9 @@ const obsidianProxy = new Proxy(
 );
 const stubRequire = (id) => (id === "obsidian" ? obsidianProxy : req(id));
 
+let copied;
 vm.runInNewContext(
-  `${source}\nmodule.exports = { GenericCliAdapter, SessionManager };`,
+  `${source}\nmodule.exports = { GenericCliAdapter, SessionManager, ChatView };`,
   {
     module: mod,
     exports: mod.exports,
@@ -40,6 +41,10 @@ vm.runInNewContext(
     URL,
     window: globalThis,
     document: {},
+    navigator: { clipboard: { writeText(text) {
+      copied = text;
+      return new Promise(() => {}); // No UI feedback or system clipboard access in this probe.
+    } } },
   },
 );
 
@@ -62,6 +67,17 @@ if (mode === "spawn") {
     resumeSession: true,
   });
   console.log(JSON.stringify(spawned));
+} else if (mode === "view") {
+  const view = Object.create(mod.exports.ChatView.prototype);
+  const cliSessionId = "5f9f9572-864a-475c-ac32-3fc083ec4e7b";
+  Object.assign(view, {
+    adapter, sessionId: "test", sessionManager: { getSession: () => ({ adapter, cliSessionId }) },
+    pendingImages: [{ tempPath: "fixture.png" }], inputEl: { value: "Explain this" },
+    showError(message) { this.error = message; },
+  });
+  view.copySessionId();
+  await view.sendMessage();
+  console.log(JSON.stringify([copied, view.inputEl.value, view.error]));
 } else if (mode === "host") {
   const cases = JSON.parse(fs.readFileSync(0, "utf8"));
   const rows = cases.map(([prompt, resumeSession, currentBuffer, stderr, binary]) => {
