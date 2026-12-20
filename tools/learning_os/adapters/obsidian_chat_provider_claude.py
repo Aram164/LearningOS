@@ -103,6 +103,8 @@ _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
 #: Each prepared turn's token pipe (read end), by scratch folder, until ``finish_turn`` closes it.
 _TURN_TOKEN_FDS: dict[str, int] = {}
 _MAX_LINE = 8 * 1024 * 1024
+# The usage fields whose sum is one model call's context size.
+_CLAUDE_CONTEXT_USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
 def claude_binary() -> str | None:
@@ -511,16 +513,18 @@ def read_claude_events(
             assistant_error = event.get("error")
             message = event.get("message")
             call = message.get("usage") if isinstance(message, dict) else None
-            parts = (
-                [call.get(k) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")]
-                if isinstance(call, dict) else [None]
-            )
+            counts: list[int] = []
+            if isinstance(call, dict):
+                for key in _CLAUDE_CONTEXT_USAGE_KEYS:
+                    n = call.get(key)
+                    if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+                        counts.append(n)
             # The turn's largest call, so a compaction the stream did not announce still shows as a large
             # call. One call with missing or malformed usage makes the size unknown for the whole turn.
-            if all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in parts):
+            if len(counts) == len(_CLAUDE_CONTEXT_USAGE_KEYS):
                 if not context["size_unknown"]:
                     previous = context["context_tokens"]
-                    size = sum(parts)
+                    size = sum(counts)
                     context["context_tokens"] = size if not isinstance(previous, int) else max(previous, size)
             else:
                 context["size_unknown"] = True

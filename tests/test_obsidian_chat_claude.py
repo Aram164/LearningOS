@@ -1704,7 +1704,9 @@ def test_reader_reports_compaction_and_the_last_call_context_size() -> None:
         ], [])
         assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": True, "context_tokens": 90_010}
         for last_usage in (None, {"input_tokens": 2}, {"input_tokens": "2", "cache_read_input_tokens": 1,
-                                                       "cache_creation_input_tokens": 1}):
+                                                       "cache_creation_input_tokens": 1},
+                           {"input_tokens": True, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1},
+                           {"input_tokens": 2, "cache_read_input_tokens": -1, "cache_creation_input_tokens": 1}):
             message: dict[str, object] = {"content": [{"type": "text", "text": "z"}]}
             if last_usage is not None:
                 message["usage"] = last_usage
