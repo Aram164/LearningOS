@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import IO
 
 try:
+    from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
     from learning_os.store.strict_json import loads_strict
 except ModuleNotFoundError:
     # Under `python -B -I` without an editable install, resolve only this worker's own
@@ -17,6 +21,7 @@ except ModuleNotFoundError:
     _TOOLS_DIR = str(Path(__file__).resolve().parents[2])
     if _TOOLS_DIR not in sys.path:
         sys.path.insert(0, _TOOLS_DIR)
+    from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
     from learning_os.store.strict_json import loads_strict
 
 TOOL_NAME = "los_read"
@@ -56,6 +61,12 @@ _ALLOWED_ARG_KEYS = frozenset({"operation", "argument", "mode", "pages", "layout
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
 _MAX_REPLY = 65_536
+_MAX_STDERR = 65_536
+_READ_TIMEOUT_S = 30.0
+_TERMINATE_GRACE_S = 1.0
+_KILL_WAIT_S = 2.0
+_MAX_DRAIN_AFTER_KILL = 256 * 1024
+UNCERTAIN_CLEANUP_MARKER = "uncertain-cleanup.flag"
 _MAX_READS = 24
 _NOTE_READ_LIMIT = 12_000
 _RESEARCH_BUDGET_CHARS = 8_000
@@ -85,9 +96,39 @@ class ReadRefusal(Exception):
     """A malformed, out-of-scope, or over-budget read request."""
 
 
+class UncertainCleanupError(Exception):
+    """An owned read child or pipe-retaining descendant could not be confirmed terminated."""
+
+
 def _loads_strict_utf8(raw: bytes) -> object:
     """Decode strict UTF-8 JSON, rejecting duplicate keys and non-finite numbers."""
     return loads_strict(raw.decode("utf-8"))
+
+
+def _pipe_at_eof(stream: IO[bytes] | None) -> bool:
+    """Return True only when no process still holds ``stream``'s write end open."""
+    if stream is None:
+        return True
+    try:
+        fd = stream.fileno()
+        os.set_blocking(fd, False)
+        drained = 0
+        while drained < _MAX_DRAIN_AFTER_KILL:
+            chunk = os.read(fd, 65_536)
+            if not chunk:
+                return True
+            drained += len(chunk)
+    except (BlockingIOError, OSError, ValueError):
+        return False
+    return False
+
+
+def _record_uncertain_cleanup() -> None:
+    """Record uncertain child cleanup inside the worker's own TMPDIR scratch folder."""
+    marker = Path(tempfile.gettempdir()) / UNCERTAIN_CLEANUP_MARKER
+    with suppress(OSError):
+        if not marker.is_symlink():
+            marker.write_bytes(b"uncertain-cleanup\n")
 
 
 def _validate_include(raw: object) -> str | None:
@@ -112,6 +153,10 @@ class ReadEndpoint:
         workspace_id: str,
         stage_id: str = "",
         has_research: bool | None = None,
+        *,
+        timeout_s: float = _READ_TIMEOUT_S,
+        grace_s: float = _TERMINATE_GRACE_S,
+        kill_wait_s: float = _KILL_WAIT_S,
     ) -> None:
         self.root = root
         self.module = module_id
@@ -122,6 +167,10 @@ class ReadEndpoint:
         self.remaining = _MAX_READS
         self.lookups: dict[str, tuple[str, str]] = {}
         self.digests: dict[str, str] = {}
+        self._timeout_s = timeout_s
+        self._grace_s = grace_s
+        self._kill_wait_s = kill_wait_s
+        self._cleanup_uncertain = False
 
     def _record_material(self, material: object, digest: object, pages: object) -> None:
         if (
@@ -156,26 +205,72 @@ class ReadEndpoint:
                     self._record_material(row.get("verified_material"), row.get("sha256"), row.get("span_pages"))
 
     def _invoke(self, args: list[str]) -> str:
+        if self._cleanup_uncertain:
+            raise UncertainCleanupError("Previous read cleanup could not be verified.")
         cmd = [sys.executable, "-B", str(self.root / "tools/los.py"), "--root", str(self.root), *args]
         try:
-            completed = subprocess.run(
+            proc = subprocess.Popen(
                 cmd,
                 cwd=self.root,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=30,
-                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             )
-        except subprocess.TimeoutExpired as exc:
-            raise ReadRefusal("The LearningOS read timed out.") from exc
         except OSError as exc:
             raise ReadRefusal("The LearningOS read could not start.") from exc
-        if completed.returncode != 0:
-            raise ReadRefusal("The scoped LearningOS read was refused.")
-        if len(completed.stdout) > _MAX_REPLY:
-            raise ReadRefusal("The LearningOS read exceeded the bounded reply limit. Narrow the query or range.")
+        stdout_bytes = b""
+        failure: ReadRefusal | None = None
+        cleanup_uncertain = False
         try:
-            text = completed.stdout.decode("utf-8")
+            try:
+                stdout_bytes, _stderr_bytes = communicate_bounded(
+                    proc,
+                    None,
+                    timeout_s=self._timeout_s,
+                    max_stdout=_MAX_REPLY,
+                    max_stderr=_MAX_STDERR,
+                )
+            except OutputLimitExceeded as exc:
+                if exc.stream == "stdout":
+                    failure = ReadRefusal(
+                        "The LearningOS read exceeded the bounded reply limit. Narrow the query or range."
+                    )
+                else:
+                    failure = ReadRefusal("The scoped LearningOS read was refused.")
+            except subprocess.TimeoutExpired:
+                failure = ReadRefusal("The LearningOS read timed out.")
+            except OSError:
+                failure = ReadRefusal("The scoped LearningOS read was refused.")
+        finally:
+            if failure is not None or proc.poll() is None:
+                if proc.poll() is None:
+                    with suppress(OSError):
+                        proc.terminate()
+                    with suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=self._grace_s)
+                if proc.poll() is None:
+                    with suppress(OSError):
+                        proc.kill()
+                    with suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=self._kill_wait_s)
+                if proc.poll() is None:
+                    cleanup_uncertain = True
+                elif not (_pipe_at_eof(proc.stdout) and _pipe_at_eof(proc.stderr)):
+                    cleanup_uncertain = True
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    with suppress(OSError):
+                        stream.close()
+        if cleanup_uncertain:
+            self._cleanup_uncertain = True
+            _record_uncertain_cleanup()
+            raise UncertainCleanupError("The scoped LearningOS read could not confirm child cleanup.")
+        if failure is not None:
+            raise failure
+        if proc.returncode != 0:
+            raise ReadRefusal("The scoped LearningOS read was refused.")
+        try:
+            text = stdout_bytes.decode("utf-8")
             loads_strict(text)
         except (ValueError, RecursionError) as exc:
             raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
@@ -371,8 +466,11 @@ if __name__ == "__main__":
     has_research_arg: bool | None = None
     if len(sys.argv) == 7:
         has_research_arg = sys.argv[6] == "1"
-    serve(
-        ReadEndpoint(core_root, module_id, unit_id, workspace_id, stage_id, has_research=has_research_arg),
-        sys.stdin.buffer,
-        sys.stdout,
-    )
+    try:
+        serve(
+            ReadEndpoint(core_root, module_id, unit_id, workspace_id, stage_id, has_research=has_research_arg),
+            sys.stdin.buffer,
+            sys.stdout,
+        )
+    except UncertainCleanupError:
+        raise SystemExit(70) from None

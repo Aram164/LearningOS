@@ -1932,7 +1932,16 @@ def handle_chat(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,
                     )
                     outcome = TURN_OUTCOME.get()
-                    complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
+                    if (
+                        isinstance(active_provider, GeminiProvider)
+                        and turn_scratch is not None
+                        and active_provider.worker_cleanup_uncertain(turn_scratch)
+                    ):
+                        outcome = "Gemini read worker cleanup could not be verified. No answer was kept."
+                        answer = ""
+                        complete = False
+                    else:
+                        complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
                     usage = TURN_USAGE.get()
                     TURN_CONTEXT.reset(context_token)

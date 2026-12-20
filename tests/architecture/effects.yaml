@@ -73,8 +73,8 @@
 
 "tools/learning_os/adapters/obsidian_chat_gemini_read.py":
   effect: operational
-  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>"]
-  reason: "Spawns bounded read-only Core CLI subprocesses inside the Seatbelt-confined Gemini MCP worker; writes no file itself."
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "<TMPDIR>/**"]
+  reason: "Spawns bounded read-only Core CLI subprocesses inside the Seatbelt-confined Gemini MCP worker and records an uncertain-cleanup marker only in its private TMPDIR scratch."
   witness: external
   contract: "learningos-chat/1: model output carries no write authority."
 

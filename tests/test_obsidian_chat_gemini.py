@@ -24,7 +24,15 @@ from learning_os.adapters.obsidian_chat import (
     handle_chat,
     load_chat_config,
 )
-from learning_os.adapters.obsidian_chat_gemini_read import ReadEndpoint, ReadRefusal, serve
+from learning_os.adapters.obsidian_chat_gemini_read import (
+    _MAX_REPLY,
+    _MAX_STDERR,
+    UNCERTAIN_CLEANUP_MARKER,
+    ReadEndpoint,
+    ReadRefusal,
+    UncertainCleanupError,
+    serve,
+)
 from learning_os.adapters.obsidian_chat_provider import (
     EXPERIMENTAL_PROVIDERS,
     TURN_COMPLETED,
@@ -698,6 +706,351 @@ def test_worker_strict_json_utf8_harvesting_and_isolated_startup(
         )
         assert sb_proc.returncode == 0, sb_proc.stderr.decode(errors="replace")
         assert sb_proc.stdout.decode("utf-8").splitlines() == ['{"jsonrpc": "2.0", "id": 1, "result": {}}']
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _wait_pid_dead(pid: int, timeout_s: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.02)
+    return not _pid_alive(pid)
+
+
+def test_worker_bounded_pipes_hung_child_and_subsequent_clean_read(tmp_path: Path) -> None:
+    """G2: bound stdout and stderr during streaming, reap hung/overflowing children, and keep clean reads working."""
+    fake_root = tmp_path / "vault"
+    (fake_root / "tools").mkdir(parents=True)
+    mode_file = tmp_path / "los-mode.json"
+    pid_file = tmp_path / "child-pid.txt"
+    (fake_root / "tools/los.py").write_text(
+        f"""\
+import json, os, signal, sys, time
+from pathlib import Path
+cfg = json.loads(Path({str(mode_file)!r}).read_text(encoding="utf-8"))
+Path({str(pid_file)!r}).write_text(str(os.getpid()), encoding="utf-8")
+mode = cfg["mode"]
+if mode == "exact_stdout":
+    pad = cfg["target"] - len('{{"p":""}}')
+    sys.stdout.buffer.write(b'{{"p":"' + b"a" * pad + b'"}}')
+    sys.stdout.buffer.flush()
+elif mode == "over_stdout":
+    # Stream continuously; worker must abort before buffering unbounded bytes.
+    chunk = b"a" * 8192
+    for _ in range(100):
+        try:
+            sys.stdout.buffer.write(chunk)
+            sys.stdout.buffer.flush()
+        except BrokenPipeError:
+            break
+elif mode == "exact_stderr":
+    sys.stderr.buffer.write(b"SECRET_STDERR_" + b"e" * (cfg["target"] - len(b"SECRET_STDERR_")))
+    sys.stderr.buffer.flush()
+    sys.stdout.buffer.write(b'{{"ok":true}}')
+    sys.stdout.buffer.flush()
+elif mode == "over_stderr":
+    sys.stderr.buffer.write(b"SECRET_OVERFLOW_" + b"e" * (cfg["target"] + 1024))
+    sys.stderr.buffer.flush()
+    sys.stdout.buffer.write(b'{{"ok":true}}')
+    sys.stdout.buffer.flush()
+elif mode == "both_busy_ok":
+    for _ in range(16):
+        sys.stderr.buffer.write(b"e" * 2048)
+        sys.stderr.buffer.flush()
+        sys.stdout.buffer.write(b" " * 2048)
+        sys.stdout.buffer.flush()
+    sys.stdout.buffer.write(b'{{"ok":true}}')
+    sys.stdout.buffer.flush()
+elif mode == "both_busy_over_stderr":
+    for _ in range(40):
+        try:
+            sys.stderr.buffer.write(b"e" * 4096)
+            sys.stderr.buffer.flush()
+            sys.stdout.buffer.write(b" " * 512)
+            sys.stdout.buffer.flush()
+        except BrokenPipeError:
+            break
+elif mode == "partial_ok":
+    sys.stdout.buffer.write(b'{{"part":')
+    sys.stdout.buffer.flush()
+    time.sleep(0.05)
+    sys.stdout.buffer.write(b'"done"}}')
+    sys.stdout.buffer.flush()
+elif mode == "partial_bad":
+    sys.stdout.buffer.write(b'{{"part":')
+    sys.stdout.buffer.flush()
+elif mode == "hung_ignore_term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(30)
+elif mode == "clean":
+    sys.stdout.buffer.write(b'{{"clean":true}}')
+    sys.stdout.buffer.flush()
+""",
+        encoding="utf-8",
+    )
+    ep = ReadEndpoint(fake_root, "", "", "", timeout_s=0.4, grace_s=0.1, kill_wait_s=1.0)
+
+    # 1. Exact stdout cap (65,536) succeeds; +1 refuses while streaming and reaps child.
+    mode_file.write_text(json.dumps({"mode": "exact_stdout", "target": _MAX_REPLY}), encoding="utf-8")
+    exact_out = ep.read({"operation": "bootstrap"})
+    assert len(exact_out.encode("utf-8")) == _MAX_REPLY
+
+    mode_file.write_text(json.dumps({"mode": "over_stdout"}), encoding="utf-8")
+    with pytest.raises(ReadRefusal, match="bounded reply limit"):
+        ep.read({"operation": "bootstrap"})
+    assert _wait_pid_dead(int(pid_file.read_text(encoding="utf-8")))
+
+    # 2. Exact stderr cap (65,536) succeeds without surfacing stderr; +1 refuses with generic error, never surfacing stderr.
+    mode_file.write_text(json.dumps({"mode": "exact_stderr", "target": _MAX_STDERR}), encoding="utf-8")
+    out_stderr_ok = ep.read({"operation": "bootstrap"})
+    assert json.loads(out_stderr_ok) == {"ok": True} and "SECRET_STDERR" not in out_stderr_ok
+
+    mode_file.write_text(json.dumps({"mode": "over_stderr", "target": _MAX_STDERR}), encoding="utf-8")
+    with pytest.raises(ReadRefusal, match="refused") as exc_stderr:
+        ep.read({"operation": "bootstrap"})
+    assert "SECRET_OVERFLOW" not in str(exc_stderr.value)
+    assert _wait_pid_dead(int(pid_file.read_text(encoding="utf-8")))
+
+    # 3. Both streams busy simultaneously: under cap succeeds; over stderr cap refuses without deadlock.
+    mode_file.write_text(json.dumps({"mode": "both_busy_ok"}), encoding="utf-8")
+    assert json.loads(ep.read({"operation": "bootstrap"})) == {"ok": True}
+
+    mode_file.write_text(json.dumps({"mode": "both_busy_over_stderr"}), encoding="utf-8")
+    with pytest.raises(ReadRefusal, match="refused"):
+        ep.read({"operation": "bootstrap"})
+    assert _wait_pid_dead(int(pid_file.read_text(encoding="utf-8")))
+
+    # 4. Partial pipe: valid chunked JSON succeeds; truncated partial fails closed.
+    mode_file.write_text(json.dumps({"mode": "partial_ok"}), encoding="utf-8")
+    assert json.loads(ep.read({"operation": "bootstrap"})) == {"part": "done"}
+    mode_file.write_text(json.dumps({"mode": "partial_bad"}), encoding="utf-8")
+    with pytest.raises(ReadRefusal, match="invalid output"):
+        ep.read({"operation": "bootstrap"})
+
+    # 5. Hung child ignoring SIGTERM is SIGKILLed and reaped within deadline; subsequent clean read still succeeds.
+    mode_file.write_text(json.dumps({"mode": "hung_ignore_term"}), encoding="utf-8")
+    started = time.monotonic()
+    with pytest.raises(ReadRefusal, match="timed out"):
+        ep.read({"operation": "bootstrap"})
+    assert time.monotonic() - started < 3.0
+    assert _wait_pid_dead(int(pid_file.read_text(encoding="utf-8")))
+
+    mode_file.write_text(json.dumps({"mode": "clean"}), encoding="utf-8")
+    assert json.loads(ep.read({"operation": "bootstrap"})) == {"clean": True}
+
+
+def test_worker_pipe_retaining_descendant_withholds_turn_and_outer_teardown_kills_group(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """G2: pipe-retaining descendant triggers UncertainCleanupError, withholds apparent agy success, and dies on outer killpg."""
+    import signal as _signal
+
+    root, state, _fake_home = _setup_world(mini_repo, tmp_path, monkeypatch)
+    # Prepare an unrelated sibling process in its own process group that must remain untouched.
+    sibling = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        # 1. Direct unit witness: ReadEndpoint detects pipe-retaining descendant and raises UncertainCleanupError.
+        fake_root = tmp_path / "unit-vault"
+        (fake_root / "tools").mkdir(parents=True)
+        gc_pid_file = tmp_path / "unit-grandchild.pid"
+        (fake_root / "tools/los.py").write_text(
+            f"""\
+import subprocess, sys
+from pathlib import Path
+gc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdin=subprocess.DEVNULL)
+Path({str(gc_pid_file)!r}).write_text(str(gc.pid), encoding="utf-8")
+""",
+            encoding="utf-8",
+        )
+        marker_dir = tmp_path / "unit-tmp"
+        marker_dir.mkdir(mode=0o700)
+        monkeypatch.setenv("TMPDIR", str(marker_dir))
+        monkeypatch.setattr(tempfile, "tempdir", str(marker_dir))
+        ep = ReadEndpoint(fake_root, "", "", "", timeout_s=0.3, grace_s=0.1, kill_wait_s=0.5)
+        try:
+            with pytest.raises(UncertainCleanupError):
+                ep.read({"operation": "bootstrap"})
+            assert (marker_dir / UNCERTAIN_CLEANUP_MARKER).is_file()
+            # Subsequent read on quarantined endpoint also refuses with UncertainCleanupError.
+            with pytest.raises(UncertainCleanupError):
+                ep.read({"operation": "bootstrap"})
+        finally:
+            if gc_pid_file.exists():
+                gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+                try:
+                    os.kill(gc_pid, _signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        assert sibling.poll() is None
+
+        # 2. Controller witness: synthetic agy runs worker -> pipe-retaining grandchild triggers uncertain cleanup ->
+        # agy STILL emits status=SUCCESS and exits 0 -> controller withholds answer AND outer killpg kills grandchild.
+        monkeypatch.setattr(tempfile, "tempdir", None)
+        (state / "config.json").write_text(json.dumps({
+            "schema": "learningos-chat-config/2",
+            "provider": "gemini",
+            "experimental_gemini": True,
+        }), encoding="utf-8")
+        turn_gc_pid_file = tmp_path / "turn-grandchild.pid"
+        turn_vault = tmp_path / "turn-fake-los-root"
+        (turn_vault / "tools").mkdir(parents=True)
+        (turn_vault / "tools/los.py").write_text(
+            f"""\
+import subprocess, sys
+from pathlib import Path
+gc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdin=subprocess.DEVNULL)
+Path({str(turn_gc_pid_file)!r}).write_text(str(gc.pid), encoding="utf-8")
+""",
+            encoding="utf-8",
+        )
+        worker_file = Path(gemini.__file__).with_name("obsidian_chat_gemini_read.py").resolve()
+        worker_driver = tmp_path / "worker_driver.py"
+        worker_driver.write_text(
+            """\
+import importlib.util, io, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+ep = mod.ReadEndpoint(Path(sys.argv[2]), "", "", "", timeout_s=float(sys.argv[3]), grace_s=0.1, kill_wait_s=0.5)
+req = (json.dumps({
+    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+    "params": {"name": "los_read", "arguments": {"operation": "bootstrap"}},
+}) + "\\n").encode("utf-8")
+try:
+    mod.serve(ep, io.BytesIO(req), sys.stdout)
+except mod.UncertainCleanupError:
+    raise SystemExit(70) from None
+""",
+            encoding="utf-8",
+        )
+        fake_agy = tmp_path / "fake-agy-g2"
+        fake_agy.write_text(
+            f"""#!{sys.executable}
+import json, os, subprocess, sys
+from pathlib import Path
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("1.6.1"); sys.exit(0)
+if argv == ["--no-server", "login", "--status"]:
+    sys.exit(0)
+sys.stdin.read()
+scratch_read = Path(os.environ["TMPDIR"]) / "read"
+scratch_read.mkdir(parents=True, exist_ok=True)
+# Run the real worker inside the controller-owned process group (NO start_new_session), with short timeout.
+w_env = dict(os.environ)
+w_env["TMPDIR"] = str(scratch_read)
+w_proc = subprocess.run(
+    [sys.executable, "-B", {str(worker_driver)!r}, {str(worker_file)!r}, {str(turn_vault)!r}, "0.3"],
+    env=w_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+)
+assert w_proc.returncode == 70, f"expected 70, got {{w_proc.returncode}}"
+# Even if agy ignores the failed worker and emits an apparent SUCCESS, the controller must withhold the turn.
+print(json.dumps({{"event": "init", "conversation_id": {CONV_ID!r}, "init": {{}}}}), flush=True)
+print(json.dumps({{
+    "event": "result",
+    "result": {{
+        "conversation_id": {CONV_ID!r},
+        "status": "SUCCESS",
+        "structured_output": {{"answer_markdown": "SHOULD-BE-WITHHELD", "proposal": None}},
+        "usage": {{"input_tokens": 55, "output_tokens": 5}},
+    }},
+}}), flush=True)
+""",
+            encoding="utf-8",
+        )
+        fake_agy.chmod(0o700)
+        monkeypatch.setenv("LEARNINGOS_GEMINI_BIN", str(fake_agy))
+        gemini._VERSION_CACHE.clear()
+        monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+        if sys.platform != "darwin":
+            from types import SimpleNamespace
+            monkeypatch.setattr(
+                gemini, "sys", SimpleNamespace(platform="darwin", base_prefix=sys.base_prefix, executable=sys.executable),
+            )
+        cid = str(uuid4())
+        req = _request(root, "Run worker with pipe-retaining descendant", chat_id=cid)
+        assert handle_chat(root, req) == 2
+        out = capsys.readouterr().out
+        assert "SHOULD-BE-WITHHELD" not in out
+        assert "cleanup could not be verified" in out
+        # Outer process-group teardown must have killed the pipe-retaining grandchild!
+        assert turn_gc_pid_file.is_file()
+        assert _wait_pid_dead(int(turn_gc_pid_file.read_text(encoding="utf-8")))
+        # Incomplete usage preserved even though answer was withheld.
+        usage = json.loads((state / "usage" / f"{req.key}.json").read_text(encoding="utf-8"))
+        assert usage["incomplete"] is True and usage["reported"] == {"input_tokens": 55, "output_tokens": 5}
+        assert sibling.poll() is None
+
+        # 3. Controller Stop (SIGTERM while agy -> worker -> read child + grandchild are running) kills the whole group.
+        stop_gc_pid_file = tmp_path / "stop-grandchild.pid"
+        stop_ready_file = tmp_path / "stop-ready.flag"
+        (turn_vault / "tools/los.py").write_text(
+            f"""\
+import subprocess, sys, time
+from pathlib import Path
+gc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdin=subprocess.DEVNULL)
+Path({str(stop_gc_pid_file)!r}).write_text(str(gc.pid), encoding="utf-8")
+Path({str(stop_ready_file)!r}).write_text("ready", encoding="utf-8")
+time.sleep(30)
+""",
+            encoding="utf-8",
+        )
+        stop_agy = tmp_path / "fake-agy-stop"
+        stop_agy.write_text(
+            f"""#!{sys.executable}
+import subprocess, sys
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("1.6.1"); sys.exit(0)
+if argv == ["--no-server", "login", "--status"]:
+    sys.exit(0)
+sys.stdin.read()
+subprocess.run(
+    [sys.executable, "-B", {str(worker_driver)!r}, {str(worker_file)!r}, {str(turn_vault)!r}, "30.0"],
+    check=False,
+)
+""",
+            encoding="utf-8",
+        )
+        stop_agy.chmod(0o700)
+        monkeypatch.setenv("LEARNINGOS_GEMINI_BIN", str(stop_agy))
+        gemini._VERSION_CACHE.clear()
+        import threading
+
+        def send_stop() -> None:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and not stop_ready_file.exists():
+                time.sleep(0.02)
+            os.kill(os.getpid(), _signal.SIGTERM)
+
+        stopper = threading.Thread(target=send_stop, daemon=True)
+        stopper.start()
+        assert handle_chat(root, _request(root, "Stop mid-read", chat_id=str(uuid4()))) == 143
+        stopper.join(timeout=5.0)
+        capsys.readouterr()
+        assert stop_gc_pid_file.is_file()
+        assert _wait_pid_dead(int(stop_gc_pid_file.read_text(encoding="utf-8")))
+        assert sibling.poll() is None
+    finally:
+        with subprocess.Popen if False else __import__("contextlib").suppress(ProcessLookupError):
+            os.killpg(sibling.pid, _signal.SIGKILL)
+        sibling.wait(timeout=5)
 
 
 def test_controller_gemini_session_integrity_use_status_and_reset(

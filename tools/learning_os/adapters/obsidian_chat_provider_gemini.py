@@ -42,7 +42,12 @@ from learning_os.adapters.obsidian_chat_core import (
     read_verified_private_file,
     write_private,
 )
-from learning_os.adapters.obsidian_chat_gemini_read import TOOL_NAME as GEMINI_READ_TOOL
+from learning_os.adapters.obsidian_chat_gemini_read import (
+    TOOL_NAME as GEMINI_READ_TOOL,
+)
+from learning_os.adapters.obsidian_chat_gemini_read import (
+    UNCERTAIN_CLEANUP_MARKER,
+)
 from learning_os.adapters.obsidian_chat_provider import (
     TURN_COMPLETED,
     TURN_OUTCOME,
@@ -794,6 +799,11 @@ class GeminiProvider:
 
     def finish_turn(self, scratch: Path) -> None:
         remove_turn_scratch(scratch)
+
+    def worker_cleanup_uncertain(self, scratch: Path) -> bool:
+        """Return True if the turn's read worker recorded uncertain child/descendant cleanup."""
+        marker = scratch / "read" / UNCERTAIN_CLEANUP_MARKER
+        return marker.is_symlink() or marker.exists()
 
     def build_argv(
         self,
