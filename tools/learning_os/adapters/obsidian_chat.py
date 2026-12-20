@@ -899,7 +899,8 @@ def run_session_turn(
                 root, cmd, env, prompt, stderr_path, on_thread, read_events=reader,
             )
         except subprocess.TimeoutExpired:
-            print(f"LearningOS: {provider.name} timed out.", file=sys.stderr)
+            if not isinstance(provider, ClaudeProvider):
+                print(f"LearningOS: {provider.name} timed out.", file=sys.stderr)
             status, answer = 124, ""
         except _TurnTerminated:
             status, answer = 143, ""
@@ -1751,6 +1752,13 @@ def handle_chat(
                         finish_turn = getattr(active_provider, "finish_turn", None)
                         if turn_scratch is not None and callable(finish_turn):
                             finish_turn(turn_scratch)
+            if isinstance(active_provider, ClaudeProvider) and (status != 0 or not complete):
+                if outcome and outcome != TURN_COMPLETED:
+                    chat_event(state_dir, request.key, "turn-incomplete", outcome)
+                # The host appends stdout to the conversation. Show one local explanation
+                # even if the CLI exited zero without a usable result.
+                print(f"LearningOS: {active_provider.failure_message(status, outcome)}", flush=True)
+                return status or 2
             if status != 0:
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)

@@ -85,6 +85,11 @@ def _handler(log: StubLog) -> type[BaseHTTPRequestHandler]:
                 log.authorizations.append(self.headers.get("authorization") or "")
                 Handler.counter += 1
                 number = Handler.counter
+            if "authentication_error" in step:
+                self._json(401, {"type": "error", "error": {
+                    "type": "authentication_error", "message": step["authentication_error"],
+                }})
+                return
             if "tool" in step:
                 block: dict[str, object] = {"type": "tool_use", "id": f"toolu_stub{number:04d}",
                                             "name": step["tool"], "input": step.get("input", {})}

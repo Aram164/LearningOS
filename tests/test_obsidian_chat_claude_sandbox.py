@@ -458,3 +458,23 @@ def test_real_cli_refusal_reports_one_line_and_keeps_failed_usage(
     assert chat is not None and chat.last_brief_inputs is None and chat.brief_sha256 is None
     usage = json.loads((state / "usage" / f"{req.key}.json").read_text())
     assert usage["incomplete"] is True and usage["reported"]["output_tokens"] > 0
+
+
+def test_real_cli_rejection_gives_local_recovery_only(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from learning_os.adapters.obsidian_chat import ChatRequest, handle_chat
+    from learning_os.adapters.obsidian_chat_core import ChatContext
+
+    root = _world(mini_repo, tmp_path, monkeypatch)["root"]
+    state = _controller_state(tmp_path, monkeypatch)
+    env = claude._base_env()
+    req = ChatRequest("chat-u7-claude", False, "0" * 16, "Try this", ChatContext(root, None, None, None, None))
+    with stub_messages_api([{"authentication_error": "PRIVATE-ERROR"}] * 8) as (port, log):
+        monkeypatch.setattr(claude, "_base_env", lambda: env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"})
+        status = handle_chat(root, req, claude.claude_binary)
+    captured = capsys.readouterr()
+    assert log.requests and status != 0
+    assert captured.out.count("claude setup-token") == 1
+    assert not any(raw in captured.out + captured.err for raw in ("PRIVATE-ERROR", "127.0.0.1", "ended with exit"))
+    assert json.loads((state / "usage" / f"{req.key}.json").read_text())["incomplete"] is True

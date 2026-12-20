@@ -1601,3 +1601,57 @@ def test_phase6_citation_verification_stays_disabled_for_claude(
     assert "unverified" not in out.lower()
     if (state_dir / "log.jsonl").exists():
         assert "citation-evidence" not in (state_dir / "log.jsonl").read_text()
+
+
+@pytest.mark.parametrize(("status", "code", "window", "expected"), [
+    (401, "authentication_failed", None, "setup-token"),
+    (403, "authentication_failed", None, "permissions"),
+    (404, "model_not_found", None, "providers.claude.model"),
+    (429, "rate_limit", None, "rate limit"),
+    (429, "rate_limit", "five_hour", "2027-01-15 08:00 UTC"),
+    (529, "server_error", None, "unavailable"),
+    (500, "server_error", None, "unavailable"),
+    (None, "server_error", None, "connection"),
+])
+def test_failure_diagnosis_is_terminal_and_local(
+    status: int | None, code: str, window: str | None, expected: str,
+) -> None:
+    shared = {"session_id": SESSION}
+    history = [
+        dict(shared, type="system", subtype="init"),
+        dict(shared, type="rate_limit_event", rate_limit_info={
+            "status": "rejected", "rateLimitType": window, "resetsAt": 1800000000,
+        }),
+        dict(shared, type="assistant", error=code),
+    ]
+    failed = dict(shared, type="result", is_error=True, terminal_reason="api_error",
+                  api_error_status=status, result="PRIVATE", usage={"output_tokens": 2})
+    outcome = obsidian_chat_provider.TURN_OUTCOME
+    token = outcome.set(None)
+    try:
+        assert _read([*history, failed], []) == ("", {"output_tokens": 2})
+        message = CLAUDE_PROVIDER.failure_message(1, outcome.get())
+        assert expected in message and "PRIVATE" not in message
+        ok = dict(shared, type="result", subtype="success", is_error=False, terminal_reason="completed",
+                  structured_output={"answer_markdown": "ok", "proposal": None})
+        assert _read([*history, ok], [])[0] and outcome.get() == "completed"
+        assert not _read([*history, failed, ok], [])[0]
+        assert "inconsistent" in str(outcome.get())
+    finally:
+        outcome.reset(token)
+
+
+def test_missing_claude_transcript_never_adopts_an_id() -> None:
+    event = {"type": "result", "session_id": SESSION, "subtype": "error_during_execution", "is_error": True,
+             "errors": [f"No conversation found with session ID: {SESSION}"]}
+    seen: list[object] = []
+    outcome = obsidian_chat_provider.TURN_OUTCOME
+    token = outcome.set(None)
+    try:
+        assert _read([event], seen) == ("", None)
+        assert not seen and "/reset" in str(outcome.get())
+        assert "10 minutes" in CLAUDE_PROVIDER.failure_message(124, None)
+        assert "interrupted" in CLAUDE_PROVIDER.failure_message(143, None)
+        assert "interrupted" in CLAUDE_PROVIDER.failure_message(130, None)
+    finally:
+        outcome.reset(token)

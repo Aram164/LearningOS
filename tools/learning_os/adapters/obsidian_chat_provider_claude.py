@@ -40,6 +40,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, TypeGuard
 
@@ -406,6 +407,33 @@ def _structured_answer(event: dict[str, object]) -> str:
     return json.dumps(structured, ensure_ascii=False)
 
 
+def _api_failure(result: dict[str, object], limit: dict[str, object], error: object) -> str:
+    """Map only terminal failures to local text. Retry events and provider prose are not outcomes."""
+    status = result.get("api_error_status")
+    if status == 401:
+        return ("Claude rejected the study token. Run `claude setup-token` outside chat and save the "
+                "new token in ~/.config/learningos/claude_study_token (mode 0600).")
+    if status == 403:
+        return "Claude denied access. Check the study account's model access and token permissions."
+    if status == 404 and error == "model_not_found":
+        return "Claude could not use this model. Check providers.claude.model in the chat configuration."
+    if status == 429:
+        if limit.get("status") == "rejected" and limit.get("rateLimitType") in (
+            "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet",
+        ):
+            reset = limit.get("resetsAt")
+            when = "the allowance resets"
+            if isinstance(reset, int) and 0 < reset < 253402300800:
+                when = datetime.fromtimestamp(reset, UTC).strftime("%Y-%m-%d %H:%M UTC")
+            return f"Claude usage limit reached. Wait until {when} or start a new chat with /use codex."
+        return "Claude rate limit reached. Wait briefly and try again."
+    if isinstance(status, int) and 500 <= status < 600:
+        return "Claude service unavailable. Try again shortly."
+    if status is None and error == "server_error":
+        return "Claude could not reach the service. Check the connection and try again."
+    return "Claude API request failed. Check the chat configuration and try again."
+
+
 def read_claude_events(
     stdout: IO[bytes],
     deadline: float,
@@ -425,9 +453,11 @@ def read_claude_events(
     session: str | None = None
     terminal: dict[str, object] | None = None
     invalid = False
+    limit: dict[str, object] = {}
+    assistant_error: object = None
 
     def on_event(event: dict[str, object]) -> None:
-        nonlocal session, terminal, invalid
+        nonlocal session, terminal, invalid, limit, assistant_error
         kind = event.get("type")
         current = event.get("session_id")
         if terminal is not None:
@@ -451,15 +481,25 @@ def read_claude_events(
         if kind in ("assistant", "user") and session is None:
             invalid = True
         if kind == "assistant":
+            assistant_error = event.get("error")
             _claude_progress(event)
+        if kind == "rate_limit_event":
+            info = event.get("rate_limit_info")
+            limit = info if isinstance(info, dict) else {}
 
     read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
     if terminal is None:
         TURN_OUTCOME.set("Claude Code ended its output before its result event")
+    elif (not invalid and session is None and terminal.get("subtype") == "error_during_execution"
+          and terminal.get("is_error") is True and is_valid_claude_session_id(terminal.get("session_id"))
+          and terminal.get("errors") == [f"No conversation found with session ID: {terminal['session_id']}"]):
+        TURN_OUTCOME.set("Claude could not find the saved conversation. Type /reset or start a new chat.")
     elif invalid or session is None:
         TURN_OUTCOME.set("Claude Code returned an inconsistent session or event sequence")
     elif terminal.get("stop_reason") == "refusal":
         TURN_OUTCOME.set(_REFUSAL)
+    elif terminal.get("terminal_reason") == "api_error" and terminal.get("is_error") is True:
+        TURN_OUTCOME.set(_api_failure(terminal, limit, assistant_error))
     else:
         answer = _structured_answer(terminal)
         if answer:
@@ -549,15 +589,19 @@ class ClaudeProvider:
         deadline: float,
         on_session: Callable[[object], None],
     ) -> str:
-        answer = read_claude_events(stdout, deadline, on_session)
-        if TURN_OUTCOME.get() == _REFUSAL:
-            # The CLI exits nonzero, so the controller will only log a generic error.
-            # Let it reap the child normally. Never echo the refusal text or category.
-            print(
-                "LearningOS: Claude declined this request. Rephrase it or start a new chat with /use codex.",
-                flush=True,
-            )
-        return answer
+        return read_claude_events(stdout, deadline, on_session)
+
+    def failure_message(self, status: int, outcome: str | None) -> str:
+        """Keep raw stderr and model content out of the host, including on nonzero exits."""
+        if status == 124:
+            return f"Claude timed out after {TURN_TIMEOUT / 60:g} minutes. Narrow the question and retry."
+        if status in (130, 143):
+            return "Claude was interrupted. Send the message again when ready."
+        if outcome == _REFUSAL:
+            return "Claude declined this request. Rephrase it or start a new chat with /use codex."
+        if outcome and outcome != TURN_COMPLETED:
+            return f"The Claude turn did not complete. {outcome}"
+        return "Claude stopped unexpectedly. No answer was kept. Try again."
 
     def normalize_answer(self, raw: str) -> tuple[str, object]:
         return normalize_structured_answer(raw)
