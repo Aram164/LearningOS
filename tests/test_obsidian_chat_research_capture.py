@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     submit,
     validate_proposal,
 )
+from learning_os.adapters.obsidian_chat_provider_gemini import GeminiProvider
 from learning_os.store.materials.research_store import DELEGATION_RELPATH, ResearchStore
 from learning_os.store.materials.research_view import materialize_view, open_view
 
@@ -74,9 +76,27 @@ def _mock_turn(
     response_json = json.dumps({"answer_markdown": answer_markdown, "proposal": proposed})
 
     def _fake_turn(root, cmd, env, prompt, stderr_path, cb, *, provider=None):  # type: ignore[no-untyped-def]
-        del root, cmd, env, prompt, provider
+        del root, cmd, env, prompt
         stderr_path.parent.mkdir(parents=True, exist_ok=True)
         stderr_path.write_text("", encoding="utf-8")
+        if isinstance(provider, GeminiProvider):
+            # Exercise the actual agy stream-json event parser before the common proposal path.
+            events = (
+                {"event": "init", "conversation_id": thread_id, "init": {}},
+                {
+                    "event": "result",
+                    "result": {
+                        "conversation_id": thread_id,
+                        "status": "SUCCESS",
+                        "structured_output": {"answer_markdown": answer_markdown, "proposal": proposed},
+                    },
+                },
+            )
+            read_fd, write_fd = os.pipe()
+            with os.fdopen(write_fd, "wb") as stream:
+                stream.write("".join(json.dumps(event) + "\n" for event in events).encode())
+            with os.fdopen(read_fd, "rb", buffering=0) as stream:
+                return 0, provider.read_events(stream, time.monotonic() + 2, cb)
         cb(thread_id)
         return 0, response_json
 
@@ -90,11 +110,26 @@ def _extract_code(output: str) -> str:
     raise AssertionError(f"approval code not found in:\n{output}")
 
 
+@pytest.mark.parametrize("provider_name", ["codex", "gemini"])
 def test_research_capture_full_flow_provenance_and_u21_retrieval(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    provider_name: str,
 ) -> None:
     """Draft -> preflight -> non-truncated preview -> yes CODE -> R1 commit with agent+operator provenance -> U2.1 read."""
     world, state_dir = _setup_world(mini_repo, tmp_path, monkeypatch)
+    provider = None
+    if provider_name == "gemini":
+        provider = GeminiProvider()
+        monkeypatch.setattr(provider, "build_env", lambda _b: {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+        monkeypatch.setattr(provider, "prepare_turn", None)
+        monkeypatch.setattr(provider, "build_argv", lambda *args, **kwargs: ["/fake/agy"])
+
+    def send(message: str, *, resume: bool = False) -> int:
+        return handle_chat(
+            world, _request(world, message, resume=resume),
+            lambda: "/fake/provider", provider=provider,
+        )
+
     draft = {
         "statement": "Expected value weights outcomes by probabilities with finite first moment.",
         "limitations": "Bounded synthetic excerpt; holds only on this finite discrete example.",
@@ -110,7 +145,7 @@ def test_research_capture_full_flow_provenance_and_u21_retrieval(
         }],
     }
     _mock_turn(monkeypatch, draft)
-    assert handle_chat(world, _request(world, "Save this observation."), lambda: "/fake/codex") == 0
+    assert send("Save this observation.") == 0
     out1 = capsys.readouterr().out
     code1 = _extract_code(out1)
 
@@ -118,25 +153,29 @@ def test_research_capture_full_flow_provenance_and_u21_retrieval(
     assert not ResearchStore(world).exists()
     assert "Private research memory (R1; remains unpromoted and unchecked)" in out1
     assert "Expected value weights outcomes by probabilities." in out1
-    assert "agent-drafted (obsidian-chat:codex), operator-approved" in out1
+    assert f"agent-drafted (obsidian-chat:{provider_name}), operator-approved" in out1
 
     # Dropping with `no` leaves R1 store absent.
-    assert handle_chat(world, _request(world, "no", resume=True), lambda: "/fake/codex") == 0
+    assert send("no", resume=True) == 0
     assert "Dropped the checked change." in capsys.readouterr().out
     assert not ResearchStore(world).exists()
 
     # Re-draft and confirm with `yes CODE`.
-    assert handle_chat(world, _request(world, "Save this observation again.", resume=True), lambda: "/fake/codex") == 0
+    assert send("Save this observation again.", resume=True) == 0
     out2 = capsys.readouterr().out
     code2 = _extract_code(out2)
 
     # Wrong confirmation verb must refuse without writing R1.
-    assert handle_chat(world, _request(world, f"apply {code2}", resume=True), lambda: "/fake/codex") == 0
+    assert send(f"apply {code2}", resume=True) == 0
+    assert "needs its code" in capsys.readouterr().out
+    assert not ResearchStore(world).exists()
+
+    assert send("yes", resume=True) == 0
     assert "needs its code" in capsys.readouterr().out
     assert not ResearchStore(world).exists()
 
     # Exact `yes CODE` commits to R1.
-    assert handle_chat(world, _request(world, f"yes {code2}", resume=True), lambda: "/fake/codex") == 0
+    assert send(f"yes {code2}", resume=True) == 0
     out3 = capsys.readouterr().out
     assert "Applied the checked change (private R1 observation obs-" in out3
     _ = code1
@@ -148,7 +187,7 @@ def test_research_capture_full_flow_provenance_and_u21_retrieval(
         assert len(obs_list) == 1
         obs = obs_list[0]
         obs_id = str(obs["observation_id"])
-        assert obs["caller_metadata"]["agent_label"] == "obsidian-chat:codex"
+        assert obs["caller_metadata"]["agent_label"] == f"obsidian-chat:{provider_name}"
         assert "operator-approved" in str(obs["caller_metadata"]["task_ref"])
         assert len(life_by_obs[obs_id]) == 1
         evt = life_by_obs[obs_id][0]
@@ -165,7 +204,7 @@ def test_research_capture_full_flow_provenance_and_u21_retrieval(
         assert stored_idem["payload_sha256"] == _research_payload_sha256(prop.payload)
 
     # Re-approving exact same reply reports already applied with zero extra occurrence.
-    assert handle_chat(world, _request(world, f"yes {code2}", resume=True), lambda: "/fake/codex") == 0
+    assert send(f"yes {code2}", resume=True) == 0
     assert "already applied" in capsys.readouterr().out
     with store.locked(create=False, shared=True, recover=False):
         assert store.count_occurrences(obs_id) == 1

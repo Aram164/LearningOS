@@ -556,6 +556,7 @@ jobs:
           # shellcheck disable=SC2086
           .venv/bin/python -m pytest -q tests/test_study_launch.py \
             tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e \
+            tests/test_obsidian_chat_gemini.py::test_read_profile_effects \
             $kits \
             --junitxml=../seatbelt-out/seatbelt.xml
           .venv/bin/python tools/check_shard_completeness.py \
