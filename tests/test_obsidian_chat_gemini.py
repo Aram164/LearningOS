@@ -352,23 +352,20 @@ def test_read_gemini_events_failures_and_anomalies() -> None:
             "result": {
                 "conversation_id": CONV_ID,
                 "status": "ERROR",
-                "error": f'conversation "{CONV_ID}" not found',
+                "num_turns": 0,
+                "error": "private error",
                 "finished_reason": "error",
             },
         },
     ])
     assert ans == "" and outcome is not None and "/reset" in outcome
 
-    # 6. Typed provider errors retain usage and return local messages without raw prose.
+    # 6. The result carries a reason, but no typed HTTP code. Ignore misleading prose.
     cases = [
-        ("Error 401, Status: UNAUTHENTICATED, raw-secret-token", "error", "authentication failed"),
-        ("Error 403, IneligibleTierError UNSUPPORTED_CLIENT", "error", "denied access"),
-        ("Error 429, RESOURCE_EXHAUSTED", "error", "rate limit or quota"),
-        ("Model quota reached on weekly limit", "error", "usage quota reached"),
-        ("print timeout after 600s", "print_timeout", "timed out"),
-        ("Response blocked by safety refusal", "error", "declined this request"),
-        ("Error 503, Status: UNAVAILABLE", "error", "temporarily unavailable"),
-        ("invalid model selection", "error", "could not use this model"),
+        ("Error 401, Status: UNAUTHENTICATED, raw-secret-token", "error", "request failed"),
+        ("403 permission_denied 404 429 500 quota safety invalid model", "error", "request failed"),
+        ("print timeout after 600s", "error", "request failed"),
+        ("unrelated prose", "print_timeout", "timed out"),
     ]
     for err_text, reason, expected in cases:
         ans, _seen, outcome, usage, _prog = _feed_events([
@@ -415,6 +412,38 @@ def test_read_gemini_events_failures_and_anomalies() -> None:
         },
     ])
     assert ans == "" and outcome is not None and "inconsistent" in outcome
+
+
+@pytest.mark.parametrize(("code", "status", "expected"), [
+    (401, "UNAUTHENTICATED", "authentication failed"),
+    (403, "PERMISSION_DENIED", "denied access"),
+    (404, "NOT_FOUND", "could not use this model"),
+    (429, "RESOURCE_EXHAUSTED", "rate limit or quota"),
+    (500, "INTERNAL", "temporarily unavailable"),
+    (503, "UNAVAILABLE", "temporarily unavailable"),
+    (504, "DEADLINE_EXCEEDED", "timed out"),
+])
+def test_gemini_typed_failure(tmp_path: Path, code: int, status: str, expected: str) -> None:
+    log = tmp_path / "turn.log"
+    diagnostic = {"code_kind": "http", "error_code": code, "status": status, "short_error": "secret 401"}
+    log.write_bytes(b"private 403\nAGY_ERROR: " + json.dumps(diagnostic).encode() + b"\n")
+    outcome = GEMINI_PROVIDER.refine_failure(gemini.GeminiFailure.REQUEST, log)
+    assert outcome and expected in outcome and "secret" not in outcome
+    assert GEMINI_PROVIDER.refine_failure("unavailable tool", log) == "unavailable tool"
+
+
+def test_gemini_untrusted_or_missing_diagnostics_are_generic(tmp_path: Path) -> None:
+    fallback = gemini.GeminiFailure.REQUEST
+    assert GEMINI_PROVIDER.refine_failure(fallback, tmp_path / "absent") is fallback
+    valid = b'AGY_ERROR: {"code_kind":"http","error_code":401,"status":"UNAUTHENTICATED"}'
+    for tail in (
+        b"Error 401, Status: UNAUTHENTICATED", b"AGY_ERROR: {", b"AGY_ERROR: []",
+        valid.replace(b"401", b'"401"'), valid.replace(b"401", b"401.0"),
+        valid.replace(b"401", b"403"), valid.replace(b"http", b"other"),
+        valid.replace(b"401", b'403,"error_code":401'), valid + b"\n" + valid,
+        valid + b"\ntrailing prose", b"prefix " + valid,
+    ):
+        assert gemini.gemini_request_failure(tail) is fallback
 
 
 def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

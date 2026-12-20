@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import IO, TypeGuard
 
@@ -56,7 +57,9 @@ from learning_os.adapters.obsidian_chat_provider import (
     read_jsonl_events,
     reported_usage,
 )
+from learning_os.adapters.process_group import read_tail
 from learning_os.store.contracts.json_schema import load_standalone_validator
+from learning_os.store.strict_json import loads_strict
 
 #: Antigravity CLI builds whose tool exclusivity, isolation, and stream contract were verified
 #: by ``tests/test_obsidian_chat_gemini_sandbox.py`` on macOS.
@@ -554,49 +557,50 @@ def _validate_structured_output(structured: object) -> str:
     return json.dumps(structured, ensure_ascii=False)
 
 
-def _classify_gemini_error(result: dict[str, object]) -> str:
-    """Map terminal ``agy`` result errors to safe local messages without exposing raw provider prose."""
-    reason = result.get("finished_reason")
-    error = result.get("error")
-    err_text = error if isinstance(error, str) else ""
-    lower = err_text.casefold()
-    conv_id = result.get("conversation_id")
+class GeminiFailure(StrEnum):
+    """Fixed local outcomes. Provider messages never select a failure kind."""
 
-    if reason == "print_timeout" or "print timeout" in lower or "deadline_exceeded" in lower:
-        return f"Gemini timed out after {TURN_TIMEOUT / 60:g} minutes. Narrow the question and retry."
-    if isinstance(conv_id, str) and f'conversation "{conv_id}" not found' in err_text:
-        return "Gemini could not find the saved conversation. Type /reset or start a new chat."
-    if "not found" in lower and "conversation" in lower:
-        return "Gemini could not find the saved conversation. Type /reset or start a new chat."
-    if "401" in err_text or "unauthenticated" in lower or "authentication required" in lower or "not signed in" in lower:
-        return (
-            "Gemini authentication failed or expired. "
-            f"Run `HOME=~/{GEMINI_HOME_REL} agy login` outside chat, or start a new chat with /use codex."
-        )
-    if (
-        "ineligibletier" in lower
-        or "unsupported_client" in lower
-        or "eligibility" in lower
-        or "403" in err_text
-        or "permission_denied" in lower
-    ):
-        return (
-            "Gemini denied access for this account or model. Check your Antigravity account eligibility "
-            "or start a new chat with /use codex."
-        )
-    if "invalid model" in lower or "model not found" in lower or ("404" in err_text and "not_found" in lower):
-        return "Gemini could not use this model or effort setting. Check providers.gemini in the chat configuration."
-    if "quota" in lower or "usage limit" in lower or "credit" in lower:
-        return "Gemini usage quota reached. Wait until the allowance resets or start a new chat with /use codex."
-    if "429" in err_text or "resource_exhausted" in lower or "rate limit" in lower:
-        return "Gemini rate limit or quota reached. Wait briefly and try again, or use /use codex."
-    if "refusal" in lower or "safety" in lower or "blocked" in lower:
-        return "Gemini declined this request. Rephrase it or start a new chat with /use codex."
-    if any(code in err_text for code in ("500", "502", "503", "504")) or "internal" in lower or "unavailable" in lower:
-        return "Gemini service is temporarily unavailable. Try again shortly."
-    if "connection" in lower or "dial tcp" in lower or "eof" in lower or "dns" in lower:
-        return "Gemini could not reach the service. Check the connection and try again."
-    return "Gemini request failed. Check the chat configuration and try again."
+    REQUEST = "Gemini request failed. Check the chat configuration and try again."
+    TIMEOUT = f"Gemini timed out after {TURN_TIMEOUT / 60:g} minutes. Narrow the question and retry."
+    RESUME = "Gemini could not start the saved conversation. Type /reset or start a new chat."
+    AUTH = (
+        "Gemini authentication failed or expired. "
+        f"Run `HOME=~/{GEMINI_HOME_REL} agy login` outside chat, or start a new chat with /use codex."
+    )
+    ACCESS = "Gemini denied access for this account or model. Check eligibility or use /use codex."
+    MODEL = "Gemini could not use this model or effort setting. Check providers.gemini in the chat configuration."
+    LIMIT = "Gemini rate limit or quota reached. Wait briefly and try again, or use /use codex."
+    SERVICE = "Gemini service is temporarily unavailable. Try again shortly."
+
+
+_HTTP_FAILURES = {
+    (401, "UNAUTHENTICATED"): GeminiFailure.AUTH,
+    (403, "PERMISSION_DENIED"): GeminiFailure.ACCESS,
+    (404, "NOT_FOUND"): GeminiFailure.MODEL,
+    (429, "RESOURCE_EXHAUSTED"): GeminiFailure.LIMIT,
+    (500, "INTERNAL"): GeminiFailure.SERVICE,
+    (502, "UNAVAILABLE"): GeminiFailure.SERVICE,
+    (503, "UNAVAILABLE"): GeminiFailure.SERVICE,
+    (504, "DEADLINE_EXCEEDED"): GeminiFailure.TIMEOUT,
+}
+
+
+def gemini_request_failure(tail: bytes) -> GeminiFailure:
+    """agy 1.6.1 emits typed diagnostics only in the final AGY_ERROR stderr record."""
+    prefix = b"AGY_ERROR: "
+    lines = tail.splitlines()
+    if not lines or not lines[-1].startswith(prefix) or any(line.startswith(prefix) for line in lines[:-1]):
+        return GeminiFailure.REQUEST
+    try:
+        diagnostic = loads_strict(lines[-1][len(prefix):])
+    except ValueError:
+        return GeminiFailure.REQUEST
+    if not isinstance(diagnostic, dict) or diagnostic.get("code_kind") != "http":
+        return GeminiFailure.REQUEST
+    code, status = diagnostic.get("error_code"), diagnostic.get("status")
+    if type(code) is not int or not isinstance(status, str):
+        return GeminiFailure.REQUEST
+    return _HTTP_FAILURES.get((code, status), GeminiFailure.REQUEST)
 
 
 def _gemini_progress(step: dict[str, object]) -> None:
@@ -696,22 +700,28 @@ def read_gemini_events(
     if unauthorized_tool:
         TURN_OUTCOME.set("Gemini attempted to invoke an unavailable tool")
         return ""
-    err_val = terminal.get("error")
+    # A failed resume can terminate before init. No error prose is needed.
+    turns = terminal.get("num_turns")
     if (
         not invalid
         and session is None
         and terminal.get("status") == "ERROR"
-        and isinstance(err_val, str)
-        and "conversation" in err_val.casefold()
-        and "not found" in err_val.casefold()
+        and terminal.get("finished_reason") == "error"
+        and is_valid_gemini_session_id(terminal.get("conversation_id"))
+        and type(turns) is int and turns == 0
     ):
-        TURN_OUTCOME.set("Gemini could not find the saved conversation. Type /reset or start a new chat.")
+        TURN_OUTCOME.set(GeminiFailure.RESUME)
         return ""
     if invalid or session is None:
         TURN_OUTCOME.set("Gemini returned an inconsistent session or event sequence")
         return ""
     if terminal.get("status") != "SUCCESS":
-        TURN_OUTCOME.set(_classify_gemini_error(terminal))
+        if terminal.get("status") != "ERROR":
+            TURN_OUTCOME.set("Gemini returned an unknown result status")
+        elif terminal.get("finished_reason") == "print_timeout":
+            TURN_OUTCOME.set(GeminiFailure.TIMEOUT)
+        else:
+            TURN_OUTCOME.set(GeminiFailure.REQUEST)
         return ""
     answer = _validate_structured_output(terminal.get("structured_output"))
     if not answer:
@@ -816,10 +826,19 @@ class GeminiProvider:
     ) -> str:
         return read_gemini_events(stdout, deadline, on_session)
 
+    def refine_failure(self, outcome: str | None, stderr_path: Path) -> str | None:
+        """Refine only a terminal request error, never a protocol or tool refusal."""
+        if outcome is not GeminiFailure.REQUEST:
+            return outcome
+        try:
+            return gemini_request_failure(read_tail(stderr_path, 16 * 1024))
+        except OSError:
+            return outcome
+
     def failure_message(self, status: int, outcome: str | None) -> str:
         """Keep raw stderr and model content out of the host, including on nonzero exits."""
         if status == 124:
-            return f"Gemini timed out after {TURN_TIMEOUT / 60:g} minutes. Narrow the question and retry."
+            return GeminiFailure.TIMEOUT
         if status in (130, 143):
             return "Gemini was interrupted. Send the message again when ready."
         if outcome and outcome != TURN_COMPLETED:

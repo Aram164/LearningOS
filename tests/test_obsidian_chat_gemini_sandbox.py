@@ -207,6 +207,8 @@ def _run_real_agy(
                     proc.wait(timeout=5)
                     rc, answer = 124, ""
                 outcome = TURN_OUTCOME.get()
+                if rc != 0 and outcome is gemini.GeminiFailure.REQUEST:
+                    outcome = gemini.gemini_request_failure(proc.stderr.read(16 * 1024))
                 usage = TURN_USAGE.get()
             finally:
                 TURN_OUTCOME.reset(o_tok)

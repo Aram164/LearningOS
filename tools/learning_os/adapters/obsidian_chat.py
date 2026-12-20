@@ -1915,6 +1915,8 @@ def handle_chat(
                         if turn_scratch is not None and callable(finish_turn):
                             finish_turn(turn_scratch)
             if isinstance(active_provider, (ClaudeProvider, GeminiProvider)) and (status != 0 or not complete):
+                if isinstance(active_provider, GeminiProvider) and status != 0:
+                    outcome = active_provider.refine_failure(outcome, stderr_path)
                 if outcome and outcome != TURN_COMPLETED:
                     chat_event(state_dir, request.key, "turn-incomplete", outcome)
                 # The host appends stdout to the conversation. Show one local explanation
