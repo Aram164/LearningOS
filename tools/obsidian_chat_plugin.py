@@ -14,11 +14,14 @@ from learning_os.store.transactions import atomic_write_bytes
 
 PRISTINE_SHA256 = "76aeb229b1cf2551dcdeac517a383c380a25476c3e463b89dcf09cae871b0ee4"
 PREVIOUS_SHA256 = "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
-PATCHED_SHA256 = "3e8211763eeb12394a0abf02b5d82036cfcee5f0675f1f60712c62ff40b212bb"
+PATCHED_SHA256 = "6333623945987d8540bd20d59a5ee1b2b7a62d987e31a041cad5b6d846843d4d"
 ROOT = Path(__file__).resolve().parent.parent
 _ADAPTER = b"var GenericCliAdapter = class {"
 _SPAWN = b"\n  buildSpawnArgs(opts) {\n"
 _STREAM = b"\n  async *parseOutputStream(stdout) {\n"
+_BEFORE_SEND = b"    await this.killProcess(session);"
+_LOOKUP = b"    const resolvedBinary = await whichBinary(spawnArgs.command) || spawnArgs.command;"
+_STOP = b"  stopGeneration() {\n"
 _INIT = b"      session.sessionInitialized = true;"
 _FLUSH = b"        session.messageQueue.flush();"
 _ERROR = b'          this.emit({\n            sessionId,\n            type: "error",\n            error: errMsg'
@@ -40,12 +43,20 @@ def patch_bytes(pristine: bytes) -> bytes:
     getter, patch = patch.split(b"// @spawn\n")
     spawn, patch = patch.split(b"// @stream\n")
     stream, images = patch.split(b"// @images\n")
+    images, stop = images.split(b"// @stop\n")
     # Keep /status observational. The controller refuses an unknown chat on resume.
     # Capture the current turn before flush clears it. Suppress only the redundant
     # fallback notice, never a real stderr message or the failed session status.
     edits = (
         (_SPAWN, b"\n" + getter + _SPAWN.lstrip(b"\n") + spawn),
         (_STREAM, _STREAM + stream),
+        # Stop must leave Send disabled until the old close callback has cleared
+        # session.process. A stop during binary lookup instead completes here, before spawn.
+        (_STOP, _STOP + stop),
+        (_BEFORE_SEND, b"    if (session.adapter.learningOSChat) session.learningOSCancelled = false;\n" + _BEFORE_SEND),
+        (_LOOKUP, _LOOKUP + b"\n    if (session.adapter.learningOSChat && "
+         + b"(session.learningOSCancelled || !this.sessions.has(sessionId)))\n"
+         + b'      return this.emit({ sessionId, type: "complete" });'),
         (_INIT, b"      if (!spawnArgs.learningOSStatusOnly) session.sessionInitialized = true;"),
         (_FLUSH, b"        const reported = spawnArgs.learningOSDiagnostic?.(session.messageQueue.currentBuffer);\n"
                  + _FLUSH),

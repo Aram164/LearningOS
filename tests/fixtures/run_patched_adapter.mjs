@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const [, , bundlePath, mode = "spawn"] = process.argv;
 if (!bundlePath) {
-  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host|view|session]");
+  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host|view|session|stop]");
   process.exit(2);
 }
 
@@ -68,6 +68,24 @@ if (mode === "spawn") {
     resumeSession: true,
   });
   console.log(JSON.stringify(spawned));
+} else if (mode === "stop") {
+  const view = Object.create(mod.exports.ChatView.prototype);
+  const session = { adapter, process: {} };
+  let stops = 0, completions = 0;
+  Object.assign(view, {
+    adapter, sessionId: "test", isGenerating: true,
+    sessionManager: {
+      getSession: () => session,
+      stopSession() { ++stops; session.process = null; },
+    },
+    onGenerationComplete() { ++completions; this.isGenerating = false; },
+  });
+  view.stopGeneration();
+  view.stopGeneration();
+  const pending = { adapter, process: null };
+  view.sessionManager.getSession = () => pending;
+  view.stopGeneration();
+  console.log(JSON.stringify([stops, completions, view.isGenerating, pending.learningOSCancelled]));
 } else if (mode === "view") {
   const view = Object.create(mod.exports.ChatView.prototype);
   const cliSessionId = "5f9f9572-864a-475c-ac32-3fc083ec4e7b";

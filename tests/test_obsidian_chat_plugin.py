@@ -33,6 +33,11 @@ SYNTHETIC_PRISTINE = (
     b"  }\n"
     b"};\n"
     b'var SessionManager = class {\n'
+    b'  async sendPrompt(sessionId) {\n'
+    b'    const session = this.sessions.get(sessionId);\n'
+    b'    await this.killProcess(session);\n'
+    b'    const resolvedBinary = await whichBinary(spawnArgs.command) || spawnArgs.command;\n'
+    b'  }\n'
     b'  probe(session, spawnArgs, stderrBuffer) {\n'
     b'    const sessionId = "fixture", errMsg = stderrBuffer.trim() || "fallback";\n'
     b'      session.sessionInitialized = true;\n'
@@ -45,6 +50,10 @@ SYNTHETIC_PRISTINE = (
     b'  }\n'
     b'};\n'
     b'var ChatView = class {\n'
+    b'  stopGeneration() {\n'
+    b'    this.sessionManager.stopSession(this.sessionId);\n'
+    b'    this.onGenerationComplete();\n'
+    b'  }\n'
     b'  copySessionId() {\n'
     b'    const session = this.sessionManager.getSession(this.sessionId);\n'
     b'    const cmd = `${session.adapter.binaryName} --resume ${session.cliSessionId}`;\n'
@@ -325,6 +334,12 @@ def test_status_preserves_resume_and_only_duplicate_exit_notices_are_hidden(tmp_
         [False, []], [True, []], [True, ["real failure"]],
         [True, ["fallback"]], [True, ["fallback"]], [True, ["fallback"]],
     ]
+
+def test_stop_waits_for_close_and_cancels_pending_lookup(plugin_fixture):
+    # The old process's close callback clears the active process. Keep Send
+    # disabled until that callback runs, even on a second click on Stop.
+    assert _run_adapter(plugin_fixture[0], "stop", None) == [1, 0, True, True]
+
 
 def test_resume_copies_chat_id_and_images_are_refused_before_clearing_draft(plugin_fixture):
     copied, draft, error = _run_adapter(plugin_fixture[0], "view", None)

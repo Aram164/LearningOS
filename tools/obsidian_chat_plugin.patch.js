@@ -1,6 +1,4 @@
-  get learningOSChat() {
-    return this.binaryName.split("/").pop() === "codex_obsidian.py";
-  }
+  get learningOSChat() { return this.binaryName.split("/").pop() === "codex_obsidian.py"; }
 // @spawn
     if (this.learningOSChat) {
       const context = opts.context;
@@ -22,8 +20,7 @@
       return {
         learningOSStatusOnly: opts.prompt.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "") === "/status",
         learningOSDiagnostic: (text) => /(?:^|\n)LearningOS: [^\n]+\n?$/.test(text),
-        command: this.binaryName,
-        args: ["--protocol", "learningos-chat/1"],
+        command: this.binaryName, args: ["--protocol", "learningos-chat/1"],
         stdinData: JSON.stringify(request) + "\n"
       };
     }
@@ -42,5 +39,12 @@
 // @images
     if (this.adapter.learningOSChat && this.pendingImages.length) {
       this.showError("LearningOS chat accepts text only. Remove the image and paste its text or select a note.");
+      return;
+    }
+// @stop
+    if (this.adapter.learningOSChat) {
+      const session = this.sessionManager.getSession(this.sessionId);
+      if (session?.process) this.sessionManager.stopSession(this.sessionId);
+      else if (session) session.learningOSCancelled = true;
       return;
     }
