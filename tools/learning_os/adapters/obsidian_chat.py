@@ -151,6 +151,7 @@ from learning_os.adapters.obsidian_chat_provider_claude import (
     render_claude_turn_context,
 )
 from learning_os.adapters.obsidian_chat_provider_gemini import (
+    GEMINI_EFFORTS,
     GEMINI_PROVIDER,
     GeminiProvider,
     encode_gemini_stdin,
@@ -399,6 +400,8 @@ def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
         effort = entry.get("effort")
         if not isinstance(model, str) or not model or not isinstance(effort, str) or effort not in VALID_EFFORTS:
             raise ValueError("invalid provider model or effort")
+        if name == "gemini" and effort not in GEMINI_EFFORTS:
+            raise ValueError("invalid Gemini effort")
         parsed[name] = ProviderConfig(model=model, effort=effort)
     return parsed
 

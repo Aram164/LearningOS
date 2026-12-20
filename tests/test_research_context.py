@@ -25,6 +25,7 @@ from test_research_memory import (
     _setup_world,
 )
 
+from learning_os.adapters.obsidian_chat_gemini_read import ReadEndpoint
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.research_context import research_context
 from learning_os.domain.failures import OutOfScope, WriteRefused
@@ -753,6 +754,17 @@ def test_excluded_concepts_stay_unrequested_through_budget_overflow(world, monke
     assert answer["budget"]["overflow"] is True
     assert answer["concept_neighbourhood"] == {"requested": False}
     assert answer["budget"]["used_bytes"] == len(canonical_json_bytes(answer))
+
+
+def test_gemini_can_open_a_verified_page_from_real_research_context(indexed_world):
+    (indexed_world / "tools/los.py").symlink_to(ROOT / "tools/los.py")
+    endpoint = ReadEndpoint(indexed_world, "", "", "")
+    result = json.loads(endpoint.read({"operation": "research-context", "argument": QUERY}))
+    passage = result["primary_material_passages"]["items"][0]
+    material = passage["verified_material"]
+    assert material and endpoint.digests[material] == passage["sha256"]
+    page = endpoint.read({"operation": "material-span", "argument": material})
+    assert "Expected value weights outcomes by probabilities." in page
 
 
 def test_page_guide_is_ranked_scoped_and_budgeted(indexed_world):

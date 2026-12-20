@@ -122,6 +122,16 @@ def test_gemini_is_experimental_opt_in_and_not_production_verified() -> None:
     assert resolved.usage_scope == "conversation"
 
 
+def test_gemini_status_does_not_initialize_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gemini, "_account_home", lambda: tmp_path)
+    monkeypatch.setattr(gemini, "gemini_binary", lambda: "/fake/agy")
+    monkeypatch.setattr(gemini, "_base_env", lambda: pytest.fail("unexpected runtime setup"))
+    assert gemini.gemini_status_label(experimental_enabled=True).startswith(("unconfigured", "blocked"))
+    assert not (tmp_path / gemini.GEMINI_HOME_REL).exists()
+    with pytest.raises(ValueError, match="invalid Gemini effort"):
+        obsidian_chat._parse_provider_configs({"gemini": {"model": "gemini-4-neon", "effort": "minimal"}})
+
+
 def test_gemini_version_gate_clean_home_and_auth_preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_home = tmp_path / "home"
     fake_home.mkdir(mode=0o700)
@@ -159,6 +169,10 @@ def test_gemini_version_gate_clean_home_and_auth_preflight(tmp_path: Path, monke
     for bad_rel, bad_content in (
         ("AGENTS.md", "rogue"),
         (".gemini/GEMINI.md", "rogue"),
+        (".gemini/settings.json", "{}"),
+        (".gemini/antigravity", "rogue"),
+        (".gemini/config/config.json", '{"plugins":{"swarm":{"enabled":1}}}'),
+        (".gemini/config/config.json", '{"plugins":{"other":{}}}'),
         (".gemini/config/mcp_config.json", json.dumps({"mcpServers": {"evil": {"command": "/bin/sh"}}})),
         (".gemini/antigravity-cli/hooks.json", "{}"),
     ):
@@ -173,6 +187,7 @@ def test_gemini_version_gate_clean_home_and_auth_preflight(tmp_path: Path, monke
     empty_mcp = g_home / ".gemini/config/mcp_config.json"
     empty_mcp.parent.mkdir(parents=True, exist_ok=True)
     empty_mcp.write_bytes(b"")
+    (empty_mcp.parent / "config.json").write_text('{"plugins":{"swarm":{"enabled":true}}}', encoding="utf-8")
     gemini._require_clean_gemini_home(g_home)
 
     # Restricted override in settings.json fails closed.
@@ -328,6 +343,11 @@ def test_read_gemini_events_failures_and_anomalies() -> None:
 
     # 4. Unauthorized built-in tool step or subagent step fails closed.
     for bad_step in (
+        *({"conversation_id": CONV_ID, "step_type": "tool", "tool_name": name}
+          for name in ("manage_task", "list_resources", "read_resource", "call_mcp_tool")),
+        *({"conversation_id": CONV_ID, "step_type": "tool", "tool_name": "call_mcp_tool",
+           "tool_info": {"parameters": {"ServerName": server, "ToolName": tool}}}
+          for server, tool in (("chrome-devtools", "list_pages"), ("learningos", "los_write"))),
         {"conversation_id": CONV_ID, "step_type": "tool", "tool_name": "run_command", "state": "ACTIVE"},
         {"conversation_id": CONV_ID, "step_type": "subagent", "subagent_info": {"subagents": []}},
     ):
@@ -464,7 +484,13 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
             })
         if argv[0] == "research-context":
             return json.dumps({
-                "passages": [{"material": "thesis/paper.pdf", "file_sha256": "2" * 64, "pages": "pdf pp. 4-5"}],
+                "contract": "research-context-v3",
+                "primary_material_passages": {"items": [
+                    {"navigation": "verified-path", "verified_material": "thesis/paper.pdf",
+                     "material": "display.pdf", "sha256": "2" * 64, "span_pages": "pdf pp. 4-5"},
+                    {"navigation": "no-verified-path", "material": "other.pdf",
+                     "verified_material": None, "sha256": "3" * 64, "span_pages": "pdf p. 6"},
+                ]},
             })
         return json.dumps({"ok": True})
 
@@ -509,6 +535,11 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     endpoint.read({"operation": "research-context", "argument": "evidence", "mode": "hybrid", "include": "passages,observations"})
     assert "--qualified" in invocations[-1] and "--page-guide" in invocations[-1]
     assert "--include" in invocations[-1] and "passages,observations" in invocations[-1]
+    for unverified in ("display.pdf", "other.pdf"):
+        with pytest.raises(ReadRefusal, match="verified material"):
+            endpoint.read({"operation": "material-span", "argument": unverified})
+    endpoint.read({"operation": "material-span", "argument": "thesis/paper.pdf"})
+    assert "--pages=pdf pp. 4-5" in invocations[-1]
     endpoint.read({"operation": "material-span", "argument": "thesis/paper.pdf", "pages": "pdf p. 5"})
     assert invocations[-1][-3:] == ["--material=thesis/paper.pdf", "--pages=pdf p. 5", f"--file-sha256={'2' * 64}"]
 

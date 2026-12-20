@@ -76,15 +76,6 @@ _PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 _MAX_LINE = 8 * 1024 * 1024
 _VERSION_CACHE: dict[tuple[str, int, int], str] = {}
 
-#: Exact tool names observed on ``agy 1.6.1`` with ``excludeDefaultComponents: true`` and
-#: ``tools: [finish]``. Any other tool step marks the turn compromised and fails closed.
-_ALLOWED_EVENT_TOOLS = frozenset({
-    "call_mcp_tool",
-    "finish",
-    "list_resources",
-    "read_resource",
-    "manage_task",
-})
 _OPERATION_ACTIVITY = {
     "bootstrap": "reading LearningOS records",
     "inspect": "reading LearningOS records",
@@ -97,7 +88,7 @@ _OPERATION_ACTIVITY = {
 }
 _DISALLOWED_HOME_ENTRIES = (".agents", "AGENTS.md", "GEMINI.md", ".env")
 _DISALLOWED_GEMINI_DIR_ENTRIES = (
-    ".env", "AGENTS.md", "GEMINI.md", "agents", "extensions", "hooks", "hooks.json",
+    ".env", "AGENTS.md", "GEMINI.md", "antigravity", "settings.json", "agents", "extensions", "hooks", "hooks.json",
     "mcp_config.json", "plugins", "policies", "rules", "skills",
 )
 _DISALLOWED_CONFIG_ENTRIES = (
@@ -212,6 +203,21 @@ def gemini_auth_status(binary: str, env: dict[str, str]) -> tuple[bool, str]:
     return False, "not signed in"
 
 
+def _read_runtime_config(path: Path, *, allow_empty: bool = False) -> object:
+    """Bound reads of agy-owned config files, which may be created with mode 0644."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("invalid config file")
+        with path.open("rb") as stream:
+            raw = stream.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("oversized config")
+        return {} if allow_empty and not raw.strip() else loads_strict(raw)
+    except (OSError, ValueError) as exc:
+        raise ProviderConfigError(f"Gemini's dedicated {path.name} could not be verified.") from exc
+
+
 def _require_clean_gemini_home(home: Path) -> None:
     """Fail closed if user-supplied customizations or overrides exist inside the dedicated Gemini home."""
     for name in _DISALLOWED_HOME_ENTRIES:
@@ -237,28 +243,23 @@ def _require_clean_gemini_home(home: Path) -> None:
             path = cfg_dir / name
             if path.exists() or path.is_symlink():
                 raise ProviderConfigError("Gemini's dedicated chat home contains unexpected customization files.")
-        # agy 1.6.1 touches an empty 0-byte mcp_config.json on first start; refuse any configured server.
+        # agy 1.6.1 creates this default on first use. Reject custom plugin policy.
+        config_path = cfg_dir / "config.json"
+        if config_path.exists() or config_path.is_symlink():
+            config = _read_runtime_config(config_path)
+            if config != {}:
+                # JSON true and the number 1 compare equal in Python.
+                if (
+                    not isinstance(config, dict)
+                    or config != {"plugins": {"swarm": {"enabled": True}}}
+                    or config["plugins"]["swarm"]["enabled"] is not True
+                ):
+                    raise ProviderConfigError("Gemini's dedicated config.json contains unexpected customization.")
+        # agy 1.6.1 touches an empty 0-byte mcp_config.json on first start.
         mcp_cfg = cfg_dir / "mcp_config.json"
         if mcp_cfg.exists() or mcp_cfg.is_symlink():
-            try:
-                info = mcp_cfg.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                    raise ProviderConfigError("Gemini's dedicated mcp_config.json must be an owned regular file.")
-                raw_mcp = mcp_cfg.read_bytes()
-            except ProviderConfigError:
-                raise
-            except OSError as exc:
-                raise ProviderConfigError("Gemini's dedicated mcp_config.json could not be verified.") from exc
-            if raw_mcp.strip():
-                try:
-                    parsed_mcp = json.loads(raw_mcp.decode("utf-8"))
-                except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-                    raise ProviderConfigError("Gemini's dedicated mcp_config.json contains unexpected configuration.") from exc
-                servers = parsed_mcp.get("mcpServers") if isinstance(parsed_mcp, dict) else None
-                if not isinstance(parsed_mcp, dict) or (set(parsed_mcp) - {"mcpServers"}) or (
-                    servers is not None and servers != {}
-                ):
-                    raise ProviderConfigError("Gemini's dedicated chat home contains unexpected MCP servers.")
+            if _read_runtime_config(mcp_cfg, allow_empty=True) not in ({}, {"mcpServers": {}}):
+                raise ProviderConfigError("Gemini's dedicated chat home contains unexpected MCP servers.")
     cli_dir = dot_gemini / "antigravity-cli"
     if cli_dir.is_symlink():
         raise ProviderConfigError("Gemini's dedicated chat home must not symlink antigravity-cli.")
@@ -273,7 +274,7 @@ def _require_clean_gemini_home(home: Path) -> None:
                 info = settings_path.lstat()
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
                     raise ProviderConfigError("Gemini's dedicated settings.json must be an owner-only regular file.")
-                active = json.loads(read_verified_private_file(settings_path))
+                active = loads_strict(read_verified_private_file(settings_path))
             except ProviderConfigError:
                 raise
             except (OSError, ValueError, RecursionError) as exc:
@@ -603,25 +604,30 @@ def gemini_request_failure(tail: bytes) -> GeminiFailure:
     return _HTTP_FAILURES.get((code, status), GeminiFailure.REQUEST)
 
 
-def _gemini_progress(step: dict[str, object]) -> None:
-    """Report one fixed activity label per ``call_mcp_tool`` step; never raw provider text."""
-    if step.get("step_type") != "tool" or step.get("state") != "ACTIVE":
-        return
+def _accept_tool_step(step: dict[str, object]) -> bool:
+    """Only finish and the scoped LearningOS worker are allowed by the study prompt."""
     tool_name = step.get("tool_name")
     if tool_name == "finish":
-        return
+        return True
     if tool_name != "call_mcp_tool":
-        return
+        return False
     tool_info = step.get("tool_info")
     params = tool_info.get("parameters") if isinstance(tool_info, dict) else None
-    if isinstance(params, dict) and params.get("ToolName") not in (None, GEMINI_READ_TOOL):
-        return
-    arguments = params.get("Arguments") if isinstance(params, dict) else None
+    if (
+        not isinstance(params, dict)
+        or params.get("ServerName") != "learningos"
+        or params.get("ToolName") != GEMINI_READ_TOOL
+    ):
+        return False
+    if step.get("state") != "ACTIVE":
+        return True
+    arguments = params.get("Arguments")
     operation = arguments.get("operation") if isinstance(arguments, dict) else None
     if isinstance(operation, str):
         note_progress(_OPERATION_ACTIVITY.get(operation, "reading LearningOS records"))
     else:
         note_progress("reading LearningOS records")
+    return True
 
 
 def read_gemini_events(
@@ -667,15 +673,10 @@ def read_gemini_events(
                 invalid = True
                 on_session(conv_id)
                 return
-            if "subagent_info" in step:
+            if "subagent_info" in step or step.get("step_type") == "subagent":
                 unauthorized_tool = True
-                return
-            if step.get("step_type") == "tool":
-                tool_name = step.get("tool_name")
-                if not isinstance(tool_name, str) or tool_name not in _ALLOWED_EVENT_TOOLS:
-                    unauthorized_tool = True
-                else:
-                    _gemini_progress(step)
+            elif step.get("step_type") == "tool" and not _accept_tool_step(step):
+                unauthorized_tool = True
             return
         if kind == "result":
             res = event.get("result")
@@ -738,6 +739,8 @@ def gemini_status_label(*, experimental_enabled: bool) -> str:
     binary = gemini_binary()
     if binary is None:
         return "unconfigured (Antigravity CLI `agy` not found)"
+    if not (_account_home() / GEMINI_HOME_REL).exists():
+        return f"unconfigured (run `HOME=~/{GEMINI_HOME_REL} agy login`)"
     try:
         env = _base_env()
         _require_clean_gemini_home(Path(env["HOME"]))

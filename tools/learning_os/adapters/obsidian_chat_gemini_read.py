@@ -128,6 +128,8 @@ class ReadEndpoint:
             and isinstance(digest, str)
             and _SHA256_RE.fullmatch(digest) is not None
         ):
+            if self.digests.get(material) != digest:
+                self.lookups.pop(material, None)
             self.digests[material] = digest
             if isinstance(pages, str) and _PAGES_RE.fullmatch(pages.strip()):
                 self.lookups[material] = (pages.strip(), digest)
@@ -136,17 +138,19 @@ class ReadEndpoint:
         """Record verified material paths and digests returned by Core reads in this turn."""
         if not isinstance(payload, dict):
             return
-        for key in ("hits", "passages"):
-            rows = payload.get(key)
-            if not isinstance(rows, list):
-                continue
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                ref = row.get("material_reference")
+        hits = payload.get("hits")
+        if isinstance(hits, list):
+            for hit in hits:
+                ref = hit.get("material_reference") if isinstance(hit, dict) else None
                 if isinstance(ref, dict):
                     self._record_material(ref.get("material"), ref.get("file_sha256"), ref.get("pages"))
-                self._record_material(row.get("material"), row.get("file_sha256"), row.get("pages"))
+        # research-context-v3 distinguishes display paths from verified PDF paths.
+        primary = payload.get("primary_material_passages")
+        items = primary.get("items") if isinstance(primary, dict) else None
+        if payload.get("contract") == "research-context-v3" and isinstance(items, list):
+            for row in items:
+                if isinstance(row, dict) and row.get("navigation") == "verified-path":
+                    self._record_material(row.get("verified_material"), row.get("sha256"), row.get("span_pages"))
 
     def _invoke(self, args: list[str]) -> str:
         cmd = [sys.executable, "-B", str(self.root / "tools/los.py"), "--root", str(self.root), *args]
@@ -286,7 +290,7 @@ class ReadEndpoint:
                 argument,
             ])
             try:
-                self._harvest_material_refs(json.loads(response))
+                self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
             except ValueError:
                 pass
             return response
@@ -297,7 +301,7 @@ class ReadEndpoint:
             query_args.extend(("--module", self.module))
         response = self._invoke(["material-search", "--compact", "--limit", "5", *query_args, "--", argument])
         try:
-            self._harvest_material_refs(json.loads(response))
+            self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
         except ValueError:
             pass
         return response
