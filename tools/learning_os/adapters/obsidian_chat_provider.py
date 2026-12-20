@@ -470,6 +470,8 @@ def read_jsonl_events(
 
     def deliver(line: bytes) -> None:
         nonlocal intact
+        if len(line) > max_line:
+            raise subprocess.TimeoutExpired(provider, timeout)
         try:
             event = loads_strict(line)
         except ValueError:

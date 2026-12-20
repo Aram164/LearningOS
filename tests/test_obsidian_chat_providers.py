@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,6 +49,21 @@ from learning_os.adapters.obsidian_chat_provider import (
 CHAT_ID = "182dae00-bb5d-4c79-8a22-f09918f1613f"
 NONCE = "n" * 43
 SCOPE = Scope("stage", "module-demo", "unit-demo-l01", "stage-demo", "working-note")
+
+
+def test_event_line_limit_applies_before_delivery_even_with_newline() -> None:
+    valid = b'{"a":1}'
+    oversized = b'{"a":22}'
+    seen: list[dict[str, object]] = []
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb") as stream:
+        with os.fdopen(writer, "wb") as source:
+            source.write(valid + b"\n" + oversized + b"\n")
+        with pytest.raises(subprocess.TimeoutExpired):
+            obsidian_chat_provider.read_jsonl_events(
+                stream, time.monotonic() + 5, seen.append, provider="claude", max_line=len(valid),
+            )
+    assert seen == [{"a": 1}]
 
 
 def _request(root: Path, message: str, *, resume: bool = False, chat_id: str = CHAT_ID) -> ChatRequest:
