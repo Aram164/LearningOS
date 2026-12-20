@@ -1,0 +1,368 @@
+"""Read-only stdio MCP endpoint for the confined Gemini chat provider."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import IO
+
+TOOL_NAME = "los_read"
+DESCRIPTION = (
+    "Read scoped LearningOS academic evidence. Operations: bootstrap (session overview), "
+    "inspect (current scope or canonical record id), material-search (lexical/hybrid search), "
+    "material-span (extract verified PDF pages from a material returned this turn), "
+    "research-context (qualified scoped research & passages with page guide), "
+    "research-inspect (compact observation by obs-... id), note-read (bounded canonical note/seed), "
+    "and proposal-schema (allowed write capability schema)."
+)
+OPERATIONS = (
+    "bootstrap",
+    "inspect",
+    "material-search",
+    "material-span",
+    "research-context",
+    "research-inspect",
+    "note-read",
+    "proposal-schema",
+)
+INPUT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        "operation": {"type": "string", "enum": list(OPERATIONS)},
+        "argument": {"type": "string", "maxLength": 500},
+        "mode": {"type": "string", "enum": ["lexical", "hybrid"]},
+        "pages": {"type": "string", "maxLength": 64},
+        "layout": {"type": "boolean"},
+        "include": {"type": "string", "maxLength": 64},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
+    },
+    "required": ["operation"],
+    "additionalProperties": False,
+}
+_ALLOWED_ARG_KEYS = frozenset({"operation", "argument", "mode", "pages", "layout", "include", "offset"})
+_ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
+_MAX_MESSAGE = 16_384
+_MAX_REPLY = 65_536
+_MAX_READS = 24
+_NOTE_READ_LIMIT = 12_000
+_RESEARCH_BUDGET_CHARS = 8_000
+_ALLOWED_PROPOSALS = frozenset({
+    "stage.progress.update",
+    "learner.stage-result.append",
+    "stage.note.write",
+    "research.capture",
+    "note.create",
+    "module.attempt.record",
+    "module.status.update",
+    "module.sitting.update",
+    "program.semester.update",
+    "workspace.next-action.update",
+})
+_INSPECT_ID_RE = re.compile(
+    r"^(?:module|unit|stage|workspace|note|concept|seed|ex|exercise|source|program|project|collection|detour)"
+    r"-[a-z0-9][a-z0-9-]{0,120}$"
+)
+_NOTE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_OBS_ID_RE = re.compile(r"^obs-[a-f0-9]{24}$")
+_PAGES_RE = re.compile(r"^pdf pp?\. \d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*$")
+_SHA256_RE = re.compile(r"^(?:sha256:)?[a-f0-9]{64}$")
+
+
+class ReadRefusal(Exception):
+    """A malformed, out-of-scope, or over-budget read request."""
+
+
+def _loads_no_duplicates(raw: bytes) -> object:
+    def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        out: dict[str, object] = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"duplicate JSON object key: {key!r}")
+            out[key] = value
+        return out
+
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+
+
+def _validate_include(raw: object) -> str | None:
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str) or len(raw) > 64:
+        raise ReadRefusal("include must be a comma-separated subset of passages,observations,claims,concepts.")
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts or any(part not in _ALLOWED_INCLUDES for part in parts):
+        raise ReadRefusal("include must name only passages, observations, claims, or concepts.")
+    return ",".join(dict.fromkeys(parts))
+
+
+class ReadEndpoint:
+    """Invoke fixed Core read commands for one controller-verified turn scope."""
+
+    def __init__(
+        self,
+        root: Path,
+        module_id: str,
+        unit_id: str,
+        workspace_id: str,
+        stage_id: str = "",
+        has_research: bool | None = None,
+    ) -> None:
+        self.root = root
+        self.module = module_id
+        self.unit = unit_id
+        self.workspace = workspace_id
+        self.stage = stage_id
+        self.has_research = bool(workspace_id) if has_research is None else has_research
+        self.remaining = _MAX_READS
+        self.lookups: dict[str, tuple[str, str]] = {}
+        self.digests: dict[str, str] = {}
+
+    def _record_material(self, material: object, digest: object, pages: object) -> None:
+        if (
+            isinstance(material, str)
+            and material
+            and "\0" not in material
+            and isinstance(digest, str)
+            and _SHA256_RE.fullmatch(digest) is not None
+        ):
+            if self.digests.get(material) != digest:
+                self.lookups.pop(material, None)
+            self.digests[material] = digest
+            if isinstance(pages, str) and _PAGES_RE.fullmatch(pages.strip()):
+                self.lookups[material] = (pages.strip(), digest)
+
+    def _harvest_material_refs(self, payload: object) -> None:
+        """Record verified material paths and digests returned by Core reads in this turn."""
+        if not isinstance(payload, dict):
+            return
+        hits = payload.get("hits")
+        if isinstance(hits, list):
+            for hit in hits:
+                ref = hit.get("material_reference") if isinstance(hit, dict) else None
+                if isinstance(ref, dict):
+                    self._record_material(ref.get("material"), ref.get("file_sha256"), ref.get("pages"))
+        # research-context-v3 distinguishes display paths from verified PDF paths.
+        primary = payload.get("primary_material_passages")
+        items = primary.get("items") if isinstance(primary, dict) else None
+        if payload.get("contract") == "research-context-v3" and isinstance(items, list):
+            for row in items:
+                if isinstance(row, dict) and row.get("navigation") == "verified-path":
+                    self._record_material(row.get("verified_material"), row.get("sha256"), row.get("span_pages"))
+
+    def _invoke(self, args: list[str]) -> str:
+        cmd = [sys.executable, "-B", str(self.root / "tools/los.py"), "--root", str(self.root), *args]
+        try:
+            completed = subprocess.run(
+                cmd,
+                cwd=self.root,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ReadRefusal("The LearningOS read timed out.") from exc
+        except OSError as exc:
+            raise ReadRefusal("The LearningOS read could not start.") from exc
+        if completed.returncode != 0:
+            raise ReadRefusal("The scoped LearningOS read was refused.")
+        if len(completed.stdout) > _MAX_REPLY:
+            raise ReadRefusal("The LearningOS read exceeded the bounded reply limit. Narrow the query or range.")
+        return completed.stdout.decode("utf-8", errors="replace")
+
+    def read(self, arguments: object) -> str:
+        if not isinstance(arguments, dict) or set(arguments) - _ALLOWED_ARG_KEYS:
+            raise ReadRefusal("Expected operation with only declared optional parameters.")
+        operation = arguments.get("operation")
+        argument = arguments.get("argument", "")
+        mode = arguments.get("mode", "lexical")
+        pages = arguments.get("pages")
+        layout = arguments.get("layout", False)
+        include = arguments.get("include")
+        offset = arguments.get("offset", 0)
+
+        if operation not in OPERATIONS or mode not in ("lexical", "hybrid"):
+            raise ReadRefusal("Unknown read operation or retrieval mode.")
+        if not isinstance(argument, str) or len(argument) > 500 or "\0" in argument:
+            raise ReadRefusal("Expected a text argument of at most 500 characters.")
+        if type(layout) is not bool:
+            raise ReadRefusal("layout must be a boolean.")
+        if type(offset) is not int or offset < 0 or offset > 500_000:
+            raise ReadRefusal("offset must be an integer between 0 and 500000.")
+        if pages is not None and (not isinstance(pages, str) or len(pages) > 64 or not _PAGES_RE.fullmatch(pages.strip())):
+            raise ReadRefusal('pages must match "pdf p. N" or "pdf pp. A-B".')
+        if self.remaining <= 0:
+            raise ReadRefusal("Read limit reached for this turn.")
+        self.remaining -= 1
+
+        if operation == "bootstrap":
+            if argument or pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("bootstrap takes no arguments.")
+            return self._invoke(["bootstrap", "--brief", "--json"])
+
+        if operation == "inspect":
+            if pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("inspect accepts only an optional canonical record id.")
+            if argument:
+                if not _INSPECT_ID_RE.fullmatch(argument):
+                    raise ReadRefusal("Expected a valid LearningOS record id for inspect.")
+                target = argument
+            else:
+                target = self.stage or self.unit or self.workspace or self.module
+                if not target:
+                    raise ReadRefusal("No curriculum or workspace scope is active; use bootstrap or pass a record id.")
+            return self._invoke(["inspect", "--json", "--", target])
+
+        if operation == "proposal-schema":
+            if argument not in _ALLOWED_PROPOSALS or pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("Unknown chat proposal capability.")
+            return (
+                self.root / "tools/learning_os/adapters/obsidian_chat_proposals" / f"{argument}.schema.json"
+            ).read_text(encoding="utf-8")
+
+        if operation == "note-read":
+            if not _NOTE_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None:
+                raise ReadRefusal("Expected a valid note or Garden seed id for note-read.")
+            cmd = ["note-read", "--json", "--limit", str(_NOTE_READ_LIMIT)]
+            if offset:
+                cmd.extend(["--offset", str(offset)])
+            cmd.extend(["--", argument])
+            return self._invoke(cmd)
+
+        if operation == "research-inspect":
+            if not self.has_research or not _OBS_ID_RE.fullmatch(argument) or pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("Expected an observation id within the current research workspace.")
+            return self._invoke(["research-inspect", "--compact", "--json", "--", argument])
+
+        if operation == "material-span":
+            if include is not None or offset != 0:
+                raise ReadRefusal("material-span does not accept include or offset.")
+            digest = self.digests.get(argument)
+            if digest is None:
+                raise ReadRefusal("Use a verified material path returned by this turn's material-search or research-context.")
+            if pages is not None:
+                selected_pages = pages.strip()
+            else:
+                locator = self.lookups.get(argument)
+                if locator is None:
+                    raise ReadRefusal('Specify pages (for example "pdf p. 1") for this material.')
+                selected_pages = locator[0]
+            cmd = [
+                "material-span",
+                "--compact",
+                "--extract",
+                f"--material={argument}",
+                f"--pages={selected_pages}",
+                f"--file-sha256={digest}",
+            ]
+            if layout:
+                cmd.append("--layout")
+            return self._invoke(cmd)
+
+        if not argument.strip():
+            raise ReadRefusal("A search query is required.")
+        if pages is not None or layout or offset != 0:
+            raise ReadRefusal(f"{operation} does not accept pages, layout, or offset.")
+
+        query_args = ["--mode", str(mode)]
+        if self.unit:
+            query_args.extend(("--unit", self.unit))
+
+        if operation == "research-context":
+            if self.module and not self.unit and not self.workspace:
+                raise ReadRefusal("Research context cannot narrow primary passages to a module. Use material-search.")
+            if self.workspace:
+                query_args.extend(("--workspace", self.workspace))
+            validated_include = _validate_include(include)
+            if validated_include is not None:
+                query_args.extend(("--include", validated_include))
+            response = self._invoke([
+                "research-context",
+                "--qualified",
+                "--page-guide",
+                "--budget-chars",
+                str(_RESEARCH_BUDGET_CHARS),
+                *query_args,
+                "--",
+                argument,
+            ])
+            try:
+                self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
+            except ValueError:
+                pass
+            return response
+
+        if include is not None:
+            raise ReadRefusal("material-search does not accept include.")
+        if self.module and not self.unit:
+            query_args.extend(("--module", self.module))
+        response = self._invoke(["material-search", "--compact", "--limit", "5", *query_args, "--", argument])
+        try:
+            self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
+        except ValueError:
+            pass
+        return response
+
+    def dispatch(self, method: object, params: object) -> dict[str, object]:
+        if method == "initialize":
+            protocol = "2024-11-05"
+            if isinstance(params, dict) and isinstance(params.get("protocolVersion"), str):
+                protocol = params["protocolVersion"]
+            return {
+                "protocolVersion": protocol,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "learningos", "version": "1"},
+            }
+        if method == "ping":
+            return {}
+        if method == "tools/list":
+            return {"tools": [{"name": TOOL_NAME, "description": DESCRIPTION, "inputSchema": INPUT_SCHEMA}]}
+        if method != "tools/call" or not isinstance(params, dict) or params.get("name") != TOOL_NAME:
+            raise ReadRefusal("Unknown endpoint method or tool.")
+        try:
+            text = self.read(params.get("arguments"))
+            is_error = False
+        except ReadRefusal as exc:
+            text, is_error = str(exc), True
+        except (OSError, ValueError):
+            text, is_error = "The trusted read could not be completed.", True
+        return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+def serve(endpoint: ReadEndpoint, stdin: IO[bytes], stdout: IO[str]) -> None:
+    while line := stdin.readline(_MAX_MESSAGE + 1):
+        if len(line) > _MAX_MESSAGE or not line.endswith(b"\n"):
+            return
+        try:
+            request = _loads_no_duplicates(line)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
+            return
+        if "id" not in request:
+            continue
+        reply: dict[str, object] = {"jsonrpc": "2.0", "id": request["id"]}
+        try:
+            reply["result"] = endpoint.dispatch(request.get("method"), request.get("params"))
+        except ReadRefusal:
+            reply["error"] = {"code": -32601, "message": "Unsupported method"}
+        print(json.dumps(reply, ensure_ascii=False), file=stdout, flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (5, 6, 7):
+        raise SystemExit(2)
+    core_root = Path(sys.argv[1])
+    module_id, unit_id, workspace_id = sys.argv[2], sys.argv[3], sys.argv[4]
+    stage_id = sys.argv[5] if len(sys.argv) >= 6 else ""
+    has_research_arg: bool | None = None
+    if len(sys.argv) == 7:
+        has_research_arg = sys.argv[6] == "1"
+    serve(
+        ReadEndpoint(core_root, module_id, unit_id, workspace_id, stage_id, has_research=has_research_arg),
+        sys.stdin.buffer,
+        sys.stdout,
+    )

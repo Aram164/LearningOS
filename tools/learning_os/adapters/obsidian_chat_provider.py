@@ -32,6 +32,7 @@ VALID_EFFORTS = _EFFORTS
 DEFAULT_PROVIDER = "codex"
 SUPPORTED_PROVIDERS = frozenset({"codex", "claude", "gemini"})
 VERIFIED_PROVIDERS: frozenset[str] = frozenset({"codex", "claude"})
+EXPERIMENTAL_PROVIDERS: frozenset[str] = frozenset({"gemini"})
 
 
 #: Usage the provider reported for the turn just read, if any (U5, C-04). For Codex
@@ -623,14 +624,16 @@ def register_provider(provider: ChatProvider) -> None:
     _PROVIDERS.setdefault(provider.name, provider)
 
 
-def get_provider(name: str) -> ChatProvider:
-    """Resolve a verified chat provider by name."""
+def get_provider(name: str, *, allow_experimental: bool = False) -> ChatProvider:
+    """Resolve a verified (or explicitly opted-in experimental) chat provider by name."""
     normalized = name.strip().casefold()
     if normalized not in SUPPORTED_PROVIDERS:
         raise ProviderConfigError(
             f"Unknown chat provider {name!r}. Choose codex, claude, or gemini."
         )
-    if normalized not in VERIFIED_PROVIDERS:
+    if normalized not in VERIFIED_PROVIDERS and not (
+        allow_experimental and normalized in EXPERIMENTAL_PROVIDERS
+    ):
         raise ProviderConfigError(f"{normalized.capitalize()} is not verified for this chat yet.")
     provider = _PROVIDERS.get(normalized)
     if provider is None:
@@ -638,10 +641,14 @@ def get_provider(name: str) -> ChatProvider:
     return provider
 
 
-def lookup_registered_provider(name: str) -> ChatProvider | None:
-    """Return the registered verified provider for ``name``, or ``None``."""
+def lookup_registered_provider(
+    name: str, *, allow_experimental: bool = False,
+) -> ChatProvider | None:
+    """Return the registered verified (or opted-in experimental) provider for ``name``, or ``None``."""
     normalized = name.strip().casefold()
-    if normalized not in VERIFIED_PROVIDERS:
+    if normalized not in VERIFIED_PROVIDERS and not (
+        allow_experimental and normalized in EXPERIMENTAL_PROVIDERS
+    ):
         return None
     return _PROVIDERS.get(normalized)
 

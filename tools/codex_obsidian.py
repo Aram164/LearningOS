@@ -103,7 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         if sandbox_markers_present(dict(os.environ)):
             raise ChatRefusal("The chat controller must run outside the model sandbox.")
         chat_config = load_chat_config(chat_state_dir())
-        provider = get_provider(chat_config.provider)
+        provider = get_provider(
+            chat_config.provider, allow_experimental=chat_config.experimental_gemini,
+        )
     except (ChatRefusal, ProviderConfigError, ValueError, OSError) as exc:
         print(f"LearningOS: {exc}", file=sys.stderr)
         return 2

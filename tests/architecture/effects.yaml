@@ -71,6 +71,20 @@
   witness: external
   contract: "Phase A, learningos-chat/1: model output carries no write authority."
 
+"tools/learning_os/adapters/obsidian_chat_gemini_read.py":
+  effect: operational
+  destinations: ["<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "Spawns bounded read-only Core CLI subprocesses inside the Seatbelt-confined Gemini MCP worker; writes no file itself."
+  witness: external
+  contract: "learningos-chat/1: model output carries no write authority."
+
+"tools/learning_os/adapters/obsidian_chat_provider_gemini.py":
+  effect: operational
+  destinations: ["~/.local/state/learningos/chat-runtimes/gemini/**", "<TMPDIR>/**"]
+  reason: "Keeps the Gemini chat's private Antigravity CLI home and prepares each turn's ephemeral workspace and typed Seatbelt read worker profile."
+  witness: external
+  contract: "learningos-chat/1: model output carries no write authority."
+
 "tools/learning_os/adapters/obsidian_chat_research.py":
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]

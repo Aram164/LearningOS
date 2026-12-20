@@ -1,0 +1,744 @@
+"""Focused contract, parser, confinement, and controller tests for the Gemini (agy) provider."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from repo_builders import add_curriculum
+
+from learning_os.adapters import obsidian_chat
+from learning_os.adapters import obsidian_chat_provider_gemini as gemini
+from learning_os.adapters.obsidian_chat import (
+    ChatContext,
+    ChatRequest,
+    handle_chat,
+    load_chat_config,
+)
+from learning_os.adapters.obsidian_chat_gemini_read import ReadEndpoint, ReadRefusal, serve
+from learning_os.adapters.obsidian_chat_provider import (
+    EXPERIMENTAL_PROVIDERS,
+    TURN_COMPLETED,
+    TURN_OUTCOME,
+    TURN_PROGRESS,
+    TURN_USAGE,
+    VERIFIED_PROVIDERS,
+    ProviderConfig,
+    ProviderConfigError,
+    get_provider,
+)
+from learning_os.adapters.obsidian_chat_provider_gemini import (
+    DEFAULT_GEMINI_CONFIG,
+    GEMINI_PROVIDER,
+    endpoint_profile,
+    gemini_argv,
+    gemini_version,
+    read_gemini_events,
+)
+
+CONV_ID = "9f08d373-a47e-4f9b-912a-f4291d0db4a9"
+OTHER_CONV_ID = "11111111-2222-4333-8444-555555555555"
+CHAT_ID = "282dae00-bb5d-4c79-8a22-f09918f1613f"
+NONCE = "g" * 43
+SCHEMA = Path(__file__).resolve().parents[1] / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
+
+
+def _request(
+    root: Path,
+    message: str,
+    *,
+    resume: bool = False,
+    chat_id: str = CHAT_ID,
+    active_file_path: str | None = None,
+    active_file_text: str | None = None,
+    selection: str | None = None,
+) -> ChatRequest:
+    return ChatRequest(
+        chat_id,
+        resume,
+        NONCE,
+        message,
+        ChatContext(root.resolve(), active_file_path, active_file_text, selection, None),
+    )
+
+
+def _setup_world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+    add_curriculum(mini_repo)
+    root = mini_repo.resolve()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", "baseline"], check=True)
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    fake_home = tmp_path / "account-home"
+    fake_home.mkdir(mode=0o700)
+    monkeypatch.setattr(gemini, "_account_home", lambda: fake_home)
+    return root, state, fake_home
+
+
+def _feed_events(lines: list[bytes | str | dict[str, object]]) -> tuple[str, list[object], str | None, dict[str, int] | None, list[str]]:
+    payload = b"".join(
+        (item if isinstance(item, bytes) else (item if isinstance(item, str) else json.dumps(item)).encode("utf-8"))
+        + (b"" if isinstance(item, bytes) and item.endswith(b"\n") else b"\n")
+        for item in lines
+    )
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(write_fd, "wb") as writer:
+        writer.write(payload)
+    seen: list[object] = []
+    progress: list[str] = []
+    u_tok = TURN_USAGE.set(None)
+    o_tok = TURN_OUTCOME.set(None)
+    p_tok = TURN_PROGRESS.set(progress.append)
+    try:
+        with os.fdopen(read_fd, "rb", buffering=0) as reader:
+            answer = read_gemini_events(reader, time.monotonic() + 5, seen.append)
+        return answer, seen, TURN_OUTCOME.get(), TURN_USAGE.get(), progress
+    finally:
+        TURN_PROGRESS.reset(p_tok)
+        TURN_OUTCOME.reset(o_tok)
+        TURN_USAGE.reset(u_tok)
+
+
+def test_gemini_is_experimental_opt_in_and_not_production_verified() -> None:
+    assert "gemini" not in VERIFIED_PROVIDERS
+    assert "gemini" in EXPERIMENTAL_PROVIDERS
+    with pytest.raises(ProviderConfigError, match="Gemini is not verified for this chat yet\\."):
+        get_provider("gemini")
+    resolved = get_provider("gemini", allow_experimental=True)
+    assert resolved is GEMINI_PROVIDER
+    assert resolved.usage_scope == "conversation"
+
+
+def test_gemini_status_does_not_initialize_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gemini, "_account_home", lambda: tmp_path)
+    monkeypatch.setattr(gemini, "gemini_binary", lambda: "/fake/agy")
+    monkeypatch.setattr(gemini, "_base_env", lambda: pytest.fail("unexpected runtime setup"))
+    assert gemini.gemini_status_label(experimental_enabled=True).startswith(("unconfigured", "blocked"))
+    assert not (tmp_path / gemini.GEMINI_HOME_REL).exists()
+    with pytest.raises(ValueError, match="invalid Gemini effort"):
+        obsidian_chat._parse_provider_configs({"gemini": {"model": "gemini-4-neon", "effort": "minimal"}})
+
+
+def test_gemini_version_gate_clean_home_and_auth_preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(mode=0o700)
+    monkeypatch.setattr(gemini, "_account_home", lambda: fake_home)
+    gemini._VERSION_CACHE.clear()
+
+    def _make_fake_agy(name: str, version_text: str, auth_rc: int) -> Path:
+        script = tmp_path / name
+        script.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            f"if '--version' in sys.argv: print({version_text!r}); sys.exit(0)\n"
+            f"if 'login' in sys.argv: sys.exit({auth_rc})\n"
+            "sys.exit(1)\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o700)
+        return script
+
+    good = _make_fake_agy("agy-good", "1.6.1", 0)
+    env = gemini.gemini_env(str(good))
+    assert env["HOME"] == str(fake_home / gemini.GEMINI_HOME_REL)
+    assert gemini_version(str(good), env) == "1.6.1"
+
+    bad_ver = _make_fake_agy("agy-bad-ver", "1.5.30", 0)
+    with pytest.raises(ProviderConfigError, match="1.5.30 is not verified"):
+        gemini.gemini_env(str(bad_ver))
+
+    unsigned = _make_fake_agy("agy-unsigned", "1.6.1", 1)
+    with pytest.raises(ProviderConfigError, match="needs Google sign-in"):
+        gemini.gemini_env(str(unsigned))
+
+    # Rogue files in the dedicated Gemini home fail closed before launch.
+    g_home = fake_home / gemini.GEMINI_HOME_REL
+    for bad_rel, bad_content in (
+        ("AGENTS.md", "rogue"),
+        (".gemini/GEMINI.md", "rogue"),
+        (".gemini/settings.json", "{}"),
+        (".gemini/antigravity", "rogue"),
+        (".gemini/config/config.json", '{"plugins":{"swarm":{"enabled":1}}}'),
+        (".gemini/config/config.json", '{"plugins":{"other":{}}}'),
+        (".gemini/config/mcp_config.json", json.dumps({"mcpServers": {"evil": {"command": "/bin/sh"}}})),
+        (".gemini/antigravity-cli/hooks.json", "{}"),
+    ):
+        bad_path = g_home / bad_rel
+        bad_path.parent.mkdir(parents=True, exist_ok=True)
+        bad_path.write_text(bad_content, encoding="utf-8")
+        with pytest.raises(ProviderConfigError, match="unexpected"):
+            gemini._require_clean_gemini_home(g_home)
+        bad_path.unlink()
+
+    # Empty 0-byte mcp_config.json created by agy 1.6.1 itself is accepted.
+    empty_mcp = g_home / ".gemini/config/mcp_config.json"
+    empty_mcp.parent.mkdir(parents=True, exist_ok=True)
+    empty_mcp.write_bytes(b"")
+    (empty_mcp.parent / "config.json").write_text('{"plugins":{"swarm":{"enabled":true}}}', encoding="utf-8")
+    gemini._require_clean_gemini_home(g_home)
+
+    # Restricted override in settings.json fails closed.
+    settings_path = g_home / ".gemini/antigravity-cli/settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps({"modelProvider": "gemini"}), encoding="utf-8")
+    settings_path.chmod(0o600)
+    with pytest.raises(ProviderConfigError, match="restricted policy or provider overrides"):
+        gemini._require_clean_gemini_home(g_home)
+    # Benign UI setting (mode 0600) is accepted.
+    settings_path.write_text(json.dumps({"colorScheme": "dark"}), encoding="utf-8")
+    gemini._require_clean_gemini_home(g_home)
+
+
+def test_gemini_argv_contract_and_refusals(tmp_path: Path) -> None:
+    scratch = tmp_path / "los-g-demo"
+    ws = scratch / "workspace"
+    (ws / ".agents/agents/learningos").mkdir(parents=True)
+    (ws / ".agents/mcp_config.json").write_text("{}", encoding="utf-8")
+    (ws / ".agents/agents/learningos/agent.md").write_text("---\nname: learningos\n---\nPrompt\n", encoding="utf-8")
+    fake_bin = tmp_path / "agy"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(0o700)
+
+    argv = gemini_argv(
+        str(fake_bin), tmp_path, None, SCHEMA, web=False,
+        config=DEFAULT_GEMINI_CONFIG, turn_scratch=scratch,
+    )
+    assert argv[:3] == ["/usr/bin/env", "-C", str(ws.resolve())]
+    assert "--no-server" in argv
+    assert "--input-format" in argv and "stream-json" in argv
+    assert "--output-format" in argv
+    assert "--agent" in argv and "learningos" in argv
+    assert "--disable-slash-commands" in argv
+    assert "--json-schema" in argv and str(SCHEMA.resolve()) in argv
+    assert "--model" in argv and DEFAULT_GEMINI_CONFIG.model in argv
+    assert "--effort" in argv and DEFAULT_GEMINI_CONFIG.effort in argv
+    assert "--conversation" not in argv
+
+    # Effort "none" omits --effort (so suffixed models like gemini-4-neon-high work cleanly).
+    argv_no_effort = gemini_argv(
+        str(fake_bin), tmp_path, CONV_ID, SCHEMA, web=False,
+        config=ProviderConfig("gemini-4-neon-high", "none"), turn_scratch=scratch,
+    )
+    assert "--effort" not in argv_no_effort
+    assert argv_no_effort[-2:] == ["--conversation", CONV_ID]
+
+    with pytest.raises(ProviderConfigError, match="Web search is not available"):
+        gemini_argv(str(fake_bin), tmp_path, None, SCHEMA, web=True, turn_scratch=scratch)
+    with pytest.raises(ProviderConfigError, match="protocol turn"):
+        gemini_argv(str(fake_bin), tmp_path, None, None, web=False, turn_scratch=scratch)
+    with pytest.raises(ProviderConfigError, match="invalid"):
+        gemini_argv(str(fake_bin), tmp_path, "not-a-uuid", SCHEMA, web=False, turn_scratch=scratch)
+    with pytest.raises(ProviderConfigError, match="model configuration is invalid"):
+        gemini_argv(
+            str(fake_bin), tmp_path, None, SCHEMA, web=False,
+            config=ProviderConfig("gemini-4-neon", "minimal"), turn_scratch=scratch,
+        )
+
+
+def test_read_gemini_events_success_progress_and_usage() -> None:
+    events: list[dict[str, object]] = [
+        {"event": "init", "conversation_id": CONV_ID, "init": {"cwd": "/tmp", "tools": []}},
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CONV_ID,
+                "step_index": 1,
+                "state": "ACTIVE",
+                "step_type": "tool",
+                "tool_name": "call_mcp_tool",
+                "tool_info": {
+                    "name": "call_mcp_tool",
+                    "parameters": {
+                        "ServerName": "learningos",
+                        "ToolName": "los_read",
+                        "Arguments": {"operation": "material-span", "argument": "book.pdf"},
+                    },
+                },
+            },
+        },
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": CONV_ID,
+                "step_index": 2,
+                "state": "DONE",
+                "step_type": "tool",
+                "tool_name": "finish",
+            },
+        },
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": CONV_ID,
+                "status": "SUCCESS",
+                "response": '{"answer_markdown":"Grounded answer.","proposal":null}\n',
+                "structured_output": {"answer_markdown": "Grounded answer.", "proposal": None},
+                "usage": {
+                    "input_tokens": 500,
+                    "output_tokens": 80,
+                    "thinking_tokens": 20,
+                    "cache_read_tokens": 100,
+                    "total_tokens": 580,
+                },
+            },
+        },
+    ]
+    answer, seen, outcome, usage, progress = _feed_events(events)
+    assert seen == [CONV_ID]
+    assert outcome == TURN_COMPLETED
+    assert json.loads(answer) == {"answer_markdown": "Grounded answer.", "proposal": None}
+    assert usage == {
+        "cache_read_tokens": 100,
+        "input_tokens": 500,
+        "output_tokens": 80,
+        "thinking_tokens": 20,
+        "total_tokens": 580,
+    }
+    assert progress == ["reading PDF pages"]
+
+
+def test_read_gemini_events_failures_and_anomalies() -> None:
+    # 1. Missing terminal result fails closed.
+    ans, _seen, outcome, _usage, _prog = _feed_events([
+        {"event": "init", "conversation_id": CONV_ID, "init": {}},
+    ])
+    assert ans == "" and outcome is not None and "before its result event" in outcome
+
+    # 2. Trailing event after terminal result fails closed (no leniency).
+    ans, _seen, outcome, usage, _prog = _feed_events([
+        {"event": "init", "conversation_id": CONV_ID, "init": {}},
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": CONV_ID,
+                "status": "SUCCESS",
+                "structured_output": {"answer_markdown": "Ok", "proposal": None},
+                "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            },
+        },
+        {"event": "step_update", "step_update": {"conversation_id": CONV_ID, "step_type": "agent_response"}},
+    ])
+    assert ans == "" and outcome is not None and "inconsistent" in outcome
+    assert usage == {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+
+    # 3. Malformed / duplicate-key JSON terminal fails closed.
+    ans, _seen, outcome, _usage, _prog = _feed_events([
+        {"event": "init", "conversation_id": CONV_ID, "init": {}},
+        '{"event":"result","event":"result","result":{"conversation_id":"' + CONV_ID + '","status":"SUCCESS"}}',
+    ])
+    assert ans == "" and outcome is not None and "before its result event" in outcome
+
+    # 4. Unauthorized built-in tool step or subagent step fails closed.
+    for bad_step in (
+        *({"conversation_id": CONV_ID, "step_type": "tool", "tool_name": name}
+          for name in ("manage_task", "list_resources", "read_resource", "call_mcp_tool")),
+        *({"conversation_id": CONV_ID, "step_type": "tool", "tool_name": "call_mcp_tool",
+           "tool_info": {"parameters": {"ServerName": server, "ToolName": tool}}}
+          for server, tool in (("chrome-devtools", "list_pages"), ("learningos", "los_write"))),
+        {"conversation_id": CONV_ID, "step_type": "tool", "tool_name": "run_command", "state": "ACTIVE"},
+        {"conversation_id": CONV_ID, "step_type": "subagent", "subagent_info": {"subagents": []}},
+    ):
+        ans, _seen, outcome, _usage, _prog = _feed_events([
+            {"event": "init", "conversation_id": CONV_ID, "init": {}},
+            {"event": "step_update", "step_update": bad_step},
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": CONV_ID,
+                    "status": "SUCCESS",
+                    "structured_output": {"answer_markdown": "Ok", "proposal": None},
+                },
+            },
+        ])
+        assert ans == "" and outcome is not None and "unavailable tool" in outcome
+
+    # 5. Missing conversation (no init, fast ERROR result).
+    ans, _seen, outcome, _usage, _prog = _feed_events([
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": CONV_ID,
+                "status": "ERROR",
+                "num_turns": 0,
+                "error": "private error",
+                "finished_reason": "error",
+            },
+        },
+    ])
+    assert ans == "" and outcome is not None and "/reset" in outcome
+
+    # 6. The result carries a reason, but no typed HTTP code. Ignore misleading prose.
+    cases = [
+        ("Error 401, Status: UNAUTHENTICATED, raw-secret-token", "error", "request failed"),
+        ("403 permission_denied 404 429 500 quota safety invalid model", "error", "request failed"),
+        ("print timeout after 600s", "error", "request failed"),
+        ("unrelated prose", "print_timeout", "timed out"),
+    ]
+    for err_text, reason, expected in cases:
+        ans, _seen, outcome, usage, _prog = _feed_events([
+            {"event": "init", "conversation_id": CONV_ID, "init": {}},
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": CONV_ID,
+                    "status": "ERROR",
+                    "error": err_text,
+                    "finished_reason": reason,
+                    "usage": {"input_tokens": 42, "output_tokens": 0, "total_tokens": 42},
+                },
+            },
+        ])
+        assert ans == "" and outcome is not None and expected in outcome
+        assert "raw-secret-token" not in outcome
+        assert usage == {"input_tokens": 42, "output_tokens": 0, "total_tokens": 42}
+
+    # 7. Invalid or empty structured_output fails closed.
+    ans, _seen, outcome, _usage, _prog = _feed_events([
+        {"event": "init", "conversation_id": CONV_ID, "init": {}},
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": CONV_ID,
+                "status": "SUCCESS",
+                "structured_output": {"answer_markdown": "   ", "proposal": None},
+            },
+        },
+    ])
+    assert ans == "" and outcome is not None and "valid structured answer" in outcome
+
+    # 8. Session mismatch between init and result fails closed.
+    ans, _seen, outcome, _usage, _prog = _feed_events([
+        {"event": "init", "conversation_id": CONV_ID, "init": {}},
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": OTHER_CONV_ID,
+                "status": "SUCCESS",
+                "structured_output": {"answer_markdown": "Hi", "proposal": None},
+            },
+        },
+    ])
+    assert ans == "" and outcome is not None and "inconsistent" in outcome
+
+
+@pytest.mark.parametrize(("code", "status", "expected"), [
+    (401, "UNAUTHENTICATED", "authentication failed"),
+    (403, "PERMISSION_DENIED", "denied access"),
+    (404, "NOT_FOUND", "could not use this model"),
+    (429, "RESOURCE_EXHAUSTED", "rate limit or quota"),
+    (500, "INTERNAL", "temporarily unavailable"),
+    (503, "UNAVAILABLE", "temporarily unavailable"),
+    (504, "DEADLINE_EXCEEDED", "timed out"),
+])
+def test_gemini_typed_failure(tmp_path: Path, code: int, status: str, expected: str) -> None:
+    log = tmp_path / "turn.log"
+    diagnostic = {"code_kind": "http", "error_code": code, "status": status, "short_error": "secret 401"}
+    log.write_bytes(b"private 403\nAGY_ERROR: " + json.dumps(diagnostic).encode() + b"\n")
+    outcome = GEMINI_PROVIDER.refine_failure(gemini.GeminiFailure.REQUEST, log)
+    assert outcome and expected in outcome and "secret" not in outcome
+    assert GEMINI_PROVIDER.refine_failure("unavailable tool", log) == "unavailable tool"
+
+
+def test_gemini_untrusted_or_missing_diagnostics_are_generic(tmp_path: Path) -> None:
+    fallback = gemini.GeminiFailure.REQUEST
+    assert GEMINI_PROVIDER.refine_failure(fallback, tmp_path / "absent") is fallback
+    valid = b'AGY_ERROR: {"code_kind":"http","error_code":401,"status":"UNAUTHENTICATED"}'
+    for tail in (
+        b"Error 401, Status: UNAUTHENTICATED", b"AGY_ERROR: {", b"AGY_ERROR: []",
+        valid.replace(b"401", b'"401"'), valid.replace(b"401", b"401.0"),
+        valid.replace(b"401", b"403"), valid.replace(b"http", b"other"),
+        valid.replace(b"401", b'403,"error_code":401'), valid + b"\n" + valid,
+        valid + b"\ntrailing prose", b"prefix " + valid,
+    ):
+        assert gemini.gemini_request_failure(tail) is fallback
+
+
+def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = ReadEndpoint(
+        tmp_path, "module-demo", "unit-demo", "workspace-demo", "stage-demo", has_research=True,
+    )
+    invocations: list[list[str]] = []
+    digest = "sha256:" + "1" * 64
+    material = "course/book.pdf"
+
+    def fake_run(argv: list[str]) -> str:
+        invocations.append(argv)
+        if argv[0] == "material-search":
+            return json.dumps({
+                "hits": [{
+                    "material_reference": {"material": material, "pages": "pdf p. 1", "file_sha256": digest},
+                }],
+            })
+        if argv[0] == "research-context":
+            return json.dumps({
+                "contract": "research-context-v3",
+                "primary_material_passages": {"items": [
+                    {"navigation": "verified-path", "verified_material": "thesis/paper.pdf",
+                     "material": "display.pdf", "sha256": "2" * 64, "span_pages": "pdf pp. 4-5"},
+                    {"navigation": "no-verified-path", "material": "other.pdf",
+                     "verified_material": None, "sha256": "3" * 64, "span_pages": "pdf p. 6"},
+                ]},
+            })
+        return json.dumps({"ok": True})
+
+    monkeypatch.setattr(endpoint, "_invoke", fake_run)
+
+    # Disallowed operations, unknown args, and unverified material-span paths fail closed.
+    with pytest.raises(ReadRefusal, match="verified material"):
+        endpoint.read({"operation": "material-span", "argument": "../private.pdf"})
+    with pytest.raises(ReadRefusal, match="declared optional parameters"):
+        endpoint.read({"operation": "material-search", "argument": "evidence", "unit": "unit-foreign"})
+    with pytest.raises(ReadRefusal, match="Unknown read operation"):
+        endpoint.read({"operation": "shell", "argument": "echo fixture"})
+    with pytest.raises(ReadRefusal, match="valid note"):
+        endpoint.read({"operation": "note-read", "argument": "../secret.md"})
+    with pytest.raises(ReadRefusal, match="valid LearningOS record id"):
+        endpoint.read({"operation": "inspect", "argument": "--flag"})
+
+    # All 8 typed operations work cleanly with bounded flags.
+    endpoint.read({"operation": "bootstrap"})
+    assert invocations[-1] == ["bootstrap", "--brief", "--json"]
+
+    endpoint.read({"operation": "inspect"})
+    assert invocations[-1] == ["inspect", "--json", "--", "stage-demo"]
+    endpoint.read({"operation": "inspect", "argument": "concept-eigenvalue"})
+    assert invocations[-1] == ["inspect", "--json", "--", "concept-eigenvalue"]
+
+    endpoint.read({"operation": "note-read", "argument": "note-demo-1", "offset": 12000})
+    assert invocations[-1] == ["note-read", "--json", "--limit", "12000", "--offset", "12000", "--", "note-demo-1"]
+
+    endpoint.read({"operation": "material-search", "argument": "--user-supplied-query"})
+    assert invocations[-1][-4:] == ["--unit", "unit-demo", "--", "--user-supplied-query"]
+
+    # Default pages from search hit, and custom bounded pages + layout on verified material.
+    endpoint.read({"operation": "material-span", "argument": material})
+    assert invocations[-1][-3:] == [f"--material={material}", "--pages=pdf p. 1", f"--file-sha256={digest}"]
+    endpoint.read({"operation": "material-span", "argument": material, "pages": "pdf pp. 2-3", "layout": True})
+    assert invocations[-1][-4:] == [f"--material={material}", "--pages=pdf pp. 2-3", f"--file-sha256={digest}", "--layout"]
+    with pytest.raises(ReadRefusal, match="pages must match"):
+        endpoint.read({"operation": "material-span", "argument": material, "pages": "--evil"})
+
+    # research-context uses --qualified --page-guide --budget-chars 8000 and harvests passage digests.
+    endpoint.read({"operation": "research-context", "argument": "evidence", "mode": "hybrid", "include": "passages,observations"})
+    assert "--qualified" in invocations[-1] and "--page-guide" in invocations[-1]
+    assert "--include" in invocations[-1] and "passages,observations" in invocations[-1]
+    for unverified in ("display.pdf", "other.pdf"):
+        with pytest.raises(ReadRefusal, match="verified material"):
+            endpoint.read({"operation": "material-span", "argument": unverified})
+    endpoint.read({"operation": "material-span", "argument": "thesis/paper.pdf"})
+    assert "--pages=pdf pp. 4-5" in invocations[-1]
+    endpoint.read({"operation": "material-span", "argument": "thesis/paper.pdf", "pages": "pdf p. 5"})
+    assert invocations[-1][-3:] == ["--material=thesis/paper.pdf", "--pages=pdf p. 5", f"--file-sha256={'2' * 64}"]
+
+    endpoint.read({"operation": "research-inspect", "argument": "obs-" + "a" * 24})
+    assert invocations[-1] == ["research-inspect", "--compact", "--json", "--", "obs-" + "a" * 24]
+
+
+def test_endpoint_lists_one_tool_and_denies_another(tmp_path: Path) -> None:
+    requests = (
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+        b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shell"}}\n'
+    )
+    results = io.StringIO()
+    serve(ReadEndpoint(tmp_path, "", "", ""), io.BytesIO(requests), results)
+    tools, rejected = [json.loads(line) for line in results.getvalue().splitlines()]
+    assert [tool["name"] for tool in tools["result"]["tools"]] == ["los_read"]
+    assert rejected["error"]["code"] == -32601
+
+
+def test_controller_gemini_session_integrity_use_status_and_reset(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, state, _fake_home = _setup_world(mini_repo, tmp_path, monkeypatch)
+    # Without experimental_gemini: true, /use gemini stays refused.
+    assert handle_chat(root, _request(root, "/use gemini", chat_id=str(uuid4()))) == 0
+    assert "Gemini is not verified for this chat yet." in capsys.readouterr().out
+
+    # Enable experimental_gemini in v2 config.
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "codex",
+        "experimental_gemini": True,
+        "providers": {"gemini": {"model": "gemini-4-neon", "effort": "high"}},
+    }), encoding="utf-8")
+    cfg = load_chat_config(state)
+    assert cfg.experimental_gemini is True and cfg.providers["gemini"] == ProviderConfig("gemini-4-neon", "high")
+
+    # /use gemini succeeds when experimental_gemini is enabled.
+    cid = str(uuid4())
+    assert handle_chat(root, _request(root, "/use gemini", chat_id=cid)) == 0
+    assert "Using gemini (experimental) for this chat." in capsys.readouterr().out
+
+    seen_prompts: list[str] = []
+    monkeypatch.setattr(GEMINI_PROVIDER, "discover_binary", lambda: "/fake/agy")
+    monkeypatch.setattr(GEMINI_PROVIDER, "build_env", lambda _b: {"HOME": str(tmp_path / "ghome"), "PATH": "/usr/bin:/bin"})
+    monkeypatch.setattr(GEMINI_PROVIDER, "prepare_turn", lambda: (tmp_path / "los-g-mock", {}))
+    monkeypatch.setattr(GEMINI_PROVIDER, "prepare_context", lambda *a, **kw: None)
+    monkeypatch.setattr(GEMINI_PROVIDER, "finish_turn", lambda _s: None)
+    monkeypatch.setattr(GEMINI_PROVIDER, "build_argv", lambda *a, **kw: ["/fake/agy"])
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *a: "")
+
+    def fake_turn(_r, _cmd, _env, prompt, stderr_path, on_thread, *, provider=None):
+        seen_prompts.append(prompt)
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.write_text("", encoding="utf-8")
+        events = [
+            {"event": "init", "conversation_id": CONV_ID, "init": {}},
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": CONV_ID,
+                    "status": "SUCCESS",
+                    "structured_output": {"answer_markdown": f"Turn {len(seen_prompts)} ok.", "proposal": None},
+                    "usage": {"input_tokens": 100 * len(seen_prompts), "output_tokens": 20, "total_tokens": 120 * len(seen_prompts)},
+                },
+            },
+        ]
+        read_fd, write_fd = os.pipe()
+        with os.fdopen(write_fd, "wb") as writer:
+            writer.write("".join(json.dumps(e) + "\n" for e in events).encode())
+        with os.fdopen(read_fd, "rb", buffering=0) as reader:
+            return 0, provider.read_events(reader, time.monotonic() + 5, on_thread)
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+
+    # Turn 1 (resume=True after /use gemini): sends full dynamic context in stream-json stdin and writes sidecar.
+    req1 = _request(root, "Explain eigenvectors.", resume=True, chat_id=cid, active_file_path="note.md", active_file_text="Body 1", selection="Sel 1")
+    assert handle_chat(root, req1) == 0
+    out1 = capsys.readouterr().out
+    assert "Turn 1 ok." in out1
+    msg1 = json.loads(seen_prompts[-1])
+    assert msg1["event"] == "user"
+    assert "<turn_context>" in msg1["message"]["content"]
+    assert "Body 1" in msg1["message"]["content"] and "Sel 1" in msg1["message"]["content"]
+    sidecar_path = state / "gemini" / f"{req1.key}.json"
+    assert sidecar_path.is_file()
+
+    # Turn 2: sends FULL dynamic context again (no context deduplication!).
+    req2 = _request(root, "Follow up.", resume=True, chat_id=cid, active_file_path="note.md", active_file_text="Body 1", selection="Sel 2")
+    assert handle_chat(root, req2) == 0
+    assert "Turn 2 ok." in capsys.readouterr().out
+    msg2 = json.loads(seen_prompts[-1])
+    assert "<turn_context>" in msg2["message"]["content"]
+    assert "Body 1" in msg2["message"]["content"] and "Sel 2" in msg2["message"]["content"]
+
+    # Provider switch mid-conversation is refused.
+    assert handle_chat(root, _request(root, "/use codex", resume=True, chat_id=cid)) == 0
+    assert "Cannot switch provider" in capsys.readouterr().out
+
+    # /status reports provider, Gemini status, and cumulative usage without leaking temp paths.
+    monkeypatch.setattr(obsidian_chat, "gemini_status_label", lambda *, experimental_enabled: "experimental (enabled; agy 1.6.1)")
+    assert handle_chat(root, _request(root, "/status", resume=True, chat_id=cid)) == 0
+    status_out = capsys.readouterr().out
+    assert f"- Provider: gemini; conversation {CONV_ID[:8]}, 2 turn(s)" in status_out
+    assert "- Gemini status: experimental (enabled; agy 1.6.1)" in status_out
+    assert "cumulative for this conversation" in status_out
+    assert str(tmp_path) not in status_out
+
+    # Prompt hash drift fails closed before launching.
+    sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    sidecar["system_prompt_sha256"] = "0" * 64
+    sidecar_path.write_text(json.dumps(sidecar), encoding="utf-8")
+    assert handle_chat(root, _request(root, "After drift", resume=True, chat_id=cid)) == 0
+    assert "study prompt changed" in capsys.readouterr().out
+    assert len(seen_prompts) == 2
+
+    # Missing sidecar fails closed.
+    sidecar_path.unlink()
+    assert handle_chat(root, _request(root, "Missing sidecar", resume=True, chat_id=cid)) == 0
+    assert "saved Gemini session state is missing or unreadable" in capsys.readouterr().out
+    assert len(seen_prompts) == 2
+
+    # /reset clears sidecar & usage cleanly.
+    sidecar_path.write_text(json.dumps(sidecar), encoding="utf-8")
+    assert handle_chat(root, _request(root, "/reset", resume=True, chat_id=cid)) == 0
+    capsys.readouterr()
+    assert not sidecar_path.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Gemini endpoint uses Darwin Seatbelt")
+def test_read_profile_effects(tmp_path: Path) -> None:
+    """Real macOS Seatbelt effect check for the narrow typed read worker (zero skips in CI)."""
+    world = tmp_path.resolve()
+    repo = world / "repository"
+    materials = world / "materials"
+    view = world / "view"
+    model = world / "model"
+    scratch = world / "scratch"
+    sibling = world / "sibling-view"
+    raw = world / "reading-memory"
+    provider = world / "provider-home"
+    other_tmp = world / "unrelated-tmp"
+    allowed = (repo, materials, view, model)
+    denied = (sibling, raw, provider, other_tmp)
+    for folder in (*allowed, *denied, scratch):
+        folder.mkdir()
+        (folder / "fixture").write_text("synthetic", encoding="utf-8")
+    (repo / "alias").symlink_to(provider / "fixture")
+    profile = world / "read.sb"
+    profile.write_text(endpoint_profile(repo, (view, model), scratch), encoding="utf-8")
+    with (
+        tempfile.TemporaryDirectory(prefix="los-gemini-ipc-", dir="/private/tmp") as ipc_dir,
+        socket.socket() as listener,
+        socket.socket(socket.AF_UNIX) as ipc,
+    ):
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        ipc_path = str(Path(ipc_dir) / "witness.sock")
+        ipc.bind(ipc_path)
+        ipc.listen()
+        script = """
+import os, socket, sys
+from pathlib import Path
+w = Path(sys.argv[1])
+def denied(action):
+    try:
+        action()
+    except PermissionError:
+        return
+    raise AssertionError('unexpected permission')
+for name in ('repository', 'materials', 'view', 'model'):
+    assert (w / name / 'fixture').read_text() == 'synthetic'
+    denied(lambda: (w / name / 'changed').touch())
+for path in ('sibling-view/fixture', 'reading-memory/fixture', 'provider-home/fixture',
+             'unrelated-tmp/fixture', 'repository/alias'):
+    denied(lambda: (w / path).read_bytes())
+denied(lambda: (w / 'unrelated-tmp/changed').touch())
+(w / 'scratch/witness').write_text('ok')
+assert 'GEMINI_API_KEY' not in os.environ
+denied(lambda: socket.create_connection(('127.0.0.1', int(sys.argv[2])), timeout=1))
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns_socket:
+    denied(lambda: dns_socket.sendto(b'synthetic DNS socket check', ('127.0.0.1', int(sys.argv[2]))))
+with socket.socket(socket.AF_UNIX) as ipc_socket:
+    denied(lambda: ipc_socket.connect(sys.argv[3]))
+"""
+        interpreter = str(Path(sys.executable).resolve())
+        child = subprocess.run(
+            [
+                "/usr/bin/sandbox-exec", "-f", str(profile), interpreter, "-B", "-I", "-c",
+                script, str(world), str(port), ipc_path,
+            ],
+            check=False,
+            capture_output=True,
+            timeout=15,
+            cwd=scratch,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(scratch), "TMPDIR": str(scratch)},
+            text=True,
+        )
+    assert child.returncode == 0, child.stderr
+    assert (scratch / "witness").read_text(encoding="utf-8") == "ok"
+    assert all(not (folder / "changed").exists() for folder in (*allowed, *denied))

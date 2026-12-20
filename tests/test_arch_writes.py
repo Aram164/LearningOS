@@ -386,6 +386,7 @@ _PINNED_PLACEHOLDER_OWNERS = {
         "tools/learning_os/adapters/study_broker.py",
         "tools/learning_os/adapters/obsidian_chat.py",
         "tools/learning_os/adapters/obsidian_chat_core.py",
+        "tools/learning_os/adapters/obsidian_chat_gemini_read.py",
         "tools/learning_os/adapters/research_confinement.py",
         "tools/learning_os/adapters/research_executor.py",
     }),
@@ -1024,6 +1025,10 @@ def _is_readonly_other_subprocess(
     if head == "launchctl" and len(strs) == 3 and strs[1] == "getenv":
         return True
     if head == "node" and len(strs) == 3 and strs[1] == "--check":
+        return True
+    # The Gemini provider checks dedicated-home sign-in without writing state.
+    if rel == "tools/learning_os/adapters/obsidian_chat_provider_gemini.py" \
+            and len(strs) == 4 and strs[1:4] == ["--no-server", "login", "--status"]:
         return True
     if len(strs) == 2 and strs[1] == "--version":
         return True
@@ -3920,6 +3925,8 @@ class _ModuleWriteSites:
             ("tools/learning_os/adapters/obsidian_chat.py", "projection_preflight", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat_core.py", "run_core", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/obsidian_chat_gemini_read.py", "ReadEndpoint._invoke", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/research_executor.py", "ResearchExecutor.execute", "argv"):
                 _DELEGATED_LAUNCHER_TOKEN,
