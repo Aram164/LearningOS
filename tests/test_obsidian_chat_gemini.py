@@ -559,6 +559,147 @@ def test_endpoint_lists_one_tool_and_denies_another(tmp_path: Path) -> None:
     assert rejected["error"]["code"] == -32601
 
 
+def test_worker_strict_json_utf8_harvesting_and_isolated_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """G1: reject duplicate keys, non-finite numbers, and invalid UTF-8 at both RPC and child boundaries."""
+    # 1. Valid ping succeeds with finite JSON reply.
+    ok_out = io.StringIO()
+    serve(ReadEndpoint(tmp_path, "", "", ""), io.BytesIO(b'{"jsonrpc":"2.0","id":7,"method":"ping"}\n'), ok_out)
+    assert json.loads(ok_out.getvalue()) == {"jsonrpc": "2.0", "id": 7, "result": {}}
+
+    # 2. Duplicate keys, non-finite numbers (id and nested), exponent overflow, and bad UTF-8 never dispatch.
+    dispatched: list[object] = []
+
+    class TrackingEndpoint(ReadEndpoint):
+        def dispatch(self, method: object, params: object) -> dict[str, object]:
+            dispatched.append((method, params))
+            return super().dispatch(method, params)
+
+    bad_rpc_lines = (
+        b'{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}\n',
+        b'{"jsonrpc":"2.0","id":1e999,"method":"ping"}\n',
+        b'{"jsonrpc":"2.0","id":NaN,"method":"ping"}\n',
+        b'{"jsonrpc":"2.0","id":Infinity,"method":"ping"}\n',
+        b'{"jsonrpc":"2.0","id":-Infinity,"method":"ping"}\n',
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"los_read","arguments":{"operation":"bootstrap","x":NaN}}}\n',
+        b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"los_read","arguments":{"operation":"bootstrap","x":Infinity}}}\n',
+        b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"los_read","arguments":{"operation":"bootstrap","x":-Infinity}}}\n',
+        b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"los_read","arguments":{"operation":"bootstrap","x":1e999}}}\n',
+        b'{"jsonrpc":"2.0","id":5,"method":"ping","bad":"\xff"}\n',
+    )
+    for raw_line in bad_rpc_lines:
+        out = io.StringIO()
+        serve(TrackingEndpoint(tmp_path, "", "", ""), io.BytesIO(raw_line), out)
+        assert out.getvalue() == "", raw_line
+    assert dispatched == []
+
+    # 3. Child results: invalid UTF-8 (including valid-looking reference + 1 bad byte), duplicates, and non-finite
+    # numbers refuse before any lossy decode and register zero materials.
+    fake_root = tmp_path / "vault"
+    (fake_root / "tools").mkdir(parents=True)
+    digest = "sha256:" + "a" * 64
+    valid_ref_json = json.dumps({
+        "hits": [{"material_reference": {"material": "course/book.pdf", "pages": "pdf p. 1", "file_sha256": digest}}],
+    }).encode("utf-8")
+    malformed_child_payloads = (
+        valid_ref_json[:-1] + b',"note":"bad\xff"}',
+        b'{"hits":[{"material_reference":{"material":"course/book.pdf","pages":"pdf p. 1","file_sha256":"'
+        + digest.encode() + b'","score":NaN}}]}',
+        b'{"hits":[{"material_reference":{"material":"course/book.pdf","pages":"pdf p. 1","file_sha256":"'
+        + digest.encode() + b'","score":Infinity}}]}',
+        b'{"hits":[{"material_reference":{"material":"course/book.pdf","pages":"pdf p. 1","file_sha256":"'
+        + digest.encode() + b'","score":1e999}}]}',
+        b'{"hits":[{"material_reference":{"material":"course/book.pdf","pages":"pdf p. 1","file_sha256":"'
+        + digest.encode() + b'","material":"course/book.pdf"}}]}',
+    )
+    payload_file = tmp_path / "child-payload.bin"
+    (fake_root / "tools/los.py").write_text(
+        f"import sys; sys.stdout.buffer.write(open({str(payload_file)!r}, 'rb').read())\n",
+        encoding="utf-8",
+    )
+    ep = ReadEndpoint(fake_root, "module-demo", "unit-demo", "workspace-demo", has_research=True)
+    for payload_bytes in malformed_child_payloads:
+        payload_file.write_bytes(payload_bytes)
+        with pytest.raises(ReadRefusal, match="invalid output"):
+            ep.read({"operation": "material-search", "argument": "query"})
+        assert ep.digests == {} and ep.lookups == {}
+
+    # Also check strict harvesting on research-context when _invoke returns non-finite / duplicate JSON.
+    rc_ep = ReadEndpoint(fake_root, "module-demo", "unit-demo", "workspace-demo", has_research=True)
+    bad_rc = (
+        '{"contract":"research-context-v3","primary_material_passages":{"items":['
+        '{"navigation":"verified-path","verified_material":"a.pdf","sha256":"' + ("b" * 64)
+        + '","span_pages":"pdf p. 1","score":1e999}]}}'
+    )
+    monkeypatch.setattr(rc_ep, "_invoke", lambda _args: bad_rc)
+    with pytest.raises(ReadRefusal, match="invalid output"):
+        rc_ep.read({"operation": "research-context", "argument": "query"})
+    assert rc_ep.digests == {} and rc_ep.lookups == {}
+
+    # 4. Isolated `python -B -I` startup with `env -i` resolves loads_strict from installed package or
+    # the worker's own resolved tools ancestor (never ambient PYTHONPATH or the vault CLI arg),
+    # and works under the actual macOS Seatbelt worker profile.
+    worker = Path(gemini.__file__).with_name("obsidian_chat_gemini_read.py").resolve()
+    repo_root = worker.parents[3]
+    venv_python = str(Path(sys.executable))
+    untrusted_vault = tmp_path / "untrusted-vault"
+    untrusted_vault.mkdir()
+    rpc_input = (
+        b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+        b'{"jsonrpc":"2.0","id":1e999,"method":"ping"}\n'
+    )
+    proc = subprocess.run(
+        ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", venv_python, "-B", "-I",
+         str(worker), str(untrusted_vault), "", "", ""],
+        input=rpc_input,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr.decode(errors="replace")
+    assert proc.stdout.decode("utf-8").splitlines() == ['{"jsonrpc": "2.0", "id": 1, "result": {}}']
+
+    # Exercise the fallback tools-ancestor branch when learning_os is not pre-installed on sys.path.
+    fallback_driver = (
+        "import runpy, sys; "
+        "sys.path[:] = [p for p in sys.path if not p.endswith('/tools')]; "
+        "sys.argv = sys.argv[1:]; "
+        "runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
+    fb_proc = subprocess.run(
+        ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", f"PYTHONPATH={untrusted_vault}",
+         venv_python, "-B", "-I", "-c", fallback_driver, str(worker), str(untrusted_vault), "", "", ""],
+        input=rpc_input,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert fb_proc.returncode == 0, fb_proc.stderr.decode(errors="replace")
+    assert fb_proc.stdout.decode("utf-8").splitlines() == ['{"jsonrpc": "2.0", "id": 1, "result": {}}']
+
+    if sys.platform == "darwin":
+        scratch = tmp_path / "sb-scratch"
+        scratch.mkdir(mode=0o700)
+        view = tmp_path / "sb-view"
+        view.mkdir(mode=0o700)
+        profile = tmp_path / "read.sb"
+        profile.write_text(endpoint_profile(repo_root, (view,), scratch), encoding="utf-8")
+        sb_proc = subprocess.run(
+            [
+                "/usr/bin/env", "-i", "PATH=/usr/bin:/bin", f"HOME={scratch}", f"TMPDIR={scratch}",
+                "/usr/bin/sandbox-exec", "-f", str(profile),
+                venv_python, "-B", "-I", str(worker), str(repo_root), "", "", "",
+            ],
+            input=rpc_input,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        assert sb_proc.returncode == 0, sb_proc.stderr.decode(errors="replace")
+        assert sb_proc.stdout.decode("utf-8").splitlines() == ['{"jsonrpc": "2.0", "id": 1, "result": {}}']
+
+
 def test_controller_gemini_session_integrity_use_status_and_reset(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:

@@ -9,6 +9,16 @@ import sys
 from pathlib import Path
 from typing import IO
 
+try:
+    from learning_os.store.strict_json import loads_strict
+except ModuleNotFoundError:
+    # Under `python -B -I` without an editable install, resolve only this worker's own
+    # trusted `tools/` ancestor — never ambient PYTHONPATH or the vault CLI argument.
+    _TOOLS_DIR = str(Path(__file__).resolve().parents[2])
+    if _TOOLS_DIR not in sys.path:
+        sys.path.insert(0, _TOOLS_DIR)
+    from learning_os.store.strict_json import loads_strict
+
 TOOL_NAME = "los_read"
 DESCRIPTION = (
     "Read scoped LearningOS academic evidence. Operations: bootstrap (session overview), "
@@ -75,16 +85,9 @@ class ReadRefusal(Exception):
     """A malformed, out-of-scope, or over-budget read request."""
 
 
-def _loads_no_duplicates(raw: bytes) -> object:
-    def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        out: dict[str, object] = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError(f"duplicate JSON object key: {key!r}")
-            out[key] = value
-        return out
-
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+def _loads_strict_utf8(raw: bytes) -> object:
+    """Decode strict UTF-8 JSON, rejecting duplicate keys and non-finite numbers."""
+    return loads_strict(raw.decode("utf-8"))
 
 
 def _validate_include(raw: object) -> str | None:
@@ -171,7 +174,12 @@ class ReadEndpoint:
             raise ReadRefusal("The scoped LearningOS read was refused.")
         if len(completed.stdout) > _MAX_REPLY:
             raise ReadRefusal("The LearningOS read exceeded the bounded reply limit. Narrow the query or range.")
-        return completed.stdout.decode("utf-8", errors="replace")
+        try:
+            text = completed.stdout.decode("utf-8")
+            loads_strict(text)
+        except (ValueError, RecursionError) as exc:
+            raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
+        return text
 
     def read(self, arguments: object) -> str:
         if not isinstance(arguments, dict) or set(arguments) - _ALLOWED_ARG_KEYS:
@@ -290,9 +298,10 @@ class ReadEndpoint:
                 argument,
             ])
             try:
-                self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
-            except ValueError:
-                pass
+                payload = _loads_strict_utf8(response.encode("utf-8"))
+            except (ValueError, RecursionError) as exc:
+                raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
+            self._harvest_material_refs(payload)
             return response
 
         if include is not None:
@@ -301,9 +310,10 @@ class ReadEndpoint:
             query_args.extend(("--module", self.module))
         response = self._invoke(["material-search", "--compact", "--limit", "5", *query_args, "--", argument])
         try:
-            self._harvest_material_refs(_loads_no_duplicates(response.encode("utf-8")))
-        except ValueError:
-            pass
+            payload = _loads_strict_utf8(response.encode("utf-8"))
+        except (ValueError, RecursionError) as exc:
+            raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
+        self._harvest_material_refs(payload)
         return response
 
     def dispatch(self, method: object, params: object) -> dict[str, object]:
@@ -337,7 +347,7 @@ def serve(endpoint: ReadEndpoint, stdin: IO[bytes], stdout: IO[str]) -> None:
         if len(line) > _MAX_MESSAGE or not line.endswith(b"\n"):
             return
         try:
-            request = _loads_no_duplicates(line)
+            request = _loads_strict_utf8(line)
         except (ValueError, RecursionError):
             return
         if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
@@ -349,7 +359,7 @@ def serve(endpoint: ReadEndpoint, stdin: IO[bytes], stdout: IO[str]) -> None:
             reply["result"] = endpoint.dispatch(request.get("method"), request.get("params"))
         except ReadRefusal:
             reply["error"] = {"code": -32601, "message": "Unsupported method"}
-        print(json.dumps(reply, ensure_ascii=False), file=stdout, flush=True)
+        print(json.dumps(reply, ensure_ascii=False, allow_nan=False), file=stdout, flush=True)
 
 
 if __name__ == "__main__":
