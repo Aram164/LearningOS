@@ -13,10 +13,15 @@ from learning_os.store.fs import atomic_write_bytes_exclusive
 from learning_os.store.transactions import atomic_write_bytes
 
 PRISTINE_SHA256 = "76aeb229b1cf2551dcdeac517a383c380a25476c3e463b89dcf09cae871b0ee4"
-PATCHED_SHA256 = "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
+PREVIOUS_SHA256 = "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
+PATCHED_SHA256 = "eb2d98bd9ffc19ab884a2a7864eaf41090ed68f62b8b41a416b4f92d2df453fa"
 ROOT = Path(__file__).resolve().parent.parent
 _ADAPTER = b"var GenericCliAdapter = class {"
 _SPAWN = b"\n  buildSpawnArgs(opts) {\n"
+_STREAM = b"\n  async *parseOutputStream(stdout) {\n"
+_INIT = b"      session.sessionInitialized = true;"
+_FLUSH = b"        session.messageQueue.flush();"
+_ERROR = b'          this.emit({\n            sessionId,\n            type: "error",\n            error: errMsg'
 
 
 def digest(data: bytes) -> str:
@@ -26,9 +31,24 @@ def digest(data: bytes) -> str:
 def patch_bytes(pristine: bytes) -> bytes:
     if digest(pristine) != PRISTINE_SHA256 or pristine.count(_ADAPTER) != 1:
         raise ValueError("the Agentic Copilot bundle does not match the pinned original")
-    start = pristine.index(_SPAWN, pristine.index(_ADAPTER)) + len(_SPAWN)
-    insertion = Path(__file__).with_suffix(".patch.js").read_bytes()
-    return pristine[:start] + insertion + pristine[start:]
+    before, adapter = pristine.split(_ADAPTER)
+    spawn, stream = Path(__file__).with_suffix(".patch.js").read_bytes().split(b"// @stream\n")
+    # Keep /status observational. The controller refuses an unknown chat on resume.
+    # Capture the current turn before flush clears it. Suppress only the redundant
+    # fallback notice, never a real stderr message or the failed session status.
+    edits = (
+        (_SPAWN, _SPAWN + spawn),
+        (_STREAM, _STREAM + stream),
+        (_INIT, b"      if (!spawnArgs.learningOSStatusOnly) session.sessionInitialized = true;"),
+        (_FLUSH, b"        const reported = spawnArgs.learningOSDiagnostic?.(session.messageQueue.currentBuffer);\n"
+                 + _FLUSH),
+        (_ERROR, b"          if (!reported || stderrBuffer.trim()) " + _ERROR.lstrip()),
+    )
+    for anchor, replacement in edits:
+        if anchor not in adapter:
+            raise ValueError("the pinned Agentic Copilot adapter is incomplete")
+        adapter = adapter.replace(anchor, replacement, 1)
+    return before + _ADAPTER + adapter
 
 
 def _read(path: Path) -> bytes:
@@ -49,7 +69,9 @@ def change_plugin(action: str, directory: Path) -> int:
     path = directory / "main.js"
     original = _read(path)
     current = digest(original)
-    state = {PRISTINE_SHA256: "pristine", PATCHED_SHA256: "patched"}.get(current, "unknown")
+    state = {
+        PRISTINE_SHA256: "pristine", PREVIOUS_SHA256: "previous", PATCHED_SHA256: "patched",
+    }.get(current, "unknown")
     if action == "status":
         print(f"{state} {current}")
         return 3 if state == "unknown" else 0
@@ -59,20 +81,23 @@ def change_plugin(action: str, directory: Path) -> int:
     backup = guard_tool_output_path(directory / "main.js.learningos-pristine")
     proof = guard_tool_output_path(directory / "main.js.learningos-pristine.sha256")
     expected = (PRISTINE_SHA256 + "\n").encode()
+    if action == "install" and state == "patched":
+        return 0
+    pristine = original
+    if state != "pristine":
+        pristine = _read(backup)
+        if _read(proof) != expected or digest(pristine) != PRISTINE_SHA256:
+            raise ValueError("the pristine backup could not be verified")
     if action == "install":
-        if state == "patched":
-            return 0
-        replacement = patch_bytes(original)
+        replacement = patch_bytes(pristine)
         if digest(replacement) != PATCHED_SHA256:
             raise ValueError("the patch does not produce the pinned replacement")
-        _backup(backup, original)
+        _backup(backup, pristine)
         _backup(proof, expected)
     else:
-        if state != "patched":
+        if state == "pristine":
             raise ValueError("the plugin does not contain the LearningOS patch")
-        replacement = _read(backup)
-        if _read(proof) != expected or digest(replacement) != PRISTINE_SHA256:
-            raise ValueError("the pristine backup could not be verified")
+        replacement = pristine
     if _read(target) != original:
         raise ValueError("the plugin changed during verification")
     atomic_write_bytes(target, replacement)

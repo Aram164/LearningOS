@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const [, , bundlePath, mode = "spawn"] = process.argv;
 if (!bundlePath) {
-  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream]");
+  console.error("usage: run_patched_adapter.mjs <main.js> [spawn|stream|host]");
   process.exit(2);
 }
 
@@ -25,7 +25,7 @@ const obsidianProxy = new Proxy(
 const stubRequire = (id) => (id === "obsidian" ? obsidianProxy : req(id));
 
 vm.runInNewContext(
-  `${source}\nmodule.exports = { GenericCliAdapter };`,
+  `${source}\nmodule.exports = { GenericCliAdapter, SessionManager };`,
   {
     module: mod,
     exports: mod.exports,
@@ -44,7 +44,7 @@ vm.runInNewContext(
 );
 
 const { GenericCliAdapter } = mod.exports;
-const adapter = new GenericCliAdapter("codex", "/vault/.obsidian/plugins/codex_obsidian.py");
+const adapter = new GenericCliAdapter("/vault/tools/codex_obsidian.py");
 
 if (mode === "spawn") {
   const binaryName = process.env.LEARNINGOS_TEST_BINARY || "/vault/tools/codex_obsidian.py";
@@ -62,6 +62,22 @@ if (mode === "spawn") {
     resumeSession: true,
   });
   console.log(JSON.stringify(spawned));
+} else if (mode === "host") {
+  const cases = JSON.parse(fs.readFileSync(0, "utf8"));
+  const rows = cases.map(([prompt, resumeSession, currentBuffer, stderr, binary]) => {
+    const host = new mod.exports.SessionManager();
+    const errors = [];
+    host.emit = ({error}) => errors.push(error);
+    const session = {
+      sessionInitialized: resumeSession,
+      messageQueue: { currentBuffer, flush() { this.currentBuffer = ""; } },
+    };
+    const cli = binary ? new GenericCliAdapter(binary) : adapter;
+    const args = cli.buildSpawnArgs({prompt, resumeSession, context: {vaultPath: "/v"}});
+    host.probe(session, args, stderr);
+    return [session.sessionInitialized, errors];
+  });
+  console.log(JSON.stringify(rows));
 } else if (mode === "stream") {
   const chunks = JSON.parse(fs.readFileSync(0, "utf8"));
   const emitted = [];

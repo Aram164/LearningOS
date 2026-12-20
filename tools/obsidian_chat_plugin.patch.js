@@ -16,8 +16,22 @@
         plugin: { version: "1.5.3", patch: "learningos-chat-patch/1" }
       };
       return {
+        learningOSStatusOnly: opts.prompt.normalize("NFKC").trim().toLowerCase().replace(/[.!]$/, "") === "/status",
+        learningOSDiagnostic: (text) => /(?:^|\n)LearningOS: [^\n]+\n?$/.test(text),
         command: this.binaryName,
         args: ["--protocol", "learningos-chat/1"],
         stdinData: JSON.stringify(request) + "\n"
       };
+    }
+// @stream
+    if ((this.binaryName.split("/").pop() || "") === "codex_obsidian.py") {
+      const { StringDecoder } = require("string_decoder");
+      const decoder = new StringDecoder("utf8");
+      for await (const chunk of stdout) {
+        const content = decoder.write(chunk);
+        if (content) yield { role: "assistant", content, timestamp: Date.now() };
+      }
+      const tail = decoder.end();
+      if (tail) yield { role: "assistant", content: tail, timestamp: Date.now() };
+      return;
     }
