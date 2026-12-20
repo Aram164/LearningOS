@@ -842,7 +842,11 @@ def _run_session_child(
                         with suppress(ProcessLookupError):
                             os.killpg(child.pid, signal.SIGKILL)
                     except PermissionError:
-                        if not exited:
+                        # macOS answers EPERM when no member of the group can be signalled: all are
+                        # zombies, or the leader is already exiting. That is not a kill failure and
+                        # must not turn a withheld answer into a state error. Only a child still
+                        # running a second later re-raises.
+                        if not exited and not _exits_within(child, _EPERM_EXIT_WAIT_S):
                             raise
                     finally:
                         status = child.wait(timeout=5)
@@ -908,6 +912,18 @@ class _TurnTerminated(KeyboardInterrupt):
 
 def _interrupt_on_term(_signum: int, _frame: FrameType | None) -> None:
     raise _TurnTerminated
+
+
+_EPERM_EXIT_WAIT_S = 1.0
+
+
+def _exits_within(child: subprocess.Popen[bytes], timeout: float) -> bool:
+    """Reap ``child`` if it exits within ``timeout``; its later ``wait`` returns the same status."""
+    try:
+        child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
 
 
 def run_session_turn(
@@ -1305,9 +1321,11 @@ def _forget_claude_session(state_dir: Path, key: str) -> None:
 
 
 _CLAUDE_NOTE_SCHEMA = "learningos-chat-claude-note/1"
-#: Claude Code compacts near the end of its context window. A conversation whose last call stayed
-#: below this many tokens cannot compact before the next prompt is read, so the earlier copy of an
-#: unchanged open note is still in context. Half of the smallest window Claude chat runs with.
+#: A conservative local heuristic, not a provider guarantee. Claude Code does not document when it
+#: compacts; observed auto-compaction happens near the end of a 200k-token window. Reuse requires the
+#: previous turn's largest call plus the next prompt (counted in bytes, at least its token count) to
+#: stay below half of that window, so no compaction can have happened in that turn even if its stream
+#: did not announce one. An unknown or unparseable size always means the full note.
 _CLAUDE_NOTE_REUSE_MAX_CONTEXT = 100_000
 
 
@@ -1317,8 +1335,10 @@ def _claude_note_path(state_dir: Path, key: str) -> Path:
 
 def claude_note_already_delivered(
     state_dir: Path, request: ChatRequest, thread_id: str | None, digest: str | None,
+    next_prompt_bytes: int,
 ) -> bool:
-    """True only when this thread's previous turn completed with this exact note and cannot have lost it."""
+    """True only when this thread's previous turn completed with this exact note and, by the
+    heuristic above, cannot have lost it before the next prompt is read."""
     if thread_id is None or digest is None:
         return False
     try:
@@ -1336,7 +1356,8 @@ def claude_note_already_delivered(
         and data.get("note_sha256") == digest
         and data.get("compacted") is False
         and isinstance(tokens, int) and not isinstance(tokens, bool)
-        and 0 <= tokens < _CLAUDE_NOTE_REUSE_MAX_CONTEXT
+        and tokens >= 0 and next_prompt_bytes >= 0
+        and tokens + next_prompt_bytes < _CLAUDE_NOTE_REUSE_MAX_CONTEXT
     )
 
 
@@ -1694,11 +1715,11 @@ def handle_chat(
                     # interruption can discard earlier context before the controller observes it.
                     # The open note is the exception, and only when its earlier copy provably survives.
                     note_digest = claude_note_digest(request)
-                    prompt = compose_claude_prompt(
-                        request, brief_inputs,
-                        note_unchanged=claude_note_already_delivered(
-                            state_dir, request, expected_thread, note_digest),
-                    )
+                    prompt = compose_claude_prompt(request, brief_inputs, note_unchanged=True)
+                    if not claude_note_already_delivered(
+                        state_dir, request, expected_thread, note_digest, len(prompt.encode("utf-8")),
+                    ):
+                        prompt = compose_claude_prompt(request, brief_inputs)
                     local_venv_bin = root / ".venv/bin"
                     if (local_venv_bin / "los").is_file():
                         existing_path = turn_env.get("PATH", "")
@@ -1804,6 +1825,10 @@ def handle_chat(
                 )
                 started = time.time()
                 complete = False
+                if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
+                    # Consumed before the provider runs: if this process is killed mid-turn, no record
+                    # survives to vouch for a delivery. Only a completed turn publishes a fresh one.
+                    _record_claude_note(state_dir, request, None, None, None, False)
                 try:
                     status, answer = run_session_turn(
                         root, cmd, turn_env, prompt, stderr_path, on_thread, provider=active_provider,

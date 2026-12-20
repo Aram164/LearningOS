@@ -440,6 +440,30 @@ def test_controller_withholds_an_answer_from_a_different_claude_session(
         assert not Path(json.loads(line)["scratch"]).exists()
 
 
+
+def test_a_withheld_answer_survives_eperm_from_an_already_exited_child(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """macOS returns EPERM for killpg on a group that is exiting or all zombies; under parallel load the refusal
+    path hit it in 3 of 8 runs and printed a state error instead of withholding the answer."""
+    world, _state_dir = _world(mini_repo, tmp_path, monkeypatch)
+    _fake_home(tmp_path, monkeypatch)
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    assert handle_chat(world, _request(world, "Explain this"), lambda: str(binary)) == 0
+    capsys.readouterr()
+    _control(tmp_path, FAKE_CLAUDE_REPORT_SESSION="55555555-5555-4555-8555-555555555555",
+             FAKE_CLAUDE_ANSWER="SHOULD-NOT-APPEAR")
+
+    def exiting_group_killpg(_pgid: int, _signal: int) -> None:
+        raise PermissionError(1, "Operation not permitted")  # whether or not the leader has finished exiting
+
+    monkeypatch.setattr(obsidian_chat.os, "killpg", exiting_group_killpg)
+    assert handle_chat(world, _request(world, "And this?", resume=True), lambda: str(binary)) == 0
+    out = capsys.readouterr().out
+    assert "returned a different conversation" in out
+    assert "SHOULD-NOT-APPEAR" not in out
+
 def test_use_claude_switches_a_new_chat_without_launching(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1678,7 +1702,22 @@ def test_reader_reports_compaction_and_the_last_call_context_size() -> None:
             {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
              "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 11, "output_tokens": 5}},
         ], [])
-        assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": True, "context_tokens": 40}
+        assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": True, "context_tokens": 90_010}
+        for last_usage in (None, {"input_tokens": 2}, {"input_tokens": "2", "cache_read_input_tokens": 1,
+                                                       "cache_creation_input_tokens": 1}):
+            message: dict[str, object] = {"content": [{"type": "text", "text": "z"}]}
+            if last_usage is not None:
+                message["usage"] = last_usage
+            _read([
+                {"type": "system", "subtype": "init", "session_id": SESSION, "tools": ["Bash", "StructuredOutput"]},
+                {"type": "assistant", "session_id": SESSION, "message": {
+                    "content": [{"type": "text", "text": "x"}],
+                    "usage": {"input_tokens": 1, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 1}}},
+                {"type": "assistant", "session_id": SESSION, "message": message},
+                {"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION,
+                 "result": "ignored", "structured_output": answer, "usage": {"input_tokens": 3, "output_tokens": 5}},
+            ], [])
+            assert obsidian_chat_provider.TURN_CONTEXT.get() == {"compacted": False, "context_tokens": None}
     finally:
         obsidian_chat_provider.TURN_CONTEXT.reset(token)
 
@@ -1689,8 +1728,15 @@ def test_an_unchanged_note_is_only_stubbed_when_the_controller_says_so(tmp_path:
     full = obsidian_chat_provider_claude.compose_claude_prompt(request, {})
     stub = obsidian_chat_provider_claude.compose_claude_prompt(request, {}, note_unchanged=True)
     assert "NOTE-BODY" in full and "NOTE-BODY" not in stub
-    assert "Path: knowledge/a.md" in stub and "Unchanged since your previous turn" in stub
+    assert "Path: knowledge/a.md" in stub
+    assert "most recent message in this conversation that included this note's text" in stub
+    assert "truncated" not in stub
     assert "picked" in stub and stub.endswith("## Aram's message\nnext question")
+    long = _req(tmp_path, message="q", path="knowledge/a.md", note="x" * 300)
+    cut = obsidian_chat_provider_claude.compose_claude_prompt(long, {}, max_note_bytes=100)
+    cut_stub = obsidian_chat_provider_claude.compose_claude_prompt(long, {}, max_note_bytes=100, note_unchanged=True)
+    assert "200 bytes omitted" in cut and "x" * 300 not in cut
+    assert "That copy was truncated too: 200 bytes were omitted from it." in cut_stub and "xxxx" not in cut_stub
 
 
 def test_open_note_reuse_needs_a_completed_uncompacted_small_turn_with_the_same_note(tmp_path: Path) -> None:
@@ -1698,7 +1744,9 @@ def test_open_note_reuse_needs_a_completed_uncompacted_small_turn_with_the_same_
     state.mkdir(mode=0o700)
     request = _req(tmp_path, message="q", path="knowledge/a.md", note="body")
     digest = obsidian_chat_provider_claude.claude_note_digest(request)
-    delivered = obsidian_chat.claude_note_already_delivered
+    def delivered(state, request, thread, digest, next_prompt_bytes=1_000):
+        return obsidian_chat.claude_note_already_delivered(state, request, thread, digest, next_prompt_bytes)
+
     record = obsidian_chat._record_claude_note
     small = {"compacted": False, "context_tokens": 20_000}
 
@@ -1706,6 +1754,7 @@ def test_open_note_reuse_needs_a_completed_uncompacted_small_turn_with_the_same_
     record(state, request, SESSION, digest, small, True)
     assert delivered(state, request, SESSION, digest)
     assert not delivered(state, request, None, digest)
+    assert not delivered(state, request, SESSION, digest, next_prompt_bytes=80_000)
     assert not delivered(state, request, "44444444-4444-4444-8444-444444444444", digest)
     edited = _req(tmp_path, message="q", path="knowledge/a.md", note="body, edited")
     assert not delivered(state, edited, SESSION, obsidian_chat_provider_claude.claude_note_digest(edited))
@@ -1739,7 +1788,17 @@ def test_controller_stubs_an_unchanged_note_only_while_its_earlier_copy_is_safe(
         "usage": {"input_tokens": 5, "cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 50}}}
     compacted = {"type": "system", "subtype": "compact_boundary", "session_id": SESSION}
     note_a, note_b = "Body A " * 40, "Body B " * 40
-    _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps([reading]))
+    _control(tmp_path, FAKE_CLAUDE_HISTORY=json.dumps([reading]),
+             FAKE_CLAUDE_CALL_USAGE=json.dumps(reading["message"]["usage"]))
+    record_seen_by_provider: list[bool] = []
+    real_turn = obsidian_chat.run_session_turn
+
+    def watched_turn(*args, **kwargs):
+        # The interruption witness: if the controller died now, nothing may vouch for an earlier delivery.
+        record_seen_by_provider.append(any((_state_dir / "claude-notes").glob("*.json")))
+        return real_turn(*args, **kwargs)
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", watched_turn)
     plan = [
         ("Q1", False, note_a, None),        # new conversation: full note
         ("Q2", True, note_a, [reading, compacted]),  # unchanged, safe: stub; this turn compacts
@@ -1757,4 +1816,6 @@ def test_controller_stubs_an_unchanged_note_only_while_its_earlier_copy_is_safe(
     full = [("Body A" in s) or ("Body B" in s) for s in stdins]
     assert full == [True, False, True, True, False]
     for index in (1, 4):
-        assert "Path: notes/a.md" in stdins[index] and "Unchanged since your previous turn" in stdins[index]
+        assert "Path: notes/a.md" in stdins[index] and "Not repeated: unchanged since" in stdins[index]
+    assert record_seen_by_provider == [False] * 5
+    assert any((_state_dir / "claude-notes").glob("*.json"))

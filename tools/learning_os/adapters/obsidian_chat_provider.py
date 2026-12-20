@@ -46,7 +46,7 @@ _USAGE_MAX_FIELDS = 16
 #: did not report; both built-in readers always do.
 TURN_OUTCOME: ContextVar[str | None] = ContextVar("learningos_turn_outcome", default=None)
 #: What the turn just read did to the provider's context (Claude only): whether it compacted, and the
-#: context size of its last model call. The controller re-sends an unchanged open note unless both are
+#: context size of its largest model call (None when any call's usage was missing or malformed). The controller re-sends an unchanged open note unless both are
 #: known and safe. ``None`` means the reader did not report.
 TURN_CONTEXT: ContextVar[dict[str, object] | None] = ContextVar("learningos_turn_context", default=None)
 #: RECE Phase 5: the controller's per-turn activity sink. Readers pass it a label from

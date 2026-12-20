@@ -5,7 +5,7 @@ Environment: FAKE_CLAUDE_LOG (required), FAKE_CLAUDE_SESSION (the id a first tur
 FAKE_CLAUDE_REPORT_SESSION (force the id every turn reports), FAKE_CLAUDE_ANSWER (answer markdown),
 FAKE_CLAUDE_PROPOSAL (JSON proposal object), FAKE_CLAUDE_EXIT. Optional FAKE_CLAUDE_HISTORY replays
 native blocks without running commands. FAKE_CLAUDE_TERMINAL overrides fields on the final result.
-FAKE_CLAUDE_DROP_USAGE removes `usage` from the final result. FAKE_CLAUDE_EXTRA_EVENTS appends
+FAKE_CLAUDE_CALL_USAGE sets the answering call's `message.usage`. FAKE_CLAUDE_DROP_USAGE removes `usage` from the final result. FAKE_CLAUDE_EXTRA_EVENTS appends
 events after the final result. FAKE_CLAUDE_SLEEP_PID_FILE spawns a sleeping child after init.
 Reported usage covers this run only, as Claude Code's `result.usage` does.
 """
@@ -57,6 +57,8 @@ events = [
      "usage": {"input_tokens": 120, "cache_read_input_tokens": 64, "output_tokens": 9,
                "service_tier": "standard", "cache_creation": {"ephemeral_5m_input_tokens": 0}}},
 ]
+if os.environ.get("FAKE_CLAUDE_CALL_USAGE"):
+    events[1]["message"]["usage"] = json.loads(os.environ["FAKE_CLAUDE_CALL_USAGE"])
 events[1:1] = json.loads(os.environ.get("FAKE_CLAUDE_HISTORY", "[]"))
 events[-1].update(json.loads(os.environ.get("FAKE_CLAUDE_TERMINAL", "{}")))
 if os.environ.get("FAKE_CLAUDE_DROP_USAGE"):

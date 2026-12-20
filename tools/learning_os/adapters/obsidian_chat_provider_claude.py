@@ -299,9 +299,8 @@ def compose_claude_prompt(
     """Compose Claude's user turn: full dynamic context first, tagged note, selection, question last.
 
     Dynamic context is always sent in full. The open note is sent in full unless the controller
-    passes ``note_unchanged``: it does so only when this conversation's previous turn completed with
-    the same note, did not compact, and ended far below the compaction size (see
-    ``claude_note_already_delivered``), so the earlier copy is still in the model's context.
+    passes ``note_unchanged`` (see ``claude_note_already_delivered`` for when it may). The reference
+    then names the latest message that carried the note's text, truncated exactly as it was there.
     """
     sections: list[str] = []
     turn_context = render_claude_turn_context(context_inputs)
@@ -312,16 +311,22 @@ def compose_claude_prompt(
         note_lines: list[str] = []
         if context.active_file_path:
             note_lines.append(f"Path: {context.active_file_path}")
-        if context.active_file_text and note_unchanged:
-            note_lines.append("[Unchanged since your previous turn in this conversation. "
-                              "Its full text is in that turn's message.]")
-        elif context.active_file_text:
+        if context.active_file_text:
             raw = context.active_file_text.encode("utf-8", errors="replace")
             prefix = raw[:max_note_bytes].decode("utf-8", errors="ignore")
-            note_lines.append(prefix)
-            if len(raw) > max_note_bytes:
-                omitted = len(raw) - len(prefix.encode("utf-8"))
-                note_lines.append(f"[Open note truncated. {omitted} bytes omitted.]")
+            omitted = len(raw) - len(prefix.encode("utf-8"))
+            if note_unchanged:
+                # Consecutive reuses point at the same delivery: the latest message that carried the note.
+                note_lines.append(
+                    "[Not repeated: unchanged since the most recent message in this conversation that "
+                    "included this note's text. Use that copy."
+                    + (f" That copy was truncated too: {omitted} bytes were omitted from it." if omitted else "")
+                    + "]"
+                )
+            else:
+                note_lines.append(prefix)
+                if omitted:
+                    note_lines.append(f"[Open note truncated. {omitted} bytes omitted.]")
         note_body = "\n".join(note_lines)
         note_tag = _per_turn_tag("open_note", note_body)
         sections.append(
@@ -474,7 +479,7 @@ def read_claude_events(
     invalid = False
     limit: dict[str, object] = {}
     assistant_error: object = None
-    context: dict[str, object] = {"compacted": False, "context_tokens": None}
+    context: dict[str, object] = {"compacted": False, "context_tokens": None, "size_unknown": False}
 
     def on_event(event: dict[str, object]) -> None:
         nonlocal session, terminal, invalid, limit, assistant_error
@@ -506,10 +511,20 @@ def read_claude_events(
             assistant_error = event.get("error")
             message = event.get("message")
             call = message.get("usage") if isinstance(message, dict) else None
-            if isinstance(call, dict):
-                parts = [call.get(k) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")]
-                if all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in parts):
-                    context["context_tokens"] = sum(parts)
+            parts = (
+                [call.get(k) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")]
+                if isinstance(call, dict) else [None]
+            )
+            # The turn's largest call, so a compaction the stream did not announce still shows as a large
+            # call. One call with missing or malformed usage makes the size unknown for the whole turn.
+            if all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in parts):
+                if not context["size_unknown"]:
+                    previous = context["context_tokens"]
+                    size = sum(parts)
+                    context["context_tokens"] = size if not isinstance(previous, int) else max(previous, size)
+            else:
+                context["size_unknown"] = True
+                context["context_tokens"] = None
             _claude_progress(event)
         if kind == "rate_limit_event":
             info = event.get("rate_limit_info")
@@ -518,7 +533,7 @@ def read_claude_events(
     try:
         read_jsonl_events(stdout, deadline, on_event, provider="claude", timeout=timeout, max_line=_MAX_LINE)
     finally:
-        TURN_CONTEXT.set(context)
+        TURN_CONTEXT.set({"compacted": context["compacted"], "context_tokens": context["context_tokens"]})
     if terminal is None:
         TURN_OUTCOME.set("Claude Code ended its output before its result event")
     elif (not invalid and session is None and terminal.get("subtype") == "error_during_execution"
