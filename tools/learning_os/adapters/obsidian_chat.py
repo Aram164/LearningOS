@@ -1540,7 +1540,11 @@ def handle_chat(
                             "Type /reset to start a fresh conversation."
                         )
                     if sidecar_status == "absent":
-                        if chat.last_brief_inputs and (
+                        # Treat a missing sidecar as a pre-Phase-6 legacy session only when
+                        # a completed legacy turn exists (non-empty last_brief_inputs with no
+                        # Phase 6 dynamic keys). Never fall back if Turn 1 never completed or
+                        # if Phase 6 keys are present.
+                        if not chat.last_brief_inputs or (
                             _CLAUDE_DYNAMIC_KEYS & chat.last_brief_inputs.keys()
                         ):
                             chat_event(state_dir, request.key, "claude-session-invalid")
