@@ -539,6 +539,8 @@ def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
                 sp.touch()
                 seen.append((r, c, dict(e), p))
                 cb(SESSION)  # type: ignore[operator]
+                # Model the real reader's terminal signal, not just its child exit code.
+                obsidian_chat_provider.TURN_OUTCOME.set(obsidian_chat_provider.TURN_COMPLETED)
                 return 0, json.dumps({"answer_markdown": "Normalized ok", "proposal": None})
 
             monkeypatch.setattr(obsidian_chat, "run_session_turn", spy_turn)
