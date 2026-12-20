@@ -386,16 +386,43 @@ def test_controller_delivers_claude_scope_and_preflight_on_first_turn_and_resume
             assert obsidian_chat.handle_chat(root, req, claude.claude_binary) == 0
 
     first, resumed = [entry["body"] for entry in log.requests if entry["main_loop"]]
+    study_prompt = SCHEMA.with_name("obsidian_chat_claude_system.md").read_text()
+    assert first["system"] == resumed["system"] and first["tools"] == resumed["tools"]
+    note_tags: list[str] = []
     for i, body in enumerate((first, resumed)):
+        assert [block["text"] for block in body["system"]].count(study_prompt) == 1
+        wire = json.dumps(body)
+        for excluded in (TOKEN, "software engineering tasks", "Co-Authored-By", "# gitStatus",
+                         "<total_tokens>", "study_launch.py --runtime codex"):
+            assert excluded not in wire
         assert "Web search is OFF" in json.dumps(body["messages"])
         current = [m for m in body["messages"] if m["role"] == "user"][-1]
-        text = json.dumps(current["content"])
+        content = current["content"]
+        text = content if isinstance(content, str) else "\n".join(
+            block.get("text", "") for block in content if isinstance(block, dict)
+        )
         for value in (paths[i], "module-demo, unit-demo-l01", "NOTE-CANARY",
                       f"SELECTION-{i}", f"QUESTION-{i}", ("PRECHECK-ALPHA", "PRECHECK-BETA")[i]):
             assert value in text
+        if i == 0:
+            assert "Private research memory:" in text and "Semantic retrieval:" in text
+        else:
+            assert "Private research memory:" not in text and "Semantic retrieval:" not in text
         assert ("stage-demo" in text) == (i == 0)
         assert ("PRECHECK-ALPHA" in text) == (i == 0)
-        assert TOKEN not in json.dumps(body)
+        found_note = re.findall(r"<(open_note_[0-9a-f]{16})>", text)
+        found_sel = re.findall(r"<(selection_[0-9a-f]{16})>", text)
+        assert len(found_note) == 1 and len(found_sel) == 1
+        note_tags.append(found_note[0])
+        assert (
+            text.index("<turn_context>")
+            < text.index(f"<{found_note[0]}>")
+            < text.index(f"</{found_note[0]}>")
+            < text.index(f"<{found_sel[0]}>")
+            < text.index(f"</{found_sel[0]}>")
+            < text.index(f"## Aram's message\nQUESTION-{i}")
+        )
+    assert len(set(note_tags)) == 2
     assert "QUESTION-0" in json.dumps(resumed["messages"])
 
 

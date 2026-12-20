@@ -34,6 +34,8 @@ include = ["learning_os*"]
 "learning_os.adapters" = [
   "obsidian_chat_claude_system.md",
   "obsidian_chat_brief.md",
+  "obsidian_chat_routes.md",
+  "obsidian_chat_navigation.md",
   "obsidian_chat_answer.schema.json",
   "obsidian_chat_proposals/*.schema.json",
 ]

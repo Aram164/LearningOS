@@ -564,3 +564,30 @@ def test_research_guidance_fits_long_vault_path():
     brief = render_brief(root, inputs)
     assert len(brief.encode()) <= 4096
     assert "los related" in brief and "research.capture" in brief and "explicitly approves" in brief
+
+
+def test_codex_fixture_requests_remain_unchanged_after_claude_integration(vault, standin):
+    """Phase 6 non-regression: Codex prompts, argv, and state stay byte-identical to post-Codex base."""
+    invoke, log, state = standin
+    first = _request(vault, message="Explain theorem A")
+    assert invoke(first).returncode == 0
+    second = _request(vault, first.chat_id, resume=True, message="Follow up")
+    assert invoke(second).returncode == 0
+    call1, call2 = _calls(log)
+    expected_inputs = _brief_inputs(
+        resolve_scope(vault, None, "Explain theorem A"),
+        None,
+        False,
+        "LearningOS preflight is unavailable in this vault.",
+    )
+    expected_first_prompt = (
+        render_brief(vault, expected_inputs) + "\n\n" + obsidian_chat.model_prompt(first)
+    )
+    expected_second_prompt = obsidian_chat.model_prompt(second)
+    assert call1["prompt"] == expected_first_prompt
+    assert call2["prompt"] == expected_second_prompt
+    for call in (call1, call2):
+        assert "--system-prompt-file" not in call["argv"]
+        assert "<turn_context>" not in call["prompt"]
+        assert "<open_note_" not in call["prompt"]
+    assert not (state / "claude").exists()

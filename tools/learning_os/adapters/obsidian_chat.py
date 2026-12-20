@@ -60,6 +60,7 @@ from learning_os.adapters.obsidian_chat_core import (
     named_ids,
     parse_log_line,
     private_directory,
+    read_verified_private_file,
     receipt_index,
     redact_credentials,
     remove_private_file,
@@ -141,7 +142,14 @@ from learning_os.adapters.obsidian_chat_provider import (
 from learning_os.adapters.obsidian_chat_provider import (
     codex_env as codex_env,
 )
-from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_PROVIDER
+from learning_os.adapters.obsidian_chat_provider_claude import (
+    CLAUDE_PROVIDER,
+    TURN_COMPACTED,
+    ClaudeProvider,
+    compose_claude_prompt,
+    load_claude_study_prompt,
+    render_claude_turn_context,
+)
 from learning_os.adapters.obsidian_chat_research import (
     cleanup_research_view_leaf,
     prepare_turn_research_view,
@@ -162,7 +170,7 @@ from learning_os.app.lock import (
 from learning_os.domain.snapshot import Repo, Unit
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.loader import LoaderError, load_repo
-from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV
+from learning_os.store.materials.research_view import RESEARCH_VIEW_ENV, ResearchView
 from learning_os.store.materials.semantic_index import open_semantic_index
 from learning_os.store.materials.semantic_model import MODEL_NAME, TOKENIZER_NAME, model_dir
 from learning_os.store.strict_json import loads_strict
@@ -261,6 +269,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
         last_brief_inputs=None, pending_proposal_id=None, provider=None, pending_log=None,
         research_workspaces=None,
     ))
+    _forget_claude_session(state_dir, request.key)
 
 
 def _current_stages(repo: Repo, unit: Unit) -> list[dict[str, object]]:
@@ -1180,6 +1189,98 @@ def _forget_usage(state_dir: Path, key: str) -> None:
         remove_private_file(path)
 
 
+_CLAUDE_SESSION_SCHEMA = "learningos-chat-claude-session/1"
+_CLAUDE_SESSION_MAX_BYTES = 4096
+
+
+def _claude_session_path(state_dir: Path, key: str) -> Path:
+    return state_dir / "claude" / path_segment(f"{key}.json")
+
+
+def _is_sha256_hex(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(ch in "0123456789abcdef" for ch in value)
+    )
+
+
+def _read_claude_session(
+    state_dir: Path, request: ChatRequest, thread_id: str,
+) -> dict[str, str] | None:
+    """Load the verified private Claude session marker bound to this chat and thread.
+
+    Returns ``None`` when absent (for example a pre-Phase-6 conversation whose system
+    snapshot is unknown) or when corrupt, oversize, symlinked, wrong-mode, or mismatched.
+    """
+    path = _claude_session_path(state_dir, request.key)
+    try:
+        raw = read_verified_private_file(path, max_bytes=_CLAUDE_SESSION_MAX_BYTES)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        chat_event(state_dir, request.key, "claude-session-ignored")
+        return None
+    try:
+        data = loads_strict(raw)
+    except (ValueError, RecursionError):
+        chat_event(state_dir, request.key, "claude-session-ignored")
+        return None
+    if (
+        not isinstance(data, dict)
+        or set(data) != {
+            "schema",
+            "chat_key",
+            "vault_path",
+            "chat_id",
+            "provider",
+            "thread_id",
+            "system_prompt_sha256",
+        }
+        or data.get("schema") != _CLAUDE_SESSION_SCHEMA
+        or data.get("chat_key") != request.key
+        or data.get("vault_path") != str(request.context.vault_path)
+        or data.get("chat_id") != request.chat_id
+        or data.get("provider") != CLAUDE_PROVIDER.name
+        or data.get("thread_id") != thread_id
+        or not _is_sha256_hex(data.get("system_prompt_sha256"))
+    ):
+        chat_event(state_dir, request.key, "claude-session-ignored")
+        return None
+    return {key: str(value) for key, value in data.items()}
+
+
+def _write_claude_session(
+    state_dir: Path, request: ChatRequest, thread_id: str, prompt_sha256: str,
+) -> None:
+    record = {
+        "schema": _CLAUDE_SESSION_SCHEMA,
+        "chat_key": request.key,
+        "vault_path": str(request.context.vault_path),
+        "chat_id": request.chat_id,
+        "provider": CLAUDE_PROVIDER.name,
+        "thread_id": thread_id,
+        "system_prompt_sha256": prompt_sha256,
+    }
+    write_private(
+        _claude_session_path(state_dir, request.key),
+        (json.dumps(record, sort_keys=True) + "\n").encode(),
+    )
+
+
+def _forget_claude_session(state_dir: Path, key: str) -> None:
+    path = _claude_session_path(state_dir, key)
+    if path.parent.is_dir() and not path.parent.is_symlink():
+        remove_private_file(path)
+
+
+def _format_research_view(view: ResearchView) -> str:
+    if view.state == "available":
+        where = ", ".join(view.allowed_workspaces) or "this scope"
+        return f"available: {view.observations} observation(s) in {where}"
+    return _RESEARCH_STATE_TEXT.get(view.state, view.state)
+
+
 def _research_status(root: Path, state_dir: Path, request: ChatRequest) -> str:
     try:
         scope = resolve_scope(root, request.context.active_file_path)
@@ -1187,10 +1288,7 @@ def _research_status(root: Path, state_dir: Path, request: ChatRequest) -> str:
     except (OSError, RuntimeError, ValueError, LoaderError, ChatRefusal):
         return "could not be checked"
     try:
-        if view.state == "available":
-            where = ", ".join(view.allowed_workspaces) or "this scope"
-            return f"available: {view.observations} observation(s) in {where}"
-        return _RESEARCH_STATE_TEXT.get(view.state, view.state)
+        return _format_research_view(view)
     finally:
         cleanup_research_view_leaf(leaf, owner_fd)
 
@@ -1425,20 +1523,26 @@ def handle_chat(
             if checks and not allow_aliases:
                 # The alias sentence is longer. When it cannot fit, the model gets full links.
                 chat_event(state_dir, request.key, "citation-aliases-off", "brief-size")
-            # Switching the route or the citation form must also replace the directions on a
-            # resumed thread.
-            if chat.last_brief_inputs is None or any(
-                chat.last_brief_inputs.get(key) != inputs.get(key)
-                for key in ("pdf", "research", "cite")
-            ):
-                context = render_brief(root, inputs)
-            else:
-                context = brief_delta(chat.last_brief_inputs, inputs)
-            prompt = (context + "\n\n" if context else "") + model_prompt(request)
+            expected_thread = chat.thread_id
+            argv_parameters = inspect.signature(active_provider.build_argv).parameters
+            claude_study_prompt = (
+                isinstance(active_provider, ClaudeProvider)
+                and (
+                    expected_thread is None
+                    or _read_claude_session(state_dir, request, expected_thread) is not None
+                )
+            )
+            study_prompt_bytes: bytes | None = None
+            study_prompt_sha256: str | None = None
+            if claude_study_prompt:
+                try:
+                    _prompt_path, study_prompt_bytes = load_claude_study_prompt()
+                except ProviderConfigError as exc:
+                    raise ChatRefusal(str(exc)) from exc
+                study_prompt_sha256 = hashlib.sha256(study_prompt_bytes).hexdigest()
             schema_path = state_dir / "answer.schema.json"
             source_schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
             write_private(schema_path, source_schema.read_bytes())
-            expected_thread = chat.thread_id
             sweep_stale_research_views(state_dir)
             prune_turn_logs(state_dir)
             leaf, owner_fd, research_view = prepare_turn_research_view(
@@ -1451,7 +1555,6 @@ def handle_chat(
             semantic_dir = model_dir()
             if not semantic_dir.is_symlink() and semantic_dir.is_dir():
                 extra_roots.append(semantic_dir.resolve())
-            argv_parameters = inspect.signature(active_provider.build_argv).parameters
             argv_options: _ArgvOptions = {}
             if provider_config is not None:
                 argv_options["config"] = provider_config
@@ -1459,7 +1562,33 @@ def handle_chat(
                 argv_options["extra_read_roots"] = tuple(extra_roots)
             turn_scratch: Path | None = None
             mre_dir: tempfile.TemporaryDirectory[str] | None = None
+            compacted = False
             try:
+                if claude_study_prompt:
+                    brief_inputs = inputs | {
+                        "research_memory": _format_research_view(research_view),
+                        "semantic_retrieval": _semantic_status(root),
+                    }
+                    prompt = compose_claude_prompt(
+                        request, brief_inputs, previous_inputs=chat.last_brief_inputs,
+                    )
+                    local_venv_bin = root / ".venv/bin"
+                    if (local_venv_bin / "los").is_file():
+                        existing_path = turn_env.get("PATH", "")
+                        parts = [str(local_venv_bin), *(p for p in existing_path.split(os.pathsep) if p)]
+                        turn_env["PATH"] = os.pathsep.join(dict.fromkeys(parts))
+                else:
+                    brief_inputs = inputs
+                    # Switching the route or the citation form must also replace the directions on a
+                    # resumed thread.
+                    if chat.last_brief_inputs is None or any(
+                        chat.last_brief_inputs.get(key) != inputs.get(key)
+                        for key in ("pdf", "research", "cite")
+                    ):
+                        context = render_brief(root, inputs)
+                    else:
+                        context = brief_delta(chat.last_brief_inputs, inputs)
+                    prompt = (context + "\n\n" if context else "") + model_prompt(request)
                 shown = set(research_view.allowed_workspaces)
                 if expected_thread is not None:
                     if chat.research_workspaces is None:
@@ -1498,9 +1627,15 @@ def handle_chat(
                         turn_scratch, process_env = prepare_turn()
                         turn_env.update(process_env)
                         argv_options["turn_scratch"] = turn_scratch
-                    cmd = active_provider.build_argv(
-                        binary, root, expected_thread, schema_path, web, **argv_options,
-                    )
+                    if claude_study_prompt and isinstance(active_provider, ClaudeProvider):
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web,
+                            study_prompt=True, **argv_options,
+                        )
+                    else:
+                        cmd = active_provider.build_argv(
+                            binary, root, expected_thread, schema_path, web, **argv_options,
+                        )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
                 grew = recorded != (chat.research_workspaces or [])
@@ -1520,6 +1655,8 @@ def handle_chat(
                         raise ChatRefusal(f"{active_provider.name.capitalize()} returned a different conversation. This answer was withheld.")
                     saw_thread = True
                     if chat.state == "creating":
+                        if claude_study_prompt and study_prompt_sha256 is not None:
+                            _write_claude_session(state_dir, request, thread_id, study_prompt_sha256)
                         chat = replace(chat, state="ready", thread_id=thread_id, updated_at=utc_now())
                         save_map(state_dir, request.key, chat)
                         print(f'Chat id: {chat.chat_id} — paste it into "Resume a previous session" to continue.',
@@ -1531,6 +1668,7 @@ def handle_chat(
                 evidence: TurnEvidence | None = None
                 usage_token = TURN_USAGE.set(None)
                 outcome_token = TURN_OUTCOME.set(None)
+                compacted_token = TURN_COMPACTED.set(False)
                 evidence_token = TURN_EVIDENCE.set(
                     collector.observe if collector is not None else None
                 )
@@ -1546,11 +1684,13 @@ def handle_chat(
                     outcome = TURN_OUTCOME.get()
                     complete = status == 0 and saw_thread and outcome == TURN_COMPLETED
                 finally:
+                    compacted = TURN_COMPACTED.get()
                     usage = TURN_USAGE.get()
                     if collector is not None:
                         evidence = collector.snapshot()
                     TURN_PROGRESS.reset(progress_token)
                     TURN_EVIDENCE.reset(evidence_token)
+                    TURN_COMPACTED.reset(compacted_token)
                     TURN_OUTCOME.reset(outcome_token)
                     TURN_USAGE.reset(usage_token)
                     if (
@@ -1583,6 +1723,11 @@ def handle_chat(
                         finish_turn = getattr(active_provider, "finish_turn", None)
                         if turn_scratch is not None and callable(finish_turn):
                             finish_turn(turn_scratch)
+            if compacted:
+                chat_event(state_dir, request.key, "claude-compacted")
+                if chat.last_brief_inputs is not None or chat.brief_sha256 is not None:
+                    chat = replace(chat, last_brief_inputs=None, brief_sha256=None)
+                    save_map(state_dir, request.key, chat)
             if status != 0:
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
@@ -1608,10 +1753,18 @@ def handle_chat(
             # a meaningful outcome advances the brief (#115): non-empty decoded text, or a
             # proposal (proposal-only still advances because its preview was shown and its
             # pending id saved). An empty structured answer keeps the brief unchanged.
-            if decoded_answer.strip() or proposed is not None:
+            # After compaction, keep last_brief_inputs cleared so the next turn resends full context.
+            if (decoded_answer.strip() or proposed is not None) and not compacted:
+                if claude_study_prompt and study_prompt_bytes is not None:
+                    full_context = render_claude_turn_context(brief_inputs)
+                    brief_digest = hashlib.sha256(
+                        study_prompt_bytes + b"\0" + full_context.encode("utf-8")
+                    ).hexdigest()
+                else:
+                    brief_digest = hashlib.sha256(render_brief(root, brief_inputs).encode()).hexdigest()
                 chat = replace(
-                    chat, last_brief_inputs=inputs,
-                    brief_sha256=hashlib.sha256(render_brief(root, inputs).encode()).hexdigest(),
+                    chat, last_brief_inputs=brief_inputs,
+                    brief_sha256=brief_digest,
                 )
             save_map(state_dir, request.key, chat)
             finish_answer(
