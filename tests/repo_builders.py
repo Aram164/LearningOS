@@ -7,7 +7,10 @@ broken the whole suite. They are pure builders/drivers with no assertions, so
 they live here now; behaviour is unchanged. The unit-revision fixture stack
 (`_sliced_unit`, `_valid_dossier`, `_audit`, `_plan_contract`,
 `_compact_setup`, `_compact_revision`, `_structural_fixture`) moved here for the same reason when a
-second suite needed the same fixtures.
+second suite needed the same fixtures. The practice verification fixtures
+(`PRACTICE_BANK_SOLUTION`, `practice_*`, `record_practice_verification`,
+`reviewed_practice_digest`) moved here from `test_practice_verification`
+for the same reason.
 """
 
 from __future__ import annotations
@@ -146,6 +149,135 @@ def write_minimal_pdf(path: Path, texts: list[str]) -> None:
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(bytes(out))
+
+
+# --- Practice verification fixtures -----------------------------------------
+# Moved here from `test_practice_verification` when a second test module needed
+# them. A test module that imports from another test module couples the two;
+# a builder that more than one suite needs belongs in this module.
+
+#: A note with two exercises, each followed by its official solution.
+PRACTICE_BANK_SOLUTION = """\
+**A1. What is 2+2?**
+<details>
+<summary>Solution</summary>
+4
+</details>
+
+**A2. What is 3+3?**
+<details>
+<summary>Solution</summary>
+6
+</details>
+"""
+
+#: The sentence of the synthetic source page that a source binding quotes.
+PRACTICE_QUOTE = "The official answer is four."
+
+
+def practice_pdf_bytes(text: str) -> bytes:
+    """A one-page PDF whose only line of text is ``text``.
+
+    Hand-built, so a fixture that needs a real source page needs no PDF writer.
+    ``text`` must be plain ASCII in parentheses-safe characters.
+    """
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
+        + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_at = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\n"
+    out += f"startxref\n{xref_at}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def practice_note(root: Path, note_id: str, role: str, body: str) -> Path:
+    """A note on the expected-value concept, sourced from the demo book."""
+    path = root / "knowledge" / "notes" / "mathematics" / f"{note_id}.md"
+    lines = [
+        "---",
+        f"id: {note_id}",
+        "type: note",
+        f"title: {note_id}",
+        "created: 2026-07-16",
+        f"role: {role}",
+        "concepts: [concept-expected-value]",
+        "sources: [source-demo-book]",
+        "---",
+        "",
+    ]
+    path.write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
+    return path
+
+
+def record_practice_verification(root: Path, record: dict, key: str):
+    """Record one practice verification through the approved gateway."""
+    from gateway_helpers import approved_v2_call
+
+    return approved_v2_call(
+        root, capability="practice.verification.record",
+        payload={"record": record},
+        artifact_ids=["registry-practice-index", record["item_id"].split("#")[0]],
+        idempotency_key=key)
+
+
+def practice_binding(root: Path) -> dict:
+    """A binding to page 1 of a synthetic PDF, in the materials tree beside the repository."""
+    pdf = practice_pdf_bytes(PRACTICE_QUOTE)
+    materials = root.parent / "materials"
+    path = materials / "source-demo-book" / "book.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pdf)
+    return {
+        "source_id": "source-demo-book",
+        "material_relpath": "source-demo-book/book.pdf",
+        "file_sha256": hashlib.sha256(pdf).hexdigest(),
+        "page": 1,
+        "quote": PRACTICE_QUOTE,
+    }
+
+
+def reviewed_practice_digest(item_id, body=PRACTICE_BANK_SOLUTION):
+    """The content hash practice.context shows for the item under review."""
+    from learning_os.domain.practice import content_sha256, extract_items
+
+    note_id = item_id.split("#")[0]
+    [item] = [i for i in extract_items(note_id, "exercise-bank", body).items
+              if i.item_id == item_id]
+    return content_sha256(item.item_id, item.prompt, item.solution)
+
+
+def practice_base_record(binding=None, **overrides):
+    """A verification record for the first exercise of the practice bank."""
+    record = {
+        "item_id": "note-practice-bank#A1",
+        "expected_old": None,
+        "new_status": "source-matched",
+        "method": "official-source",
+        "concept_ids": ["concept-expected-value"],
+        "artifact_sha256": None,
+        "reviewer_id": "aram",
+        "source_binding": binding,
+        "comparison_sha256": None,
+    }
+    record.update(overrides)
+    if record["artifact_sha256"] is None:
+        record["artifact_sha256"] = reviewed_practice_digest(record["item_id"])
+    return record
 
 
 def add_curriculum(root: Path) -> None:

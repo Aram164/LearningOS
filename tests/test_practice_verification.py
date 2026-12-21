@@ -8,27 +8,20 @@ import json
 
 import yaml
 from gateway_helpers import (
-    approved_v2_call,
     approved_v2_envelope,
     run_v2_capability,
 )
+from repo_builders import PRACTICE_BANK_SOLUTION as BANK_SOLUTION
+from repo_builders import PRACTICE_QUOTE as QUOTE
+from repo_builders import practice_base_record as _base_record
+from repo_builders import practice_binding as _binding
+from repo_builders import practice_note as _note
+from repo_builders import practice_pdf_bytes as _pdf_bytes
+from repo_builders import record_practice_verification as _record
+from repo_builders import reviewed_practice_digest as _reviewed_digest
 from repo_builders import run_los
 
 from learning_os.store.contracts.gateway import intent_sha256
-
-BANK_SOLUTION = """\
-**A1. What is 2+2?**
-<details>
-<summary>Solution</summary>
-4
-</details>
-
-**A2. What is 3+3?**
-<details>
-<summary>Solution</summary>
-6
-</details>
-"""
 
 BANK_ANSWER = """\
 **B1. Capital of France?**
@@ -71,103 +64,6 @@ Timed answer one.
 
 1. Follow-up sketch one.
 """
-
-QUOTE = "The official answer is four."
-
-
-def _pdf_bytes(text: str) -> bytes:
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
-        + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for i, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
-    xref_at = len(out)
-    out += b"xref\n0 6\n0000000000 65535 f \n"
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\n"
-    out += f"startxref\n{xref_at}\n%%EOF\n".encode()
-    return bytes(out)
-
-
-def _note(root, note_id, role, body):
-    path = root / "knowledge" / "notes" / "mathematics" / f"{note_id}.md"
-    lines = [
-        "---",
-        f"id: {note_id}",
-        "type: note",
-        f"title: {note_id}",
-        "created: 2026-07-16",
-        f"role: {role}",
-        "concepts: [concept-expected-value]",
-        "sources: [source-demo-book]",
-        "---",
-        "",
-    ]
-    path.write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
-    return path
-
-
-def _record(root, record, key):
-    return approved_v2_call(
-        root, capability="practice.verification.record",
-        payload={"record": record},
-        artifact_ids=["registry-practice-index", record["item_id"].split("#")[0]],
-        idempotency_key=key)
-
-
-def _binding(root):
-    pdf = _pdf_bytes(QUOTE)
-    materials = root.parent / "materials"
-    path = materials / "source-demo-book" / "book.pdf"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(pdf)
-    return {
-        "source_id": "source-demo-book",
-        "material_relpath": "source-demo-book/book.pdf",
-        "file_sha256": hashlib.sha256(pdf).hexdigest(),
-        "page": 1,
-        "quote": QUOTE,
-    }
-
-
-def _reviewed_digest(item_id, body=BANK_SOLUTION):
-    """The content hash practice.context shows for the item under review."""
-    from learning_os.domain.practice import content_sha256, extract_items
-
-    note_id = item_id.split("#")[0]
-    [item] = [i for i in extract_items(note_id, "exercise-bank", body).items
-              if i.item_id == item_id]
-    return content_sha256(item.item_id, item.prompt, item.solution)
-
-
-def _base_record(binding=None, **overrides):
-    record = {
-        "item_id": "note-practice-bank#A1",
-        "expected_old": None,
-        "new_status": "source-matched",
-        "method": "official-source",
-        "concept_ids": ["concept-expected-value"],
-        "artifact_sha256": None,
-        "reviewer_id": "aram",
-        "source_binding": binding,
-        "comparison_sha256": None,
-    }
-    record.update(overrides)
-    if record["artifact_sha256"] is None:
-        record["artifact_sha256"] = _reviewed_digest(record["item_id"])
-    return record
-
 
 def test_status_method_pairing_has_one_source():
     # K-1: the handler admits exactly the store's pairing — no second literal
