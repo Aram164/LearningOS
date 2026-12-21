@@ -394,3 +394,103 @@ def test_exact_replay_and_reviewed_sealing_concurrency(mini_repo: Path, tmp_path
 
     stale_run = run_v2_capability(mini_repo, stale_envelope)
     assert stale_run.returncode != 0
+
+
+def test_c1_atomic_primary_topic_promotion_and_validation(mini_repo: Path) -> None:
+    """C1: primary topic order can be revised atomically without dropping memberships."""
+    _seed_topics_and_concepts(mini_repo)
+    first = _apply_topics(
+        mini_repo,
+        [{
+            "id": "concept-expected-value",
+            "add": ["topic-analysis-calculus", "topic-probability", "topic-deep-learning"],
+        }],
+        key="c1-seed-order",
+    )
+    assert first.returncode == 0, first.stderr + first.stdout
+
+    # Promote secondary topic to primary in one atomic transaction.
+    promote = _apply_topics(
+        mini_repo,
+        [{"id": "concept-expected-value", "primary": "topic-deep-learning"}],
+        key="c1-promote-primary",
+    )
+    assert promote.returncode == 0, promote.stderr + promote.stdout
+    doc = yaml.safe_load((mini_repo / "knowledge" / "concepts.yaml").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in doc["concepts"]}
+    assert by_id["concept-expected-value"]["topics"] == [
+        "topic-deep-learning",
+        "topic-analysis-calculus",
+        "topic-probability",
+    ]
+
+    # Refusals: promoting already-primary (no-op), unassigned topic, or removed topic.
+    noop = run_los(
+        mini_repo, "concept-topics-revise",
+        "--record", json.dumps({"records": [{"id": "concept-expected-value", "primary": "topic-deep-learning"}]}),
+        "--check",
+    )
+    assert noop.returncode == 2
+    assert "already the primary topic" in noop.stdout + noop.stderr
+
+    removed_primary = run_los(
+        mini_repo, "concept-topics-revise",
+        "--record", json.dumps({"records": [{
+            "id": "concept-expected-value",
+            "remove": ["topic-probability"],
+            "primary": "topic-probability",
+        }]}),
+        "--check",
+    )
+    assert removed_primary.returncode == 2
+    assert "resulting topic memberships" in removed_primary.stdout + removed_primary.stderr
+
+    empty_primary = run_los(
+        mini_repo, "concept-topics-revise",
+        "--record", json.dumps({"records": [{"id": "concept-expected-value", "primary": ""}]}),
+        "--check",
+    )
+    assert empty_primary.returncode == 2
+    assert "non-empty topic id" in empty_primary.stdout + empty_primary.stderr
+
+
+def test_c2_commented_topics_block_is_refused_fail_closed(mini_repo: Path) -> None:
+    """C2: future rewrites refuse annotated `topics:` blocks instead of silently dropping comments."""
+    _seed_topics_and_concepts(mini_repo)
+    concepts_path = mini_repo / "knowledge" / "concepts.yaml"
+    annotated = (
+        "# Top-level header comment stays intact\n"
+        "concepts:\n"
+        "  - id: concept-expected-value\n"
+        "    label: Expected value\n"
+        "    aliases: [Erwartungswert]\n"
+        "    topics: # authored rationale comment\n"
+        "      - topic-probability # core grounding\n"
+        "  - id: concept-variance\n"
+        "    label: Variance\n"
+        "    aliases: [Varianz]\n"
+    )
+    concepts_path.write_text(annotated, encoding="utf-8")
+
+    # Editing the annotated concept's topics refuses fail-closed and leaves bytes untouched.
+    refused = run_los(
+        mini_repo, "concept-topics-revise",
+        "--record", json.dumps({"records": [{"id": "concept-expected-value", "add": ["topic-deep-learning"]}]}),
+        "--check",
+    )
+    assert refused.returncode == 2
+    assert "comments inside its 'topics' block" in refused.stdout + refused.stderr
+    assert concepts_path.read_text(encoding="utf-8") == annotated
+
+    # Editing an adjacent unannotated concept succeeds and preserves the other concept's comments verbatim.
+    ok = _apply_topics(
+        mini_repo,
+        [{"id": "concept-variance", "add": ["topic-probability"]}],
+        key="c2-adjacent-unannotated",
+    )
+    assert ok.returncode == 0, ok.stderr + ok.stdout
+    after = concepts_path.read_text(encoding="utf-8")
+    assert "# Top-level header comment stays intact" in after
+    assert "topics: # authored rationale comment" in after
+    assert "- topic-probability # core grounding" in after
+

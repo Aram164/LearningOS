@@ -1064,7 +1064,7 @@ def concept_create(ctx: OpContext, req: dict) -> Result:
 
 
 _CONCEPT_ID_RE = re.compile(r"^concept-[a-z0-9]+(?:-[a-z0-9]+)*$")
-_CONCEPT_TOPIC_REVISE_FIELDS = frozenset({"id", "add", "remove"})
+_CONCEPT_TOPIC_REVISE_FIELDS = frozenset({"id", "add", "remove", "primary"})
 
 
 def _node_content_end(node: yaml.Node) -> int:
@@ -1193,6 +1193,15 @@ def _edit_concept_topics_in_yaml(
             k_start = topics_key.start_mark.index
             l_start = _line_start(raw, k_start)
             val_end = _line_end(raw, _node_content_end(topics_val))
+            # C2: fail closed rather than silently stripping authored YAML
+            # comments inside an existing `topics:` block (valid topic ids match
+            # `^topic-[a-z0-9-]+$` and never contain `#`).
+            existing_span = raw[l_start:val_end]
+            if "#" in existing_span:
+                raise WriteRefused(
+                    f"{rel}: concept '{cid}' contains comments inside its 'topics' block; "
+                    "refusing automatic rewrite so authored comments are not lost"
+                )
             leading = raw[l_start:k_start]
             if leading.strip() == "":
                 replacement = _render_topics_block(after, key_indent) if after else ""
@@ -1255,6 +1264,7 @@ def _plan_concept_topic_one(
 
     raw_add = item.get("add")
     raw_remove = item.get("remove")
+    raw_primary = item.get("primary")
     add_list = [] if raw_add is None else raw_add
     remove_list = [] if raw_remove is None else raw_remove
     if not isinstance(add_list, list) or any(
@@ -1265,8 +1275,12 @@ def _plan_concept_topic_one(
         not isinstance(tid, str) or not tid for tid in remove_list
     ):
         raise WriteRefused(f"{cid}: 'remove' must be a list of topic ids")
-    if not add_list and not remove_list:
-        raise WriteRefused(f"{cid}: at least one topic in 'add' or 'remove' is required")
+    if raw_primary is not None and (not isinstance(raw_primary, str) or not raw_primary):
+        raise WriteRefused(f"{cid}: 'primary' must be a non-empty topic id")
+    if not add_list and not remove_list and raw_primary is None:
+        raise WriteRefused(
+            f"{cid}: at least one of 'add', 'remove', or 'primary' is required"
+        )
     if len(set(add_list)) != len(add_list):
         raise WriteRefused(f"{cid}: 'add' contains duplicate topic ids")
     if len(set(remove_list)) != len(remove_list):
@@ -1277,9 +1291,10 @@ def _plan_concept_topic_one(
         raise WriteRefused(
             f"{cid}: topic(s) cannot be both added and removed: {', '.join(overlap)}"
         )
-    unknown_topics = sorted(
-        {tid for tid in (*add_list, *remove_list) if tid not in repo.topics}
-    )
+    referenced_topics = [*add_list, *remove_list]
+    if raw_primary is not None:
+        referenced_topics.append(raw_primary)
+    unknown_topics = sorted({tid for tid in referenced_topics if tid not in repo.topics})
     if unknown_topics:
         raise WriteRefused(
             f"{cid}: unknown topic id(s): {', '.join(unknown_topics)}"
@@ -1308,6 +1323,18 @@ def _plan_concept_topic_one(
     remove_set = set(remove_list)
     after = [tid for tid in before if tid not in remove_set] + list(add_list)
 
+    # C1: allow atomic primary-topic promotion without dropping memberships.
+    if raw_primary is not None:
+        if raw_primary not in after:
+            raise WriteRefused(
+                f"{cid}: 'primary' topic '{raw_primary}' must be in the resulting topic memberships"
+            )
+        after = [raw_primary] + [tid for tid in after if tid != raw_primary]
+        if after == before:
+            raise WriteRefused(
+                f"{cid}: no change to topics ('{raw_primary}' is already the primary topic)"
+            )
+
     record = copy.deepcopy(known)
     if after:
         record["topics"] = after
@@ -1329,6 +1356,8 @@ def _plan_concept_topic_one(
         "added": list(add_list),
         "removed": list(remove_list),
     }
+    if raw_primary is not None:
+        diff_row["primary"] = raw_primary
     return cid, after, diff_row, destination
 
 
