@@ -1049,6 +1049,227 @@ subprocess.run(
         sibling.wait(timeout=5)
 
 
+def test_worker_cleanup_marker_publication_failure_and_restarted_worker_fail_closed(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Negative witness: marker write/arm/disarm failures and restarted workers never fail open on apparent agy SUCCESS."""
+    root, state, _fake_home = _setup_world(mini_repo, tmp_path, monkeypatch)
+    (state / "config.json").write_text(json.dumps({
+        "schema": "learningos-chat-config/2",
+        "provider": "gemini",
+        "experimental_gemini": True,
+    }), encoding="utf-8")
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    if sys.platform != "darwin":
+        from types import SimpleNamespace
+        monkeypatch.setattr(
+            gemini, "sys", SimpleNamespace(platform="darwin", base_prefix=sys.base_prefix, executable=sys.executable),
+        )
+
+    worker_file = Path(gemini.__file__).with_name("obsidian_chat_gemini_read.py").resolve()
+    worker_driver = tmp_path / "marker_worker_driver.py"
+    worker_driver.write_text(
+        """\
+import importlib.util, io, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("w", sys.argv[1])
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+ep = mod.ReadEndpoint(Path(sys.argv[2]), "", "", "", timeout_s=float(sys.argv[3]), grace_s=0.1, kill_wait_s=0.5)
+req = (json.dumps({
+    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+    "params": {"name": "los_read", "arguments": {"operation": "bootstrap"}},
+}) + "\\n").encode("utf-8")
+try:
+    mod.serve(ep, io.BytesIO(req), sys.stdout)
+except mod.UncertainCleanupError:
+    raise SystemExit(70) from None
+""",
+        encoding="utf-8",
+    )
+
+    real_finish = GEMINI_PROVIDER.finish_turn
+
+    def restore_and_finish(scratch: Path | None) -> None:
+        if scratch is not None and (scratch / "read").exists():
+            os.chmod(scratch / "read", 0o700)
+        real_finish(scratch)
+
+    monkeypatch.setattr(GEMINI_PROVIDER, "finish_turn", restore_and_finish)
+
+    # 1. Mid-read TMPDIR becomes read-only (0500) while a pipe-retaining grandchild runs + apparent agy SUCCESS.
+    gc_pid_file = tmp_path / "ro-gc.pid"
+    ro_vault = tmp_path / "ro-vault"
+    (ro_vault / "tools").mkdir(parents=True)
+    (ro_vault / "tools/los.py").write_text(
+        f"""\
+import os, subprocess, sys
+from pathlib import Path
+gc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdin=subprocess.DEVNULL)
+Path({str(gc_pid_file)!r}).write_text(str(gc.pid), encoding="utf-8")
+os.chmod(os.environ["TMPDIR"], 0o500)
+""",
+        encoding="utf-8",
+    )
+    fake_agy_ro = tmp_path / "fake-agy-ro"
+    fake_agy_ro.write_text(
+        f"""#!{sys.executable}
+import json, os, subprocess, sys
+from pathlib import Path
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("1.6.1"); sys.exit(0)
+if argv == ["--no-server", "login", "--status"]:
+    sys.exit(0)
+sys.stdin.read()
+scratch_read = Path(os.environ["TMPDIR"]) / "read"
+w_env = dict(os.environ)
+w_env["TMPDIR"] = str(scratch_read)
+w_proc = subprocess.run(
+    [sys.executable, "-B", {str(worker_driver)!r}, {str(worker_file)!r}, {str(ro_vault)!r}, "0.3"],
+    env=w_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+)
+assert w_proc.returncode == 70, f"expected 70, got {{w_proc.returncode}}"
+# Even if agy ignores exit 70 and emits apparent SUCCESS, controller must withhold the turn.
+print(json.dumps({{"event": "init", "conversation_id": {CONV_ID!r}, "init": {{}}}}), flush=True)
+print(json.dumps({{
+    "event": "result",
+    "result": {{
+        "conversation_id": {CONV_ID!r},
+        "status": "SUCCESS",
+        "structured_output": {{"answer_markdown": "MUST-NOT-ACCEPT-RO", "proposal": None}},
+        "usage": {{"input_tokens": 61, "output_tokens": 7}},
+    }},
+}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    fake_agy_ro.chmod(0o700)
+    monkeypatch.setenv("LEARNINGOS_GEMINI_BIN", str(fake_agy_ro))
+    gemini._VERSION_CACHE.clear()
+    req_ro = _request(root, "Mid-read read-only scratch", chat_id=str(uuid4()))
+    assert handle_chat(root, req_ro) == 2
+    out_ro = capsys.readouterr().out
+    assert "MUST-NOT-ACCEPT-RO" not in out_ro and "cleanup could not be verified" in out_ro
+    assert gc_pid_file.is_file() and _wait_pid_dead(int(gc_pid_file.read_text(encoding="utf-8")))
+    usage_ro = json.loads((state / "usage" / f"{req_ro.key}.json").read_text(encoding="utf-8"))
+    assert usage_ro["incomplete"] is True and usage_ro["reported"] == {"input_tokens": 61, "output_tokens": 7}
+
+    # 2. Pre-launch unwritable scratch/read (0500): worker refuses BEFORE spawning los.py, and controller withholds.
+    spawned_flag = tmp_path / "must-not-spawn.flag"
+    pre_vault = tmp_path / "pre-vault"
+    (pre_vault / "tools").mkdir(parents=True)
+    (pre_vault / "tools/los.py").write_text(
+        f'from pathlib import Path\nPath({str(spawned_flag)!r}).write_text("spawned", encoding="utf-8")\nprint("{{}}")\n',
+        encoding="utf-8",
+    )
+    fake_agy_pre = tmp_path / "fake-agy-pre"
+    fake_agy_pre.write_text(
+        f"""#!{sys.executable}
+import json, os, subprocess, sys
+from pathlib import Path
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("1.6.1"); sys.exit(0)
+if argv == ["--no-server", "login", "--status"]:
+    sys.exit(0)
+sys.stdin.read()
+scratch_read = Path(os.environ["TMPDIR"]) / "read"
+os.chmod(scratch_read, 0o500)
+w_env = dict(os.environ)
+w_env["TMPDIR"] = str(scratch_read)
+w_proc = subprocess.run(
+    [sys.executable, "-B", {str(worker_driver)!r}, {str(worker_file)!r}, {str(pre_vault)!r}, "2.0"],
+    env=w_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+)
+assert w_proc.returncode == 70, f"expected 70, got {{w_proc.returncode}}"
+print(json.dumps({{"event": "init", "conversation_id": {CONV_ID!r}, "init": {{}}}}), flush=True)
+print(json.dumps({{
+    "event": "result",
+    "result": {{
+        "conversation_id": {CONV_ID!r},
+        "status": "SUCCESS",
+        "structured_output": {{"answer_markdown": "MUST-NOT-ACCEPT-PRE", "proposal": None}},
+        "usage": {{"input_tokens": 41, "output_tokens": 4}},
+    }},
+}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    fake_agy_pre.chmod(0o700)
+    monkeypatch.setenv("LEARNINGOS_GEMINI_BIN", str(fake_agy_pre))
+    gemini._VERSION_CACHE.clear()
+    req_pre = _request(root, "Pre-launch unwritable scratch", chat_id=str(uuid4()))
+    assert handle_chat(root, req_pre) == 2
+    out_pre = capsys.readouterr().out
+    assert "MUST-NOT-ACCEPT-PRE" not in out_pre and "cleanup could not be verified" in out_pre
+    assert not spawned_flag.exists(), "worker must refuse before spawning any child when marker cannot be armed"
+
+    # 3. Restarted second worker in the same turn cannot overwrite/clear an armed marker (O_EXCL fails closed).
+    clean_vault = tmp_path / "clean-vault"
+    (clean_vault / "tools").mkdir(parents=True)
+    (clean_vault / "tools/los.py").write_text('print("{}")\n', encoding="utf-8")
+    fake_agy_restart = tmp_path / "fake-agy-restart"
+    fake_agy_restart.write_text(
+        f"""#!{sys.executable}
+import json, os, subprocess, sys
+from pathlib import Path
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("1.6.1"); sys.exit(0)
+if argv == ["--no-server", "login", "--status"]:
+    sys.exit(0)
+sys.stdin.read()
+scratch_read = Path(os.environ["TMPDIR"]) / "read"
+# Simulate Worker #1 leaving the marker armed after a crash or uncertain cleanup.
+(scratch_read / {UNCERTAIN_CLEANUP_MARKER!r}).write_bytes(b"read-in-flight\\n")
+w_env = dict(os.environ)
+w_env["TMPDIR"] = str(scratch_read)
+w_proc = subprocess.run(
+    [sys.executable, "-B", {str(worker_driver)!r}, {str(worker_file)!r}, {str(clean_vault)!r}, "2.0"],
+    env=w_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+)
+assert w_proc.returncode == 70, f"expected 70 on restarted worker, got {{w_proc.returncode}}"
+assert (scratch_read / {UNCERTAIN_CLEANUP_MARKER!r}).is_file()
+print(json.dumps({{"event": "init", "conversation_id": {CONV_ID!r}, "init": {{}}}}), flush=True)
+print(json.dumps({{
+    "event": "result",
+    "result": {{
+        "conversation_id": {CONV_ID!r},
+        "status": "SUCCESS",
+        "structured_output": {{"answer_markdown": "MUST-NOT-ACCEPT-RESTART", "proposal": None}},
+        "usage": {{"input_tokens": 51, "output_tokens": 5}},
+    }},
+}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    fake_agy_restart.chmod(0o700)
+    monkeypatch.setenv("LEARNINGOS_GEMINI_BIN", str(fake_agy_restart))
+    gemini._VERSION_CACHE.clear()
+    req_restart = _request(root, "Restarted worker after armed marker", chat_id=str(uuid4()))
+    assert handle_chat(root, req_restart) == 2
+    out_restart = capsys.readouterr().out
+    assert "MUST-NOT-ACCEPT-RESTART" not in out_restart and "cleanup could not be verified" in out_restart
+
+    # 4. Rogue child removing the armed marker during read causes disarm to fail closed and re-arm.
+    tamper_vault = tmp_path / "tamper-vault"
+    (tamper_vault / "tools").mkdir(parents=True)
+    (tamper_vault / "tools/los.py").write_text(
+        f'import os\nfrom pathlib import Path\n(Path(os.environ["TMPDIR"]) / {UNCERTAIN_CLEANUP_MARKER!r}).unlink()\nprint("{{}}")\n',
+        encoding="utf-8",
+    )
+    tamper_dir = tmp_path / "tamper-scratch"
+    (tamper_dir / "read").mkdir(parents=True, mode=0o700)
+    monkeypatch.setenv("TMPDIR", str(tamper_dir / "read"))
+    monkeypatch.setattr(tempfile, "tempdir", str(tamper_dir / "read"))
+    ep_tamper = ReadEndpoint(tamper_vault, "", "", "", timeout_s=2.0)
+    with pytest.raises(UncertainCleanupError):
+        ep_tamper.read({"operation": "bootstrap"})
+    assert GEMINI_PROVIDER.worker_cleanup_uncertain(tamper_dir) is True
+
+
 def test_controller_gemini_session_integrity_use_status_and_reset(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:

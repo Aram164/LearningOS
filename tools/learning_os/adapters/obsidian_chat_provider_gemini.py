@@ -808,9 +808,24 @@ class GeminiProvider:
         remove_turn_scratch(scratch)
 
     def worker_cleanup_uncertain(self, scratch: Path) -> bool:
-        """Return True if the turn's read worker recorded uncertain child/descendant cleanup."""
-        marker = scratch / "read" / UNCERTAIN_CLEANUP_MARKER
-        return marker.is_symlink() or marker.exists()
+        """Return True if the turn's read worker left or could not verify cleanup state."""
+        read_dir = scratch / "read"
+        marker = read_dir / UNCERTAIN_CLEANUP_MARKER
+        try:
+            read_info = read_dir.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        if not stat.S_ISDIR(read_info.st_mode) or (stat.S_IMODE(read_info.st_mode) & 0o700) != 0o700:
+            return True
+        try:
+            marker.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
 
     def build_argv(
         self,

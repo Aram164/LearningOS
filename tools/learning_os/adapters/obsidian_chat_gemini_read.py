@@ -123,12 +123,37 @@ def _pipe_at_eof(stream: IO[bytes] | None) -> bool:
     return False
 
 
-def _record_uncertain_cleanup() -> None:
-    """Record uncertain child cleanup inside the worker's own TMPDIR scratch folder."""
-    marker = Path(tempfile.gettempdir()) / UNCERTAIN_CLEANUP_MARKER
-    with suppress(OSError):
-        if not marker.is_symlink():
-            marker.write_bytes(b"uncertain-cleanup\n")
+def _arm_cleanup_marker() -> None:
+    """Create the uncertain-cleanup marker exclusively inside the configured TMPDIR."""
+    temp_root = Path(tempfile.gettempdir())
+    configured = os.environ.get("TMPDIR")
+    if configured and temp_root.resolve() != Path(configured).resolve():
+        raise OSError("configured TMPDIR is unavailable")
+    marker = temp_root / UNCERTAIN_CLEANUP_MARKER
+    fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, b"read-in-flight\n")
+    finally:
+        os.close(fd)
+
+
+def _disarm_cleanup_marker() -> None:
+    """Remove the armed marker only after child exit and pipe EOF are confirmed."""
+    temp_root = Path(tempfile.gettempdir())
+    configured = os.environ.get("TMPDIR")
+    if configured and temp_root.resolve() != Path(configured).resolve():
+        raise OSError("configured TMPDIR is unavailable")
+    marker = temp_root / UNCERTAIN_CLEANUP_MARKER
+    try:
+        marker.unlink()
+    except FileNotFoundError:
+        with suppress(OSError):
+            fd = os.open(marker, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            try:
+                os.write(fd, b"uncertain-cleanup\n")
+            finally:
+                os.close(fd)
+        raise
 
 
 def _validate_include(raw: object) -> str | None:
@@ -209,6 +234,11 @@ class ReadEndpoint:
             raise UncertainCleanupError("Previous read cleanup could not be verified.")
         cmd = [sys.executable, "-B", str(self.root / "tools/los.py"), "--root", str(self.root), *args]
         try:
+            _arm_cleanup_marker()
+        except OSError as exc:
+            self._cleanup_uncertain = True
+            raise UncertainCleanupError("The scoped LearningOS read could not arm cleanup verification.") from exc
+        try:
             proc = subprocess.Popen(
                 cmd,
                 cwd=self.root,
@@ -217,6 +247,11 @@ class ReadEndpoint:
                 stderr=subprocess.PIPE,
             )
         except OSError as exc:
+            try:
+                _disarm_cleanup_marker()
+            except OSError:
+                self._cleanup_uncertain = True
+                raise UncertainCleanupError("The scoped LearningOS read could not confirm child cleanup.") from exc
             raise ReadRefusal("The LearningOS read could not start.") from exc
         stdout_bytes = b""
         failure: ReadRefusal | None = None
@@ -261,9 +296,13 @@ class ReadEndpoint:
                 if stream is not None:
                     with suppress(OSError):
                         stream.close()
+        if not cleanup_uncertain:
+            try:
+                _disarm_cleanup_marker()
+            except OSError:
+                cleanup_uncertain = True
         if cleanup_uncertain:
             self._cleanup_uncertain = True
-            _record_uncertain_cleanup()
             raise UncertainCleanupError("The scoped LearningOS read could not confirm child cleanup.")
         if failure is not None:
             raise failure
