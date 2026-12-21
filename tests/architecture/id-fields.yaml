@@ -410,6 +410,12 @@ fields:
   lookup: false
   decision: 'Aram 2026-12-06: handlers/atlas.py binds the requested concept creation
     diff'
+- operation: concept.topics.revise
+  pointer: /properties/expected_diff_sha256
+  kind: digest
+  lookup: false
+  decision: 'Aram 2026-12-21: handlers/atlas.py binds the requested concept topic
+    revision diff'
 - operation: source.feedback.record
   pointer: /properties/source_id
   kind: source

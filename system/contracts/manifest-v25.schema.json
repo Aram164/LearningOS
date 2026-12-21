@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://learningos.local/contracts/manifest-v24.schema.json",
-  "title": "LearningOS atomic manifest v24",
+  "$id": "https://learningos.local/contracts/manifest-v25.schema.json",
+  "title": "LearningOS atomic manifest v25",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -1179,6 +1179,14 @@
             "type": "string"
           }
         },
+        "topics": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^topic-[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
         "description_evidence": {
           "type": "array",
           "maxItems": 8,
@@ -1784,7 +1792,7 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "contract_version": {
-          "const": 24
+          "const": 25
         },
         "generated_at": {
           "type": "string"

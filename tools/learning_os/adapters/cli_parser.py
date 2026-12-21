@@ -143,6 +143,7 @@ _SUBCOMMAND_ORDER = (
     "materials-manifest-sync",
     "operations",
     "concept-create",
+    "concept-topics-revise",
     "source-topics-revise",
     "research-capture",
     "research-search",

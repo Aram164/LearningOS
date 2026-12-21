@@ -137,6 +137,7 @@ def _make_broker_world(tmp_path: Path) -> tuple[Path, Path]:
     "stage-note",
     "note-create",
     "concept-create",
+    "concept-topics-revise",
     "source-topics-revise",
     "future-unlisted-command",
 ])
@@ -231,6 +232,7 @@ def test_preflight_commands_require_check_and_reject_apply(tmp_path: Path) -> No
     "program.semester.update",
     "collection.create",
     "concept.create",
+    "concept.topics.revise",
     "source.topics.revise",
     "future.unlisted.capability",
 ])

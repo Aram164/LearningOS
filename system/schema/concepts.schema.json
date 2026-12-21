@@ -48,6 +48,15 @@
             },
             "uniqueItems": true
           },
+          "topics": {
+            "description": "Optional subject-topic memberships drawn from the closed vocabulary in sources/topics.yaml (ADR-009). Preserves authored order so topics[0] names the primary subject topic; absent means unassigned.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^topic-[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "uniqueItems": true
+          },
           "deprecated": {
             "type": "boolean"
           },

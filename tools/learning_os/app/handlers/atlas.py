@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from datetime import UTC, date
 from pathlib import Path
 
@@ -1055,6 +1056,405 @@ def concept_create(ctx: OpContext, req: dict) -> Result:
         {"ok": True, "created": plan["created"]},
         proposal=TransactionProposal(
             capability="concept.create",
+            writes=plan["writes"],  # type: ignore[arg-type]
+            artifact_ids=(CONCEPT_ARTIFACT,),
+            expected_revisions=expected_revisions,
+        ),
+    )
+
+
+_CONCEPT_ID_RE = re.compile(r"^concept-[a-z0-9]+(?:-[a-z0-9]+)*$")
+_CONCEPT_TOPIC_REVISE_FIELDS = frozenset({"id", "add", "remove", "primary"})
+
+
+def _node_content_end(node: yaml.Node) -> int:
+    """Byte/character index right after the last content token inside *node*."""
+    if isinstance(node, yaml.ScalarNode):
+        return node.end_mark.index
+    if isinstance(node, yaml.SequenceNode):
+        if node.flow_style or not node.value:
+            return node.end_mark.index
+        return _node_content_end(node.value[-1])
+    if isinstance(node, yaml.MappingNode):
+        if node.flow_style or not node.value:
+            return node.end_mark.index
+        return _node_content_end(node.value[-1][1])
+    return node.end_mark.index
+
+
+def _line_start(raw: str, idx: int) -> int:
+    nl = raw.rfind("\n", 0, idx)
+    return 0 if nl == -1 else nl + 1
+
+
+def _line_end(raw: str, idx: int) -> int:
+    if idx > 0 and raw[idx - 1] == "\n":
+        return idx
+    nl = raw.find("\n", idx)
+    return len(raw) if nl == -1 else nl + 1
+
+
+def _render_topics_block(topics: list[str], indent: int) -> str:
+    rendered = _dump_yaml({"topics": topics})
+    pad = " " * indent
+    return "".join(
+        (pad + line if line.strip() else line)
+        for line in rendered.splitlines(keepends=True)
+    )
+
+
+def _edit_concept_topics_in_yaml(
+    root: Path,
+    destination: Path,
+    raw: str,
+    updates: dict[str, list[str]],
+) -> str:
+    """Update only targeted concepts' ``topics`` fields in place, preserving comments & layout."""
+    rel = destination.relative_to(root).as_posix()
+    if "\r" in raw:
+        raise WriteRefused(
+            f"{rel}: CR or CRLF line endings are not supported; convert the "
+            "file to LF line endings before revising concept topics"
+        )
+    try:
+        doc = yaml.load(raw, Loader=UniqueKeySafeLoader)
+        tree = yaml.compose(raw)
+    except yaml.YAMLError as exc:
+        raise WriteRefused(f"cannot parse {rel}: {exc}") from exc
+    if (
+        not isinstance(doc, dict)
+        or set(doc) != {"concepts"}
+        or not isinstance(doc["concepts"], list)
+    ):
+        raise WriteRefused(f"{rel} must be a mapping with a single 'concepts' list")
+    if not isinstance(tree, yaml.MappingNode):
+        raise WriteRefused(f"{rel} must be a YAML mapping")
+    concepts_node = next(
+        (
+            val
+            for key, val in tree.value
+            if isinstance(key, yaml.ScalarNode) and key.value == "concepts"
+        ),
+        None,
+    )
+    if not isinstance(concepts_node, yaml.SequenceNode) or concepts_node.flow_style:
+        raise WriteRefused(
+            f"{rel}: 'concepts' must be a block YAML sequence (flow sequences are refused)"
+        )
+    if len(concepts_node.value) != len(doc["concepts"]):
+        raise WriteRefused(f"{rel}: parsed concept count does not match YAML AST")
+
+    expected_concepts = copy.deepcopy(doc["concepts"])
+    edits: list[tuple[int, int, str]] = []
+    matched: set[str] = set()
+
+    for item_data, item_node in zip(expected_concepts, concepts_node.value, strict=True):
+        if not isinstance(item_data, dict):
+            continue
+        cid = item_data.get("id")
+        if not isinstance(cid, str) or cid not in updates:
+            continue
+        if cid in matched:
+            raise WriteRefused(f"{rel}: concept '{cid}' appears more than once on disk")
+        matched.add(cid)
+
+        after = updates[cid]
+        if after:
+            item_data["topics"] = list(after)
+        else:
+            item_data.pop("topics", None)
+
+        if (
+            not isinstance(item_node, yaml.MappingNode)
+            or item_node.flow_style
+            or not item_node.value
+        ):
+            raise WriteRefused(
+                f"{rel}: concept '{cid}' must be a block YAML mapping to revise topics in place"
+            )
+        key_indent = item_node.value[0][0].start_mark.column
+        topics_index = next(
+            (
+                idx
+                for idx, (k, _v) in enumerate(item_node.value)
+                if isinstance(k, yaml.ScalarNode) and k.value == "topics"
+            ),
+            None,
+        )
+
+        if topics_index is None:
+            if not after:
+                continue
+            insert_at = _line_end(raw, _node_content_end(item_node))
+            prefix = "" if (insert_at == 0 or raw[insert_at - 1] == "\n") else "\n"
+            edits.append((insert_at, insert_at, prefix + _render_topics_block(after, key_indent)))
+        else:
+            topics_key, topics_val = item_node.value[topics_index]
+            k_start = topics_key.start_mark.index
+            l_start = _line_start(raw, k_start)
+            val_end = _line_end(raw, _node_content_end(topics_val))
+            # C2: fail closed rather than silently stripping authored YAML
+            # comments inside an existing `topics:` block (valid topic ids match
+            # `^topic-[a-z0-9-]+$` and never contain `#`).
+            existing_span = raw[l_start:val_end]
+            if "#" in existing_span:
+                raise WriteRefused(
+                    f"{rel}: concept '{cid}' contains comments inside its 'topics' block; "
+                    "refusing automatic rewrite so authored comments are not lost"
+                )
+            leading = raw[l_start:k_start]
+            if leading.strip() == "":
+                replacement = _render_topics_block(after, key_indent) if after else ""
+                edits.append((l_start, val_end, replacement))
+            else:
+                # `topics` is the first key on the `- ` sequence-item line.
+                if after:
+                    block = _render_topics_block(after, key_indent)
+                    edits.append((k_start, val_end, block[key_indent:]))
+                else:
+                    if topics_index + 1 >= len(item_node.value):
+                        raise WriteRefused(
+                            f"{rel}: cannot remove sole 'topics' key from concept '{cid}'"
+                        )
+                    next_key_start = item_node.value[topics_index + 1][0].start_mark.index
+                    edits.append((k_start, next_key_start, ""))
+
+    absent = sorted(set(updates) - matched)
+    if absent:
+        raise WriteRefused(
+            f"{rel}: target concept(s) missing on disk: {', '.join(absent)}"
+        )
+
+    edits.sort(key=lambda e: (e[0], e[1]), reverse=True)
+    updated = raw
+    prev_start = len(raw) + 1
+    for start, end, replacement in edits:
+        if end > prev_start:
+            raise WriteRefused(f"{rel}: overlapping YAML edit spans refused")
+        updated = updated[:start] + replacement + updated[end:]
+        prev_start = start
+
+    try:
+        parsed = yaml.load(updated, Loader=UniqueKeySafeLoader)
+    except yaml.YAMLError as exc:
+        raise WriteRefused(f"{rel}: updated YAML failed parse-back check: {exc}") from exc
+    if parsed != {"concepts": expected_concepts}:
+        raise WriteRefused(f"{rel}: updated YAML failed parse-back equality check")
+    return updated
+
+
+def _plan_concept_topic_one(
+    root: Path,
+    repo,
+    item: object,
+    position: int,
+) -> tuple[str, list[str], dict[str, object], Path]:
+    """Validate one concept's topic delta row and compute its updated topics."""
+    if not isinstance(item, dict):
+        raise WriteRefused(f"record {position}: must be an object")
+    cid = item.get("id")
+    if not isinstance(cid, str) or not cid or not _CONCEPT_ID_RE.match(cid):
+        raise WriteRefused(f"record {position}: 'id' must match concept-<slug>")
+    extra = sorted(set(item) - _CONCEPT_TOPIC_REVISE_FIELDS)
+    if extra:
+        raise WriteRefused(f"{cid}: unsupported field(s): {', '.join(extra)}")
+    known = repo.concepts.get(cid)
+    if known is None:
+        raise WriteRefused(f"{cid}: unknown concept id")
+
+    raw_add = item.get("add")
+    raw_remove = item.get("remove")
+    raw_primary = item.get("primary")
+    add_list = [] if raw_add is None else raw_add
+    remove_list = [] if raw_remove is None else raw_remove
+    if not isinstance(add_list, list) or any(
+        not isinstance(tid, str) or not tid for tid in add_list
+    ):
+        raise WriteRefused(f"{cid}: 'add' must be a list of topic ids")
+    if not isinstance(remove_list, list) or any(
+        not isinstance(tid, str) or not tid for tid in remove_list
+    ):
+        raise WriteRefused(f"{cid}: 'remove' must be a list of topic ids")
+    if raw_primary is not None and (not isinstance(raw_primary, str) or not raw_primary):
+        raise WriteRefused(f"{cid}: 'primary' must be a non-empty topic id")
+    if not add_list and not remove_list and raw_primary is None:
+        raise WriteRefused(
+            f"{cid}: at least one of 'add', 'remove', or 'primary' is required"
+        )
+    if len(set(add_list)) != len(add_list):
+        raise WriteRefused(f"{cid}: 'add' contains duplicate topic ids")
+    if len(set(remove_list)) != len(remove_list):
+        raise WriteRefused(f"{cid}: 'remove' contains duplicate topic ids")
+
+    overlap = sorted(set(add_list) & set(remove_list))
+    if overlap:
+        raise WriteRefused(
+            f"{cid}: topic(s) cannot be both added and removed: {', '.join(overlap)}"
+        )
+    referenced_topics = [*add_list, *remove_list]
+    if raw_primary is not None:
+        referenced_topics.append(raw_primary)
+    unknown_topics = sorted({tid for tid in referenced_topics if tid not in repo.topics})
+    if unknown_topics:
+        raise WriteRefused(
+            f"{cid}: unknown topic id(s): {', '.join(unknown_topics)}"
+        )
+
+    raw_existing = known.get("topics")
+    if raw_existing is not None and (
+        not isinstance(raw_existing, list)
+        or any(not isinstance(tid, str) for tid in raw_existing)
+    ):
+        raise WriteRefused(f"{cid}: existing 'topics' is not a list of topic ids")
+    before = list(raw_existing or [])
+    before_set = set(before)
+
+    already = [tid for tid in add_list if tid in before_set]
+    if already:
+        raise WriteRefused(
+            f"{cid}: topic(s) already assigned: {', '.join(already)}"
+        )
+    missing = [tid for tid in remove_list if tid not in before_set]
+    if missing:
+        raise WriteRefused(
+            f"{cid}: topic(s) not currently assigned: {', '.join(missing)}"
+        )
+
+    remove_set = set(remove_list)
+    after = [tid for tid in before if tid not in remove_set] + list(add_list)
+
+    # C1: allow atomic primary-topic promotion without dropping memberships.
+    if raw_primary is not None:
+        if raw_primary not in after:
+            raise WriteRefused(
+                f"{cid}: 'primary' topic '{raw_primary}' must be in the resulting topic memberships"
+            )
+        after = [raw_primary] + [tid for tid in after if tid != raw_primary]
+        if after == before:
+            raise WriteRefused(
+                f"{cid}: no change to topics ('{raw_primary}' is already the primary topic)"
+            )
+
+    record = copy.deepcopy(known)
+    if after:
+        record["topics"] = after
+    else:
+        record.pop("topics", None)
+    _schema(root, "concepts", {"concepts": [record]})
+
+    origin = repo.concept_origins.get(cid)
+    destination = _safe(
+        root,
+        Path(origin) if origin else root / "knowledge" / "concepts.yaml",
+    )
+    rel = destination.relative_to(root).as_posix()
+    diff_row: dict[str, object] = {
+        "id": cid,
+        "path": rel,
+        "before": before,
+        "after": after,
+        "added": list(add_list),
+        "removed": list(remove_list),
+    }
+    if raw_primary is not None:
+        diff_row["primary"] = raw_primary
+    return cid, after, diff_row, destination
+
+
+def _plan_concept_topics_revise(root: Path, repo, data: object) -> dict[str, object]:
+    """Validate a concept topic revision batch and render in-place file writes."""
+    if not isinstance(data, dict) or set(data) != {"records"}:
+        raise WriteRefused(
+            "concept topic revision payload must be an object with only a 'records' list"
+        )
+    items = data.get("records")
+    if not isinstance(items, list) or not items:
+        raise WriteRefused(
+            "concept topic revision payload needs a non-empty 'records' list"
+        )
+    if len(items) > MAX_CONCEPT_BATCH:
+        raise WriteRefused(
+            f"batch of {len(items)} exceeds the {MAX_CONCEPT_BATCH}-record bound "
+            "(one transaction and one receipt stay reviewable)"
+        )
+
+    diff: list[dict[str, object]] = []
+    per_file: dict[Path, dict[str, list[str]]] = {}
+    seen: set[str] = set()
+    for position, item in enumerate(items):
+        cid, after, row, destination = _plan_concept_topic_one(
+            root, repo, item, position
+        )
+        if cid in seen:
+            raise WriteRefused(f"{cid}: named twice in one batch")
+        seen.add(cid)
+        diff.append(row)
+        per_file.setdefault(destination, {})[cid] = after
+
+    writes: dict[Path, str] = {}
+    for destination, updates in per_file.items():
+        rel = destination.relative_to(root).as_posix()
+        try:
+            raw = destination.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise WriteRefused(f"cannot read {rel}: {exc}") from exc
+        writes[destination] = _edit_concept_topics_in_yaml(
+            root, destination, raw, updates
+        )
+
+    paths = sorted({str(row["path"]) for row in diff})
+    return {
+        "diff": diff,
+        "diff_sha256": _canonical_diff_sha256(diff),
+        "writes": writes,
+        "paths": paths,
+        "artifact_ids": [CONCEPT_ARTIFACT],
+        "expected_revisions": {
+            CONCEPT_ARTIFACT: artifact_revision(root, CONCEPT_ARTIFACT)
+        },
+        "revised": [str(row["id"]) for row in diff],
+    }
+
+
+@register("concept.topics.revise", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+def concept_topics_revise(ctx: OpContext, req: dict) -> Result:
+    """Add or remove topic memberships on 1 to 20 existing concepts, atomically."""
+    root = ctx.root
+    repo = ctx.repo()
+    try:
+        data = _input_record(req, "concept topic revision records")
+        plan = _plan_concept_topics_revise(root, repo, data)
+    except WriteRefused as exc:
+        message = str(exc)
+        raise WriteRefused(
+            message,
+            site="concept.topics.revise.bad-records",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        ) from exc
+    if req.get("check") is True:
+        return _diff_check_result(
+            plan,
+            expected_snapshot=ctx.snapshot_id(),
+            extra={"paths": plan["paths"]},
+        )
+    if not req.get("approve"):
+        message = "concept topic revision requires explicit approval"
+        raise WriteRefused(
+            message,
+            site="concept.topics.revise.needs-approval",
+            gateway_message=json.dumps({"ok": False, "error": message}),
+            exit_code=2,
+        )
+    _require_gateway_v2()
+    expected_revisions = _apply_diff_revisions(
+        ctx, req, plan,
+        mismatch_message="concept topic revision diff changed since check; re-run --check",
+    )
+    return Result(
+        {"ok": True, "revised": plan["revised"]},
+        proposal=TransactionProposal(
+            capability="concept.topics.revise",
             writes=plan["writes"],  # type: ignore[arg-type]
             artifact_ids=(CONCEPT_ARTIFACT,),
             expected_revisions=expected_revisions,

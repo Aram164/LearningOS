@@ -5676,6 +5676,105 @@ entries:
       source-tu-python-ml-course: 1
     snapshot_before: sha256:0cdd8412c8d340aff263c8d0e34fcfed38a7f02fa1bea06d7b0452e5abd6d7df
     snapshot_after: sha256:906bb86a5456427eed821e5682895441985ffb3c81522b92f3c749ff74012c3b
+  study-desk-nav-concept-topics-2026-12-21-batch-01:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-01
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:cd1e02968da8227048bd43e837c7cae9cb37a9163d5f9f35da25aeba9178aecf
+    transaction_id: transaction-20261221-032128-001
+    receipt_path: operations/transactions/transaction-20261221-032128-001.yaml
+    revisions:
+      registry-concepts: 4
+    snapshot_before: sha256:fa8a7f85431d49a81befe02ff9fdc8152bc1d914e79b5e023a2a3778428cd6ca
+    snapshot_after: sha256:af876813ce271c7c3bbe57e1b4165e01a7aec311e0b1c2384527afc6fe7314cd
+  study-desk-nav-concept-topics-2026-12-21-batch-02:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-02
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:afde50946ee762165d1c015c55f2a30157c270b90de5f3ad7a96f046153d88e2
+    transaction_id: transaction-20261221-032140-001
+    receipt_path: operations/transactions/transaction-20261221-032140-001.yaml
+    revisions:
+      registry-concepts: 5
+    snapshot_before: sha256:af876813ce271c7c3bbe57e1b4165e01a7aec311e0b1c2384527afc6fe7314cd
+    snapshot_after: sha256:7c15b9508072d8068b357cf807f27d192e7ed7d0fe86f95901b5bab9fc96bd7d
+  study-desk-nav-concept-topics-2026-12-21-batch-03:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-03
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:189cf93677a2703422886f1e2a9833408e9d0f048ac42a6b027ad67dd1b0981e
+    transaction_id: transaction-20261221-032151-001
+    receipt_path: operations/transactions/transaction-20261221-032151-001.yaml
+    revisions:
+      registry-concepts: 6
+    snapshot_before: sha256:7c15b9508072d8068b357cf807f27d192e7ed7d0fe86f95901b5bab9fc96bd7d
+    snapshot_after: sha256:0fd4015734985581aeba51f951c8c5deb7acc3b62177708db8af7c3776779757
+  study-desk-nav-concept-topics-2026-12-21-batch-04:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-04
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:f1dfdeddf88f758e772175eccae0cf7a5605b88043be3a5faafc3a28775217bc
+    transaction_id: transaction-20261221-032203-001
+    receipt_path: operations/transactions/transaction-20261221-032203-001.yaml
+    revisions:
+      registry-concepts: 7
+    snapshot_before: sha256:0fd4015734985581aeba51f951c8c5deb7acc3b62177708db8af7c3776779757
+    snapshot_after: sha256:e70d686acc1b0d24cc24ddb2c7fdc2dd0726c3bd049a2b254a226587fb9cc0dc
+  study-desk-nav-concept-topics-2026-12-21-batch-05:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-05
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:e107c28d7f464a993de32bc316145d5bc459f7151c566dd6c8f340ab2b2bb37f
+    transaction_id: transaction-20261221-032214-001
+    receipt_path: operations/transactions/transaction-20261221-032214-001.yaml
+    revisions:
+      registry-concepts: 8
+    snapshot_before: sha256:e70d686acc1b0d24cc24ddb2c7fdc2dd0726c3bd049a2b254a226587fb9cc0dc
+    snapshot_after: sha256:5917ab631a6e2082f355739750e2798bc774f68816a2a78ab3205c19264aed46
+  study-desk-nav-concept-topics-2026-12-21-batch-06:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-06
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:2da13942aa9ab0142c812f134edcf1f6f9ddfc23eed3038410a940f862c1f84d
+    transaction_id: transaction-20261221-032226-001
+    receipt_path: operations/transactions/transaction-20261221-032226-001.yaml
+    revisions:
+      registry-concepts: 9
+    snapshot_before: sha256:5917ab631a6e2082f355739750e2798bc774f68816a2a78ab3205c19264aed46
+    snapshot_after: sha256:d2a079cb7a6280f44a119ee1c47f7847567cd4b43eac632ad40a9ec1f59163fb
+  study-desk-nav-concept-topics-2026-12-21-batch-07:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-07
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:30ef94147434500b4b5e102fcaa826149587978bbb5f4f3f6fc044ad1bd8aff3
+    transaction_id: transaction-20261221-032238-001
+    receipt_path: operations/transactions/transaction-20261221-032238-001.yaml
+    revisions:
+      registry-concepts: 10
+    snapshot_before: sha256:d2a079cb7a6280f44a119ee1c47f7847567cd4b43eac632ad40a9ec1f59163fb
+    snapshot_after: sha256:ed6bb93eb52c50c68baf9d8ce761398696eb8f2bc7807611c5c94f7fc23f16a6
+  study-desk-nav-concept-topics-2026-12-21-batch-08:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-08
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:75495480bb0348a2d533a7cb28cae69ed8480710a02c3e6d56f0f0226d0f95b2
+    transaction_id: transaction-20261221-032250-001
+    receipt_path: operations/transactions/transaction-20261221-032250-001.yaml
+    revisions:
+      registry-concepts: 11
+    snapshot_before: sha256:ed6bb93eb52c50c68baf9d8ce761398696eb8f2bc7807611c5c94f7fc23f16a6
+    snapshot_after: sha256:c7c3df7f4bd6c1f88b5b4fdf1a6393f9fc5581331a8e128291d2aa4f144f2c15
+  study-desk-nav-concept-topics-2026-12-21-batch-09:
+    request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-09
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:c62882d47b73e4db9e0a8f9bce8bf5c69e04f65cf351ac1ecd3fbc911931c143
+    transaction_id: transaction-20261221-032302-001
+    receipt_path: operations/transactions/transaction-20261221-032302-001.yaml
+    revisions:
+      registry-concepts: 12
+    snapshot_before: sha256:c7c3df7f4bd6c1f88b5b4fdf1a6393f9fc5581331a8e128291d2aa4f144f2c15
+    snapshot_after: sha256:1c9a03ed9e95af627ff3ef783c12e9abc3928c51deb36e2a93cbd4718533504c
   summaries-migrate-note-06-random-variables-pp005-008:
     request_id: request-summaries-migrate-note-06-random-variables-pp005-008
     capability: note.analysis.save

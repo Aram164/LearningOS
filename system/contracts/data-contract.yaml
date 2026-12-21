@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 73
-schema_fingerprint: sha256:bc8ba09cad9fc12776389ac999f86bca2e5a35ea385b71fcca7ec58aeb78881e
+contract_version: 74
+schema_fingerprint: sha256:69e3a1083402271a8b09c4e0f955ced9fc97b69cbb1d63d5b7d4e4ae41948c3f
 record_schemas: 43
 history:
 - version: 1
@@ -525,3 +525,10 @@ history:
     claim-check response schema; existing notes remain valid and no migration is required'
   migration: null
   fixture: tests/fixtures/formats/v73/
+- version: 74
+  adopted: '2026-12-21'
+  note: 'Study Desk navigation (Phase B): concepts gain optional ordered topics array
+    referencing sources/topics.yaml; additive, existing concept registries remain
+    valid without migration'
+  migration: null
+  fixture: tests/fixtures/formats/v74/

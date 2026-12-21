@@ -170,6 +170,7 @@ REVIEWED_SEALING_CAPABILITIES: frozenset[str] = frozenset({
     "note.revise",
     "source.record.revise",
     "source.topics.revise",
+    "concept.topics.revise",
     "collection.entry.revise",
     "coordination.section.revise",
     "program.semester.update",

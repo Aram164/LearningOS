@@ -75,6 +75,15 @@
      "knowledge/concept-relations/**"
     ]
    },
+   "concept.topics.revise": {
+    "admission": null,
+    "cli_command": "concept-topics-revise",
+    "handler": "concept_topics_revise",
+    "writes": [
+     "knowledge/concepts.yaml",
+     "knowledge/concepts/**"
+    ]
+   },
    "coordination.section.revise": {
     "admission": null,
     "cli_command": "coordination-section-revise",
@@ -2921,6 +2930,126 @@
     ],
     "required": false,
     "type": null
+   }
+  ],
+  "concept-topics-revise": [
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "approve",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--approve"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "check",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--check"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_diff_sha256",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-diff-sha256"
+    ],
+    "required": false,
+    "type": "sha256_value"
+   },
+   {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "expected_revision",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-revision"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "file",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--file"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "record",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--record"
+    ],
+    "required": false,
+    "type": "json_object"
    }
   ],
   "coordination-section-revise": [
@@ -11517,6 +11646,7 @@
   "collection.entry.revise.schema.json": "e0fe8fdd6fbf6b21e798ba764165535779d86660523d6b8d345e447061a0c846",
   "concept.create.schema.json": "dacee20b71e696ab475a9bdec44aa0cfa9b6ffa95225d668eadafb47ca4e9267",
   "concept.relations.change.schema.json": "00397570f92919dafd35d69f3201edb6352b323a91fb40249648eb4b2023ff13",
+  "concept.topics.revise.schema.json": "87eb3333037b975cd301d5ad4e5cf7193a811828ec35c5b44cb76d3e54d29505",
   "coordination.section.revise.schema.json": "30f747a4b6f117f2c189d3bdfa45860a7377b0272512781165d448b6ac6e3acd",
   "detour.create.schema.json": "ec048f6b22268fe62202f33bfe2cfdedd40f87b6941a9da23c595a630ecc8138",
   "detour.resolve.schema.json": "b542ecf3965f7231ee01e8c2d1810a8aaaa5265c70fc99291d9865b192210fd5",

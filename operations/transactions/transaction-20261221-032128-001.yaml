@@ -1,0 +1,38 @@
+schema_version: 2
+id: transaction-20261221-032128-001
+type: transaction-receipt
+status: committed
+capability: concept.topics.revise
+committed_at: '2026-12-21T03:21:28+01:00'
+snapshot_before: sha256:fa8a7f85431d49a81befe02ff9fdc8152bc1d914e79b5e023a2a3778428cd6ca
+snapshot_after: sha256:af876813ce271c7c3bbe57e1b4165e01a7aec311e0b1c2384527afc6fe7314cd
+expected_revisions:
+  registry-concepts: 3
+artifact_revisions:
+  registry-concepts:
+    before: 3
+    after: 4
+writes:
+- path: knowledge/concepts.yaml
+  sha256_before: bfb59b4c9f792a27aebdb6b16e733134833c96ab4469251b45b9a4db7fa68c4e
+  sha256_after: 690539aa26a707baf26ba39e896340b508321d93c4c542cf43ecdce6cead9f89
+  created: false
+metadata:
+  data_roots_sha256: sha256:5738926ffce27b08b87821f7da583b92a285686c4c7025d74deed45c49bc168b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: concept.topics.revise
+    declared_writes:
+    - knowledge/concepts.yaml
+    - knowledge/concepts/**
+request:
+  channel: operator
+  request_id: req-study-desk-nav-concept-topics-2026-12-21-batch-01
+  idempotency_key: study-desk-nav-concept-topics-2026-12-21-batch-01
+  intent_sha256: sha256:cd1e02968da8227048bd43e837c7cae9cb37a9163d5f9f35da25aeba9178aecf
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:cd1e02968da8227048bd43e837c7cae9cb37a9163d5f9f35da25aeba9178aecf
