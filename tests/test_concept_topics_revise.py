@@ -494,3 +494,85 @@ def test_c2_commented_topics_block_is_refused_fail_closed(mini_repo: Path) -> No
     assert "topics: # authored rationale comment" in after
     assert "- topic-probability # core grounding" in after
 
+
+
+def test_c2r_first_key_topics_comment_refused_fail_closed(mini_repo: Path) -> None:
+    """C2-R: first-key `topics:` deletion must inspect its full edit span for comments."""
+    _seed_topics_and_concepts(mini_repo)
+    concepts_path = mini_repo / "knowledge" / "concepts.yaml"
+    annotated = (
+        "concepts:\n"
+        "  - topics:\n"
+        "      - topic-probability\n"
+        "    # Preserve this comment about the concept identity\n"
+        "    id: concept-example\n"
+        "    label: Example\n"
+    )
+    concepts_path.write_text(annotated, encoding="utf-8")
+    receipts_dir = mini_repo / "operations" / "transactions"
+    receipts_before = sorted(p.name for p in receipts_dir.iterdir()) if receipts_dir.exists() else []
+
+    refused = run_los(
+        mini_repo, "concept-topics-revise",
+        "--record", json.dumps({"records": [{"id": "concept-example", "remove": ["topic-probability"]}]}),
+        "--check",
+    )
+    assert refused.returncode == 2
+    assert "comments inside its 'topics' block" in refused.stdout + refused.stderr
+    assert concepts_path.read_text(encoding="utf-8") == annotated
+    receipts_after = sorted(p.name for p in receipts_dir.iterdir()) if receipts_dir.exists() else []
+    assert receipts_after == receipts_before
+
+
+def test_c2r_first_key_unannotated_final_topic_removal_succeeds(mini_repo: Path) -> None:
+    """C2-R positive control: first-key `topics:` without comments is removed cleanly."""
+    _seed_topics_and_concepts(mini_repo)
+    concepts_path = mini_repo / "knowledge" / "concepts.yaml"
+    plain = (
+        "concepts:\n"
+        "  - topics:\n"
+        "      - topic-probability\n"
+        "    id: concept-expected-value\n"
+        "    label: Expected value\n"
+        "    aliases: [Erwartungswert, expectation]\n"
+        "    description: Probability-weighted average of a random variable.\n"
+        "  - id: concept-chain-rule\n"
+        "    label: Chain rule\n"
+        "    aliases: [Kettenregel]\n"
+        "    # Unrelated concept comment stays intact\n"
+        "    topics: [topic-analysis-calculus]\n"
+        "  - id: concept-variance\n"
+        "    label: Variance\n"
+        "    aliases: [Varianz]\n"
+    )
+    concepts_path.write_text(plain, encoding="utf-8")
+
+    ok = _apply_topics(
+        mini_repo,
+        [{"id": "concept-expected-value", "remove": ["topic-probability"]}],
+        key="c2r-first-key-unannotated",
+    )
+    assert ok.returncode == 0, ok.stderr + ok.stdout
+    after = concepts_path.read_text(encoding="utf-8")
+    assert "topics:" not in after.split("concept-chain-rule")[0]
+    assert "  - id: concept-expected-value\n    label: Expected value\n" in after
+    assert "# Unrelated concept comment stays intact" in after
+    assert yaml.safe_load(after)["concepts"] == [
+        {
+            "id": "concept-expected-value",
+            "label": "Expected value",
+            "aliases": ["Erwartungswert", "expectation"],
+            "description": "Probability-weighted average of a random variable.",
+        },
+        {
+            "id": "concept-chain-rule",
+            "label": "Chain rule",
+            "aliases": ["Kettenregel"],
+            "topics": ["topic-analysis-calculus"],
+        },
+        {
+            "id": "concept-variance",
+            "label": "Variance",
+            "aliases": ["Varianz"],
+        },
+    ]

@@ -1193,31 +1193,34 @@ def _edit_concept_topics_in_yaml(
             k_start = topics_key.start_mark.index
             l_start = _line_start(raw, k_start)
             val_end = _line_end(raw, _node_content_end(topics_val))
+            leading = raw[l_start:k_start]
+            if leading.strip() == "":
+                edit_start, edit_end = l_start, val_end
+                replacement = _render_topics_block(after, key_indent) if after else ""
+            elif after:
+                # `topics` is the first key on the `- ` sequence-item line.
+                block = _render_topics_block(after, key_indent)
+                edit_start, edit_end = k_start, val_end
+                replacement = block[key_indent:]
+            else:
+                # `topics` is the first key on the `- ` sequence-item line and
+                # is deleted through to the following key.
+                if topics_index + 1 >= len(item_node.value):
+                    raise WriteRefused(
+                        f"{rel}: cannot remove sole 'topics' key from concept '{cid}'"
+                    )
+                next_key_start = item_node.value[topics_index + 1][0].start_mark.index
+                edit_start, edit_end = k_start, next_key_start
+                replacement = ""
             # C2: fail closed rather than silently stripping authored YAML
-            # comments inside an existing `topics:` block (valid topic ids match
-            # `^topic-[a-z0-9-]+$` and never contain `#`).
-            existing_span = raw[l_start:val_end]
-            if "#" in existing_span:
+            # comments inside the actual edit span of an existing `topics:`
+            # block (valid topic ids match `^topic-[a-z0-9-]+$` and never `#`).
+            if "#" in raw[edit_start:edit_end]:
                 raise WriteRefused(
                     f"{rel}: concept '{cid}' contains comments inside its 'topics' block; "
                     "refusing automatic rewrite so authored comments are not lost"
                 )
-            leading = raw[l_start:k_start]
-            if leading.strip() == "":
-                replacement = _render_topics_block(after, key_indent) if after else ""
-                edits.append((l_start, val_end, replacement))
-            else:
-                # `topics` is the first key on the `- ` sequence-item line.
-                if after:
-                    block = _render_topics_block(after, key_indent)
-                    edits.append((k_start, val_end, block[key_indent:]))
-                else:
-                    if topics_index + 1 >= len(item_node.value):
-                        raise WriteRefused(
-                            f"{rel}: cannot remove sole 'topics' key from concept '{cid}'"
-                        )
-                    next_key_start = item_node.value[topics_index + 1][0].start_mark.index
-                    edits.append((k_start, next_key_start, ""))
+            edits.append((edit_start, edit_end, replacement))
 
     absent = sorted(set(updates) - matched)
     if absent:
