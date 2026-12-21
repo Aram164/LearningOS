@@ -1082,16 +1082,16 @@ def _node_content_end(node: yaml.Node) -> int:
     return node.end_mark.index
 
 
-def _line_start(text: str, idx: int) -> int:
-    nl = text.rfind("\n", 0, idx)
+def _line_start(raw: str, idx: int) -> int:
+    nl = raw.rfind("\n", 0, idx)
     return 0 if nl == -1 else nl + 1
 
 
-def _line_end(text: str, idx: int) -> int:
-    if idx > 0 and text[idx - 1] == "\n":
+def _line_end(raw: str, idx: int) -> int:
+    if idx > 0 and raw[idx - 1] == "\n":
         return idx
-    nl = text.find("\n", idx)
-    return len(text) if nl == -1 else nl + 1
+    nl = raw.find("\n", idx)
+    return len(raw) if nl == -1 else nl + 1
 
 
 def _render_topics_block(topics: list[str], indent: int) -> str:
