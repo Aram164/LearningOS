@@ -563,10 +563,20 @@ class ChecksReferences:
                         where,
                     )
         for concept in r.concepts.values():
+            cid = concept.get("id")
             rb = concept.get("replaced_by")
             if rb and rb not in r.concepts:
                 self.err("REF-REPLACED-BY",
-                         f"concept '{concept.get('id')}' replaced_by unknown concept '{rb}'")
+                         f"concept '{cid}' replaced_by unknown concept '{rb}'",
+                         self._origin_for("concept", str(cid)))
+            for tid in concept.get("topics", []) or []:
+                if tid not in r.topics:
+                    self.err(
+                        "REF-TOPIC",
+                        f"concept '{cid}' references unknown topic '{tid}' — add it to "
+                        "sources/topics.yaml deliberately, or use an existing one",
+                        self._origin_for("concept", str(cid)),
+                    )
         for source in r.sources.values():
             sid = source.get("id")
             for gid in id_list_items(source.get("thematic_group_ids")):

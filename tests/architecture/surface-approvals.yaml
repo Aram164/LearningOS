@@ -614,3 +614,6 @@ approvals:
     change: changed
     plan_ref: "outputs/2026-12-19-codex-chat-optimization/PHASES.md (Phase 2, optional page_guide boolean)"
     pre_approved_by: "Aram 2026-12-19: 'Implement the plan.' The plan specifies the --page-guide request and versioned response."
+  - {key: "catalog.commands.concept.topics.revise", change: added, plan_ref: "semestercontext/outputs/2026-12-21-study-desk-navigation/PLAN.md", pre_approved_by: "Aram 2026-12-21: Study Desk navigation campaign Phase B (receipt-backed concept topic membership)"}
+  - {key: "cli.concept-topics-revise", change: added, plan_ref: "semestercontext/outputs/2026-12-21-study-desk-navigation/PLAN.md", pre_approved_by: "Aram 2026-12-21: Study Desk navigation campaign Phase B (receipt-backed concept topic membership)"}
+  - {key: "request_schemas.concept.topics.revise.schema.json", change: added, plan_ref: "semestercontext/outputs/2026-12-21-study-desk-navigation/PLAN.md", pre_approved_by: "Aram 2026-12-21: Study Desk navigation campaign Phase B (receipt-backed concept topic membership)"}

@@ -58,7 +58,7 @@ def _without_stage6_choice(actual: dict) -> dict:
                          "module-status-update", "ai-action-apply-preview",
                          "unit-map-import-preview", "practice-context",
                          "practice-verification-record", "materials-manifest-sync",
-                         "ui-capability", "concept-create",
+                         "ui-capability", "concept-create", "concept-topics-revise",
                          "source-topics-revise", "research-capture",
                          "research-search", "research-context", "research-inspect",
                          "research-recover", "claim-check", "claim-review-record"):
@@ -569,7 +569,7 @@ def test_generated_parser_matches_baseline_structure():
                   "module-status-update", "ai-action-apply-preview",
                   "unit-map-import-preview", "practice-context",
                   "practice-verification-record", "materials-manifest-sync",
-                  "ui-capability", "concept-create",
+                  "ui-capability", "concept-create", "concept-topics-revise",
                   "source-topics-revise", "research-capture",
                   "research-search", "research-context", "research-inspect",
                   "research-recover", "claim-check", "claim-review-record"):

@@ -21,6 +21,7 @@
    "tests/test_codex_wrapper.py",
    "tests/test_collection_entry_revise.py",
    "tests/test_concept_create.py",
+   "tests/test_concept_topics_revise.py",
    "tests/test_context_dossiers.py",
    "tests/test_contract_bundle.py",
    "tests/test_contract_rebump.py",

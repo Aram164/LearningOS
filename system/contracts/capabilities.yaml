@@ -536,6 +536,48 @@ commands:
                 description_evidence:
                 - array
                 - "null"
+  concept.topics.revise:
+    handler: concept_topics_revise
+    cli_command: concept-topics-revise
+    kind: command
+    writes:
+    - knowledge/concepts.yaml
+    - knowledge/concepts/**
+    invariants:
+    - revises topics only on 1 to 20 existing concepts; labels, aliases, descriptions, domain_hints, evidence and lifecycle fields are unchanged
+    - topic additions and removals must reference known topic ids from sources/topics.yaml with strict delta semantics (no adding already-held topics, removing unheld topics, duplicates, overlaps or no-ops)
+    - preserves existing topic ordering followed by additions in supplied order (so topics[0] names the primary topic); deletes the topics field when none remain
+    - edits only the targeted concept records in place (supporting both consolidated knowledge/concepts.yaml and partitioned knowledge/concepts/*.yaml), preserving comments, flow lists and untouched bytes; proves every write by parse-back equality and refuses CR/CRLF or flow-style concept mappings
+    - a check run returns the field-level diff, destination paths, snapshot and registry-concepts revision; apply is bound to diff_sha256, snapshot, revision and explicit approval
+    payload_records:
+      record:
+        description: >-
+          Batch of 1 to 20 per-concept topic delta rows naming an existing concept
+          id and explicit add and/or remove lists from sources/topics.yaml.
+        accepted:
+        - records
+        required:
+        - records
+        fields:
+          records:
+            type: array
+            min_items: 1
+            max_items: 20
+            items:
+              accepted:
+              - id
+              - add
+              - remove
+              required:
+              - id
+              types:
+                id: string
+                add:
+                - array
+                - "null"
+                remove:
+                - array
+                - "null"
   atlas.question.save:
     handler: atlas_question_save
     cli_command: atlas-question-save

@@ -113,21 +113,24 @@ def test_concept_registry_fields_project_only_when_authored():
         "concept-a": {"label": "Alpha", "aliases": ["one"],
                       "description": "  Short disambiguation.  ",
                       "domain_hints": ["z-domain", "a-domain", "z-domain"],
+                      "topics": ["topic-probability", "topic-analysis-calculus", "topic-probability"],
                       "description_evidence": [dict(binding)],
                       "replaced_by": "concept-b"},
         "concept-b": {"label": "Beta", "deprecated": True,
                       "replaced_by": "concept-c"},
-        "concept-c": {"label": "Gamma"},
+        "concept-c": {"label": "Gamma", "topics": []},
     })
     rows = {row["id"]: row for row in project_concepts(repo)}
 
     assert rows["concept-a"]["description"] == "Short disambiguation."
     assert rows["concept-a"]["domain_hints"] == ["a-domain", "z-domain"]
+    assert rows["concept-a"]["topics"] == ["topic-probability", "topic-analysis-calculus"]
     assert rows["concept-a"]["description_evidence"] == [binding]
     assert rows["concept-a"]["replaced_by"] == "concept-b"
     assert rows["concept-b"]["deprecated"] is True
     assert rows["concept-b"]["replaced_by"] == "concept-c"
     assert "description" not in rows["concept-b"]
+    assert "topics" not in rows["concept-b"]
     assert set(rows["concept-c"]) == {
         "id", "type", "title", "path", "aliases", "deprecated"}
 

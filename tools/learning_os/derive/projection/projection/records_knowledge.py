@@ -179,6 +179,18 @@ def project_concepts(repo: Repo) -> list[dict]:
                                  if isinstance(hint, str) and hint.strip()})
             if normalized:
                 row["domain_hints"] = normalized
+        raw_topics = c.get("topics")
+        if isinstance(raw_topics, list):
+            seen_topics: set[str] = set()
+            ordered_topics: list[str] = []
+            for tid in raw_topics:
+                if isinstance(tid, str):
+                    cleaned = tid.strip()
+                    if cleaned and cleaned not in seen_topics:
+                        seen_topics.add(cleaned)
+                        ordered_topics.append(cleaned)
+            if ordered_topics:
+                row["topics"] = ordered_topics
         evidence = c.get("description_evidence")
         if isinstance(evidence, list) and evidence:
             row["description_evidence"] = [dict(item) for item in evidence]
