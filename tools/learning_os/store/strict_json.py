@@ -47,11 +47,14 @@ def _reject_constant(token: str) -> object:
 def loads_strict(document: str | bytes | bytearray) -> object:
     """Decode one JSON document, refusing duplicate keys and non-finite numbers.
 
-    Bytes are decoded as UTF-8 (``json.loads`` semantics, BOM refused); any
+    Bytes must be strict UTF-8 without a BOM. Any
     decode or syntax error is re-raised as ``StrictJSONError``. A float literal
     that overflows to infinity is refused like a literal ``NaN``.
     """
     try:
+        if isinstance(document, (bytes, bytearray)):
+            # The bytes overload of json.loads auto-detects UTF-16/32 and strips BOMs.
+            document = document.decode("utf-8", errors="strict")
         return json.loads(
             document, object_pairs_hook=_unique_object, parse_constant=_reject_constant,
             parse_float=_finite_float,

@@ -700,7 +700,10 @@ def read_gemini_events(
             return
         invalid = True
 
-    read_jsonl_events(stdout, deadline, on_event, provider="gemini", timeout=timeout, max_line=_MAX_LINE)
+    intact = read_jsonl_events(stdout, deadline, on_event, provider="gemini", timeout=timeout, max_line=_MAX_LINE)
+    # Drain through EOF to retain terminal usage, even when a record was unreadable.
+    if not intact:
+        invalid = True
     if terminal is None:
         recorder.outcome = "Gemini ended its output before its result event"
         return ""

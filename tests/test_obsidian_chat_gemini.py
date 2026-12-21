@@ -314,6 +314,28 @@ def test_read_gemini_events_success_progress_and_usage() -> None:
     assert progress == ["reading PDF pages"]
 
 
+@pytest.mark.parametrize("bad_line", [
+    b"{", b'["not an event"]', b'{"event":"step_update","event":"init"}',
+    b'{"event":"step_update","note":"\xff"}',
+])
+@pytest.mark.parametrize("trailing", [False, True])
+def test_gemini_corrupt_stream_rejects_success_but_keeps_usage(bad_line: bytes, trailing: bool) -> None:
+    usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+    lines: list[bytes | str | dict[str, object]] = [
+        {"event": "init", "conversation_id": CONV_ID},
+        {"event": "result", "result": {
+            "conversation_id": CONV_ID,
+            "status": "SUCCESS",
+            "structured_output": {"answer_markdown": "Ok", "proposal": None},
+            "usage": usage,
+        }},
+    ]
+    lines.insert(2 if trailing else 1, bad_line)
+    answer, seen, outcome, recorded, _ = _feed_events(lines)
+    assert answer == "" and outcome and "inconsistent" in outcome
+    assert seen == [CONV_ID] and recorded == usage
+
+
 def test_read_gemini_events_failures_and_anomalies() -> None:
     # 1. Missing terminal result fails closed.
     ans, _seen, outcome, _usage, _prog = _feed_events([

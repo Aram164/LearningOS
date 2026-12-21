@@ -256,6 +256,8 @@ def test_hosted_gates_run_macos_seatbelt_without_skips():
         # The research-profile launch is certified only where it runs unskipped.
         assert "tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e" in runs, workflow.name
         assert "tests/test_obsidian_chat_gemini.py::test_read_profile_effects" in runs, workflow.name
+        assert "bash .github/provider-clis/install-agy.sh" in runs, workflow.name
+        assert "tests/test_obsidian_chat_gemini_sandbox.py" in runs, workflow.name
         assert "--junitxml=../seatbelt-out/seatbelt.xml" in runs, workflow.name
         assert "--zero-skip-junit ../seatbelt-out/seatbelt.xml" in runs, workflow.name
         # #114: the chat confinement kits run on the exact builds the chat admits, unskipped.
@@ -717,8 +719,12 @@ def test_provider_cli_lock_pins_the_builds_the_chat_admits():
     """#114: the macOS kits run on builds the chat would admit, each pinned by integrity."""
     from learning_os.adapters.obsidian_chat_provider import CODEX_VERIFIED_VERSIONS
     from learning_os.adapters.obsidian_chat_provider_claude import CLAUDE_VERIFIED_VERSIONS
+    from learning_os.adapters.obsidian_chat_provider_gemini import GEMINI_VERIFIED_VERSIONS
 
     folder = ROOT / ".github" / "provider-clis"
+    installer = (folder / "install-agy.sh").read_text(encoding="utf-8")
+    assert any(f"version={v}\n" in installer for v in GEMINI_VERIFIED_VERSIONS)
+    assert "shasum -a 256 -c -" in installer and "LEARNINGOS_GEMINI_BIN=" in installer
     package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((folder / "package-lock.json").read_text(encoding="utf-8"))
     wanted = {"@anthropic-ai/claude-code": CLAUDE_VERIFIED_VERSIONS, "@openai/codex": CODEX_VERIFIED_VERSIONS}

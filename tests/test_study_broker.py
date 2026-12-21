@@ -2227,6 +2227,19 @@ def test_core_child_within_budget_round_trips_stdin_and_both_streams(tmp_path: P
     assert (code, out, err) == (0, payload, "note")
 
 
+@pytest.mark.parametrize("container", [bytes, bytearray])
+def test_strict_json_requires_bom_free_utf8(container) -> None:
+    from learning_os.store.strict_json import StrictJSONError, loads_strict
+
+    text = '{"note":"Grüße 📚"}'
+    assert loads_strict(container(text.encode())) == loads_strict(text) == {"note": "Grüße 📚"}
+    for encoding in ("utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"):
+        with pytest.raises(StrictJSONError):
+            loads_strict(container(text.encode(encoding)))
+    with pytest.raises(StrictJSONError):
+        loads_strict(container(b'"\xed\xa0\x80"'))
+
+
 def test_strict_json_refuses_duplicate_keys_and_non_finite_numbers() -> None:
     """#123: one decoder for trust boundaries; duplicates are malformed, not last-wins."""
     from learning_os.store.strict_json import StrictJSONError, loads_strict
