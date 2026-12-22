@@ -9,6 +9,7 @@ from learning_os.derive.projection.common import letter_toc as _letter_toc
 from learning_os.derive.projection.common import md_header as _md_header
 from learning_os.derive.projection.common import mermaid_node_ids
 from learning_os.domain.snapshot import Repo
+from learning_os.domain.vocabulary import PREREQUISITE_RELATIONS
 from learning_os.store.fingerprint import source_fingerprint
 
 
@@ -213,7 +214,7 @@ def build_concept_index(repo: Repo, backlinks: dict, generated_at: str) -> str:
     return "\n".join(lines)
 
 
-PREREQ_TYPES = ("requires", "builds-on")
+PREREQ_TYPES: tuple[str, str] = PREREQUISITE_RELATIONS
 
 
 def build_dependency_report_body(repo: Repo, backlinks: dict) -> str:
