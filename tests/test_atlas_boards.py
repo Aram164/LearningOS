@@ -1716,3 +1716,266 @@ def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
             mod_edges["los-rel-concept-d--derives--concept-expected-value"]["toNode"]) == (
         "los-concept-concept-d", "los-concept-concept-expected-value")
 
+
+def _seed_topic_first_vocab(repo):
+    """Populate closed thematic groups and topics needed by Track 3-II regression tests."""
+    repo.thematic_groups.update({
+        "thematic-group-mathematics": {"id": "thematic-group-mathematics", "title": "Mathematics", "order": 10},
+        "thematic-group-machine-learning": {"id": "thematic-group-machine-learning", "title": "Machine Learning", "order": 30},
+        "thematic-group-algorithms": {"id": "thematic-group-algorithms", "title": "Algorithms", "order": 60},
+        "thematic-group-software": {"id": "thematic-group-software", "title": "Software", "order": 70},
+    })
+    repo.topics.update({
+        "topic-probability": {
+            "id": "topic-probability", "title": "Probability", "domain": "thematic-group-mathematics",
+        },
+        "topic-deep-learning": {
+            "id": "topic-deep-learning", "title": "Deep Learning", "domain": "thematic-group-machine-learning",
+        },
+        "topic-algorithms-data-structures": {
+            "id": "topic-algorithms-data-structures", "title": "Algorithms", "domain": "thematic-group-algorithms",
+        },
+        "topic-python-craft": {
+            "id": "topic-python-craft", "title": "Python Craft", "domain": "thematic-group-software",
+        },
+    })
+    return repo
+
+
+def _board_concept_ids(canvas_json: str) -> set[str]:
+    canvas = json.loads(canvas_json)
+    return {
+        n["id"].removeprefix("los-concept-")
+        for n in canvas["nodes"]
+        if n["id"].startswith("los-concept-") and not n["id"].startswith("los-concept-knowledge-")
+    }
+
+
+def _global_domain_of(global_canvas_json: str, cid: str) -> str:
+    canvas = json.loads(global_canvas_json)
+    nodes = {n["id"]: n for n in canvas["nodes"]}
+    cards = [n for n in canvas["nodes"] if n["id"] == f"los-concept-{cid}"]
+    assert len(cards) == 1, f"expected 1 global card for {cid}, got {len(cards)}"
+    card = cards[0]
+    cx, cy = card["x"] + card["width"] / 2, card["y"] + card["height"] / 2
+    groups = [
+        n["id"].removeprefix("los-group-domain-")
+        for n in nodes.values()
+        if n["type"] == "group" and n["id"].startswith("los-group-domain-")
+        and n["x"] <= cx <= n["x"] + n["width"]
+        and n["y"] <= cy <= n["y"] + n["height"]
+    ]
+    assert len(groups) == 1, f"expected 1 containing global domain group for {cid}, got {groups}"
+    return groups[0]
+
+
+def test_track3ii_1_multi_topic_concepts_appear_on_all_resolved_domain_boards(mini_repo):
+    """Track 3-II (1): multi-topic concepts surface on every resolved domain board and once on Global."""
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-probability", "topic-deep-learning"]
+    repo.concepts["concept-variance"].pop("topics", None)
+
+    catalog, files = build_atlas_boards(repo, {})
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+
+    assert "concept-expected-value" in _board_concept_ids(files[entries[("domain", "mathematics")]["template_path"]])
+    assert "concept-expected-value" in _board_concept_ids(files[entries[("domain", "machine-learning")]["template_path"]])
+    assert "concept-expected-value" not in _board_concept_ids(files[entries[("domain", "algorithms")]["template_path"]])
+    assert "concept-expected-value" not in _board_concept_ids(files[entries[("domain", "ungrouped")]["template_path"]])
+    assert _global_domain_of(files[entries[("global", "atlas")]["template_path"]], "concept-expected-value") == "mathematics"
+
+
+def test_track3ii_2_primary_topic_resolution_follows_topics0_via_registry_chain(mini_repo):
+    """Track 3-II (2): reordering topics[0] moves Global placement without treating raw topic ids as domain slugs."""
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-probability", "topic-deep-learning"]
+    cat_a, files_a = build_atlas_boards(repo, {})
+    ent_a = {(e["kind"], e["id"]): e for e in cat_a}
+    assert _global_domain_of(files_a[ent_a[("global", "atlas")]["template_path"]], "concept-expected-value") == "mathematics"
+
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-deep-learning", "topic-probability"]
+    cat_b, files_b = build_atlas_boards(repo, {})
+    ent_b = {(e["kind"], e["id"]): e for e in cat_b}
+    assert _global_domain_of(files_b[ent_b[("global", "atlas")]["template_path"]], "concept-expected-value") == "machine-learning"
+    # Topic-slug groups are never emitted directly on Global or as domain boards.
+    assert ("domain", "topic-probability") not in ent_b
+    assert ("domain", "topic-deep-learning") not in ent_b
+    # Overlapping domain memberships are order-independent.
+    assert files_a[ent_a[("domain", "mathematics")]["template_path"]] == files_b[ent_b[("domain", "mathematics")]["template_path"]]
+    assert files_a[ent_a[("domain", "machine-learning")]["template_path"]] == files_b[ent_b[("domain", "machine-learning")]["template_path"]]
+
+
+def test_track3ii_3_optional_contextual_domain_hints_keep_union_and_fallback(mini_repo):
+    """Track 3-II (3): contextual domain_hints add domain boards without overriding topics[0] Global layout."""
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-probability"]
+    repo.concepts["concept-expected-value"]["domain_hints"] = ["software", "medical-imaging"]
+    repo.concepts["concept-variance"].pop("topics", None)
+    repo.concepts["concept-variance"]["domain_hints"] = ["algorithms"]
+
+    catalog, files = build_atlas_boards(repo, {})
+    entries = {(e["kind"], e["id"]): e for e in catalog}
+    global_path = entries[("global", "atlas")]["template_path"]
+    assert _global_domain_of(files[global_path], "concept-expected-value") == "mathematics"
+    assert _global_domain_of(files[global_path], "concept-variance") == "algorithms"
+    assert "concept-expected-value" in _board_concept_ids(files[entries[("domain", "mathematics")]["template_path"]])
+    assert "concept-expected-value" in _board_concept_ids(files[entries[("domain", "programming")]["template_path"]])
+    assert "concept-expected-value" in _board_concept_ids(files[entries[("domain", "medical-imaging")]["template_path"]])
+    assert "concept-variance" in _board_concept_ids(files[entries[("domain", "algorithms")]["template_path"]])
+
+
+def test_track3ii_4_unassigned_and_malformed_topics_fall_back_consistently(mini_repo):
+    """Track 3-II (4): missing/unmapped/malformed topic and group refs fall back cleanly with zero catalog drift."""
+    from learning_os.derive.projection import generate_all
+
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    # Topic pointing to a non-existent thematic group, and topic pointing to a group unmapped in THEMATIC_GROUP_DOMAINS.
+    repo.topics["topic-broken-group"] = {"id": "topic-broken-group", "title": "Broken", "domain": "missing-group"}
+    repo.topics["topic-unmapped-group"] = {"id": "topic-unmapped-group", "title": "Maths Legacy", "domain": "group-maths"}
+
+    # Whitespace + unknown topics before valid topic; primary topic[0] is whitespace-cleaned -> unmapped -> falls back to hint.
+    repo.concepts["concept-expected-value"]["topics"] = ["   ", "topic-broken-group", "topic-unmapped-group"]
+    repo.concepts["concept-expected-value"]["domain_hints"] = ["algorithms"]
+    # Topic normalized via strip + dedup -> mathematics.
+    repo.concepts["concept-variance"]["topics"] = [" ", " topic-probability ", "topic-probability"]
+    repo.concepts["concept-variance"]["domain_hints"] = []
+    # Unassigned concept with no hints/notes/modules -> ungrouped.
+    repo.concepts["concept-orphan"] = {"id": "concept-orphan", "label": "Orphan"}
+
+    outputs = generate_all(repo, generated_at="fallback-check")
+    manifest = json.loads(outputs["manifest.json"])
+    entries = {(e["kind"], e["id"]): e for e in manifest["atlas_boards"]}
+    global_json = outputs["atlas/templates/global/atlas.canvas"]
+
+    assert _global_domain_of(global_json, "concept-expected-value") == "algorithms"
+    assert _global_domain_of(global_json, "concept-variance") == "mathematics"
+    assert _global_domain_of(global_json, "concept-orphan") == "ungrouped"
+    assert "concept-orphan" in _board_concept_ids(outputs["atlas/templates/domain/ungrouped.canvas"])
+    assert "concept-expected-value" in _board_concept_ids(outputs["atlas/templates/domain/algorithms.canvas"])
+    assert "concept-variance" in _board_concept_ids(outputs["atlas/templates/domain/mathematics.canvas"])
+
+    manifest_domain_ids = [d["id"] for d in manifest["domains"]]
+    board_domain_ids = [e["id"] for e in manifest["atlas_boards"] if e["kind"] == "domain" and e["id"] != "ungrouped"]
+    assert sorted(manifest_domain_ids) == sorted(board_domain_ids)
+    assert "missing-group" not in manifest_domain_ids
+    assert "group-maths" not in manifest_domain_ids
+    assert ("domain", "topic-broken-group") not in entries
+
+
+def test_track3ii_5_note_and_module_affiliations_preserved_and_non_topic_scopes_unchanged(mini_repo, real_repo, real_manifest):
+    """Track 3-II (5): S ∪ H ∪ N ∪ M preserves note/module boards and leaves semester/module/lecture/exam scopes untouched."""
+    import copy
+
+    from learning_os.derive.projection.atlas_boards import _build_context, _concept_domains
+    from learning_os.domain.snapshot import Note
+
+    (mini_repo / "knowledge/notes/systems").mkdir(parents=True, exist_ok=True)
+    sys_note = mini_repo / "knowledge/notes/systems/note-sys.md"
+    sys_note.write_text("# Sys\n", encoding="utf-8")
+
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    add_curriculum(mini_repo)
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo.notes = {
+        "note-sys": Note("note-sys", sys_note, {"title": "Sys", "concepts": ["concept-expected-value"]}, ""),
+    }
+    repo.concepts["concept-expected-value"]["domain_hints"] = ["programming"]
+    repo.modules["module-demo"]["thematic_group_ids"] = ["thematic-group-algorithms"]
+
+    indexes = {
+        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance"]},
+        "unit_to_concepts": {"unit-demo-l01": ["concept-expected-value"]},
+    }
+    base_cat, base_files = build_atlas_boards(repo, indexes)
+
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-deep-learning"]
+    ctx = _build_context(repo, indexes["module_to_concepts"])
+    assert _concept_domains("concept-expected-value", repo.concepts["concept-expected-value"], ctx) == {
+        "machine-learning", "programming", "systems", "algorithms",
+    }
+    top_cat, top_files = build_atlas_boards(repo, indexes)
+    for entry in top_cat:
+        if entry["kind"] in {"semester", "module", "lecture", "exam"}:
+            assert top_files[entry["template_path"]] == base_files[entry["template_path"]], entry["id"]
+
+    # On the real corpus, semester/program-bachelors--semester-wise-2026 has zero bytes affected by Track 3-II topics.
+    real_no_topics = copy.copy(real_repo)
+    real_no_topics.concepts = {
+        cid: {k: v for k, v in rec.items() if k != "topics"}
+        for cid, rec in real_repo.concepts.items()
+    }
+    real_idx = real_manifest["indexes"]
+    with_topics_cat, with_topics_files = build_atlas_boards(real_repo, real_idx)
+    without_topics_cat, without_topics_files = build_atlas_boards(real_no_topics, real_idx)
+    with_entries = {(e["kind"], e["id"]): e for e in with_topics_cat}
+    without_entries = {(e["kind"], e["id"]): e for e in without_topics_cat}
+    target = ("semester", "program-bachelors--semester-wise-2026")
+    assert target in with_entries
+    assert with_entries[target] == without_entries[target]
+    assert with_topics_files[with_entries[target]["template_path"]] == without_topics_files[without_entries[target]["template_path"]]
+
+
+def test_track3ii_6_domain_catalog_completeness_across_manifest_markdown_and_boards(mini_repo, monkeypatch):
+    """Track 3-II (6): future domains introduced only through concept.topics match across manifest, markdown, and boards."""
+    from learning_os.derive.projection import atlas as atlas_mod
+    from learning_os.derive.projection import generate_all
+
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo.thematic_groups["thematic-group-imaging"] = {
+        "id": "thematic-group-imaging", "title": "Medical Imaging", "order": 90,
+    }
+    repo.topics["topic-tomography"] = {
+        "id": "topic-tomography", "title": "Tomography", "domain": "thematic-group-imaging",
+    }
+    repo.topics["topic-dangling-group"] = {
+        "id": "topic-dangling-group", "title": "Dangling", "domain": "thematic-group-nonexistent",
+    }
+    repo.concepts["concept-expected-value"]["topics"] = ["topic-tomography", "topic-dangling-group"]
+    repo.concepts["concept-expected-value"]["domain_hints"] = []
+
+    monkeypatch.setitem(atlas_mod.THEMATIC_GROUP_DOMAINS, "thematic-group-imaging", ("medical-imaging",))
+    outputs = generate_all(repo, generated_at="catalog-completeness")
+    manifest = json.loads(outputs["manifest.json"])
+
+    manifest_ids = [row["id"] for row in manifest["domains"]]
+    expected = [*atlas_mod.ATLAS_DOMAINS, "medical-imaging"]
+    assert manifest_ids == expected
+
+    atlas_headings = [
+        line[3:] for line in outputs["domain-atlas.md"].splitlines()
+        if line.startswith("## ")
+        and line[3:] not in {"At a glance", "Not in this map — deliberately excluded strata"}
+    ]
+    assert atlas_headings == expected
+
+    board_domains = [e["id"] for e in manifest["atlas_boards"] if e["kind"] == "domain" and e["id"] != "ungrouped"]
+    assert sorted(board_domains) == sorted(expected)
+    assert "concept-expected-value" in _board_concept_ids(outputs["atlas/templates/domain/medical-imaging.canvas"])
+
+
+def test_track3ii_7_topic_first_templates_are_deterministic(mini_repo):
+    """Track 3-II (7): templates, digests, and graph invariants are deterministic across dict insertion orders."""
+    repo_a = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo_a.concepts["concept-expected-value"]["topics"] = ["topic-probability", "topic-deep-learning"]
+    repo_a.concepts["concept-variance"]["topics"] = ["topic-deep-learning"]
+
+    repo_b = _seed_topic_first_vocab(load_repo(mini_repo))
+    repo_b.thematic_groups = dict(reversed(list(repo_b.thematic_groups.items())))
+    repo_b.topics = dict(reversed(list(repo_b.topics.items())))
+    repo_b.concepts = dict(reversed(list(repo_b.concepts.items())))
+    repo_b.concepts["concept-expected-value"]["topics"] = [" topic-probability ", "topic-deep-learning", "topic-probability"]
+    repo_b.concepts["concept-variance"]["topics"] = ["topic-deep-learning"]
+
+    cat_a, files_a = build_atlas_boards(repo_a, {})
+    cat_b, files_b = build_atlas_boards(repo_b, {})
+    assert cat_a == cat_b
+    assert files_a == files_b
+    for entry in cat_a:
+        canvas = json.loads(files_a[entry["template_path"]])
+        assert entry["sha256"] == hashlib.sha256(files_a[entry["template_path"]].encode("utf-8")).hexdigest()
+        ids = [obj["id"] for obj in canvas["nodes"] + canvas["edges"]]
+        assert len(ids) == len(set(ids))
+        node_ids = {n["id"] for n in canvas["nodes"]}
+        assert all(e["fromNode"] in node_ids and e["toNode"] in node_ids for e in canvas["edges"])
+
+

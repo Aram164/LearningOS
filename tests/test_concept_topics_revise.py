@@ -983,19 +983,57 @@ def _ni_operations_problems(before: dict, after: dict, revision: dict | None) ->
     return problems
 
 
-def _ni_interference(before: dict, after: dict, *, revision: dict | None = None) -> list[str]:
+def _ni_expected_atlas_shift(
+    before: dict, expected_topics: list[str] | None,
+) -> tuple[dict, dict, frozenset[str], tuple[str, str] | None, int]:
+    """Exact Track 3-II expectation for one topic revision on ``NI_CID`` (WITNESS-IMPACT-REGISTER)."""
+    expected_domains = copy.deepcopy(before["domains"])
+    expected_global = copy.deepcopy(before["global_group"])
+    if expected_topics is None:
+        return expected_domains, expected_global, frozenset(), None, 0
+
+    had_ml = NI_TOPIC_SECONDARY in before["topics"]
+    has_ml = NI_TOPIC_SECONDARY in expected_topics
+    extra_outputs: set[str] = set()
+    board_scope: tuple[str, str] | None = None
+    count_delta = 0
+    if had_ml and not has_ml:
+        # remove-secondary / clear-all: drops machine-learning; note-demo still holds mathematics.
+        expected_domains[NI_CID] = ["mathematics"]
+        extra_outputs.add("atlas/templates/domain/machine-learning.canvas")
+        board_scope = ("domain", "machine-learning")
+        count_delta = -1
+    elif expected_topics and expected_topics[0] == NI_TOPIC_SECONDARY and before["global_group"].get(NI_CID) == "mathematics":
+        # promote: topics[0] moves Global grouping from mathematics to machine-learning.
+        expected_global[NI_CID] = "machine-learning"
+        extra_outputs.add("atlas/templates/global/atlas.canvas")
+        board_scope = ("global", "atlas")
+    return expected_domains, expected_global, frozenset(extra_outputs), board_scope, count_delta
+
+
+def _ni_interference(
+    before: dict,
+    after: dict,
+    *,
+    revision: dict | None = None,
+    expected_topics: list[str] | None = None,
+) -> list[str]:
     """What changed between two observations that a topic revision had no reason to change.
 
     ``revision`` is the result of the call made in between, when it committed.
     An empty list then means that the call rewrote the concept's topics, added
     its own receipt and its own idempotency entry, moved the concept registry's
-    revision and the snapshot identity, and changed nothing else. Without a
+    revision and the snapshot identity, made only the Track 3-II Atlas update
+    implied by ``expected_topics``, and changed nothing else. Without a
     ``revision`` an empty list means that nothing changed but the tail of the
     trace log.
     """
     problems: list[str] = []
     committed = revision is not None
-    allowed = NI_ALLOWED_OUTPUTS if committed else frozenset()
+    expected_domains, expected_global, extra_outputs, board_scope, count_delta = (
+        _ni_expected_atlas_shift(before, expected_topics if committed else None)
+    )
+    allowed = (NI_ALLOWED_OUTPUTS | extra_outputs) if committed else frozenset()
 
     def changes(problem: str, first: object, second: object) -> None:
         if not _ni_same(first, second):
@@ -1005,8 +1043,27 @@ def _ni_interference(before: dict, after: dict, *, revision: dict | None = None)
         if not _ni_same(first, second):
             problems.append(_ni_part(problem, first, second))
 
-    differs("generated/manifest.json", _ni_manifest_rest(before["manifest"], committed=committed),
-            _ni_manifest_rest(after["manifest"], committed=committed))
+    before_manifest = _ni_manifest_rest(before["manifest"], committed=committed)
+    after_manifest = _ni_manifest_rest(after["manifest"], committed=committed)
+    if board_scope is not None:
+        before_manifest = copy.deepcopy(before_manifest)
+        before_entries = {(e["kind"], e["id"]): e for e in before_manifest.get("atlas_boards") or ()}
+        after_entries = {(e["kind"], e["id"]): e for e in after_manifest.get("atlas_boards") or ()}
+        b_entry, a_entry = before_entries.get(board_scope), after_entries.get(board_scope)
+        if b_entry is not None and a_entry is not None:
+            if (
+                isinstance(a_entry.get("sha256"), str)
+                and a_entry["sha256"] != b_entry.get("sha256")
+            ):
+                b_entry["sha256"] = a_entry["sha256"]
+            if (
+                count_delta != 0
+                and isinstance(a_entry.get("concept_count"), int)
+                and isinstance(b_entry.get("concept_count"), int)
+                and a_entry["concept_count"] == b_entry["concept_count"] + count_delta
+            ):
+                b_entry["concept_count"] = a_entry["concept_count"]
+    differs("generated/manifest.json", before_manifest, after_manifest)
     differs("generated/backlinks.json", _ni_without(before["backlinks"], *(NI_BACKLINKS_VALUES if committed else ())),
             _ni_without(after["backlinks"], *(NI_BACKLINKS_VALUES if committed else ())))
     differs("generated/manifest.identity.json", _ni_without(before["identity"], *(NI_IDENTITY_VALUES if committed else ())),
@@ -1029,8 +1086,8 @@ def _ni_interference(before: dict, after: dict, *, revision: dict | None = None)
     differs("materials", before["materials"], after["materials"])
     changes("system/", before["system"], after["system"])
     differs(f"the record of {NI_CID} besides its topics", before["concept"], after["concept"])
-    differs("domain-board membership", before["domains"], after["domains"])
-    differs("initial global grouping", before["global_group"], after["global_group"])
+    differs("domain-board membership", expected_domains, after["domains"])
+    differs("initial global grouping", expected_global, after["global_group"])
     problems.extend(_ni_operations_problems(before, after, revision))
     problems.extend(_ni_publication_problems(after))
     return sorted(problems)
@@ -1072,8 +1129,13 @@ def _ni_assert_fixture(observation: dict) -> None:
     assert "topics" not in _ni_record(manifest, "concept-variance")
     assert observation["topics"] == [NI_TOPIC_PRIMARY, NI_TOPIC_SECONDARY]
     assert observation["domains"] == {
-        NI_CID: ["mathematics"], NI_OTHER_TOPICED: ["ungrouped"], "concept-variance": ["ungrouped"]}
+        NI_CID: ["machine-learning", "mathematics"],
+        NI_OTHER_TOPICED: ["mathematics"],
+        "concept-variance": ["ungrouped"],
+    }
     assert observation["global_group"][NI_CID] == "mathematics"
+    assert observation["global_group"][NI_OTHER_TOPICED] == "mathematics"
+    assert observation["global_group"]["concept-variance"] == "ungrouped"
     assert observation["materials"], "the verified practice item has no source page"
     assert not _ni_publication_problems(observation)
 
@@ -1083,7 +1145,7 @@ def _ni_assert_revision(before: dict, after: dict, result, expected_topics: list
     assert result.returncode == 0, result.stderr + result.stdout
     revision = json.loads(result.stdout)["result"]
     assert revision["ok"] is True and revision["replayed"] is False
-    problems = _ni_interference(before, after, revision=revision)
+    problems = _ni_interference(before, after, revision=revision, expected_topics=expected_topics)
     assert not problems, "a topic revision changed something it must leave alone:\n" + "\n".join(problems)
     # Must change: the ordered topics, where the manifest places the concept by
     # topic, the concept registry's revision, and the canonical snapshot.
@@ -1329,8 +1391,8 @@ def _ni_corruptions(after: dict, revision: dict) -> list[tuple[str, Callable[[di
          lambda o: o["concept"].pop("description"),
          [f"the record of {NI_CID} besides its topics: /description"]),
         ("the concept changes domain board",
-         lambda o: o["domains"][NI_CID].append("machine-learning"),
-         [f"domain-board membership: /{NI_CID}/[1]"]),
+         lambda o: o["domains"][NI_CID].append("algorithms"),
+         [f"domain-board membership: /{NI_CID}/[2]"]),
         ("the concept changes initial group",
          lambda o: o["global_group"].__setitem__(NI_CID, "cross-domain"),
          [f"initial global grouping: /{NI_CID}"]),
@@ -1395,13 +1457,20 @@ def _ni_replay_corruptions(replayed: dict) -> list[tuple[str, Callable[[dict], N
     ]
 
 
-def _ni_check_corruptions(before: dict, after: dict, corruptions: list, *, revision: dict | None) -> None:
+def _ni_check_corruptions(
+    before: dict,
+    after: dict,
+    corruptions: list,
+    *,
+    revision: dict | None,
+    expected_topics: list[str] | None = None,
+) -> None:
     """Hand each corruption of a real observation to the witness and require its report."""
     for what, corrupt, expected in corruptions:
         broken = copy.deepcopy(after)
         corrupt(broken)
         assert not _ni_same(after, broken), f"the control for {what} changed nothing"
-        reported = _ni_interference(before, broken, revision=revision)
+        reported = _ni_interference(before, broken, revision=revision, expected_topics=expected_topics)
         assert reported == expected, f"the witness reported {reported} for a case where {what}"
 
 
@@ -1510,7 +1579,10 @@ def test_topic_revision_witness_rejects_a_corrupted_observation(mini_repo: Path)
     result = _apply_topics(mini_repo, [{"id": NI_CID, "primary": NI_TOPIC_SECONDARY}], key="ni-control")
     after = _ni_observe(mini_repo)
     revision = _ni_assert_revision(before, after, result, [NI_TOPIC_SECONDARY, NI_TOPIC_PRIMARY])
-    _ni_check_corruptions(before, after, _ni_corruptions(after, revision), revision=revision)
+    _ni_check_corruptions(
+        before, after, _ni_corruptions(after, revision),
+        revision=revision, expected_topics=[NI_TOPIC_SECONDARY, NI_TOPIC_PRIMARY],
+    )
 
     # A further revision is committed once and then replayed. Between the two
     # observations that follow, nothing committed.
