@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from learning_os.domain.relations import is_active
 from learning_os.domain.validation import (
     ARCHIVED_DATE_RE,
     COORDINATION_SECTIONS,
@@ -151,7 +152,7 @@ class ChecksRegistries:
         r = self.repo
         prereqs: dict[str, set[str]] = {}
         for rel in r.relations:
-            if rel.get("status", "active") != "active":
+            if not is_active(rel):
                 continue  # only active edges define learning order (§P1 step 7)
             if str(rel.get("type")) not in PREREQUISITE_RELATIONS:
                 continue

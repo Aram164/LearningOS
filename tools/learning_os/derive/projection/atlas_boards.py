@@ -40,7 +40,7 @@ from learning_os.derive.projection.atlas import (
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
 from learning_os.derive.projection.common import json_header as _json_header
 from learning_os.derive.projection.concepts import PREREQ_TYPES
-from learning_os.domain.relations import RelationRow, enriched_relation
+from learning_os.domain.relations import RelationRow, enriched_relation, is_active
 from learning_os.domain.snapshot import Note, Repo, Unit
 from learning_os.domain.vocabulary import DOMAIN_ID_RE
 from learning_os.store.practice import (
@@ -146,7 +146,7 @@ def _canvas_bytes(canvas: Mapping[str, object]) -> bytes:
 
 def _active_relations(repo: Repo) -> list[RelationRow]:
     return [enriched_relation(cast(RelationRow, r)) for r in repo.relations
-            if r.get("status", "active") == "active"]
+            if is_active(r)]
 
 
 @dataclass

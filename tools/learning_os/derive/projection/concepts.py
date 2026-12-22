@@ -8,6 +8,7 @@ from learning_os.derive.projection.common import json_header as _json_header
 from learning_os.derive.projection.common import letter_toc as _letter_toc
 from learning_os.derive.projection.common import md_header as _md_header
 from learning_os.derive.projection.common import mermaid_node_ids
+from learning_os.domain.relations import is_active
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.vocabulary import PREREQUISITE_RELATIONS
 from learning_os.store.fingerprint import source_fingerprint
@@ -89,7 +90,7 @@ def build_backlinks_semantic(repo: Repo) -> dict:
                 if sid:
                     source_to_units.setdefault(sid, []).append(study_map.unit_id)
     for rel in repo.relations:
-        if rel.get("status", "active") != "active":
+        if not is_active(rel):
             continue  # retracted/vetoed edges live in History, not traversal
         frm, to, rtype = rel.get("from"), rel.get("to"), rel.get("type")
         concept_relations.setdefault(frm, {"outgoing": [], "incoming": []})
@@ -225,7 +226,7 @@ def build_dependency_report_body(repo: Repo, backlinks: dict) -> str:
     """
     prereqs: dict[str, set] = {}
     for rel in repo.relations:
-        if rel.get("status", "active") != "active":
+        if not is_active(rel):
             continue
         if rel.get("type") in PREREQ_TYPES:
             prereqs.setdefault(str(rel["from"]), set()).add(str(rel["to"]))
@@ -338,7 +339,7 @@ def build_concept_map_body(repo: Repo) -> str:
     edges = sorted(
         (str(r["to"]), str(r["from"]), str(r["type"]))
         for r in repo.relations
-        if r.get("type") in PREREQ_TYPES and r.get("status", "active") == "active")
+        if r.get("type") in PREREQ_TYPES and is_active(r))
     if not edges:
         lines.append("(no prerequisite edges in the relation registry)")
         lines.append("")

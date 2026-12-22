@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from learning_os.derive.projection.common import json_header as _json_header
 from learning_os.derive.projection.concepts import PREREQ_TYPES
+from learning_os.domain.relations import is_active
 from learning_os.domain.snapshot import Repo
 
 CANVAS_EDGE_COLORS = {
@@ -75,7 +76,7 @@ def concept_depths(relations: Sequence[Mapping[str, object]], involved: set[str]
     prereqs: dict[str, list[str]] = {c: [] for c in involved}
     seen_edges: set[tuple[str, str]] = set()
     for r in relations:
-        if r.get("status", "active") != "active":
+        if not is_active(r):
             continue
         if r.get("type") in PREREQ_TYPES:
             a, b = str(r.get("from")), str(r.get("to"))
@@ -127,7 +128,7 @@ def build_concept_canvas(repo: Repo, generated_at: str) -> dict:
     file is disposable like every generated output."""
     involved = set()
     for r in repo.relations:
-        if r.get("status", "active") != "active":
+        if not is_active(r):
             continue
         involved.add(str(r.get("from")))
         involved.add(str(r.get("to")))
@@ -166,7 +167,7 @@ def build_concept_canvas(repo: Repo, generated_at: str) -> dict:
 
     edges = []
     for r in repo.relations:
-        if r.get("status", "active") != "active":
+        if not is_active(r):
             continue
         a, b, t = str(r.get("from")), str(r.get("to")), str(r.get("type"))
         if a not in involved or b not in involved:

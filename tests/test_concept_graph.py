@@ -54,3 +54,82 @@ def test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names():
     assert seeds_in_text(concepts, "Chance and conditional probability") == ["concept-conditional"]
     concepts["concept-probability"]["aliases"].append("Conditional-probability")
     assert seeds_in_text(concepts, "What is conditional probability?") == []
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(("status", "expected_active"), [
+    (_ABSENT, True),
+    ("active", True),
+    ("retracted", False),
+    ("vetoed", False),
+    (None, False),
+    ("", False),
+    ("archived-unknown", False),
+])
+def test_is_active_seven_state_boundary_matrix_across_consumers(mini_repo, status, expected_active):
+    from learning_os.derive.projection.atlas_boards import build_atlas_boards
+    from learning_os.derive.projection.canvas import build_concept_canvas, concept_depths
+    from learning_os.derive.projection.concepts import (
+        build_backlinks_semantic,
+        build_concept_map_body,
+        build_dependency_report_body,
+    )
+    from learning_os.derive.validation.core import Validator
+    from learning_os.domain.relations import is_active, is_decorated
+    from learning_os.store.loader import load_repo
+
+    row: dict[str, object] = {
+        "from": "concept-expected-value",
+        "type": "requires",
+        "to": "concept-variance",
+    }
+    if status is not _ABSENT:
+        row["status"] = status
+
+    assert is_active(row) is expected_active
+    assert is_decorated(row) is (not expected_active)
+    assert is_decorated({"from": "a", "type": "requires", "to": "b", "pinned": True}) is True
+    assert is_decorated({"from": "a", "type": "requires", "to": "b", "origin": "aram"}) is True
+
+    walk = neighbourhood([row], ["concept-expected-value"])
+    assert walk.neighbour_ids() == (["concept-variance"] if expected_active else [])
+
+    repo = load_repo(mini_repo)
+    base_rel = {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"}
+    if status is not _ABSENT:
+        base_rel["status"] = status
+    repo.relations = [base_rel]
+
+    backlinks = build_backlinks_semantic(repo)
+    ev_out = backlinks["concept_relations"].get("concept-variance", {}).get("outgoing", [])
+    assert (len(ev_out) == 1) is expected_active
+
+    dep_body = build_dependency_report_body(repo, backlinks)
+    assert ("direct: `concept-expected-value`" in dep_body) is expected_active
+
+    map_body = build_concept_map_body(repo)
+    assert ("-.->" in map_body) is expected_active
+
+    depths = concept_depths(repo.relations, {"concept-variance", "concept-expected-value"})
+    assert depths["concept-variance"] == (1 if expected_active else 0)
+
+    canvas = build_concept_canvas(repo, "2026-12-22T00:00:00Z")
+    assert (len(canvas["edges"]) == 1) is expected_active
+    assert (len(canvas["nodes"]) == 2) is expected_active
+
+    catalog, _files = build_atlas_boards(repo, {"module_to_concepts": {}, "unit_to_concepts": {}})
+    global_entry = next(entry for entry in catalog if entry["kind"] == "global")
+    assert global_entry["relation_count"] == (1 if expected_active else 0)
+
+    # Reverse strict edge completes a 2-cycle only when the tested edge is active.
+    repo.relations = [
+        {"from": "concept-expected-value", "type": "requires", "to": "concept-variance"},
+        base_rel,
+    ]
+    validator = Validator(repo)
+    validator._prerequisite_cycle()
+    cycle_codes = [issue.code for issue in validator.issues if issue.code == "REL-PREREQ-CYCLE"]
+    assert (len(cycle_codes) == 1) is expected_active
+
