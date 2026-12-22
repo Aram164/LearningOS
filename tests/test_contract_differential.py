@@ -389,3 +389,128 @@ def test_full_scale_core_manifest(repo_root: Path, tmp_path: Path) -> None:
     }
     print(f"\nfull-scale 16MB manifest: python {python_seconds:.1f}s, "
           f"ajv subprocess {ajv_seconds:.1f}s (informational only)")
+
+
+def test_core_ui_relation_semantics_set_parity(repo_root: Path) -> None:
+    """Core vocabulary and UI graph.ts agree as sets while preserving distinct orders."""
+    from learning_os.domain.relations import is_active
+    from learning_os.domain.vocabulary import (
+        PREREQUISITE_RELATIONS,
+        RELATION_TYPES,
+        SYMMETRIC_RELATIONS,
+    )
+
+    ui = _paired_ui(repo_root)
+    graph_source = (ui / "src/features/atlas/graph.ts").read_text(encoding="utf-8")
+    for forbidden in ("child_process", "tools/los.py", "spawnSync", "execFileSync"):
+        assert forbidden not in graph_source, f"UI graph.ts must stay pure (found {forbidden})"
+
+    script = r"""
+const path = require('path');
+const { createSourceModuleLoader } = require('./tests/source-module-loader');
+const load = createSourceModuleLoader(process.cwd());
+const g = load('src/features/atlas/graph.ts');
+const records = [
+  { id: 'concept-a', type: 'concept', title: 'Alpha' },
+  { id: 'concept-b', type: 'concept', title: 'Beta' },
+  { id: 'concept-c', type: 'concept', title: 'Gamma' },
+];
+const relations = [
+  { from: 'concept-a', type: 'requires', to: 'concept-b', context: null, source: null, status: 'active' },
+  { from: 'concept-c', type: 'builds-on', to: 'concept-b', context: null, source: null },
+  { from: 'concept-a', type: 'contrasts-with', to: 'concept-c', context: null, source: null, status: 'active' },
+  { from: 'concept-b', type: 'equivalent-to', to: 'concept-c', context: null, source: null, status: 'active' },
+  { from: 'concept-a', type: 'derives', to: 'concept-c', context: null, source: null, status: 'active' },
+  { from: 'concept-a', type: 'requires', to: 'concept-c', context: null, source: null, status: 'retracted' },
+  { from: 'concept-b', type: 'builds-on', to: 'concept-a', context: null, source: null, status: 'vetoed' },
+];
+const byId = new Map(records.map((r) => [r.id, r]));
+const store = {
+  get: (id) => byId.get(id) ?? null,
+  of: (type) => records.filter((r) => r.type === type),
+  modules: () => [],
+  moduleConceptEdges: () => [],
+  relations: () => relations,
+};
+const graph = g.buildAtlasGraph(store);
+const layers = Object.fromEntries(
+  ['requires', 'builds-on', 'derives', 'generalizes', 'contrasts-with', 'equivalent-to', 'applies-in', 'motivates', 'unknown']
+    .map((t) => [t, g.relationLayer(t)])
+);
+const traversalIds = new Set([
+  ...[...graph.prerequisiteEdges.values()].flat().map((e) => e.id),
+  ...[...graph.semanticEdges.values()].flat().map((e) => e.id),
+  ...[...graph.unrecognizedEdges.values()].flat().map((e) => e.id),
+]);
+const historyMapIds = [...new Map(
+  [...graph.historyEdges.values()].flat().map((e) => [e.id, e.status])
+).entries()].sort();
+console.log(JSON.stringify({
+  strict: g.STRICT_RELATION_TYPES,
+  semantic: g.SEMANTIC_RELATION_TYPES,
+  layers,
+  activeIds: [...traversalIds].sort(),
+  historyIds: historyMapIds,
+  edges: Object.fromEntries(graph.edges.map((e) => [e.id, {
+    layer: e.layer, studyFrom: e.studyFrom, studyTo: e.studyTo,
+    prerequisiteId: e.prerequisiteId, dependentId: e.dependentId, status: e.status,
+  }])),
+}));
+"""
+    completed = subprocess.run(
+        ["node", "-e", script],
+        cwd=ui, capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr.strip() or completed.stdout.strip()
+    ui_data = json.loads(completed.stdout)
+
+    # Distinct declaration orders preserved; sets strictly equal.
+    assert PREREQUISITE_RELATIONS == ("requires", "builds-on")
+    assert tuple(ui_data["strict"]) == ("builds-on", "requires")
+    assert set(ui_data["strict"]) == set(PREREQUISITE_RELATIONS)
+
+    assert set(ui_data["strict"]).isdisjoint(set(ui_data["semantic"]))
+    assert set(ui_data["strict"]) | set(ui_data["semantic"]) == set(RELATION_TYPES)
+    assert set(SYMMETRIC_RELATIONS) <= set(ui_data["semantic"])
+
+    for rtype in PREREQUISITE_RELATIONS:
+        assert ui_data["layers"][rtype] == "strict"
+    for rtype in set(RELATION_TYPES) - set(PREREQUISITE_RELATIONS):
+        assert ui_data["layers"][rtype] == "semantic"
+    assert ui_data["layers"]["unknown"] == "unrecognized"
+
+    # Active/historical lifecycle & directional/symmetric semantics parity.
+    assert is_active({"from": "a", "type": "requires", "to": "b"}) is True
+    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "active"}) is True
+    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "retracted"}) is False
+    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "vetoed"}) is False
+    assert ui_data["activeIds"] == [
+        "concept-a--contrasts-with--concept-c",
+        "concept-a--derives--concept-c",
+        "concept-a--requires--concept-b",
+        "concept-b--equivalent-to--concept-c",
+        "concept-c--builds-on--concept-b",
+    ]
+    assert ui_data["historyIds"] == [
+        ["concept-a--requires--concept-c", "retracted"],
+        ["concept-b--builds-on--concept-a", "vetoed"],
+    ]
+    edges = ui_data["edges"]
+    assert edges["concept-a--requires--concept-b"] == {
+        "layer": "strict", "studyFrom": "concept-b", "studyTo": "concept-a",
+        "prerequisiteId": "concept-b", "dependentId": "concept-a", "status": "active",
+    }
+    assert edges["concept-c--builds-on--concept-b"] == {
+        "layer": "strict", "studyFrom": "concept-b", "studyTo": "concept-c",
+        "prerequisiteId": "concept-b", "dependentId": "concept-c", "status": "active",
+    }
+    for sym_id, frm, to in (
+        ("concept-a--contrasts-with--concept-c", "concept-a", "concept-c"),
+        ("concept-b--equivalent-to--concept-c", "concept-b", "concept-c"),
+        ("concept-a--derives--concept-c", "concept-a", "concept-c"),
+    ):
+        assert edges[sym_id] == {
+            "layer": "semantic", "studyFrom": frm, "studyTo": to,
+            "prerequisiteId": None, "dependentId": None, "status": "active",
+        }
+

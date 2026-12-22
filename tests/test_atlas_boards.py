@@ -1613,3 +1613,96 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
 
         assert seen_kn_prereqs == exp_kn_prereqs, entry["id"]
         assert seen_kn_maps == exp_kn_maps, entry["id"]
+
+
+def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
+    """Pin literal ('requires', 'builds-on') and directional/retracted strict semantics.
+
+    Never imports PREREQ_TYPES or PREREQUISITE_RELATIONS for its expected set, so
+    corrupting either constant breaks this oracle independently of population checks.
+    """
+    from learning_os.derive import projection as proj_pkg
+    from learning_os.derive.projection.canvas import build_concept_canvas
+    from learning_os.derive.projection.concepts import PREREQ_TYPES as CONCEPTS_PREREQ_TYPES
+    from learning_os.derive.projection.concepts import (
+        build_backlinks_semantic,
+        build_concept_map_body,
+        build_dependency_report_body,
+    )
+
+    assert proj_pkg.PREREQ_TYPES == ("requires", "builds-on")
+    assert CONCEPTS_PREREQ_TYPES == ("requires", "builds-on")
+
+    repo = load_repo(mini_repo)
+    repo.concepts["concept-c"] = {"id": "concept-c", "label": "Gamma"}
+    repo.concepts["concept-d"] = {"id": "concept-d", "label": "Delta"}
+    repo.concepts["concept-e"] = {"id": "concept-e", "label": "Epsilon"}
+    for i in range(13):
+        cid = f"concept-n-{i:02d}"
+        repo.concepts[cid] = {"id": cid, "label": f"Neighbor {i:02d}"}
+
+    repo.relations = [
+        {"from": "concept-expected-value", "type": "requires", "to": "concept-variance", "status": "active"},
+        {"from": "concept-c", "type": "builds-on", "to": "concept-expected-value", "status": "active"},
+        {"from": "concept-d", "type": "derives", "to": "concept-expected-value", "status": "active"},
+        {"from": "concept-e", "type": "contrasts-with", "to": "concept-expected-value", "status": "active"},
+        {"from": "concept-expected-value", "type": "requires", "to": "concept-e", "status": "retracted"},
+    ]
+    # 13 external neighbors for concept-expected-value: n-12 uses strict 'requires', n-00..n-11 use 'applies-in'.
+    for i in range(12):
+        repo.relations.append({
+            "from": "concept-expected-value",
+            "type": "applies-in",
+            "to": f"concept-n-{i:02d}",
+            "status": "active",
+        })
+    repo.relations.append({
+        "from": "concept-n-12",
+        "type": "requires",
+        "to": "concept-expected-value",
+        "status": "active",
+    })
+
+    # Dependency report & concept map pin strict edges only and exclude retracted strict edges.
+    dep_body = build_dependency_report_body(repo, build_backlinks_semantic(repo))
+    assert "- **Expected value** (`concept-expected-value`)\n  - direct: `concept-variance`" in dep_body
+    assert "- **Gamma** (`concept-c`)\n  - direct: `concept-expected-value`" in dep_body
+    assert "`concept-d`" not in dep_body
+    assert "`concept-e`" not in dep_body
+
+    map_body = build_concept_map_body(repo)
+    assert "-->" in map_body and "-.->" in map_body
+    assert "Epsilon" not in map_body and "Delta" not in map_body
+
+    # Concept canvas flips endpoints for literal ('requires', 'builds-on') only and drops retracted.
+    canvas = build_concept_canvas(repo, "2026-12-22T00:00:00Z")
+    canvas_edges = {e["id"]: e for e in canvas["edges"]}
+    assert "concept-expected-value--requires--concept-e" not in canvas_edges
+    req_e = canvas_edges["concept-expected-value--requires--concept-variance"]
+    assert (req_e["fromNode"], req_e["toNode"], req_e["color"]) == ("concept-variance", "concept-expected-value", "1")
+    bo_e = canvas_edges["concept-c--builds-on--concept-expected-value"]
+    assert (bo_e["fromNode"], bo_e["toNode"], bo_e["color"]) == ("concept-expected-value", "concept-c", "2")
+    der_e = canvas_edges["concept-d--derives--concept-expected-value"]
+    assert (der_e["fromNode"], der_e["toNode"]) == ("concept-d", "concept-expected-value")
+    sym_e = canvas_edges["concept-e--contrasts-with--concept-expected-value"]
+    assert (sym_e["fromNode"], sym_e["toNode"]) == ("concept-e", "concept-expected-value")
+
+    # Atlas boards: module board ranks strict external neighbor concept-n-12 ahead of lexicographic applies-in n-11.
+    catalog, files = build_atlas_boards(repo, {
+        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance", "concept-c", "concept-d", "concept-e"]},
+        "unit_to_concepts": {},
+    })
+    mod_entry = next(e for e in catalog if e["kind"] == "module" and e["id"] == "module-demo")
+    mod_board = json.loads(files[mod_entry["template_path"]])
+    ext_ids = {n["id"].removeprefix("los-external-") for n in mod_board["nodes"] if n["id"].startswith("los-external-concept-")}
+    assert "concept-n-12" in ext_ids
+    assert "concept-n-11" not in ext_ids
+    mod_edges = {e["id"]: e for e in mod_board["edges"]}
+    assert "los-rel-concept-expected-value--requires--concept-e" not in mod_edges
+    assert (mod_edges["los-rel-concept-expected-value--requires--concept-variance"]["fromNode"],
+            mod_edges["los-rel-concept-expected-value--requires--concept-variance"]["toNode"]) == (
+        "los-concept-concept-variance", "los-concept-concept-expected-value")
+    assert (mod_edges["los-rel-concept-d--derives--concept-expected-value"]["fromNode"],
+            mod_edges["los-rel-concept-d--derives--concept-expected-value"]["toNode"]) == (
+        "los-concept-concept-d", "los-concept-concept-expected-value")
+
