@@ -306,7 +306,7 @@ Implementation: [loading component](developer/components/loading.md).
 | Contextual source evaluation (incl. crosswalk judgments) | The source record |
 | Thematic group identity and display order | `curriculum/thematic-groups.yaml` |
 | Module thematic placement | Owning partitioned `module.yaml` (`thematic_group_ids`) |
-| Source thematic placement | Explicit source metadata plus canonical module/collection relationships, resolved once in the generated manifest |
+| Source thematic placement | Explicit source `thematic_group_ids` in `sources/sources.yaml`, projected in canonical group order (`curriculum/thematic-groups.yaml`); contextual module and collection uses stay separate |
 | Collection kind, thematic placement, order and topic-pack purpose | Owning `sources/collections/<name>.yaml` |
 | Module identity, kind, area, unit order, components | Owning partitioned `module.yaml` |
 | **Exam dates, registrations, withdrawals, sittings, grades** | Academic module's `module.yaml` (`attempts`) |
@@ -327,10 +327,12 @@ Implementation: [loading component](developer/components/loading.md).
 A canonical fact has exactly one owner.
 
 **Thematic navigation rule:** thematic groups are routing neighborhoods, not a
-second concept ontology. The registry owns group identity/order; modules and
-collections declare membership explicitly. Source placement is projected by
-the core from direct source metadata and those canonical relationships. A UI
-reads the resolved IDs and never guesses from titles, paths or identifiers.
+second concept ontology. `curriculum/thematic-groups.yaml` owns group
+identity/order; modules, collections, and sources each declare their own
+`thematic_group_ids` explicitly. Core projects a source's own thematic group
+memberships (`source_thematic_groups`) independently from contextual module or
+collection relationships (`indexes.source_to_modules`), and the UI reads those
+resolved IDs without guessing from titles, paths, or identifiers.
 
 **Collection-kind rule:** a `catalogue` is a broad Library source view. A
 `topic-pack` is a narrow, manually ordered collection with one explicit
