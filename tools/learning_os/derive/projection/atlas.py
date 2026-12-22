@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from learning_os.derive.projection.common import md_header as _md_header
@@ -47,6 +48,66 @@ def resolve_domain_id(raw: object) -> str | None:
     if not DOMAIN_ID_RE.fullmatch(raw):
         return None
     return DOMAIN_ALIASES.get(raw, raw)
+
+
+def concept_topics_of(rec: Mapping[str, object]) -> list[str]:
+    """Return stripped, deduplicated topic ids in authored order."""
+    raw_topics = rec.get("topics")
+    if not isinstance(raw_topics, Sequence) or isinstance(raw_topics, (str, bytes)):
+        return []
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw in raw_topics:
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                ordered.append(cleaned)
+    return ordered
+
+
+def resolve_topic_domains(repo: Repo) -> dict[str, tuple[str, ...]]:
+    """Resolve valid topic ids via ``repo.topics -> repo.thematic_groups -> THEMATIC_GROUP_DOMAINS``."""
+    resolved: dict[str, tuple[str, ...]] = {}
+    for tid, topic in repo.topics.items():
+        if not isinstance(topic, Mapping):
+            continue
+        gid = topic.get("domain")
+        if not isinstance(gid, str) or gid not in repo.thematic_groups:
+            continue
+        doms = tuple(
+            dom
+            for raw_dom in THEMATIC_GROUP_DOMAINS.get(gid, ())
+            if (dom := resolve_domain_id(raw_dom)) is not None
+        )
+        if doms:
+            resolved[tid] = doms
+    return resolved
+
+
+def concept_topic_domains(
+    rec: Mapping[str, object], topic_domains: Mapping[str, tuple[str, ...]],
+) -> set[str]:
+    """Resolve all topic-derived Atlas domains for one concept record."""
+    return {
+        dom
+        for tid in concept_topics_of(rec)
+        for dom in topic_domains.get(tid, ())
+    }
+
+
+def active_concept_domain_ids(repo: Repo) -> set[str]:
+    """All valid Atlas domain ids referenced by active concepts (topics and ``domain_hints``)."""
+    topic_domains = resolve_topic_domains(repo)
+    domains: set[str] = set()
+    for rec in repo.concepts.values():
+        if rec.get("deprecated"):
+            continue
+        domains |= concept_topic_domains(rec, topic_domains)
+        for raw in (rec.get("domain_hints") or ()):
+            if (resolved := resolve_domain_id(raw)) is not None:
+                domains.add(resolved)
+    return domains
 
 
 # Display labels for the known buckets, resolved once here and published in
@@ -189,16 +250,11 @@ def build_domain_atlas(repo: Repo, generated_at: str) -> str:
         dom = ATLAS_COLLECTION_DOMAIN.get(name, "cross-domain")
         shelves_by_domain.setdefault(dom, []).append((name, doc, len(entries)))
 
-    hint_domains = {
-        resolved
-        for rec in repo.concepts.values()
-        if not rec.get("deprecated")
-        for raw in (rec.get("domain_hints") or ())
-        if (resolved := resolve_domain_id(raw)) is not None
-    }
     domains = [
         entry["id"]
-        for entry in build_domain_catalog(set(notes_by_domain), set(shelves_by_domain), hint_domains)
+        for entry in build_domain_catalog(
+            set(notes_by_domain), set(shelves_by_domain), active_concept_domain_ids(repo),
+        )
     ]
 
     def role_counts(notes: list) -> dict[str, int]:

@@ -1163,8 +1163,8 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
     """C02a / P7B: the checked-in projection matches an independent oracle built from raw repository data.
 
     The oracle never calls the projection builder or reads output Canvases to infer expected sets:
-    board populations, scoped concept sets, domain memberships (precedence, aliases, and thematic-group
-    overlap), internal/external relation direction, external-neighbour ranking/cap(12)/overflow,
+    board populations, scoped concept sets, domain memberships (topics, hints, note buckets,
+    and thematic-group overlap), internal/external relation direction, external-neighbour ranking/cap(12)/overflow,
     knowledge-map prerequisites and concept mappings, parent/child catalog identities, and object/endpoint
     uniqueness are all recomputed directly from canonical records and verified against published templates.
     """
@@ -1256,7 +1256,17 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
     hint_domains: set[str] = set()
     for cid in active:
         rec = real_repo.concepts[cid]
-        doms = {
+        doms: set[str] = set()
+        for raw_tid in (rec.get("topics") or ()):
+            if not isinstance(raw_tid, str) or not raw_tid.strip():
+                continue
+            topic = real_repo.topics.get(raw_tid.strip())
+            gid = topic.get("domain") if isinstance(topic, dict) else None
+            if isinstance(gid, str) and gid in real_repo.thematic_groups:
+                for raw_dom in THEMATIC_GROUP_DOMAINS.get(gid, ()):
+                    if (resolved := oracle_resolve_domain(raw_dom)) is not None:
+                        doms.add(resolved)
+        doms |= {
             resolved
             for raw in (rec.get("domain_hints") or ())
             if (resolved := oracle_resolve_domain(raw)) is not None

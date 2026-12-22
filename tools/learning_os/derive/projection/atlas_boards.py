@@ -23,7 +23,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict, cast
 from urllib.parse import urlencode
 
@@ -33,9 +33,12 @@ from learning_os.derive.projection.atlas import (
     DOMAIN_LABELS,
     THEMATIC_GROUP_DOMAINS,
     build_domain_catalog,
+    concept_topic_domains,
+    concept_topics_of,
     fallback_domain_label,
     note_domain_bucket,
     resolve_domain_id,
+    resolve_topic_domains,
 )
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
 from learning_os.derive.projection.common import json_header as _json_header
@@ -163,6 +166,7 @@ class _BoardIndexContext:
     module_domains_by_cid: dict[str, set[str]]
     all_note_buckets: set[str]
     shelf_domains: set[str]
+    topic_domains: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) -> _BoardIndexContext:
@@ -222,6 +226,7 @@ def _build_context(repo: Repo, module_to_concepts: Mapping[str, Sequence[str]]) 
         module_domains_by_cid=module_domains_by_cid,
         all_note_buckets=all_note_buckets,
         shelf_domains=shelf_domains,
+        topic_domains=resolve_topic_domains(repo),
     )
 
 
@@ -245,7 +250,8 @@ def _resolved_concept_hints(rec: Mapping[str, object]) -> list[str]:
 
 def _concept_domains(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContext) -> set[str]:
     """Overlapping domain memberships without canonical taxonomy claims."""
-    domains: set[str] = set(_resolved_concept_hints(rec))
+    domains: set[str] = concept_topic_domains(rec, ctx.topic_domains)
+    domains |= set(_resolved_concept_hints(rec))
     domains |= ctx.note_buckets_by_cid.get(cid, set())
     domains |= ctx.module_domains_by_cid.get(cid, set())
     return domains if domains else {"ungrouped"}
@@ -253,6 +259,11 @@ def _concept_domains(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContex
 
 def _global_layout_domain(cid: str, rec: Mapping[str, object], ctx: _BoardIndexContext) -> str:
     """Deterministic single group on Global board (strictly initial layout)."""
+    topics = concept_topics_of(rec)
+    if topics:
+        primary = ctx.topic_domains.get(topics[0], ())
+        if len(primary) == 1:
+            return primary[0]
     hints = _resolved_concept_hints(rec)
     if hints:
         return hints[0]

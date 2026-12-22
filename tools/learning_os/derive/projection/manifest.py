@@ -20,7 +20,10 @@ from functools import partial
 from pathlib import Path
 
 from learning_os.derive.garden import project_garden_entries
-from learning_os.derive.projection.atlas import build_domain_catalog
+from learning_os.derive.projection.atlas import (
+    active_concept_domain_ids,
+    build_domain_catalog,
+)
 from learning_os.derive.projection.common import count_inbox_items as count_inbox_items
 from learning_os.derive.projection.common import git_state as _git_state
 from learning_os.derive.projection.common import json_header as _json_header
@@ -306,10 +309,7 @@ def assemble_manifest_semantic_payload(
              for row in records if row.get("type") == "note"),
             (row.get("domain") or "cross-domain"
              for row in records if row.get("type") in {"collection", "topic-pack"}),
-            (hint
-             for rec in repo.concepts.values()
-             if not rec.get("deprecated")
-             for hint in (rec.get("domain_hints") or ())),
+            active_concept_domain_ids(repo),
         ),
         "relations": relations,
         # Backlinks are part of the SAME atomic manifest snapshot. The legacy
