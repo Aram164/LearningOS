@@ -1446,6 +1446,21 @@ documents:
       ranked page alternatives from the same scoped material search.
     amends: []
 
+  - path: system/adr/ADR-028-topic-first-atlas-organization-2026-12-22.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Amends ADR-025 Decision 1 for Topic-First Atlas Organization with
+      Contextual Overlays: S ∪ H ∪ N ∪ M domain-board membership, explicit
+      topics[0] global initial grouping with deterministic fallback, domain
+      catalog completeness, retained domain_hints, and unchanged layout packing.
+    amends:
+      - system/adr/ADR-025-global-and-domain-atlas-boards-2026-12-06.md
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

@@ -2,6 +2,13 @@
 
 Date: 2026-12-06. Status: accepted. Extends: ADR-005, ADR-006, ADR-024.
 
+> **Amended by ADR-028 (2026-12-22):** Decision 1 (`global` initial grouping and
+> `domain` board membership) is amended to adopt Topic-First Atlas Organization
+> with Contextual Overlays (`S ∪ H ∪ N ∪ M` membership, explicit `topics[0]`
+> resolution through `repo.topics` -> `thematic_groups` ->
+> `THEMATIC_GROUP_DOMAINS` with deterministic fallback, `domain_hints`
+> retained, and layout packing unchanged).
+
 ## Context
 
 Manifest 21 introduced `atlas_boards` for `semester`, `module`, `lecture`, and
