@@ -1,0 +1,69 @@
+{
+ "schema": "architecture-consolidation/phase-2-metrics/1",
+ "phase": 2,
+ "measured_at_utc": "2026-12-22T02:38:00Z",
+ "baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+  "ui": "db61f240a74a8ba530ca79138165afcb3479f739"
+ },
+ "core_consolidation": {
+  "prereq_types_duplicate_literals_before": 1,
+  "prereq_types_duplicate_literals_after": 0,
+  "prereq_types_value": ["requires", "builds-on"],
+  "prereq_types_preserved_reexport": "learning_os.derive.projection.PREREQ_TYPES",
+  "is_active_exact_sites_migrated": 8,
+  "is_active_boundary_states_tested": 7,
+  "is_decorated_and_history_sites_untouched": true,
+  "deferred_sites": ["source_to_modules", "double_build_atlas_boards"],
+  "code_identity_before": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+  "code_identity_after": "cb81dc716d08ec846d53ec91f2134ea3c5a7776ae88b9cc9d2a78f01e0c8789a",
+  "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7",
+  "diff_outputs": {
+   "files_a": 349,
+   "files_b": 349,
+   "added": 0,
+   "removed": 0,
+   "byte_identical": 347,
+   "changed_metadata_only": 2,
+   "explained_leaves": [
+    "manifest.json /_generated/source_revision",
+    "manifest.identity.json /code_identity",
+    "manifest.identity.json /manifest_sha256"
+   ],
+   "blocking": false,
+   "unverified": 0
+  },
+  "compare_world": {
+   "world": "PHASE-0/worlds/synthetic-rich",
+   "identical": true,
+   "semantic_equal": true,
+   "differences": 0,
+   "contract_accepted": true
+  },
+  "tests_verified_locally": {
+   "tests/test_concept_graph.py": {"passed": 13, "failed": 0},
+   "tests/test_atlas_boards.py": {"passed": 88, "failed": 0},
+   "tests/test_contract_differential.py": {"passed": 5, "skipped": 1, "failed": 0},
+   "tests/test_concept_topics_revise.py": {"passed": 16, "failed": 0}
+  }
+ },
+ "ui_consolidation": {
+  "shared_read_model_exports": ["buildDomainReadModel", "shelfCardinality", "DomainReadModel", "DomainReadStore", "DomainGroupRow", "ShelfCardinality"],
+  "reused_note_helpers": ["noteRoleOf", "noteAuthorOf", "noteRoleLabel", "noteTitle", "noteProse"],
+  "author_labels_preserved_separate": true,
+  "reachable_ts_modules": 179,
+  "dependency_cycles": 0,
+  "host_surface_files_clean": 178,
+  "bundle_modules": 167,
+  "bundle_sha256": "sha256:cac642eedb5ad9805f2bf2a8e7305ca96026ecce0b279ea6097d870417b946f2",
+  "stylesheet_modules": 32,
+  "stylesheet_sha256": "sha256:30b679b689e92b92cca8810491f41ab5e2729a701e2ed9a429bf188c1fa15b97",
+  "dashboard_checks_passed": 127,
+  "dashboard_suites": ["domain-atlas", "study-desk-notes-view", "atlas-browser"]
+ }
+}

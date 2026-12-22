@@ -1,0 +1,86 @@
+{
+ "schema": "architecture-consolidation/static-gates/1",
+ "core": {
+  "where": "candidate Core worktree /private/tmp/los-consolidation-2026-12-21/repository",
+  "when": "before the witness commit, so at the clean baseline revision 86124cfe",
+  "gates": [
+   {
+    "command": "ruff check tools tests",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-ruff.log"
+   },
+   {
+    "command": "lint-imports --no-cache",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-lint-imports.log"
+   },
+   {
+    "command": "mypy",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-mypy.log"
+   },
+   {
+    "command": "code_reachability.py",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-code-reachability.log"
+   },
+   {
+    "command": "system_map.py --check",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-system-map.log"
+   },
+   {
+    "command": "doc_blocks.py --check",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-doc-blocks.log"
+   },
+   {
+    "command": "validate.py --no-report",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-validate.log"
+   },
+   {
+    "command": "warning_baseline.py --check",
+    "result": "PASS",
+    "log": "evidence/static-gates/core-warning-baseline.log"
+   }
+  ],
+  "validate_last_line": "0 error(s), 24 warning(s) \u2014 OK",
+  "limit": "These processes ran before the per-process audit existed. The candidate and the baseline then held the same bytes in every tracked file, so the origin of the imported code could not have changed a result."
+ },
+ "ui": {
+  "where": "candidate UI worktree /private/tmp/los-consolidation-2026-12-21/obsidian-ui at 91b8ff80",
+  "gates": [
+   {
+    "command": "node scripts/check-host-surface.mjs",
+    "result": "PASS",
+    "last_line": "check-host-surface: 178 files clean",
+    "log": "evidence/static-gates/ui-check-host-surface.log",
+    "node": "/opt/homebrew/bin/node v26.6.0"
+   },
+   {
+    "command": "npm run check:code",
+    "result": "NOT_RUN",
+    "inherited_from": "hosted UI CI run 50737455784",
+    "reason": "needs typescript and other installed packages; the candidate worktree has none and Phase 0 installs nothing"
+   },
+   {
+    "command": "npm run contract:check",
+    "result": "NOT_RUN",
+    "inherited_from": "hosted UI CI run 50737455784",
+    "reason": "same"
+   },
+   {
+    "command": "npm run check:parity",
+    "result": "NOT_RUN",
+    "inherited_from": "hosted UI CI run 50737455784",
+    "reason": "same"
+   }
+  ]
+ },
+ "after_the_witness_commit": {
+  "ruff_check_tools_tests": "PASS (evidence/witness/ruff-after.log)",
+  "mypy": "PASS, no issues in 78 source files (evidence/witness/mypy-after.log)",
+  "pre_commit_hook": "ran on the witness commit and on the review marker commit: ruff and validate.py --compact, 0 errors (evidence/witness/commit.log, evidence/review-branch/marker-commit.log)"
+ }
+}

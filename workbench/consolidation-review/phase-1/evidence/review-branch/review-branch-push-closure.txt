@@ -1,0 +1,15 @@
+candidate_tip 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+previous_marker 5cb5a404ce3a9ac3a82d4056d4af23aea619bbba
+evidence_commit 447ef8897ab896ba6dafc45f2c98ea1bbb85e923
+marker_commit e2a2ad759c85c6a9b907031b4525506af97fcd12
+published_path workbench/consolidation-review
+pushed_ref refs/heads/review/knowledge-centric
+push_exit 0
+pushed_at_utc 2026-12-22T02:14:54Z
+pushed_finished_utc 2026-12-22T02:14:57Z
+force_used no, fast-forward on top of previous marker
+candidate_branch_after consolidation/knowledge-centric
+candidate_head_after 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+candidate_status_after []
+consolidation_review_folder_after absent
+ui_status_after []

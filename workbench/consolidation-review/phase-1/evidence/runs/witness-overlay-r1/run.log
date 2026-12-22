@@ -1,0 +1,6 @@
+add-secondary [] controls changed: 1
+remove-secondary ["domain-board membership: /concept-expected-value/[1]", "generated/atlas/templates/domain/machine-learning.canvas", "generated/manifest.json: /atlas_boards/[3]/concept_count, /atlas_boards/[3]/sha256", "published/atlas/templates/domain/machine-learning.canvas"] controls changed: 20
+clear-all ["domain-board membership: /concept-expected-value/[1]", "generated/atlas/templates/domain/machine-learning.canvas", "generated/manifest.json: /atlas_boards/[3]/concept_count, /atlas_boards/[3]/sha256", "published/atlas/templates/domain/machine-learning.canvas"] controls changed: 20
+promote ["generated/atlas/templates/global/atlas.canvas", "generated/manifest.json: /atlas_boards/[8]/sha256", "initial global grouping: /concept-expected-value", "published/atlas/templates/global/atlas.canvas"] controls changed: 20
+replayed call: [] controls changed: 0
+fixture: {"concept-expected-value": ["machine-learning", "mathematics"], "concept-chain-rule": ["mathematics"], "concept-variance": ["ungrouped"]} {"concept-expected-value": "mathematics", "concept-chain-rule": "mathematics", "concept-variance": "ungrouped"} outputs that differ between the rules: 6

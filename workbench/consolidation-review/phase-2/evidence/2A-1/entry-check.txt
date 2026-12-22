@@ -1,0 +1,12 @@
+UTC: 2026-12-22T02:26:15Z
+Local: 2026-12-22T03:26:15+0100
+Core branch: consolidation/knowledge-centric
+Core HEAD: 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+Core status: []
+UI branch: consolidation/knowledge-centric
+UI HEAD: 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+UI status: []
+Core .venv: /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/.venv
+diff_outputs.py sha256: e391a1d148918ff21a87be66bfded95627479381b63cc8b5b934e350bb0906cc
+diff_outputs_controls.py sha256: dcba5f4bedb078ffed6215d90d2fca6b2e50ac0df028efd1d0acc0f16ce36e91
+equivalence-policy.json rev3 sha256: 38797c2947b07793726636107beaf7da2146503e9aa2eb77ebdc017711623675

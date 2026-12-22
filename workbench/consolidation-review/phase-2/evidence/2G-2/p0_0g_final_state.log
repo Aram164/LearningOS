@@ -1,0 +1,57 @@
+Proof that the baseline pair was not written to during Phase 0
+marker: ~/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER  (modified 2026-12-21 18:57:26 CET)
+checked: 2026-12-22 03:37:38 CET
+
+repository
+  command: find ~/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository -type f -newer ~/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER
+  entries checked: 18041 (15138 regular files, ignored files and caches included)
+  regular files with a modification time newer than the marker: 0
+  regular files with a status-change time newer than the marker: 0
+  git status --porcelain (with --no-optional-locks): []
+  HEAD: 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+obsidian-ui
+  command: find ~/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/obsidian-ui -type f -newer ~/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER
+  entries checked: 1213 (1064 regular files, ignored files and caches included)
+  regular files with a modification time newer than the marker: 0
+  regular files with a status-change time newer than the marker: 0
+  git status --porcelain (with --no-optional-locks): []
+  HEAD: 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+
+The marker was created before any other Phase 0 work, at 2026-12-21 18:57:26 CET.
+An empty git status is necessary but is not this proof; the file times above are.
+Protected values measured at the end of Phase 0: 2026-12-22 03:37:38 CET
+core origin/main        86124cfe8c33845ce9495f8f74c069b4fc8a430d   expected 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+ui origin/main          91b8ff80fdbdce21cd517fc1bfafa4de3ce46645   expected 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+core live HEAD          86124cfe8c33845ce9495f8f74c069b4fc8a430d   expected 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+ui live HEAD            91b8ff80fdbdce21cd517fc1bfafa4de3ce46645   expected 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+core live implementation files changed (tools system tests .github Makefile requirements.lock pyproject.toml): []
+ui live implementation files changed (src scripts tests build.mjs package.json package-lock.json tsconfig.json .github): []
+core live HEAD symbolic: detached   ui: detached
+baseline pair status: core [] ui []
+candidate pair: core consolidation/knowledge-centric d4060954557a226d1e19290a3e2a642a3e1d8705 status []; ui db61f240a74a8ba530ca79138165afcb3479f739 status []
+
+installed plugin digests (expected prefixes main.js 6ddd4122 styles.css 30b679b6 manifest.json 972d09e5 build-info.json b0cc941a; agentic-copilot main.js 84aa750e):
+  6ddd4122  learningos-ui/main.js
+  30b679b6  learningos-ui/styles.css
+  972d09e5  learningos-ui/manifest.json
+  b0cc941a  learningos-ui/build-info.json
+  84aa750e  agentic-copilot/main.js
+installed learningos-ui directory entries: build-info.json data.json main.js manifest.json styles.css 
+
+hook settings (before-image in hooks-before.txt):
+  core core.hooksPath: ~/Desktop/semestercontext/LearningOS/repository/tools/hooks
+  ui   core.hooksPath: .git/hooks
+  core hooks dir: post-commit pre-commit pre-push | ui hooks dir: pre-push 
+  candidate worktree core.hooksPath: ~/Desktop/semestercontext/LearningOS/repository/tools/hooks
+
+live academic state (observations only; change here is permitted and is not a stop):
+  knowledge/concepts.yaml 81c785d3   (18:57 CET: 81c785d3)
+  live canonical changes outside implementation files: 0 entries
+  live Atlas boards now: boards/atlas/.state/semester/program-bachelors--semester-wise-2026.json boards/atlas/semester/program-bachelors--semester-wise-2026.canvas 
+
+=== worktree lists: before-image against now ===
+core: before 10 entries, now 10 entries
+   < /private/tmp/los-mre-2026-12-16/repository
+   > /private/tmp/los-consolidation-2026-12-21/repository
+ui: before 8 entries, now 9 entries
+   > /private/tmp/los-consolidation-2026-12-21/obsidian-ui

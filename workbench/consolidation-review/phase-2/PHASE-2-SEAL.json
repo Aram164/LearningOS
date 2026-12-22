@@ -1,0 +1,160 @@
+{
+ "schema": "architecture-consolidation/phase-2-seal/1",
+ "phase": 2,
+ "campaign": "LearningOS architecture consolidation",
+ "written_by": "the Phase 2 session",
+ "standing": "Proposal complete for local parity; upstream qualification pending Aram's branch-push/CI authorization; review-branch publication awaits Aram's lease-limited forced-push authorization referencing e2a2ad759c85c6a9b907031b4525506af97fcd12.",
+ "production_baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "witness_commit_sha": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+ "r1_commit_sha": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+ "candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core_tip": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+  "core_commits": [
+   "1eb515c6996dc14ef46f0c0261e0834061dde261",
+   "c99c330eab6a68a91e9f1d3d805581bf5c363b57",
+   "d4060954557a226d1e19290a3e2a642a3e1d8705"
+  ],
+  "ui_tip": "db61f240a74a8ba530ca79138165afcb3479f739",
+  "ui_commits": [
+   "db61f240a74a8ba530ca79138165afcb3479f739"
+  ]
+ },
+ "canonical_snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+ "local_parity": "VERIFIED",
+ "upstream_qualification": "QUALIFICATION_PENDING",
+ "changed": {
+  "core_production_code": true,
+  "ui_production_code": true,
+  "canonical_data": false,
+  "schemas": false,
+  "accepted_adrs": false,
+  "package_version": false,
+  "generated_directory": false
+ },
+ "code_identity": {
+  "baseline": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+  "candidate": "cb81dc716d08ec846d53ec91f2134ea3c5a7776ae88b9cc9d2a78f01e0c8789a"
+ },
+ "status_keys": {
+  "entry_and_f2_alignment": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/2A-1/entry-check.txt",
+    "evidence/2A-1/diff-outputs-controls.json",
+    "../PHASE-0/verification/equivalence-policy.json",
+    "../PHASE-0/evidence/determinism-corrective/previous-comparator/equivalence-policy.json",
+    "inventory/extraction-ledger.json"
+   ],
+   "reason": "Verified Phase 0/1A/1B seals, candidate tips 086eaeb6/91b8ff80, frozen comparator checksums, and baseline read-only state; aligned equivalence-policy.json for F2 (removing /source_revision) and passed 34/34 controls."
+  },
+  "slice_1_prereq_types": {
+   "status": "PASS",
+   "commit": "1eb515c6996dc14ef46f0c0261e0834061dde261",
+   "evidence": [
+    "evidence/2B-1/static-gates.log",
+    "evidence/2B-1/pytest.log",
+    "evidence/2B-1/side-audit.json",
+    "evidence/2B-1/slice1.patch"
+   ],
+   "reason": "Bound derive/projection/concepts.py PREREQ_TYPES to domain.vocabulary.PREREQUISITE_RELATIONS while preserving derive/projection/__init__.py export and strict mypy; 8 static gates and 87 tests in tests/test_atlas_boards.py passed (side audit OK, 2 processes)."
+  },
+  "slice_2_is_active": {
+   "status": "PASS",
+   "commit": "c99c330eab6a68a91e9f1d3d805581bf5c363b57",
+   "evidence": [
+    "evidence/2B-2/static-gates.log",
+    "evidence/2B-2/concept-graph/pytest.log",
+    "evidence/2B-2/concept-graph/side-audit.json",
+    "evidence/2B-2/atlas-boards/pytest.log",
+    "evidence/2B-2/atlas-boards/side-audit.json",
+    "evidence/2B-2/slice2.patch"
+   ],
+   "reason": "Migrated all 8 exact-match is_active sites (canvas.py:78,130,169; concepts.py:91,227,340; atlas_boards.py:149; registries.py:154) and added 7-state parameterized boundary matrix test; 8 static gates, 13 tests in test_concept_graph.py, and 87 tests in test_atlas_boards.py passed (side audits OK)."
+  },
+  "slice_3_oracles_and_parity": {
+   "status": "PASS",
+   "commit": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+   "evidence": [
+    "evidence/2C-1/static-gates.log",
+    "evidence/2C-1/atlas-boards/pytest.log",
+    "evidence/2C-1/atlas-boards/side-audit.json",
+    "evidence/2C-1/contract-differential/pytest.log",
+    "evidence/2C-1/contract-differential/side-audit.json",
+    "evidence/2C-1/slice3.patch"
+   ],
+   "reason": "Pinned literal ('requires', 'builds-on') and directional/retracted behavior in test_atlas_boards.py (88 passed) and added Core/UI relation semantics set-parity test against src/features/atlas/graph.ts in test_contract_differential.py (5 passed, 1 skipped due to absent generated/manifest.json); 8 static gates and side audits passed."
+  },
+  "slice_4_ui_read_model": {
+   "status": "PASS",
+   "commit": "db61f240a74a8ba530ca79138165afcb3479f739",
+   "evidence": [
+    "evidence/2E-1/pre-edit-differential.json",
+    "evidence/2E-1/ui-checks.log",
+    "evidence/2E-1/slice4-src-tests.patch",
+    "evidence/2E-1/diff.stat"
+   ],
+   "reason": "Pre-edit 9-boundary differential equal (mutated_store: false); implemented buildDomainReadModel and shelfCardinality in src/features/atlas/domain-model.ts and fixed :11 comment; repointed domains.ts and atlas-notes.ts keeping AUTHOR_LABELS ('User authored' vs 'My note') separate; build, check:code, contract:check, check:parity, check-host-surface, check-build (167-module deterministic bundle), 9-boundary unit test, and 127 dashboard checks across 3 suites passed."
+  },
+  "deferred_and_retired": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/2F-1/retired-caller-audit.txt",
+    "inventory/retired-implementations.json"
+   ],
+   "reason": "Zero remaining unconsolidated duplicate callers in Core or UI; source_to_modules and double build_atlas_boards recorded DEFERRED."
+  },
+  "differential_parity": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/2G-1/f1-pre-clean.txt",
+    "evidence/2G-1/f1-post-clean.txt",
+    "evidence/2G-1/diff-outputs/diff.json",
+    "evidence/2G-1/compare-world/report.json",
+    "measurements/decision-site-metrics.json"
+   ],
+   "reason": "F1 clean-worktree gate verified before and after; diff_outputs.py compared 349 outputs per side with 0 added, 0 removed, 0 blocking, 0 unverified, and self-verified code_identity change explained; compare_world.py on synthetic-rich returned identical=true, semantic.equal=true, differences=[]."
+  },
+  "witness_continuity": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/2G-1/witness/pytest.log",
+    "evidence/2G-1/witness/side-audit.json"
+   ],
+   "reason": "Inherited Phase 0/Phase 1 witness tests/test_concept_topics_revise.py passed 16 cases at Core candidate tip d4060954 (86 processes, side audit OK)."
+  },
+  "baseline_pair_unwritten": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/2G-2/p0_0g_final_state.log",
+    "evidence/2G-2/baseline-readonly-proof.txt",
+    "evidence/2G-2/final-state.txt"
+   ],
+   "reason": "0 regular files newer than READONLY-MARKER on both baseline worktrees; live checkouts, installed plugins, hooks, and boards/atlas/ untouched."
+  },
+  "private_material_scope": {
+   "status": "PASS",
+   "scope": "FIXTURES_ONLY",
+   "evidence": [
+    "evidence/2G-1/compare-world/report.json",
+    "evidence/2E-1/pre-edit-differential.json"
+   ],
+   "reason": "All local UI/Core checks and world comparisons ran strictly on synthetic fixtures and synthetic-rich world."
+  },
+  "upstream_qualification": {
+   "status": "QUALIFICATION_PENDING",
+   "reason": "Awaiting Aram's explicit branch-push/CI-dispatch authorization (F4) — planned for combined qualification after Phase 3 or separate Phase 2 run."
+  }
+ },
+ "review_branch": {
+  "repository": "Aram164/LearningOS",
+  "branch": "review/knowledge-centric",
+  "current_remote_marker": "e2a2ad759c85c6a9b907031b4525506af97fcd12",
+  "publication_status": "AWAITING_LEASE_FORCE_PUSH_AUTHORIZATION",
+  "reason_for_stop": "e2a2ad759c85c6a9b907031b4525506af97fcd12 and Core candidate tip d4060954557a226d1e19290a3e2a642a3e1d8705 diverge at 086eaeb6ff48b82105ebef07d19dc9330ce39b1a; per REVIEW-DECISIONS.md standing limit, forced push requires Aram's explicit lease-limited authorization."
+ },
+ "sealed_at": "2026-12-22T02:40:00Z"
+}

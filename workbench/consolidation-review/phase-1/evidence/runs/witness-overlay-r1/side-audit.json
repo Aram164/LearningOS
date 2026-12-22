@@ -1,0 +1,13 @@
+{
+ "expected_revisions": [
+  "086eaeb6ff48b82105ebef07d19dc9330ce39b1a"
+ ],
+ "expected_tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+ "learning_os_imported_from": {
+  "/private/tmp/los-consolidation-2026-12-21/repository/tools": 27
+ },
+ "processes_importing_from_another_tree": [],
+ "processes_recorded": 27,
+ "verdict": "OK",
+ "working_directories_outside_expected_tree": []
+}

@@ -1,0 +1,27 @@
+{
+ "identical": true,
+ "blocking": false,
+ "files": {
+  "a": 349,
+  "b": 349
+ },
+ "added": [],
+ "removed": [],
+ "changed": [],
+ "identities": {
+  "a": {
+   "expected_revision": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "head": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/determinism/scratch-cwd"
+  },
+  "b": {
+   "expected_revision": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "head": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/determinism/scratch-cwd"
+  }
+ }
+}

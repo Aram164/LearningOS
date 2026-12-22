@@ -1,0 +1,34 @@
+{
+ "promotion_exit_code": 0,
+ "rows": [
+  {
+   "observation": "the real state after a real topic promotion",
+   "reported": []
+  },
+  {
+   "corrupted observation": "curriculum membership: the concept appears in a second module",
+   "reported": [
+    "manifest.json:/module_concept_edges/1/module_id"
+   ]
+  },
+  {
+   "corrupted observation": "domain-board membership of the revised concept",
+   "reported": [
+    "domains:concept-expected-value"
+   ]
+  },
+  {
+   "corrupted observation": "the linked note's bytes",
+   "reported": [
+    "knowledge/notes/mathematics/note-demo.md"
+   ]
+  },
+  {
+   "corrupted observation": "a published domain board",
+   "reported": [
+    "generated/atlas/templates/domain/mathematics.canvas"
+   ]
+  }
+ ]
+}
+NEGATIVE CONTROL: every corruption detected

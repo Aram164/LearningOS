@@ -1,0 +1,2 @@
+code reachability: 341/341 modules statically classified; 0 historical allowlisted
+code architecture: PASS (static imports and declared CLI handler edges; no runtime coverage claim)

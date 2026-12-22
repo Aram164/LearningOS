@@ -1,0 +1,29 @@
+pytest exit 0
+PASSED tests/test_concept_graph.py::test_graph_walks_both_directions_preserving_the_stored_edge
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_seeds-rows0-seeds0-5]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_hops-rows1-seeds1-2]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_nodes-rows2-seeds2-20]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_edges-rows3-seeds3-30]
+PASSED tests/test_concept_graph.py::test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[status0-True]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[active-True]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[retracted-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[vetoed-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[None-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[archived-unknown-False]
+13 passed in 0.42s
+side audit exit 0 : {
+ "expected_revisions": [
+  "1eb515c6996dc14ef46f0c0261e0834061dde261"
+ ],
+ "expected_tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+ "learning_os_imported_from": {
+  "/private/tmp/los-consolidation-2026-12-21/repository/tools": 1
+ },
+ "processes_importing_from_another_tree": [],
+ "processes_recorded": 1,
+ "verdict": "OK",
+ "working_directories_outside_expected_tree": []
+}
+tree status after the run: [ M tests/test_concept_graph.py; M tools/learning_os/derive/projection/atlas_boards.py; M tools/learning_os/derive/projection/canvas.py; M tools/learning_os/derive/projection/concepts.py; M tools/learning_os/derive/validation/registries.py;]

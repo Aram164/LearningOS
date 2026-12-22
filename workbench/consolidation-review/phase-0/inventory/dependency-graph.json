@@ -1,0 +1,256 @@
+{
+ "schema": "architecture-consolidation/dependency-graph/1",
+ "method": "Static imports only, read from Python syntax trees (Core) and from relative import statements (UI). Not a call trace. One hop around each campaign-critical module is listed.",
+ "core": {
+  "modules_with_imports": 327,
+  "import_edges": 1591,
+  "critical_modules": {
+   "learning_os.app.handlers.atlas": {
+    "imports": [
+     "learning_os.app.context",
+     "learning_os.app.handlers._shared",
+     "learning_os.app.registry",
+     "learning_os.derive.abilities",
+     "learning_os.derive.learning_runtime",
+     "learning_os.domain.failures",
+     "learning_os.domain.relations",
+     "learning_os.domain.suggest",
+     "learning_os.domain.validation",
+     "learning_os.store.codec",
+     "learning_os.store.contracts.atlas_question",
+     "learning_os.store.contracts.gateway",
+     "learning_os.store.contracts.json_schema",
+     "learning_os.store.fingerprint",
+     "learning_os.store.loading.yamlio",
+     "learning_os.store.observations",
+     "learning_os.store.practice",
+     "learning_os.store.revisions",
+     "learning_os.store.transactions"
+    ],
+    "imported_by": [
+     "learning_os.app.handlers.__init__"
+    ]
+   },
+   "learning_os.derive.projection.atlas_boards": {
+    "imports": [
+     "learning_os.derive.projection.atlas",
+     "learning_os.derive.projection.canvas",
+     "learning_os.derive.projection.common",
+     "learning_os.derive.projection.concepts",
+     "learning_os.domain.relations",
+     "learning_os.domain.snapshot",
+     "learning_os.domain.vocabulary",
+     "learning_os.store.practice"
+    ],
+    "imported_by": [
+     "learning_os.derive.projection.manifest",
+     "learning_os.derive.projection.outputs"
+    ]
+   },
+   "learning_os.derive.projection.concepts": {
+    "imports": [
+     "learning_os.derive.projection.common",
+     "learning_os.domain.snapshot",
+     "learning_os.store.fingerprint"
+    ],
+    "imported_by": [
+     "learning_os.derive.projection.__init__",
+     "learning_os.derive.projection.atlas_boards",
+     "learning_os.derive.projection.canvas",
+     "learning_os.derive.projection.outputs",
+     "learning_os.derive.projection.sources"
+    ]
+   },
+   "learning_os.derive.projection.projection.grouping": {
+    "imports": [
+     "learning_os.domain.snapshot"
+    ],
+    "imported_by": [
+     "learning_os.derive.projection.projection.__init__",
+     "learning_os.derive.projection.projection.records_curriculum",
+     "learning_os.derive.projection.projection.records_library"
+    ]
+   },
+   "learning_os.domain.relations": {
+    "imports": [],
+    "imported_by": [
+     "learning_os.app.handlers.atlas",
+     "learning_os.app.handlers.practice",
+     "learning_os.derive.concept_graph",
+     "learning_os.derive.projection.atlas_boards",
+     "learning_os.derive.projection.manifest",
+     "learning_os.domain.note_claims",
+     "learning_os.store.materials.evidence_verify",
+     "learning_os.store.materials.research_store",
+     "learning_os.store.practice"
+    ]
+   },
+   "learning_os.domain.vocabulary": {
+    "imports": [],
+    "imported_by": [
+     "learning_os.adapters.obsidian_chat_proposals",
+     "learning_os.app.handlers.materials",
+     "learning_os.app.handlers.notes",
+     "learning_os.derive.concept_graph",
+     "learning_os.derive.projection.atlas",
+     "learning_os.derive.projection.atlas_boards",
+     "learning_os.derive.semantics.predicates",
+     "learning_os.derive.validation.references",
+     "learning_os.derive.validation.registries",
+     "learning_os.derive.validation.structure",
+     "learning_os.store.loading.knowledge",
+     "learning_os.store.loading.yamlio"
+    ]
+   }
+  },
+  "edges_between_critical_modules": [
+   "learning_os.app.handlers.atlas -> learning_os.domain.relations",
+   "learning_os.derive.projection.atlas_boards -> learning_os.derive.projection.concepts",
+   "learning_os.derive.projection.atlas_boards -> learning_os.domain.relations",
+   "learning_os.derive.projection.atlas_boards -> learning_os.domain.vocabulary"
+  ]
+ },
+ "ui": {
+  "critical_files": {
+   "src/features/atlas/domains.ts": {
+    "present": true,
+    "imports": [
+     "src/accessibility/button-group.ts",
+     "src/accessibility/render-focus.ts",
+     "src/app/navigator.ts",
+     "src/components.ts",
+     "src/contracts/manifest.ts",
+     "src/features/atlas/domain-model.ts",
+     "src/features/atlas/ports.ts",
+     "src/features/atlas/practice.ts",
+     "src/features/claims/claim-panel.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-notes.ts",
+     "src/features/abilities/plane.ts",
+     "src/features/atlas/shell.ts"
+    ]
+   },
+   "src/features/atlas/atlas-notes.ts": {
+    "present": false,
+    "imports": [],
+    "imported_by": []
+   },
+   "src/features/atlas/notes-organization.ts": {
+    "present": true,
+    "imports": [
+     "src/contracts/manifest.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-notes.ts"
+    ]
+   },
+   "src/features/atlas/graph.ts": {
+    "present": true,
+    "imports": [
+     "src/contracts/manifest.ts",
+     "src/labels/module-short.ts",
+     "src/manifest-store.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-concept.ts",
+     "src/designs/study-desk/atlas-map.ts",
+     "src/designs/study-desk/atlas.ts",
+     "src/features/atlas/browser.ts",
+     "src/features/atlas/evidence.ts",
+     "src/features/atlas/inspector.ts",
+     "src/features/atlas/lenses.ts",
+     "src/features/atlas/narrative.ts",
+     "src/features/atlas/ports.ts",
+     "src/features/atlas/questions.ts",
+     "src/features/atlas/relation-editor.ts",
+     "src/features/atlas/shell.ts",
+     "src/features/atlas/text-navigation.ts",
+     "src/features/atlas/topics.ts",
+     "src/views/atlas-view.ts"
+    ]
+   },
+   "src/features/atlas/topics.ts": {
+    "present": true,
+    "imports": [
+     "src/features/atlas/graph.ts",
+     "src/manifest-store.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-concept.ts",
+     "src/designs/study-desk/atlas.ts"
+    ]
+   },
+   "src/features/atlas/relation-editor.ts": {
+    "present": true,
+    "imports": [
+     "src/accessibility/button-group.ts",
+     "src/components.ts",
+     "src/features/atlas/graph.ts",
+     "src/features/atlas/ports.ts",
+     "src/projection/readers.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-concept.ts",
+     "src/designs/study-desk/atlas-map.ts",
+     "src/designs/study-desk/atlas.ts",
+     "src/features/atlas/inspector.ts",
+     "src/features/atlas/shell.ts",
+     "src/views/atlas-view.ts"
+    ]
+   },
+   "src/features/atlas/inspector.ts": {
+    "present": true,
+    "imports": [
+     "src/accessibility/button-group.ts",
+     "src/components.ts",
+     "src/contracts/manifest.ts",
+     "src/designs/study-desk/unit-mode.ts",
+     "src/features/atlas/context.ts",
+     "src/features/atlas/disclosure.ts",
+     "src/features/atlas/graph.ts",
+     "src/features/atlas/narrative.ts",
+     "src/features/atlas/ports.ts",
+     "src/features/atlas/practice.ts",
+     "src/features/atlas/questions.ts",
+     "src/features/atlas/relation-editor.ts",
+     "src/features/atlas/text-navigation.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/atlas-concept.ts",
+     "src/features/atlas/shell.ts"
+    ]
+   },
+   "src/designs/study-desk/atlas.ts": {
+    "present": true,
+    "imports": [
+     "src/components.ts",
+     "src/designs/screens.ts",
+     "src/designs/study-desk/atlas-concept.ts",
+     "src/designs/study-desk/atlas-map.ts",
+     "src/designs/study-desk/atlas-notes.ts",
+     "src/designs/study-desk/parts.ts",
+     "src/features/atlas/graph.ts",
+     "src/features/atlas/questions.ts",
+     "src/features/atlas/relation-editor.ts",
+     "src/features/atlas/topics.ts",
+     "src/projection/readers.ts",
+     "src/sorting.ts"
+    ],
+    "imported_by": [
+     "src/designs/study-desk/index.ts"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "identical": false,
+ "blocking": false,
+ "files": {
+  "a": 349,
+  "b": 349
+ },
+ "added": [],
+ "removed": [],
+ "changed": [
+  {
+   "path": "manifest.identity.json",
+   "leaves": [
+    {
+     "path": "/manifest_sha256",
+     "a": "sha256:9d2550e1795c4d6a3ab1f504669b7f4f6026a44ff18b3f70b342387169a95b0f",
+     "b": "sha256:c01210ec12c30d604b21e522956a24f2e8f3bb9143b780ffde04671debd8bfdf",
+     "explained": true
+    }
+   ]
+  },
+  {
+   "path": "manifest.json",
+   "leaves": [
+    {
+     "path": "/_generated/source_revision",
+     "a": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+     "b": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07"
+    }
+   ]
+  }
+ ],
+ "identities": {
+  "a": {
+   "expected_revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "tree": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+   "learning_os_imported_from": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/baseline-vs-candidate/scratch-cwd"
+  },
+  "b": {
+   "expected_revision": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "head": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/baseline-vs-candidate/scratch-cwd"
+  }
+ }
+}

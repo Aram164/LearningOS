@@ -1,0 +1,8 @@
+review: Phase 1 closure and differential comparator snapshot [skip ci]
+
+This commit is empty. It marks the fast-forward update of Phase 1 closure
+and the corrected differential comparator on review/knowledge-centric under
+workbench/consolidation-review/ without starting CI.
+
+The candidate branch consolidation/knowledge-centric remains unchanged at
+086eaeb6ff48b82105ebef07d19dc9330ce39b1a. Phase 2 was not started.

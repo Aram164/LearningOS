@@ -1,0 +1,82 @@
+{
+ "identical": false,
+ "blocking": false,
+ "rules": [
+  "identity_file_is_verified_on_each_side",
+  "source_revision_is_the_side_own_commit"
+ ],
+ "unverified": [],
+ "files": {
+  "a": 349,
+  "b": 349
+ },
+ "added": [],
+ "removed": [],
+ "changed": [
+  {
+   "path": "manifest.identity.json",
+   "leaves": [
+    {
+     "path": "/code_identity",
+     "kind": "value_mismatch",
+     "a": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+     "b": "cb81dc716d08ec846d53ec91f2134ea3c5a7776ae88b9cc9d2a78f01e0c8789a",
+     "a_type": "string",
+     "b_type": "string",
+     "explained": true
+    },
+    {
+     "path": "/manifest_sha256",
+     "kind": "value_mismatch",
+     "a": "sha256:9d2550e1795c4d6a3ab1f504669b7f4f6026a44ff18b3f70b342387169a95b0f",
+     "b": "sha256:80d867ce89e57526996ee68311b4228e81328a5d48a0fcf550a7cd5db1661809",
+     "a_type": "string",
+     "b_type": "string",
+     "explained": true
+    }
+   ]
+  },
+  {
+   "path": "manifest.json",
+   "leaves": [
+    {
+     "path": "/_generated/source_revision",
+     "kind": "value_mismatch",
+     "a": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+     "b": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+     "a_type": "string",
+     "b_type": "string",
+     "explained": true
+    }
+   ]
+  }
+ ],
+ "identities": {
+  "a": {
+   "expected_revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "tree": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+   "learning_os_imported_from": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff-2g1/scratch-cwd",
+   "code_identity": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+   "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7"
+  },
+  "b": {
+   "expected_revision": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+   "head": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+   "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff-2g1/scratch-cwd",
+   "code_identity": "cb81dc716d08ec846d53ec91f2134ea3c5a7776ae88b9cc9d2a78f01e0c8789a",
+   "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7"
+  }
+ },
+ "verified_on_each_side": [
+  "expected_revision",
+  "source_revision",
+  "snapshot_id",
+  "manifest_sha256",
+  "code_identity",
+  "runtime_digest"
+ ]
+}

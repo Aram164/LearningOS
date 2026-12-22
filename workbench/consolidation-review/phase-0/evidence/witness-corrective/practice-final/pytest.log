@@ -1,0 +1,26 @@
+......................                                                   [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_practice_verification.py::test_status_method_pairing_has_one_source
+PASSED tests/test_practice_verification.py::test_four_dialects_extract_deterministically
+PASSED tests/test_practice_verification.py::test_duplicate_orphan_and_unsupported_stay_ineligible
+PASSED tests/test_practice_verification.py::test_a_bold_label_inside_an_answer_is_not_a_question
+PASSED tests/test_practice_verification.py::test_a_mock_exam_may_head_its_key_solutions
+PASSED tests/test_practice_verification.py::test_source_matched_record_and_context_round_trip
+PASSED tests/test_practice_verification.py::test_stale_row_unknown_concept_and_method_mismatch_refuse
+PASSED tests/test_practice_verification.py::test_changed_answer_unverifies_and_quote_is_checked
+PASSED tests/test_practice_verification.py::test_no_direct_cli_bypass
+PASSED tests/test_practice_verification.py::test_reviewed_digest_must_match_the_current_item
+PASSED tests/test_practice_verification.py::test_core_pins_the_pdf_digest_when_the_binding_omits_it
+PASSED tests/test_practice_verification.py::test_one_problem_item_does_not_block_its_siblings
+PASSED tests/test_practice_verification.py::test_practice_context_places_items_and_skipped_entries_on_note_lines
+PASSED tests/test_practice_verification.py::test_cross_checked_and_unquoted_source_matched_are_refused
+PASSED tests/test_practice_verification.py::test_a_fabricated_stored_excerpt_reads_unverified
+PASSED tests/test_practice_verification.py::test_bindings_resolve_through_the_flat_alias_tree
+PASSED tests/test_practice_verification.py::test_practice_context_omits_stored_quote_and_round_trips_expected_old
+PASSED tests/test_practice_verification.py::test_unreadable_or_symlinked_sidecar_fails_cleanly
+PASSED tests/test_practice_verification.py::test_verified_binding_handles_dotted_dir_and_mismatched_file
+PASSED tests/test_practice_verification.py::test_extraction_balanced_details_fences_and_direct_offsets
+PASSED tests/test_practice_verification.py::test_practice_context_places_followup_f1_line_and_reads_note_once
+PASSED tests/test_practice_verification.py::test_verification_hashes_and_quotes_one_read_of_the_pinned_bytes
+22 passed in 48.25s

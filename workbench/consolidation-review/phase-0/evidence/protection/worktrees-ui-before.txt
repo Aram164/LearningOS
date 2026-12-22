@@ -1,0 +1,8 @@
+/Users/aramaljanadi/Desktop/semestercontext/LearningOS/obsidian-ui                                      91b8ff8 (detached HEAD)
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-19-codex-chat-optimization/obsidian-ui      89115ce [feat/codex-chat-research-2026-12-19]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-chat-provider-consolidation/obsidian-ui  ce685c2 (detached HEAD)
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-final-integration/obsidian-ui            ce685c2 [integration/final-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-gemini-provider-integration/obsidian-ui  ce685c2 [feat/gemini-provider-integration-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-study-desk-redesign/obsidian-ui          bd73e5e [feat/study-desk-redesign-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/obsidian-ui          91b8ff8 [integration/final-2026-12-21]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-study-desk-navigation/obsidian-ui        5b48141 [feat/study-desk-navigation-2026-12-21]

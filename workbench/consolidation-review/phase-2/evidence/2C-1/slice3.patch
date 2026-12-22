@@ -1,0 +1,234 @@
+diff --git a/tests/test_atlas_boards.py b/tests/test_atlas_boards.py
+index fdde6aa9..fad512fa 100644
+--- a/tests/test_atlas_boards.py
++++ b/tests/test_atlas_boards.py
+@@ -1613,3 +1613,96 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo,
+ 
+         assert seen_kn_prereqs == exp_kn_prereqs, entry["id"]
+         assert seen_kn_maps == exp_kn_maps, entry["id"]
++
++
++def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
++    """Pin literal ('requires', 'builds-on') and directional/retracted strict semantics.
++
++    Never imports PREREQ_TYPES or PREREQUISITE_RELATIONS for its expected set, so
++    corrupting either constant breaks this oracle independently of population checks.
++    """
++    from learning_os.derive import projection as proj_pkg
++    from learning_os.derive.projection.canvas import build_concept_canvas
++    from learning_os.derive.projection.concepts import PREREQ_TYPES as CONCEPTS_PREREQ_TYPES
++    from learning_os.derive.projection.concepts import (
++        build_backlinks_semantic,
++        build_concept_map_body,
++        build_dependency_report_body,
++    )
++
++    assert proj_pkg.PREREQ_TYPES == ("requires", "builds-on")
++    assert CONCEPTS_PREREQ_TYPES == ("requires", "builds-on")
++
++    repo = load_repo(mini_repo)
++    repo.concepts["concept-c"] = {"id": "concept-c", "label": "Gamma"}
++    repo.concepts["concept-d"] = {"id": "concept-d", "label": "Delta"}
++    repo.concepts["concept-e"] = {"id": "concept-e", "label": "Epsilon"}
++    for i in range(13):
++        cid = f"concept-n-{i:02d}"
++        repo.concepts[cid] = {"id": cid, "label": f"Neighbor {i:02d}"}
++
++    repo.relations = [
++        {"from": "concept-expected-value", "type": "requires", "to": "concept-variance", "status": "active"},
++        {"from": "concept-c", "type": "builds-on", "to": "concept-expected-value", "status": "active"},
++        {"from": "concept-d", "type": "derives", "to": "concept-expected-value", "status": "active"},
++        {"from": "concept-e", "type": "contrasts-with", "to": "concept-expected-value", "status": "active"},
++        {"from": "concept-expected-value", "type": "requires", "to": "concept-e", "status": "retracted"},
++    ]
++    # 13 external neighbors for concept-expected-value: n-12 uses strict 'requires', n-00..n-11 use 'applies-in'.
++    for i in range(12):
++        repo.relations.append({
++            "from": "concept-expected-value",
++            "type": "applies-in",
++            "to": f"concept-n-{i:02d}",
++            "status": "active",
++        })
++    repo.relations.append({
++        "from": "concept-n-12",
++        "type": "requires",
++        "to": "concept-expected-value",
++        "status": "active",
++    })
++
++    # Dependency report & concept map pin strict edges only and exclude retracted strict edges.
++    dep_body = build_dependency_report_body(repo, build_backlinks_semantic(repo))
++    assert "- **Expected value** (`concept-expected-value`)\n  - direct: `concept-variance`" in dep_body
++    assert "- **Gamma** (`concept-c`)\n  - direct: `concept-expected-value`" in dep_body
++    assert "`concept-d`" not in dep_body
++    assert "`concept-e`" not in dep_body
++
++    map_body = build_concept_map_body(repo)
++    assert "-->" in map_body and "-.->" in map_body
++    assert "Epsilon" not in map_body and "Delta" not in map_body
++
++    # Concept canvas flips endpoints for literal ('requires', 'builds-on') only and drops retracted.
++    canvas = build_concept_canvas(repo, "2026-12-22T00:00:00Z")
++    canvas_edges = {e["id"]: e for e in canvas["edges"]}
++    assert "concept-expected-value--requires--concept-e" not in canvas_edges
++    req_e = canvas_edges["concept-expected-value--requires--concept-variance"]
++    assert (req_e["fromNode"], req_e["toNode"], req_e["color"]) == ("concept-variance", "concept-expected-value", "1")
++    bo_e = canvas_edges["concept-c--builds-on--concept-expected-value"]
++    assert (bo_e["fromNode"], bo_e["toNode"], bo_e["color"]) == ("concept-expected-value", "concept-c", "2")
++    der_e = canvas_edges["concept-d--derives--concept-expected-value"]
++    assert (der_e["fromNode"], der_e["toNode"]) == ("concept-d", "concept-expected-value")
++    sym_e = canvas_edges["concept-e--contrasts-with--concept-expected-value"]
++    assert (sym_e["fromNode"], sym_e["toNode"]) == ("concept-e", "concept-expected-value")
++
++    # Atlas boards: module board ranks strict external neighbor concept-n-12 ahead of lexicographic applies-in n-11.
++    catalog, files = build_atlas_boards(repo, {
++        "module_to_concepts": {"module-demo": ["concept-expected-value", "concept-variance", "concept-c", "concept-d", "concept-e"]},
++        "unit_to_concepts": {},
++    })
++    mod_entry = next(e for e in catalog if e["kind"] == "module" and e["id"] == "module-demo")
++    mod_board = json.loads(files[mod_entry["template_path"]])
++    ext_ids = {n["id"].removeprefix("los-external-") for n in mod_board["nodes"] if n["id"].startswith("los-external-concept-")}
++    assert "concept-n-12" in ext_ids
++    assert "concept-n-11" not in ext_ids
++    mod_edges = {e["id"]: e for e in mod_board["edges"]}
++    assert "los-rel-concept-expected-value--requires--concept-e" not in mod_edges
++    assert (mod_edges["los-rel-concept-expected-value--requires--concept-variance"]["fromNode"],
++            mod_edges["los-rel-concept-expected-value--requires--concept-variance"]["toNode"]) == (
++        "los-concept-concept-variance", "los-concept-concept-expected-value")
++    assert (mod_edges["los-rel-concept-d--derives--concept-expected-value"]["fromNode"],
++            mod_edges["los-rel-concept-d--derives--concept-expected-value"]["toNode"]) == (
++        "los-concept-concept-d", "los-concept-concept-expected-value")
++
+diff --git a/tests/test_contract_differential.py b/tests/test_contract_differential.py
+index b6079fe4..c41b3dfb 100644
+--- a/tests/test_contract_differential.py
++++ b/tests/test_contract_differential.py
+@@ -389,3 +389,128 @@ def test_full_scale_core_manifest(repo_root: Path, tmp_path: Path) -> None:
+     }
+     print(f"\nfull-scale 16MB manifest: python {python_seconds:.1f}s, "
+           f"ajv subprocess {ajv_seconds:.1f}s (informational only)")
++
++
++def test_core_ui_relation_semantics_set_parity(repo_root: Path) -> None:
++    """Core vocabulary and UI graph.ts agree as sets while preserving distinct orders."""
++    from learning_os.domain.relations import is_active
++    from learning_os.domain.vocabulary import (
++        PREREQUISITE_RELATIONS,
++        RELATION_TYPES,
++        SYMMETRIC_RELATIONS,
++    )
++
++    ui = _paired_ui(repo_root)
++    graph_source = (ui / "src/features/atlas/graph.ts").read_text(encoding="utf-8")
++    for forbidden in ("child_process", "tools/los.py", "spawnSync", "execFileSync"):
++        assert forbidden not in graph_source, f"UI graph.ts must stay pure (found {forbidden})"
++
++    script = r"""
++const path = require('path');
++const { createSourceModuleLoader } = require('./tests/source-module-loader');
++const load = createSourceModuleLoader(process.cwd());
++const g = load('src/features/atlas/graph.ts');
++const records = [
++  { id: 'concept-a', type: 'concept', title: 'Alpha' },
++  { id: 'concept-b', type: 'concept', title: 'Beta' },
++  { id: 'concept-c', type: 'concept', title: 'Gamma' },
++];
++const relations = [
++  { from: 'concept-a', type: 'requires', to: 'concept-b', context: null, source: null, status: 'active' },
++  { from: 'concept-c', type: 'builds-on', to: 'concept-b', context: null, source: null },
++  { from: 'concept-a', type: 'contrasts-with', to: 'concept-c', context: null, source: null, status: 'active' },
++  { from: 'concept-b', type: 'equivalent-to', to: 'concept-c', context: null, source: null, status: 'active' },
++  { from: 'concept-a', type: 'derives', to: 'concept-c', context: null, source: null, status: 'active' },
++  { from: 'concept-a', type: 'requires', to: 'concept-c', context: null, source: null, status: 'retracted' },
++  { from: 'concept-b', type: 'builds-on', to: 'concept-a', context: null, source: null, status: 'vetoed' },
++];
++const byId = new Map(records.map((r) => [r.id, r]));
++const store = {
++  get: (id) => byId.get(id) ?? null,
++  of: (type) => records.filter((r) => r.type === type),
++  modules: () => [],
++  moduleConceptEdges: () => [],
++  relations: () => relations,
++};
++const graph = g.buildAtlasGraph(store);
++const layers = Object.fromEntries(
++  ['requires', 'builds-on', 'derives', 'generalizes', 'contrasts-with', 'equivalent-to', 'applies-in', 'motivates', 'unknown']
++    .map((t) => [t, g.relationLayer(t)])
++);
++const traversalIds = new Set([
++  ...[...graph.prerequisiteEdges.values()].flat().map((e) => e.id),
++  ...[...graph.semanticEdges.values()].flat().map((e) => e.id),
++  ...[...graph.unrecognizedEdges.values()].flat().map((e) => e.id),
++]);
++const historyMapIds = [...new Map(
++  [...graph.historyEdges.values()].flat().map((e) => [e.id, e.status])
++).entries()].sort();
++console.log(JSON.stringify({
++  strict: g.STRICT_RELATION_TYPES,
++  semantic: g.SEMANTIC_RELATION_TYPES,
++  layers,
++  activeIds: [...traversalIds].sort(),
++  historyIds: historyMapIds,
++  edges: Object.fromEntries(graph.edges.map((e) => [e.id, {
++    layer: e.layer, studyFrom: e.studyFrom, studyTo: e.studyTo,
++    prerequisiteId: e.prerequisiteId, dependentId: e.dependentId, status: e.status,
++  }])),
++}));
++"""
++    completed = subprocess.run(
++        ["node", "-e", script],
++        cwd=ui, capture_output=True, text=True, timeout=60, check=False,
++    )
++    assert completed.returncode == 0, completed.stderr.strip() or completed.stdout.strip()
++    ui_data = json.loads(completed.stdout)
++
++    # Distinct declaration orders preserved; sets strictly equal.
++    assert PREREQUISITE_RELATIONS == ("requires", "builds-on")
++    assert tuple(ui_data["strict"]) == ("builds-on", "requires")
++    assert set(ui_data["strict"]) == set(PREREQUISITE_RELATIONS)
++
++    assert set(ui_data["strict"]).isdisjoint(set(ui_data["semantic"]))
++    assert set(ui_data["strict"]) | set(ui_data["semantic"]) == set(RELATION_TYPES)
++    assert set(SYMMETRIC_RELATIONS) <= set(ui_data["semantic"])
++
++    for rtype in PREREQUISITE_RELATIONS:
++        assert ui_data["layers"][rtype] == "strict"
++    for rtype in set(RELATION_TYPES) - set(PREREQUISITE_RELATIONS):
++        assert ui_data["layers"][rtype] == "semantic"
++    assert ui_data["layers"]["unknown"] == "unrecognized"
++
++    # Active/historical lifecycle & directional/symmetric semantics parity.
++    assert is_active({"from": "a", "type": "requires", "to": "b"}) is True
++    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "active"}) is True
++    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "retracted"}) is False
++    assert is_active({"from": "a", "type": "requires", "to": "b", "status": "vetoed"}) is False
++    assert ui_data["activeIds"] == [
++        "concept-a--contrasts-with--concept-c",
++        "concept-a--derives--concept-c",
++        "concept-a--requires--concept-b",
++        "concept-b--equivalent-to--concept-c",
++        "concept-c--builds-on--concept-b",
++    ]
++    assert ui_data["historyIds"] == [
++        ["concept-a--requires--concept-c", "retracted"],
++        ["concept-b--builds-on--concept-a", "vetoed"],
++    ]
++    edges = ui_data["edges"]
++    assert edges["concept-a--requires--concept-b"] == {
++        "layer": "strict", "studyFrom": "concept-b", "studyTo": "concept-a",
++        "prerequisiteId": "concept-b", "dependentId": "concept-a", "status": "active",
++    }
++    assert edges["concept-c--builds-on--concept-b"] == {
++        "layer": "strict", "studyFrom": "concept-b", "studyTo": "concept-c",
++        "prerequisiteId": "concept-b", "dependentId": "concept-c", "status": "active",
++    }
++    for sym_id, frm, to in (
++        ("concept-a--contrasts-with--concept-c", "concept-a", "concept-c"),
++        ("concept-b--equivalent-to--concept-c", "concept-b", "concept-c"),
++        ("concept-a--derives--concept-c", "concept-a", "concept-c"),
++    ):
++        assert edges[sym_id] == {
++            "layer": "semantic", "studyFrom": frm, "studyTo": to,
++            "prerequisiteId": None, "dependentId": None, "status": "active",
++        }
++

@@ -1,0 +1,1491 @@
+{
+ "run": {
+  "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+  "revision": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+  "tree_status_porcelain": "",
+  "learning_os_package": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+  "working_directory": "/private/tmp/los-consolidation-2026-12-21/repository",
+  "checked_at_utc": "2026-12-22T01:17:58Z"
+ },
+ "worlds": {
+  "witness-world": {
+   "change": null,
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "ungrouped"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "ungrouped"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [
+    "ungrouped"
+   ],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems",
+    "ungrouped"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "ungrouped"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-nothing-else": {
+   "change": "nothing",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "ungrouped"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "ungrouped"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [
+    "ungrouped"
+   ],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems",
+    "ungrouped"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "ungrouped"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-one-hint": {
+   "change": "hint",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "systems"
+    ],
+    "group": "systems"
+   },
+   "found": {
+    "membership_today": [
+     "systems"
+    ],
+    "group_today": "systems",
+    "membership_policy": [
+     "systems"
+    ],
+    "group_policy": "systems"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": [
+      "systems"
+     ],
+     "membership_today": [
+      "systems"
+     ],
+     "group_today": "systems",
+     "membership_policy": [
+      "systems"
+     ],
+     "group_policy": "systems"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-one-note-bucket": {
+   "change": "note",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "data-systems"
+    ],
+    "group": "data-systems"
+   },
+   "found": {
+    "membership_today": [
+     "data-systems"
+    ],
+    "group_today": "data-systems",
+    "membership_policy": [
+     "data-systems"
+    ],
+    "group_policy": "data-systems"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "data-systems"
+     ],
+     "group_today": "data-systems",
+     "membership_policy": [
+      "data-systems"
+     ],
+     "group_policy": "data-systems"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-module-only": {
+   "change": "module",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "mathematics"
+    ],
+    "group": "mathematics"
+   },
+   "found": {
+    "membership_today": [
+     "mathematics"
+    ],
+    "group_today": "mathematics",
+    "membership_policy": [
+     "mathematics"
+    ],
+    "group_policy": "mathematics"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-hint-and-note-bucket": {
+   "change": "hint+note",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "data-systems",
+     "systems"
+    ],
+    "group": "systems"
+   },
+   "found": {
+    "membership_today": [
+     "data-systems",
+     "systems"
+    ],
+    "group_today": "systems",
+    "membership_policy": [
+     "data-systems",
+     "systems"
+    ],
+    "group_policy": "systems"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": [
+      "systems"
+     ],
+     "membership_today": [
+      "data-systems",
+      "systems"
+     ],
+     "group_today": "systems",
+     "membership_policy": [
+      "data-systems",
+      "systems"
+     ],
+     "group_policy": "systems"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-note-bucket-and-module": {
+   "change": "note+module",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "data-systems",
+     "mathematics"
+    ],
+    "group": "data-systems"
+   },
+   "found": {
+    "membership_today": [
+     "data-systems",
+     "mathematics"
+    ],
+    "group_today": "data-systems",
+    "membership_policy": [
+     "data-systems",
+     "mathematics"
+    ],
+    "group_policy": "data-systems"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "data-systems",
+      "mathematics"
+     ],
+     "group_today": "data-systems",
+     "membership_policy": [
+      "data-systems",
+      "mathematics"
+     ],
+     "group_policy": "data-systems"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "no-topics-two-note-buckets": {
+   "change": "two-notes",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "data-systems",
+     "systems"
+    ],
+    "group": "cross-domain"
+   },
+   "found": {
+    "membership_today": [
+     "data-systems",
+     "systems"
+    ],
+    "group_today": "cross-domain",
+    "membership_policy": [
+     "data-systems",
+     "systems"
+    ],
+    "group_policy": "cross-domain"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": null,
+     "membership_today": [
+      "data-systems",
+      "systems"
+     ],
+     "group_today": "cross-domain",
+     "membership_policy": [
+      "data-systems",
+      "systems"
+     ],
+     "group_policy": "cross-domain"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "empty-topics-list": {
+   "change": "empty",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "ungrouped"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "ungrouped"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [
+    "ungrouped"
+   ],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems",
+    "ungrouped"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": [],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "ungrouped"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "unknown-topic": {
+   "change": "unknown",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "ungrouped"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "ungrouped"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 1,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [
+    "ungrouped"
+   ],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems",
+    "ungrouped"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": [
+      "topic-not-in-the-vocabulary"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "ungrouped"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "unknown-first-topic": {
+   "change": "unknown-first",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "machine-learning"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "machine-learning"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 1,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": [
+      "topic-not-in-the-vocabulary",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "machine-learning"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "topic-in-a-group-without-a-domain": {
+   "change": "unmapped",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "ungrouped"
+    ],
+    "group": "ungrouped"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "ungrouped"
+    ],
+    "group_policy": "ungrouped"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain"
+   ],
+   "boards_without_a_catalog_row": [
+    "ungrouped"
+   ],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "programming",
+    "systems",
+    "ungrouped"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": [
+      "topic-medical-imaging"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "ungrouped"
+     ],
+     "group_policy": "ungrouped"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "future-domain-by-hint": {
+   "change": "future-hint",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "medical-imaging"
+    ],
+    "group": "medical-imaging"
+   },
+   "found": {
+    "membership_today": [
+     "medical-imaging"
+    ],
+    "group_today": "medical-imaging",
+    "membership_policy": [
+     "medical-imaging"
+    ],
+    "group_policy": "medical-imaging"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain",
+    "medical-imaging"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "medical-imaging",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": null,
+     "domain_hints": [
+      "medical-imaging"
+     ],
+     "membership_today": [
+      "medical-imaging"
+     ],
+     "group_today": "medical-imaging",
+     "membership_policy": [
+      "medical-imaging"
+     ],
+     "group_policy": "medical-imaging"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  },
+  "future-domain-by-topic": {
+   "change": "future-topic",
+   "watched_concept": "concept-variance",
+   "required": {
+    "membership": [
+     "medical-imaging"
+    ],
+    "group": "medical-imaging"
+   },
+   "found": {
+    "membership_today": [
+     "ungrouped"
+    ],
+    "group_today": "ungrouped",
+    "membership_policy": [
+     "medical-imaging"
+    ],
+    "group_policy": "medical-imaging"
+   },
+   "validator_codes_of_topics_and_hints": {
+    "E REF-TOPIC": 0,
+    "E REF-TOPIC-DOMAIN": 0,
+    "E CONCEPT-DOMAIN-HINT": 0
+   },
+   "global_concept_cards": 3,
+   "domain_catalog": [
+    "mathematics",
+    "machine-learning",
+    "systems",
+    "data-systems",
+    "algorithms",
+    "programming",
+    "cross-domain",
+    "medical-imaging"
+   ],
+   "boards_without_a_catalog_row": [],
+   "domain_boards": [
+    "algorithms",
+    "cross-domain",
+    "data-systems",
+    "machine-learning",
+    "mathematics",
+    "medical-imaging",
+    "programming",
+    "systems"
+   ],
+   "concepts": {
+    "concept-chain-rule": {
+     "topics": [
+      "topic-analysis-calculus"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-expected-value": {
+     "topics": [
+      "topic-analysis-calculus",
+      "topic-deep-learning"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "mathematics"
+     ],
+     "group_today": "mathematics",
+     "membership_policy": [
+      "machine-learning",
+      "mathematics"
+     ],
+     "group_policy": "mathematics"
+    },
+    "concept-variance": {
+     "topics": [
+      "topic-medical-imaging"
+     ],
+     "domain_hints": null,
+     "membership_today": [
+      "ungrouped"
+     ],
+     "group_today": "ungrouped",
+     "membership_policy": [
+      "medical-imaging"
+     ],
+     "group_policy": "medical-imaging"
+    }
+   },
+   "checks": {
+    "membership_as_required": true,
+    "group_as_required": true,
+    "group_of_today_as_recorded": true,
+    "other_concepts_keep_their_values": true,
+    "one_card_per_concept": true,
+    "same_result_twice": true,
+    "domain_catalog_is_complete": true,
+    "only_the_ungrouped_board_has_no_catalog_row": true,
+    "validator_reports_what_is_wrong": true,
+    "validator_reports_nothing_else_about_topics_and_hints": true
+   },
+   "as_required": true
+  }
+ },
+ "worlds_as_required": 14,
+ "worlds_total": 14
+}

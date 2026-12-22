@@ -1,0 +1,39 @@
+{
+  "schema": "architecture-consolidation/equivalence-policy/3",
+  "revision_note": "Revision 3, written in the Phase 0 corrective pass. Revision 2 excused three leaf paths by their names and left the check of a revision against its own commit to the eye. The review accepted the rule in substance on three conditions: every revision and every derived hash is checked independently against the actual state, no whole _generated object and no identity file is ever ignored, and the code identity is checked when production code changes. Revision 3 states each rule, and tools/diff_outputs.py proves each explained value from the state of the same side. The tool refuses a policy that names a rule it does not implement.",
+  "applies_to": "PHASE-0/tools/diff_outputs.py at a fixed generation timestamp",
+  "rules": [
+    "source_revision_is_the_side_own_commit",
+    "identity_file_is_verified_on_each_side"
+  ],
+  "blocking": [
+    "Any difference in the meaning of a generated body.",
+    "A generated file that one side has and the other does not, unless a phase was approved to add or remove it.",
+    "A snapshot_id that differs although the canonical data is the same.",
+    "A _generated block or a manifest.identity.json that does not describe its own bytes.",
+    "Any difference that no rule below explains."
+  ],
+  "what_the_rules_explain": {
+    "source_revision_is_the_side_own_commit": {
+      "leaves": ["/_generated/source_revision", "/source_revision"],
+      "when": "The two sides are at different commits, and on each side the value equals the revision that the process of that side recorded for its own tree. A value that equals another commit blocks."
+    },
+    "identity_file_is_verified_on_each_side": {
+      "always_required": "On each side the identity file names the snapshot of the manifest built by that side and carries the digest of that side's own manifest bytes. A violation blocks whether or not the file changed.",
+      "explains": {
+        "/manifest_sha256": "when it equals the digest of that side's own manifest, and that manifest differs only in values that a rule explained",
+        "/code_identity": "when it equals the code identity that the process of that side recomputed from its own tree with its own code",
+        "/runtime_digest": "when it equals the runtime digest that the process of that side recomputed"
+      }
+    }
+  },
+  "never_explained": [
+    "A whole object. No rule ignores _generated, manifest.identity.json or any other part of a file.",
+    "Any other value of the identity file, such as operations_digest, materials_digest or built_date. A phase that needs one adds a rule that recomputes it on the side that claims it.",
+    "A snapshot_id that differs, or any difference in the meaning of a generated body.",
+    "A side that imported the code of another tree.",
+    "A side whose tree is not at the revision it was expected to be at."
+  ],
+  "other_tools": "tools/compare_world.py, the repository's own comparator, applies the repository's rule and is not governed by this policy. Its result is recorded beside the result of this tool.",
+  "review_decision": "Accepted in substance with the three conditions above by the Phase 0 peer review of 2026-12-21, on the condition that the raw comparison records are made available to the reviewer."
+}

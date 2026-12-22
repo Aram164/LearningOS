@@ -1,0 +1,128 @@
+{
+ "schema": "architecture-consolidation/extraction-ledger/1",
+ "phase": 2,
+ "campaign": "LearningOS architecture consolidation",
+ "written_at_utc": "2026-12-22T02:26:30Z",
+ "baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "starting_candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "expected_behavior_change": [],
+ "slices": [
+  {
+   "id": "2B-1",
+   "name": "Core: Consolidate PREREQ_TYPES",
+   "repository": "Core",
+   "witness_register_rows": ["P2-1"],
+   "expected_behavior_change": [],
+   "authoritative_source": "tools/learning_os/domain/vocabulary.py:71 (PREREQUISITE_RELATIONS = ('requires', 'builds-on'))",
+   "sites": [
+    {
+     "file": "tools/learning_os/derive/projection/concepts.py",
+     "line": 216,
+     "symbol": "PREREQ_TYPES",
+     "before": "PREREQ_TYPES = (\"requires\", \"builds-on\")",
+     "after": "from learning_os.domain.vocabulary import PREREQUISITE_RELATIONS as PREREQ_TYPES"
+    }
+   ],
+   "preserved_exports": [
+    {
+     "file": "tools/learning_os/derive/projection/__init__.py",
+     "lines": [26, 46],
+     "symbol": "PREREQ_TYPES"
+    }
+   ],
+   "consumers": [
+    "tools/learning_os/derive/projection/concepts.py:229,340",
+    "tools/learning_os/derive/projection/canvas.py:8,80",
+    "tools/learning_os/derive/projection/atlas_boards.py:42",
+    "tools/learning_os/derive/projection/__init__.py:26,46",
+    "tests/test_atlas_boards.py:1179"
+   ]
+  },
+  {
+   "id": "2B-2",
+   "name": "Core: Consolidate 8 exact-match is_active sites",
+   "repository": "Core",
+   "witness_register_rows": ["P2-2", "P2-3", "P2-4", "P2-5"],
+   "expected_behavior_change": [],
+   "authoritative_source": "tools/learning_os/domain/relations.py:48-49 (def is_active(row) -> row.get('status', 'active') == 'active')",
+   "sites": [
+    {"file": "tools/learning_os/derive/projection/canvas.py", "line": 78, "before": "r.get(\"status\", \"active\") != \"active\""},
+    {"file": "tools/learning_os/derive/projection/canvas.py", "line": 130, "before": "r.get(\"status\", \"active\") != \"active\""},
+    {"file": "tools/learning_os/derive/projection/canvas.py", "line": 169, "before": "r.get(\"status\", \"active\") != \"active\""},
+    {"file": "tools/learning_os/derive/projection/concepts.py", "line": 91, "before": "rel.get(\"status\", \"active\") != \"active\""},
+    {"file": "tools/learning_os/derive/projection/concepts.py", "line": 227, "before": "rel.get(\"status\", \"active\") != \"active\""},
+    {"file": "tools/learning_os/derive/projection/concepts.py", "line": 340, "before": "r.get(\"status\", \"active\") == \"active\""},
+    {"file": "tools/learning_os/derive/projection/atlas_boards.py", "line": 149, "before": "r.get(\"status\", \"active\") == \"active\""},
+    {"file": "tools/learning_os/derive/validation/registries.py", "line": 154, "before": "rel.get(\"status\", \"active\") != \"active\""}
+   ],
+   "explicitly_untouched": [
+    "domain/relations.py:is_decorated (hard-deletion guard)",
+    "history views and retracted-edge recording",
+    "evidence validity and mutation eligibility"
+   ]
+  },
+  {
+   "id": "2C-1",
+   "name": "Core + UI: Harden independent oracles & Core/UI set-parity witness",
+   "repository": "Core",
+   "witness_register_rows": ["P2-1"],
+   "expected_behavior_change": [],
+   "sites": [
+    {
+     "file": "tests/test_atlas_boards.py",
+     "role": "Pin literal ('requires', 'builds-on') and directional/retracted-strict behavior independently of PREREQ_TYPES import"
+    },
+    {
+     "file": "tests/test_contract_differential.py",
+     "role": "Verify Core PREREQUISITE_RELATIONS / SYMMETRIC_RELATIONS / RELATION_TYPES set parity against UI src/features/atlas/graph.ts STRICT_RELATION_TYPES and SEMANTIC_RELATION_TYPES without runtime UI->Core calls"
+    }
+   ]
+  },
+  {
+   "id": "2E-1",
+   "name": "UI: Extract shared Notes & Shelves read model",
+   "repository": "UI",
+   "witness_register_rows": ["P2-6"],
+   "expected_behavior_change": [],
+   "sites": [
+    {
+     "file": "src/features/atlas/domain-model.ts",
+     "role": "Export DomainReadModel, DomainReadStore, buildDomainReadModel(store), shelfCardinality(shelf); fix stale :11 doc comment referencing study-desk/atlas-model.ts"
+    },
+    {
+     "file": "src/features/atlas/domains.ts",
+     "role": "Delegate domainIndex (:47-69) to buildDomainReadModel + shelfCardinality; reuse noteRoleOf, noteAuthorOf, noteRoleLabel, noteTitle, noteProse from notes-organization.ts; keep AUTHOR_LABELS ('User authored') and authorLabel local"
+    },
+    {
+     "file": "src/designs/study-desk/atlas-notes.ts",
+     "role": "Delegate shared domain index assembly in buildDeskDomainIndex (:55-88) to buildDomainReadModel + shelfCardinality; keep Desk concepts map and organizeDomainNotes local"
+    }
+   ],
+   "explicitly_untouched": [
+    "AUTHOR_LABELS in src/features/atlas/domains.ts:17-21 ('User authored') vs NOTE_AUTHOR_LABELS in notes-organization.ts:31-37 ('My note')",
+    "Live-population filtering (topics.ts:108, study-desk/atlas.ts, relation-editor.ts:275-280 -> deferred to Phase 3 Track 3-I)"
+   ]
+  }
+ ],
+ "deferred_candidates": [
+  {
+   "id": "source_to_modules",
+   "sites": ["tools/learning_os/derive/projection/library.py:106", "tools/learning_os/derive/projection/projection/indexes.py:63-92"],
+   "status": "DEFERRED",
+   "reason": "Raw Repo vs. projected pipeline inputs; kept deferred unless separately authorized"
+  },
+  {
+   "id": "double_build_atlas_boards",
+   "sites": ["tools/learning_os/derive/projection/manifest.py:342", "tools/learning_os/derive/projection/outputs.py:110"],
+   "status": "DEFERRED",
+   "reason": "Freshness-sensitive; zero global cache permitted; kept deferred unless separately authorized"
+  }
+ ]
+}

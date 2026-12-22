@@ -1,0 +1,16 @@
+candidate_tip 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+previous_marker 4ea1af06b3d29e2119309ef056f6af96df2da490
+evidence_commit cce21cd3a7a5b51077d96c3a57803f6e6a16c7d0
+marker_commit 5cb5a404ce3a9ac3a82d4056d4af23aea619bbba
+published_path workbench/consolidation-review
+pushed_ref refs/heads/review/knowledge-centric
+push_exit 0
+pushed_at_utc 2026-12-22T01:58:14Z
+pushed_finished_utc 2026-12-22T01:58:17Z
+force_used yes, limited by a lease to the review branch and the previous marker, by the choice of Aram on 2026-12-22
+publication_path_correction yes, workbench/consolidation-review/ authorized by Aram on 2026-12-22 because the tree contract declares workbench/ and the top-level folder was refused by the commit hook
+candidate_branch_after consolidation/knowledge-centric
+candidate_head_after 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+candidate_status_after []
+consolidation_review_folder_after absent
+ui_status_after []

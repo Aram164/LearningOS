@@ -1,0 +1,29 @@
+Protected values measured at the end of Phase 0: 2026-12-22 03:16:22 CET
+core origin/main        86124cfe8c33845ce9495f8f74c069b4fc8a430d   expected 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+ui origin/main          91b8ff80fdbdce21cd517fc1bfafa4de3ce46645   expected 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+core live HEAD          86124cfe8c33845ce9495f8f74c069b4fc8a430d   expected 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+ui live HEAD            91b8ff80fdbdce21cd517fc1bfafa4de3ce46645   expected 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+core live implementation files changed (tools system tests .github Makefile requirements.lock pyproject.toml): []
+ui live implementation files changed (src scripts tests build.mjs package.json package-lock.json tsconfig.json .github): []
+core live HEAD symbolic: detached   ui: detached
+baseline pair status: core [] ui []
+candidate pair: core consolidation/knowledge-centric 086eaeb6ff48b82105ebef07d19dc9330ce39b1a status []; ui 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645 status []
+
+installed plugin digests (expected prefixes main.js 6ddd4122 styles.css 30b679b6 manifest.json 972d09e5 build-info.json b0cc941a; agentic-copilot main.js 84aa750e):
+  6ddd4122  learningos-ui/main.js
+  30b679b6  learningos-ui/styles.css
+  972d09e5  learningos-ui/manifest.json
+  b0cc941a  learningos-ui/build-info.json
+  84aa750e  agentic-copilot/main.js
+installed learningos-ui directory entries: build-info.json data.json main.js manifest.json styles.css 
+
+hook settings (before-image in hooks-before.txt):
+  core core.hooksPath: /Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository/tools/hooks
+  ui   core.hooksPath: .git/hooks
+  core hooks dir: post-commit pre-commit pre-push | ui hooks dir: pre-push 
+  candidate worktree core.hooksPath: /Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository/tools/hooks
+
+live academic state (observations only; change here is permitted and is not a stop):
+  knowledge/concepts.yaml 81c785d3   (18:57 CET: 81c785d3)
+  live canonical changes outside implementation files: 0 entries
+  live Atlas boards now: boards/atlas/.state/semester/program-bachelors--semester-wise-2026.json boards/atlas/semester/program-bachelors--semester-wise-2026.canvas 

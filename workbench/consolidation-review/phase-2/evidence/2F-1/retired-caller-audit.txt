@@ -1,0 +1,194 @@
+=== Core: PREREQ_TYPES tuple literals ===
+tools/learning_os/domain/vocabulary.py:41:    "requires", "builds-on", "derives", "generalizes",
+tools/learning_os/domain/vocabulary.py:71:PREREQUISITE_RELATIONS = ("requires", "builds-on")
+=== Core: PREREQ_TYPES imports/refs ===
+tools/learning_os/derive/projection/__init__.py:26:    PREREQ_TYPES,
+tools/learning_os/derive/projection/__init__.py:46:    "ATLAS_COLLECTION_DOMAIN", "ATLAS_DOMAINS", "LECTURE_KEY_RE", "PREREQ_TYPES",
+tools/learning_os/derive/projection/atlas_boards.py:42:from learning_os.derive.projection.concepts import PREREQ_TYPES
+tools/learning_os/derive/projection/atlas_boards.py:488:                if rel["type"] in PREREQ_TYPES:
+tools/learning_os/derive/projection/atlas_boards.py:714:                strict = rel["type"] in PREREQ_TYPES
+tools/learning_os/derive/projection/atlas_boards.py:737:        strict = rel["type"] in PREREQ_TYPES
+tools/learning_os/derive/projection/canvas.py:8:from learning_os.derive.projection.concepts import PREREQ_TYPES
+tools/learning_os/derive/projection/canvas.py:56:    strict = t in PREREQ_TYPES
+tools/learning_os/derive/projection/canvas.py:81:        if r.get("type") in PREREQ_TYPES:
+tools/learning_os/derive/projection/concepts.py:218:PREREQ_TYPES: tuple[str, str] = PREREQUISITE_RELATIONS
+tools/learning_os/derive/projection/concepts.py:231:        if rel.get("type") in PREREQ_TYPES:
+tools/learning_os/derive/projection/concepts.py:342:        if r.get("type") in PREREQ_TYPES and is_active(r))
+tools/learning_os/domain/vocabulary.py:58:# order — see tools/learning_os/derive/projection.py PREREQ_TYPES). The remaining six are
+=== Core: status default active comparisons ===
+tools/learning_os/adapters/obsidian_chat_evidence.py:269:        if item.get("status") != "completed" or item.get("error") is not None:
+tools/learning_os/adapters/obsidian_chat_proposals.py:817:    unit_statuses = [str(u.data.get("status", "")) for u in before_repo.units.values() if u.module_id == module_id]
+tools/learning_os/adapters/obsidian_chat_proposals.py:827:            unit_status=cast("str | None", u.data.get("status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:828:            module_status=cast("str | None", before_mod.get("status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:836:            unit_status=cast("str | None", u.data.get("status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:837:            module_status=cast("str | None", after_mod.get("status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:1058:            ("stage status", stage.get("status"), after.get("status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:1060:            ("map status", study_map.data.get("status"), after.get("map_status")),
+tools/learning_os/adapters/obsidian_chat_proposals.py:1479:        if code == 0 and result.get("status") == "captured":
+tools/learning_os/adapters/obsidian_chat_provider_claude.py:428:        if limit.get("status") == "rejected" and limit.get("rateLimitType") in (
+tools/learning_os/adapters/obsidian_chat_provider_gemini.py:606:    code, status = diagnostic.get("error_code"), diagnostic.get("status")
+tools/learning_os/adapters/obsidian_chat_provider_gemini.py:718:        and terminal.get("status") == "ERROR"
+tools/learning_os/adapters/obsidian_chat_provider_gemini.py:728:    if terminal.get("status") != "SUCCESS":
+tools/learning_os/adapters/obsidian_chat_provider_gemini.py:729:        if terminal.get("status") != "ERROR":
+tools/learning_os/app/_plan_gate.py:307:            if old_stage.get("status") not in {None, "pending"} \
+tools/learning_os/app/_plan_gate.py:308:                    and stage.get("status") != old_stage.get("status"):
+tools/learning_os/app/admin/masters_planning.py:149:            or fact_state.get("status") != "verified-current":
+tools/learning_os/app/agent_reporting.py:123:        if row.get("commit_certainty") != "none" or row.get("status") != "ok":
+tools/learning_os/app/ai_actions/service.py:330:                "state": unit.data.get("status", "unknown"),
+tools/learning_os/app/ai_actions/service.py:829:        if request.get("status") != "prepared":
+tools/learning_os/app/ai_actions/service.py:952:            prior_status = request.get("status")
+tools/learning_os/app/ai_actions/service.py:989:        status = request.get("status")
+tools/learning_os/app/ai_actions/service.py:1518:        if request.get("status") == "completed":
+tools/learning_os/app/handlers/admin.py:229:    status = req.get("status")
+tools/learning_os/app/handlers/admin.py:565:        "status": row.get("status"),
+tools/learning_os/app/handlers/atlas.py:482:        if old.get("status") == "vetoed":
+tools/learning_os/app/handlers/atlas.py:486:        if new.get("pinned") is True or new.get("status") == "vetoed" \
+tools/learning_os/app/handlers/atlas.py:495:        if new.get("status", "active") == "active" and not new.get("evidence"):
+tools/learning_os/app/handlers/atlas.py:599:            if new_row.get("status") in ("retracted", "vetoed"):
+tools/learning_os/app/handlers/atlas.py:629:            if (kind == "replace" and old_row.get("status") == "vetoed"
+tools/learning_os/app/handlers/atlas.py:630:                    and operation["new"].get("status", "active") == "active"):
+tools/learning_os/app/handlers/atlas.py:655:                status = existing.get("status", "active")
+tools/learning_os/app/handlers/learner.py:117:    if action in {"complete", "skipped"} and stage.get("status") != "active":
+tools/learning_os/app/handlers/maps.py:172:        "status": stage.get("status"),
+tools/learning_os/app/handlers/maps.py:341:                or current.get("status") not in (None, "ready")
+tools/learning_os/app/handlers/materials.py:114:        if not isinstance(data, dict) or data.get("status") != "approved":
+tools/learning_os/app/handlers/reads.py:118:        if record.get("archived") or record.get("status") != "active":
+tools/learning_os/app/handlers/reads.py:265:                module_status=row.get("status"),
+tools/learning_os/app/handlers/reads.py:273:              "status": row.get("status"),
+tools/learning_os/app/handlers/reads.py:478:                if p.data.get("status") not in {"quarantined", "boundary-only"}
+tools/learning_os/app/handlers/reads.py:501:                1 for m in modules.values() if m.get("status") == "enrolled"),
+tools/learning_os/app/handlers/reads.py:1350:    if req.get("status"):
+tools/learning_os/app/handlers/reads.py:1360:        rows = [row for row in rows if row.get("status") == req["status"]]
+tools/learning_os/app/handlers/reads.py:1389:                 ("status", req.get("status"))) if value is not None},
+tools/learning_os/app/handlers/reads.py:1433:    if req.get("status"):
+tools/learning_os/app/handlers/reads.py:1434:        rows = [row for row in rows if row.get("status") == req["status"]]
+tools/learning_os/app/handlers/resume.py:454:        map_status = (study_map.data or {}).get("status")
+tools/learning_os/app/handlers/resume.py:459:                str((unit.data or {}).get("status", ""))
+tools/learning_os/app/handlers/sources.py:991:    return _read_unit_dossier(path, sid, uid).get("status")
+tools/learning_os/app/ranking.py:142:        module_id: (module.get("status") if isinstance(module, dict) else None)
+tools/learning_os/derive/abilities.py:393:            "status": encounter.get("status"),
+tools/learning_os/derive/abilities.py:610:                             "status": stage.get("status"),
+tools/learning_os/derive/claim_epistemics.py:145:    status = stored.get("status") if isinstance(stored, Mapping) else None
+tools/learning_os/derive/claim_epistemics.py:237:            str(item.get("status")) if isinstance(item, Mapping) else "unverified"
+tools/learning_os/derive/learning_runtime.py:468:    if any(row.get("status") == "open" and row.get("classification") == "required-now"
+tools/learning_os/derive/learning_runtime.py:519:                         if row.get("status") == "complete"
+tools/learning_os/derive/projection/projection/records_curriculum.py:54:        if program.data.get("status") not in {"quarantined", "boundary-only"}
+tools/learning_os/derive/projection/projection/records_curriculum.py:73:            "status": m.get("status", ""),
+tools/learning_os/derive/projection/projection/records_curriculum.py:77:                str(unit.data.get("status", ""))
+tools/learning_os/derive/projection/projection/records_curriculum.py:117:        unit_status=unit_data.get("status"),
+tools/learning_os/derive/projection/projection/records_curriculum.py:128:        mid: (module.data if hasattr(module, "data") else module).get("status")
+tools/learning_os/derive/projection/projection/records_library.py:72:        if not isinstance(dossier, dict) or dossier.get("status") != "approved":
+tools/learning_os/derive/projection/projection/records_library.py:75:        if fresh.get("status") != "current":
+tools/learning_os/derive/projection/projection/tallies.py:24:            "units_complete": sum(1 for unit in module_units if unit.get("status") == "complete"),
+tools/learning_os/derive/projection/projection/tallies.py:27:            "stages_complete": sum(1 for stage in stage_rows if stage.get("status") == "complete"),
+tools/learning_os/derive/projection/projection/tallies.py:52:        "stages_complete": sum(1 for stage in stages_v2 if stage.get("status") == "complete"),
+tools/learning_os/derive/projection/session_compiler.py:490:    status = interpretation.get("status", "unseen")
+tools/learning_os/derive/projection/session_compiler.py:698:    status = interpretation.get("status", "unseen")
+tools/learning_os/derive/projection/session_compiler.py:806:        current_status = interpretation.get("status", "unseen")
+tools/learning_os/derive/projection/session_compiler.py:818:        if event == "target-evidence-obtained-early" and interpretation.get("status") != "demonstrated":
+tools/learning_os/derive/semantics/lineage.py:787:            status=str(record.get("status") or "supported"),
+tools/learning_os/derive/semantics/scan.py:279:        unit_status = unit_data.get("status") if isinstance(unit_data, dict) else None
+tools/learning_os/derive/semantics/scan.py:280:        raw_module_status = module.get("status") if isinstance(module, dict) else None
+tools/learning_os/derive/semantics/scan.py:304:        raw_status = module.get("status")
+tools/learning_os/derive/semesters.py:89:            if row.get("status") == "current"]
+tools/learning_os/derive/semesters.py:127:        "status": module.get("status"),
+tools/learning_os/derive/semesters.py:183:        if _text(row.get("id")) != semester_id and row.get("status") == "current":
+tools/learning_os/derive/validation/curriculum.py:28:                        and module.get("status") != "completed" \
+tools/learning_os/derive/validation/curriculum.py:77:                    if p.data.get("default") and p.data.get("status") == "active"]
+tools/learning_os/derive/validation/curriculum.py:223:            if unit.data.get("status") in {"ready", "active"}:
+tools/learning_os/derive/validation/curriculum.py:232:            map_status = study_map.data.get("status") if study_map is not None else None
+tools/learning_os/derive/validation/curriculum.py:308:                      and s.get("status") == "active"]
+tools/learning_os/derive/validation/curriculum.py:309:            if data.get("status") == "active" and active != [current]:
+tools/learning_os/derive/validation/curriculum.py:312:            if data.get("status") != "active" and len(active) > 0:
+tools/learning_os/derive/validation/curriculum.py:329:                if stage.get("completed") and stage.get("status") != "complete":
+tools/learning_os/derive/validation/receipt_cache.py:113:    if not isinstance(data, dict) or data.get("status") != "committed":
+tools/learning_os/domain/curriculum/lifecycle.py:112:    status = str(module.get("status", "") or "")
+tools/learning_os/domain/curriculum/lifecycle.py:122:    return str(module.get("status", "") or "") in SETTLED_MODULE_STATUSES
+tools/learning_os/domain/curriculum/lifecycle.py:127:    return str(module.get("status", "") or "") in RETIRED_MODULE_STATUSES
+tools/learning_os/domain/curriculum/lifecycle.py:168:        and module.get("status") != "paused"
+tools/learning_os/domain/curriculum/stages.py:75:    return stage.get("status") in _STUDY_OPEN_STAGES
+tools/learning_os/domain/curriculum/stages.py:119:    if data.get("status") not in _STUDY_OPEN_STATUSES:
+tools/learning_os/domain/curriculum/stages.py:164:        if other.get("status") in {"active", "paused"}:
+tools/learning_os/domain/curriculum/stages.py:202:            if following.get("status") == "pending":
+tools/learning_os/domain/curriculum/stages.py:207:            elif following.get("status") == "paused":
+tools/learning_os/domain/note_claims.py:446:    if verification.get("status") != EVIDENCE_STATUS[str(kind)]:
+tools/learning_os/domain/relations.py:49:    return row.get("status", "active") == "active"
+tools/learning_os/domain/relations.py:59:    return (row.get("status", "active") != "active"
+tools/learning_os/domain/snapshot.py:68:        return str(self.meta.get("status", ""))
+tools/learning_os/store/ai_actions/registry.py:46:            status=str(value.get("status", "planned")),
+tools/learning_os/store/ai_actions/storage.py:355:                "status": request.get("status"),
+tools/learning_os/store/diagnostics/resolver.py:420:                and receipt.get("status") == "committed":
+tools/learning_os/store/diagnostics/resolver.py:460:            "status": end.get("status", "unknown"),
+tools/learning_os/store/diagnostics/resolver.py:583:        and record.get("status") == "error"
+tools/learning_os/store/diagnostics/store.py:119:            "status": record.get("status"),
+tools/learning_os/store/diagnostics/store.py:191:            "status": stored.get("status"),
+tools/learning_os/store/evidence.py:350:    if receipt.get("status") != "committed":
+tools/learning_os/store/evidence.py:744:        if receipt.get("id") != receipt_path.stem or receipt.get("status") != "committed":
+tools/learning_os/store/materials/presentation.py:119:    status = str(payload.get("status", ""))
+tools/learning_os/store/materials/research_store.py:1475:        or not isinstance(data.get("status"), str)
+tools/learning_os/store/materials/search_index.py:541:    status = data.get("status")
+tools/learning_os/store/receipt_chain.py:197:        if receipt.get("status") != "committed":
+tools/learning_os/store/transactions.py:650:    if data.get("status") != "committed":
+=== Core: is_active callers ===
+tools/learning_os/adapters/obsidian_chat_proposals.py:1698:    is_active_presented = bool(proposal and proposal.state == "presented" and chat and proposal.turn == chat.turns)
+tools/learning_os/adapters/obsidian_chat_proposals.py:1702:        elif matches_code and is_active_presented and proposal is not None:
+tools/learning_os/adapters/obsidian_chat_proposals.py:1715:        elif is_active_presented and is_publish_proposal:
+tools/learning_os/adapters/obsidian_chat_proposals.py:1726:        elif is_active_presented:
+tools/learning_os/derive/concept_graph.py:22:from learning_os.domain.relations import is_active
+tools/learning_os/derive/concept_graph.py:141:        if not is_active(row):
+tools/learning_os/derive/projection/atlas_boards.py:43:from learning_os.domain.relations import RelationRow, enriched_relation, is_active
+tools/learning_os/derive/projection/atlas_boards.py:149:            if is_active(r)]
+tools/learning_os/derive/projection/canvas.py:9:from learning_os.domain.relations import is_active
+tools/learning_os/derive/projection/canvas.py:79:        if not is_active(r):
+tools/learning_os/derive/projection/canvas.py:131:        if not is_active(r):
+tools/learning_os/derive/projection/canvas.py:170:        if not is_active(r):
+tools/learning_os/derive/projection/concepts.py:11:from learning_os.domain.relations import is_active
+tools/learning_os/derive/projection/concepts.py:93:        if not is_active(rel):
+tools/learning_os/derive/projection/concepts.py:229:        if not is_active(rel):
+tools/learning_os/derive/projection/concepts.py:342:        if r.get("type") in PREREQ_TYPES and is_active(r))
+tools/learning_os/derive/validation/registries.py:7:from learning_os.domain.relations import is_active
+tools/learning_os/derive/validation/registries.py:155:            if not is_active(rel):
+tools/learning_os/domain/relations.py:48:def is_active(row: Mapping[str, object]) -> bool:
+=== Core: deferred source_to_modules & build_atlas_boards ===
+tools/learning_os/derive/projection/atlas_boards.py:963:def build_atlas_boards(
+tools/learning_os/derive/projection/library.py:106:def _module_routes(repo: Repo) -> dict[str, set[str]]:
+tools/learning_os/derive/projection/manifest.py:297:    from learning_os.derive.projection.atlas_boards import build_atlas_boards
+tools/learning_os/derive/projection/manifest.py:342:        "atlas_boards": build_atlas_boards(repo, indexes)[0],
+tools/learning_os/derive/projection/outputs.py:109:    from learning_os.derive.projection.atlas_boards import build_atlas_boards
+tools/learning_os/derive/projection/outputs.py:110:    _catalog, board_files = build_atlas_boards(repo, manifest["indexes"])
+tools/learning_os/derive/projection/projection/grouping.py:35:    notably through ``indexes.source_to_modules`` for Library "Current use".
+tools/learning_os/derive/projection/projection/indexes.py:30:    source_to_modules: dict[str, list[str]] = {}
+tools/learning_os/derive/projection/projection/indexes.py:72:                source_to_modules.setdefault(sid, []).append(mid)
+tools/learning_os/derive/projection/projection/indexes.py:92:                        source_to_modules.setdefault(sid, []).append(module_id)
+tools/learning_os/derive/projection/projection/indexes.py:97:    for table in (component_to_units, source_to_modules, source_to_units,
+tools/learning_os/derive/projection/projection/indexes.py:129:        "source_to_modules": dict(sorted(source_to_modules.items())),
+=== UI: stale atlas-model.ts ===
+=== UI: retired local helpers in domains.ts / atlas-notes.ts ===
+src/designs/study-desk/atlas-notes.ts:6:  buildDomainReadModel,
+src/designs/study-desk/atlas-notes.ts:7:  shelfCardinality,
+src/designs/study-desk/atlas-notes.ts:50:  const base = buildDomainReadModel(store);
+src/designs/study-desk/atlas-notes.ts:64:  const { placements, distinctSources } = shelfCardinality(shelf);
+src/features/atlas/browser.ts:6:import { domainLabel, noteDomain, readDomainCatalog } from './domain-model';
+src/features/atlas/browser.ts:23:const placeLabel = (host: AtlasHost, id: string) => domainLabel(readDomainCatalog(host.plugin.store), id);
+src/features/atlas/browser.ts:27:  const catalog = readDomainCatalog(host.plugin.store);
+src/features/atlas/browser.ts:36:    const bucket = place(noteDomain(note));
+src/features/atlas/domain-model.ts:35:export function readDomainCatalog(store: { rows(group: string): readonly ProjectionRecord[] }): DomainCatalog {
+src/features/atlas/domain-model.ts:50:export function domainRank(catalog: DomainCatalog): (id: string) => number {
+src/features/atlas/domain-model.ts:64:export function noteDomain(record: ProjectionRecord): string {
+src/features/atlas/domain-model.ts:80:    const bucket = noteDomain(note);
+src/features/atlas/domain-model.ts:122:export function shelfCardinality(shelf: ProjectionRecord): ShelfCardinality {
+src/features/atlas/domain-model.ts:131:export function buildDomainReadModel(store: DomainReadStore): DomainReadModel {
+src/features/atlas/domain-model.ts:134:  const catalog = readDomainCatalog(store);
+src/features/atlas/domain-model.ts:135:  const rank = domainRank(catalog);
+src/features/atlas/domain-model.ts:137:  for (const note of notes) ids.add(noteDomain(note));
+src/features/atlas/domain-model.ts:150:      notes: notes.filter((note) => noteDomain(note) === id).sort(byTitle),
+src/features/atlas/domains.ts:11:  buildDomainReadModel,
+src/features/atlas/domains.ts:12:  shelfCardinality,
+src/features/atlas/domains.ts:25:const AUTHOR_LABELS: Readonly<Record<string, string>> = {
+src/features/atlas/domains.ts:34:const authorLabel = (author: string) => AUTHOR_LABELS[author] ?? author;
+src/features/atlas/domains.ts:37:  return buildDomainReadModel(host.plugin.store);
+src/features/atlas/domains.ts:43:  const { placements, distinctSources } = shelfCardinality(shelf);
+src/features/atlas/notes-organization.ts:20:export const NOTE_ROLE_LABELS: Readonly<Record<string, string>> = {
+src/features/atlas/notes-organization.ts:31:export const NOTE_AUTHOR_LABELS: Readonly<Record<string, string>> = {
+src/features/atlas/notes-organization.ts:48:  return NOTE_ROLE_LABELS[role] ?? role;
+src/features/atlas/notes-organization.ts:52:  return NOTE_AUTHOR_LABELS[author] ?? author;

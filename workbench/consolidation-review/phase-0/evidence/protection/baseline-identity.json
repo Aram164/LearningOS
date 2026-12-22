@@ -1,0 +1,131 @@
+{
+ "schema": "architecture-consolidation/baseline-identity/1",
+ "recorded_at": "2026-12-21T23:54:39+01:00",
+ "purpose": "The protected baseline of the architecture-consolidation campaign, measured in Phase 0.",
+ "core": {
+  "sha": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "origin_main": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "live_checkout": {
+   "path": "/Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository",
+   "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "role": "live Obsidian vault, Git common directory of every Core worktree"
+  },
+  "baseline_pair": {
+   "path": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+   "branch": "integration/final-2026-12-21",
+   "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "status_porcelain": "",
+   "treatment": "read-only: Git read commands, reading files and hashing files only"
+  },
+  "candidate": {
+   "path": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "branch": "consolidation/knowledge-centric",
+   "base": "86124cfe8c33845ce9495f8f74c069b4fc8a430d"
+  }
+ },
+ "ui": {
+  "sha": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+  "origin_main": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+  "live_checkout": {
+   "path": "/Users/aramaljanadi/Desktop/semestercontext/LearningOS/obsidian-ui",
+   "head": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+  },
+  "baseline_pair": {
+   "path": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/obsidian-ui",
+   "branch": "integration/final-2026-12-21",
+   "head": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+   "status_porcelain": "",
+   "treatment": "read-only: Git read commands, reading files and hashing files only"
+  },
+  "candidate": {
+   "path": "/private/tmp/los-consolidation-2026-12-21/obsidian-ui",
+   "branch": "consolidation/knowledge-centric",
+   "base": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+  }
+ },
+ "live_checkout_revisions_note": "PLAN.md, PHASE-0.md step 0A and PHASE-3.md name the live checkouts as 736c4efb and ce685c20. That was true before the installation. The installed and protected revisions are the two above.",
+ "canonical_snapshot": {
+  "snapshot_id": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "contract_version": 25,
+  "expected": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "source": "generated/manifest.identity.json of the baseline pair",
+  "live_checkout_observation": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36 (an observation; live academic data may change it)"
+ },
+ "contracts": {
+  "data": 74,
+  "manifest": 25,
+  "source": "release-pair receipt of run 50737472704, as recorded in outputs/2026-12-21-architecture-consolidation-review/evidence/hosted.json"
+ },
+ "lock_digests": {
+  "requirements.lock": "sha256:8e5f234d34b1832c2a44b149c0cfa37fe7245cdca26119e50c6367233d74376d",
+  "obsidian-ui/package-lock.json": "sha256:635904af055eca2cefbc70b3ec194bc407cab3edc746df97f0acbb4cf2a91b24"
+ },
+ "execution_environment": {
+  "python": "3.14.4",
+  "pytest": "pytest 9.2.0",
+  "node_homebrew": "v26.6.0",
+  "node_bundled_with_the_agent": "v24.20.0",
+  "os": "27.2.1",
+  "architecture": "arm64",
+  "interpreter": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/.venv/bin/python",
+  "interpreter_rule": "The baseline environment's editable install imports learning_os from the baseline tools/ directory. A process meant to run candidate code must prove which package it imported."
+ },
+ "materials": {
+  "private_material_scope": "FIXTURES_ONLY",
+  "verification_worlds": "synthetic fixtures only: the tests' mini_repo and rich_fixture builders, with seeded topics and concepts and one synthetic practice record",
+  "private_materials_read": false,
+  "live_learner_records_copied_into_a_world": false,
+  "live_values_recorded": "digests and path lists only, each labelled as an observation at a stated time"
+ },
+ "hooks": {
+  "core": {
+   "core.hooksPath": "/Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository/tools/hooks",
+   "hooks_dir_entries_non_sample": [
+    "post-commit",
+    "pre-commit",
+    "pre-push"
+   ]
+  },
+  "ui": {
+   "core.hooksPath": ".git/hooks",
+   "hooks_dir_entries_non_sample": [
+    "pre-push"
+   ]
+  },
+  "rule": "Do not change either setting. Do not run make hooks."
+ },
+ "installed_plugin": {
+  "path": "/Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository/.obsidian/plugins",
+  "learningos-ui": {
+   "main.js": "6ddd41225ddba967dd0d89a9d32e26f8c1e723bbf7e7b0936163a31bbd46adfe",
+   "styles.css": "30b679b689e92b92cca8810491f41ab5e2729a701e2ed9a429bf188c1fa15b97",
+   "manifest.json": "972d09e5cba8b6e1b3c2a81acdd034b61eeef81bda64ff013eeaacdbc02df9b1",
+   "build-info.json": "b0cc941ae352fb6d3a41ff73579ac2b0f9fce66ee26ed9854c9a041ed7c18276",
+   "data.json": "not pinned: Aram's plugin settings change in normal use"
+  },
+  "agentic-copilot": {
+   "main.js": "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
+  }
+ },
+ "open_items": [
+  {
+   "id": "agentic-copilot-patch",
+   "status": "open",
+   "scope": "separate workstream, outside this campaign",
+   "installed_digest_prefix": "84aa750e",
+   "note": "The installed agentic-copilot stays as it is. The installer refuses to write into the live vault's plugin directory, and that refusal is correct. The newer patch is not installed.",
+   "hosted_evidence": "one Linux case skips with 'the real Agentic Copilot 1.5.3 bundle is not installed here' (evidence/qualification/skip-register.json)"
+  }
+ ],
+ "before_images": {
+  "hooks-before.txt": "evidence/protection/hooks-before.txt",
+  "installed-plugin-digests-before.txt": "evidence/protection/installed-plugin-digests-before.txt",
+  "live-boards-before.txt": "evidence/protection/live-boards-before.txt",
+  "live-implementation-porcelain-before.txt": "evidence/protection/live-implementation-porcelain-before.txt",
+  "worktrees-core-before.txt": "evidence/protection/worktrees-core-before.txt",
+  "worktrees-ui-before.txt": "evidence/protection/worktrees-ui-before.txt"
+ },
+ "worktree_rule": "Only the candidate pair, session-owned temporary worktrees, and pruning of the stale /private/tmp/los-mre-2026-12-16/repository entry may change the worktree lists.",
+ "verified_without_problems": true,
+ "problems": []
+}

@@ -1,0 +1,20 @@
+................                                                         [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_concept_topics_revise.py::test_preserves_comments_flow_lists_authored_order_and_deletes_empty
+PASSED tests/test_concept_topics_revise.py::test_partitioned_concept_files_atomic_commit_and_clear
+PASSED tests/test_concept_topics_revise.py::test_strict_delta_semantics_and_guard_refusals
+PASSED tests/test_concept_topics_revise.py::test_crlf_and_flow_style_concept_mappings_refused
+PASSED tests/test_concept_topics_revise.py::test_validator_rejects_unknown_concept_topic_id
+PASSED tests/test_concept_topics_revise.py::test_exact_replay_and_reviewed_sealing_concurrency
+PASSED tests/test_concept_topics_revise.py::test_c1_atomic_primary_topic_promotion_and_validation
+PASSED tests/test_concept_topics_revise.py::test_c2_commented_topics_block_is_refused_fail_closed
+PASSED tests/test_concept_topics_revise.py::test_c2r_first_key_topics_comment_refused_fail_closed
+PASSED tests/test_concept_topics_revise.py::test_c2r_first_key_unannotated_final_topic_removal_succeeds
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing
+PASSED tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation
+16 passed in 39.44s

@@ -1,0 +1,34 @@
+{
+ "schema": "architecture-consolidation/known-baseline-defects/1",
+ "ui_revision": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+ "rule": "Recorded, not fixed. Phase 0 changes no production code.",
+ "defects": [
+  {
+   "id": "UI-POP-1",
+   "status": "KNOWN_DEFECT",
+   "file": "src/features/atlas/topics.ts",
+   "lines": "108-112",
+   "what": "The Topics model loops over every identity in the graph, retired concepts included, so a retired concept is still counted as unassigned.",
+   "evidence": "First review, FINDINGS.md section 2 and evidence/population.json at 91b8ff80: after the fixture's only unassigned concept was retired, the store and the ordinary filter held 4 live concepts and the graph kept 5 identities, and Topics still listed the retired concept as unassigned.",
+   "target_phase": "Phase 3 Track 3-I"
+  },
+  {
+   "id": "UI-POP-2",
+   "status": "KNOWN_DEFECT",
+   "file": "src/designs/study-desk/atlas.ts",
+   "lines": "388-394, 602-630",
+   "what": "The Study Desk Atlas header counts concepts from the graph population, which keeps retired identities, instead of from the live population used for browsing.",
+   "evidence": "Read at 91b8ff80 in Phase 0: both places call graph.concepts. The first review names 388-394 and 602-615; the ticket names 602-630. Phase 0 recorded the wider range.",
+   "target_phase": "Phase 3 Track 3-I"
+  },
+  {
+   "id": "UI-POP-3",
+   "status": "KNOWN_DEFECT_NOT_REPRODUCED",
+   "file": "src/features/atlas/relation-editor.ts",
+   "lines": "275-280",
+   "what": "The relation editor's concept picker draws from the graph population while the search box is empty and from the store's live search once something is typed, so the same picker shows two different populations.",
+   "evidence": "Read at 91b8ff80 in Phase 0. The first review's fixture did not exercise this picker. The ticket lists the site; the behavior has not been reproduced.",
+   "target_phase": "Phase 3 Track 3-I, after Phase 1 confirms the behavior"
+  }
+ ]
+}

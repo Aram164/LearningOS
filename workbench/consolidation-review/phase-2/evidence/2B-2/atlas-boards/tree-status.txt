@@ -1,0 +1,5 @@
+ M tests/test_concept_graph.py
+ M tools/learning_os/derive/projection/atlas_boards.py
+ M tools/learning_os/derive/projection/canvas.py
+ M tools/learning_os/derive/projection/concepts.py
+ M tools/learning_os/derive/validation/registries.py

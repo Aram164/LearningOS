@@ -1,0 +1,43 @@
+{
+  "baseline": {
+    "checks": {
+      "contract_version": true,
+      "schema_sha256": true,
+      "snapshot_id": true
+    },
+    "contract_version": 25,
+    "generate_exit": 0,
+    "generate_tail": "wrote generated/nebula.md\nwrote generated/reading-room.md\nwrote generated/reports/health.md\nwrote generated/source-index.md\nwrote generated/study-plans.md",
+    "generated": true,
+    "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+    "schema_sha256": "sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420",
+    "snapshot_id": "sha256:0ba09a605389627d9dea35263dbbd82792d96831455b807d33f993e7096a5cea"
+  },
+  "candidate": {
+    "checks": {
+      "contract_version": true,
+      "schema_sha256": true,
+      "snapshot_id": true
+    },
+    "contract_version": 25,
+    "generate_exit": 0,
+    "generate_tail": "wrote generated/nebula.md\nwrote generated/reading-room.md\nwrote generated/reports/health.md\nwrote generated/source-index.md\nwrote generated/study-plans.md",
+    "generated": true,
+    "revision": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+    "schema_sha256": "sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420",
+    "snapshot_id": "sha256:0ba09a605389627d9dea35263dbbd82792d96831455b807d33f993e7096a5cea"
+  },
+  "contract": {
+    "accepted": true,
+    "baseline_version": 25,
+    "candidate_version": 25,
+    "transition": null
+  },
+  "differences": [],
+  "identical": true,
+  "semantic": {
+    "differences": [],
+    "equal": true
+  },
+  "world": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/worlds/synthetic-rich"
+}

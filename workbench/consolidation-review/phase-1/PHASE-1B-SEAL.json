@@ -1,0 +1,211 @@
+{
+ "schema": "architecture-consolidation/stage-1b-seal/1",
+ "phase": 1,
+ "stage": "1B",
+ "campaign": "LearningOS architecture consolidation",
+ "written_by": "the Phase 1 session",
+ "standing": "A proposal, not an approval. A different session reviews the evidence, and the review decides whether Stage 1B is accepted.",
+ "production_baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "witness_commit_sha": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+ "candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core_tip": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "ui_tip": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "canonical_snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+ "changed": {
+  "core_code": false,
+  "ui_code": false,
+  "canonical_data": false,
+  "schemas": false,
+  "accepted_adrs": false,
+  "test_files": false,
+  "generated_directory": false
+ },
+ "runs": {
+  "overlay_on_the_corpus": {
+   "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "root": "outputs/2026-12-21-final-consolidation/repository",
+   "run_inside_the_sandbox": true,
+   "figure_checks": 21,
+   "figure_checks_that_match": 21
+  },
+  "probe_of_the_first_review": {
+   "script": "board_probe.py of the first review, 123 lines, run without a change",
+   "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "equals_the_recorded_boards_json_in_content": true
+  },
+  "boundaries": {
+   "revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "run_inside_the_sandbox": true,
+   "worlds": 14,
+   "worlds_as_required": 14
+  },
+  "witness_world": {
+   "revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "run_inside_the_sandbox": true,
+   "revisions_evaluated": 4
+  }
+ },
+ "allowed_statuses": ["PASS", "INHERITED", "BLOCKED", "NOT_RUN"],
+ "status_keys": {
+  "overlay_metrics": {
+   "status": "PASS",
+   "evidence": [
+    "reconciliation/topic-first-overlay.json",
+    "reconciliation/topic-first-changes.json",
+    "evidence/runs/overlay-baseline/overlay.log",
+    "evidence/runs/overlay-baseline/side-audit.json",
+    "tools/topic_first_overlay.py",
+    "tools/topic_first_policy.py"
+   ],
+   "reason": "All 21 figure checks match on the corpus at the production baseline. 162 live concepts are represented, with 0 duplicate global cards and 0 lost memberships. 14 memberships are added on 6 domain boards. 50 concepts without a hint leave cross-domain. 64 concepts change group: 13 with a hint and 51 without one."
+  },
+  "probe_of_the_first_review": {
+   "status": "PASS",
+   "evidence": ["evidence/runs/probe-baseline/boards.json", "evidence/runs/probe-baseline/side-audit.json"],
+   "reason": "The probe of the first review ran without a change from the baseline Core tree. Its output equals boards.json of that review in content. Its figures agree with those of the comparison of this phase, and it runs the merge simulation of that review for its three cases."
+  },
+  "boundaries": {
+   "status": "PASS",
+   "evidence": ["reconciliation/topic-first-boundaries.json", "evidence/runs/boundaries-candidate/boundaries.log", "tools/topic_first_boundaries.py"],
+   "reason": "Fourteen synthetic worlds were built under the scratch folder. In each one the watched concept falls back in the required order, is kept on the global board, or receives a domain of the future. The catalog holds every domain of a membership."
+  },
+  "witness_world": {
+   "status": "PASS",
+   "evidence": ["reconciliation/witness-world-overlay.json", "evidence/runs/witness-overlay/overlay.log", "tools/witness_world_overlay.py"],
+   "reason": "The policy was evaluated on the world of the witness for its four revisions. The record gives the membership, the grouping and the generated outputs that Track 3-II changes there. Under the rule of today the witness reports nothing for the three comparisons that the tool reads."
+  },
+  "decision_record": {
+   "status": "PASS",
+   "evidence": ["DECISION-RECORD.md"],
+   "reason": "The record states the policy of Track 3-II in three points, states what Stage 1B found at the boundaries, and carries the decisions of REVIEW-DECISIONS.md that bind Phase 2 and Phase 3."
+  },
+  "baseline_pair_unwritten": {
+   "status": "PASS",
+   "evidence": ["evidence/protection/end-of-stage-1A.txt", "evidence/protection/end-of-stage-1B.txt"],
+   "reason": "At the end of Stage 1A and at the end of Stage 1B, no regular file of the baseline pair was newer than the marker, and the status of both worktrees was empty."
+  }
+ },
+ "not_done_in_this_stage": {
+  "r1_commit": "Not yet made when this seal was written. Step 3 of the handoff makes it after this seal. REPORT.md records its SHA.",
+  "register_sections_4_and_5": "Not yet written when this seal was written. They need the values of this stage and the line numbers at the commit that closes R1. REPORT.md records that they are complete."
+},
+ "limits": [
+  "The sandbox of this session allowed writes inside the workspace. The copy of the evidence into the folder of Phase 1 therefore ran inside it. The marker-file check is the proof that the baseline pair was not written to.",
+  "The comparison on the corpus was run once before the seal of Stage 1A, to develop the tool. Its figures equal those of the three formal runs.",
+  "The corpus has one state only for the topics of a concept. The other cases rest on synthetic worlds.",
+  "A topic in a thematic group that THEMATIC_GROUP_DOMAINS does not list is reported by no validator code. This stage recorded the state and repaired nothing."
+ ],
+ "tools_added": {
+  "folder": "tools",
+  "files": [
+   "tools/topic_first_policy.py",
+   "tools/topic_first_overlay.py",
+   "tools/topic_first_boundaries.py",
+   "tools/witness_world_overlay.py"
+  ],
+  "lines": 760
+ },
+ "sealed_at": "2026-12-22T02:06:00+01:00",
+ "r1_commit_sha": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+ "candidate_after_r1": {
+  "branch": "consolidation/knowledge-centric",
+  "core_tip": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+  "ui_tip": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "correction": {
+  "written_by": "the Phase 1 session",
+  "written_at": "2026-12-22T02:40:00+01:00",
+  "kind": "Additive correction to the seal of Stage 1B. No historical field of this file was changed.",
+  "reason": "The seal was written before step 3 made the R1 commit and before sections 4 and 5 of the witness-impact register existed. Aram gave GO on 2026-12-22 to complete Phase 1, correct this seal and publish.",
+  "r1_commit": {
+   "sha": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+   "parent": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "file": "tests/test_concept_topics_revise.py",
+   "lines_added": 34,
+   "lines_deleted": 3,
+   "message": "test(topics): require unchanged transaction ledgers for replayed and refused calls",
+   "evidence": [
+    "evidence/runs/r1-commit/r1-commit.txt",
+    "evidence/runs/r1-commit/r1-commit.patch",
+    "evidence/runs/r1-commit/numstat-after-commit.txt",
+    "evidence/runs/r1-commit/commit.log",
+    "evidence/runs/r1-commit/runner.log"
+   ]
+  },
+  "r1_checks": {
+   "test_file": {
+    "cases": 16,
+    "passed": 16,
+    "seconds": 94.86,
+    "audit_processes": 86,
+    "audit_verdict": "OK",
+    "audit_expected_revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+    "note": "The test file ran before the commit, with the modified test file in the tree at WITNESS.",
+    "evidence": [
+     "evidence/runs/r1/pytest.log",
+     "evidence/runs/r1/runner.log",
+     "evidence/runs/r1/side-audit.json"
+    ]
+   },
+   "negative_controls": {
+    "total": 68,
+    "after_a_committed_revision": 57,
+    "after_a_replayed_call": 11,
+    "reported_as_expected": 68,
+    "verdict": "EVERY CORRUPTION REPORTED",
+    "audit_verdict": "OK",
+    "evidence": [
+     "evidence/runs/negative-control/negative-control.json",
+     "evidence/runs/negative-control/negative-control.txt",
+     "evidence/runs/negative-control/side-audit.json"
+    ]
+   },
+   "ruff": {
+    "command": "ruff check tools tests",
+    "result": "All checks passed!",
+    "evidence": ["evidence/runs/r1-ruff/ruff.log"]
+   },
+   "commit_hook": {
+    "errors": 0,
+    "warnings": 24,
+    "result": "OK",
+    "evidence": ["evidence/runs/r1-commit/commit.log"]
+   }
+  },
+  "post_r1_runs": {
+   "witness_world_overlay": {
+    "revision": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+    "processes": 27,
+    "audit_verdict": "OK",
+    "record": "reconciliation/witness-world-overlay-r1.json",
+    "evidence": [
+     "evidence/runs/witness-overlay-r1/run.log",
+     "evidence/runs/witness-overlay-r1/side-audit.json"
+    ]
+   },
+   "boundaries": {
+    "revision": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+    "worlds": 14,
+    "worlds_as_required": 14,
+    "processes": 4,
+    "audit_verdict": "OK",
+    "record": "reconciliation/topic-first-boundaries-r1.json",
+    "evidence": [
+     "evidence/runs/boundaries-r1/run.log",
+     "evidence/runs/boundaries-r1/side-audit.json"
+    ]
+   }
+  },
+  "sealed_evidence_unchanged": "reconciliation/witness-world-overlay.json and reconciliation/topic-first-boundaries.json remain the sealed WITNESS runs with the older tool shape. The R1 reruns are separate files and do not replace them.",
+  "tool_after_seal": "tools/witness_world_overlay.py was extended after the seal to record the witness controls and the R1 revision. It now has 192 lines; the four Stage 1B tools have 804 lines together. The sealed record of WITNESS is unchanged.",
+  "register": "Sections 4 and 5 of WITNESS-IMPACT-REGISTER.md are written. Section 4 uses the values of Stage 1B and the R1 reruns; section 5 gives the line numbers at WITNESS and at R1_COMMIT.",
+  "not_done_at_seal_now_done": ["r1_commit", "register_sections_4_and_5"]
+ }
+}

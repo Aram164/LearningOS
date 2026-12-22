@@ -1,0 +1,169 @@
+{
+ "schema": "architecture-consolidation/baseline-seal/1",
+ "phase": 0,
+ "campaign": "LearningOS architecture consolidation",
+ "written_by": "the implementing session",
+ "standing": "A proposal, not an approval. A different session reviews the evidence and the conductor admits Phase 1. The implementing session does not approve its own seal. This revision adds the corrective pass; it is still a proposal.",
+ "baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+  "canonical_snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "candidate_branch": "consolidation/knowledge-centric",
+  "candidate_tip": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "candidate_commits": [
+   "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "the witness commit of the first pass, reviewed by the peer review",
+   "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "the corrective commit on top of it, answering F1 to F7 of that review"
+  ]
+ },
+ "allowed_statuses": [
+  "PASS",
+  "INHERITED",
+  "BLOCKED",
+  "NOT_RUN"
+ ],
+ "status_keys": {
+  "identity": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/protection/baseline-identity.json",
+    "evidence/protection/final-state.txt",
+    "evidence/protection/baseline-readonly-proof.txt"
+   ],
+   "reason": "Fourteen protected values were measured at the start and again at the end of Phase 0 and equal the expected ones: both origin/main revisions, both live HEADs, both baseline worktrees clean and at the pinned revisions, the canonical snapshot, four installed learningos-ui digests and the installed agentic-copilot digest."
+  },
+  "core_qualification": {
+   "status": "INHERITED",
+   "evidence": [
+    "evidence/qualification/hosted/run-50737461631.json",
+    "evidence/qualification/push-run-50805002579.json",
+    "evidence/qualification/scheduled-run-50819658847.json",
+    "evidence/qualification/scheduled-run-50819658847-jobs.json"
+   ],
+   "reason": "The hosted validate run 50737461631 at 86124cfe succeeded on attempt 1 and was not repeated; a later push-triggered validate on main, 50805002579, succeeded too, and a scheduled one, 50819658847, failed only in its weekly online link audit, with the other eleven jobs green."
+  },
+  "ui_qualification": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/qualification/hosted/ui-ci-provenance/resolved-core.json",
+    "evidence/qualification/hosted/download-digests.json",
+    "evidence/qualification/hosted/run-50737455784.json"
+   ],
+   "reason": "The downloaded ui-ci-provenance artifact, sha256 21a7cec6eab7749b, pins Core 86124cfe and UI 91b8ff80; the hosted UI run 50737455784 succeeded on attempt 1."
+  },
+  "pair_receipt": {
+   "status": "INHERITED",
+   "evidence": [
+    "../../2026-12-21-architecture-consolidation-review/evidence/hosted.json"
+   ],
+   "reason": "The release-pair receipt of run 50737472704 was verified by the first review, core and UI revisions, attempt and shipped asset digests, and was not downloaded again."
+  },
+  "shard_completeness": {
+   "status": "INHERITED",
+   "evidence": [
+    "evidence/qualification/archive-verification.json",
+    "evidence/qualification/skip-register.json",
+    "evidence/qualification/hosted/download-digests.json",
+    "../../2026-12-21-final-consolidation/evidence/final-ci-audit.json"
+   ],
+   "reason": "The hosted gate jobs proved on Linux that the shards are exactly the suite, and I did not repeat that; locally the nine downloaded archives match the first review's digests and counts, 12,153 cases with none failed and 44 skipped, all 277 assigned test files are present, and the four mandatory witness families ran without a skip."
+  },
+  "projection_determinism": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/determinism-corrective/determinism.tar",
+    "evidence/determinism-corrective/baseline-vs-candidate.tar",
+    "evidence/determinism-corrective/diff-outputs-controls.json",
+    "verification/equivalence-policy.json",
+    "evidence/determinism/compare-world-results.json",
+    "benchmarks/core.json"
+   ],
+   "reason": "Two fresh processes built the candidate tree at 4b67b859 to 349 identical files. The baseline 86124cfe against the candidate differs in two values, the source revision and the digest of the manifest that holds it, and the tool proves each from the state of its own side under policy revision 3. The identity file of each side is verified against what that side built and recomputed. 19 controls of the tool behaved as the policy requires. The repository comparator was not run again in this pass; its first-pass result is kept and covers 86124cfe against ff1337b9, and the corrective commit changed no production code."
+  },
+  "witness_commit_sha": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/witness-corrective/corrective-commit.txt",
+    "evidence/witness-corrective/corrective-commit.patch",
+    "evidence/witness-corrective/corrective-commit.bundle",
+    "evidence/witness-corrective/witness-final/pytest.log",
+    "evidence/witness-corrective/witness-final/side-audit.json",
+    "evidence/witness-corrective/practice-final/pytest.log",
+    "evidence/witness-corrective/practice-final/side-audit.json",
+    "evidence/witness-corrective/negative-control.json",
+    "evidence/witness-corrective/ruff-tools-tests.log"
+   ],
+   "reason": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a is the corrective commit on top of ff1337b9. It changes three files under tests/ and nothing else. tests/test_concept_topics_revise.py passes 16 cases and tests/test_practice_verification.py passes 22, each run alone with every process audited: 86 and 44 processes, all importing the candidate's code. Of 63 negative controls all behaved as expected, and five changes made to the real world on disk were each reported. The first-pass seal said the negative control named every corruption; that was overstated and is corrected by this commit. The commit has not run on hosted CI, by design."
+  },
+  "private_material_scope": {
+   "status": "PASS",
+   "scope": "FIXTURES_ONLY",
+   "evidence": [
+    "worlds/synthetic-rich/data-digest.json",
+    "evidence/determinism/diff-outputs/baseline-vs-candidate/a_inventory.json",
+    "evidence/protection/baseline-identity.json"
+   ],
+   "reason": "The only captured world is a synthetic fixture; the evidence about the tracked academic data holds digests and no file bodies, the generated bodies were deleted, and nothing left this machine except code on the review branch."
+  }
+ },
+ "other_results": {
+  "core_static_gates": "Eight gates passed in the candidate Core worktree at the clean baseline revision, before the witness commit (evidence/static-gates/). The per-process audit did not exist yet.",
+  "ui_static_gates": "check-host-surface.mjs passed in the candidate UI worktree (178 files clean). check:code, contract:check and check:parity are NOT_RUN there: they need packages that are not installed, and Phase 0 installs nothing. Their result is inherited from hosted UI run 50737455784.",
+  "benchmarks": "Measured for the five operations; see benchmarks/README.md. Planning-archive rows B01 to B18 are UNMEASURED.",
+  "inventory": "Three tiers written to inventory/. The UI application surface was not emitted by its script, which needs a package; the committed source it reads is cited instead.",
+  "equivalence_policy": "Revision 3 of verification/equivalence-policy.json. The peer review accepted revision 2 in substance with the restriction that every revision and derived hash is checked against the actual state, that no whole _generated object or identity file is ignored, and that the code identity is checked for later refactorings. Revision 3 implements that restriction in tools/diff_outputs.py. It awaits the reviewer's confirmation."
+ },
+ "review_branch": {
+  "repository": "Aram164/LearningOS",
+  "branch": "review/knowledge-centric",
+  "pushed_commit": "4ea1af06b3d29e2119309ef056f6af96df2da490",
+  "pushed_commit_is": "an empty marker commit on top of the candidate tip 4b67b859; its message contains [skip ci]",
+  "pushed_at_utc": "2026-12-22T00:08:19Z",
+  "workflow_runs_started": 0,
+  "evidence": [
+   "evidence/review-branch/review-branch-push-corrective.txt",
+   "evidence/review-branch/push-corrective.log",
+   "evidence/review-branch/marker-commit-corrective.txt",
+   "evidence/review-branch/no-ci-corrective-first.txt",
+   "evidence/review-branch/no-ci-corrective-final.txt"
+  ],
+  "candidate_tip_on_review_branch": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "corrective_commit_published": true,
+  "forced_update": {
+   "used": true,
+   "why": "the marker of the first pass, 40c5abc5, and the candidate tip are both children of ff1337b9, so the push could not be a fast-forward",
+   "decided_by": "Aram, on 2026-12-22, after the session stopped before the push and asked",
+   "how_limited": "git push --force-with-lease=refs/heads/review/knowledge-centric:40c5abc5, to the review branch only; git would have refused if the branch had held any other commit",
+   "what_left_the_branch": "the empty marker 40c5abc5 only; its parent ff1337b9 remains in the history of the branch"
+  }
+ },
+ "open_points_for_the_reviewer": [
+  "Confirm that the witness at 4b67b859 answers F1 to F7 of the peer review.",
+  "Confirm that revision 3 of verification/equivalence-policy.json meets the restriction of the first review: every revision and derived hash is checked against the actual state, no whole object is ignored, and the code identity is checked for later refactorings.",
+  "Confirm that the comparison records in evidence/determinism-corrective/ are viewable and can be checked again with the tool.",
+  "Confirm the explanation of 309 against 349 generated files: the 349 are all generated files and the 309 are the board files among them."
+ ],
+ "sealed_at": "2026-12-22T01:40:00+01:00",
+ "review_decisions_recorded": {
+  "equivalence_policy_revision_2": "accepted in substance, with the restriction that revision 3 implements",
+  "relation_editor_ts_275_280": "to be reproduced immediately before the Phase 3 implementation; Phase 1 is not extended for it",
+  "technical_debt_outside_the_campaign": [
+   "two hosted cases that skip with an empty parameter set: test_capability_receipts and test_scenarios_zz_refusal_sites",
+   "two cases in tests/test_procedures.py, M-09 and M-10, marked as an expected mismatch between documentation and behavior"
+  ]
+ },
+ "corrective_pass": {
+  "reason": "the peer review of Phase 0 requested changes on the witness, F1 to F7, and named evidence it could not view",
+  "commit": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "parent": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+  "files_changed": [
+   "tests/repo_builders.py",
+   "tests/test_concept_topics_revise.py",
+   "tests/test_practice_verification.py"
+  ],
+  "production_code_changed": false,
+  "phase_1_started": false,
+  "first_pass_seal": "first-pass/BASELINE-SEAL.json"
+ }
+}

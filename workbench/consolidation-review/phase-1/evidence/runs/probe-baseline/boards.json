@@ -1,0 +1,5763 @@
+{
+  "assigned": 162,
+  "baseline_files": 309,
+  "baseline_pairs": 355,
+  "baseline_scopes": 147,
+  "cases": {
+    "add_keep_layout": {
+      "added_pairs": 14,
+      "catalog_size": 147,
+      "changed": [
+        "generated/atlas/templates/domain/cross-domain.canvas",
+        "generated/atlas/templates/domain/data-systems.canvas",
+        "generated/atlas/templates/domain/machine-learning.canvas",
+        "generated/atlas/templates/domain/mathematics.canvas",
+        "generated/atlas/templates/domain/programming.canvas",
+        "generated/atlas/templates/domain/systems.canvas"
+      ],
+      "lost_pairs": 0,
+      "merge": {
+        "generated/atlas/templates/domain/cross-domain.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/data-systems.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/machine-learning.canvas": {
+          "authored_edges_repointed": 4,
+          "clean_conflicts": 0,
+          "moved_card_trials": 4,
+          "transitions": 4
+        },
+        "generated/atlas/templates/domain/mathematics.canvas": {
+          "authored_edges_repointed": 1,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 1
+        },
+        "generated/atlas/templates/domain/programming.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/systems.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        }
+      },
+      "scopes": {
+        "domain/cross-domain": {
+          "external_to_internal": 0,
+          "internal_after": 43,
+          "internal_before": 42,
+          "internal_to_external": 0,
+          "moved_common_internal": 5,
+          "nodes_added": 1,
+          "nodes_removed": 0
+        },
+        "domain/data-systems": {
+          "external_to_internal": 0,
+          "internal_after": 34,
+          "internal_before": 33,
+          "internal_to_external": 0,
+          "moved_common_internal": 4,
+          "nodes_added": 1,
+          "nodes_removed": 0
+        },
+        "domain/machine-learning": {
+          "external_to_internal": 4,
+          "internal_after": 110,
+          "internal_before": 105,
+          "internal_to_external": 0,
+          "moved_common_internal": 48,
+          "nodes_added": 6,
+          "nodes_removed": 5
+        },
+        "domain/mathematics": {
+          "external_to_internal": 1,
+          "internal_after": 112,
+          "internal_before": 111,
+          "internal_to_external": 0,
+          "moved_common_internal": 69,
+          "nodes_added": 2,
+          "nodes_removed": 1
+        },
+        "domain/programming": {
+          "external_to_internal": 0,
+          "internal_after": 11,
+          "internal_before": 7,
+          "internal_to_external": 0,
+          "moved_common_internal": 5,
+          "nodes_added": 7,
+          "nodes_removed": 0
+        },
+        "domain/systems": {
+          "external_to_internal": 0,
+          "internal_after": 32,
+          "internal_before": 30,
+          "internal_to_external": 0,
+          "moved_common_internal": 3,
+          "nodes_added": 2,
+          "nodes_removed": 0
+        }
+      }
+    },
+    "keep_primary": {
+      "added_pairs": 0,
+      "catalog_size": 147,
+      "changed": [
+        "generated/atlas/templates/global/atlas.canvas"
+      ],
+      "lost_pairs": 0,
+      "merge": {
+        "generated/atlas/templates/global/atlas.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        }
+      },
+      "scopes": {
+        "global/atlas": {
+          "external_to_internal": 0,
+          "internal_after": 162,
+          "internal_before": 162,
+          "internal_to_external": 0,
+          "moved_common_internal": 160,
+          "nodes_added": 0,
+          "nodes_removed": 1
+        }
+      }
+    },
+    "replace_primary": {
+      "added_pairs": 14,
+      "catalog_size": 147,
+      "changed": [
+        "generated/atlas/templates/domain/algorithms.canvas",
+        "generated/atlas/templates/domain/cross-domain.canvas",
+        "generated/atlas/templates/domain/data-systems.canvas",
+        "generated/atlas/templates/domain/machine-learning.canvas",
+        "generated/atlas/templates/domain/mathematics.canvas",
+        "generated/atlas/templates/domain/programming.canvas",
+        "generated/atlas/templates/domain/systems.canvas",
+        "generated/atlas/templates/global/atlas.canvas"
+      ],
+      "lost_pairs": 9,
+      "merge": {
+        "generated/atlas/templates/domain/algorithms.canvas": {
+          "authored_edges_repointed": 1,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 1
+        },
+        "generated/atlas/templates/domain/cross-domain.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/data-systems.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/machine-learning.canvas": {
+          "authored_edges_repointed": 6,
+          "clean_conflicts": 0,
+          "moved_card_trials": 6,
+          "transitions": 6
+        },
+        "generated/atlas/templates/domain/mathematics.canvas": {
+          "authored_edges_repointed": 2,
+          "clean_conflicts": 0,
+          "moved_card_trials": 2,
+          "transitions": 2
+        },
+        "generated/atlas/templates/domain/programming.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/domain/systems.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        },
+        "generated/atlas/templates/global/atlas.canvas": {
+          "authored_edges_repointed": 0,
+          "clean_conflicts": 0,
+          "moved_card_trials": 1,
+          "transitions": 0
+        }
+      },
+      "scopes": {
+        "domain/algorithms": {
+          "external_to_internal": 0,
+          "internal_after": 26,
+          "internal_before": 27,
+          "internal_to_external": 1,
+          "moved_common_internal": 0,
+          "nodes_added": 1,
+          "nodes_removed": 2
+        },
+        "domain/cross-domain": {
+          "external_to_internal": 0,
+          "internal_after": 43,
+          "internal_before": 42,
+          "internal_to_external": 0,
+          "moved_common_internal": 5,
+          "nodes_added": 1,
+          "nodes_removed": 0
+        },
+        "domain/data-systems": {
+          "external_to_internal": 0,
+          "internal_after": 34,
+          "internal_before": 33,
+          "internal_to_external": 0,
+          "moved_common_internal": 4,
+          "nodes_added": 1,
+          "nodes_removed": 0
+        },
+        "domain/machine-learning": {
+          "external_to_internal": 4,
+          "internal_after": 107,
+          "internal_before": 105,
+          "internal_to_external": 2,
+          "moved_common_internal": 47,
+          "nodes_added": 8,
+          "nodes_removed": 10
+        },
+        "domain/mathematics": {
+          "external_to_internal": 1,
+          "internal_after": 109,
+          "internal_before": 111,
+          "internal_to_external": 1,
+          "moved_common_internal": 99,
+          "nodes_added": 2,
+          "nodes_removed": 6
+        },
+        "domain/programming": {
+          "external_to_internal": 0,
+          "internal_after": 11,
+          "internal_before": 7,
+          "internal_to_external": 0,
+          "moved_common_internal": 5,
+          "nodes_added": 7,
+          "nodes_removed": 0
+        },
+        "domain/systems": {
+          "external_to_internal": 0,
+          "internal_after": 30,
+          "internal_before": 30,
+          "internal_to_external": 0,
+          "moved_common_internal": 1,
+          "nodes_added": 2,
+          "nodes_removed": 3
+        },
+        "global/atlas": {
+          "external_to_internal": 0,
+          "internal_after": 162,
+          "internal_before": 162,
+          "internal_to_external": 0,
+          "moved_common_internal": 160,
+          "nodes_added": 0,
+          "nodes_removed": 1
+        }
+      }
+    }
+  },
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "gain_concepts": 14,
+  "groups": 8,
+  "hint_comparison": {
+    "H_subset": 9,
+    "S_subset": 11,
+    "disjoint": 1,
+    "equal": 58,
+    "no_hint": 82,
+    "partial": 1
+  },
+  "live": 162,
+  "loss_concepts": [
+    "concept-class-imbalance",
+    "concept-condition-number",
+    "concept-distribution-shift",
+    "concept-model-calibration",
+    "concept-similarity-search",
+    "concept-storage-engines",
+    "concept-stream-processing",
+    "concept-strong-convexity"
+  ],
+  "manifest_sha256": "31f6cb951e0229af43f9db0364aff9a408b2c9598e255fc488a8d66a8ef578b8",
+  "memberships": 277,
+  "mismatches": 13,
+  "overlap": 3,
+  "primary_moves": 64,
+  "residual_concepts": 13,
+  "residual_pairs": 14,
+  "review_union": 23,
+  "rows": {
+    "concept-activation-function": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-adam-optimizer": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-adt-dictionary": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-adt-priority-queue": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-agent-computer-interface": {
+      "additive": [
+        "machine-learning",
+        "programming"
+      ],
+      "before": [
+        "machine-learning",
+        "programming"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "programming",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "programming",
+        "machine-learning"
+      ],
+      "primary_first": "programming",
+      "replace": [
+        "machine-learning",
+        "programming"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "programming",
+        "programming"
+      ]
+    },
+    "concept-aggregation": {
+      "additive": [
+        "data-systems",
+        "mathematics"
+      ],
+      "before": [
+        "data-systems",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "mathematics"
+      ]
+    },
+    "concept-aggregation-family": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-amortized-analysis": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "algorithms"
+      ]
+    },
+    "concept-asymptotic-analysis": {
+      "additive": [
+        "algorithms",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "algorithms"
+      ]
+    },
+    "concept-attention": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-autonomous-mle-agent": {
+      "additive": [
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "systems",
+        "programming"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "machine-learning",
+        "programming"
+      ]
+    },
+    "concept-b-trees": {
+      "additive": [
+        "algorithms",
+        "data-systems"
+      ],
+      "before": [
+        "algorithms",
+        "data-systems"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms",
+        "data-systems"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms",
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "data-systems"
+      ]
+    },
+    "concept-backpropagation": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-basis-functions": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-bayes-theorem": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-bayesian-network": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-bias-variance-tradeoff": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-binary-search-trees": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-bipartite-matching": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-bootstrap": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-central-limit-theorem": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-chain-rule": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-chi-square-test": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-class-imbalance": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [
+        "mathematics"
+      ],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning"
+      ],
+      "residual": [
+        "mathematics"
+      ],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-classification-metrics": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-clustering": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-combinatorics": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-complex-roots-of-unity": {
+      "additive": [
+        "algorithms",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms",
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "algorithms"
+      ]
+    },
+    "concept-computational-geometry": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-condition-number": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [
+        "machine-learning"
+      ],
+      "modules": [],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-conditional-independence": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-conditional-probability": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-contextual-embedding": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-convexity": {
+      "additive": [
+        "algorithms",
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms",
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-convolutional-networks": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-correlation": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-cross-entropy": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-cross-validation": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-cuckoo-hashing": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-curse-of-dimensionality": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-data-access-optimization": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "data-systems",
+        "systems"
+      ]
+    },
+    "concept-data-leakage": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems",
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "data-systems",
+        "systems"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [
+        "data-systems"
+      ],
+      "subject_domains": [
+        "machine-learning",
+        "systems"
+      ]
+    },
+    "concept-data-parallelism": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems"
+      ]
+    },
+    "concept-data-provenance": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "programming"
+      ],
+      "ordered_hints": [
+        "data-systems"
+      ],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "systems"
+      ]
+    },
+    "concept-dataframe-ops": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-dataframe-semantics": {
+      "additive": [
+        "data-systems",
+        "programming"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "programming"
+      ],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "programming"
+      ]
+    },
+    "concept-decision-boundary": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-decision-trees": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "machine-learning"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-descriptive-statistics": {
+      "additive": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-determinant-orientation": {
+      "additive": [
+        "algorithms",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms",
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "algorithms"
+      ]
+    },
+    "concept-differentiation": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-discrete-distributions": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-dispatch": {
+      "additive": [
+        "data-systems",
+        "programming"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "programming"
+      ],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "programming"
+      ]
+    },
+    "concept-distance-metrics": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-distribution-shift": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [
+        "mathematics"
+      ],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [
+        "mathematics"
+      ],
+      "subject_domains": [
+        "machine-learning",
+        "systems"
+      ]
+    },
+    "concept-dropout": {
+      "additive": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-early-stopping": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-embedding": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-ensemble-methods": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-entropy": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "mathematics"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-expected-value": {
+      "additive": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "algorithms",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-fast-multiplication": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-fault-tolerance-recovery": {
+      "additive": [
+        "data-systems",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems",
+        "systems"
+      ],
+      "ordered_hints": [
+        "data-systems",
+        "systems"
+      ],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "systems"
+      ]
+    },
+    "concept-feature-scaling": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-fft": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-fibonacci-heaps": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-gaussian-naive-bayes": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "machine-learning"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-git": {
+      "additive": [
+        "programming"
+      ],
+      "before": [
+        "programming"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "programming",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "programming"
+      ],
+      "ordered_hints": [
+        "programming"
+      ],
+      "primary_first": "programming",
+      "replace": [
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "programming",
+        "programming"
+      ]
+    },
+    "concept-gradient-descent": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-graph-basics": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "algorithms"
+      ]
+    },
+    "concept-hardware-accelerators": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems"
+      ]
+    },
+    "concept-hashing-chaining": {
+      "additive": [
+        "algorithms",
+        "data-systems"
+      ],
+      "before": [
+        "algorithms",
+        "data-systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms",
+        "data-systems"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms",
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-hypothesis-testing": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-information-gain": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-jacobian": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-join-family": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-k-means": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-k-nearest-neighbors": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-kernel-trick": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-kullback-leibler-divergence": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-language-modelling": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-laplace-smoothing": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "machine-learning"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-law-of-large-numbers": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-layer-normalization": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-limits-continuity": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-linear-algebra": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-linear-regression": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-llm-systems": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems",
+        "machine-learning"
+      ]
+    },
+    "concept-logical-ir": {
+      "additive": [
+        "data-systems",
+        "programming"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "programming"
+      ],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "programming"
+      ]
+    },
+    "concept-logistic-regression": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-map-family": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-max-flow": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-maximum-a-posteriori-estimation": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-maximum-likelihood": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-mean-squared-error": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-ml-fairness-explainability": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "systems"
+      ]
+    },
+    "concept-ml-lifecycle": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems"
+      ]
+    },
+    "concept-ml-systems": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems"
+      ]
+    },
+    "concept-model-calibration": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [
+        "mathematics"
+      ],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning"
+      ],
+      "residual": [
+        "mathematics"
+      ],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-model-compression": {
+      "additive": [
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems",
+        "machine-learning"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems",
+        "machine-learning"
+      ]
+    },
+    "concept-model-serving": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems"
+      ]
+    },
+    "concept-multiple-testing": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-naive-bayes": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "machine-learning"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-neural-network": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-newton-method": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-nonparametric-tests": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-normal-distribution": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-normal-equation": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-online-experimentation": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "systems",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "systems",
+        "mathematics"
+      ]
+    },
+    "concept-op-rewriting": {
+      "additive": [
+        "data-systems",
+        "systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "systems"
+      ],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems",
+        "systems"
+      ]
+    },
+    "concept-operator-fusion": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "systems"
+      ]
+    },
+    "concept-parameter-servers": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "data-systems"
+      ]
+    },
+    "concept-perceptron": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-positional-encoding": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-posterior-predictive-distribution": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-principal-component-analysis": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-probability": {
+      "additive": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-program-rewrites": {
+      "additive": [
+        "data-systems",
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "category": "H_subset",
+      "gain": [
+        "programming"
+      ],
+      "layout_before": "systems",
+      "loss": [],
+      "modules": [
+        "data-systems",
+        "machine-learning",
+        "systems"
+      ],
+      "notes": [
+        "systems"
+      ],
+      "ordered_hints": [
+        "systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "machine-learning",
+        "programming",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "systems",
+        "programming"
+      ]
+    },
+    "concept-projection-family": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-proof-technique": {
+      "additive": [
+        "algorithms",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "algorithms",
+        "mathematics"
+      ],
+      "notes": [
+        "algorithms",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "algorithms",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-python": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "programming"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "programming"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "programming",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics",
+        "programming"
+      ],
+      "notes": [
+        "programming"
+      ],
+      "ordered_hints": [
+        "programming"
+      ],
+      "primary_first": "programming",
+      "replace": [
+        "machine-learning",
+        "mathematics",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "programming"
+      ]
+    },
+    "concept-random-forest": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [
+        "machine-learning"
+      ],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-random-variable": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-real-numbers": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-recurrences-master-theorem": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "algorithms"
+      ]
+    },
+    "concept-recurrent-networks": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-regularization": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-residual-connection": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-riemann-integral": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-sampling-bias": {
+      "additive": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "H_subset",
+      "gain": [
+        "cross-domain"
+      ],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "cross-domain"
+      ]
+    },
+    "concept-scikit-learn": {
+      "additive": [
+        "machine-learning",
+        "programming"
+      ],
+      "before": [
+        "machine-learning",
+        "programming"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "programming",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "programming"
+      ],
+      "ordered_hints": [
+        "programming",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "programming"
+      ]
+    },
+    "concept-scoped-agent-memory": {
+      "additive": [
+        "machine-learning",
+        "programming"
+      ],
+      "before": [
+        "machine-learning",
+        "programming"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "programming"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "programming"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "programming"
+      ]
+    },
+    "concept-selection-family": {
+      "additive": [
+        "data-systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-selection-regret": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-sequences-convergence": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-series": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-shortest-paths": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-sigmoid": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-similarity-search": {
+      "additive": [
+        "algorithms",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "algorithms",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "partial",
+      "gain": [
+        "data-systems"
+      ],
+      "layout_before": "machine-learning",
+      "loss": [
+        "machine-learning"
+      ],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning",
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms",
+        "data-systems",
+        "mathematics"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "algorithms",
+        "data-systems"
+      ]
+    },
+    "concept-simpsons-paradox": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "mathematics"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-singular-value-decomposition": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-skrub": {
+      "additive": [
+        "data-systems",
+        "systems"
+      ],
+      "before": [
+        "data-systems"
+      ],
+      "category": "disjoint",
+      "gain": [
+        "systems"
+      ],
+      "layout_before": "data-systems",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [
+        "data-systems"
+      ],
+      "primary_first": "systems",
+      "replace": [
+        "data-systems",
+        "systems"
+      ],
+      "residual": [
+        "data-systems"
+      ],
+      "subject_domains": [
+        "systems",
+        "systems"
+      ]
+    },
+    "concept-softmax": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-splay-trees": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms"
+      ]
+    },
+    "concept-stable-matching": {
+      "additive": [
+        "algorithms"
+      ],
+      "before": [
+        "algorithms"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "algorithms",
+      "loss": [],
+      "modules": [
+        "algorithms"
+      ],
+      "notes": [
+        "algorithms"
+      ],
+      "ordered_hints": [
+        "algorithms"
+      ],
+      "primary_first": "algorithms",
+      "replace": [
+        "algorithms"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "algorithms",
+        "algorithms"
+      ]
+    },
+    "concept-statistical-estimation": {
+      "additive": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-statistical-power": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-storage-engines": {
+      "additive": [
+        "algorithms",
+        "data-systems",
+        "systems"
+      ],
+      "before": [
+        "algorithms",
+        "data-systems",
+        "systems"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [
+        "algorithms",
+        "systems"
+      ],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [
+        "data-systems",
+        "algorithms",
+        "systems"
+      ],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [
+        "algorithms",
+        "systems"
+      ],
+      "subject_domains": [
+        "data-systems"
+      ]
+    },
+    "concept-stream-processing": {
+      "additive": [
+        "data-systems",
+        "systems"
+      ],
+      "before": [
+        "data-systems",
+        "systems"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "data-systems",
+      "loss": [
+        "systems"
+      ],
+      "modules": [],
+      "notes": [
+        "data-systems"
+      ],
+      "ordered_hints": [
+        "data-systems",
+        "systems"
+      ],
+      "primary_first": "data-systems",
+      "replace": [
+        "data-systems"
+      ],
+      "residual": [
+        "systems"
+      ],
+      "subject_domains": [
+        "data-systems",
+        "data-systems"
+      ]
+    },
+    "concept-strong-convexity": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "S_subset",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [
+        "machine-learning"
+      ],
+      "modules": [],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [
+        "machine-learning"
+      ],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-supervised-learning": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-taylor-series": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-tokenization": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning"
+      ]
+    },
+    "concept-transformer": {
+      "additive": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning",
+        "systems"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics",
+        "systems"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "machine-learning"
+      ]
+    },
+    "concept-uniform-convergence": {
+      "additive": [
+        "mathematics"
+      ],
+      "before": [
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [
+        "mathematics"
+      ],
+      "notes": [
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics"
+      ]
+    },
+    "concept-universal-approximation": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-validation-search-overfitting": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-vanishing-gradients": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "H_subset",
+      "gain": [],
+      "layout_before": "machine-learning",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "machine-learning"
+      ],
+      "primary_first": "machine-learning",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-variance": {
+      "additive": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "ordered_hints": [],
+      "primary_first": "mathematics",
+      "replace": [
+        "cross-domain",
+        "data-systems",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "mathematics"
+      ]
+    },
+    "concept-weight-decay": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    },
+    "concept-winners-curse": {
+      "additive": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "equal",
+      "gain": [],
+      "layout_before": "mathematics",
+      "loss": [],
+      "modules": [],
+      "notes": [
+        "machine-learning"
+      ],
+      "ordered_hints": [
+        "mathematics",
+        "machine-learning"
+      ],
+      "primary_first": "mathematics",
+      "replace": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "mathematics",
+        "machine-learning"
+      ]
+    },
+    "concept-xor-problem": {
+      "additive": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "before": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "category": "no_hint",
+      "gain": [],
+      "layout_before": "cross-domain",
+      "loss": [],
+      "modules": [
+        "machine-learning",
+        "mathematics"
+      ],
+      "notes": [
+        "cross-domain",
+        "machine-learning"
+      ],
+      "ordered_hints": [],
+      "primary_first": "machine-learning",
+      "replace": [
+        "cross-domain",
+        "machine-learning",
+        "mathematics"
+      ],
+      "residual": [],
+      "subject_domains": [
+        "machine-learning",
+        "mathematics"
+      ]
+    }
+  },
+  "snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "source_disagreements": 0,
+  "source_keys": 304,
+  "source_pairs": 370,
+  "source_parity": true,
+  "total": 162,
+  "unhinted_moves": 51,
+  "used_topics": 35,
+  "vocabulary": 38
+}

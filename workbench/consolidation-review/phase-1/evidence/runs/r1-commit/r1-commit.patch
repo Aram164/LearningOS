@@ -1,0 +1,114 @@
+From 086eaeb6ff48b82105ebef07d19dc9330ce39b1a Mon Sep 17 00:00:00 2001
+From: Aram Aljanadi <aramaljanadi2003@gmail.com>
+Date: Tue, 22 Dec 2026 02:12:13 +0100
+Subject: [PATCH] test(topics): require unchanged transaction ledgers for
+ replayed and refused calls
+
+Closes finding R1 of the review of 2026-12-22. The witness compared the
+two transaction ledgers through their extracted parts only: the entries
+of the idempotency ledger and the counters of the revision ledger. A
+change anywhere else in either file was not reported.
+
+- A call that commits nothing may append to the trace log and change no
+  other file under `operations/`. Both ledgers stay as they were, byte
+  for byte, and a changed digest of either file is reported.
+- Each ledger is compared as one document. Its entries and its counters
+  are compared as before, with the one change a committed revision may
+  make, and everything else in the document must be equal.
+- The observation keeps the whole parsed document of each ledger, beside
+  the extracted parts that eight existing controls corrupt by name.
+- Five controls cover the two rules, three after a replayed call and two
+  after a committed revision.
+---
+ tests/test_concept_topics_revise.py | 37 ++++++++++++++++++++++++++---
+ 1 file changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/tests/test_concept_topics_revise.py b/tests/test_concept_topics_revise.py
+index 04430dbe..3feeff28 100644
+--- a/tests/test_concept_topics_revise.py
++++ b/tests/test_concept_topics_revise.py
+@@ -790,11 +790,13 @@ def _ni_observe(root: Path) -> dict:
+     assert isinstance(stamp, str) and stamp, "the published manifest carries no generation stamp"
+     operation_files = _ni_tree_digests(operations)
+ 
+-    def ledger(name: str, key: str) -> dict:
++    def ledger(name: str, key: str | None = None) -> dict:
++        """One part of a ledger file, or its whole parsed document when ``key`` is None."""
+         path = operations / name
+         if not path.is_file():
+             return {}
+-        return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get(key) or {}
++        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
++        return document if key is None else document.get(key) or {}
+ 
+     materials = root.parent / "materials"
+     practice_index = root / "knowledge/practice-index.yaml"
+@@ -827,6 +829,9 @@ def _ni_observe(root: Path) -> dict:
+             },
+             "idempotency": ledger("transactions/idempotency.yaml", "entries"),
+             "revisions": ledger("transactions/revisions.yaml", "revisions"),
++            # The whole parsed documents. A ledger may change in one part only.
++            "idempotency_document": ledger("transactions/idempotency.yaml"),
++            "revisions_document": ledger("transactions/revisions.yaml"),
+             "trace_log": (operations / "diagnostics/traces.jsonl").read_bytes(),
+         },
+         "practice": (yaml.safe_load(practice_index.read_text(encoding="utf-8")) or {}).get("items") or [],
+@@ -922,7 +927,10 @@ def _ni_operations_problems(before: dict, after: dict, revision: dict | None) ->
+         problems.append(
+             f"operations/: the revision added {added or 'no file'} instead of exactly its own receipt")
+     changed = [rel for rel in sorted(set(old_files) & set(new_files)) if old_files[rel] != new_files[rel]]
+-    unexpected = [rel for rel in changed if rel not in NI_LEDGERS]
++    # A call that did not commit may append to the trace log. It may change no other file
++    # under `operations/`, so it leaves both ledgers as they were, byte for byte.
++    ledgers = NI_LEDGERS if revision is not None else {NI_TRACE_LOG}
++    unexpected = [rel for rel in changed if rel not in ledgers]
+     if unexpected:
+         problems.append(f"operations/: changed {', '.join(unexpected)}")
+     if not new["trace_log"].startswith(old["trace_log"]):
+@@ -952,6 +960,14 @@ def _ni_operations_problems(before: dict, after: dict, revision: dict | None) ->
+     if not _ni_same(expected, new["revisions"]):
+         problems.append(_ni_part(NI_REVISIONS, expected, new["revisions"]))
+ 
++    # Each ledger is one document. Its entries and its counters are compared above,
++    # with the one change a committed revision may make. Nothing else may differ.
++    for rel, key, part in ((NI_IDEMPOTENCY, "idempotency_document", "entries"),
++                           (NI_REVISIONS, "revisions_document", "revisions")):
++        rests = [{name: value for name, value in side[key].items() if name != part} for side in (old, new)]
++        if not _ni_same(*rests):
++            problems.append(_ni_part(f"{rel}: changed outside {part}", *rests))
++
+     if revision is not None:
+         receipt = new["receipts"].get(revision["receipt_path"]) or {}
+         if (receipt.get("id"), receipt.get("status"), receipt.get("capability")) != (
+@@ -1258,6 +1274,12 @@ def _ni_corruptions(after: dict, revision: dict) -> list[tuple[str, Callable[[di
+          lambda o: o["operations"]["revisions"].__setitem__(
+              NI_REGISTRY, o["operations"]["revisions"][NI_REGISTRY] + 1),
+          [f"{NI_REVISIONS}: /{NI_REGISTRY}"]),
++        ("the idempotency ledger changes outside its entries",
++         lambda o: o["operations"]["idempotency_document"].__setitem__("schema_version", 2),
++         [f"{NI_IDEMPOTENCY}: changed outside entries: /schema_version"]),
++        ("the revision ledger gains a value outside its counters",
++         lambda o: o["operations"]["revisions_document"].__setitem__("unannounced", True),
++         [f"{NI_REVISIONS}: changed outside revisions: /unannounced"]),
+         ("the trace log is rewritten",
+          lambda o: o["operations"].__setitem__(
+              "trace_log", b'{"kind": "span-end"}\n' + o["operations"]["trace_log"]),
+@@ -1348,6 +1370,15 @@ def _ni_replay_corruptions(replayed: dict) -> list[tuple[str, Callable[[dict], N
+         ("an idempotency entry changes without a commit",
+          lambda o: o["operations"]["idempotency"]["ni-seed"].__setitem__("transaction_id", "transaction-other"),
+          [f"{NI_IDEMPOTENCY}: changed the entries ni-seed"]),
++        ("the idempotency ledger is rewritten without a commit",
++         lambda o: o["operations"]["files"].__setitem__(NI_IDEMPOTENCY, "0" * 64),
++         [f"operations/: changed {NI_IDEMPOTENCY}"]),
++        ("the revision ledger is rewritten without a commit",
++         lambda o: o["operations"]["files"].__setitem__(NI_REVISIONS, "0" * 64),
++         [f"operations/: changed {NI_REVISIONS}"]),
++        ("the idempotency ledger changes outside its entries without a commit",
++         lambda o: o["operations"]["idempotency_document"].__setitem__("schema_version", 2),
++         [f"{NI_IDEMPOTENCY}: changed outside entries: /schema_version"]),
+         ("the concept file changes without a commit",
+          lambda o: o["canonical"].__setitem__(NI_CONCEPTS, "0" * 64),
+          [NI_CONCEPTS]),
+-- 
+2.50.1 (Apple Git-155)
+

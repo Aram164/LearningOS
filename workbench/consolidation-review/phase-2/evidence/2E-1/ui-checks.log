@@ -1,0 +1,296 @@
+=== npm run build ===
+
+> learningos-ui@2.0.0 build
+> node build.mjs
+
+build: esbuild bundled 167 modules -> plugin/main.js (4899878 bytes, sha256:cac642eedb5ad9805f2bf2a8e7305ca96026ecce0b279ea6097d870417b946f2)
+build: composed 32 style modules -> plugin/styles.css (293157 bytes, sha256:30b679b689e92b92cca8810491f41ab5e2729a701e2ed9a429bf188c1fa15b97)
+=== npm run check:code ===
+
+> learningos-ui@2.0.0 check:code
+> npm run typecheck && npm run check:source-graph && npm run check:derived-facts && npm run check:parity && npm run test:manifest-store-indexes && npm run test:atlas-graph && npm run test:atlas-boards && npm run test:atlas-evidence && npm run test:claim-evidence && npm run test:material-link && npm run test:library-finder && npm run test:trace-context && npm run test:gateway-subject-differential && npm run test:operations && npm run test:abilities
+
+
+> learningos-ui@2.0.0 typecheck
+> tsc -p tsconfig.json --noEmit
+
+
+> learningos-ui@2.0.0 check:source-graph
+> node scripts/check-source-graph.mjs
+
+Source graph OK: 179 TypeScript source modules reachable; 0 dependency cycles; 0 disallowed view imports; 0 disallowed Node builtin imports.
+
+> learningos-ui@2.0.0 check:derived-facts
+> node scripts/check-derived-facts.mjs
+
+Derived facts guard OK: 0 inline stage counts; 0 status .includes() checks; 26 allowlisted render/view .status comparisons within pinned limits.
+
+> learningos-ui@2.0.0 check:parity
+> node scripts/check-gateway-parity.mjs
+
+parity: Core mirror matches 55 capabilities and 112 CLI commands
+Gateway parity OK: 0 drifts across 20 mocked-porcelain V2 probes, 32 CLI call sites, and 24 response endpoints.
+
+> learningos-ui@2.0.0 test:manifest-store-indexes
+> node tests/test-manifest-store-indexes.js
+
+ManifestStore indexes OK: cached reads preserve filtering, search, and atomic failure semantics.
+
+> learningos-ui@2.0.0 test:atlas-graph
+> node tests/test-atlas-graph.js
+
+Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.
+
+> learningos-ui@2.0.0 test:atlas-boards
+> node tests/test-atlas-boards.js
+
+Atlas boards OK: merge preservation, refusals, controller lane, portal gate, hidden ownership records through the vault adapter.
+
+> learningos-ui@2.0.0 test:atlas-evidence
+> node tests/test-atlas-evidence.js
+
+Atlas evidence OK: params, digest, exact material alias and physical page policy.
+
+> learningos-ui@2.0.0 test:claim-evidence
+> node tests/test-claim-evidence-ui.js
+
+claim evidence UI: ok
+
+> learningos-ui@2.0.0 test:material-link
+> node tests/test-material-link.js
+
+material-link tests passed
+
+> learningos-ui@2.0.0 test:library-finder
+> node tests/test-library-finder.js
+
+library-finder: MaterialTree OK — collation, hidden names and containment
+library-finder: core projection not checked out; real-vault pass SKIPPED
+library-finder: fixture OK — 3 sources across 17 folders
+
+> learningos-ui@2.0.0 test:trace-context
+> node tests/test-trace-context.js
+
+test-trace-context: ok (7 groups)
+
+> learningos-ui@2.0.0 test:gateway-subject-differential
+> node tests/test-gateway-subject-differential.mjs
+
+gateway-subject differential: 10 subjects and 12 refusals match Core
+
+> learningos-ui@2.0.0 test:operations
+> node tests/test-operations.js
+
+test-operations: ok (2 groups)
+
+> learningos-ui@2.0.0 test:abilities
+> node tests/test-abilities-model.js
+
+Abilities model OK: 24 groups (contracts, plane, claims, Review queue, drafts).
+=== npm run contract:check ===
+
+> learningos-ui@2.0.0 contract:check
+> node scripts/check-contract.mjs && node scripts/check-contract-production.mjs && node tests/test-ability-contract-mirror.mjs && node tests/test-compatibility-owner-aliases.mjs && node tests/test-gateway-parity.mjs && node scripts/generate-responses.mjs --check && npm run check:parity
+
+contract: mirror of core v25 verified
+contract: ability-context-v1 query schema mirror verified
+contract: gesture admission verified (18 UI capabilities, 8 of them ui-channel only: ability.candidate.append, claim.review.record, concept.relations.change, learner.ability-observation.append, practice.verification.record, review.apply, review.prepare, unit.map.import; core also admits goal.decision.record, learner.observation.append)
+contract: manifest v25 lock verified (28 top-level keys)
+contract: production validator, types, metadata, and lock match Core schema closure regeneration
+Ability query contract mirror OK: same shape, drift, absence and malformed schema
+Compatibility aliases: Module, Unit and workspace contract admission verified
+parity: Core checkout absent at /var/folders/tx/dcz7b0nn2_n8kv3439vkggc80000gn/T/los-missing-core-m4qbkz; using mirrored contracts/capability-schemas.generated.json
+Gateway parity regression tests: AST payload extraction and strict delivery guards verified
+strict mode: missing type "array" for keyword "minItems" at "https://learningos.local/schema/candidate-source-comparison.schema.json#/properties/comparisons/items/properties/concept_ids/allOf/1" (strictTypes)
+strict mode: missing type "array" for keyword "minItems" at "https://learningos.local/schema/candidate-source-comparison.schema.json#/properties/source_assessments/items/allOf/0/then/properties/evidence" (strictTypes)
+Response contracts match Core: 24 endpoints, 10 resources
+
+> learningos-ui@2.0.0 check:parity
+> node scripts/check-gateway-parity.mjs
+
+parity: Core mirror matches 55 capabilities and 112 CLI commands
+Gateway parity OK: 0 drifts across 20 mocked-porcelain V2 probes, 32 CLI call sites, and 24 response endpoints.
+=== npm run check:parity ===
+
+> learningos-ui@2.0.0 check:parity
+> node scripts/check-gateway-parity.mjs
+
+parity: Core mirror matches 55 capabilities and 112 CLI commands
+Gateway parity OK: 0 drifts across 20 mocked-porcelain V2 probes, 32 CLI call sites, and 24 response endpoints.
+=== check-host-surface ===
+check-host-surface: 178 files clean
+=== check-build ===
+build: deterministic esbuild 167-module bundle sha256:cac642eedb5ad9805f2bf2a8e7305ca96026ecce0b279ea6097d870417b946f2
+build: deterministic 32-module stylesheet sha256:30b679b689e92b92cca8810491f41ab5e2729a701e2ed9a429bf188c1fa15b97
+=== test:atlas-graph ===
+
+> learningos-ui@2.0.0 test:atlas-graph
+> node tests/test-atlas-graph.js
+
+Atlas graph OK: layers, direction, provenance, remainders, cycles, and determinism.
+=== test:atlas-boards ===
+
+> learningos-ui@2.0.0 test:atlas-boards
+> node tests/test-atlas-boards.js
+
+Atlas boards OK: merge preservation, refusals, controller lane, portal gate, hidden ownership records through the vault adapter.
+=== test:manifest-store-indexes ===
+
+> learningos-ui@2.0.0 test:manifest-store-indexes
+> node tests/test-manifest-store-indexes.js
+
+ManifestStore indexes OK: cached reads preserve filtering, search, and atomic failure semantics.
+=== suite=domain-atlas ===
+LearningOS module-first app tests (synthetic fixture only)
+
+Notes & shelves: corpus parity, explicit selection and ordered source placements
+  ok   Notes & shelves keeps the existing route without opening the generated overview
+  ok   shared Atlas choices have the settled order and labels
+  ok   known empty domains and future path buckets stay reachable without inferred aliases
+  ok   full counts describe records while notes and shelves remain separate collections
+  ok   global search exposes matching source shelves while Notes is selected
+  ok   the matching-shelf action opens its full ordered placements without filtering entries
+  ok   row selection opens an explicit inspector without opening the file or pushing history
+  ok   unrecorded authorship remains honest rather than being labelled user writing
+  ok   continuous filtering retains the original field, focus, caret and selected domain
+  ok   mid-string editing keeps the exact caret and selection
+  ok   selected notes stay inspectable when outside the current search, with honest scope
+  ok   clearing search restores all rows and explicit provenance disclosure attention
+  ok   zero matches preserve the domain and selected record without stale result rows
+  ok   matches in another domain are named, with a one-step way there (NTS-01)
+  ok   one open action per note on screen: the selected note opens from its details (NTS-02)
+  ok   clearing the inspector returns keyboard focus to its retained note row
+  ok   domain arrow navigation changes focus without selecting or writing
+  ok   native activation retains focus on the replacement domain and clears foreign note attention
+  ok   future domains expose their complete note and role
+  ok   Open note follows the authored path through the resource adapter
+  ok   explicit linked concepts open their existing concept route
+  ok   returning to Notes & shelves restores its record attention independently of the concept route
+  ok   Source shelves preserves repeated placements in authored order with distinct counts
+  ok   Why this source discloses rationale for the exact repeated placement
+  ok   Open shelf uses the existing catalogue destination
+  ok   entry source navigation uses the existing source destination
+  ok   All source folders opens the complete folder browser rather than a flat source list
+  ok   source folders use actual thematic-group route prefixes
+  ok   sources without a valid thematic group stay reachable through Unfiled
+  ok   All sources opens the complete collection
+  ok   generated text overview remains reachable through tools
+  ok   Concepts retains the prerequisite route
+  ok   Abilities opens its existing route
+  ok   browsing, filtering and attention issue zero Gateway writes
+  ok   every projected role and authorship, including external and absent, is selectable
+  ok   all role × authorship filter intersections preserve exact corpus ids
+  ok   stable full-title order in mathematics
+  ok   stable full-title order in machine-learning
+  ok   stable full-title order in systems
+  ok   stable full-title order in data-systems
+  ok   stable full-title order in algorithms
+  ok   stable full-title order in programming
+  ok   stable full-title order in cross-domain
+  ok   stable full-title order in future-domain
+  ok   stable full-title order in future-research
+  ok   complete browse-all reach has exact corpus id/count parity without duplicates
+  ok   long titles remain intact and zero linked concepts are explicit
+  ok   resolved analysis sources remain openable even when direct note sources are empty
+  ok   recorded evidence presents its exact type and reference legibly
+  ok   the recorded analysis source action follows the actual source detail route
+  ok   many explicitly linked concepts remain fully reachable without a silent remainder
+  ok   unavailable direct and analysis sources preserve exact ids without broken actions
+  ok   large source shelves initially disclose an honest bounded entry count
+  ok   Show all keeps every authored entry index, duplicate source, group and rationale
+  ok   all catalogues and topic packs retain exact shelf id/count parity across domains
+  ok   large corpus browsing remains read only
+  ok   empty knowledge retains every known domain and source reach with honest emptiness
+  ok   unavailable projections show no stale counts and keep Atlas choices reachable
+  ok   missing required note roles still fail closed at the manifest boundary
+
+Notes & shelves: the published bucket wins over the path
+  ok   a note whose path disagrees with its published bucket appears in the published domain only
+
+Notes & shelves: a promoted note names the reading card it came from
+  ok   the promotion is advertised as the exact card version and stored record it came from
+  ok   the material analysis block keeps its observation facts beside the origin
+  ok   reading a promoted note writes nothing
+  [timing] domain-atlas: 121ms
+
+all tests passed
+=== suite=study-desk-notes-view ===
+LearningOS module-first app tests (synthetic fixture only)
+
+Phase D (D9): Study Desk writing-first Notes & shelves, safe grouping, and concept search
+  ok   My working notes section renders first with user notes
+  ok   mixed, operator-draft, and prefix-only notes stay visible under All (nothing hidden)
+  ok   two separate L06 courses form two independent collapsed groups (never merged by L06 prefix)
+  ok   expanding L06 group reveals fragments in numeric page order and retains focus on group header
+  ok   Back from concept restores the opened fragment group and selected note
+  ok   collapsing group hides its children again
+  ok   N1: searching "Chebyshev" auto-reveals the title-matching L06 fragment BEFORE a user note matching only in summary metadata
+  ok   searching "Riemann" matches both concept-linked notes and shows Matched via Riemann integral
+  ok   searching concept alias "Riemannsches" also finds both linked notes via Riemann integral
+  ok   Mine quick shortcut filters to user-authored working notes only
+  ok   toggling Mine off restores all notes including mixed and operator drafts
+  ok   writing-first preview leads with title, status, Open in Obsidian, and excerpt while Details starts closed
+  ok   selected row shows Previewing affordance without duplicate Open note; unselected row has Open note
+  ok   Open in Obsidian opens the authored markdown note via vault adapter
+  ok   browsing, grouping, searching, and previewing Notes & shelves writes nothing to Core
+  [timing] study-desk-notes-view: 89ms
+
+all tests passed
+=== suite=atlas-browser ===
+LearningOS module-first app tests (synthetic fixture only)
+
+Atlas Library-style browsing: aliases, ungrouped reach and return paths
+  ok   domain overview exposes complete browsing and an explicit ungrouped destination
+  ok   the complete domain inventory retains Programming alongside Not yet grouped
+  ok   browsing membership is the union of published buckets: the concept is reachable from both domains
+  ok   only published nested folders become subdomains
+  ok   a nested browse path keeps the exact explicitly linked concept identity
+  ok   title selection previews without navigating to or mutating the graph
+  ok   opening the concept retains browse breadcrumbs and all authored prerequisites as text
+  ok   selecting a connection inspects it without moving the exploration centre or changing history
+  ok   inspection moves keyboard focus to the inspector heading
+  ok   closing the connection restores the concept inspection and returns focus to the row
+  ok   a related-ideas view explains the prerequisite context when associations are absent
+  ok   learning path explains complete prerequisite order and offers no misleading depth control
+  ok   Back to concepts restores the same domain, subdomain and concept list
+  ok   the same concept is reachable through another explicit note folder
+  ok   concepts without note links stay reachable, without a guessed classification
+  ok   explicit full browsing clears folder scope and exposes every projected identity
+  ok   preview selection preserves the list scroll and keyboard attention in its own pane
+  ok   full search includes unassigned concepts by their actual title
+  ok   clearing search restores exact browse parity
+  ok   empty results name the active query while keeping the full inventory visible
+  ok   the empty result has no second reset: the search field is the one way to clear the search (ATL-02)
+  ok   clearing the search field recovers the full Atlas inventory from an empty result
+  ok   depth 1 offers a concept expansion when depth 2 reveals another prerequisite
+  ok   depth 2 includes the further prerequisite and has no further action
+  ok   depth 2 names the concept beyond it in a Beyond depth 2 disclosure
+  ok   no depth-3 control is offered at depth 2
+  ok   opening the Beyond depth 2 disclosure flips remainderOpen
+  ok   a named beyond-depth concept navigates to that concept
+  ok   depth 1 offers no further action when there is no depth remainder
+  ok   the compact picker offers Recently visited and every rail choice exposes its state
+  ok   selecting Recently visited renders its heading and synchronizes both controls
+  ok   the compact picker still switches from recents to a domain
+  ok   the rail enters the same recents state as the compact picker
+  ok   all preview, browse, map and return actions are read only
+
+Atlas audit: search reaches its result, the map leads, and Back is exact
+  ok   filters are one labelled group after the results, not nine controls before them (ATL-01, ATL-03)
+  ok   Enter in the search moves to the first result in one key (ATL-03)
+  ok   the map action is named for what it opens (ATL-02)
+  ok   opening a map focuses its heading and names the results Back returns to (ATL-04)
+  ok   the native tab names the concept, so two Atlas tabs differ (PRA-06)
+  ok   the concept heading carries jump links to definition, sources and practice (ATL-05)
+  ok   a concept with no definition names its linked reference note as the next read, inventing none (ATL-06)
+  ok   sources name each unit once, the most specific first, with its stages beneath (ATL-07)
+  ok   Back restores the search and lands on the exact control that opened the map (ATL-04)
+  ok   Atlas search with active connection filters does not repeat concept rows below Concept results
+  ok   the audited Atlas paths write nothing
+  ok   LG-02: the registry description is the definition and its domain hints are named
+  ok   LG-02: description evidence is the pinned quote, with a way to open its source
+  ok   LG-02: a deprecated endpoint is named as retired, with the registry replacement
+  ok   LG-02: reading the projection writes nothing
+  [timing] atlas-browser: 79ms
+
+all tests passed

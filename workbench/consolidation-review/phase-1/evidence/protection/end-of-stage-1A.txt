@@ -1,0 +1,6 @@
+Marker-file check at the end of Stage 1A, 2026-12-22 01:45:30 CET
+command: find <baseline side> -type f -newer /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER | wc -l
+repository: 0 regular files newer than the marker; status []; HEAD 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+obsidian-ui: 0 regular files newer than the marker; status []; HEAD 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+candidate core: 4b67b859ae09b76c4d728ab533e350a3bf48ba8a status []
+candidate ui:   91b8ff80fdbdce21cd517fc1bfafa4de3ce46645 status []

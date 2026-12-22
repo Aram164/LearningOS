@@ -1,0 +1,27 @@
+== 0. the worktree is on the candidate branch, at WITNESS, with one file changed ==
+ok: HEAD 4b67b859ae09b76c4d728ab533e350a3bf48ba8a, one file changed
+34	3	tests/test_concept_topics_revise.py
+== 1. stage the one file ==
+staged before: []
+staged now:    [tests/test_concept_topics_revise.py ]
+== 2. commit; the hooks run ==
+commit exit 0
+W TRANSACTION-DELIVERY-UNVERIFIED: idempotency row 'ai-delivery-sad-l03-pilot3-apply-001': delegated authority is unverified because the approved delivery bundle is absent [operations/transactions/idempotency.yaml]
+W TRANSACTION-DELIVERY-UNVERIFIED: idempotency row 'ai-delivery-sad-l04-pilot-apply-001': delegated authority is unverified because the approved delivery bundle is absent [operations/transactions/idempotency.yaml]
+W WS-NEGLECT: workspace 'workspace-aml-exam-prep' untouched for 63 days (per Git)
+W WS-NEGLECT: workspace 'workspace-bs-foundations' untouched for 48 days (per Git)
+W WS-NEGLECT: workspace 'workspace-m2-exam-prep' untouched for 48 days (per Git)
+W ANGLE-REVIEW-UNVERIFIED: study map 'study-map-m2-sad-exam-prep' stage 'stage-m2-sad-s12-probabilistic-learning' has an angle review for route-427abe0fd724b6323bd2bf36 whose evidence bytes are not on this machine — re-run with the materials tree mounted to verify it [curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-exam-prep/study-map.yaml]
+W ANGLE-REVIEW-UNVERIFIED: study map 'study-map-m2-sad-l15' stage 'stage-sad-l15-training' has an angle review for route-53e4963eac07776c8fbfef06 whose evidence bytes are not on this machine — re-run with the materials tree mounted to verify it [curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-l15/study-map.yaml]
+W MATERIALS-OFFLINE: materials tree not mounted at /private/tmp/los-consolidation-2026-12-21/materials — 1543 inventoried file(s) unverified this run (the manifest still records what belongs there) [records/materials-manifest.yaml]
+W HYGIENE-VIEWS: generated/ views absent — run `make views` (they are disposable, but the human-fallback path depends on them)
+0 error(s), 24 warning(s) — OK (2.3s); warning list: generated/reports/validation-report.md
+[consolidation/knowledge-centric 086eaeb6] test(topics): require unchanged transaction ledgers for replayed and refused calls
+ 1 file changed, 34 insertions(+), 3 deletions(-)
+== 3. the line of commits ==
+R1_COMMIT 086eaeb6ff48b82105ebef07d19dc9330ce39b1a
+branch consolidation/knowledge-centric  parent 4b67b859ae09b76c4d728ab533e350a3bf48ba8a  files 2
+34	3	tests/test_concept_topics_revise.py
+Aram Aljanadi
+test(topics): require unchanged transaction ledgers for replayed and refused calls
+worktree status after the commit hooks: []

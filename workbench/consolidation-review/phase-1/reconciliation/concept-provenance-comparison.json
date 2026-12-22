@@ -1,0 +1,50 @@
+{
+ "runs": {
+  "baseline": {
+   "root": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+   "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "learning_os_package": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+   "working_directory": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository"
+  },
+  "candidate": {
+   "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "learning_os_package": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "working_directory": "/private/tmp/los-consolidation-2026-12-21/repository"
+  }
+ },
+ "concepts_compared": 162,
+ "concepts_identical": true,
+ "figures_identical": true,
+ "figure_checks_all_match": {
+  "baseline": true,
+  "candidate": true
+ },
+ "run_keys_that_differ": [
+  "checked_at_utc",
+  "learning_os_package",
+  "revision",
+  "root",
+  "working_directory"
+ ],
+ "run_keys_allowed_to_differ": [
+  "checked_at_utc",
+  "learning_os_package",
+  "revision",
+  "root",
+  "working_directory"
+ ],
+ "snapshot_id": {
+  "baseline": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "candidate": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36"
+ },
+ "manifest_sha256": {
+  "baseline": "9d2550e1795c4d6a3ab1f504669b7f4f6026a44ff18b3f70b342387169a95b0f",
+  "candidate": "fe1ebf680a5d580c23e8e97b7aa1a36215796830c1ea140e2e2ed3c8af461f67"
+ },
+ "concept_records_sha256": {
+  "baseline": "1cf79013bfe0843aa510ce415fbad0d3768cdd3d9e535ab225ffa824b5cf8171",
+  "candidate": "1cf79013bfe0843aa510ce415fbad0d3768cdd3d9e535ab225ffa824b5cf8171"
+ },
+ "verdict": "OK"
+}

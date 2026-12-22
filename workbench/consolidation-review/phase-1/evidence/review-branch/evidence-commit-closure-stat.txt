@@ -1,0 +1,51 @@
+ .../previous-comparator/SHA256SUMS                 |   2 +
+ .../previous-comparator/diff_outputs.py            | 220 +++++++++++
+ .../previous-comparator/diff_outputs_controls.py   | 254 +++++++++++++
+ .../phase-0/tools/diff_outputs.py                  | 353 ++++++++++++++---
+ .../phase-0/tools/diff_outputs_controls.py         | 102 ++++-
+ workbench/consolidation-review/phase-1/REPORT.md   |  47 ++-
+ workbench/consolidation-review/phase-1/REVIEW.md   |  24 +-
+ .../protection/baseline-readonly-proof.txt         |  21 ++
+ .../phase-1/evidence/protection/final-state.txt    |  29 ++
+ .../evidence/protection/worktrees-core-after.txt   |  10 +
+ .../evidence/protection/worktrees-ui-after.txt     |   9 +
+ .../review-branch/candidate-diff-names.txt         |   3 +
+ .../phase-1/evidence/review-branch/checkout.log    |   3 +
+ .../evidence/review-branch/copied-files.txt        | 298 +++++++++++++++
+ .../review-branch/evidence-commit-stat.txt         | 299 +++++++++++++++
+ .../evidence/review-branch/evidence-commit.log     | 317 ++++++++++++++++
+ .../evidence/review-branch/evidence-commit.txt     |   2 +
+ .../phase-1/evidence/review-branch/git-add.log     |   0
+ .../evidence/review-branch/ignored-files.txt       |   0
+ .../phase-1/evidence/review-branch/lineage.txt     |   8 +
+ .../evidence/review-branch/marker-commit.log       |  18 +
+ .../evidence/review-branch/marker-commit.txt       |   2 +
+ .../evidence/review-branch/newest-runs-final.json  |   1 +
+ .../evidence/review-branch/newest-runs-first.json  |   1 +
+ .../phase-1/evidence/review-branch/no-ci-final.txt |   5 +
+ .../phase-1/evidence/review-branch/no-ci-first.txt |   5 +
+ .../phase-1/evidence/review-branch/push.log        |   3 +
+ .../review-branch/remote-branch-before.txt         |   1 +
+ .../review-branch/remote-branch-final.json         |   1 +
+ .../review-branch/remote-branch-first.json         |   1 +
+ .../evidence/review-branch/review-branch-push.txt  |  16 +
+ .../review-branch/runs-for-commit-final.json       |   1 +
+ .../review-branch/runs-for-commit-first.json       |   1 +
+ .../review-branch/runs-on-branch-final.json        |   1 +
+ .../review-branch/runs-on-branch-first.json        |   1 +
+ .../review-branch/staged-files-before-force.txt    | 298 +++++++++++++++
+ .../evidence/review-branch/staged-files.txt        | 298 +++++++++++++++
+ .../evidence/review-branch/staged-vs-copied.diff   |   0
+ .../run-scripts/p1_review_branch_ff_push.sh        | 136 +++++++
+ .../review-closure-evidence-message.txt            |  13 +
+ .../run-scripts/review-closure-marker-message.txt  |   8 +
+ .../phase-1/evidence/runs/diff-r1-structural/a.log |   0
+ .../runs/diff-r1-structural/a/identity.json        |   9 +
+ .../runs/diff-r1-structural/a/inventory.json       | 351 +++++++++++++++++
+ .../phase-1/evidence/runs/diff-r1-structural/b.log |   0
+ .../runs/diff-r1-structural/b/identity.json        |   9 +
+ .../runs/diff-r1-structural/b/inventory.json       | 351 +++++++++++++++++
+ .../diff-r1-structural/diff-outputs-controls.json  | 418 +++++++++++++++++++++
+ .../evidence/runs/diff-r1-structural/diff.json     |  73 ++++
+ .../evidence/runs/diff-r1-structural/run.log       |   1 +
+ 50 files changed, 3942 insertions(+), 82 deletions(-)

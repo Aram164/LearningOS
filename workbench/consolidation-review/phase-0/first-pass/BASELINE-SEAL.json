@@ -1,0 +1,123 @@
+{
+ "schema": "architecture-consolidation/baseline-seal/1",
+ "phase": 0,
+ "campaign": "LearningOS architecture consolidation",
+ "written_by": "the implementing session",
+ "standing": "A proposal, not an approval. A different session reviews the evidence and the conductor admits Phase 1. The implementing session does not approve its own seal.",
+ "baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+  "canonical_snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+  "candidate_branch": "consolidation/knowledge-centric",
+  "candidate_tip": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07"
+ },
+ "allowed_statuses": [
+  "PASS",
+  "INHERITED",
+  "BLOCKED",
+  "NOT_RUN"
+ ],
+ "status_keys": {
+  "identity": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/protection/baseline-identity.json",
+    "evidence/protection/final-state.txt",
+    "evidence/protection/baseline-readonly-proof.txt"
+   ],
+   "reason": "Fourteen protected values were measured at the start and again at the end of Phase 0 and equal the expected ones: both origin/main revisions, both live HEADs, both baseline worktrees clean and at the pinned revisions, the canonical snapshot, four installed learningos-ui digests and the installed agentic-copilot digest."
+  },
+  "core_qualification": {
+   "status": "INHERITED",
+   "evidence": [
+    "evidence/qualification/hosted/run-50737461631.json",
+    "evidence/qualification/push-run-50805002579.json",
+    "evidence/qualification/scheduled-run-50819658847.json",
+    "evidence/qualification/scheduled-run-50819658847-jobs.json"
+   ],
+   "reason": "The hosted validate run 50737461631 at 86124cfe succeeded on attempt 1 and was not repeated; a later push-triggered validate on main, 50805002579, succeeded too, and a scheduled one, 50819658847, failed only in its weekly online link audit, with the other eleven jobs green."
+  },
+  "ui_qualification": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/qualification/hosted/ui-ci-provenance/resolved-core.json",
+    "evidence/qualification/hosted/download-digests.json",
+    "evidence/qualification/hosted/run-50737455784.json"
+   ],
+   "reason": "The downloaded ui-ci-provenance artifact, sha256 21a7cec6eab7749b, pins Core 86124cfe and UI 91b8ff80; the hosted UI run 50737455784 succeeded on attempt 1."
+  },
+  "pair_receipt": {
+   "status": "INHERITED",
+   "evidence": [
+    "../../2026-12-21-architecture-consolidation-review/evidence/hosted.json"
+   ],
+   "reason": "The release-pair receipt of run 50737472704 was verified by the first review, core and UI revisions, attempt and shipped asset digests, and was not downloaded again."
+  },
+  "shard_completeness": {
+   "status": "INHERITED",
+   "evidence": [
+    "evidence/qualification/archive-verification.json",
+    "evidence/qualification/skip-register.json",
+    "evidence/qualification/hosted/download-digests.json",
+    "../../2026-12-21-final-consolidation/evidence/final-ci-audit.json"
+   ],
+   "reason": "The hosted gate jobs proved on Linux that the shards are exactly the suite, and I did not repeat that; locally the nine downloaded archives match the first review's digests and counts, 12,153 cases with none failed and 44 skipped, all 277 assigned test files are present, and the four mandatory witness families ran without a skip."
+  },
+  "projection_determinism": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/determinism/diff-outputs/determinism/diff.json",
+    "evidence/determinism/compare-world-results.json",
+    "evidence/determinism/pytest-test_arch_world.log",
+    "benchmarks/core.json"
+   ],
+   "reason": "Two fresh processes built the same tree to 349 identical files; the repository comparator reports identity for a revision against itself and for the pinned revision against the witness commit; five benchmark samples built the same outputs; tests/test_arch_world.py passed 12 cases with 1 skipped."
+  },
+  "witness_commit_sha": {
+   "status": "PASS",
+   "evidence": [
+    "evidence/witness/witness-commit.txt",
+    "evidence/witness/witness-commit.patch",
+    "evidence/witness/witness-commit.bundle",
+    "evidence/witness/pytest-before.log",
+    "evidence/witness/pytest-after.log",
+    "evidence/witness/negative-control.txt"
+   ],
+   "reason": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07 adds six cases to tests/test_concept_topics_revise.py; the file passes 16 cases on this machine, the negative control names every corruption, and the commit is exported as a patch and a bundle; it has not run on hosted CI, by design."
+  },
+  "private_material_scope": {
+   "status": "PASS",
+   "scope": "FIXTURES_ONLY",
+   "evidence": [
+    "worlds/synthetic-rich/data-digest.json",
+    "evidence/determinism/diff-outputs/baseline-vs-candidate/a_inventory.json",
+    "evidence/protection/baseline-identity.json"
+   ],
+   "reason": "The only captured world is a synthetic fixture; the evidence about the tracked academic data holds digests and no file bodies, the generated bodies were deleted, and nothing left this machine except code on the review branch."
+  }
+ },
+ "other_results": {
+  "core_static_gates": "Eight gates passed in the candidate Core worktree at the clean baseline revision, before the witness commit (evidence/static-gates/). The per-process audit did not exist yet.",
+  "ui_static_gates": "check-host-surface.mjs passed in the candidate UI worktree (178 files clean). check:code, contract:check and check:parity are NOT_RUN there: they need packages that are not installed, and Phase 0 installs nothing. Their result is inherited from hosted UI run 50737455784.",
+  "benchmarks": "Measured for the five operations; see benchmarks/README.md. Planning-archive rows B01 to B18 are UNMEASURED.",
+  "inventory": "Three tiers written to inventory/. The UI application surface was not emitted by its script, which needs a package; the committed source it reads is cited instead."
+ },
+ "review_branch": {
+  "repository": "Aram164/LearningOS",
+  "branch": "review/knowledge-centric",
+  "pushed_commit": "40c5abc56deba2c2e7df9c4cd106218e87f96d5e",
+  "pushed_commit_is": "an empty marker commit on top of the candidate tip; its message contains [skip ci]",
+  "pushed_at_utc": "2026-12-21T23:14:15Z",
+  "workflow_runs_started": 0,
+  "evidence": [
+   "evidence/review-branch/review-branch-push.txt",
+   "evidence/review-branch/no-ci-first.txt",
+   "evidence/review-branch/no-ci-final.txt"
+  ]
+ },
+ "open_points_for_the_reviewer": [
+  "Confirm, change or reject revision 2 of verification/equivalence-policy.json: whether a source_revision that equals the side's own commit, and the manifest digest derived from it, may be explained when two commits are compared (REVIEW.md, question 1).",
+  "UI-POP-3, relation-editor.ts:275-280, is recorded from reading the code and has not been reproduced (REVIEW.md, question 2)."
+ ],
+ "sealed_at": "2026-12-22T00:17:09+01:00"
+}

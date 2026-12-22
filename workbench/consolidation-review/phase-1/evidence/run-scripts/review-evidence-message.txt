@@ -1,0 +1,14 @@
+review: evidence of Phase 0 and Phase 1 of the consolidation campaign
+
+Adds the review evidence of Phase 0 and Phase 1 under
+workbench/consolidation-review/: the reports, the seals, the tools and policy
+of the comparison, the benchmark records, the protection records and the
+witness runs.
+
+Phase 0 evidence is under workbench/consolidation-review/phase-0/ and Phase 1
+evidence under workbench/consolidation-review/phase-1/. The candidate branch
+consolidation/knowledge-centric is unchanged; this commit is only on the
+detached review line. workbench/ is the directory that the tree contract
+declares for published review documents and execution evidence; the original
+handoff named consolidation-review/ at the root, and Aram authorized this
+publication path on 2026-12-22.

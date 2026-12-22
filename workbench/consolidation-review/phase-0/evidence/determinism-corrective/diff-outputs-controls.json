@@ -1,0 +1,223 @@
+{
+ "summary": {
+  "controls": 19,
+  "as_expected": 19,
+  "verdict": "EVERY CONTROL AS EXPECTED"
+ },
+ "controls": [
+  {
+   "control": "two commits: only the revisions and the digests that follow from them differ",
+   "exit": 0,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "a source revision is not the commit of its own side",
+   "exit": 1,
+   "explained": [],
+   "not_explained": [
+    "manifest.identity.json/manifest_sha256",
+    "manifest.json/_generated/source_revision"
+   ],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "another value of _generated differs, with the identity file repinned so that only the rules decide",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision"
+   ],
+   "not_explained": [
+    "manifest.identity.json/manifest_sha256",
+    "manifest.json/_generated/generator"
+   ],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "the identity file carries a digest that is not the digest of its manifest",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision"
+   ],
+   "not_explained": [
+    "manifest.identity.json/manifest_sha256"
+   ],
+   "identity_not_verified_for": [
+    "side b: manifest.identity.json does not carry the digest of the manifest built by side b"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "the identity file names another snapshot than its manifest",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [
+    "manifest.identity.json/snapshot_id"
+   ],
+   "identity_not_verified_for": [
+    "side b: manifest.identity.json does not name the snapshot of the manifest built by side b"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "the operations digest in the identity file differs",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [
+    "manifest.identity.json/operations_digest"
+   ],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "the built date in the identity file differs",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [
+    "manifest.identity.json/built_date"
+   ],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "a runtime digest differs from what its side recomputed",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [
+    "manifest.identity.json/runtime_digest"
+   ],
+   "identity_not_verified_for": [
+    "side b: runtime_digest in manifest.identity.json is not what side b recomputed"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "the code identity differs and equals what each side recomputed",
+   "exit": 0,
+   "explained": [
+    "/_generated/source_revision",
+    "/code_identity",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "the text of an output differs",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "one side has a file the other lacks",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "one side lacks a file the other has",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [],
+   "as_expected": true
+  },
+  {
+   "control": "both identity files carry the same code identity, and it is not what either side recomputed",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [
+    "side a: code_identity in manifest.identity.json is not what side a recomputed",
+    "side b: code_identity in manifest.identity.json is not what side b recomputed"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "a body was replaced after its side was built and the inventory still names the old digest",
+   "exit": 1,
+   "refused_with": "a body on disk does not have the digest that its side's process recorded; refusing to compare",
+   "report_left_behind": false,
+   "as_expected": true
+  },
+  {
+   "control": "the side record lacks a recomputed code identity, so nothing can vouch for the file",
+   "exit": 1,
+   "explained": [
+    "/_generated/source_revision",
+    "/manifest_sha256"
+   ],
+   "not_explained": [],
+   "identity_not_verified_for": [
+    "side a: code_identity in manifest.identity.json is not what side a recomputed",
+    "side b: code_identity in manifest.identity.json is not what side b recomputed"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "a file is on disk that the inventory of its side does not name",
+   "exit": 1,
+   "refused_with": "side b: the files on disk do not match the inventory of its process: ['extra.md']",
+   "report_left_behind": false,
+   "as_expected": true
+  },
+  {
+   "control": "the inventory names a file that is not on disk",
+   "exit": 1,
+   "refused_with": "side b: the files on disk do not match the inventory of its process: ['ghost.md']",
+   "report_left_behind": false,
+   "as_expected": true
+  },
+  {
+   "control": "the same outputs under a policy without rules block",
+   "exit": 1,
+   "not_explained": [
+    "manifest.identity.json/manifest_sha256",
+    "manifest.json/_generated/source_revision"
+   ],
+   "as_expected": true
+  },
+  {
+   "control": "a policy names a rule the tool does not implement",
+   "exit": 1,
+   "message": "the policy names rules this tool does not implement: ['ignore_everything']",
+   "as_expected": true
+  }
+ ]
+}

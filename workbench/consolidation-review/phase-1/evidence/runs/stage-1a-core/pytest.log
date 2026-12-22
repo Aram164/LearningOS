@@ -1,0 +1,8 @@
+....                                                                     [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_thematic_navigation_projection.py::test_manifest_projects_stable_thematic_navigation_metadata
+PASSED tests/test_thematic_navigation_projection.py::test_topic_packs_are_distinct_ordered_records_with_explicit_purpose
+PASSED tests/test_thematic_navigation_projection.py::test_validator_rejects_unknown_thematic_group_references
+PASSED tests/test_thematic_navigation_projection.py::test_real_repository_navigation_projection_is_complete
+4 passed in 3.53s

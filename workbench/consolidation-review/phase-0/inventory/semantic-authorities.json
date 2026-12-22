@@ -1,0 +1,1594 @@
+{
+ "schema": "architecture-consolidation/semantic-authorities/1",
+ "method": "Definitions come from the Python syntax tree of tools/. Every other site is a line of text that names the symbol. UI exports come from a regular expression over `export` declarations. Hosted status is per test file, from the nine Linux JUnit files of run 50737472704 at 86124cfe. The new witness cases ran on this machine only.",
+ "trees": {
+  "core": {
+   "path": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "head": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "content": "86124cfe plus the witness commit, which changes one test file. Production code equals 86124cfe.",
+   "files_read": {
+    "production": 341,
+    "tests": 301
+   }
+  },
+  "ui": {
+   "path": "/private/tmp/los-consolidation-2026-12-21/obsidian-ui",
+   "head": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+   "files_read": {
+    "production": 178,
+    "tests": 35
+   }
+  }
+ },
+ "tier_1_campaign_critical": [
+  {
+   "id": "T1-1",
+   "rule": "Prerequisite relation vocabulary and which relation rows are active",
+   "invariants": [
+    "KN-04 historical relation evidence"
+   ],
+   "core": [
+    {
+     "symbol": "PREREQUISITE_RELATIONS",
+     "pattern": "\\bPREREQUISITE_RELATIONS\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/domain/vocabulary.py",
+       "module": "learning_os.domain.vocabulary",
+       "line": 71,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [
+      "tools/learning_os/derive/validation/registries.py:14"
+     ],
+     "production_uses": [
+      "tools/learning_os/derive/validation/registries.py:16",
+      "tools/learning_os/derive/validation/registries.py:156",
+      "tools/learning_os/domain/vocabulary.py:71"
+     ],
+     "test_uses": []
+    },
+    {
+     "symbol": "PREREQ_TYPES",
+     "pattern": "\\bPREREQ_TYPES\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/derive/projection/concepts.py",
+       "module": "learning_os.derive.projection.concepts",
+       "line": 216,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [
+      "tools/learning_os/derive/projection/__init__.py:25",
+      "tools/learning_os/derive/projection/atlas_boards.py:42",
+      "tools/learning_os/derive/projection/canvas.py:8"
+     ],
+     "production_uses": [
+      "tools/learning_os/derive/projection/__init__.py:26",
+      "tools/learning_os/derive/projection/__init__.py:46",
+      "tools/learning_os/derive/projection/atlas_boards.py:42",
+      "tools/learning_os/derive/projection/atlas_boards.py:488",
+      "tools/learning_os/derive/projection/atlas_boards.py:714",
+      "tools/learning_os/derive/projection/atlas_boards.py:737",
+      "tools/learning_os/derive/projection/canvas.py:8",
+      "tools/learning_os/derive/projection/canvas.py:55",
+      "tools/learning_os/derive/projection/canvas.py:80",
+      "tools/learning_os/derive/projection/concepts.py:216",
+      "tools/learning_os/derive/projection/concepts.py:229",
+      "tools/learning_os/derive/projection/concepts.py:340",
+      "tools/learning_os/domain/vocabulary.py:58"
+     ],
+     "test_uses": [
+      "tests/test_atlas_boards.py:462",
+      "tests/test_atlas_boards.py:480",
+      "tests/test_atlas_boards.py:570",
+      "tests/test_atlas_boards.py:576",
+      "tests/test_atlas_boards.py:1179",
+      "tests/test_atlas_boards.py:1530",
+      "tests/test_atlas_boards.py:1607"
+     ]
+    },
+    {
+     "symbol": "is_active",
+     "pattern": "\\bis_active\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/domain/relations.py",
+       "module": "learning_os.domain.relations",
+       "line": 48,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [
+      "tools/learning_os/derive/concept_graph.py:22"
+     ],
+     "production_uses": [
+      "tools/learning_os/derive/concept_graph.py:22",
+      "tools/learning_os/derive/concept_graph.py:141",
+      "tools/learning_os/domain/relations.py:48"
+     ],
+     "test_uses": []
+    }
+   ],
+   "ui": {
+    "pattern": "\\bisActive\\b|\\bis_active\\b",
+    "src": [
+     "src/app/router.ts:587",
+     "src/app/router.ts:601",
+     "src/app/router.ts:629",
+     "src/app/router.ts:649",
+     "src/app/router.ts:681",
+     "src/app/router.ts:687",
+     "src/app/router.ts:705",
+     "src/app/router.ts:781",
+     "src/app/router.ts:794",
+     "src/app/router.ts:821",
+     "src/app/router.ts:824",
+     "src/app/router.ts:856",
+     "src/app/router.ts:881",
+     "src/designs/study-desk/library.ts:126",
+     "src/designs/study-desk/library.ts:131",
+     "src/designs/study-desk/library.ts:134",
+     "src/designs/study-desk/library.ts:136"
+    ],
+    "tests": []
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/graph.ts",
+     "present": true,
+     "lines": 1258,
+     "exports": [
+      "STRICT_RELATION_TYPES:41",
+      "SEMANTIC_RELATION_TYPES:44",
+      "StrictRelationType:53",
+      "SemanticRelationType:54",
+      "RelationLayer:55",
+      "relationLayer:78",
+      "relationPhrase:85",
+      "AtlasConcept:89",
+      "EvidenceBinding:112",
+      "RelationStatus:120",
+      "EvidenceState:121",
+      "AtlasEdge:123",
+      "AtlasModule:154",
+      "AtlasGraph:164",
+      "AtlasGraphStore:194",
+      "moduleConceptKey:207",
+      "buildAtlasGraph:291",
+      "conceptOf:482",
+      "conceptLabel:488",
+      "canonicalSentence:493",
+      "studyOrderSentence:503",
+      "AtlasProvenance:519",
+      "provenanceOf:524",
+      "evidenceFor:541",
+      "modulesFor:551",
+      "AtlasDirection:563",
+      "AtlasNode:565",
+      "AtlasRemainder:581",
+      "AtlasNeighbourhood:597",
+      "NeighbourhoodOptions:610",
+      "neighbourhood:620",
+      "strictAncestors:809",
+      "findStrictCycle:840",
+      "AtlasPath:896",
+      "strictPath:912",
+      "AtlasBridge:953",
+      "bridges:966",
+      "AtlasDiagnosticKind:979",
+      "AtlasDiagnostic:981",
+      "diagnostics:1030",
+      "AtlasSummary:1146",
+      "summarize:1159",
+      "ALL_RELATION_TYPES:1192",
+      "LayerFilter:1196",
+      "EvidenceFilter:1197",
+      "AtlasFilters:1199",
+      "EMPTY_FILTERS:1205",
+      "filtersActive:1207",
+      "filterRelations:1221",
+      "filterConcepts:1239"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas-map.ts",
+      "src/designs/study-desk/atlas.ts",
+      "src/features/atlas/browser.ts",
+      "src/features/atlas/evidence.ts",
+      "src/features/atlas/inspector.ts",
+      "src/features/atlas/lenses.ts",
+      "src/features/atlas/narrative.ts",
+      "src/features/atlas/ports.ts",
+      "src/features/atlas/questions.ts",
+      "src/features/atlas/relation-editor.ts",
+      "src/features/atlas/shell.ts",
+      "src/features/atlas/text-navigation.ts",
+      "src/features/atlas/topics.ts",
+      "src/views/atlas-view.ts"
+     ]
+    },
+    {
+     "file": "src/features/atlas/relation-editor.ts",
+     "present": true,
+     "lines": 492,
+     "exports": [
+      "RELATION_TYPES:44",
+      "rowOf:55",
+      "draftRow:64",
+      "isDecorated:77",
+      "editedRow:86",
+      "RelationEligibility:93",
+      "relationEligibility:109",
+      "newDraft:124",
+      "editDraft:139",
+      "draftSentence:155",
+      "draftOrder:163",
+      "draftRefusal:173",
+      "renderRelationEditor:320",
+      "renderRemoveConnection:458",
+      "renderEditorUnavailable:485"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas-map.ts",
+      "src/designs/study-desk/atlas.ts",
+      "src/features/atlas/inspector.ts",
+      "src/features/atlas/shell.ts",
+      "src/views/atlas-view.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    },
+    {
+     "file": "tests/test_concept_graph.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 6,
+      "passed": 6
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ],
+   "observation": "The vocabulary is declared twice: once in the domain layer and once in the projection layer."
+  },
+  {
+   "id": "T1-2",
+   "rule": "A concept's ordered topics and which of them is primary",
+   "invariants": [
+    "KN-02 multi-topic",
+    "KN-03 primary order"
+   ],
+   "core": [
+    {
+     "symbol": "concept.topics.revise",
+     "pattern": "concept\\.topics\\.revise",
+     "definitions": [],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/admission.py:173",
+      "tools/learning_os/app/gateway.py:185",
+      "tools/learning_os/app/handlers/atlas.py:1422",
+      "tools/learning_os/app/handlers/atlas.py:1434",
+      "tools/learning_os/app/handlers/atlas.py:1448",
+      "tools/learning_os/app/handlers/atlas.py:1460"
+     ],
+     "test_uses": [
+      "tests/test_arch_request_schemas.py:107",
+      "tests/test_concept_topics_revise.py:1",
+      "tests/test_concept_topics_revise.py:126",
+      "tests/test_concept_topics_revise.py:350",
+      "tests/test_concept_topics_revise.py:374",
+      "tests/test_concept_topics_revise.py:810",
+      "tests/test_concept_topics_revise.py:837",
+      "tests/test_study_broker.py:235",
+      "tests/test_write_payload_clarity.py:561"
+     ]
+    },
+    {
+     "symbol": "concept_topics_revise",
+     "pattern": "\\bconcept_topics_revise\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/app/handlers/atlas.py",
+       "module": "learning_os.app.handlers.atlas",
+       "line": 1423,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/handlers/atlas.py:1423"
+     ],
+     "test_uses": []
+    },
+    {
+     "symbol": "_plan_concept_topics_revise",
+     "pattern": "\\b_plan_concept_topics_revise\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/app/handlers/atlas.py",
+       "module": "learning_os.app.handlers.atlas",
+       "line": 1367,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/handlers/atlas.py:1367",
+      "tools/learning_os/app/handlers/atlas.py:1429"
+     ],
+     "test_uses": []
+    },
+    {
+     "symbol": "project_topics",
+     "pattern": "\\bproject_topics\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/derive/projection/projection/grouping.py",
+       "module": "learning_os.derive.projection.projection.grouping",
+       "line": 64,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [
+      "tools/learning_os/derive/projection/manifest.py:29",
+      "tools/learning_os/derive/projection/projection/__init__.py:15"
+     ],
+     "production_uses": [
+      "tools/learning_os/derive/projection/manifest.py:45",
+      "tools/learning_os/derive/projection/manifest.py:124",
+      "tools/learning_os/derive/projection/projection/__init__.py:18",
+      "tools/learning_os/derive/projection/projection/__init__.py:58",
+      "tools/learning_os/derive/projection/projection/grouping.py:64"
+     ],
+     "test_uses": [
+      "tests/benchmark_projection.py:65"
+     ]
+    }
+   ],
+   "note": "The governed operation is planned and executed in the Atlas handler module. Core holds no named primary-topic symbol; the order of the list is the rule. The UI reads the first entry as primary.",
+   "ui": {
+    "pattern": "topics\\[0\\]|primaryTopic|primary_topic",
+    "src": [
+     "src/designs/study-desk/atlas-concept.ts:153",
+     "src/designs/study-desk/atlas-concept.ts:162",
+     "src/designs/study-desk/atlas-concept.ts:164",
+     "src/designs/study-desk/atlas-concept.ts:166",
+     "src/designs/study-desk/atlas-concept.ts:167",
+     "src/designs/study-desk/atlas-concept.ts:168",
+     "src/designs/study-desk/atlas-concept.ts:176",
+     "src/designs/study-desk/atlas.ts:475",
+     "src/designs/study-desk/atlas.ts:490",
+     "src/designs/study-desk/atlas.ts:493",
+     "src/features/atlas/topics.ts:18"
+    ],
+    "tests": []
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/topics.ts",
+     "present": true,
+     "lines": 293,
+     "exports": [
+      "AtlasTopic:22",
+      "AtlasThematicGroup:31",
+      "AtlasTopicsModel:41",
+      "AtlasTopicSearchHit:53",
+      "AtlasTopicsStore:59",
+      "buildAtlasTopics:78",
+      "searchAtlasConceptsWithTopics:217"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    },
+    {
+     "file": "tests/test_source_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 8,
+      "passed": 8
+     }
+    },
+    {
+     "file": "tests/test_concept_create.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 21,
+      "passed": 21
+     }
+    }
+   ],
+   "new_witness_node_ids": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ]
+  },
+  {
+   "id": "T1-3",
+   "rule": "domain_hints: optional, authored contextual metadata for board membership",
+   "invariants": [
+    "ADR-025 domain-board membership",
+    "UI-03 completeness"
+   ],
+   "core": [
+    {
+     "pattern": "domain_hints",
+     "production_uses": [
+      "tools/learning_os/app/handlers/atlas.py:741",
+      "tools/learning_os/derive/projection/atlas.py:30",
+      "tools/learning_os/derive/projection/atlas.py:196",
+      "tools/learning_os/derive/projection/atlas_boards.py:235",
+      "tools/learning_os/derive/projection/manifest.py:312",
+      "tools/learning_os/derive/projection/projection/records_knowledge.py:155",
+      "tools/learning_os/derive/projection/projection/records_knowledge.py:176",
+      "tools/learning_os/derive/projection/projection/records_knowledge.py:181",
+      "tools/learning_os/derive/validation/registries.py:96"
+     ],
+     "test_uses": [
+      "tests/test_atlas_boards.py:204",
+      "tests/test_atlas_boards.py:212",
+      "tests/test_atlas_boards.py:213",
+      "tests/test_atlas_boards.py:281",
+      "tests/test_atlas_boards.py:282",
+      "tests/test_atlas_boards.py:286",
+      "tests/test_atlas_boards.py:363",
+      "tests/test_atlas_boards.py:364",
+      "tests/test_atlas_boards.py:366",
+      "tests/test_atlas_boards.py:367",
+      "tests/test_atlas_boards.py:433",
+      "tests/test_atlas_boards.py:434",
+      "tests/test_atlas_boards.py:499",
+      "tests/test_atlas_boards.py:698",
+      "tests/test_atlas_boards.py:702",
+      "tests/test_atlas_boards.py:758",
+      "tests/test_atlas_boards.py:760",
+      "tests/test_atlas_boards.py:796",
+      "tests/test_atlas_boards.py:825",
+      "tests/test_atlas_boards.py:1059",
+      "tests/test_atlas_boards.py:1060",
+      "tests/test_atlas_boards.py:1061",
+      "tests/test_atlas_boards.py:1067",
+      "tests/test_atlas_boards.py:1261",
+      "tests/test_concept_create.py:106",
+      "tests/test_concept_create.py:129",
+      "tests/test_concept_create.py:626",
+      "tests/test_projection_fidelity.py:115",
+      "tests/test_projection_fidelity.py:126",
+      "tests/test_validation.py:707",
+      "tests/test_validation.py:714",
+      "tests/test_validation.py:717"
+     ],
+     "production_files": [
+      "tools/learning_os/app/handlers/atlas.py",
+      "tools/learning_os/derive/projection/atlas.py",
+      "tools/learning_os/derive/projection/atlas_boards.py",
+      "tools/learning_os/derive/projection/manifest.py",
+      "tools/learning_os/derive/projection/projection/records_knowledge.py",
+      "tools/learning_os/derive/validation/registries.py"
+     ],
+     "production_files_outside_tests": 6
+    }
+   ],
+   "ui": {
+    "pattern": "domain_hints|domainHints|domain-hints",
+    "src": [
+     "src/contracts/generated/manifest.types.ts:281",
+     "src/features/atlas/inspector.ts:150",
+     "src/features/atlas/inspector.ts:854"
+    ],
+    "tests": [
+     "tests/test-atlas-graph.js:720",
+     "tests/test-atlas-graph.js:727"
+    ]
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/inspector.ts",
+     "present": true,
+     "lines": 923,
+     "exports": [
+      "renderInspector:822",
+      "renderMissingInspector:917"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/features/atlas/shell.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_format_fixtures.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 65,
+      "passed": 65
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ],
+   "note": "The plan counts 6 Core and 2 UI sites. The lists here are every textual use, tests included."
+  },
+  {
+   "id": "T1-4",
+   "rule": "Which domain boards a concept belongs to, and its group on the global board",
+   "invariants": [
+    "ADR-025 domain-board membership"
+   ],
+   "core": [
+    {
+     "symbol": "_concept_domains",
+     "pattern": "\\b_concept_domains\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/derive/projection/atlas_boards.py",
+       "module": "learning_os.derive.projection.atlas_boards",
+       "line": 246,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/derive/projection/atlas_boards.py:246",
+      "tools/learning_os/derive/projection/atlas_boards.py:292"
+     ],
+     "test_uses": [
+      "tests/test_concept_topics_revise.py:22",
+      "tests/test_concept_topics_revise.py:692"
+     ]
+    },
+    {
+     "symbol": "_global_layout_domain",
+     "pattern": "\\b_global_layout_domain\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/derive/projection/atlas_boards.py",
+       "module": "learning_os.derive.projection.atlas_boards",
+       "line": 254,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/derive/projection/atlas_boards.py:254",
+      "tools/learning_os/derive/projection/atlas_boards.py:555"
+     ],
+     "test_uses": [
+      "tests/test_concept_topics_revise.py:23",
+      "tests/test_concept_topics_revise.py:697"
+     ]
+    }
+   ],
+   "ui": {
+    "pattern": "_concept_domains|conceptDomains|globalLayoutDomain|global_layout_domain",
+    "src": [],
+    "tests": []
+   },
+   "witnesses": [
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ],
+   "note": "The new witness asserts on the baseline that a topic revision leaves both unchanged for every concept."
+  },
+  {
+   "id": "T1-5",
+   "rule": "Curriculum membership of a concept and its reverse indexes",
+   "invariants": [
+    "CUR-01 evidence only",
+    "CUR-02 reverse indexes"
+   ],
+   "core": [
+    {
+     "symbol": "module_concept_edges",
+     "pattern": "\\bmodule_concept_edges\\b",
+     "definitions": [],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/handlers/reads.py:1150",
+      "tools/learning_os/derive/projection/manifest.py:283",
+      "tools/learning_os/derive/projection/manifest.py:341",
+      "tools/learning_os/derive/projection/manifest.py:391",
+      "tools/learning_os/derive/projection/manifest.py:401",
+      "tools/learning_os/derive/projection/manifest.py:444",
+      "tools/learning_os/derive/projection/projection/indexes.py:18",
+      "tools/learning_os/derive/projection/projection/indexes.py:35",
+      "tools/learning_os/derive/projection/projection/indexes.py:44"
+     ],
+     "test_uses": [
+      "tests/test_concept_topics_revise.py:895",
+      "tests/test_concept_topics_revise.py:896",
+      "tests/test_concept_topics_revise.py:899",
+      "tests/test_concept_topics_revise.py:900",
+      "tests/test_curriculum_v2.py:3022",
+      "tests/test_curriculum_v2.py:3036",
+      "tests/test_manifest_contract.py:137",
+      "tests/test_manifest_contract.py:146",
+      "tests/test_manifest_contract.py:152",
+      "tests/test_manifest_contract.py:167",
+      "tests/test_manifest_stages.py:66",
+      "tests/test_manifest_stages.py:80",
+      "tests/test_manifest_stages.py:111",
+      "tests/test_module_concept_atlas.py:180",
+      "tests/test_module_concept_atlas.py:187",
+      "tests/test_module_concept_atlas.py:215",
+      "tests/test_related.py:30",
+      "tests/test_related.py:37",
+      "tests/test_related.py:155",
+      "tests/test_related.py:169",
+      "tests/test_related.py:188"
+     ]
+    },
+    {
+     "pattern": "def \\w*(reverse|by_concept|concept_to_module|concept_modules)\\w*",
+     "production_uses": [
+      "tools/learning_os/store/contracts/normative_corpus.py:199"
+     ],
+     "test_uses": []
+    }
+   ],
+   "ui": {
+    "pattern": "module_concept_edges",
+    "src": [
+     "src/contracts/generated/manifest.types.ts:937",
+     "src/manifest-store.ts:452"
+    ],
+    "tests": [
+     "tests/test-runtime-modules.js:680",
+     "tests/test-runtime-modules.js:685",
+     "tests/test-runtime-modules.js:691",
+     "tests/test-runtime-modules.js:696"
+    ]
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/domains.ts",
+     "present": true,
+     "lines": 539,
+     "exports": [
+      "renderAtlasVariants:96",
+      "renderDomains:506"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-notes.ts",
+      "src/features/abilities/plane.ts",
+      "src/features/atlas/shell.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_module_concept_atlas.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 16,
+      "passed": 16
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "T1-6",
+   "rule": "UI Notes and Shelves indexes over domains and notes",
+   "invariants": [
+    "NOTE-01 cross-course fragments distinct",
+    "MAT-01 independent placements"
+   ],
+   "core": [],
+   "ui": {
+    "pattern": "domainIndex|buildDeskDomainIndex",
+    "src": [
+     "src/designs/study-desk/atlas-notes.ts:55",
+     "src/designs/study-desk/atlas-notes.ts:688",
+     "src/features/atlas/domains.ts:47",
+     "src/features/atlas/domains.ts:516"
+    ],
+    "tests": []
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/domains.ts",
+     "present": true,
+     "lines": 539,
+     "exports": [
+      "renderAtlasVariants:96",
+      "renderDomains:506"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-notes.ts",
+      "src/features/abilities/plane.ts",
+      "src/features/atlas/shell.ts"
+     ]
+    },
+    {
+     "file": "src/designs/study-desk/atlas-notes.ts",
+     "present": true,
+     "lines": 991,
+     "exports": [
+      "renderDeskAtlasNotes:679"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas.ts"
+     ]
+    },
+    {
+     "file": "src/features/atlas/notes-organization.ts",
+     "present": true,
+     "lines": 329,
+     "exports": [
+      "NOTE_ROLE_LABELS:20",
+      "NOTE_AUTHOR_LABELS:31",
+      "noteRoleOf:39",
+      "noteAuthorOf:43",
+      "noteRoleLabel:47",
+      "noteAuthorLabel:51",
+      "noteTitle:55",
+      "noteProse:59",
+      "NoteSearchHit:64",
+      "matchNoteWithReasons:85",
+      "NoteFragmentGroup:138",
+      "RankedNoteSearchItem:151",
+      "OrganizedDomainNotes:155",
+      "organizeDomainNotes:229"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-notes.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/dashboard/study-desk-notes-view.js",
+     "present": true,
+     "hosted_run_50737472704": "not a Core test file in the Linux shards"
+    },
+    {
+     "file": "tests/dashboard/study-desk-materials.js",
+     "present": true,
+     "hosted_run_50737472704": "not a Core test file in the Linux shards"
+    }
+   ]
+  },
+  {
+   "id": "T1-7",
+   "rule": "UI concept populations: the live population for browsing and the graph population with history",
+   "invariants": [
+    "UI-03 completeness"
+   ],
+   "core": [],
+   "ui": {
+    "pattern": "liveConcepts|graphConcepts|unassigned|isRetired|retired",
+    "src": [
+     "src/app/interface-design.ts:8",
+     "src/app/interface-design.ts:10",
+     "src/app/interface-design.ts:24",
+     "src/app/interface-design.ts:63",
+     "src/app/palette.ts:13",
+     "src/app/palette.ts:15",
+     "src/app/palette.ts:37",
+     "src/app/unit-note-modal.ts:114",
+     "src/app/unit-note-modal.ts:264",
+     "src/constants.ts:76",
+     "src/constants.ts:89",
+     "src/contracts/ability-context.ts:66",
+     "src/contracts/gateway-v2.ts:142",
+     "src/contracts/generated/manifest.types.ts:454",
+     "src/contracts/generated/responses.types.ts:309",
+     "src/contracts/generated/responses.types.ts:399",
+     "src/contracts/generated/responses.types.ts:835",
+     "src/contracts/generated/responses.types.ts:849",
+     "src/contracts/manifest.ts:135",
+     "src/designs/study-desk/atlas.ts:240",
+     "src/designs/study-desk/atlas.ts:244",
+     "src/designs/study-desk/atlas.ts:245",
+     "src/designs/study-desk/atlas.ts:246",
+     "src/designs/study-desk/atlas.ts:247",
+     "src/designs/study-desk/atlas.ts:248",
+     "src/designs/study-desk/atlas.ts:250",
+     "src/designs/study-desk/atlas.ts:252",
+     "src/designs/study-desk/atlas.ts:253",
+     "src/designs/study-desk/atlas.ts:258",
+     "src/designs/study-desk/atlas.ts:261",
+     "src/designs/study-desk/atlas.ts:262",
+     "src/designs/study-desk/atlas.ts:390",
+     "src/designs/study-desk/atlas.ts:614",
+     "src/designs/study-desk/atlas.ts:615",
+     "src/features/abilities/claims.ts:92",
+     "src/features/abilities/claims.ts:93",
+     "src/features/abilities/detail.ts:180",
+     "src/features/abilities/detail.ts:181",
+     "src/features/abilities/detail.ts:203",
+     "src/features/abilities/detail.ts:208",
+     "src/features/abilities/draft-modals.ts:303",
+     "src/features/atlas/board-merge.ts:493",
+     "src/features/atlas/board-merge.ts:524",
+     "src/features/atlas/board-merge.ts:527",
+     "src/features/atlas/board-merge.ts:546",
+     "src/features/atlas/board-merge.ts:607",
+     "src/features/atlas/board-merge.ts:613",
+     "src/features/atlas/graph.ts:202",
+     "src/features/atlas/inspector.ts:110",
+     "src/features/atlas/inspector.ts:148",
+     "src/features/atlas/inspector.ts:712",
+     "src/features/atlas/inspector.ts:713",
+     "src/features/atlas/inspector.ts:714",
+     "src/features/atlas/topics.ts:16",
+     "src/features/atlas/topics.ts:17",
+     "src/features/atlas/topics.ts:47",
+     "src/features/atlas/topics.ts:104",
+     "src/features/atlas/topics.ts:111",
+     "src/features/atlas/topics.ts:197",
+     "src/features/module/model.ts:557",
+     "src/features/unit/map-import.ts:50",
+     "src/features/unit/map-import.ts:71",
+     "src/features/unit/map-import.ts:72",
+     "src/features/unit/map-import.ts:73",
+     "src/features/unit/map-import.ts:87",
+     "src/features/unit/map-import.ts:89",
+     "src/features/unit/map-import.ts:245",
+     "src/features/unit/map-import.ts:333",
+     "src/features/unit/map-import.ts:334",
+     "src/features/unit/map-import.ts:341",
+     "src/features/unit/map-import.ts:349",
+     "src/features/unit/map-import.ts:353",
+     "src/gateway-client.ts:980",
+     "src/main.ts:1878",
+     "src/manifest-store.ts:375",
+     "src/views/review-view.ts:323"
+    ],
+    "tests": [
+     "tests/gateway-recovery-harness.js:376",
+     "tests/live-writes-harness.js:626",
+     "tests/live-writes-harness.js:627",
+     "tests/live-writes-harness.js:628",
+     "tests/live-writes-harness.js:634",
+     "tests/live-writes-harness.js:638",
+     "tests/live-writes-harness.js:677",
+     "tests/live-writes-harness.js:678",
+     "tests/live-writes-harness.js:679",
+     "tests/live-writes-harness.js:706",
+     "tests/live-writes-harness.js:728",
+     "tests/live-writes-harness.js:767",
+     "tests/live-writes-harness.js:841",
+     "tests/test-abilities-model.js:421",
+     "tests/test-abilities-model.js:422",
+     "tests/test-ai-actions.js:280",
+     "tests/test-atlas-boards.js:44",
+     "tests/test-atlas-boards.js:55",
+     "tests/test-atlas-boards.js:56",
+     "tests/test-atlas-graph.js:716",
+     "tests/test-atlas-graph.js:724",
+     "tests/test-atlas-graph.js:728",
+     "tests/test-ci-policy.mjs:44",
+     "tests/test-manifest-store-indexes.js:33",
+     "tests/test-manifest-store-indexes.js:41",
+     "tests/test-manifest-store-indexes.js:303",
+     "tests/test-manifest-store-indexes.js:332",
+     "tests/test-manifest-store-indexes.js:344",
+     "tests/test-manifest-store-indexes.js:347",
+     "tests/test-response-validation-diff.js:236",
+     "tests/test-response-validation-diff.js:261",
+     "tests/test-response-validation-diff.js:286",
+     "tests/test-response-validation-diff.js:294",
+     "tests/test-response-validation-diff.js:318",
+     "tests/test-response-validation-diff.js:320",
+     "tests/test-runtime-modules.js:1706",
+     "tests/test-runtime-modules.js:1722",
+     "tests/test-runtime-modules.js:2912",
+     "tests/test-runtime-modules.js:3189",
+     "tests/test-runtime-modules.js:4031",
+     "tests/test-runtime-modules.js:4546"
+    ]
+   },
+   "ui_files": [
+    {
+     "file": "src/features/atlas/graph.ts",
+     "present": true,
+     "lines": 1258,
+     "exports": [
+      "STRICT_RELATION_TYPES:41",
+      "SEMANTIC_RELATION_TYPES:44",
+      "StrictRelationType:53",
+      "SemanticRelationType:54",
+      "RelationLayer:55",
+      "relationLayer:78",
+      "relationPhrase:85",
+      "AtlasConcept:89",
+      "EvidenceBinding:112",
+      "RelationStatus:120",
+      "EvidenceState:121",
+      "AtlasEdge:123",
+      "AtlasModule:154",
+      "AtlasGraph:164",
+      "AtlasGraphStore:194",
+      "moduleConceptKey:207",
+      "buildAtlasGraph:291",
+      "conceptOf:482",
+      "conceptLabel:488",
+      "canonicalSentence:493",
+      "studyOrderSentence:503",
+      "AtlasProvenance:519",
+      "provenanceOf:524",
+      "evidenceFor:541",
+      "modulesFor:551",
+      "AtlasDirection:563",
+      "AtlasNode:565",
+      "AtlasRemainder:581",
+      "AtlasNeighbourhood:597",
+      "NeighbourhoodOptions:610",
+      "neighbourhood:620",
+      "strictAncestors:809",
+      "findStrictCycle:840",
+      "AtlasPath:896",
+      "strictPath:912",
+      "AtlasBridge:953",
+      "bridges:966",
+      "AtlasDiagnosticKind:979",
+      "AtlasDiagnostic:981",
+      "diagnostics:1030",
+      "AtlasSummary:1146",
+      "summarize:1159",
+      "ALL_RELATION_TYPES:1192",
+      "LayerFilter:1196",
+      "EvidenceFilter:1197",
+      "AtlasFilters:1199",
+      "EMPTY_FILTERS:1205",
+      "filtersActive:1207",
+      "filterRelations:1221",
+      "filterConcepts:1239"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas-map.ts",
+      "src/designs/study-desk/atlas.ts",
+      "src/features/atlas/browser.ts",
+      "src/features/atlas/evidence.ts",
+      "src/features/atlas/inspector.ts",
+      "src/features/atlas/lenses.ts",
+      "src/features/atlas/narrative.ts",
+      "src/features/atlas/ports.ts",
+      "src/features/atlas/questions.ts",
+      "src/features/atlas/relation-editor.ts",
+      "src/features/atlas/shell.ts",
+      "src/features/atlas/text-navigation.ts",
+      "src/features/atlas/topics.ts",
+      "src/views/atlas-view.ts"
+     ]
+    },
+    {
+     "file": "src/features/atlas/topics.ts",
+     "present": true,
+     "lines": 293,
+     "exports": [
+      "AtlasTopic:22",
+      "AtlasThematicGroup:31",
+      "AtlasTopicsModel:41",
+      "AtlasTopicSearchHit:53",
+      "AtlasTopicsStore:59",
+      "buildAtlasTopics:78",
+      "searchAtlasConceptsWithTopics:217"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas.ts"
+     ]
+    },
+    {
+     "file": "src/designs/study-desk/atlas.ts",
+     "present": true,
+     "lines": 646,
+     "exports": [
+      "renderDeskAtlas:39"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/index.ts",
+      "tests/test-atlas-boards.js"
+     ]
+    },
+    {
+     "file": "src/features/atlas/relation-editor.ts",
+     "present": true,
+     "lines": 492,
+     "exports": [
+      "RELATION_TYPES:44",
+      "rowOf:55",
+      "draftRow:64",
+      "isDecorated:77",
+      "editedRow:86",
+      "RelationEligibility:93",
+      "relationEligibility:109",
+      "newDraft:124",
+      "editDraft:139",
+      "draftSentence:155",
+      "draftOrder:163",
+      "draftRefusal:173",
+      "renderRelationEditor:320",
+      "renderRemoveConnection:458",
+      "renderEditorUnavailable:485"
+     ],
+     "imported_by": [
+      "src/designs/study-desk/atlas-concept.ts",
+      "src/designs/study-desk/atlas-map.ts",
+      "src/designs/study-desk/atlas.ts",
+      "src/features/atlas/inspector.ts",
+      "src/features/atlas/shell.ts",
+      "src/views/atlas-view.ts"
+     ]
+    }
+   ],
+   "known_defect_sites_at_this_revision": {
+    "src/features/atlas/topics.ts:108": [
+     "106: let multiTopicCount = 0;",
+     "107: ",
+     "108: for (const concept of graph.concepts) {",
+     "109: const tids = conceptTopicIds(concept);",
+     "110: if (!tids.length) {"
+    ],
+    "src/designs/study-desk/atlas.ts:388-394": [
+     "388: plural(graph.concepts.length, 'concept'),",
+     "389: plural(topicsModel.populatedTopicCount, 'topic'),",
+     "390: topicsModel.unassigned.length ? `${topicsModel.unassigned.length} unassigned` : null,",
+     "391: plural(filterRelations(graph, '', EMPTY_FILTERS).length, 'connection'),",
+     "392: ]",
+     "393: : [",
+     "394: plural(graph.concepts.length, 'concept'),"
+    ],
+    "src/designs/study-desk/atlas.ts:602-630": [
+     "602: const noDefCount = graph.concepts.filter((c) => !asText(c.record?.description)).length;",
+     "603: const isolatedCount = graph.concepts.filter((c) =>",
+     "604: (graph.prerequisiteEdges.get(c.id)?.length ?? 0) === 0",
+     "605: && (graph.dependentEdges.get(c.id)?.length ?? 0) === 0",
+     "606: && (graph.semanticEdges.get(c.id)?.length ?? 0) === 0,",
+     "607: ).length;",
+     "608: const questions = openQuestions(collectQuestions(store, graph));",
+     "609: const coverageHost = axis === 'topics'",
+     "610: ? disclosure(side, 'Coverage & mapping', 'sd-side-disclosure')",
+     "611: : sideGroup(side, 'Needs the agent');",
+     "612: coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(noDefCount, 'concept')} without a definition` });",
+     "613: coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(isolatedCount, 'concept')} not connected yet` });",
+     "614: if (topicsModel.unassigned.length) {",
+     "615: coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(topicsModel.unassigned.length, 'concept')} without a topic` });",
+     "616: }",
+     "617: if (questions.length) {",
+     "618: coverageHost.createDiv({ cls: 'sd-row-facts', text: `${plural(questions.length, 'open question')}` });",
+     "619: }",
+     "620: if (plugin.settings.showAiRecommendation && (noDefCount > 0 || isolatedCount > 0)) {",
+     "621: button(coverageHost, 'Ask the agent to map gaps', () => {",
+     "622: void plugin.askAiScoped(",
+     "623: `Help close Atlas authoring gaps: ${noDefCount} concepts without definitions and ${isolatedCount} unconnected concepts.`,",
+     "624: {",
+     "625: kind: 'atlas-gaps',",
+     "626: no_definition_count: String(noDefCount),",
+     "627: isolated_count: String(isolatedCount),",
+     "628: open_questions_count: String(questions.length),",
+     "629: },",
+     "630: );"
+    ],
+    "src/features/atlas/relation-editor.ts:275-280": [
+     "275: const eligible = (query",
+     "276: ? host.plugin.store.search(query, ['concept'])",
+     "277: .map((record) => projectedString(record.id))",
+     "278: .filter((id): id is string => Boolean(id))",
+     "279: : graph.concepts.map((concept) => concept.id))",
+     "280: .filter((id) => id !== draft[end === 'from' ? 'to' : 'from']);"
+    ]
+   },
+   "witnesses": [
+    {
+     "file": "tests/dashboard/atlas-browser.js",
+     "present": true,
+     "hosted_run_50737472704": "not a Core test file in the Linux shards"
+    },
+    {
+     "file": "tests/dashboard/study-desk-atlas-completeness.js",
+     "present": true,
+     "hosted_run_50737472704": "not a Core test file in the Linux shards"
+    }
+   ]
+  }
+ ],
+ "tier_2_adjacent": [
+  {
+   "id": "T2-1",
+   "interface": "source_to_modules",
+   "core": [
+    {
+     "symbol": "source_to_modules",
+     "pattern": "\\bsource_to_modules\\b",
+     "definitions": [],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/derive/projection/projection/grouping.py:35",
+      "tools/learning_os/derive/projection/projection/indexes.py:30",
+      "tools/learning_os/derive/projection/projection/indexes.py:72",
+      "tools/learning_os/derive/projection/projection/indexes.py:92",
+      "tools/learning_os/derive/projection/projection/indexes.py:97",
+      "tools/learning_os/derive/projection/projection/indexes.py:129"
+     ],
+     "test_uses": [
+      "tests/test_curriculum_v2.py:2597",
+      "tests/test_curriculum_v2.py:2686",
+      "tests/test_curriculum_v2.py:3024",
+      "tests/test_curriculum_v2.py:3038"
+     ]
+    }
+   ],
+   "note": "Not a function. It is a reverse index that projection/indexes.py builds while projecting and that projection/grouping.py reads.",
+   "witnesses": [
+    {
+     "file": "tests/test_source_discovery.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 18,
+      "passed": 18
+     }
+    },
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    }
+   ]
+  },
+  {
+   "id": "T2-2",
+   "interface": "build_atlas_boards, and the orchestration that calls it more than once",
+   "core": [
+    {
+     "symbol": "build_atlas_boards",
+     "pattern": "\\bbuild_atlas_boards\\b",
+     "definitions": [
+      {
+       "file": "tools/learning_os/derive/projection/atlas_boards.py",
+       "module": "learning_os.derive.projection.atlas_boards",
+       "line": 963,
+       "kind": "definition"
+      }
+     ],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/derive/projection/atlas_boards.py:963",
+      "tools/learning_os/derive/projection/manifest.py:297",
+      "tools/learning_os/derive/projection/manifest.py:342",
+      "tools/learning_os/derive/projection/outputs.py:109",
+      "tools/learning_os/derive/projection/outputs.py:110"
+     ],
+     "test_uses": [
+      "tests/test_atlas_boards.py:12",
+      "tests/test_atlas_boards.py:22",
+      "tests/test_atlas_boards.py:85",
+      "tests/test_atlas_boards.py:127",
+      "tests/test_atlas_boards.py:227",
+      "tests/test_atlas_boards.py:267",
+      "tests/test_atlas_boards.py:297",
+      "tests/test_atlas_boards.py:435",
+      "tests/test_atlas_boards.py:546",
+      "tests/test_atlas_boards.py:549",
+      "tests/test_atlas_boards.py:705",
+      "tests/test_atlas_boards.py:738",
+      "tests/test_atlas_boards.py:762",
+      "tests/test_atlas_boards.py:797",
+      "tests/test_atlas_boards.py:826",
+      "tests/test_atlas_boards.py:874",
+      "tests/test_atlas_boards.py:886",
+      "tests/test_atlas_boards.py:956",
+      "tests/test_atlas_boards.py:976",
+      "tests/test_atlas_boards.py:1005",
+      "tests/test_atlas_boards.py:1011",
+      "tests/test_atlas_boards.py:1024",
+      "tests/test_atlas_boards.py:1098",
+      "tests/test_practice_verification.py:609",
+      "tests/test_practice_verification.py:654",
+      "tests/test_vnext_boundaries.py:3399",
+      "tests/test_vnext_boundaries.py:3428"
+     ]
+    }
+   ],
+   "ui_files": [
+    {
+     "file": "src/features/atlas/board-controller.ts",
+     "present": true,
+     "lines": 2390,
+     "exports": [
+      "BoardCatalogEntry:14",
+      "defaultBoardEntry:32",
+      "RecoveryArtifactExpectation:49",
+      "BoardVaultPort:54",
+      "ManagedCanvasOpenError:81",
+      "BoardFailureCode:88",
+      "BoardFailure:95",
+      "BoardResult:102",
+      "BoardRefreshPreview:106",
+      "sidecarPath:115",
+      "settlementJournalPath:119",
+      "settlementEvidencePath:123",
+      "advancedBoardAvailable:127",
+      "boardObjectSha256:157",
+      "SettlementPhase:235",
+      "SettlementKind:236",
+      "ReviewedReconciliationRecord:238",
+      "BoardSettlementJournal:248",
+      "BoardSettlementEvidence:264",
+      "BoardRecoveryAction:281",
+      "BoardRecoveryInspection:287",
+      "ReconciliationDecision:308",
+      "ReconciliationProposal:312",
+      "BoardReconciliationPlan:324",
+      "BoardReconciliationPreview:339",
+      "parseSettlementJournal:516",
+      "parseSettlementEvidence:548",
+      "BoardController:933"
+     ],
+     "imported_by": [
+      "src/features/atlas/board-preview.ts",
+      "src/features/atlas/ports.ts",
+      "src/features/atlas/shell.ts",
+      "src/infrastructure/atlas-board-vault.ts",
+      "src/views/atlas-view.ts"
+     ]
+    },
+    {
+     "file": "src/features/atlas/board-merge.ts",
+     "present": true,
+     "lines": 847,
+     "exports": [
+      "CanvasObject:9",
+      "CanvasData:10",
+      "NodeGeometry:16",
+      "PendingObjectEvidence:23",
+      "PendingBoardRefresh:30",
+      "BoardSidecar:40",
+      "NodeIdentityMigration:49",
+      "BoardLayoutConflict:55",
+      "AuthoredEdgeRepoint:60",
+      "MergeMigrations:68",
+      "MergeResult:73",
+      "ReconciledSidecarResult:84",
+      "isReservedBoardId:104",
+      "detectLayoutConflicts:182",
+      "extractTemplateGeometry:223",
+      "validateCanvasObjectIdentities:246",
+      "mergeBoards:276",
+      "parseBoard:624",
+      "serializeBoard:640",
+      "sidecarFor:644",
+      "parseSidecar:771",
+      "resolveSidecarState:806"
+     ],
+     "imported_by": [
+      "src/features/atlas/board-controller.ts"
+     ]
+    },
+    {
+     "file": "src/features/atlas/board-preview.ts",
+     "present": true,
+     "lines": 138,
+     "exports": [
+      "BoardRefreshModal:6",
+      "BoardReconcileModal:57"
+     ],
+     "imported_by": [
+      "src/views/atlas-view.ts"
+     ]
+    },
+    {
+     "file": "src/infrastructure/atlas-board-vault.ts",
+     "present": true,
+     "lines": 301,
+     "exports": [
+      "AtlasBoardVaultOptions:37",
+      "atlasBoardController:91",
+      "hiddenVaultPath:100",
+      "AtlasBoardVault:108"
+     ],
+     "imported_by": [
+      "src/views/atlas-view.ts"
+     ]
+    }
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    },
+    {
+     "file": "tests/test_atlas_authoring.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 20,
+      "passed": 20
+     }
+    }
+   ]
+  },
+  {
+   "id": "T2-3",
+   "interface": "Board merge and controller",
+   "core_files_by_name": [
+    "tools/learning_os/derive/projection/atlas_boards.py"
+   ],
+   "ui_files_by_name": [
+    "src/features/atlas/board-controller.ts",
+    "src/features/atlas/board-merge.ts",
+    "src/features/atlas/board-preview.ts",
+    "src/infrastructure/atlas-board-vault.ts"
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    }
+   ]
+  },
+  {
+   "id": "T2-4",
+   "interface": "Practice digests and verification state",
+   "core": [
+    {
+     "pattern": "practice_digest|practice-index|practice_index",
+     "production_uses": [
+      "tools/learning_os/app/handlers/practice.py:132",
+      "tools/learning_os/app/handlers/practice.py:262",
+      "tools/learning_os/app/handlers/practice.py:266",
+      "tools/learning_os/store/practice.py:3",
+      "tools/learning_os/store/practice.py:43",
+      "tools/learning_os/store/practice.py:44",
+      "tools/learning_os/store/practice.py:191",
+      "tools/learning_os/store/practice.py:198",
+      "tools/learning_os/store/practice.py:202",
+      "tools/learning_os/store/practice.py:209",
+      "tools/learning_os/store/practice.py:212",
+      "tools/learning_os/store/practice.py:214",
+      "tools/learning_os/store/practice.py:221"
+     ],
+     "test_uses": [
+      "tests/test_concept_topics_revise.py:914",
+      "tests/test_concept_topics_revise.py:915",
+      "tests/test_practice_export.py:52",
+      "tests/test_practice_export.py:69",
+      "tests/test_practice_export.py:148",
+      "tests/test_practice_export.py:190",
+      "tests/test_practice_export.py:215",
+      "tests/test_practice_export.py:221",
+      "tests/test_practice_verification.py:125",
+      "tests/test_practice_verification.py:291",
+      "tests/test_practice_verification.py:298",
+      "tests/test_practice_verification.py:302",
+      "tests/test_practice_verification.py:318",
+      "tests/test_practice_verification.py:336",
+      "tests/test_practice_verification.py:381",
+      "tests/test_practice_verification.py:391",
+      "tests/test_practice_verification.py:394",
+      "tests/test_practice_verification.py:409",
+      "tests/test_practice_verification.py:471",
+      "tests/test_practice_verification.py:475",
+      "tests/test_practice_verification.py:496",
+      "tests/test_practice_verification.py:548",
+      "tests/test_practice_verification.py:592",
+      "tests/test_practice_verification.py:623",
+      "tests/test_practice_verification.py:661",
+      "tests/test_practice_verification.py:670"
+     ]
+    }
+   ],
+   "ui": {
+    "pattern": "practiceDigest|practice-index",
+    "src": [
+     "src/gateway-client.ts:1215"
+    ],
+    "tests": []
+   },
+   "invariants": [
+    "PR-01 changed answer invalidates verification"
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_practice_verification.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 22,
+      "passed": 22
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "T2-5",
+   "interface": "The governed operations concept.create and concept.topics.revise",
+   "core": [
+    {
+     "symbol": "concept.create",
+     "pattern": "concept\\.create",
+     "definitions": [],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/gateway.py:184",
+      "tools/learning_os/app/handlers/atlas.py:1020",
+      "tools/learning_os/app/handlers/atlas.py:1032",
+      "tools/learning_os/app/handlers/atlas.py:1046",
+      "tools/learning_os/app/handlers/atlas.py:1058"
+     ],
+     "test_uses": [
+      "tests/test_concept_create.py:1",
+      "tests/test_concept_create.py:84",
+      "tests/test_concept_create.py:159",
+      "tests/test_concept_create.py:503",
+      "tests/test_concept_create.py:543",
+      "tests/test_concept_create.py:565",
+      "tests/test_concept_create.py:577",
+      "tests/test_concept_create.py:618",
+      "tests/test_study_broker.py:234"
+     ]
+    },
+    {
+     "symbol": "concept.topics.revise",
+     "pattern": "concept\\.topics\\.revise",
+     "definitions": [],
+     "re_exports": [],
+     "production_uses": [
+      "tools/learning_os/app/admission.py:173",
+      "tools/learning_os/app/gateway.py:185",
+      "tools/learning_os/app/handlers/atlas.py:1422",
+      "tools/learning_os/app/handlers/atlas.py:1434",
+      "tools/learning_os/app/handlers/atlas.py:1448",
+      "tools/learning_os/app/handlers/atlas.py:1460"
+     ],
+     "test_uses": [
+      "tests/test_arch_request_schemas.py:107",
+      "tests/test_concept_topics_revise.py:1",
+      "tests/test_concept_topics_revise.py:126",
+      "tests/test_concept_topics_revise.py:350",
+      "tests/test_concept_topics_revise.py:374",
+      "tests/test_concept_topics_revise.py:810",
+      "tests/test_concept_topics_revise.py:837",
+      "tests/test_study_broker.py:235",
+      "tests/test_write_payload_clarity.py:561"
+     ]
+    }
+   ],
+   "invariants": [
+    "KN-01 identity",
+    "TX-01 stale writes refuse",
+    "TX-02 replay idempotent"
+   ],
+   "witnesses": [
+    {
+     "file": "tests/test_concept_create.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 21,
+      "passed": 21
+     }
+    },
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    },
+    {
+     "file": "tests/test_gateway_v2.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 75,
+      "passed": 75
+     }
+    }
+   ]
+  }
+ ],
+ "tier_3_unaffected": [
+  {
+   "subsystem": "chat providers",
+   "reason": "not touched by the campaign",
+   "catalog_reference": "tools/learning_os/ai/ (provider adapters)"
+  },
+  {
+   "subsystem": "retrieval and mutation operations unrelated to concepts, topics, relations and boards",
+   "reason": "not touched by the campaign",
+   "catalog_reference": "tests/architecture/surface.json lists every CLI operation and request schema"
+  },
+  {
+   "subsystem": "LearnKit scheduling",
+   "reason": "not touched by the campaign",
+   "catalog_reference": "tests/architecture/surface.json"
+  },
+  {
+   "subsystem": "quarantine and the Master's planning",
+   "reason": "not touched by the campaign",
+   "catalog_reference": "tests/architecture/surface.json"
+  }
+ ],
+ "catalog": {
+  "tests/architecture/surface.json": {
+   "catalog": 5,
+   "cli": 113,
+   "opcontext": 8,
+   "request_schemas": 112,
+   "tools": 1
+  }
+ }
+}

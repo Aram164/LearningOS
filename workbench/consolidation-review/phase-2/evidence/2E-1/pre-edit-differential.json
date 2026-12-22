@@ -1,0 +1,41 @@
+{
+  "boundaries_verified": [
+    "1_empty_catalog_domains_retained",
+    "2_new_valid_future_domain_bucket_included",
+    "3_missing_domain_fallback_cross_domain",
+    "4_identical_titles_tiebroken_by_id",
+    "5_duplicate_source_ids",
+    "6_repeated_shelf_placements_counted_individually",
+    "7_distinct_valid_source_ids_counted_cleanly",
+    "8_missing_source_references",
+    "9_zero_mutation_of_store_records"
+  ],
+  "domain_ids": [
+    "mathematics",
+    "systems",
+    "empty-catalog-domain",
+    "cross-domain",
+    "future-biophysics"
+  ],
+  "math_note_ids": [
+    "note-a",
+    "note-b"
+  ],
+  "math_shelf_ids": [
+    "cat-a",
+    "cat-b"
+  ],
+  "cross_domain_note_ids": [
+    "note-missing-domain"
+  ],
+  "cross_domain_shelf_ids": [
+    "tp-missing-domain"
+  ],
+  "duplicate_source_resolution": "Second Copy Wins",
+  "shelf_counts_cat_b": {
+    "legacy": "5 ordered entries · 3 sources",
+    "desk": "5 ordered entries · 3 sources"
+  },
+  "mutated_store": false,
+  "equal": true
+}

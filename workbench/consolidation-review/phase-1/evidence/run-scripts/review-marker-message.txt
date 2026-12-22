@@ -1,0 +1,11 @@
+review: Phase 1 snapshot of consolidation/knowledge-centric [skip ci]
+
+This commit is empty. It publishes the state of Phase 1 on the review
+branch under workbench/consolidation-review/ so that it can be reviewed. It is
+not part of the candidate branch consolidation/knowledge-centric, whose tip
+is the parent of the evidence commit below this one.
+
+Phase 1 completed Stage 1A and Stage 1B read-only, closed finding R1 with
+one commit in tests/test_concept_topics_revise.py, and showed by comparison
+that R1 changed no generated output. No production code, canonical data,
+schema or contract changed in Phase 1. Phase 2 was not started.

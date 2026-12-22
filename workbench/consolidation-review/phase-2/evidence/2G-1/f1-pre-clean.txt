@@ -1,0 +1,5 @@
+F1 pre-check UTC: 2026-12-22T02:36:10Z
+Core candidate (d4060954557a226d1e19290a3e2a642a3e1d8705): []
+UI candidate (db61f240a74a8ba530ca79138165afcb3479f739): []
+Core BASE: []
+UI BASE: []

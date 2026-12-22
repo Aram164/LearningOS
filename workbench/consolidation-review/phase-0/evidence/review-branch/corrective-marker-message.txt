@@ -1,0 +1,13 @@
+review: Phase 0 corrective pass of consolidation/knowledge-centric [skip ci]
+
+This commit is empty. It publishes the state of the Phase 0 corrective
+pass on the review branch so that it can be reviewed. It is not part of
+the candidate branch consolidation/knowledge-centric, whose tip is the
+parent of this commit.
+
+The corrective pass answers the peer review of Phase 0 (F1 to F7). It
+changed three files under tests/: the topic-promotion noninterference
+witness in tests/test_concept_topics_revise.py, the fixture helpers in
+tests/repo_builders.py and their former home in
+tests/test_practice_verification.py. No production code, canonical
+data, schema or contract changed.

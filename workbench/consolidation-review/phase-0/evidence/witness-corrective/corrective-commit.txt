@@ -1,0 +1,11 @@
+commit 4b67b859ae09b76c4d728ab533e350a3bf48ba8a
+branch consolidation/knowledge-centric  parent ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07
+Aram Aljanadi <aramaljanadi2003@gmail.com> | committer Aram Aljanadi <aramaljanadi2003@gmail.com>
+test(topics): harden the topic-promotion noninterference witness
+
+ tests/repo_builders.py              | 134 +++++-
+ tests/test_concept_topics_revise.py | 926 +++++++++++++++++++++++++++++-------
+ tests/test_practice_verification.py | 120 +----
+ 3 files changed, 887 insertions(+), 293 deletions(-)
+ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07 
+The bundle uses this hash algorithm: sha1

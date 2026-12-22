@@ -1,0 +1,6 @@
+ tests/test_concept_graph.py                        | 79 ++++++++++++++++++++++
+ .../learning_os/derive/projection/atlas_boards.py  |  4 +-
+ tools/learning_os/derive/projection/canvas.py      |  7 +-
+ tools/learning_os/derive/projection/concepts.py    |  7 +-
+ tools/learning_os/derive/validation/registries.py  |  3 +-
+ 5 files changed, 91 insertions(+), 9 deletions(-)

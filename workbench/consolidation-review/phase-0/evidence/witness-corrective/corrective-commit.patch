@@ -1,0 +1,1406 @@
+From 4b67b859ae09b76c4d728ab533e350a3bf48ba8a Mon Sep 17 00:00:00 2001
+From: Aram Aljanadi <aramaljanadi2003@gmail.com>
+Date: Tue, 22 Dec 2026 00:50:28 +0100
+Subject: [PATCH] test(topics): harden the topic-promotion noninterference
+ witness
+
+Follow-up to ff1337b9 after the Phase 0 peer review. The witness keeps its
+design, and every gap the review named is closed:
+
+- The concept is now linked to its stage. The shared fixture links it to a
+  knowledge node only, so the stage link the witness claimed to protect
+  did not exist.
+- The world is checked before anything is revised. Every link the witness
+  protects must be present: module, unit, stage, knowledge node, two notes
+  with a source, a verified practice item and an active relation.
+- `operations/` is observed in full. A committed revision may add exactly
+  its own receipt and its own idempotency entry, raise the concept
+  registry's revision by one and append to the trace log. A replayed or
+  refused call may append to the trace log and change nothing else. The
+  receipt must describe exactly one rewrite of the concept file.
+- `generated/` is observed as published on disk, not only as a fresh
+  build. Each published body is compared with the fresh build, and the
+  published manifest must pass the production readiness check.
+- `manifest.identity.json` is verified instead of allowed. It must pin the
+  manifest published beside it, and only its three derived values may
+  differ.
+- Structures are compared as wholes. The earlier comparison flattened them
+  to paths and used a text value to mean "absent".
+- Every negative control changes a value that a real observation holds.
+  Three of the earlier controls added keys in a form the witness never
+  produced, and so proved less than they claimed.
+- The practice fixtures the witness needs moved from
+  `test_practice_verification` into `repo_builders`, where that module's
+  own documentation says shared builders belong. The test module imports
+  them back under their old names; its behaviour is unchanged.
+
+No production code changes.
+---
+ tests/repo_builders.py              | 134 +++-
+ tests/test_concept_topics_revise.py | 926 ++++++++++++++++++++++------
+ tests/test_practice_verification.py | 120 +---
+ 3 files changed, 887 insertions(+), 293 deletions(-)
+
+diff --git a/tests/repo_builders.py b/tests/repo_builders.py
+index 1170e841..604a4f92 100644
+--- a/tests/repo_builders.py
++++ b/tests/repo_builders.py
+@@ -7,7 +7,10 @@ broken the whole suite. They are pure builders/drivers with no assertions, so
+ they live here now; behaviour is unchanged. The unit-revision fixture stack
+ (`_sliced_unit`, `_valid_dossier`, `_audit`, `_plan_contract`,
+ `_compact_setup`, `_compact_revision`, `_structural_fixture`) moved here for the same reason when a
+-second suite needed the same fixtures.
++second suite needed the same fixtures. The practice verification fixtures
++(`PRACTICE_BANK_SOLUTION`, `practice_*`, `record_practice_verification`,
++`reviewed_practice_digest`) moved here from `test_practice_verification`
++for the same reason.
+ """
+ 
+ from __future__ import annotations
+@@ -148,6 +151,135 @@ def write_minimal_pdf(path: Path, texts: list[str]) -> None:
+     path.write_bytes(bytes(out))
+ 
+ 
++# --- Practice verification fixtures -----------------------------------------
++# Moved here from `test_practice_verification` when a second test module needed
++# them. A test module that imports from another test module couples the two;
++# a builder that more than one suite needs belongs in this module.
++
++#: A note with two exercises, each followed by its official solution.
++PRACTICE_BANK_SOLUTION = """\
++**A1. What is 2+2?**
++<details>
++<summary>Solution</summary>
++4
++</details>
++
++**A2. What is 3+3?**
++<details>
++<summary>Solution</summary>
++6
++</details>
++"""
++
++#: The sentence of the synthetic source page that a source binding quotes.
++PRACTICE_QUOTE = "The official answer is four."
++
++
++def practice_pdf_bytes(text: str) -> bytes:
++    """A one-page PDF whose only line of text is ``text``.
++
++    Hand-built, so a fixture that needs a real source page needs no PDF writer.
++    ``text`` must be plain ASCII in parentheses-safe characters.
++    """
++    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
++    objects = [
++        b"<< /Type /Catalog /Pages 2 0 R >>",
++        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
++        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
++        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
++        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
++        + stream + b"\nendstream",
++        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
++    ]
++    out = bytearray(b"%PDF-1.4\n")
++    offsets = []
++    for i, body in enumerate(objects, 1):
++        offsets.append(len(out))
++        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
++    xref_at = len(out)
++    out += b"xref\n0 6\n0000000000 65535 f \n"
++    for off in offsets:
++        out += f"{off:010d} 00000 n \n".encode()
++    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\n"
++    out += f"startxref\n{xref_at}\n%%EOF\n".encode()
++    return bytes(out)
++
++
++def practice_note(root: Path, note_id: str, role: str, body: str) -> Path:
++    """A note on the expected-value concept, sourced from the demo book."""
++    path = root / "knowledge" / "notes" / "mathematics" / f"{note_id}.md"
++    lines = [
++        "---",
++        f"id: {note_id}",
++        "type: note",
++        f"title: {note_id}",
++        "created: 2026-07-16",
++        f"role: {role}",
++        "concepts: [concept-expected-value]",
++        "sources: [source-demo-book]",
++        "---",
++        "",
++    ]
++    path.write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
++    return path
++
++
++def record_practice_verification(root: Path, record: dict, key: str):
++    """Record one practice verification through the approved gateway."""
++    from gateway_helpers import approved_v2_call
++
++    return approved_v2_call(
++        root, capability="practice.verification.record",
++        payload={"record": record},
++        artifact_ids=["registry-practice-index", record["item_id"].split("#")[0]],
++        idempotency_key=key)
++
++
++def practice_binding(root: Path) -> dict:
++    """A binding to page 1 of a synthetic PDF, in the materials tree beside the repository."""
++    pdf = practice_pdf_bytes(PRACTICE_QUOTE)
++    materials = root.parent / "materials"
++    path = materials / "source-demo-book" / "book.pdf"
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_bytes(pdf)
++    return {
++        "source_id": "source-demo-book",
++        "material_relpath": "source-demo-book/book.pdf",
++        "file_sha256": hashlib.sha256(pdf).hexdigest(),
++        "page": 1,
++        "quote": PRACTICE_QUOTE,
++    }
++
++
++def reviewed_practice_digest(item_id, body=PRACTICE_BANK_SOLUTION):
++    """The content hash practice.context shows for the item under review."""
++    from learning_os.domain.practice import content_sha256, extract_items
++
++    note_id = item_id.split("#")[0]
++    [item] = [i for i in extract_items(note_id, "exercise-bank", body).items
++              if i.item_id == item_id]
++    return content_sha256(item.item_id, item.prompt, item.solution)
++
++
++def practice_base_record(binding=None, **overrides):
++    """A verification record for the first exercise of the practice bank."""
++    record = {
++        "item_id": "note-practice-bank#A1",
++        "expected_old": None,
++        "new_status": "source-matched",
++        "method": "official-source",
++        "concept_ids": ["concept-expected-value"],
++        "artifact_sha256": None,
++        "reviewer_id": "aram",
++        "source_binding": binding,
++        "comparison_sha256": None,
++    }
++    record.update(overrides)
++    if record["artifact_sha256"] is None:
++        record["artifact_sha256"] = reviewed_practice_digest(record["item_id"])
++    return record
++
++
+ def add_curriculum(root: Path) -> None:
+     write_yaml(root / "curriculum/programs/program-bachelors.yaml", {
+         "id": "program-bachelors", "type": "program", "title": "Bachelor’s",
+diff --git a/tests/test_concept_topics_revise.py b/tests/test_concept_topics_revise.py
+index c6a0ea0c..04430dbe 100644
+--- a/tests/test_concept_topics_revise.py
++++ b/tests/test_concept_topics_revise.py
+@@ -7,14 +7,24 @@ import hashlib
+ import json
+ import subprocess
+ import sys
+-from collections.abc import Iterator
++from collections.abc import Callable, Iterator
+ from pathlib import Path
+ 
+ import pytest
+ import yaml
+ from gateway_helpers import approved_v2_call, approved_v2_envelope, run_v2_capability
+-from repo_builders import rich_fixture, run_los, write_yaml
++from repo_builders import (
++    PRACTICE_BANK_SOLUTION,
++    practice_base_record,
++    practice_binding,
++    practice_note,
++    record_practice_verification,
++    rich_fixture,
++    run_los,
++    write_yaml,
++)
+ 
++from learning_os.app.projection_readiness import observe as observe_projection
+ from learning_os.app.validation_service import collect
+ from learning_os.derive.projection import generate_all
+ from learning_os.derive.projection.atlas_boards import (
+@@ -593,11 +603,21 @@ def test_c2r_first_key_unannotated_final_topic_removal_succeeds(mini_repo: Path)
+ #
+ # Architecture-consolidation campaign, Phase 0. A topic revision edits the
+ # ordered `topics` of one concept and nothing else. This witness observes a
+-# whole synthetic world before and after such a revision: every generated
+-# file, every value in the manifest, every canonical file, and the ADR-025
+-# board placement of every concept. It passes only if nothing changed except
+-# a short, explicit list. Later phases refactor the code that produces these
+-# outputs. This witness is what proves that they changed none of them.
++# whole synthetic world before and after such a revision and passes only if
++# nothing changed except a short, explicit list. Later phases refactor the code
++# that produces these outputs. This witness is what proves that they changed
++# none of them.
++#
++# The world is observed as it lies on disk and as a fresh build with a fixed
++# generation time gives it. On disk the witness reads the canonical files, the
++# materials, the contracts, every file published under `generated/` and every
++# file under `operations/`. A published file is also compared with the fresh
++# build, so a transaction that published a stale or damaged file fails the
++# witness even where that file was allowed to change.
++#
++# Structures are compared as wholes, never as flattened lists of values. A
++# value that disappears, an empty container that appears and a value that
++# changes its type are therefore all differences.
+ #
+ # Phase 3 (Track 3-II) will deliberately let topics take part in domain-board
+ # membership and in the initial global grouping. That phase updates the two
+@@ -605,42 +625,71 @@ def test_c2r_first_key_unannotated_final_topic_removal_succeeds(mini_repo: Path)
+ # them. Nothing else in this section changes.
+ # ---------------------------------------------------------------------------
+ 
+-#: Fixed, so that the generated bytes cannot depend on the time of the run.
++#: Fixed, so that the bytes of a fresh build cannot depend on the time of the run.
+ NI_AT = "2026-01-01T00:00:00+00:00"
+ NI_CID = "concept-expected-value"
+ NI_TOPIC_PRIMARY = "topic-analysis-calculus"
+ NI_TOPIC_SECONDARY = "topic-deep-learning"
+ NI_TOPIC_EXTRA = "topic-numerical-optimization"
+-NI_RECORD = f"/records/[id={NI_CID}]"
+-
+-#: Generated files a successful revision may change. `backlinks.json` and
+-#: `manifest.json` may each change only in the values listed next.
++NI_OTHER_TOPICED = "concept-chain-rule"
++NI_MODULE = "module-demo"
++NI_UNIT = "unit-demo-l01"
++NI_STAGE = "stage-demo"
++NI_NODE = "knowledge-demo-expectation"
++NI_SOURCE = "source-demo-book"
++
++NI_CONCEPTS = "knowledge/concepts.yaml"
++NI_TRACE_LOG = "operations/diagnostics/traces.jsonl"
++NI_IDEMPOTENCY = "operations/transactions/idempotency.yaml"
++NI_REVISIONS = "operations/transactions/revisions.yaml"
++NI_REGISTRY = "registry-concepts"
++NI_GHOST_RECEIPT = "operations/transactions/transaction-20000101-000000-000.yaml"
++
++#: Generated files a committed revision may change. The manifest and backlinks
++#: are compared with only the values below left out. The identity file is
++#: compared with its three values left out and is checked against the manifest
++#: published beside it.
+ NI_ALLOWED_OUTPUTS = frozenset({"manifest.json", "manifest.identity.json", "backlinks.json"})
+-NI_ALLOWED_MANIFEST_VALUES = frozenset({
+-    "/_generated/snapshot_id",
+-    "/_generated/source_fingerprint",
+-    "/artifact_revisions/registry-concepts",
+-})
++#: Values in the manifest that a committed revision must change, besides the topics.
++NI_MANIFEST_VALUES = (
++    ("_generated", "snapshot_id"),
++    ("_generated", "source_fingerprint"),
++    ("artifact_revisions", NI_REGISTRY),
++)
++NI_BACKLINKS_VALUES = (("_generated", "snapshot_id"),)
++#: Values in the identity file that follow from the manifest and from the ledgers.
++NI_IDENTITY_VALUES = (("manifest_sha256",), ("operations_digest",), ("snapshot_id",))
++#: Files under `operations/` that a committed revision may change besides adding its receipt.
++NI_LEDGERS = frozenset({NI_TRACE_LOG, NI_IDEMPOTENCY, NI_REVISIONS})
++#: A published body whose wording depends on the time of the build, not only on
++#: its stamp. `reading-room.md` says whether a registration window has closed.
++NI_TIME_DEPENDENT_OUTPUTS = frozenset({"reading-room.md"})
++#: Top-level entries of a world that are not canonical data.
++NI_NOT_CANONICAL = frozenset({".git", "generated", "operations", "system"})
+ 
+ 
+ def _ni_world(root: Path) -> None:
+     """One concept with two topics, inside every subsystem that must not react.
+ 
+-    The concept has a linked note, an active incoming relation, source
+-    evidence, a verified practice item, a module, a unit, a stage and a
+-    knowledge node. Its domain-board membership comes from its module and from
+-    its note's folder, so it does not depend on the concept's topics.
++    The concept has two linked notes that cite a source, a verified practice
++    item and an active incoming relation. It belongs to a module through a
++    unit, a stage and a knowledge node. Its domain-board membership comes from
++    its module and from its notes' folder, so it does not depend on its topics.
+     """
+-    from test_practice_verification import BANK_SOLUTION, _base_record, _binding, _note, _record
+-
+     rich_fixture(root)
+     _seed_topics_and_concepts(root)
+     module_path = root / "curriculum/modules/module-demo/module.yaml"
+     module = yaml.safe_load(module_path.read_text(encoding="utf-8"))
+     module["thematic_group_ids"] = ["thematic-group-mathematics"]
+     write_yaml(module_path, module)
+-    _note(root, "note-practice-bank", "exercise-bank", BANK_SOLUTION)
+-    recorded = _record(root, _base_record(_binding(root)), "ni-practice")
++    # The shared fixture links the concept to a knowledge node but not to the
++    # stage that teaches it.
++    study_map_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"
++    study_map = yaml.safe_load(study_map_path.read_text(encoding="utf-8"))
++    study_map["stages"][0]["concepts"] = [NI_CID]
++    write_yaml(study_map_path, study_map)
++    practice_note(root, "note-practice-bank", "exercise-bank", PRACTICE_BANK_SOLUTION)
++    recorded = record_practice_verification(root, practice_base_record(practice_binding(root)), "ni-practice")
+     assert recorded.returncode == 0, recorded.stderr + recorded.stdout
+     seeded = _apply_topics(
+         root, [{"id": NI_CID, "add": [NI_TOPIC_PRIMARY, NI_TOPIC_SECONDARY]}], key="ni-seed",
+@@ -648,122 +697,683 @@ def _ni_world(root: Path) -> None:
+     assert seeded.returncode == 0, seeded.stderr + seeded.stdout
+ 
+ 
+-def _ni_leaves(value: object, path: str = "") -> Iterator[tuple[str, object]]:
+-    """Flatten to ``{JSON path: scalar}``. A list item that has an id is keyed by it."""
+-    if isinstance(value, dict):
+-        for key, item in value.items():
+-            yield from _ni_leaves(item, f"{path}/{key}")
+-    elif isinstance(value, list):
+-        names: list[str] = []
+-        for index, item in enumerate(value):
+-            identifier = item.get("id") if isinstance(item, dict) else None
+-            name = f"id={identifier}" if isinstance(identifier, str) else str(index)
+-            names.append(name)
+-            yield from _ni_leaves(item, f"{path}/[{name}]")
+-        yield f"{path}/#order", names
+-    else:
+-        yield path, value
++def _ni_envelope(root: Path, records: list[dict[str, object]], key: str) -> dict:
++    """An approved envelope for a topic revision, sealed against the state its reviewer saw."""
++    return approved_v2_envelope(
++        root,
++        capability="concept.topics.revise",
++        payload={"record": {"records": records}, "expected_diff_sha256": _check_topics(root, records)["diff_sha256"]},
++        artifact_ids=["registry-concepts"],
++        idempotency_key=key,
++    )
++
++
++def _ni_canon(value: object) -> str:
++    """One text for one structure. Only the order of keys is left out of it."""
++    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=repr)
++
++
++def _ni_same(first: object, second: object) -> bool:
++    return _ni_canon(first) == _ni_canon(second)
++
++
++def _ni_digest(text: str) -> str:
++    return hashlib.sha256(text.encode("utf-8")).hexdigest()
++
++
++def _ni_without(value: object, *paths: tuple) -> object:
++    """A copy of ``value`` without the value at each path. Every path must exist."""
++    kept = copy.deepcopy(value)
++    for path in paths:
++        parent = kept
++        for key in path[:-1]:
++            parent = parent[key]
++        del parent[path[-1]]
++    return kept
++
++
++def _ni_record(manifest: dict, record_id: str) -> dict:
++    """The one manifest record with this id."""
++    [record] = [record for record in manifest["records"] if record["id"] == record_id]
++    return record
++
++
++def _ni_manifest_rest(manifest: dict, *, committed: bool) -> dict:
++    """The manifest without the values a committed topic revision must change.
++
++    Without a commit nothing is left out.
++    """
++    rest = copy.deepcopy(manifest)
++    if not committed:
++        return rest
++    for record in rest["records"]:
++        if record["id"] == NI_CID:
++            record.pop("topics", None)
++    return _ni_without(rest, *NI_MANIFEST_VALUES)
++
++
++def _ni_form(name: str, text: str, stamp: str | None = None) -> str:
++    """A file body in the form in which its kind is compared.
++
++    A JSON body is compared as a structure and every other body as text. With
++    ``stamp``, the generation stamp of a published body is replaced by the
++    fixed one, so that a published file can be compared with a fresh build.
++    """
++    if not name.endswith(".json"):
++        return text if stamp is None else text.replace(stamp, NI_AT)
++    body = json.loads(text)
++    generated = body.get("_generated")
++    if stamp is not None and isinstance(generated, dict) and generated.get("generated_at") == stamp:
++        generated["generated_at"] = NI_AT
++    return _ni_canon(body)
++
++
++def _ni_tree_digests(base: Path) -> dict[str, str]:
++    """The digest of every file under ``base``, by path from ``base``."""
++    return {
++        path.relative_to(base).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
++        for path in sorted(base.rglob("*")) if path.is_file()
++    }
+ 
+ 
+ def _ni_observe(root: Path) -> dict:
+-    """Everything the witness watches, from the loaded repository and one fixed-time build."""
++    """Everything the witness watches: the world as it lies on disk, and a fresh build of it."""
+     repo = load_repo(root)
+     outputs = generate_all(repo, generated_at=NI_AT)
+     manifest = json.loads(outputs["manifest.json"])
+     context = _build_context(repo, manifest["indexes"].get("module_to_concepts", {}))
+     concept = repo.concepts[NI_CID]
+-    canonical: dict[str, str] = {}
+-    for path in sorted(root.rglob("*")):
+-        rel = path.relative_to(root).as_posix()
+-        if path.is_file() and not rel.startswith(("generated/", "operations/", "system/")):
+-            canonical[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
++    generated, operations = root / "generated", root / "operations"
++    published = _ni_tree_digests(generated)
++    # The stamp a transaction gave the files it published. A fresh build uses NI_AT.
++    stamp = json.loads((generated / "manifest.json").read_text(encoding="utf-8"))["_generated"]["generated_at"]
++    assert isinstance(stamp, str) and stamp, "the published manifest carries no generation stamp"
++    operation_files = _ni_tree_digests(operations)
++
++    def ledger(name: str, key: str) -> dict:
++        path = operations / name
++        if not path.is_file():
++            return {}
++        return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get(key) or {}
++
++    materials = root.parent / "materials"
++    practice_index = root / "knowledge/practice-index.yaml"
+     return {
+-        "outputs": {
+-            name: hashlib.sha256(text.encode("utf-8")).hexdigest()
+-            for name, text in sorted(outputs.items())
++        "fresh": {name: _ni_digest(text) for name, text in sorted(outputs.items())},
++        "fresh_form": {name: _ni_digest(_ni_form(name, text)) for name, text in sorted(outputs.items())},
++        "published": published,
++        "published_as_fresh": {
++            name: _ni_digest(_ni_form(name, (generated / name).read_text(encoding="utf-8"), stamp))
++            for name in sorted(published)
++        },
++        "published_identity": json.loads((generated / "manifest.identity.json").read_text(encoding="utf-8")),
++        # What production asks before it serves the published manifest.
++        "ready": observe_projection(root),
++        "manifest": manifest,
++        "backlinks": json.loads(outputs["backlinks.json"]),
++        "identity": json.loads(outputs["manifest.identity.json"]),
++        "canonical": {
++            path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
++            for path in sorted(root.rglob("*"))
++            if path.is_file() and path.relative_to(root).parts[0] not in NI_NOT_CANONICAL
+         },
+-        "manifest": dict(_ni_leaves(manifest)),
+-        "backlinks": dict(_ni_leaves(json.loads(outputs["backlinks.json"]))),
+-        "canonical": canonical,
++        "materials": _ni_tree_digests(materials) if materials.is_dir() else {},
++        "system": _ni_digest(_ni_canon(_ni_tree_digests(root / "system"))),
++        "operations": {
++            "files": {"operations/" + rel: digest for rel, digest in operation_files.items()},
++            "receipts": {
++                "operations/" + rel: yaml.safe_load((operations / rel).read_text(encoding="utf-8"))
++                for rel in sorted(operation_files) if rel.startswith("transactions/transaction-")
++            },
++            "idempotency": ledger("transactions/idempotency.yaml", "entries"),
++            "revisions": ledger("transactions/revisions.yaml", "revisions"),
++            "trace_log": (operations / "diagnostics/traces.jsonl").read_bytes(),
++        },
++        "practice": (yaml.safe_load(practice_index.read_text(encoding="utf-8")) or {}).get("items") or [],
+         "concept": {key: value for key, value in concept.items() if key != "topics"},
+         "topics": list(concept.get("topics") or []),
+         # ADR-025 baseline: topics take no part in domain-board membership.
+         "domains": {
+-            cid: sorted(_concept_domains(cid, rec, context))
+-            for cid, rec in sorted(repo.concepts.items())
++            cid: sorted(_concept_domains(cid, rec, context)) for cid, rec in sorted(repo.concepts.items())
+         },
+         # ADR-025 baseline: topics take no part in the initial global grouping.
+         "global_group": {
+-            cid: _global_layout_domain(cid, rec, context)
+-            for cid, rec in sorted(repo.concepts.items())
++            cid: _global_layout_domain(cid, rec, context) for cid, rec in sorted(repo.concepts.items())
+         },
+     }
+ 
+ 
+-def _ni_changed(first: dict, second: dict) -> list[str]:
+-    return sorted(
+-        path for path in set(first) | set(second)
+-        if first.get(path, "<absent>") != second.get(path, "<absent>")
+-    )
++def _ni_changed_paths(first: object, second: object, path: str = "") -> Iterator[str]:
++    """Where two structures differ, as paths. Used to name the values behind a difference."""
++    if isinstance(first, dict) and isinstance(second, dict):
++        for key in sorted(set(first) | set(second), key=str):
++            if key not in first or key not in second:
++                yield f"{path}/{key}"
++            else:
++                yield from _ni_changed_paths(first[key], second[key], f"{path}/{key}")
++    elif isinstance(first, list) and isinstance(second, list):
++        if len(first) != len(second):
++            yield f"{path}/[{min(len(first), len(second))}]"
++            return
++        for index, (left, right) in enumerate(zip(first, second, strict=True)):
++            yield from _ni_changed_paths(left, right, f"{path}/[{index}]")
++    elif not _ni_same(first, second):
++        yield path or "/"
++
++
++def _ni_part(problem: str, first: object, second: object) -> str:
++    """``problem``, followed by the paths at which two containers differ."""
++    if isinstance(first, dict) and isinstance(second, dict) or isinstance(first, list) and isinstance(second, list):
++        paths = sorted(set(_ni_changed_paths(first, second)))
++        if paths:
++            return f"{problem}: {', '.join(paths)}"
++    return problem
++
++
++def _ni_publication_problems(observation: dict) -> list[str]:
++    """Whether the files published under `generated/` are the projection of the state on disk."""
++    problems: list[str] = []
++    published, fresh = observation["published"], observation["fresh"]
++    if sorted(published) != sorted(fresh):
++        problems.append("generated/: the published files are not the files of a fresh build")
++    for name in sorted(set(published) & set(fresh)):
++        # The identity file is checked through the readiness check and through
++        # its own digest of the manifest. A body whose wording depends on the
++        # time of the build is compared only with its earlier published self.
++        if name == "manifest.identity.json" or name in NI_TIME_DEPENDENT_OUTPUTS:
++            continue
++        if observation["published_as_fresh"][name] != observation["fresh_form"][name]:
++            problems.append(
++                f"generated/{name}: the published body is not what the generator gives for this state")
++    identity = observation["published_identity"]
++    if identity.get("manifest_sha256") != "sha256:" + published.get("manifest.json", ""):
++        problems.append("generated/manifest.identity.json: it does not pin the manifest published beside it")
++    ready = observation["ready"]
++    if ready.get("published") is not True or ready.get("reason") != "ready":
++        problems.append(f"generated/: the published projection is not current ({ready.get('reason')})")
++    elif ready.get("snapshot_id") != observation["manifest"]["_generated"]["snapshot_id"]:
++        problems.append("generated/: the published projection describes another state")
++    return problems
++
+ 
++def _ni_operations_problems(before: dict, after: dict, revision: dict | None) -> list[str]:
++    """What changed under `operations/` that the call made in between had no reason to change.
+ 
+-def _ni_interference(before: dict, after: dict) -> list[str]:
+-    """What changed between two observations that a topic revision may not change.
++    ``before`` and ``after`` are whole observations.
+ 
+-    An empty list means that the revision touched only the concept's topics,
+-    the concept registry's revision, and the canonical snapshot identity.
++    ``revision`` is the result of that call when it committed. A committed
++    revision adds exactly its own receipt and its own entry in the idempotency
++    ledger, raises the concept registry's revision by one and appends lines to
++    the trace log. A call that replayed, or that was refused, has no
++    ``revision``. It may append lines to the trace log, which is its audit
++    trail, and change nothing else.
+     """
+     problems: list[str] = []
+-    for name in _ni_changed(before["outputs"], after["outputs"]):
+-        if name not in NI_ALLOWED_OUTPUTS:
+-            problems.append(f"generated/{name}")
+-    for path in _ni_changed(before["manifest"], after["manifest"]):
+-        if path not in NI_ALLOWED_MANIFEST_VALUES and not path.startswith(f"{NI_RECORD}/topics"):
+-            problems.append(f"manifest.json:{path}")
+-    for path in _ni_changed(before["backlinks"], after["backlinks"]):
+-        if path != "/_generated/snapshot_id":
+-            problems.append(f"backlinks.json:{path}")
+-    for rel in _ni_changed(before["canonical"], after["canonical"]):
+-        if rel != "knowledge/concepts.yaml":
+-            problems.append(rel)
+-    fields = sorted(
+-        key for key in set(before["concept"]) | set(after["concept"])
+-        if before["concept"].get(key, "<absent>") != after["concept"].get(key, "<absent>")
+-    )
+-    problems.extend(f"{NI_CID}.{key}" for key in fields)
+-    for kind in ("domains", "global_group"):
+-        for cid in sorted(set(before[kind]) | set(after[kind])):
+-            if before[kind].get(cid) != after[kind].get(cid):
+-                problems.append(f"{kind}:{cid}")
++    old, new = before["operations"], after["operations"]
++    old_files, new_files = old["files"], new["files"]
++    added = sorted(set(new_files) - set(old_files))
++    removed = sorted(set(old_files) - set(new_files))
++    if removed:
++        problems.append(f"operations/: removed {', '.join(removed)}")
++    if revision is None:
++        if added:
++            problems.append(f"operations/: written without a commit: {', '.join(added)}")
++    elif added != [revision["receipt_path"]]:
++        problems.append(
++            f"operations/: the revision added {added or 'no file'} instead of exactly its own receipt")
++    changed = [rel for rel in sorted(set(old_files) & set(new_files)) if old_files[rel] != new_files[rel]]
++    unexpected = [rel for rel in changed if rel not in NI_LEDGERS]
++    if unexpected:
++        problems.append(f"operations/: changed {', '.join(unexpected)}")
++    if not new["trace_log"].startswith(old["trace_log"]):
++        problems.append(f"{NI_TRACE_LOG}: rewritten instead of appended to")
++
++    old_entries, new_entries = old["idempotency"], new["idempotency"]
++    moved = sorted(key for key in old_entries if not _ni_same(old_entries[key], new_entries.get(key)))
++    if moved:
++        problems.append(f"{NI_IDEMPOTENCY}: changed the entries {', '.join(moved)}")
++    added_keys = sorted(set(new_entries) - set(old_entries))
++    if revision is None:
++        if added_keys:
++            problems.append(f"{NI_IDEMPOTENCY}: written without a commit: {', '.join(added_keys)}")
++    else:
++        receipt = new["receipts"].get(revision["receipt_path"]) or {}
++        key = (receipt.get("request") or {}).get("idempotency_key")
++        if added_keys != [key]:
++            problems.append(
++                f"{NI_IDEMPOTENCY}: the revision added {added_keys or 'no entry'} instead of exactly its own")
++        elif (new_entries[key].get("transaction_id") != revision["transaction_id"]
++              or new_entries[key].get("receipt_path") != revision["receipt_path"]):
++            problems.append(f"{NI_IDEMPOTENCY}: the entry {key} names another transaction")
++
++    expected = dict(old["revisions"])
++    if revision is not None:
++        expected[NI_REGISTRY] = expected.get(NI_REGISTRY, 0) + 1
++    if not _ni_same(expected, new["revisions"]):
++        problems.append(_ni_part(NI_REVISIONS, expected, new["revisions"]))
++
++    if revision is not None:
++        receipt = new["receipts"].get(revision["receipt_path"]) or {}
++        if (receipt.get("id"), receipt.get("status"), receipt.get("capability")) != (
++                revision["transaction_id"], "committed", "concept.topics.revise"):
++            problems.append(f"{revision['receipt_path']}: not the committed receipt of this revision")
++        if receipt.get("snapshot_after") != revision["snapshot_after"]:
++            problems.append(f"{revision['receipt_path']}: it names another snapshot after the revision")
++        if receipt.get("writes") != [{
++                "path": NI_CONCEPTS, "sha256_before": before["canonical"].get(NI_CONCEPTS),
++                "sha256_after": after["canonical"].get(NI_CONCEPTS), "created": False}]:
++            problems.append(
++                f"{revision['receipt_path']}: it does not describe exactly one rewrite of {NI_CONCEPTS}")
+     return problems
+ 
+ 
++def _ni_interference(before: dict, after: dict, *, revision: dict | None = None) -> list[str]:
++    """What changed between two observations that a topic revision had no reason to change.
++
++    ``revision`` is the result of the call made in between, when it committed.
++    An empty list then means that the call rewrote the concept's topics, added
++    its own receipt and its own idempotency entry, moved the concept registry's
++    revision and the snapshot identity, and changed nothing else. Without a
++    ``revision`` an empty list means that nothing changed but the tail of the
++    trace log.
++    """
++    problems: list[str] = []
++    committed = revision is not None
++    allowed = NI_ALLOWED_OUTPUTS if committed else frozenset()
++
++    def changes(problem: str, first: object, second: object) -> None:
++        if not _ni_same(first, second):
++            problems.append(problem)
++
++    def differs(problem: str, first: object, second: object) -> None:
++        if not _ni_same(first, second):
++            problems.append(_ni_part(problem, first, second))
++
++    differs("generated/manifest.json", _ni_manifest_rest(before["manifest"], committed=committed),
++            _ni_manifest_rest(after["manifest"], committed=committed))
++    differs("generated/backlinks.json", _ni_without(before["backlinks"], *(NI_BACKLINKS_VALUES if committed else ())),
++            _ni_without(after["backlinks"], *(NI_BACKLINKS_VALUES if committed else ())))
++    differs("generated/manifest.identity.json", _ni_without(before["identity"], *(NI_IDENTITY_VALUES if committed else ())),
++            _ni_without(after["identity"], *(NI_IDENTITY_VALUES if committed else ())))
++    for name in sorted(set(before["fresh"]) | set(after["fresh"])):
++        if name not in allowed:
++            changes(f"generated/{name}", before["fresh"].get(name), after["fresh"].get(name))
++    gone = sorted(set(before["published"]) - set(after["published"]))
++    new = sorted(set(after["published"]) - set(before["published"]))
++    if gone:
++        problems.append(f"generated/: no longer published: {', '.join(gone)}")
++    if new:
++        problems.append(f"generated/: newly published: {', '.join(new)}")
++    for name in sorted(set(before["published"]) & set(after["published"])):
++        if name not in allowed:
++            changes(f"published/{name}", before["published"][name], after["published"][name])
++    for rel in sorted(set(before["canonical"]) | set(after["canonical"])):
++        if rel != NI_CONCEPTS or not committed:
++            changes(rel, before["canonical"].get(rel), after["canonical"].get(rel))
++    differs("materials", before["materials"], after["materials"])
++    changes("system/", before["system"], after["system"])
++    differs(f"the record of {NI_CID} besides its topics", before["concept"], after["concept"])
++    differs("domain-board membership", before["domains"], after["domains"])
++    differs("initial global grouping", before["global_group"], after["global_group"])
++    problems.extend(_ni_operations_problems(before, after, revision))
++    problems.extend(_ni_publication_problems(after))
++    return sorted(problems)
++
++
+ def _ni_manifest_topics(observation: dict) -> list[str]:
+-    """The topics of the watched concept, in the order the manifest publishes them."""
+-    prefix = f"{NI_RECORD}/topics/["
+-    keys = [key for key in observation["manifest"] if key.startswith(prefix)]
+-    return [observation["manifest"][key] for key in sorted(keys, key=lambda key: int(key[len(prefix):-1]))]
++    """The topics of the watched concept as the manifest publishes them, in order."""
++    return list(_ni_record(observation["manifest"], NI_CID).get("topics") or [])
++
++
++def _ni_assert_fixture(observation: dict) -> None:
++    """The world holds every link the witness protects, before anything is revised.
++
++    A link that is missing cannot change. A world without it would pass the
++    witness without showing anything.
++    """
++    manifest = observation["manifest"]
++    [edge] = [edge for edge in manifest["module_concept_edges"] if edge["concept_id"] == NI_CID]
++    assert edge["module_id"] == NI_MODULE
++    assert {(item["kind"], item.get("node_id") or item.get("stage_id")) for item in edge["evidence"]} == {
++        ("knowledge-node", NI_NODE), ("stage-concept", NI_STAGE)}
++    [stage] = [stage for stage in manifest["stages"] if stage["id"] == NI_STAGE]
++    assert stage["concepts"] == [NI_CID] and stage["unit_id"] == NI_UNIT
++    unit = _ni_record(manifest, NI_UNIT)
++    assert unit["module_id"] == NI_MODULE
++    [node] = [node for node in unit["knowledge_map"]["nodes"] if node["id"] == NI_NODE]
++    assert node["concept_ids"] == [NI_CID]
++    assert manifest["indexes"]["concept_to_modules"] == {NI_CID: [NI_MODULE]}
++    notes = [record for record in manifest["records"] if record["type"] == "note" and NI_CID in record["concepts"]]
++    assert {note["id"] for note in notes} == {"note-demo", "note-practice-bank"}
++    assert all(note["sources"] == [NI_SOURCE] for note in notes)
++    items = [item for item in observation["practice"] if NI_CID in item["concept_ids"]]
++    assert [(item["item_id"], item["status"]) for item in items] == [("note-practice-bank#A1", "source-matched")]
++    assert items[0]["verifications"] and items[0]["verifications"][0]["source_binding"]
++    [relation] = [relation for relation in manifest["relations"] if relation["to"] == NI_CID]
++    assert relation["status"] == "active"
++    assert manifest["progress"][NI_MODULE]["units_total"] == 1
++    assert _ni_record(manifest, NI_OTHER_TOPICED)["topics"] == [NI_TOPIC_PRIMARY]
++    assert "topics" not in _ni_record(manifest, "concept-variance")
++    assert observation["topics"] == [NI_TOPIC_PRIMARY, NI_TOPIC_SECONDARY]
++    assert observation["domains"] == {
++        NI_CID: ["mathematics"], NI_OTHER_TOPICED: ["ungrouped"], "concept-variance": ["ungrouped"]}
++    assert observation["global_group"][NI_CID] == "mathematics"
++    assert observation["materials"], "the verified practice item has no source page"
++    assert not _ni_publication_problems(observation)
+ 
+ 
+ def _ni_assert_revision(before: dict, after: dict, result, expected_topics: list[str]) -> dict:
+-    """A successful revision changed exactly what it had to change, and nothing else."""
++    """A committed revision changed exactly what it had to change, and nothing else."""
+     assert result.returncode == 0, result.stderr + result.stdout
+-    assert _ni_interference(before, after) == [], "a topic revision changed something it must leave alone"
+     revision = json.loads(result.stdout)["result"]
+-    assert revision["ok"] is True
+-    assert revision["replayed"] is False
+-    # Must change: the ordered topics, where the manifest places the concept by topic,
+-    # the concept registry's revision, and the canonical snapshot.
++    assert revision["ok"] is True and revision["replayed"] is False
++    problems = _ni_interference(before, after, revision=revision)
++    assert not problems, "a topic revision changed something it must leave alone:\n" + "\n".join(problems)
++    # Must change: the ordered topics, where the manifest places the concept by
++    # topic, the concept registry's revision, and the canonical snapshot.
+     assert after["topics"] == expected_topics
+     assert _ni_manifest_topics(after) == expected_topics
+-    assert after["manifest"]["/_generated/snapshot_id"] == revision["snapshot_after"]
+-    assert before["manifest"]["/_generated/snapshot_id"] != revision["snapshot_after"]
+-    assert after["manifest"]["/artifact_revisions/registry-concepts"] == (
+-        before["manifest"]["/artifact_revisions/registry-concepts"] + 1
+-    )
++    old_snapshot, new_snapshot = (side["manifest"]["_generated"]["snapshot_id"] for side in (before, after))
++    assert new_snapshot == revision["snapshot_after"] != old_snapshot
++    assert (after["manifest"]["artifact_revisions"][NI_REGISTRY]
++            == before["manifest"]["artifact_revisions"][NI_REGISTRY] + 1)
++    # The new manifest and its identity were published, and not only built.
++    for name in ("manifest.json", "manifest.identity.json"):
++        assert after["published"][name] != before["published"][name]
+     return revision
+ 
+ 
++def _ni_assert_untouched(root: Path, before: dict, what: str) -> None:
++    """Nothing in the world changed since ``before``, apart from lines appended to the trace log."""
++    problems = _ni_interference(before, _ni_observe(root))
++    assert not problems, f"{what} changed the world:\n" + "\n".join(problems)
++
++
++def _ni_replace(structure, path: tuple, value) -> None:
++    """Change the value that exists at ``path`` to another one. A missing path is an error."""
++    parent = structure
++    for key in path[:-1]:
++        parent = parent[key]
++    assert parent[path[-1]] != value, "the corruption would not change the value"
++    parent[path[-1]] = value
++
++
++def _ni_corruptions(after: dict, revision: dict) -> list[tuple[str, Callable[[dict], None], list[str]]]:
++    """Controls for a committed revision.
++
++    Each entry names what is corrupted in a copy of the real observation taken
++    after the revision, how, and exactly what the witness must report. Every
++    corruption changes a value that the observation holds.
++    """
++    board = "atlas/templates/domain/mathematics.canvas"
++    card = "atlas/cards/concept-expected-value.md"
++    note = "knowledge/notes/mathematics/note-demo.md"
++    zero = "0" * 64
++    manifest = "generated/manifest.json: "
++    identity = "generated/manifest.identity.json: "
++    receipt = revision["receipt_path"]
++    baseline = "operations/validation-warning-baseline.yaml"
++
++    def record_at(record_id: str) -> str:
++        """Where the manifest keeps one record, in the form in which the witness names paths."""
++        ids = [record["id"] for record in after["manifest"]["records"]]
++        assert ids.count(record_id) == 1
++        return f"{manifest}/records/[{ids.index(record_id)}]"
++
++    def truncate(observation: dict) -> None:
++        log = observation["operations"]["trace_log"]
++        observation["operations"]["trace_log"] = log[:len(log) // 2]
++
++    def own_values(observation: dict) -> None:
++        """Move every value a revision must change to another consistent set."""
++        snapshot = "sha256:" + "a" * 64
++        observation["manifest"]["_generated"].update({"snapshot_id": snapshot, "source_fingerprint": "a" * 64})
++        observation["manifest"]["artifact_revisions"][NI_REGISTRY] += 1
++        observation["backlinks"]["_generated"]["snapshot_id"] = snapshot
++        observation["identity"].update({
++            "snapshot_id": snapshot, "manifest_sha256": "sha256:" + "b" * 64, "operations_digest": "c" * 64})
++        observation["ready"]["snapshot_id"] = snapshot
++
++    return [
++        # Curriculum membership and the evidence that establishes it.
++        ("the concept moves to another module",
++         lambda o: _ni_replace(o["manifest"], ("module_concept_edges", 0, "module_id"), "module-other"),
++         [f"{manifest}/module_concept_edges/[0]/module_id"]),
++        ("the concept joins a second module",
++         lambda o: o["manifest"]["module_concept_edges"].append(
++             {**copy.deepcopy(o["manifest"]["module_concept_edges"][0]), "module_id": "module-other"}),
++         [f"{manifest}/module_concept_edges/[1]"]),
++        ("its knowledge-node evidence points elsewhere",
++         lambda o: _ni_replace(o["manifest"], ("module_concept_edges", 0, "evidence", 0, "node_id"),
++                               "knowledge-other"),
++         [f"{manifest}/module_concept_edges/[0]/evidence/[0]/node_id"]),
++        ("its stage evidence points elsewhere",
++         lambda o: _ni_replace(o["manifest"], ("module_concept_edges", 0, "evidence", 1, "stage_id"),
++                               "stage-other"),
++         [f"{manifest}/module_concept_edges/[0]/evidence/[1]/stage_id"]),
++        ("the stage no longer names the concept",
++         lambda o: _ni_replace(o["manifest"], ("stages", 0, "concepts"), []),
++         [f"{manifest}/stages/[0]/concepts/[0]"]),
++        ("the unit is renamed",
++         lambda o: _ni_record(o["manifest"], NI_UNIT).__setitem__("title", "Renamed unit"),
++         [f"{record_at(NI_UNIT)}/title"]),
++        ("the source record changes",
++         lambda o: _ni_record(o["manifest"], NI_SOURCE).__setitem__("title", "Another book"),
++         [f"{record_at(NI_SOURCE)}/title"]),
++        ("a linked note drops the concept",
++         lambda o: _ni_record(o["manifest"], "note-demo").__setitem__("concepts", []),
++         [f"{record_at('note-demo')}/concepts/[0]"]),
++        # Relations, progress, counts and the other concepts.
++        ("the relation to the concept is retracted",
++         lambda o: _ni_replace(o["manifest"], ("relations", 0, "status"), "retracted"),
++         [f"{manifest}/relations/[0]/status"]),
++        ("progress changes",
++         lambda o: _ni_replace(o["manifest"], ("progress", NI_MODULE, "units_complete"), 1),
++         [f"{manifest}/progress/{NI_MODULE}/units_complete"]),
++        ("a count changes",
++         lambda o: _ni_replace(o["manifest"], ("counts", "concepts"), 4),
++         [f"{manifest}/counts/concepts"]),
++        ("another concept's topics change",
++         lambda o: _ni_record(o["manifest"], NI_OTHER_TOPICED)["topics"].__setitem__(0, "topic-probability"),
++         [f"{record_at(NI_OTHER_TOPICED)}/topics/[0]"]),
++        ("a concept without topics gains one",
++         lambda o: _ni_record(o["manifest"], "concept-variance").__setitem__("topics", ["topic-probability"]),
++         [f"{record_at('concept-variance')}/topics"]),
++        # The comparison of whole structures.
++        ("an empty list becomes an empty mapping",
++         lambda o: o["manifest"].__setitem__("garden_entries", {}),
++         [f"{manifest}/garden_entries"]),
++        ("an empty mapping disappears",
++         lambda o: o["manifest"].pop("project_aliases"),
++         [f"{manifest}/project_aliases"]),
++        ("a count becomes text",
++         lambda o: _ni_replace(o["manifest"], ("counts", "concepts"), "3"),
++         [f"{manifest}/counts/concepts"]),
++        ("false becomes zero",
++         lambda o: _ni_record(o["manifest"], NI_OTHER_TOPICED).__setitem__("deprecated", 0),
++         [f"{record_at(NI_OTHER_TOPICED)}/deprecated"]),
++        ("an unannounced value appears",
++         lambda o: o["manifest"].__setitem__("unannounced", True),
++         [f"{manifest}/unannounced"]),
++        # Backlinks and the identity file.
++        ("backlinks change outside the snapshot identity",
++         lambda o: o["backlinks"]["_generated"].__setitem__("generated_at", "2000-01-01"),
++         ["generated/backlinks.json: /_generated/generated_at"]),
++        ("the identity file loses a pin",
++         lambda o: o["identity"].pop("code_identity"),
++         [f"{identity}/code_identity"]),
++        ("the identity file changes a pin",
++         lambda o: _ni_replace(o["identity"], ("built_date",), "2000-01-01"),
++         [f"{identity}/built_date"]),
++        # Generated files.
++        ("a board changes",
++         lambda o: o["fresh"].__setitem__(board, zero),
++         [f"generated/{board}"]),
++        # The files a transaction published.
++        ("a published board is stale",
++         lambda o: o["published_as_fresh"].__setitem__(board, zero),
++         [f"generated/{board}: the published body is not what the generator gives for this state"]),
++        ("the published manifest is stale",
++         lambda o: o["published_as_fresh"].__setitem__("manifest.json", zero),
++         ["generated/manifest.json: the published body is not what the generator gives for this state"]),
++        ("a published file disappears",
++         lambda o: o["published"].pop(card),
++         [f"generated/: no longer published: {card}",
++          "generated/: the published files are not the files of a fresh build"]),
++        ("an extra file is published",
++         lambda o: o["published"].__setitem__("atlas/templates/domain/extra.canvas", zero),
++         ["generated/: newly published: atlas/templates/domain/extra.canvas",
++          "generated/: the published files are not the files of a fresh build"]),
++        ("a published file changes that may not change",
++         lambda o: o["published"].__setitem__(board, zero),
++         [f"published/{board}"]),
++        ("the identity file does not pin its manifest",
++         lambda o: o["published_identity"].__setitem__("manifest_sha256", "sha256:" + zero),
++         ["generated/manifest.identity.json: it does not pin the manifest published beside it"]),
++        ("the published projection is not current",
++         lambda o: o["ready"].__setitem__("reason", "projection-publication-pending"),
++         ["generated/: the published projection is not current (projection-publication-pending)"]),
++        ("the published projection describes another state",
++         lambda o: o["ready"].__setitem__("snapshot_id", "sha256:" + zero),
++         ["generated/: the published projection describes another state"]),
++        # The transaction's own records.
++        ("a second receipt is written",
++         lambda o: o["operations"]["files"].__setitem__(NI_GHOST_RECEIPT, zero),
++         [f"operations/: the revision added ['{NI_GHOST_RECEIPT}', '{receipt}'] "
++          "instead of exactly its own receipt"]),
++        ("the receipt is missing",
++         lambda o: o["operations"]["files"].pop(receipt),
++         ["operations/: the revision added no file instead of exactly its own receipt"]),
++        ("an earlier idempotency entry changes",
++         lambda o: o["operations"]["idempotency"]["ni-seed"].__setitem__("transaction_id", "transaction-other"),
++         [f"{NI_IDEMPOTENCY}: changed the entries ni-seed"]),
++        ("a second idempotency entry is written",
++         lambda o: o["operations"]["idempotency"].__setitem__(
++             "ni-other", dict(o["operations"]["idempotency"]["ni-control"])),
++         [f"{NI_IDEMPOTENCY}: the revision added ['ni-control', 'ni-other'] instead of exactly its own"]),
++        ("another artifact's revision moves",
++         lambda o: o["operations"]["revisions"].__setitem__("note-practice-bank", 2),
++         [f"{NI_REVISIONS}: /note-practice-bank"]),
++        ("the concept registry's revision moves twice",
++         lambda o: o["operations"]["revisions"].__setitem__(
++             NI_REGISTRY, o["operations"]["revisions"][NI_REGISTRY] + 1),
++         [f"{NI_REVISIONS}: /{NI_REGISTRY}"]),
++        ("the trace log is rewritten",
++         lambda o: o["operations"].__setitem__(
++             "trace_log", b'{"kind": "span-end"}\n' + o["operations"]["trace_log"]),
++         [f"{NI_TRACE_LOG}: rewritten instead of appended to"]),
++        ("the trace log loses lines",
++         truncate,
++         [f"{NI_TRACE_LOG}: rewritten instead of appended to"]),
++        ("the warning baseline changes",
++         lambda o: o["operations"]["files"].__setitem__(baseline, zero),
++         [f"operations/: changed {baseline}"]),
++        ("a file under operations disappears",
++         lambda o: o["operations"]["files"].pop(baseline),
++         [f"operations/: removed {baseline}"]),
++        ("the receipt claims a second write",
++         lambda o: o["operations"]["receipts"][receipt]["writes"].append(
++             {"path": "knowledge/concept-relations.yaml"}),
++         [f"{receipt}: it does not describe exactly one rewrite of {NI_CONCEPTS}"]),
++        ("the receipt is not committed",
++         lambda o: o["operations"]["receipts"][receipt].__setitem__("status", "prepared"),
++         [f"{receipt}: not the committed receipt of this revision"]),
++        # Canonical data, materials, the contracts, the concept record and the Atlas.
++        ("a linked note changes",
++         lambda o: o["canonical"].__setitem__(note, zero),
++         [note]),
++        ("the practice index changes",
++         lambda o: o["canonical"].__setitem__("knowledge/practice-index.yaml", zero),
++         ["knowledge/practice-index.yaml"]),
++        ("the source registry changes",
++         lambda o: o["canonical"].__setitem__("sources/sources.yaml", zero),
++         ["sources/sources.yaml"]),
++        ("the module changes",
++         lambda o: o["canonical"].__setitem__("curriculum/modules/module-demo/module.yaml", zero),
++         ["curriculum/modules/module-demo/module.yaml"]),
++        ("a canonical file disappears",
++         lambda o: o["canonical"].pop("sources/topics.yaml"),
++         ["sources/topics.yaml"]),
++        ("a material changes",
++         lambda o: o["materials"].__setitem__("source-demo-book/book.pdf", zero),
++         ["materials: /source-demo-book/book.pdf"]),
++        ("the contracts change",
++         lambda o: o.__setitem__("system", zero),
++         ["system/"]),
++        ("the concept's label changes",
++         lambda o: o["concept"].__setitem__("label", "Renamed"),
++         [f"the record of {NI_CID} besides its topics: /label"]),
++        ("the concept loses a field",
++         lambda o: o["concept"].pop("description"),
++         [f"the record of {NI_CID} besides its topics: /description"]),
++        ("the concept changes domain board",
++         lambda o: o["domains"][NI_CID].append("machine-learning"),
++         [f"domain-board membership: /{NI_CID}/[1]"]),
++        ("the concept changes initial group",
++         lambda o: o["global_group"].__setitem__(NI_CID, "cross-domain"),
++         [f"initial global grouping: /{NI_CID}"]),
++        ("another concept changes domain board",
++         lambda o: o["domains"]["concept-variance"].append("mathematics"),
++         ["domain-board membership: /concept-variance/[1]"]),
++        # What a revision is expected to change is not interference.
++        ("the revision's own values move together", own_values, []),
++    ]
++
++
++def _ni_replay_corruptions(replayed: dict) -> list[tuple[str, Callable[[dict], None], list[str]]]:
++    """Controls for a call that committed nothing, a replay or a refusal.
++
++    Each entry names what is corrupted in a copy of the real observation taken
++    after such a call, how, and what the witness must report.
++    """
++    record_ids = [record["id"] for record in replayed["manifest"]["records"]]
++    watched = f"generated/manifest.json: /records/[{record_ids.index(NI_CID)}]"
++
++    def another_snapshot(observation: dict) -> None:
++        observation["manifest"]["_generated"]["snapshot_id"] = "sha256:" + "a" * 64
++        observation["ready"]["snapshot_id"] = "sha256:" + "a" * 64
++
++    return [
++        ("a receipt is written without a commit",
++         lambda o: o["operations"]["files"].__setitem__(NI_GHOST_RECEIPT, "0" * 64),
++         [f"operations/: written without a commit: {NI_GHOST_RECEIPT}"]),
++        ("an idempotency entry is written without a commit",
++         lambda o: o["operations"]["idempotency"].__setitem__(
++             "ni-ghost", dict(o["operations"]["idempotency"]["ni-replay"])),
++         [f"{NI_IDEMPOTENCY}: written without a commit: ni-ghost"]),
++        ("the revision ledger moves without a commit",
++         lambda o: o["operations"]["revisions"].__setitem__(
++             NI_REGISTRY, o["operations"]["revisions"][NI_REGISTRY] + 1),
++         [f"{NI_REVISIONS}: /{NI_REGISTRY}"]),
++        ("an idempotency entry changes without a commit",
++         lambda o: o["operations"]["idempotency"]["ni-seed"].__setitem__("transaction_id", "transaction-other"),
++         [f"{NI_IDEMPOTENCY}: changed the entries ni-seed"]),
++        ("the concept file changes without a commit",
++         lambda o: o["canonical"].__setitem__(NI_CONCEPTS, "0" * 64),
++         [NI_CONCEPTS]),
++        ("the topics change without a commit",
++         lambda o: _ni_record(o["manifest"], NI_CID).__setitem__("topics", []),
++         [f"{watched}/topics/[0]"]),
++        ("the snapshot identity moves without a commit",
++         another_snapshot,
++         ["generated/manifest.json: /_generated/snapshot_id"]),
++        ("a published manifest is replaced without a commit",
++         lambda o: o["published"].__setitem__("manifest.json", "0" * 64),
++         ["generated/manifest.identity.json: it does not pin the manifest published beside it",
++          "published/manifest.json"]),
++    ]
++
++
++def _ni_check_corruptions(before: dict, after: dict, corruptions: list, *, revision: dict | None) -> None:
++    """Hand each corruption of a real observation to the witness and require its report."""
++    for what, corrupt, expected in corruptions:
++        broken = copy.deepcopy(after)
++        corrupt(broken)
++        assert not _ni_same(after, broken), f"the control for {what} changed nothing"
++        reported = _ni_interference(before, broken, revision=revision)
++        assert reported == expected, f"the witness reported {reported} for a case where {what}"
++
++
+ @pytest.mark.parametrize(
+     "label,records,expected_topics",
+     [
+@@ -787,15 +1397,15 @@ def test_topic_revision_changes_only_the_concept_topics(
+     """Adding, removing, clearing and promoting topics leaves every other subsystem as it was."""
+     _ni_world(mini_repo)
+     before = _ni_observe(mini_repo)
++    _ni_assert_fixture(before)
+ 
+     result = _apply_topics(mini_repo, records, key=f"ni-{label}")
+     after = _ni_observe(mini_repo)
+ 
+-    revision = _ni_assert_revision(before, after, result, expected_topics)
+-    assert (mini_repo / revision["receipt_path"]).is_file()
++    _ni_assert_revision(before, after, result, expected_topics)
+     if label == "clear-all":
+         # A concept without topics is unassigned. It is still live.
+-        assert after["manifest"][f"{NI_RECORD}/deprecated"] is False
++        assert _ni_record(after["manifest"], NI_CID)["deprecated"] is False
+ 
+ 
+ def test_topic_revision_replay_and_stale_approval_change_nothing(
+@@ -803,28 +1413,19 @@ def test_topic_revision_replay_and_stale_approval_change_nothing(
+ ) -> None:
+     """An exact replay writes nothing, and a stale approval is refused without writing."""
+     _ni_world(mini_repo)
+-    records = [{"id": NI_CID, "primary": NI_TOPIC_SECONDARY}]
+-    diff_sha = _check_topics(mini_repo, records)["diff_sha256"]
+-    envelope = approved_v2_envelope(
+-        mini_repo,
+-        capability="concept.topics.revise",
+-        payload={"record": {"records": records}, "expected_diff_sha256": diff_sha},
+-        artifact_ids=["registry-concepts"],
+-        idempotency_key="ni-replay",
+-    )
+-
+     before = _ni_observe(mini_repo)
++    _ni_assert_fixture(before)
++    envelope = _ni_envelope(mini_repo, [{"id": NI_CID, "primary": NI_TOPIC_SECONDARY}], "ni-replay")
++
+     first = run_v2_capability(mini_repo, envelope)
+     after_first = _ni_observe(mini_repo)
+-    assert first.returncode == 0, first.stderr + first.stdout
+-    assert json.loads(first.stdout)["replayed"] is False
+-    assert _ni_interference(before, after_first) == []
++    revision = _ni_assert_revision(before, after_first, first, [NI_TOPIC_SECONDARY, NI_TOPIC_PRIMARY])
+ 
+     replay = run_v2_capability(mini_repo, envelope)
+     assert replay.returncode == 0, replay.stderr + replay.stdout
+     assert json.loads(replay.stdout)["replayed"] is True
+-    assert json.loads(replay.stdout)["transaction_id"] == json.loads(first.stdout)["transaction_id"]
+-    assert _ni_observe(mini_repo) == after_first
++    assert json.loads(replay.stdout)["transaction_id"] == revision["transaction_id"]
++    _ni_assert_untouched(mini_repo, after_first, "an exact replay")
+ 
+     # An approval is sealed against the state its reviewer saw. Someone else
+     # revises first, so the sealed envelope is stale when it is applied.
+@@ -860,74 +1461,39 @@ def test_topic_revision_replay_and_stale_approval_change_nothing(
+ 
+     stale = run_v2_capability(mini_repo, json.loads(sealed_out.read_text(encoding="utf-8")))
+     assert stale.returncode != 0
+-    assert _ni_observe(mini_repo) == approved_state
++    _ni_assert_untouched(mini_repo, approved_state, "a refused stale approval")
+ 
+ 
+ def test_topic_revision_witness_rejects_a_corrupted_observation(mini_repo: Path) -> None:
+-    """The witness reports each subsystem it watches when that subsystem has changed.
++    """The witness names every part it watches when that part has changed.
+ 
+-    This is the negative control for the witness above. Every corruption is
+-    applied to a real observation taken after a real revision, and the result
+-    is handed to the same comparison that the witness uses. No production
+-    code is involved.
++    This is the negative control for the witness above. Every corruption
++    changes a value that a real observation holds, and the corrupted copy is
++    handed to the same comparison that the witness uses. No production code is
++    involved. A corruption that misses its value, or that leaves the observation
++    as it was, fails this test.
+     """
+     _ni_world(mini_repo)
+     before = _ni_observe(mini_repo)
++    _ni_assert_fixture(before)
+     result = _apply_topics(mini_repo, [{"id": NI_CID, "primary": NI_TOPIC_SECONDARY}], key="ni-control")
+     after = _ni_observe(mini_repo)
+-    _ni_assert_revision(before, after, result, [NI_TOPIC_SECONDARY, NI_TOPIC_PRIMARY])
+-
+-    def reported(mutate) -> list[str]:
+-        broken = copy.deepcopy(after)
+-        mutate(broken)
+-        return _ni_interference(before, broken)
+-
+-    NOTE = "knowledge/notes/mathematics/note-demo.md"
+-    BOARD = "atlas/templates/domain/mathematics.canvas"
+-    ZERO = "0" * 64
++    revision = _ni_assert_revision(before, after, result, [NI_TOPIC_SECONDARY, NI_TOPIC_PRIMARY])
++    _ni_check_corruptions(before, after, _ni_corruptions(after, revision), revision=revision)
++
++    # A further revision is committed once and then replayed. Between the two
++    # observations that follow, nothing committed.
++    envelope = _ni_envelope(mini_repo, [{"id": NI_CID, "add": [NI_TOPIC_EXTRA]}], "ni-replay")
++    committed = run_v2_capability(mini_repo, envelope)
++    assert committed.returncode == 0, committed.stderr + committed.stdout
++    assert json.loads(committed.stdout)["replayed"] is False
++    after_commit = _ni_observe(mini_repo)
++    replay = run_v2_capability(mini_repo, envelope)
++    assert replay.returncode == 0, replay.stderr + replay.stdout
++    assert json.loads(replay.stdout)["replayed"] is True
++    replayed = _ni_observe(mini_repo)
+ 
+-    # Domain-board membership and initial global grouping (ADR-025 baseline).
+-    assert reported(lambda o: o["domains"][NI_CID].append("machine-learning")) == [f"domains:{NI_CID}"]
+-    assert reported(lambda o: o["global_group"].__setitem__(NI_CID, "cross-domain")) == [
+-        f"global_group:{NI_CID}",
+-    ]
+-    # Curriculum membership: the concept appears in a second module, and its evidence moves.
+-    assert reported(lambda o: o["manifest"].__setitem__("/module_concept_edges/1/module_id", "module-other")) == [
+-        "manifest.json:/module_concept_edges/1/module_id",
+-    ]
+-    assert reported(
+-        lambda o: o["manifest"].__setitem__("/module_concept_edges/0/evidence/0/node_id", "knowledge-other"),
+-    ) == ["manifest.json:/module_concept_edges/0/evidence/0/node_id"]
+-    # Unit, stage and knowledge-node links as the records publish them.
+-    assert reported(
+-        lambda o: o["manifest"].__setitem__("/records/[id=unit-demo-l01]/title", "Renamed unit"),
+-    ) == ["manifest.json:/records/[id=unit-demo-l01]/title"]
+-    # Relation rows and progress.
+-    assert reported(lambda o: o["manifest"].__setitem__("/relations/0/status", "retracted")) == [
+-        "manifest.json:/relations/0/status",
+-    ]
+-    assert reported(
+-        lambda o: o["manifest"].__setitem__("/progress/module-demo/units_complete", 1),
+-    ) == ["manifest.json:/progress/module-demo/units_complete"]
+-    # Linked note bytes, practice digest and source identity, as stored.
+-    assert reported(lambda o: o["canonical"].__setitem__(NOTE, ZERO)) == [NOTE]
+-    assert reported(lambda o: o["canonical"].__setitem__("knowledge/practice-index.yaml", ZERO)) == [
+-        "knowledge/practice-index.yaml",
+-    ]
+-    assert reported(lambda o: o["canonical"].__setitem__("sources/sources.yaml", ZERO)) == [
+-        "sources/sources.yaml",
+-    ]
+-    # The concept's own identity.
+-    assert reported(lambda o: o["concept"].__setitem__("label", "Renamed")) == [f"{NI_CID}.label"]
+-    # A published board, and another concept's topics.
+-    assert reported(lambda o: o["outputs"].__setitem__(BOARD, ZERO)) == [f"generated/{BOARD}"]
+-    assert reported(
+-        lambda o: o["manifest"].__setitem__("/records/[id=concept-chain-rule]/topics/[0]", "topic-probability"),
+-    ) == ["manifest.json:/records/[id=concept-chain-rule]/topics/[0]"]
+-    # A value inside a file that may change, but not in this value.
+-    assert reported(lambda o: o["manifest"].__setitem__("/counts/concepts", 4)) == [
+-        "manifest.json:/counts/concepts",
+-    ]
+-    assert reported(lambda o: o["backlinks"].__setitem__("/_generated/generated_at", "2000-01-01")) == [
+-        "backlinks.json:/_generated/generated_at",
+-    ]
++    assert _ni_interference(after_commit, replayed) == []
++    assert replayed["operations"]["trace_log"].startswith(after_commit["operations"]["trace_log"])
++    assert replayed["operations"]["trace_log"] != after_commit["operations"]["trace_log"]
++    _ni_check_corruptions(after_commit, replayed, _ni_replay_corruptions(replayed), revision=None)
+diff --git a/tests/test_practice_verification.py b/tests/test_practice_verification.py
+index bdd6dd5f..db973d72 100644
+--- a/tests/test_practice_verification.py
++++ b/tests/test_practice_verification.py
+@@ -8,28 +8,21 @@ import json
+ 
+ import yaml
+ from gateway_helpers import (
+-    approved_v2_call,
+     approved_v2_envelope,
+     run_v2_capability,
+ )
++from repo_builders import PRACTICE_BANK_SOLUTION as BANK_SOLUTION
++from repo_builders import PRACTICE_QUOTE as QUOTE
++from repo_builders import practice_base_record as _base_record
++from repo_builders import practice_binding as _binding
++from repo_builders import practice_note as _note
++from repo_builders import practice_pdf_bytes as _pdf_bytes
++from repo_builders import record_practice_verification as _record
++from repo_builders import reviewed_practice_digest as _reviewed_digest
+ from repo_builders import run_los
+ 
+ from learning_os.store.contracts.gateway import intent_sha256
+ 
+-BANK_SOLUTION = """\
+-**A1. What is 2+2?**
+-<details>
+-<summary>Solution</summary>
+-4
+-</details>
+-
+-**A2. What is 3+3?**
+-<details>
+-<summary>Solution</summary>
+-6
+-</details>
+-"""
+-
+ BANK_ANSWER = """\
+ **B1. Capital of France?**
+ <details>
+@@ -72,103 +65,6 @@ Timed answer one.
+ 1. Follow-up sketch one.
+ """
+ 
+-QUOTE = "The official answer is four."
+-
+-
+-def _pdf_bytes(text: str) -> bytes:
+-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+-    objects = [
+-        b"<< /Type /Catalog /Pages 2 0 R >>",
+-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+-        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
+-        + stream + b"\nendstream",
+-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+-    ]
+-    out = bytearray(b"%PDF-1.4\n")
+-    offsets = []
+-    for i, body in enumerate(objects, 1):
+-        offsets.append(len(out))
+-        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+-    xref_at = len(out)
+-    out += b"xref\n0 6\n0000000000 65535 f \n"
+-    for off in offsets:
+-        out += f"{off:010d} 00000 n \n".encode()
+-    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\n"
+-    out += f"startxref\n{xref_at}\n%%EOF\n".encode()
+-    return bytes(out)
+-
+-
+-def _note(root, note_id, role, body):
+-    path = root / "knowledge" / "notes" / "mathematics" / f"{note_id}.md"
+-    lines = [
+-        "---",
+-        f"id: {note_id}",
+-        "type: note",
+-        f"title: {note_id}",
+-        "created: 2026-07-16",
+-        f"role: {role}",
+-        "concepts: [concept-expected-value]",
+-        "sources: [source-demo-book]",
+-        "---",
+-        "",
+-    ]
+-    path.write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
+-    return path
+-
+-
+-def _record(root, record, key):
+-    return approved_v2_call(
+-        root, capability="practice.verification.record",
+-        payload={"record": record},
+-        artifact_ids=["registry-practice-index", record["item_id"].split("#")[0]],
+-        idempotency_key=key)
+-
+-
+-def _binding(root):
+-    pdf = _pdf_bytes(QUOTE)
+-    materials = root.parent / "materials"
+-    path = materials / "source-demo-book" / "book.pdf"
+-    path.parent.mkdir(parents=True, exist_ok=True)
+-    path.write_bytes(pdf)
+-    return {
+-        "source_id": "source-demo-book",
+-        "material_relpath": "source-demo-book/book.pdf",
+-        "file_sha256": hashlib.sha256(pdf).hexdigest(),
+-        "page": 1,
+-        "quote": QUOTE,
+-    }
+-
+-
+-def _reviewed_digest(item_id, body=BANK_SOLUTION):
+-    """The content hash practice.context shows for the item under review."""
+-    from learning_os.domain.practice import content_sha256, extract_items
+-
+-    note_id = item_id.split("#")[0]
+-    [item] = [i for i in extract_items(note_id, "exercise-bank", body).items
+-              if i.item_id == item_id]
+-    return content_sha256(item.item_id, item.prompt, item.solution)
+-
+-
+-def _base_record(binding=None, **overrides):
+-    record = {
+-        "item_id": "note-practice-bank#A1",
+-        "expected_old": None,
+-        "new_status": "source-matched",
+-        "method": "official-source",
+-        "concept_ids": ["concept-expected-value"],
+-        "artifact_sha256": None,
+-        "reviewer_id": "aram",
+-        "source_binding": binding,
+-        "comparison_sha256": None,
+-    }
+-    record.update(overrides)
+-    if record["artifact_sha256"] is None:
+-        record["artifact_sha256"] = _reviewed_digest(record["item_id"])
+-    return record
+-
+-
+ def test_status_method_pairing_has_one_source():
+     # K-1: the handler admits exactly the store's pairing — no second literal
+     # to drift. disputed/unverified are recordable via explicit-review (they
+-- 
+2.50.1 (Apple Git-155)
+

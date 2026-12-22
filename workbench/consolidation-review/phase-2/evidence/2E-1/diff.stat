@@ -1,0 +1,6 @@
+ plugin/main.js                        | 962 ++++++++++++++++------------------
+ src/designs/study-desk/atlas-notes.ts |  56 +-
+ src/features/atlas/domain-model.ts    |  75 ++-
+ src/features/atlas/domains.ts         | 121 ++---
+ tests/test-atlas-graph.js             |  69 +++
+ 5 files changed, 663 insertions(+), 620 deletions(-)

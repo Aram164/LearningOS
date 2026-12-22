@@ -1,0 +1,57 @@
+LearningOS module-first app tests (synthetic fixture only)
+
+Atlas Library-style browsing: aliases, ungrouped reach and return paths
+  ok   domain overview exposes complete browsing and an explicit ungrouped destination
+  ok   the complete domain inventory retains Programming alongside Not yet grouped
+  ok   browsing membership is the union of published buckets: the concept is reachable from both domains
+  ok   only published nested folders become subdomains
+  ok   a nested browse path keeps the exact explicitly linked concept identity
+  ok   title selection previews without navigating to or mutating the graph
+  ok   opening the concept retains browse breadcrumbs and all authored prerequisites as text
+  ok   selecting a connection inspects it without moving the exploration centre or changing history
+  ok   inspection moves keyboard focus to the inspector heading
+  ok   closing the connection restores the concept inspection and returns focus to the row
+  ok   a related-ideas view explains the prerequisite context when associations are absent
+  ok   learning path explains complete prerequisite order and offers no misleading depth control
+  ok   Back to concepts restores the same domain, subdomain and concept list
+  ok   the same concept is reachable through another explicit note folder
+  ok   concepts without note links stay reachable, without a guessed classification
+  ok   explicit full browsing clears folder scope and exposes every projected identity
+  ok   preview selection preserves the list scroll and keyboard attention in its own pane
+  ok   full search includes unassigned concepts by their actual title
+  ok   clearing search restores exact browse parity
+  ok   empty results name the active query while keeping the full inventory visible
+  ok   the empty result has no second reset: the search field is the one way to clear the search (ATL-02)
+  ok   clearing the search field recovers the full Atlas inventory from an empty result
+  ok   depth 1 offers a concept expansion when depth 2 reveals another prerequisite
+  ok   depth 2 includes the further prerequisite and has no further action
+  ok   depth 2 names the concept beyond it in a Beyond depth 2 disclosure
+  ok   no depth-3 control is offered at depth 2
+  ok   opening the Beyond depth 2 disclosure flips remainderOpen
+  ok   a named beyond-depth concept navigates to that concept
+  ok   depth 1 offers no further action when there is no depth remainder
+  ok   the compact picker offers Recently visited and every rail choice exposes its state
+  ok   selecting Recently visited renders its heading and synchronizes both controls
+  ok   the compact picker still switches from recents to a domain
+  ok   the rail enters the same recents state as the compact picker
+  ok   all preview, browse, map and return actions are read only
+
+Atlas audit: search reaches its result, the map leads, and Back is exact
+  ok   filters are one labelled group after the results, not nine controls before them (ATL-01, ATL-03)
+  ok   Enter in the search moves to the first result in one key (ATL-03)
+  ok   the map action is named for what it opens (ATL-02)
+  ok   opening a map focuses its heading and names the results Back returns to (ATL-04)
+  ok   the native tab names the concept, so two Atlas tabs differ (PRA-06)
+  ok   the concept heading carries jump links to definition, sources and practice (ATL-05)
+  ok   a concept with no definition names its linked reference note as the next read, inventing none (ATL-06)
+  ok   sources name each unit once, the most specific first, with its stages beneath (ATL-07)
+  ok   Back restores the search and lands on the exact control that opened the map (ATL-04)
+  ok   Atlas search with active connection filters does not repeat concept rows below Concept results
+  ok   the audited Atlas paths write nothing
+  ok   LG-02: the registry description is the definition and its domain hints are named
+  ok   LG-02: description evidence is the pinned quote, with a way to open its source
+  ok   LG-02: a deprecated endpoint is named as retired, with the registry replacement
+  ok   LG-02: reading the projection writes nothing
+  [timing] atlas-browser: 81ms
+
+all tests passed

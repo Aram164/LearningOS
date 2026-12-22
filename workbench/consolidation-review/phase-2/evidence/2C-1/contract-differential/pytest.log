@@ -1,0 +1,10 @@
+....s.                                                                   [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_contract_differential.py::test_seeds_are_valid_under_python
+PASSED tests/test_contract_differential.py::test_differential_agreement
+PASSED tests/test_contract_differential.py::test_format_vocabulary_agreement
+PASSED tests/test_contract_differential.py::test_generated_lock_matches_hand_mirrored_lock
+PASSED tests/test_contract_differential.py::test_core_ui_relation_semantics_set_parity
+SKIPPED [1] tests/test_contract_differential.py:360: full-scale check needs repository/generated/manifest.json
+5 passed, 1 skipped in 0.59s

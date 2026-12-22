@@ -1,0 +1,16 @@
+{
+ "controls_after_a_committed_revision": 55,
+ "controls_after_a_replayed_call": 8,
+ "controls_reported_as_expected": 63,
+ "controls_total": 63,
+ "real_replay_reported_nothing": true,
+ "changes_on_disk_total": 5,
+ "changes_on_disk_named": 5,
+ "changes_undone_cleanly": 5,
+ "verdict": "EVERY CORRUPTION REPORTED"
+}
+on disk: the published backlinks file is replaced by the one from before the revision -> ['generated/backlinks.json: the published body is not what the generator gives for this state']
+on disk: the receipt of the revision is deleted -> ['operations/: the revision added no file instead of exactly its own receipt', "operations/transactions/idempotency.yaml: the revision added ['ni-disk'] instead of exactly its own", 'operations/transactions/transaction-20261222-005430-001.yaml: it does not describe exactly one rewrite of knowledge/concepts.yaml', 'operations/transactions/transaction-20261222-005430-001.yaml: it names another snapshot after the revision', 'operations/transactions/transaction-20261222-005430-001.yaml: not the committed receipt of this revision']
+on disk: the trace log loses its last lines -> ['operations/diagnostics/traces.jsonl: rewritten instead of appended to']
+on disk: the revision ledger is replaced by the one from before the revision -> ['generated/: the published projection is not current (operations state moved since the stored build)', 'generated/manifest.json: the published body is not what the generator gives for this state', 'operations/transactions/revisions.yaml: /registry-concepts']
+on disk: the published manifest is rolled back to the one from before the revision -> ['generated/: the published projection is not current (projection-publication-pending)', 'generated/manifest.identity.json: it does not pin the manifest published beside it', 'generated/manifest.json: the published body is not what the generator gives for this state']

@@ -1,0 +1,21 @@
+Proof that the baseline pair was not written to during Phase 0
+marker: /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER  (modified 2026-12-21 18:57:26 CET)
+checked: 2026-12-22 03:37:38 CET
+
+repository
+  command: find /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository -type f -newer /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER
+  entries checked: 18041 (15138 regular files, ignored files and caches included)
+  regular files with a modification time newer than the marker: 0
+  regular files with a status-change time newer than the marker: 0
+  git status --porcelain (with --no-optional-locks): []
+  HEAD: 86124cfe8c33845ce9495f8f74c069b4fc8a430d
+obsidian-ui
+  command: find /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/obsidian-ui -type f -newer /Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-architecture-consolidation-campaign/PHASE-0/evidence/protection/READONLY-MARKER
+  entries checked: 1213 (1064 regular files, ignored files and caches included)
+  regular files with a modification time newer than the marker: 0
+  regular files with a status-change time newer than the marker: 0
+  git status --porcelain (with --no-optional-locks): []
+  HEAD: 91b8ff80fdbdce21cd517fc1bfafa4de3ce46645
+
+The marker was created before any other Phase 0 work, at 2026-12-21 18:57:26 CET.
+An empty git status is necessary but is not this proof; the file times above are.

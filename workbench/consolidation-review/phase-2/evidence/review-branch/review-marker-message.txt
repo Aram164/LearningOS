@@ -1,0 +1,11 @@
+review: Phase 2 snapshot of consolidation/knowledge-centric [skip ci]
+
+This commit is empty. It publishes the Phase 2 state on the review
+branch under workbench/consolidation-review/ so that it can be peer
+reviewed. It is not part of the candidate branch
+consolidation/knowledge-centric, whose tip d4060954557a226d1e19290a3e2a642a3e1d8705
+is the parent of the evidence commit below this one.
+
+Phase 2 landed three Core behavior-preserving slices (1eb515c6, c99c330e,
+d4060954) and one UI slice (db61f240) with zero semantic, count, layout,
+schema, or wire diffs across 349 Core outputs and 127 UI dashboard checks.

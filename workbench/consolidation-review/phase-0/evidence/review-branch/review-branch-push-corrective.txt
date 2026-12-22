@@ -1,0 +1,7 @@
+candidate_tip 4b67b859ae09b76c4d728ab533e350a3bf48ba8a
+previous_marker 40c5abc56deba2c2e7df9c4cd106218e87f96d5e
+marker_commit 4ea1af06b3d29e2119309ef056f6af96df2da490
+pushed_ref refs/heads/review/knowledge-centric
+push_exit 0
+pushed_at_utc 2026-12-22T00:08:19Z
+force_used yes, limited by a lease to the review branch and the previous marker, by the choice of Aram on 2026-12-22

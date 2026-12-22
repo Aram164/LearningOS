@@ -1,0 +1,21 @@
+All checks passed!
+E TREE-UNDECLARED: directory on disk that the tree contract does not declare — give it a purpose and an owner, or remove it [consolidation-review]
+W ATTACH-LOCAL-ABSENT: local-only attachment is not on this machine (expected in a CI checkout or a fresh clone; the pin still records it) [knowledge/attachments/note-sad-descriptive-probability-handwritten/teil-01-part1.pdf]
+W ATTACH-LOCAL-ABSENT: local-only attachment is not on this machine (expected in a CI checkout or a fresh clone; the pin still records it) [knowledge/attachments/note-sad-descriptive-probability-handwritten/teil-01-part2.pdf]
+W ATTACH-LOCAL-ABSENT: local-only attachment is not on this machine (expected in a CI checkout or a fresh clone; the pin still records it) [knowledge/attachments/note-sad-distributions-handwritten/teil-02-part1.pdf]
+W ATTACH-LOCAL-ABSENT: local-only attachment is not on this machine (expected in a CI checkout or a fresh clone; the pin still records it) [knowledge/attachments/note-sad-distributions-handwritten/teil-02-part2.pdf]
+W ATTACH-LOCAL-ABSENT: local-only attachment is not on this machine (expected in a CI checkout or a fresh clone; the pin still records it) [knowledge/attachments/note-sad-hypothesis-testing-handwritten/teil-03.pdf]
+W TRANSACTION-DELIVERY-UNVERIFIED: idempotency row 'ai-delivery-sad-l03-pilot2-apply-002': delegated authority is unverified because the approved delivery bundle is absent [operations/transactions/idempotency.yaml]
+W TRANSACTION-DELIVERY-UNVERIFIED: idempotency row 'ai-delivery-sad-l03-pilot3-apply-001': delegated authority is unverified because the approved delivery bundle is absent [operations/transactions/idempotency.yaml]
+W TRANSACTION-DELIVERY-UNVERIFIED: idempotency row 'ai-delivery-sad-l04-pilot-apply-001': delegated authority is unverified because the approved delivery bundle is absent [operations/transactions/idempotency.yaml]
+W WS-NEGLECT: workspace 'workspace-aml-exam-prep' untouched for 63 days (per Git)
+W WS-NEGLECT: workspace 'workspace-bs-foundations' untouched for 48 days (per Git)
+W WS-NEGLECT: workspace 'workspace-m2-exam-prep' untouched for 48 days (per Git)
+W ANGLE-REVIEW-UNVERIFIED: study map 'study-map-m2-sad-exam-prep' stage 'stage-m2-sad-s12-probabilistic-learning' has an angle review for route-427abe0fd724b6323bd2bf36 whose evidence bytes are not on this machine — re-run with the materials tree mounted to verify it [curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-exam-prep/study-map.yaml]
+W ANGLE-REVIEW-UNVERIFIED: study map 'study-map-m2-sad-l15' stage 'stage-sad-l15-training' has an angle review for route-53e4963eac07776c8fbfef06 whose evidence bytes are not on this machine — re-run with the materials tree mounted to verify it [curriculum/modules/module-hu-m2-statistik-analysis/units/unit-m2-sad-l15/study-map.yaml]
+W MATERIALS-OFFLINE: materials tree not mounted at /private/tmp/los-consolidation-2026-12-21/materials — 1543 inventoried file(s) unverified this run (the manifest still records what belongs there) [records/materials-manifest.yaml]
+W HYGIENE-VIEWS: generated/ views absent — run `make views` (they are disposable, but the human-fallback path depends on them)
+1 error(s), 24 warning(s) — FAIL (2.0s); warning list: generated/reports/validation-report.md
+
+COMMIT BLOCKED: tools/validate.py reported errors (see above).
+Fix the canonical data, re-run python tools/validate.py, then commit again.

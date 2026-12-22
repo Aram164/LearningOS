@@ -1,0 +1,5 @@
+ M plugin/main.js
+ M src/designs/study-desk/atlas-notes.ts
+ M src/features/atlas/domain-model.ts
+ M src/features/atlas/domains.ts
+ M tests/test-atlas-graph.js

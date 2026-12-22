@@ -1,0 +1,45 @@
+{
+  "baseline": {
+    "checks": {
+      "contract_version": true,
+      "schema_sha256": true,
+      "snapshot_id": true
+    },
+    "contract_version": 25,
+    "generate_exit": 0,
+    "generate_tail": "wrote generated/nebula.md\nwrote generated/reading-room.md\nwrote generated/reports/health.md\nwrote generated/source-index.md\nwrote generated/study-plans.md",
+    "generated": true,
+    "revision": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+    "schema_sha256": "sha256:73ce34d18901275220556d2c12e6420fbab171927a12080276ce68afa277f420",
+    "snapshot_id": "sha256:0ba09a605389627d9dea35263dbbd82792d96831455b807d33f993e7096a5cea"
+  },
+  "candidate": {
+    "checks": {
+      "contract_version": true,
+      "schema_sha256": true,
+      "snapshot_id": true
+    },
+    "contract_version": 26,
+    "generate_exit": 0,
+    "generate_tail": "wrote generated/nebula.md\nwrote generated/reading-room.md\nwrote generated/reports/health.md\nwrote generated/source-index.md\nwrote generated/study-plans.md",
+    "generated": true,
+    "revision": "72327d5fa2c1091ea4c093e031aa881afd713db3",
+    "schema_sha256": "sha256:d9833f43bc70fef4e75c998bf843cd12e46ecfd97b9086f94d58aa80907cf765",
+    "snapshot_id": "sha256:010e5b64d7a43dd04142425865ff33e280c7b4e96b088d42e617e32083639200"
+  },
+  "contract": {
+    "accepted": false,
+    "baseline_version": 25,
+    "candidate_version": 26,
+    "transition": null
+  },
+  "differences": [
+    "contract:contract_version"
+  ],
+  "identical": false,
+  "semantic": {
+    "differences": [],
+    "equal": true
+  },
+  "world": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/compare-world/worlds/synthetic-rich"
+}

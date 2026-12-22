@@ -1,0 +1,3022 @@
+{
+ "concept-activation-function": {
+  "hinted": true,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-adam-optimizer": {
+  "hinted": false,
+  "primary_topic": "topic-numerical-optimization",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-adt-dictionary": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-adt-priority-queue": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-agent-computer-interface": {
+  "hinted": true,
+  "primary_topic": "topic-software-engineering",
+  "membership_before": [
+   "machine-learning",
+   "programming"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "programming"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "programming",
+  "global_group_after": "programming",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-aggregation": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems",
+   "mathematics"
+  ],
+  "membership_after": [
+   "data-systems",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-aggregation-family": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-amortized-analysis": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-asymptotic-analysis": {
+  "hinted": true,
+  "primary_topic": "topic-complexity-computability",
+  "membership_before": [
+   "algorithms",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-attention": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-autonomous-mle-agent": {
+  "hinted": true,
+  "primary_topic": "topic-ml-lifecycle",
+  "membership_before": [
+   "machine-learning",
+   "programming",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "programming",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-b-trees": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms",
+   "data-systems"
+  ],
+  "membership_after": [
+   "algorithms",
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-backpropagation": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-basis-functions": {
+  "hinted": false,
+  "primary_topic": "topic-feature-engineering",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-bayes-theorem": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-bayesian-network": {
+  "hinted": true,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-bias-variance-tradeoff": {
+  "hinted": false,
+  "primary_topic": "topic-learning-theory",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-binary-search-trees": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-bipartite-matching": {
+  "hinted": true,
+  "primary_topic": "topic-graph-algorithms",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-bootstrap": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-central-limit-theorem": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-chain-rule": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-chi-square-test": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-class-imbalance": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-classification-metrics": {
+  "hinted": false,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-clustering": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-combinatorics": {
+  "hinted": false,
+  "primary_topic": "topic-discrete-math-proofs",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-complex-roots-of-unity": {
+  "hinted": true,
+  "primary_topic": "topic-discrete-math-proofs",
+  "membership_before": [
+   "algorithms",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-computational-geometry": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-condition-number": {
+  "hinted": true,
+  "primary_topic": "topic-linear-algebra",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-conditional-independence": {
+  "hinted": true,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-conditional-probability": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-contextual-embedding": {
+  "hinted": false,
+  "primary_topic": "topic-language-models",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-convexity": {
+  "hinted": false,
+  "primary_topic": "topic-convex-optimization",
+  "membership_before": [
+   "algorithms",
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-convolutional-networks": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-correlation": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-cross-entropy": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-cross-validation": {
+  "hinted": false,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-cuckoo-hashing": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-curse-of-dimensionality": {
+  "hinted": false,
+  "primary_topic": "topic-learning-theory",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-data-access-optimization": {
+  "hinted": true,
+  "primary_topic": "topic-data-management-for-ml",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-data-leakage": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-data-parallelism": {
+  "hinted": true,
+  "primary_topic": "topic-distributed-training",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-data-provenance": {
+  "hinted": true,
+  "primary_topic": "topic-provenance-lineage",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "programming",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "programming",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-dataframe-ops": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-dataframe-semantics": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "programming"
+  ],
+  "domains_added": [
+   "programming"
+  ],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-decision-boundary": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-decision-trees": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "machine-learning"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-descriptive-statistics": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-determinant-orientation": {
+  "hinted": true,
+  "primary_topic": "topic-linear-algebra",
+  "membership_before": [
+   "algorithms",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-differentiation": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-discrete-distributions": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-dispatch": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "programming"
+  ],
+  "domains_added": [
+   "programming"
+  ],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-distance-metrics": {
+  "hinted": true,
+  "primary_topic": "topic-feature-engineering",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-distribution-shift": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-dropout": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-early-stopping": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-embedding": {
+  "hinted": false,
+  "primary_topic": "topic-language-models",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-ensemble-methods": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-entropy": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "mathematics"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-expected-value": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "algorithms",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-fast-multiplication": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-fault-tolerance-recovery": {
+  "hinted": true,
+  "primary_topic": "topic-distributed-systems",
+  "membership_before": [
+   "data-systems",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-feature-scaling": {
+  "hinted": false,
+  "primary_topic": "topic-feature-engineering",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-fft": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-fibonacci-heaps": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-gaussian-naive-bayes": {
+  "hinted": false,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "machine-learning"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-git": {
+  "hinted": true,
+  "primary_topic": "topic-tooling-environments",
+  "membership_before": [
+   "programming"
+  ],
+  "membership_after": [
+   "programming"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "programming",
+  "global_group_after": "programming",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-gradient-descent": {
+  "hinted": false,
+  "primary_topic": "topic-numerical-optimization",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-graph-basics": {
+  "hinted": true,
+  "primary_topic": "topic-graph-algorithms",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": false,
+  "layout_cause": "unchanged"
+ },
+ "concept-hardware-accelerators": {
+  "hinted": true,
+  "primary_topic": "topic-hardware-accelerators",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-hashing-chaining": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms",
+   "data-systems"
+  ],
+  "membership_after": [
+   "algorithms",
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": false,
+  "layout_cause": "unchanged"
+ },
+ "concept-hypothesis-testing": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-information-gain": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-jacobian": {
+  "hinted": true,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-join-family": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-k-means": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-k-nearest-neighbors": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-kernel-trick": {
+  "hinted": false,
+  "primary_topic": "topic-kernel-methods",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-kullback-leibler-divergence": {
+  "hinted": true,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-language-modelling": {
+  "hinted": false,
+  "primary_topic": "topic-language-models",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-laplace-smoothing": {
+  "hinted": false,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "machine-learning"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-law-of-large-numbers": {
+  "hinted": true,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-layer-normalization": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-limits-continuity": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-linear-algebra": {
+  "hinted": true,
+  "primary_topic": "topic-linear-algebra",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-linear-regression": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-llm-systems": {
+  "hinted": true,
+  "primary_topic": "topic-distributed-training",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-logical-ir": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "programming"
+  ],
+  "domains_added": [
+   "programming"
+  ],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-logistic-regression": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-map-family": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-max-flow": {
+  "hinted": true,
+  "primary_topic": "topic-graph-algorithms",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-maximum-a-posteriori-estimation": {
+  "hinted": true,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-maximum-likelihood": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-mean-squared-error": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-ml-fairness-explainability": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-ml-lifecycle": {
+  "hinted": true,
+  "primary_topic": "topic-ml-lifecycle",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-ml-systems": {
+  "hinted": true,
+  "primary_topic": "topic-ml-lifecycle",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-model-calibration": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-model-compression": {
+  "hinted": true,
+  "primary_topic": "topic-model-serving",
+  "membership_before": [
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-model-serving": {
+  "hinted": true,
+  "primary_topic": "topic-model-serving",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-multiple-testing": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-naive-bayes": {
+  "hinted": false,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "machine-learning"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-neural-network": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-newton-method": {
+  "hinted": true,
+  "primary_topic": "topic-numerical-optimization",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-nonparametric-tests": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-normal-distribution": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-normal-equation": {
+  "hinted": false,
+  "primary_topic": "topic-linear-algebra",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-online-experimentation": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-op-rewriting": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "systems"
+  ],
+  "domains_added": [
+   "systems"
+  ],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-operator-fusion": {
+  "hinted": true,
+  "primary_topic": "topic-ml-compilation",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-parameter-servers": {
+  "hinted": true,
+  "primary_topic": "topic-distributed-training",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-perceptron": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-positional-encoding": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-posterior-predictive-distribution": {
+  "hinted": true,
+  "primary_topic": "topic-probabilistic-ml",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-principal-component-analysis": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-probability": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "algorithms",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-program-rewrites": {
+  "hinted": true,
+  "primary_topic": "topic-ml-compilation",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "machine-learning",
+   "programming",
+   "systems"
+  ],
+  "domains_added": [
+   "programming"
+  ],
+  "domains_lost": [],
+  "global_group_before": "systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-projection-family": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-proof-technique": {
+  "hinted": false,
+  "primary_topic": "topic-discrete-math-proofs",
+  "membership_before": [
+   "algorithms",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-python": {
+  "hinted": true,
+  "primary_topic": "topic-python-craft",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "programming"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "programming"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "programming",
+  "global_group_after": "programming",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-random-forest": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "machine-learning"
+  ],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-random-variable": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-real-numbers": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-recurrences-master-theorem": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-recurrent-networks": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-regularization": {
+  "hinted": false,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-residual-connection": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-riemann-integral": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-sampling-bias": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "cross-domain"
+  ],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-scikit-learn": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "programming"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "programming"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "programming",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-scoped-agent-memory": {
+  "hinted": true,
+  "primary_topic": "topic-language-models",
+  "membership_before": [
+   "machine-learning",
+   "programming"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "programming"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-selection-family": {
+  "hinted": false,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-selection-regret": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-sequences-convergence": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-series": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-shortest-paths": {
+  "hinted": true,
+  "primary_topic": "topic-graph-algorithms",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-sigmoid": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-similarity-search": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "algorithms",
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [
+   "data-systems"
+  ],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-simpsons-paradox": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-singular-value-decomposition": {
+  "hinted": true,
+  "primary_topic": "topic-linear-algebra",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-skrub": {
+  "hinted": true,
+  "primary_topic": "topic-data-management-for-ml",
+  "membership_before": [
+   "data-systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "systems"
+  ],
+  "domains_added": [
+   "systems"
+  ],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "systems",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-softmax": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-splay-trees": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "box shift only"
+ },
+ "concept-stable-matching": {
+  "hinted": true,
+  "primary_topic": "topic-algorithms-data-structures",
+  "membership_before": [
+   "algorithms"
+  ],
+  "membership_after": [
+   "algorithms"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "algorithms",
+  "global_group_after": "algorithms",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-statistical-estimation": {
+  "hinted": false,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-statistical-power": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-storage-engines": {
+  "hinted": true,
+  "primary_topic": "topic-databases",
+  "membership_before": [
+   "algorithms",
+   "data-systems",
+   "systems"
+  ],
+  "membership_after": [
+   "algorithms",
+   "data-systems",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-stream-processing": {
+  "hinted": true,
+  "primary_topic": "topic-distributed-systems",
+  "membership_before": [
+   "data-systems",
+   "systems"
+  ],
+  "membership_after": [
+   "data-systems",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "data-systems",
+  "global_group_after": "data-systems",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-strong-convexity": {
+  "hinted": true,
+  "primary_topic": "topic-convex-optimization",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-supervised-learning": {
+  "hinted": true,
+  "primary_topic": "topic-statistical-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-taylor-series": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-tokenization": {
+  "hinted": false,
+  "primary_topic": "topic-language-models",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-transformer": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics",
+   "systems"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-uniform-convergence": {
+  "hinted": false,
+  "primary_topic": "topic-analysis-calculus",
+  "membership_before": [
+   "mathematics"
+  ],
+  "membership_after": [
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-universal-approximation": {
+  "hinted": true,
+  "primary_topic": "topic-learning-theory",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "between domains"
+ },
+ "concept-validation-search-overfitting": {
+  "hinted": true,
+  "primary_topic": "topic-model-evaluation",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-vanishing-gradients": {
+  "hinted": true,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "machine-learning",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "both"
+ },
+ "concept-variance": {
+  "hinted": false,
+  "primary_topic": "topic-probability",
+  "membership_before": [
+   "cross-domain",
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "data-systems",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-weight-decay": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ },
+ "concept-winners-curse": {
+  "hinted": true,
+  "primary_topic": "topic-statistics-inference",
+  "membership_before": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "mathematics",
+  "global_group_after": "mathematics",
+  "global_card_moved": true,
+  "layout_cause": "internal reflow only"
+ },
+ "concept-xor-problem": {
+  "hinted": false,
+  "primary_topic": "topic-deep-learning",
+  "membership_before": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "membership_after": [
+   "cross-domain",
+   "machine-learning",
+   "mathematics"
+  ],
+  "domains_added": [],
+  "domains_lost": [],
+  "global_group_before": "cross-domain",
+  "global_group_after": "machine-learning",
+  "global_card_moved": true,
+  "layout_cause": "rescued from cross-domain"
+ }
+}

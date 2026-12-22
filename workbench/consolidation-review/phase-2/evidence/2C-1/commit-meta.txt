@@ -1,0 +1,3 @@
+gate_exit=0 ab_exit=0 cd_exit=0 commit_exit=0
+HEAD=d4060954557a226d1e19290a3e2a642a3e1d8705
+status=[]

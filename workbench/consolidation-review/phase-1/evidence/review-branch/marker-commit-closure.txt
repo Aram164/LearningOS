@@ -1,0 +1,2 @@
+Aram Aljanadi <aramaljanadi2003@gmail.com> | committer Aram Aljanadi <aramaljanadi2003@gmail.com>
+review: Phase 1 closure and differential comparator snapshot [skip ci]

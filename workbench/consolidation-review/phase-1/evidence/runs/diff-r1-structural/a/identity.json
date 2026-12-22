@@ -1,0 +1,9 @@
+{
+ "expected_revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+ "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+ "tree": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+ "learning_os_imported_from": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+ "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/r1-structural/scratch-cwd",
+ "code_identity": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+ "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7"
+}

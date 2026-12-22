@@ -1,0 +1,87 @@
+{
+ "self-compare-head": {
+  "exit": 0,
+  "differences": [],
+  "world_or_materials_message": "",
+  "left_in_work_dir": [],
+  "verdict": "AS EXPECTED",
+  "revisions": {
+   "baseline": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07",
+   "candidate": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07"
+  },
+  "metadata_checks": {
+   "baseline": {
+    "contract_version": true,
+    "schema_sha256": true,
+    "snapshot_id": true
+   },
+   "candidate": {
+    "contract_version": true,
+    "schema_sha256": true,
+    "snapshot_id": true
+   }
+  }
+ },
+ "baseline-vs-witness": {
+  "exit": 0,
+  "differences": [],
+  "world_or_materials_message": "",
+  "left_in_work_dir": [],
+  "verdict": "AS EXPECTED",
+  "revisions": {
+   "baseline": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "candidate": "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07"
+  },
+  "metadata_checks": {
+   "baseline": {
+    "contract_version": true,
+    "schema_sha256": true,
+    "snapshot_id": true
+   },
+   "candidate": {
+    "contract_version": true,
+    "schema_sha256": true,
+    "snapshot_id": true
+   }
+  }
+ },
+ "control-tampered-data": {
+  "exit": 2,
+  "differences": [],
+  "world_or_materials_message": "compare_world: world corrupted: pinned bytes changed: knowledge/concepts.yaml",
+  "left_in_work_dir": "work dir removed",
+  "verdict": "AS EXPECTED"
+ },
+ "control-projection-change": {
+  "exit": 1,
+  "differences": [
+   "manifest:counts.inbox_items"
+  ],
+  "world_or_materials_message": "",
+  "left_in_work_dir": [],
+  "verdict": "AS EXPECTED"
+ },
+ "control-changed-material": {
+  "exit": 2,
+  "differences": [],
+  "world_or_materials_message": "compare_world: materials differ: material source-demo-book/book.pdf: bytes changed",
+  "left_in_work_dir": [],
+  "verdict": "AS EXPECTED"
+ },
+ "control-contract-bump": {
+  "exit": 1,
+  "differences": [
+   "contract:contract_version"
+  ],
+  "world_or_materials_message": "",
+  "left_in_work_dir": [],
+  "verdict": "AS EXPECTED"
+ },
+ "world": {
+  "source": "tests/conftest.py build_mini_repo + tests/scenario_fixtures.py rich_world, committed once",
+  "captured_with": "tools/capture_world.py",
+  "materials": "the fixture's own synthetic materials",
+  "contains_private_material": false
+ },
+ "all_as_expected": true
+}

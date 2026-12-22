@@ -1,0 +1,7 @@
+pre-push: ref and checkout checks passed; release verification runs upstream
+remote: 
+remote: Create a pull request for 'review/knowledge-centric' on GitHub by visiting:        
+remote:      https://github.com/Aram164/LearningOS/pull/new/review/knowledge-centric        
+remote: 
+To github.com:Aram164/LearningOS.git
+ * [new branch]        HEAD -> review/knowledge-centric

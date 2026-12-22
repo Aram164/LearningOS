@@ -1,0 +1,3 @@
+core:
+prunable: /private/tmp/los-mre-2026-12-16/repository
+ui:

@@ -1,0 +1,17 @@
+.............                                                            [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_concept_graph.py::test_graph_walks_both_directions_preserving_the_stored_edge
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_seeds-rows0-seeds0-5]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_hops-rows1-seeds1-2]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_nodes-rows2-seeds2-20]
+PASSED tests/test_concept_graph.py::test_caps_are_reported_when_they_truncate[max_edges-rows3-seeds3-30]
+PASSED tests/test_concept_graph.py::test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[status0-True]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[active-True]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[retracted-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[vetoed-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[None-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[-False]
+PASSED tests/test_concept_graph.py::test_is_active_seven_state_boundary_matrix_across_consumers[archived-unknown-False]
+13 passed in 0.42s

@@ -1,0 +1,5 @@
+candidate_tip ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07
+marker_commit 40c5abc56deba2c2e7df9c4cd106218e87f96d5e
+pushed_ref refs/heads/review/knowledge-centric
+push_exit 0
+pushed_at_utc 2026-12-21T23:14:15Z

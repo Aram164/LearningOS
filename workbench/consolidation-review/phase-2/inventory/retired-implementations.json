@@ -1,0 +1,83 @@
+{
+ "schema": "architecture-consolidation/retired-implementations/1",
+ "phase": 2,
+ "campaign": "LearningOS architecture consolidation",
+ "written_at_utc": "2026-12-22T02:37:00Z",
+ "candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core_tip": "d4060954557a226d1e19290a3e2a642a3e1d8705",
+  "ui_tip": "db61f240a74a8ba530ca79138165afcb3479f739"
+ },
+ "audit_evidence": "PHASE-2/evidence/2F-1/retired-caller-audit.txt",
+ "retired_duplicates": [
+  {
+   "id": "prereq_types_literal_duplicate",
+   "retired_site": "tools/learning_os/derive/projection/concepts.py:216 (PREREQ_TYPES = ('requires', 'builds-on'))",
+   "canonical_owner": "tools/learning_os/domain/vocabulary.py:71 (PREREQUISITE_RELATIONS)",
+   "preserved_reexport": "tools/learning_os/derive/projection/__init__.py:26,46 & concepts.py:218",
+   "remaining_duplicate_definitions": 0,
+   "remaining_unconsolidated_callers": 0,
+   "verified_by": "git grep '\"requires\", \"builds-on\"' tools/ (only domain/vocabulary.py:41,71)"
+  },
+  {
+   "id": "is_active_exact_match_duplicates",
+   "retired_sites": [
+    "tools/learning_os/derive/projection/canvas.py:78",
+    "tools/learning_os/derive/projection/canvas.py:130",
+    "tools/learning_os/derive/projection/canvas.py:169",
+    "tools/learning_os/derive/projection/concepts.py:91",
+    "tools/learning_os/derive/projection/concepts.py:227",
+    "tools/learning_os/derive/projection/concepts.py:340",
+    "tools/learning_os/derive/projection/atlas_boards.py:149",
+    "tools/learning_os/derive/validation/registries.py:154"
+   ],
+   "canonical_owner": "tools/learning_os/domain/relations.py:48-49 (is_active)",
+   "intentionally_preserved_non_equivalent_sites": [
+    "tools/learning_os/domain/relations.py:59 (is_decorated hard-deletion guard)",
+    "tools/learning_os/app/handlers/atlas.py:482,486,495,630,655 (mutation eligibility & vetoed guard)"
+   ],
+   "remaining_unconsolidated_callers": 0,
+   "verified_by": "git grep 'get(\"status\"' tools/ (0 unconsolidated relation-active checks in derive/)"
+  },
+  {
+   "id": "ui_domain_index_and_note_helpers_duplicates",
+   "retired_sites": [
+    "src/features/atlas/domains.ts: domainIndex inline domain/note/shelf/source assembly",
+    "src/features/atlas/domains.ts: inline shelfCounts entry/distinct-source counting",
+    "src/features/atlas/domains.ts: duplicate ROLE_LABELS, roleOf, authorOf, roleLabel, title, prose, byTitle",
+    "src/designs/study-desk/atlas-notes.ts: buildDeskDomainIndex inline domain/note/shelf/source assembly",
+    "src/designs/study-desk/atlas-notes.ts: inline shelfCounts entry/distinct-source counting",
+    "src/features/atlas/domain-model.ts:11 stale doc reference to nonexistent study-desk/atlas-model.ts"
+   ],
+   "canonical_owners": [
+    "src/features/atlas/domain-model.ts (buildDomainReadModel, shelfCardinality)",
+    "src/features/atlas/notes-organization.ts (noteRoleOf, noteAuthorOf, noteRoleLabel, noteTitle, noteProse)"
+   ],
+   "intentionally_preserved_separate_surface": "src/features/atlas/domains.ts:25-34 AUTHOR_LABELS ('User authored') kept distinct from notes-organization.ts:31-37 NOTE_AUTHOR_LABELS ('My note')",
+   "remaining_unconsolidated_callers": 0,
+   "verified_by": "git grep across obsidian-ui src/ & tests/ (0 atlas-model hits; 0 duplicate ROLE_LABELS or readDomainCatalog callers in domains.ts / atlas-notes.ts)"
+  }
+ ],
+ "deferred_candidates": [
+  {
+   "id": "source_to_modules",
+   "status": "DEFERRED",
+   "sites": [
+    "tools/learning_os/derive/projection/library.py:106 (_module_routes reading raw Repo)",
+    "tools/learning_os/derive/projection/projection/indexes.py:63-92 (building source_to_modules from projected maps)"
+   ],
+   "reason": "Pipeline inputs differ (raw Repo vs. projected/filtered study_maps_v2 and source_maps_v2 across archived modules); kept deferred unless Aram separately opens an edge-case equivalence gate.",
+   "modified_in_phase_2": false
+  },
+  {
+   "id": "double_build_atlas_boards",
+   "status": "DEFERRED",
+   "sites": [
+    "tools/learning_os/derive/projection/manifest.py:342 (build_atlas_boards(repo, indexes)[0])",
+    "tools/learning_os/derive/projection/outputs.py:110 (build_atlas_boards(repo, manifest['indexes']))"
+   ],
+   "reason": "Freshness-sensitive execution across manifest and output emission; global caches prohibited; kept deferred unless separately authorized.",
+   "modified_in_phase_2": false
+  }
+ ]
+}

@@ -1,0 +1,301 @@
+{
+ "run": {
+  "root": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+  "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "tree_status_porcelain": "",
+  "learning_os_package": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+  "working_directory": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+  "checked_at_utc": "2026-12-22T01:03:32Z"
+ },
+ "figures": {
+  "global_cards": 162,
+  "duplicate_global_cards": 0,
+  "canonical_files_written": 0,
+  "memberships_before": 355,
+  "memberships_after": 369,
+  "memberships_added": 14,
+  "memberships_lost": 0,
+  "domain_boards_gaining": 6,
+  "memberships_added_per_domain_board": {
+   "cross-domain": 1,
+   "data-systems": 1,
+   "machine-learning": 5,
+   "mathematics": 1,
+   "programming": 4,
+   "systems": 2
+  },
+  "unhinted_leaving_cross_domain": 50,
+  "hinted_leaving_cross_domain": 0,
+  "global_group_changes": 64,
+  "global_group_changes_hinted": 13,
+  "global_group_changes_unhinted": 51,
+  "cards_that_move": 160,
+  "cause_rescued_from_cross_domain": 50,
+  "cause_between_domains": 14,
+  "cause_box_shift_only": 42,
+  "cause_internal_reflow_only": 25,
+  "cause_both": 29,
+  "cause_unchanged": 2,
+  "templates_changed_of_other_kinds": 0,
+  "other_outputs_changed": 0,
+  "fallback_used_for": 0,
+  "topic_domains_outside_the_catalog": [],
+  "outputs_built": 349,
+  "outputs_added": 0,
+  "outputs_removed": 0,
+  "outputs_changed": 9,
+  "concept_cards_changed": 0,
+  "manifest_leaves_outside_atlas_boards": 0,
+  "manifest_and_identity_changed": [
+   "manifest.identity.json",
+   "manifest.json"
+  ],
+  "identity_leaves_besides_manifest_digest": 0
+ },
+ "figure_checks": [
+  {
+   "figure": "live concepts represented",
+   "expected": 162,
+   "found": 162,
+   "matches": true
+  },
+  {
+   "figure": "duplicate global cards",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "canonical edits",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "lost domain-board memberships",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "domain-board memberships added",
+   "expected": 14,
+   "found": 14,
+   "matches": true
+  },
+  {
+   "figure": "domain boards that gain a membership",
+   "expected": 6,
+   "found": 6,
+   "matches": true
+  },
+  {
+   "figure": "concepts without a hint that leave cross-domain",
+   "expected": 50,
+   "found": 50,
+   "matches": true
+  },
+  {
+   "figure": "changes of global group",
+   "expected": 64,
+   "found": 64,
+   "matches": true
+  },
+  {
+   "figure": "of them for hinted concepts",
+   "expected": 13,
+   "found": 13,
+   "matches": true
+  },
+  {
+   "figure": "of them for concepts without a hint",
+   "expected": 51,
+   "found": 51,
+   "matches": true
+  },
+  {
+   "figure": "cards rescued from cross-domain",
+   "expected": 50,
+   "found": 50,
+   "matches": true
+  },
+  {
+   "figure": "cards that move between domains",
+   "expected": 14,
+   "found": 14,
+   "matches": true
+  },
+  {
+   "figure": "cards that move because their group box moved only",
+   "expected": 42,
+   "found": 42,
+   "matches": true
+  },
+  {
+   "figure": "cards that move by an internal reflow only",
+   "expected": 25,
+   "found": 25,
+   "matches": true
+  },
+  {
+   "figure": "cards that move by both",
+   "expected": 29,
+   "found": 29,
+   "matches": true
+  },
+  {
+   "figure": "cards that do not move",
+   "expected": 2,
+   "found": 2,
+   "matches": true
+  },
+  {
+   "figure": "board templates of other kinds that change",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "concept cards that change",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "generated outputs other than the seven boards, the manifest and its identity file",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "manifest values that change outside the board catalog",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  },
+  {
+   "figure": "identity file values that change besides its digest of the manifest",
+   "expected": 0,
+   "found": 0,
+   "matches": true
+  }
+ ],
+ "changed_outputs": {
+  "domain_boards": [
+   "cross-domain",
+   "data-systems",
+   "machine-learning",
+   "mathematics",
+   "programming",
+   "systems"
+  ],
+  "global_board": [
+   "atlas/templates/global/atlas.canvas"
+  ],
+  "semester": [],
+  "module": [],
+  "lecture": [],
+  "exam": [],
+  "with_the_board_catalog": [
+   "manifest.identity.json",
+   "manifest.json"
+  ],
+  "other": [],
+  "added": [],
+  "removed": []
+ },
+ "unchanged": {
+  "outputs": 340,
+  "concept_cards": 162,
+  "curriculum_reverse_indexes": true,
+  "module_concept_edges": true,
+  "domain_catalog_of_the_manifest": true,
+  "records": true
+ },
+ "manifest_leaves_changed": {
+  "count": 15,
+  "by_board": {
+   "domain/cross-domain": 2,
+   "domain/data-systems": 2,
+   "domain/machine-learning": 3,
+   "domain/mathematics": 3,
+   "domain/programming": 2,
+   "domain/systems": 2,
+   "global/atlas": 1
+  },
+  "by_field": {
+   "concept_count": 6,
+   "relation_count": 2,
+   "sha256": 7
+  }
+ },
+ "catalog_entries_changed": [
+  "domain/cross-domain",
+  "domain/data-systems",
+  "domain/machine-learning",
+  "domain/mathematics",
+  "domain/programming",
+  "domain/systems",
+  "global/atlas"
+ ],
+ "identity_file_leaves_changed": [
+  "/manifest_sha256"
+ ],
+ "per_domain_board": {
+  "cross-domain": {
+   "concept_nodes_before": 42,
+   "concept_nodes_after": 43,
+   "memberships_added": 1
+  },
+  "data-systems": {
+   "concept_nodes_before": 33,
+   "concept_nodes_after": 34,
+   "memberships_added": 1
+  },
+  "machine-learning": {
+   "concept_nodes_before": 105,
+   "concept_nodes_after": 110,
+   "memberships_added": 5
+  },
+  "mathematics": {
+   "concept_nodes_before": 111,
+   "concept_nodes_after": 112,
+   "memberships_added": 1
+  },
+  "programming": {
+   "concept_nodes_before": 7,
+   "concept_nodes_after": 11,
+   "memberships_added": 4
+  },
+  "systems": {
+   "concept_nodes_before": 30,
+   "concept_nodes_after": 32,
+   "memberships_added": 2
+  }
+ },
+ "global_groups_before": {
+  "algorithms": 21,
+  "cross-domain": 50,
+  "data-systems": 16,
+  "machine-learning": 30,
+  "mathematics": 29,
+  "programming": 4,
+  "systems": 12
+ },
+ "global_groups_after": {
+  "algorithms": 20,
+  "data-systems": 15,
+  "machine-learning": 58,
+  "mathematics": 53,
+  "programming": 3,
+  "systems": 13
+ },
+ "layout_definitions": {
+  "rescued from cross-domain": "The group of the card on the global board was cross-domain and is a domain.",
+  "between domains": "The group of the card was a domain and is another domain.",
+  "box shift only": "The group is the same, the card moved, and the origin of its group box moved. The place of the card inside the box is the same.",
+  "internal reflow only": "The group is the same, the card moved, the origin of its group box is the same, and the place of the card inside the box changed.",
+  "both": "The group is the same, the card moved, and both the origin of the group box and the place of the card inside it changed.",
+  "unchanged": "The group is the same and the card is at the same position."
+ }
+}

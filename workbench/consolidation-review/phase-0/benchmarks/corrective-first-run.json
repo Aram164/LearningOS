@@ -1,0 +1,82 @@
+{
+ "environment": {
+  "python_executable": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/.venv/bin/python",
+  "node": "v26.6.0",
+  "node_path": "/opt/homebrew/bin/node",
+  "os": "27.2.1",
+  "cpu": "Apple M4 Pro",
+  "python": "3.14.4",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "clock": "time.perf_counter"
+ },
+ "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+ "process_isolation": "one fresh process per sample; samples run one after another",
+ "measured_at_revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+ "expected_revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+ "working_directories": [
+  "/private/tmp/los-consolidation-2026-12-21/repository"
+ ],
+ "sample_count": 5,
+ "cold_means": "the first call inside a fresh process",
+ "warm_means": "the second call in the same process",
+ "workload": {
+  "generated_files": 349,
+  "board_files": 309,
+  "outputs_digest": "sha256:0416a120fc4f66045d2111ed24f3d8cecc93e945b74ae0157e37c512aecca2ba",
+  "boards_digest": "sha256:22dc20342f0c082b2903b6bccd03c56c38b3d7464fab43bc1b5d132ff44f03f3"
+ },
+ "stable": {
+  "same_outputs_twice_in_every_sample": true,
+  "same_boards_twice_in_every_sample": true,
+  "same_digest_in_every_sample": true
+ },
+ "median_seconds": {
+  "load_repo": 0.280502040986903,
+  "generate_all_cold": 2.1923636669816915,
+  "generate_all_warm": 1.8441296250093728,
+  "build_atlas_boards_cold": 0.022610042011365294,
+  "build_atlas_boards_warm": 0.02199479198316112
+ },
+ "max_rss_bytes_median": 571998208,
+ "code_imported_from": [
+  "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os"
+ ],
+ "raw_samples_seconds": {
+  "load_repo": [
+   0.2972045420028735,
+   0.2797759999812115,
+   0.27983149999636225,
+   0.2827249580004718,
+   0.280502040986903
+  ],
+  "generate_all_cold": [
+   2.319945958995959,
+   2.1744920409983024,
+   2.180123166006524,
+   2.216295207996154,
+   2.1923636669816915
+  ],
+  "generate_all_warm": [
+   1.834975999983726,
+   1.8131333749915939,
+   1.8583844999957364,
+   1.864856875006808,
+   1.8441296250093728
+  ],
+  "build_atlas_boards_cold": [
+   0.022320083022350445,
+   0.02264458397985436,
+   0.02293037498020567,
+   0.022610042011365294,
+   0.022244791995035484
+  ],
+  "build_atlas_boards_warm": [
+   0.021572250028839335,
+   0.022038499999325722,
+   0.02207241702126339,
+   0.021403874998213723,
+   0.02199479198316112
+  ]
+ }
+}

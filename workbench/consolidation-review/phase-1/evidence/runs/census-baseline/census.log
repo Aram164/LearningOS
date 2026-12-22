@@ -1,0 +1,105 @@
+{
+ "run": {
+  "root": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+  "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "tree_status_porcelain": "",
+  "learning_os_package": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+  "working_directory": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+  "python": "3.14.4",
+  "checked_at_utc": "2026-12-22T01:03:24Z"
+ },
+ "figures": {
+  "concepts_total": 162,
+  "concepts_live": 162,
+  "concepts_deprecated": 0,
+  "concepts_assigned": 162,
+  "concepts_hinted": 80,
+  "concepts_unhinted": 82,
+  "memberships": 277,
+  "used_topics": 35,
+  "topic_vocabulary": 38,
+  "thematic_groups": 8,
+  "baseline_pairs": 355,
+  "baseline_scopes": 147,
+  "baseline_files": 309,
+  "module_concept_edges": 172,
+  "hint_comparison": {
+   "disjoint": 1,
+   "equal": 58,
+   "hint_subset": 9,
+   "no_hint": 82,
+   "overlap": 1,
+   "subject_subset": 11
+  },
+  "states": {
+   "deprecated": 0,
+   "missing_reference": 0,
+   "unassigned": 0,
+   "ungrouped": 0,
+   "cross_domain": 50,
+   "on_cross_domain_board": 42
+  },
+  "wire_hints_differ_from_layout_hints": 33,
+  "unmapped_topics": 0
+ },
+ "figure_checks": [
+  {
+   "figure": "live concepts",
+   "expected": 162,
+   "census": 162,
+   "boards_json": 162,
+   "matches": true
+  },
+  {
+   "figure": "memberships",
+   "expected": 277,
+   "census": 277,
+   "boards_json": 277,
+   "matches": true
+  },
+  {
+   "figure": "baseline pairs",
+   "expected": 355,
+   "census": 355,
+   "boards_json": 355,
+   "matches": true
+  },
+  {
+   "figure": "scopes",
+   "expected": 147,
+   "census": 147,
+   "boards_json": 147,
+   "matches": true
+  },
+  {
+   "figure": "generated board files",
+   "expected": 309,
+   "census": 309,
+   "boards_json": 309,
+   "matches": true
+  },
+  {
+   "figure": "hinted concepts",
+   "expected": 80,
+   "census": 80,
+   "boards_json": 80,
+   "matches": true
+  },
+  {
+   "figure": "concepts without a hint",
+   "expected": 82,
+   "census": 82,
+   "boards_json": 82,
+   "matches": true
+  }
+ ],
+ "reference_validation": {
+  "codes_checked": {
+   "REF-TOPIC": 0,
+   "REF-TOPIC-DOMAIN": 0,
+   "CONCEPT-DOMAIN-HINT": 0
+  },
+  "issues_of_those_codes": [],
+  "all_codes_of_the_two_checks": {}
+ }
+}

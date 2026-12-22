@@ -1,0 +1,358 @@
+{
+ "schema": "architecture-consolidation/invariant-witness-map/1",
+ "source_of_identifiers": "LearningOS_Architecture_Consolidation_Phases_0-3.zip, member 01, table 'Behavior | Starting witness'",
+ "method": "A Core witness counts as executed when every one of its cases passed in the hosted run. UI witnesses were not run in Phase 0; their result is inherited from the hosted UI run.",
+ "invariants": [
+  {
+   "id": "KN-01",
+   "invariant": "concept identity",
+   "core_witnesses": [
+    {
+     "file": "tests/test_concept_create.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 21,
+      "passed": 21
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [],
+   "status": "COVERED_AND_EXECUTED"
+  },
+  {
+   "id": "KN-02",
+   "invariant": "a concept has several topics",
+   "core_witnesses": [
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "KN-03",
+   "invariant": "the first topic is the primary one",
+   "core_witnesses": [
+    {
+     "file": "tests/test_concept_topics_revise.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 10,
+      "passed": 10
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "KN-04",
+   "invariant": "historical relation evidence is kept",
+   "core_witnesses": [
+    {
+     "file": "tests/test_concept_graph.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 6,
+      "passed": 6
+     }
+    },
+    {
+     "file": "tests/test_atlas_boards.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 87,
+      "passed": 87
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [],
+   "status": "COVERED_AND_EXECUTED"
+  },
+  {
+   "id": "CUR-01",
+   "invariant": "curriculum membership comes from evidence only",
+   "core_witnesses": [
+    {
+     "file": "tests/test_module_concept_atlas.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 16,
+      "passed": 16
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "CUR-02",
+   "invariant": "reverse indexes agree with the edges",
+   "core_witnesses": [
+    {
+     "file": "tests/test_module_concept_atlas.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 16,
+      "passed": 16
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "NOTE-01",
+   "invariant": "fragments of different courses stay distinct",
+   "core_witnesses": [],
+   "ui_witnesses": [
+    {
+     "file": "tests/dashboard/study-desk-notes-view.js",
+     "present": true,
+     "registered_in_tests/test-dashboard.js": true,
+     "hosted_ui_ci_run_50737455784": "inherited. Phase 0 did not run UI suites."
+    }
+   ],
+   "witness_cases_of_this_phase": [],
+   "status": "UI_WITNESS_HOSTED_INHERITED"
+  },
+  {
+   "id": "MAT-01",
+   "invariant": "placements do not depend on each other",
+   "core_witnesses": [],
+   "ui_witnesses": [
+    {
+     "file": "tests/dashboard/study-desk-materials.js",
+     "present": true,
+     "registered_in_tests/test-dashboard.js": true,
+     "hosted_ui_ci_run_50737455784": "inherited. Phase 0 did not run UI suites."
+    }
+   ],
+   "witness_cases_of_this_phase": [],
+   "status": "UI_WITNESS_HOSTED_INHERITED"
+  },
+  {
+   "id": "PR-01",
+   "invariant": "a changed answer invalidates its verification",
+   "core_witnesses": [
+    {
+     "file": "tests/test_practice_verification.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 22,
+      "passed": 22
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "TX-01",
+   "invariant": "a stale write is refused",
+   "core_witnesses": [
+    {
+     "file": "tests/test_reviewed_gateway_enforcement.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 2,
+      "passed": 2
+     }
+    },
+    {
+     "file": "tests/test_gateway_v2.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 75,
+      "passed": 75
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "TX-02",
+   "invariant": "a replayed write changes nothing",
+   "core_witnesses": [
+    {
+     "file": "tests/test_gateway_v2.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 75,
+      "passed": 75
+     }
+    },
+    {
+     "file": "tests/test_transactions.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 55,
+      "passed": 55
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[add-secondary-records0-expected_topics0]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[remove-secondary-records1-expected_topics1]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[clear-all-records2-expected_topics2]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_changes_only_the_concept_topics[promote-records3-expected_topics3]",
+    "tests/test_concept_topics_revise.py::test_topic_revision_replay_and_stale_approval_change_nothing",
+    "tests/test_concept_topics_revise.py::test_topic_revision_witness_rejects_a_corrupted_observation"
+   ],
+   "witness_cases_ran": "on this machine only: 16 passed in tests/test_concept_topics_revise.py. Not hosted.",
+   "status": "COVERED_AND_EXECUTED_AND_EXTENDED_LOCALLY"
+  },
+  {
+   "id": "TX-03",
+   "invariant": "recovery is sound",
+   "core_witnesses": [
+    {
+     "file": "tests/test_transaction_faults.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 28,
+      "passed": 28
+     }
+    },
+    {
+     "file": "tests/test_recovery_conflicts.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 46,
+      "passed": 46
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [],
+   "status": "COVERED_AND_EXECUTED"
+  },
+  {
+   "id": "UI-01",
+   "invariant": "Back returns to the previous view",
+   "core_witnesses": [],
+   "ui_witnesses": [
+    {
+     "file": "tests/dashboard/study-desk-back.js",
+     "present": true,
+     "registered_in_tests/test-dashboard.js": true,
+     "hosted_ui_ci_run_50737455784": "inherited. Phase 0 did not run UI suites."
+    }
+   ],
+   "witness_cases_of_this_phase": [],
+   "status": "UI_WITNESS_HOSTED_INHERITED"
+  },
+  {
+   "id": "UI-02",
+   "invariant": "panes are independent",
+   "core_witnesses": [],
+   "ui_witnesses": [
+    {
+     "file": "tests/dashboard/active-leaf-navigation.js",
+     "present": true,
+     "registered_in_tests/test-dashboard.js": true,
+     "hosted_ui_ci_run_50737455784": "inherited. Phase 0 did not run UI suites."
+    }
+   ],
+   "witness_cases_of_this_phase": [],
+   "status": "UI_WITNESS_HOSTED_INHERITED"
+  },
+  {
+   "id": "UI-03",
+   "invariant": "completeness counts are right",
+   "core_witnesses": [],
+   "ui_witnesses": [
+    {
+     "file": "tests/dashboard/study-desk-atlas-completeness.js",
+     "present": true,
+     "registered_in_tests/test-dashboard.js": true,
+     "hosted_ui_ci_run_50737455784": "inherited. Phase 0 did not run UI suites."
+    }
+   ],
+   "witness_cases_of_this_phase": [],
+   "status": "KNOWN_DEFECT",
+   "reason": "The suite passes and the defect is present. See known-baseline-defects.json UI-POP-1 and UI-POP-2."
+  },
+  {
+   "id": "CT-01",
+   "invariant": "the Python and UI contracts agree",
+   "core_witnesses": [
+    {
+     "file": "tests/test_contract_differential.py",
+     "present": true,
+     "hosted_run_50737472704": {
+      "testcases": 5,
+      "passed": 5
+     }
+    }
+   ],
+   "ui_witnesses": [],
+   "witness_cases_of_this_phase": [],
+   "status": "COVERED_AND_EXECUTED"
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "identical": false,
+ "blocking": false,
+ "rules": [
+  "identity_file_is_verified_on_each_side",
+  "source_revision_is_the_side_own_commit"
+ ],
+ "unverified": [],
+ "files": {
+  "a": 349,
+  "b": 349
+ },
+ "added": [],
+ "removed": [],
+ "changed": [
+  {
+   "path": "manifest.identity.json",
+   "leaves": [
+    {
+     "path": "/manifest_sha256",
+     "a": "sha256:9d2550e1795c4d6a3ab1f504669b7f4f6026a44ff18b3f70b342387169a95b0f",
+     "b": "sha256:d18d0beee546b782a38bdf7c15145242a08332873a5be4873c56ad6c29a0510e",
+     "explained": true
+    }
+   ]
+  },
+  {
+   "path": "manifest.json",
+   "leaves": [
+    {
+     "path": "/_generated/source_revision",
+     "a": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+     "b": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+     "explained": true
+    }
+   ]
+  }
+ ],
+ "identities": {
+  "a": {
+   "expected_revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "head": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "tree": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository",
+   "learning_os_imported_from": "/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/r1/scratch-cwd",
+   "code_identity": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+   "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7"
+  },
+  "b": {
+   "expected_revision": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+   "head": "086eaeb6ff48b82105ebef07d19dc9330ce39b1a",
+   "tree": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "cwd": "/private/tmp/los-consolidation-2026-12-21/.session-owned/out/diff/r1/scratch-cwd",
+   "code_identity": "bd051789b94b230b8adb290ebc211b485b0df762b3e5a1c6ee170e1de5bf5d27",
+   "runtime_digest": "8048b221df54c8a88f1eb599435448ade1623d6daf290c2d02a38a5bd5ba5cd7"
+  }
+ },
+ "verified_on_each_side": [
+  "snapshot_id",
+  "manifest_sha256",
+  "code_identity",
+  "runtime_digest"
+ ]
+}

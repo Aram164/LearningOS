@@ -1,0 +1,8 @@
+{"gate":"ruff","exit":0,"seconds":0,"finished":"2026-12-21T18:58:20+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"lint-imports","exit":0,"seconds":1,"finished":"2026-12-21T18:58:21+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"mypy","exit":0,"seconds":2,"finished":"2026-12-21T18:58:23+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"code-reachability","exit":0,"seconds":1,"finished":"2026-12-21T18:58:24+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"system-map","exit":0,"seconds":1,"finished":"2026-12-21T18:58:25+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"doc-blocks","exit":0,"seconds":1,"finished":"2026-12-21T18:58:26+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"validate","exit":0,"seconds":13,"finished":"2026-12-21T18:58:39+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}
+{"gate":"warning-baseline","exit":0,"seconds":2,"finished":"2026-12-21T18:58:41+0100","cwd":"/private/tmp/los-consolidation-2026-12-21/repository","head":"86124cfe8c33845ce9495f8f74c069b4fc8a430d"}

@@ -1,0 +1,2 @@
+boards/atlas/.state/semester/program-bachelors--semester-wise-2026.json
+boards/atlas/semester/program-bachelors--semester-wise-2026.canvas

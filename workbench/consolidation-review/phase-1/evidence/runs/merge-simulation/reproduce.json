@@ -1,0 +1,115 @@
+{
+ "ui_revision": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645",
+ "pair": "generated/atlas/templates/global/atlas.canvas",
+ "clean_conflicts": 0,
+ "example": {
+  "edit": "one user-authored text card 800x600 at (1000, 500)",
+  "conflicts": 7,
+  "pairs": [
+   {
+    "generated": "los-concept-concept-descriptive-statistics",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-determinant-orientation",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-entropy",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-gradient-descent",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-normal-equation",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-probability",
+    "protected": "mine"
+   },
+   {
+    "generated": "los-concept-concept-proof-technique",
+    "protected": "mine"
+   }
+  ],
+  "card_after": {
+   "x": 1000,
+   "y": 500,
+   "width": 800,
+   "height": 600
+  }
+ },
+ "scan_user_card": {
+  "sizes": [
+   "200x100",
+   "400x300",
+   "600x400",
+   "800x600",
+   "1000x800",
+   "1200x1000"
+  ],
+  "grid": "x and y from 0 to 7000 step 500",
+  "runs": 1350,
+  "histogram": {
+   "0": 865,
+   "1": 111,
+   "2": 128,
+   "3": 63,
+   "4": 55,
+   "5": 20,
+   "6": 32,
+   "7": 13,
+   "8": 14,
+   "9": 17,
+   "10": 6,
+   "11": 3,
+   "12": 8,
+   "13": 1,
+   "15": 10,
+   "17": 1,
+   "18": 3
+  },
+  "positions_giving_7_first": [
+   {
+    "width": 800,
+    "height": 600,
+    "x": 1000,
+    "y": 500
+   },
+   {
+    "width": 800,
+    "height": 600,
+    "x": 2500,
+    "y": 500
+   },
+   {
+    "width": 800,
+    "height": 600,
+    "x": 4500,
+    "y": 0
+   },
+   {
+    "width": 800,
+    "height": 600,
+    "x": 5000,
+    "y": 0
+   },
+   {
+    "width": 1000,
+    "height": 800,
+    "x": 500,
+    "y": 0
+   }
+  ]
+ },
+ "scan_one_moved_card": {
+  "cards": 162,
+  "grid": "x and y from 0 to 7500 step 500",
+  "runs": 41472,
+  "max_conflicts": 4,
+  "runs_with_7": 0
+ }
+}

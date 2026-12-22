@@ -1,0 +1,1081 @@
+{
+ "run": {
+  "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+  "revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "tree_status_porcelain": "",
+  "learning_os_package": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+  "working_directory": "/private/tmp/los-consolidation-2026-12-21/repository",
+  "checked_at_utc": "2026-12-22T01:01:00Z"
+ },
+ "fixture": {
+  "topics": [
+   "topic-analysis-calculus",
+   "topic-deep-learning"
+  ],
+  "today": {
+   "fresh": {
+    "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+    "atlas/cards/concept-expected-value.md": "d778c1d0805367d532fef6d07c3c5521f304b97652ef543b1dea89d21bafd242",
+    "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+    "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/mathematics.canvas": "9fcc3855ee82d4d22a8a03cceb65e1224862612b0d906c53782d4ad620feaf65",
+    "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/ungrouped.canvas": "f23a21587e15549b78bc61951893b340d18b5bdc0a036eae46b2fbc2d581d001",
+    "atlas/templates/global/atlas.canvas": "b8669b5435320e29f7a4967e1ab41f135a1274b46be1df3ec21de94d17861417",
+    "atlas/templates/lecture/unit-demo-l01.canvas": "68f9ef284195c5389f5fb9cf7ba091c11402ca750bd8af99d76ff4effa2ab2b1",
+    "atlas/templates/module/module-demo.canvas": "3470d66956675bb66f6f69b15fe94ba38749ab807fbc34c7a81028cb2a26e185",
+    "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "71b4a2f7cfaf6b680852019c13256e5031b9b46e42d35c17f05286b1c379f892",
+    "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+    "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+    "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+    "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+    "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+    "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+    "domain-atlas.md": "abd3c5cb6fd2e2164be4f31d59590bfa9d7e5464e636a9b6facc07a17300bff6",
+    "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+    "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+    "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+    "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+    "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+    "manifest.identity.json": "64af8a47ea742eec6ad856182c9200c1087e4cd49e8716ab37dab51dff935616",
+    "manifest.json": "9668ab948d33aaf220d3e6ba7154f21bd4fab1f3197319b6da048fcfee9e2ebf",
+    "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+    "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+    "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+    "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+    "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+    "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+   },
+   "domains": {
+    "concept-expected-value": [
+     "mathematics"
+    ],
+    "concept-chain-rule": [
+     "ungrouped"
+    ],
+    "concept-variance": [
+     "ungrouped"
+    ]
+   },
+   "global_group": {
+    "concept-expected-value": "mathematics",
+    "concept-chain-rule": "ungrouped",
+    "concept-variance": "ungrouped"
+   }
+  },
+  "policy": {
+   "fresh": {
+    "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+    "atlas/cards/concept-expected-value.md": "d778c1d0805367d532fef6d07c3c5521f304b97652ef543b1dea89d21bafd242",
+    "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+    "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/machine-learning.canvas": "076816e74244bc5878011c1e20511302839b3f1fa03183b2c760408d947e6467",
+    "atlas/templates/domain/mathematics.canvas": "9c9d39d896213b81d55aaa8677f2a1a087b78f1823660b18ca54456dbf066fc0",
+    "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+    "atlas/templates/domain/ungrouped.canvas": "88e63dc08bcbb9c084c5340b66548587ee063aae969e15bfed1c6fd764248dd4",
+    "atlas/templates/global/atlas.canvas": "316f808c06e0d78257b717e4c51b8aa2fbe0cd3e67f6874bbdb83d97d6522334",
+    "atlas/templates/lecture/unit-demo-l01.canvas": "68f9ef284195c5389f5fb9cf7ba091c11402ca750bd8af99d76ff4effa2ab2b1",
+    "atlas/templates/module/module-demo.canvas": "3470d66956675bb66f6f69b15fe94ba38749ab807fbc34c7a81028cb2a26e185",
+    "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "71b4a2f7cfaf6b680852019c13256e5031b9b46e42d35c17f05286b1c379f892",
+    "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+    "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+    "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+    "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+    "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+    "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+    "domain-atlas.md": "abd3c5cb6fd2e2164be4f31d59590bfa9d7e5464e636a9b6facc07a17300bff6",
+    "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+    "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+    "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+    "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+    "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+    "manifest.identity.json": "c785ac02b445c8d398dc76379c5fcf6d2d06bcc77d81c9b9b4e905118e5c7ca4",
+    "manifest.json": "c7bf7b9ace848a665b4255c4db3de2211a8d7d530b997f9302468be05d167adb",
+    "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+    "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+    "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+    "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+    "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+    "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+   },
+   "domains": {
+    "concept-expected-value": [
+     "machine-learning",
+     "mathematics"
+    ],
+    "concept-chain-rule": [
+     "mathematics"
+    ],
+    "concept-variance": [
+     "ungrouped"
+    ]
+   },
+   "global_group": {
+    "concept-expected-value": "mathematics",
+    "concept-chain-rule": "mathematics",
+    "concept-variance": "ungrouped"
+   }
+  },
+  "generated_outputs_that_differ_between_the_rules": [
+   "atlas/templates/domain/machine-learning.canvas",
+   "atlas/templates/domain/mathematics.canvas",
+   "atlas/templates/domain/ungrouped.canvas",
+   "atlas/templates/global/atlas.canvas",
+   "manifest.identity.json",
+   "manifest.json"
+  ]
+ },
+ "revisions": {
+  "add-secondary": {
+   "returncode": 0,
+   "topics": [
+    "topic-analysis-calculus",
+    "topic-deep-learning",
+    "topic-numerical-optimization"
+   ],
+   "today": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "a330170ab4762bbc8331ad8c990d8c4e0a0d1f5701e17956d30e7baa76aa678e",
+      "manifest.json": "2431932a8094141bbf143d796358072bd3932952eced3cd997a33d482f54ce18",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "d4dc2395ba3211169b86612de2b0f8fa70222f8318d453b6015c9069e39f249a",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "d765dd6d6935c8388e36b5cb9660210dddd4bd665c5f11feac2976963a387782",
+      "manifest.json": "635e574ef1686dc42f5f729bdb0afc07ee75e85102f0e68a06036738ef9209a9",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": []
+   },
+   "policy": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "dcb087fcc7e85edb6df2bed596059d479cf4dfb7d3ee3ae26002343ecbe3a54b",
+      "manifest.json": "5db8b3b39035897bcae1284dd65de4b4402b522a6c2658db4c0501f718aa36aa",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "d4dc2395ba3211169b86612de2b0f8fa70222f8318d453b6015c9069e39f249a",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "267308823e3d73bb486c372fbb85bb20c6ddc3fd50cb5d75baf8a9d1cda30527",
+      "manifest.json": "904153701c1bffbcb8756d1eb02af44b6e28086235e6be6b24dbf62da928a58f",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": []
+   }
+  },
+  "remove-secondary": {
+   "returncode": 0,
+   "topics": [
+    "topic-analysis-calculus"
+   ],
+   "today": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "a330170ab4762bbc8331ad8c990d8c4e0a0d1f5701e17956d30e7baa76aa678e",
+      "manifest.json": "2431932a8094141bbf143d796358072bd3932952eced3cd997a33d482f54ce18",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "c37ffe8fbebab42d5b4b5f7fb5284144c32a1c61e2394f901f2e4879b7e08558",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "aa8928de18615fcf155f9a8a8b97c589da3209d208c1bd0e4c8a648c1216f9b4",
+      "manifest.json": "957586c5993cdc9d8abb252edb2acdad513fe1d2764fe2deb1d4af797b50f0fc",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": []
+   },
+   "policy": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "dcb087fcc7e85edb6df2bed596059d479cf4dfb7d3ee3ae26002343ecbe3a54b",
+      "manifest.json": "5db8b3b39035897bcae1284dd65de4b4402b522a6c2658db4c0501f718aa36aa",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "c37ffe8fbebab42d5b4b5f7fb5284144c32a1c61e2394f901f2e4879b7e08558",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "19b13737b86132094738cac8364cb398bec0e4e88546028223e34e6be3e00d4a",
+      "manifest.json": "6b1694153a6cf7a12e5f9937ac1ad43a6c70e0653c9db4ff96aab48569096c27",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": [
+     "generated/atlas/templates/domain/machine-learning.canvas",
+     "domain-board membership: /concept-expected-value"
+    ]
+   }
+  },
+  "clear-all": {
+   "returncode": 0,
+   "topics": [],
+   "today": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "a330170ab4762bbc8331ad8c990d8c4e0a0d1f5701e17956d30e7baa76aa678e",
+      "manifest.json": "2431932a8094141bbf143d796358072bd3932952eced3cd997a33d482f54ce18",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "2b1c7d6e8dd66847a5fc71d0b307243c1a398af97591e965dcd9bbd694861684",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "e9b0378555af25a7ec0fbcd58415c4c3567c5cd8b1369d5ee69683a0671ec413",
+      "manifest.json": "0584e1f04bdcc411c91cddafdfb219aa65440a7b73a6e046307c75fa3cc9a7b1",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": []
+   },
+   "policy": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "dcb087fcc7e85edb6df2bed596059d479cf4dfb7d3ee3ae26002343ecbe3a54b",
+      "manifest.json": "5db8b3b39035897bcae1284dd65de4b4402b522a6c2658db4c0501f718aa36aa",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "2b1c7d6e8dd66847a5fc71d0b307243c1a398af97591e965dcd9bbd694861684",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "462cb65979a624e54b3607e0872c281d12423cd26fddcc7e7360c8c4cc1ddd19",
+      "manifest.json": "481ea7dc4f230a8e42b659d69df2cac5eece872e768b76cd94919dad014c1429",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": [
+     "generated/atlas/templates/domain/machine-learning.canvas",
+     "domain-board membership: /concept-expected-value"
+    ]
+   }
+  },
+  "promote": {
+   "returncode": 0,
+   "topics": [
+    "topic-deep-learning",
+    "topic-analysis-calculus"
+   ],
+   "today": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "a330170ab4762bbc8331ad8c990d8c4e0a0d1f5701e17956d30e7baa76aa678e",
+      "manifest.json": "2431932a8094141bbf143d796358072bd3932952eced3cd997a33d482f54ce18",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/mathematics.canvas": "06c13cc9b9fa3f0f731c9edabaebbb601ac0cb9fb30b8b4294b29d13abfe1210",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "8e167d7d182e0789a07327539e8d953b52747c629a07457120067d8d6ec757e1",
+      "atlas/templates/global/atlas.canvas": "ef6a3bca9cf052415dbfb8071a4519b0c7851fe61463aae5b1979bf5cc01ed2f",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "35048b07ea8c686388686d076ae93340e7f45b3b75cf38a8044427eb03a80bbc",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "4589a14df23775d1aa9b7df2ac0b6a1939ea95f67e85bb94a59f4e56f5dad11f",
+      "manifest.json": "191c10d5782779d29f4dbc2f06c7381b37bfd559b44becf6a44a0d1a1fb541b4",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "ungrouped"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "ungrouped",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": []
+   },
+   "policy": {
+    "before": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "180f2e17781545e94757bc4c478aad12407db65412ce44cc89b08fa6399c7cf0",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "3529473f43ccab7362f132db2c8eb21f1715721c30491ac089654b3fb430dd3b",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "dcb087fcc7e85edb6df2bed596059d479cf4dfb7d3ee3ae26002343ecbe3a54b",
+      "manifest.json": "5db8b3b39035897bcae1284dd65de4b4402b522a6c2658db4c0501f718aa36aa",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "mathematics",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "after": {
+     "fresh": {
+      "atlas/cards/concept-chain-rule.md": "46dc571c969dcbd485d48b570cd3efcef4d52cd8e36a1c58ff0e42aac801ab8e",
+      "atlas/cards/concept-expected-value.md": "52ea0c624ff38bb58797e26c50fcc66da0f5e613d8e81e3b0b8e6a16f35d9902",
+      "atlas/cards/concept-variance.md": "f60e594c3558915ca1d301fc49ab65a7d7e37480c2a4c46f3544e220338b3e1d",
+      "atlas/templates/domain/algorithms.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/cross-domain.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/data-systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/machine-learning.canvas": "ffd3d141e80658539847d7f6e534ac1be1d29d7eab472fae3e28cdacb4233ca2",
+      "atlas/templates/domain/mathematics.canvas": "5130492dd896d00e08b7e6451bb6eb814fac33098ac86ed0fbedeacdb706708d",
+      "atlas/templates/domain/programming.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/systems.canvas": "66a7d7c8cef79af0d7ac5c575db616cadaee6a3af0f129305c8a96e965e8616c",
+      "atlas/templates/domain/ungrouped.canvas": "445126435e83da1e89ba0d5512013b2665a22c16f19026fcaacaa2a2b8e45f53",
+      "atlas/templates/global/atlas.canvas": "6a873c30cb60e2f0bd42e7080b917479431e2c70739ab4204362449c9a982aea",
+      "atlas/templates/lecture/unit-demo-l01.canvas": "ec3eeb716ce36cefe54a7d90bdfca384d7cc3f2df95aaa05fe23916de02abfd6",
+      "atlas/templates/module/module-demo.canvas": "7e5af20bb2d65d7ff9713b4cd82d1d7a84a084b01f1a8ab68d199e6af2d62c17",
+      "atlas/templates/semester/program-bachelors--semester-sose-2026.canvas": "b9c1fd33502894bda417d8a111a1a5a2ca55069cb832bdba7e6f0bc9d8497e83",
+      "backlinks.json": "35048b07ea8c686388686d076ae93340e7f45b3b75cf38a8044427eb03a80bbc",
+      "concept-canvas.canvas": "6d8c138801a17adf9938c4662d45c7c6762e1aa03dbe4a2915eb9945fa29196f",
+      "concept-index.md": "c757aa8262ade445b009db7639f86c405a5137540996d15390104b5614dc990d",
+      "concept-map.md": "bacc8fff6e80a8666f7732e3b59005401de8382563bb1a0e24c37d8b799c3ee9",
+      "coordination-view.md": "3812932e54635375ada5b411bcf325b3fcfb706f3ab669929c4cd2c7e224e0f5",
+      "dependency-report.md": "40bcad92675072755c1d93ad244b768342e09aa65861a96ed5aa35ed12082a58",
+      "domain-atlas.md": "73ee666828209d40b4376e889ac15f543cc098c8a660b9336b5f9ce5efd27c6c",
+      "learner-interpretations.json": "16a16c9b756226ba2aa3151db72c54e7ac29ac6cea7d68ee4a1c58a9bbd3c223",
+      "learner-interpretations.md": "44d79a72d9ce1bc13120a394a0fa9b491d934edd3fd68b812464b5210ab60ae2",
+      "learning-requirements.json": "c7674ec65849baf5155875880c4b9321d21b4051a80b249a452baf45030966bc",
+      "learning-requirements.md": "d88943232f8c50b50b6f9f8ecea722660aaa4855c58d3b0da8a9fcb67bc5bb21",
+      "library.md": "3a4ed1ef382b8d6e0731b0baa2b725c7a5217f91ff1ff35acbb869dec58bf8b2",
+      "manifest.identity.json": "be7625d9573c9cc0e921f105355cd8141ae703eb5df661f6adeb52c556d48deb",
+      "manifest.json": "9ca724997ef1ff881452ef1308efd9a62c0c5831b89dcbb5842a7fccb7cf2308",
+      "module-view.md": "e8566b68c7fcf964ee45f8d6ddf17d60d0a169be08232a8f3f7fcab7f2fbbe99",
+      "nebula.md": "36c084f1d0e11504d67fb6e4806787ed014e430daf959860634f83b0ab448c9b",
+      "reading-room.md": "50b1f4c2ecc834ebd080c67ca6a0c0a4aec8790956aca81a30f78b7ef8e9ec6d",
+      "reports/health.md": "9e9e8b8cdc10dd12a7c386ec47841de2fc835d9b0aa3a0a3e8a40b9b763a4216",
+      "source-index.md": "944c1cef3e8d3d88b43eef378f6a5387ab5fa5e21c171242a716cad4757dd9cd",
+      "study-plans.md": "897e9ecd03f68fe7713b027710089007bcc747bc8db58576dd56f8ffa9709710"
+     },
+     "domains": {
+      "concept-expected-value": [
+       "machine-learning",
+       "mathematics"
+      ],
+      "concept-chain-rule": [
+       "mathematics"
+      ],
+      "concept-variance": [
+       "ungrouped"
+      ]
+     },
+     "global_group": {
+      "concept-expected-value": "machine-learning",
+      "concept-chain-rule": "mathematics",
+      "concept-variance": "ungrouped"
+     }
+    },
+    "witness_reports": [
+     "generated/atlas/templates/global/atlas.canvas",
+     "initial global grouping: /concept-expected-value"
+    ]
+   }
+  }
+ }
+}

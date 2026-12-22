@@ -1,0 +1,120 @@
+{
+ "schema": "architecture-consolidation/stage-1a-seal/1",
+ "phase": 1,
+ "stage": "1A",
+ "campaign": "LearningOS architecture consolidation",
+ "written_by": "the Phase 1 session",
+ "standing": "A proposal, not an approval. A different session reviews the evidence, and the review decides whether Stage 1A is accepted.",
+ "production_baseline": {
+  "core": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+  "ui": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "witness_commit_sha": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+ "candidate": {
+  "branch": "consolidation/knowledge-centric",
+  "core_tip": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+  "ui_tip": "91b8ff80fdbdce21cd517fc1bfafa4de3ce46645"
+ },
+ "canonical_snapshot": "sha256:cde36cb8e5bc47ecc7398ff9171e3ee1a6553cc842f005b8a48af46d680dee36",
+ "changed": {
+  "core_code": false,
+  "ui_code": false,
+  "canonical_data": false,
+  "schemas": false,
+  "accepted_adrs": false,
+  "test_files": false,
+  "generated_directory": false
+ },
+ "census_runs": {
+  "baseline": {
+   "revision": "86124cfe8c33845ce9495f8f74c069b4fc8a430d",
+   "root": "outputs/2026-12-21-final-consolidation/repository",
+   "learning_os_imported_from": "outputs/2026-12-21-final-consolidation/repository/tools/learning_os",
+   "run_inside_the_sandbox": true
+  },
+  "candidate": {
+   "revision": "4b67b859ae09b76c4d728ab533e350a3bf48ba8a",
+   "root": "/private/tmp/los-consolidation-2026-12-21/repository",
+   "learning_os_imported_from": "/private/tmp/los-consolidation-2026-12-21/repository/tools/learning_os",
+   "run_inside_the_sandbox": true
+  },
+  "concept_records_identical": true,
+  "figures_identical": true
+ },
+ "allowed_statuses": ["PASS", "INHERITED", "BLOCKED", "NOT_RUN"],
+ "status_keys": {
+  "starting_conditions": {
+   "status": "PASS",
+   "evidence": ["evidence/protection/starting-conditions.txt", "evidence/protection/start.txt"],
+   "reason": "The eight starting conditions of section 3 of the handoff held at 2026-12-22 01:29 CET."
+  },
+  "concept_provenance_census": {
+   "status": "PASS",
+   "evidence": [
+    "reconciliation/concept-provenance.json",
+    "reconciliation/concept-provenance.candidate.json",
+    "reconciliation/concept-provenance-comparison.json",
+    "evidence/runs/census-baseline/side-audit.json",
+    "evidence/runs/census-candidate/side-audit.json",
+    "tools/concept_provenance_census.py",
+    "tools/compare_census_runs.py"
+   ],
+   "reason": "The census ran twice, once with each tree as its root. The 162 concept records and every figure are identical. Each audit reports one process that imported the code of its own tree."
+  },
+  "figures_of_the_plan": {
+   "status": "PASS",
+   "evidence": ["reconciliation/concept-provenance.json"],
+   "reason": "162 live concepts, 277 topic assignments, 355 pairs, 147 scopes and 309 generated board files. 80 concepts carry a hint and 82 do not. The seven figures equal those of the plan and of boards.json of the first review."
+  },
+  "reference_validation": {
+   "status": "PASS",
+   "evidence": ["reconciliation/concept-provenance.json"],
+   "reason": "The validator reported no REF-TOPIC, no REF-TOPIC-DOMAIN and no CONCEPT-DOMAIN-HINT on either tree."
+  },
+  "consumer_lineage": {
+   "status": "PASS",
+   "evidence": ["inventory/domain-hints-lineage.md"],
+   "reason": "The six Core sites, the UI consumers and the three independent facets are documented with the lines that were read. Two documentation drifts are recorded with the phase that fixes each."
+  },
+  "classification_contract": {
+   "status": "PASS",
+   "evidence": ["CLASSIFICATION-CONTRACT.md"],
+   "reason": "The eight predicates, the eight invariants of noninterference and the five states are defined. The corpus has no concept in four of the five states; it has 50 in the group cross-domain."
+  },
+  "witness_impact_register": {
+   "status": "PASS",
+   "evidence": ["WITNESS-IMPACT-REGISTER.md"],
+   "reason": "Sections 1 to 3 hold the rows of Phase 2 and of Tracks 3-I and 3-III. Section 4 holds the rows of Track 3-II with the values that Stage 1B reproduces, as the handoff provides. The seal of Stage 1B records that section 4 is complete."
+  },
+  "code_sensitive_generated_values": {
+   "status": "PASS",
+   "evidence": ["reconciliation/code-sensitive-generated-values.md"],
+   "reason": "Only code_identity follows a change under tools/learning_os. Revision 3 of the equivalence policy explains it. source_fingerprint and closure_sha256 do not change with code, and no rule may explain a difference in them."
+  },
+  "core_test_file": {
+   "status": "PASS",
+   "evidence": ["evidence/runs/stage-1a-core/pytest.log", "evidence/runs/stage-1a-core/side-audit.json"],
+   "reason": "tests/test_thematic_navigation_projection.py passed with 4 cases in the candidate Core worktree at 4b67b859. The audit reports one process that imported the code of the candidate tree."
+  },
+  "ui_suite": {
+   "status": "PASS",
+   "evidence": ["evidence/runs/stage-1a-ui/suite.log"],
+   "reason": "The suite atlas-browser passed with 49 checks in the candidate UI worktree at 91b8ff80. It read the packages of the baseline UI worktree through NODE_PATH and installed nothing. The worktree was clean afterwards."
+  },
+  "baseline_pair_unwritten": {
+   "status": "PASS",
+   "evidence": ["evidence/protection/start.txt", "evidence/protection/end-of-stage-1A.txt"],
+   "reason": "At the start and at the end of Stage 1A, no regular file of the baseline pair was newer than the marker, and the status of both worktrees was empty."
+  }
+ },
+ "limits": [
+  "The sandbox of this session allowed writes inside the workspace. It therefore did not by itself refuse a write into the baseline pair. The marker-file check is the proof that the pair was not written to.",
+  "The corpus has no deprecated concept, no concept without a topic, no ungrouped concept and no concept with a missing reference. Four of the five states are therefore shown by synthetic cases only.",
+  "The exhaustive adjudication of the residual hints, R0 to R7, is out of scope. domain_hints is retained and no canonical migration takes place."
+ ],
+ "tools_added": {
+  "folder": "tools",
+  "files": ["tools/concept_provenance_census.py", "tools/compare_census_runs.py"]
+ },
+ "sealed_at": "2026-12-22T01:46:00+01:00"
+}

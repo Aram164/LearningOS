@@ -1,0 +1,1 @@
+compare_world: world corrupted: pinned bytes changed: knowledge/concepts.yaml

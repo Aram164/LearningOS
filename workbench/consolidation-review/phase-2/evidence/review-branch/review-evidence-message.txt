@@ -1,0 +1,12 @@
+review: evidence of Phase 0, Phase 1, and Phase 2 of the consolidation campaign
+
+Adds the review evidence of Phases 0, 1, and 2 under
+workbench/consolidation-review/: the reports, seals, inventories,
+comparator tools and policy, benchmarks, protection proofs, witness runs,
+and per-slice static/test/parity logs.
+
+Phase 0 evidence is under workbench/consolidation-review/phase-0/, Phase 1
+evidence under workbench/consolidation-review/phase-1/, and Phase 2
+evidence under workbench/consolidation-review/phase-2/. The candidate branch
+consolidation/knowledge-centric is unchanged at d4060954557a226d1e19290a3e2a642a3e1d8705;
+this commit is only on the detached review line under workbench/.

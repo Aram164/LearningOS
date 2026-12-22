@@ -1,0 +1,17 @@
+test(topics): require unchanged transaction ledgers for replayed and refused calls
+
+Closes finding R1 of the review of 2026-12-22. The witness compared the
+two transaction ledgers through their extracted parts only: the entries
+of the idempotency ledger and the counters of the revision ledger. A
+change anywhere else in either file was not reported.
+
+- A call that commits nothing may append to the trace log and change no
+  other file under `operations/`. Both ledgers stay as they were, byte
+  for byte, and a changed digest of either file is reported.
+- Each ledger is compared as one document. Its entries and its counters
+  are compared as before, with the one change a committed revision may
+  make, and everything else in the document must be equal.
+- The observation keeps the whole parsed document of each ledger, beside
+  the extracted parts that eight existing controls corrupt by name.
+- Five controls cover the two rules, three after a replayed call and two
+  after a committed revision.

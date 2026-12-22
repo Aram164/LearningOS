@@ -1,0 +1,9 @@
+review: Phase 0 snapshot of consolidation/knowledge-centric [skip ci]
+
+This commit is empty. It publishes the state of Phase 0 on a branch of its
+own so that it can be reviewed. It is not part of the candidate branch
+consolidation/knowledge-centric, whose tip is the parent of this commit.
+
+Phase 0 changed one test file. It added the cross-subsystem topic-promotion
+noninterference witness to tests/test_concept_topics_revise.py. No
+production code, canonical data, schema or contract changed.

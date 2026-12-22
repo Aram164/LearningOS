@@ -1,0 +1,13 @@
+review: Phase 1 closure and differential comparator fix
+
+Updates workbench/consolidation-review/ on the detached review line
+on top of 5cb5a404ce3a9ac3a82d4056d4af23aea619bbba (fast-forward; no force)
+with the Phase 1 closure records (including both zero-CI checks and final
+protection proof), the preserved previous comparator under
+phase-0/evidence/determinism-corrective/previous-comparator/, the corrected
+diff_outputs.py and diff_outputs_controls.py under phase-0/tools/, and the
+34-control and pinned baseline-vs-R1 rerun under
+phase-1/evidence/runs/diff-r1-structural/.
+
+The candidate branch consolidation/knowledge-centric remains unchanged at
+086eaeb6ff48b82105ebef07d19dc9330ce39b1a.

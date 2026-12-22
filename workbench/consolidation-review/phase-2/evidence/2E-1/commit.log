@@ -1,0 +1,2 @@
+[consolidation/knowledge-centric db61f24] refactor(atlas): share Notes & Shelves DomainReadModel and shelfCardinality
+ 5 files changed, 663 insertions(+), 620 deletions(-)

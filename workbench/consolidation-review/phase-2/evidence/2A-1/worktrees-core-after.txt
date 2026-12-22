@@ -1,0 +1,10 @@
+/Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository                                        86124cfe (detached HEAD)
+/private/tmp/los-consolidation-2026-12-21/repository                                                     086eaeb6 [consolidation/knowledge-centric]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-19-claude-obsidian-chat/repository           a3b9cac1 [fix/claude-chat-contract-review-2026-12-19]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-19-codex-chat-optimization/repository        367baac3 [feat/codex-chat-research-2026-12-19]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-chat-provider-consolidation/repository    5f773ab7 [integration/chat-provider-consolidation-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-claude-controller-integration/repository  06de286f [feat/claude-controller-integration-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-final-integration/repository              52e1d9c4 [fix/obsidian-claude-chat-host-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-20-gemini-provider-integration/repository    3074ba5a [feat/gemini-provider-integration-2026-12-20]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-final-consolidation/repository            86124cfe [integration/final-2026-12-21]
+/Users/aramaljanadi/Desktop/semestercontext/outputs/2026-12-21-study-desk-navigation/repository          d69370d1 [feat/study-desk-navigation-2026-12-21]

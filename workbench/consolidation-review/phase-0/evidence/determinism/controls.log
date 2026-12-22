@@ -1,0 +1,7 @@
+self-compare-head          exit 0  differences=[]  AS EXPECTED  left=[]
+baseline-vs-witness        exit 0  differences=[]  AS EXPECTED  left=[]
+control-tampered-data      exit 2  differences=[]  AS EXPECTED  left=work dir removed
+control-projection-change  exit 1  differences=['manifest:counts.inbox_items']  AS EXPECTED  left=[]
+control-changed-material   exit 2  differences=[]  AS EXPECTED  left=[]
+control-contract-bump      exit 1  differences=['contract:contract_version']  AS EXPECTED  left=[]
+ALL AS EXPECTED

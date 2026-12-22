@@ -1,0 +1,208 @@
+diff --git a/tests/test_concept_graph.py b/tests/test_concept_graph.py
+index 102ad5d3..ae0b9e27 100644
+--- a/tests/test_concept_graph.py
++++ b/tests/test_concept_graph.py
+@@ -54,3 +54,82 @@ def test_seed_resolution_prefers_long_names_and_refuses_ambiguous_names():
+     assert seeds_in_text(concepts, "Chance and conditional probability") == ["concept-conditional"]
+     concepts["concept-probability"]["aliases"].append("Conditional-probability")
+     assert seeds_in_text(concepts, "What is conditional probability?") == []
++
++
++_ABSENT = object()
++
++
++@pytest.mark.parametrize(("status", "expected_active"), [
++    (_ABSENT, True),
++    ("active", True),
++    ("retracted", False),
++    ("vetoed", False),
++    (None, False),
++    ("", False),
++    ("archived-unknown", False),
++])
++def test_is_active_seven_state_boundary_matrix_across_consumers(mini_repo, status, expected_active):
++    from learning_os.derive.projection.atlas_boards import build_atlas_boards
++    from learning_os.derive.projection.canvas import build_concept_canvas, concept_depths
++    from learning_os.derive.projection.concepts import (
++        build_backlinks_semantic,
++        build_concept_map_body,
++        build_dependency_report_body,
++    )
++    from learning_os.derive.validation.core import Validator
++    from learning_os.domain.relations import is_active, is_decorated
++    from learning_os.store.loader import load_repo
++
++    row: dict[str, object] = {
++        "from": "concept-expected-value",
++        "type": "requires",
++        "to": "concept-variance",
++    }
++    if status is not _ABSENT:
++        row["status"] = status
++
++    assert is_active(row) is expected_active
++    assert is_decorated(row) is (not expected_active)
++    assert is_decorated({"from": "a", "type": "requires", "to": "b", "pinned": True}) is True
++    assert is_decorated({"from": "a", "type": "requires", "to": "b", "origin": "aram"}) is True
++
++    walk = neighbourhood([row], ["concept-expected-value"])
++    assert walk.neighbour_ids() == (["concept-variance"] if expected_active else [])
++
++    repo = load_repo(mini_repo)
++    base_rel = {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"}
++    if status is not _ABSENT:
++        base_rel["status"] = status
++    repo.relations = [base_rel]
++
++    backlinks = build_backlinks_semantic(repo)
++    ev_out = backlinks["concept_relations"].get("concept-variance", {}).get("outgoing", [])
++    assert (len(ev_out) == 1) is expected_active
++
++    dep_body = build_dependency_report_body(repo, backlinks)
++    assert ("direct: `concept-expected-value`" in dep_body) is expected_active
++
++    map_body = build_concept_map_body(repo)
++    assert ("-.->" in map_body) is expected_active
++
++    depths = concept_depths(repo.relations, {"concept-variance", "concept-expected-value"})
++    assert depths["concept-variance"] == (1 if expected_active else 0)
++
++    canvas = build_concept_canvas(repo, "2026-12-22T00:00:00Z")
++    assert (len(canvas["edges"]) == 1) is expected_active
++    assert (len(canvas["nodes"]) == 2) is expected_active
++
++    catalog, _files = build_atlas_boards(repo, {"module_to_concepts": {}, "unit_to_concepts": {}})
++    global_entry = next(entry for entry in catalog if entry["kind"] == "global")
++    assert global_entry["relation_count"] == (1 if expected_active else 0)
++
++    # Reverse strict edge completes a 2-cycle only when the tested edge is active.
++    repo.relations = [
++        {"from": "concept-expected-value", "type": "requires", "to": "concept-variance"},
++        base_rel,
++    ]
++    validator = Validator(repo)
++    validator._prerequisite_cycle()
++    cycle_codes = [issue.code for issue in validator.issues if issue.code == "REL-PREREQ-CYCLE"]
++    assert (len(cycle_codes) == 1) is expected_active
++
+diff --git a/tools/learning_os/derive/projection/atlas_boards.py b/tools/learning_os/derive/projection/atlas_boards.py
+index a3e13725..35cc3ca1 100644
+--- a/tools/learning_os/derive/projection/atlas_boards.py
++++ b/tools/learning_os/derive/projection/atlas_boards.py
+@@ -40,7 +40,7 @@ from learning_os.derive.projection.atlas import (
+ from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
+ from learning_os.derive.projection.common import json_header as _json_header
+ from learning_os.derive.projection.concepts import PREREQ_TYPES
+-from learning_os.domain.relations import RelationRow, enriched_relation
++from learning_os.domain.relations import RelationRow, enriched_relation, is_active
+ from learning_os.domain.snapshot import Note, Repo, Unit
+ from learning_os.domain.vocabulary import DOMAIN_ID_RE
+ from learning_os.store.practice import (
+@@ -146,7 +146,7 @@ def _canvas_bytes(canvas: Mapping[str, object]) -> bytes:
+ 
+ def _active_relations(repo: Repo) -> list[RelationRow]:
+     return [enriched_relation(cast(RelationRow, r)) for r in repo.relations
+-            if r.get("status", "active") == "active"]
++            if is_active(r)]
+ 
+ 
+ @dataclass
+diff --git a/tools/learning_os/derive/projection/canvas.py b/tools/learning_os/derive/projection/canvas.py
+index 018b2615..08dbd4fe 100644
+--- a/tools/learning_os/derive/projection/canvas.py
++++ b/tools/learning_os/derive/projection/canvas.py
+@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
+ 
+ from learning_os.derive.projection.common import json_header as _json_header
+ from learning_os.derive.projection.concepts import PREREQ_TYPES
++from learning_os.domain.relations import is_active
+ from learning_os.domain.snapshot import Repo
+ 
+ CANVAS_EDGE_COLORS = {
+@@ -75,7 +76,7 @@ def concept_depths(relations: Sequence[Mapping[str, object]], involved: set[str]
+     prereqs: dict[str, list[str]] = {c: [] for c in involved}
+     seen_edges: set[tuple[str, str]] = set()
+     for r in relations:
+-        if r.get("status", "active") != "active":
++        if not is_active(r):
+             continue
+         if r.get("type") in PREREQ_TYPES:
+             a, b = str(r.get("from")), str(r.get("to"))
+@@ -127,7 +128,7 @@ def build_concept_canvas(repo: Repo, generated_at: str) -> dict:
+     file is disposable like every generated output."""
+     involved = set()
+     for r in repo.relations:
+-        if r.get("status", "active") != "active":
++        if not is_active(r):
+             continue
+         involved.add(str(r.get("from")))
+         involved.add(str(r.get("to")))
+@@ -166,7 +167,7 @@ def build_concept_canvas(repo: Repo, generated_at: str) -> dict:
+ 
+     edges = []
+     for r in repo.relations:
+-        if r.get("status", "active") != "active":
++        if not is_active(r):
+             continue
+         a, b, t = str(r.get("from")), str(r.get("to")), str(r.get("type"))
+         if a not in involved or b not in involved:
+diff --git a/tools/learning_os/derive/projection/concepts.py b/tools/learning_os/derive/projection/concepts.py
+index 0922ece7..cf292c17 100644
+--- a/tools/learning_os/derive/projection/concepts.py
++++ b/tools/learning_os/derive/projection/concepts.py
+@@ -8,6 +8,7 @@ from learning_os.derive.projection.common import json_header as _json_header
+ from learning_os.derive.projection.common import letter_toc as _letter_toc
+ from learning_os.derive.projection.common import md_header as _md_header
+ from learning_os.derive.projection.common import mermaid_node_ids
++from learning_os.domain.relations import is_active
+ from learning_os.domain.snapshot import Repo
+ from learning_os.domain.vocabulary import PREREQUISITE_RELATIONS
+ from learning_os.store.fingerprint import source_fingerprint
+@@ -89,7 +90,7 @@ def build_backlinks_semantic(repo: Repo) -> dict:
+                 if sid:
+                     source_to_units.setdefault(sid, []).append(study_map.unit_id)
+     for rel in repo.relations:
+-        if rel.get("status", "active") != "active":
++        if not is_active(rel):
+             continue  # retracted/vetoed edges live in History, not traversal
+         frm, to, rtype = rel.get("from"), rel.get("to"), rel.get("type")
+         concept_relations.setdefault(frm, {"outgoing": [], "incoming": []})
+@@ -225,7 +226,7 @@ def build_dependency_report_body(repo: Repo, backlinks: dict) -> str:
+     """
+     prereqs: dict[str, set] = {}
+     for rel in repo.relations:
+-        if rel.get("status", "active") != "active":
++        if not is_active(rel):
+             continue
+         if rel.get("type") in PREREQ_TYPES:
+             prereqs.setdefault(str(rel["from"]), set()).add(str(rel["to"]))
+@@ -338,7 +339,7 @@ def build_concept_map_body(repo: Repo) -> str:
+     edges = sorted(
+         (str(r["to"]), str(r["from"]), str(r["type"]))
+         for r in repo.relations
+-        if r.get("type") in PREREQ_TYPES and r.get("status", "active") == "active")
++        if r.get("type") in PREREQ_TYPES and is_active(r))
+     if not edges:
+         lines.append("(no prerequisite edges in the relation registry)")
+         lines.append("")
+diff --git a/tools/learning_os/derive/validation/registries.py b/tools/learning_os/derive/validation/registries.py
+index 4d54589d..0e43e7c6 100644
+--- a/tools/learning_os/derive/validation/registries.py
++++ b/tools/learning_os/derive/validation/registries.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ import re
+ 
++from learning_os.domain.relations import is_active
+ from learning_os.domain.validation import (
+     ARCHIVED_DATE_RE,
+     COORDINATION_SECTIONS,
+@@ -151,7 +152,7 @@ class ChecksRegistries:
+         r = self.repo
+         prereqs: dict[str, set[str]] = {}
+         for rel in r.relations:
+-            if rel.get("status", "active") != "active":
++            if not is_active(rel):
+                 continue  # only active edges define learning order (§P1 step 7)
+             if str(rel.get("type")) not in PREREQUISITE_RELATIONS:
+                 continue

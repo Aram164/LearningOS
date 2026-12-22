@@ -1,0 +1,8 @@
+== repository ==
+core.hooksPath: file:.git/config.worktree	/Users/aramaljanadi/Desktop/semestercontext/LearningOS/repository/tools/hooks
+extensions.worktreeConfig: true
+hooks dir entries (non-sample): post-commit pre-commit pre-push 
+== obsidian-ui ==
+core.hooksPath: file:.git/config.worktree	.git/hooks
+extensions.worktreeConfig: true
+hooks dir entries (non-sample): pre-push 

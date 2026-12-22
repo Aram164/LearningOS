@@ -1,0 +1,26 @@
+{
+ "expected_revisions": [
+  "ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07"
+ ],
+ "expected_tree": "/private/tmp/los-consolidation-2026-12-21",
+ "learning_os_imported_from": {
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_broken_current_fingerprin0/tools": 1,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_candidate_projection_chan0/clone/tools": 1,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_candidate_projection_chan0/runs/world-03144f2212bda7a7f4afa99e22a40ea5f6e619f6/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_candidate_projection_chan0/runs/world-ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_contract_version_bump_wit0/clone/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_contract_version_bump_wit0/runs/world-40b53858482e1b3ea1e4979451f6187aa07f44e5/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_contract_version_bump_wit0/runs/world-ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_each_revision_uses_its_ow0/tools": 1,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_each_revision_uses_its_ow1/tools": 1,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_own_materials_tool_only_c0/clone/tools": 1,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_own_materials_tool_only_c0/runs/world-0cb7ce714133a4f435e80288220e4608bf6c4f3d/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_own_materials_tool_only_c0/runs/world-ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07/tools": 2,
+  "/private/tmp/los-consolidation-2026-12-21/.session-owned/pytest-world/test_self_compare_exits_zero0/runs/world-ff1337b9266dbba0b1c8c7ca2251c28ff16ddb07/tools": 3,
+  "/private/tmp/los-consolidation-2026-12-21/repository/tools": 7
+ },
+ "processes_importing_from_another_tree": [],
+ "processes_recorded": 29,
+ "verdict": "OK",
+ "working_directories_outside_expected_tree": []
+}

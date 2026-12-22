@@ -1,0 +1,633 @@
+{
+ "summary": {
+  "controls_after_a_committed_revision": 55,
+  "controls_after_a_replayed_call": 8,
+  "controls_reported_as_expected": 63,
+  "controls_total": 63,
+  "real_replay_reported_nothing": true,
+  "changes_on_disk_total": 5,
+  "changes_on_disk_named": 5,
+  "changes_undone_cleanly": 5,
+  "verdict": "EVERY CORRUPTION REPORTED"
+ },
+ "controls": [
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept moves to another module",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /module_concept_edges/[0]/module_id"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept joins a second module",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /module_concept_edges/[1]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "its knowledge-node evidence points elsewhere",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /module_concept_edges/[0]/evidence/[0]/node_id"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "its stage evidence points elsewhere",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /module_concept_edges/[0]/evidence/[1]/stage_id"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the stage no longer names the concept",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /stages/[0]/concepts/[0]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the unit is renamed",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[9]/title"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the source record changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[5]/title"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a linked note drops the concept",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[0]/concepts/[0]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the relation to the concept is retracted",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /relations/[0]/status"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "progress changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /progress/module-demo/units_complete"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a count changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /counts/concepts"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "another concept's topics change",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[2]/topics/[0]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a concept without topics gains one",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[4]/topics"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "an empty list becomes an empty mapping",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /garden_entries"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "an empty mapping disappears",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /project_aliases"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a count becomes text",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /counts/concepts"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "false becomes zero",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[2]/deprecated"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "an unannounced value appears",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /unannounced"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "backlinks change outside the snapshot identity",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/backlinks.json: /_generated/generated_at"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the identity file loses a pin",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.identity.json: /code_identity"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the identity file changes a pin",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.identity.json: /built_date"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a board changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/atlas/templates/domain/mathematics.canvas"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a published board is stale",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/atlas/templates/domain/mathematics.canvas: the published body is not what the generator gives for this state"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the published manifest is stale",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: the published body is not what the generator gives for this state"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a published file disappears",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/: no longer published: atlas/cards/concept-expected-value.md",
+    "generated/: the published files are not the files of a fresh build"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "an extra file is published",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/: newly published: atlas/templates/domain/extra.canvas",
+    "generated/: the published files are not the files of a fresh build"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a published file changes that may not change",
+   "changed_a_real_value": true,
+   "reported": [
+    "published/atlas/templates/domain/mathematics.canvas"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the identity file does not pin its manifest",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.identity.json: it does not pin the manifest published beside it"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the published projection is not current",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/: the published projection is not current (projection-publication-pending)"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the published projection describes another state",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/: the published projection describes another state"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a second receipt is written",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/: the revision added ['operations/transactions/transaction-20000101-000000-000.yaml', 'operations/transactions/transaction-20261222-005420-001.yaml'] instead of exactly its own receipt"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the receipt is missing",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/: the revision added no file instead of exactly its own receipt"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "an earlier idempotency entry changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/idempotency.yaml: changed the entries ni-seed"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a second idempotency entry is written",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/idempotency.yaml: the revision added ['ni-control', 'ni-other'] instead of exactly its own"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "another artifact's revision moves",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/revisions.yaml: /note-practice-bank"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept registry's revision moves twice",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/revisions.yaml: /registry-concepts"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the trace log is rewritten",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/diagnostics/traces.jsonl: rewritten instead of appended to"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the trace log loses lines",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/diagnostics/traces.jsonl: rewritten instead of appended to"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the warning baseline changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/: changed operations/validation-warning-baseline.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a file under operations disappears",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/: removed operations/validation-warning-baseline.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the receipt claims a second write",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/transaction-20261222-005420-001.yaml: it does not describe exactly one rewrite of knowledge/concepts.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the receipt is not committed",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/transaction-20261222-005420-001.yaml: not the committed receipt of this revision"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a linked note changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "knowledge/notes/mathematics/note-demo.md"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the practice index changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "knowledge/practice-index.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the source registry changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "sources/sources.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the module changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "curriculum/modules/module-demo/module.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a canonical file disappears",
+   "changed_a_real_value": true,
+   "reported": [
+    "sources/topics.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "a material changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "materials: /source-demo-book/book.pdf"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the contracts change",
+   "changed_a_real_value": true,
+   "reported": [
+    "system/"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept's label changes",
+   "changed_a_real_value": true,
+   "reported": [
+    "the record of concept-expected-value besides its topics: /label"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept loses a field",
+   "changed_a_real_value": true,
+   "reported": [
+    "the record of concept-expected-value besides its topics: /description"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept changes domain board",
+   "changed_a_real_value": true,
+   "reported": [
+    "domain-board membership: /concept-expected-value/[1]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the concept changes initial group",
+   "changed_a_real_value": true,
+   "reported": [
+    "initial global grouping: /concept-expected-value"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "another concept changes domain board",
+   "changed_a_real_value": true,
+   "reported": [
+    "domain-board membership: /concept-variance/[1]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a committed revision",
+   "corruption": "the revision's own values move together",
+   "changed_a_real_value": true,
+   "reported": [],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "a receipt is written without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/: written without a commit: operations/transactions/transaction-20000101-000000-000.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "an idempotency entry is written without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/idempotency.yaml: written without a commit: ni-ghost"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "the revision ledger moves without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/revisions.yaml: /registry-concepts"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "an idempotency entry changes without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "operations/transactions/idempotency.yaml: changed the entries ni-seed"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "the concept file changes without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "knowledge/concepts.yaml"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "the topics change without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /records/[3]/topics/[0]"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "the snapshot identity moves without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.json: /_generated/snapshot_id"
+   ],
+   "as_expected": true
+  },
+  {
+   "group": "after a replayed call",
+   "corruption": "a published manifest is replaced without a commit",
+   "changed_a_real_value": true,
+   "reported": [
+    "generated/manifest.identity.json: it does not pin the manifest published beside it",
+    "published/manifest.json"
+   ],
+   "as_expected": true
+  }
+ ],
+ "changes_on_disk": [
+  {
+   "change on disk": "the published backlinks file is replaced by the one from before the revision",
+   "reported": [
+    "generated/backlinks.json: the published body is not what the generator gives for this state"
+   ],
+   "names the change": true,
+   "silent again after undoing it": true
+  },
+  {
+   "change on disk": "the receipt of the revision is deleted",
+   "reported": [
+    "operations/: the revision added no file instead of exactly its own receipt",
+    "operations/transactions/idempotency.yaml: the revision added ['ni-disk'] instead of exactly its own",
+    "operations/transactions/transaction-20261222-005430-001.yaml: it does not describe exactly one rewrite of knowledge/concepts.yaml",
+    "operations/transactions/transaction-20261222-005430-001.yaml: it names another snapshot after the revision",
+    "operations/transactions/transaction-20261222-005430-001.yaml: not the committed receipt of this revision"
+   ],
+   "names the change": true,
+   "silent again after undoing it": true
+  },
+  {
+   "change on disk": "the trace log loses its last lines",
+   "reported": [
+    "operations/diagnostics/traces.jsonl: rewritten instead of appended to"
+   ],
+   "names the change": true,
+   "silent again after undoing it": true
+  },
+  {
+   "change on disk": "the revision ledger is replaced by the one from before the revision",
+   "reported": [
+    "generated/: the published projection is not current (operations state moved since the stored build)",
+    "generated/manifest.json: the published body is not what the generator gives for this state",
+    "operations/transactions/revisions.yaml: /registry-concepts"
+   ],
+   "names the change": true,
+   "silent again after undoing it": true
+  },
+  {
+   "change on disk": "the published manifest is rolled back to the one from before the revision",
+   "reported": [
+    "generated/: the published projection is not current (projection-publication-pending)",
+    "generated/manifest.identity.json: it does not pin the manifest published beside it",
+    "generated/manifest.json: the published body is not what the generator gives for this state"
+   ],
+   "names the change": true,
+   "silent again after undoing it": true
+  }
+ ]
+}
