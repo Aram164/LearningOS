@@ -51,6 +51,7 @@ from learning_os.app.session import (
 from learning_os.app.session import (
     repair_replayed_session_ownership as _repair_replayed_session_ownership,
 )
+from learning_os.app.study_replies import text_reply_payload
 from learning_os.domain.codes import (
     INTERNAL_FAILURE,
     INVALID_REQUEST,
@@ -356,7 +357,21 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
         exit_code = 1 if result.diagnostic_failed else 0
         presentation = result.human_view
         view = presentation.view if isinstance(presentation, Presentation) else presentation
-        if entry.human is not None and not getattr(args, "json", False):
+        if (
+            getattr(args, "reply", None) in ("text", "chat")
+            and not getattr(args, "json", False)
+            and entry.text is not None
+            and result.text_view is not None
+        ):
+            stdout = call_renderer(operation, "text", entry.text, result.text_view) + "\n"
+            snapshot_id = result.text_view.get("snapshot_id")
+            if snapshot_id is None and isinstance(payload, dict):
+                generated = payload.get("_generated")
+                snapshot_id = payload.get("snapshot_id") or (
+                    generated.get("snapshot_id") if isinstance(generated, dict) else None
+                )
+            payload = text_reply_payload(snapshot_id)
+        elif entry.human is not None and not getattr(args, "json", False):
             stdout = (call_renderer(operation, "human", entry.human, payload, view)
                       if view is not None else
                       call_renderer(operation, "human", entry.human, payload)) + "\n"

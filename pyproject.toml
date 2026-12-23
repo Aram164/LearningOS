@@ -102,6 +102,7 @@ files = [
   "tools/learning_os/app/projection_readiness.py",
   "tools/learning_os/app/agent_reporting.py",
   "tools/learning_os/app/agent_plans.py",
+  "tools/learning_os/app/study_replies.py",
   "tools/learning_os/adapters/agent_workers.py",
   "tools/learning_os/adapters/process_group.py",
   "tools/learning_os/store/strict_json.py",

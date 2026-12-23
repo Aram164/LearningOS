@@ -230,7 +230,7 @@ def test_standard_after_commit_is_not_counted():
 _RENDER_RESULT_KW = frozenset({"finish", "on_commit_refused", "refused_stdout"})
 
 #: Rendering-callback keywords on ``register`` (SPEC §3.5b).
-_RENDER_REGISTER_KW = frozenset({"human", "render_check"})
+_RENDER_REGISTER_KW = frozenset({"human", "text", "render_check"})
 
 
 def _serving_modules() -> dict[str, set[str]]:

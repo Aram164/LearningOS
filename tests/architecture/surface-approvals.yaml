@@ -84,6 +84,46 @@ approvals:
     change: changed
     plan_ref: "Coherence revision 3 Group 11: describe the bootstrap pages after retiring learning paths"
     pre_approved_by: "Aram 2026-11-11: finish all remaining work"
+  - key: cli.inspect
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: request_schemas.inspect.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: cli.practice-context
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: request_schemas.practice.context.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: cli.material-search
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: request_schemas.material.search.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: cli.material-span
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: request_schemas.material.span.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: cli.resume
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: request_schemas.resume.read.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
+    pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
   - {key: "catalog.domain_capabilities.migration.projects-to-modules-v62", change: removed, plan_ref: "rev3 Group 9 (D17)", pre_approved_by: "Aram 2026-11-09: I authorize everything — the R5 removals in rev3 Groups 9 and 11"}
   - {key: "catalog.domain_capabilities.migration.python-topic-sessions-v63", change: removed, plan_ref: "rev3 Group 9 (D17)", pre_approved_by: "Aram 2026-11-09: I authorize everything — the R5 removals in rev3 Groups 9 and 11"}
   - {key: "catalog.domain_capabilities.migration.python-topic-sessions-v63", change: added, plan_ref: "tools/migrations/python_topic_sessions_v63.py", pre_approved_by: "Codex 2026-11-04 under Aram's explicit Python-session split, fix, merge and install request; Codex selected the recorded migration mechanism"}

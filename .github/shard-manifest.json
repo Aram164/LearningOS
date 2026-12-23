@@ -73,6 +73,7 @@
    "tests/test_study_candidates.py",
    "tests/test_study_hooks.py",
    "tests/test_study_launch.py",
+   "tests/test_text_replies.py",
    "tests/test_system_audit_2026_09_05.py",
    "tests/test_thematic_navigation_projection.py",
    "tests/test_tool_entrypoint_contract.py",

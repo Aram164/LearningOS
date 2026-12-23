@@ -3971,6 +3971,32 @@
     ],
     "required": false,
     "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "lecture",
+    "metavar": "UNIT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--lecture"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_const",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "reply",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--text"
+    ],
+    "required": false,
+    "type": null
    }
   ],
   "intelligence-scan": [
@@ -5057,6 +5083,19 @@
    {
     "action": "store",
     "choices": null,
+    "default_repr": "None",
+    "dest": "lecture",
+    "metavar": "UNIT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--lecture"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
     "default_repr": "10",
     "dest": "limit",
     "metavar": "N",
@@ -5145,6 +5184,19 @@
     "nargs": null,
     "option_strings": [
      "--source"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_const",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "reply",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--text"
     ],
     "required": false,
     "type": null
@@ -5326,6 +5378,19 @@
     "nargs": null,
     "option_strings": [
      "--stage"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_const",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "reply",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--text"
     ],
     "required": false,
     "type": null
@@ -7654,6 +7719,32 @@
     ],
     "required": false,
     "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "lecture",
+    "metavar": "UNIT_ID",
+    "nargs": null,
+    "option_strings": [
+     "--lecture"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_const",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "reply",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--text"
+    ],
+    "required": false,
+    "type": null
    }
   ],
   "practice-verification-record": [
@@ -8557,6 +8648,19 @@
     "nargs": 0,
     "option_strings": [
      "--study"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_const",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "reply",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--text"
     ],
     "required": false,
     "type": null
@@ -11657,7 +11761,7 @@
   "inbox.content.schema.json": "b956e7822531c67d13d4143b2c50cce2ff22e0e86bbbab5f63af18aaf4f998f4",
   "inbox.list.schema.json": "e7c01475bec27d2a5cd1e957a41b899a218c79ecb0e7099bb26c1f191ec8f55d",
   "inbox.resolve.schema.json": "1ffa96d3077615e4ec86e4c942af946fb65f454dd903b16dc2a7a58c61855097",
-  "inspect.schema.json": "7c0ae760fbd05f17f60b4d79860e1819feca7c52aaa282a749bd7a7b7654d1c1",
+  "inspect.schema.json": "1dea42d3c53e694f4e4471bdd4f791e61d0313a2dad2cdf99d284b999d5d6fac",
   "intelligence.scan.schema.json": "a86e0aeaee6f8219e0271f085f7349cd20084e8635ffaaaef694a8bf1f04a196",
   "learner.ability-observation.append.schema.json": "f716a721bbc6e780ea21e535b19748b45b9ba165c8cadfb64115480bcf02eba1",
   "learner.observation.append.schema.json": "99eeaee15866beeb246139c36549e614239b43934cc2050d9033294740c63ca8",
@@ -11673,8 +11777,8 @@
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
   "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
-  "material.search.schema.json": "747bb720cfe5391a214752a1dc33a322b2ae832a205267337ffa3c6c81a8f892",
-  "material.span.schema.json": "d28ab4e8d5eb29b7bb08dac17947da4dcc82bc913f1c2c086f7c67443691d946",
+  "material.search.schema.json": "a195d4e8294baa5ff5facb5fec2d02e2f501406cdc9a368b9cdb73ec0af6f955",
+  "material.span.schema.json": "04447d01f9b25f365954a1c1cf42409c3bc4f5a8619d897d0f7dd67faa0cb8b7",
   "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",
   "module.attempt.record.schema.json": "def44a95750a94e5fa986aa5eda0922daccf56be5e41651b6cbc29d0a1af0c56",
@@ -11696,7 +11800,7 @@
   "operator.bootstrap.schema.json": "6f5ed35c44eced52aa7234656b39a4bee0b3bfc1f85f84afff027690a89e05ec",
   "plan.edit-context.schema.json": "42e249f897c5b3cf2fad884c2260f5c37ba207e352079e6910321fc7fd020602",
   "plan.template.schema.json": "1c532b6ed114dbfd914a206019055da000eaf2d356d299fa28146d0c1dba5bf7",
-  "practice.context.schema.json": "18027b42fcdbc7bd758307c08dfa9fb6e729775235db5aed14f2664fdf0449b3",
+  "practice.context.schema.json": "c67acd5759d0c5d7be13b1a8363b1ebefca1c222e40b7d591dc1e436d680458c",
   "practice.verification.record.schema.json": "b9f732490e52dd38662833a9b2b57b7bc1b06e5c13c943ee3a976099d286fc01",
   "program.list.schema.json": "1c6989676b267ba1c4b5d70c58c5099a4a2af841211d8e01af6574c59c80b365",
   "program.semester.update.schema.json": "fc100aa9cbfce8c13ac5a4f288d22e4bdff17ee1237bfbd382b14db832857526",
@@ -11709,7 +11813,7 @@
   "research.inspect.schema.json": "a49a792ee3788237159bc6a42cc0f5b0ab1c961225b5903ea020dc9fdd4291d3",
   "research.recover.schema.json": "f71d52910e336eae8855202fa7beaa5eec7858107e0bdf35550da245d9e04158",
   "research.search.schema.json": "ce336e039c149406ab3d41f49481c7bc6da3de7e1cb82d33e8639065540b36d8",
-  "resume.read.schema.json": "c98347af052f60fa31c6ce2b86c2784427c24b81952b7c2cc386b54060425f73",
+  "resume.read.schema.json": "4e1e592584228194c76df9fdb00852e6cc822b555249a7f69c8f4607eb86b90a",
   "review.apply.schema.json": "756fa765f842b035c3818fe32f0132d7a1a7bf7708ed48459576046188cd61b1",
   "review.prepare.schema.json": "2981bf0a3879aeda9253b905b637abcc3b2fab631459e6d50ebdb8f538290fa4",
   "route.patch.schema.json": "de5a79260f68751d3daeec9afc55aafc502b42424b5fccf0c51207baaf7bef5d",

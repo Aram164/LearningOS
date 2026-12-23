@@ -28,6 +28,8 @@ class Operation:
     # Renders the human default output; None = JSON default. One argument
     # (payload), or two (payload, human_view) when the Result sets one (SPEC (bu) 1).
     human: Callable[[dict], str] | Callable[[dict, dict], str] | None = None
+    # Renders a short readable reply (--text or LOS_REPLY=text); receives Result.text_view.
+    text: Callable[[dict[str, object]], str] | None = None
     render_check: Callable[[dict, dict], dict] | None = None  # (check record, prepared Result.payload)
     # Execution traits (D05): conservative defaults; a query kind alone does
     # not prove purity. Traits describe execution, never write authority.
@@ -57,6 +59,7 @@ def register(
     *,
     kind: str,
     human: Callable[[dict], str] | Callable[[dict, dict], str] | None = None,
+    text: Callable[[dict[str, object]], str] | None = None,
     render_check: Callable[[dict, dict], dict] | None = None,
     parallel_safe: bool = False,
     memo_profile: str = "none",
@@ -71,7 +74,7 @@ def register(
             raise ValueError(f"operation {name!r} is already registered")
         REGISTRY[name] = Operation(
             name=name, kind=kind, handler=fn,
-            human=human, render_check=render_check,
+            human=human, text=text, render_check=render_check,
             parallel_safe=parallel_safe, memo_profile=memo_profile,
             read_session_profile=read_session_profile,
             effects=OperationEffects(effects),

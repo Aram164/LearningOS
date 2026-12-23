@@ -192,3 +192,4 @@ class Result:
     diagnostic_failed: bool = False                # exit 1, a result rather than a refusal
     human_view: dict[str, object] | Presentation | None = None  # SPEC (bu) 1: render-only data for the human renderer; --json ignores it
     gesture: GatewayRequestContext | None = None  # SPEC (br) R7: a terminal direct-user-gesture write; the pipeline commits inside this context
+    text_view: dict[str, object] | None = None  # Render-only view for Operation.text (--text / LOS_REPLY=text); --json ignores it

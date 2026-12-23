@@ -1461,6 +1461,19 @@ documents:
     amends:
       - system/adr/ADR-025-global-and-domain-atlas-boards-2026-12-06.md
 
+  - path: system/adr/ADR-029-readable-replies-beside-machine-contracts-2026-12-24.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Readable replies (--text / LOS_REPLY=text) stand beside machine JSON
+      contracts without replacing them; name resolution applies only in
+      readable mode, and text renderers are pure via app/render.py.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

@@ -73,6 +73,52 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "reply": {
+      "type": "string",
+      "enum": [
+        "text",
+        "chat"
+      ],
+      "description": "render a short readable reply instead of JSON",
+      "x-los-cli": {
+        "flags": [
+          "--text"
+        ],
+        "position": null,
+        "action": "store_const",
+        "nargs": 0,
+        "const": "text",
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    },
+    "lecture": {
+      "type": "string",
+      "description": "open lecture unit id for contextual ranking and lookup",
+      "x-los-cli": {
+        "flags": [
+          "--lecture"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "UNIT_ID",
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {

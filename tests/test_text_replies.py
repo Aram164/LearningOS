@@ -1,0 +1,224 @@
+"""Tests for readable replies switch (--text, LOS_REPLY, LOS_OPEN_LECTURE, pure text renderer)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+from repo_builders import LOS, add_curriculum, rich_fixture, run_los
+
+import learning_os.app.handlers  # noqa: F401
+from learning_os.adapters.cli_entry import _apply_text_reply_env
+from learning_os.app import pipeline as pipeline_module
+from learning_os.app.proposal import Result
+from learning_os.app.registry import REGISTRY
+from learning_os.app.render import RenderPurityError
+from learning_os.app.study_replies import format_command, text_reply_payload
+
+
+def _run_env(repo, *argv: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, "-B", str(LOS), "--root", str(repo), *argv],
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        env=env,
+    )
+
+
+def test_five_commands_keep_default_and_json_identical(mini_repo):
+    route_id, _ = rich_fixture(mini_repo)
+    commands = [
+        ("inspect", "unit-demo-l01"),
+        ("practice-context", "note-demo"),
+        ("material-search", "variance"),
+        ("material-span", "unit-demo-l01", route_id),
+        ("resume",),
+    ]
+    for cmd in commands:
+        plain = run_los(mini_repo, *cmd)
+        as_json = run_los(mini_repo, *cmd, "--json")
+        assert plain.returncode == 0, (cmd, plain.stderr)
+        assert as_json.returncode == 0, (cmd, as_json.stderr)
+        if cmd[0] == "resume":
+            assert "unit-demo-l01" in plain.stdout or "stage-demo" in plain.stdout
+            resume_payload = json.loads(as_json.stdout)
+            assert resume_payload["via"] == "resume pointer"
+            assert "unit-demo-l01" in as_json.stdout
+        else:
+            assert plain.stdout == as_json.stdout, cmd
+            assert json.loads(plain.stdout) == json.loads(as_json.stdout), cmd
+
+
+def test_los_reply_env_ignored_when_json_given(mini_repo, monkeypatch):
+    add_curriculum(mini_repo)
+    entry = REGISTRY["inspect"]
+    monkeypatch.setitem(
+        REGISTRY,
+        "inspect",
+        replace(entry, text=lambda view: f"TEXT {view['id']}"),
+    )
+    without_env = run_los(mini_repo, "inspect", "unit-demo-l01", "--json")
+    with_env = _run_env(
+        mini_repo,
+        "inspect",
+        "unit-demo-l01",
+        "--json",
+        env_extra={"LOS_REPLY": "text", "LOS_OPEN_LECTURE": "unit-demo-l01"},
+    )
+    assert with_env.returncode == 0, with_env.stderr
+    assert with_env.stdout == without_env.stdout
+    assert json.loads(with_env.stdout)["id"] == "unit-demo-l01"
+
+
+def test_los_reply_env_leaves_status_unchanged(mini_repo):
+    add_curriculum(mini_repo)
+    baseline = run_los(mini_repo, "status")
+    with_env = _run_env(mini_repo, "status", env_extra={"LOS_REPLY": "text"})
+    assert with_env.returncode == baseline.returncode
+    assert with_env.stdout == baseline.stdout
+    assert with_env.stderr == baseline.stderr
+
+
+def test_los_reply_env_preserves_unit_note_text_argument(mini_repo, monkeypatch):
+    import los
+
+    add_curriculum(mini_repo)
+    monkeypatch.setenv("LOS_REPLY", "text")
+    parsed = los.build_parser().parse_args(["unit-note", "unit-demo-l01", "--text", "words"])
+    _apply_text_reply_env(parsed)
+    assert parsed.text == "words"
+    assert not hasattr(parsed, "reply")
+
+    baseline = run_los(mini_repo, "unit-note", "unit-demo-l01", "--text", "words")
+    proc = _run_env(
+        mini_repo,
+        "unit-note",
+        "unit-demo-l01",
+        "--text",
+        "words",
+        env_extra={"LOS_REPLY": "text"},
+    )
+    assert proc.returncode == baseline.returncode
+    assert proc.stdout == baseline.stdout
+    assert proc.stderr == baseline.stderr
+
+
+def test_text_renderer_switch_flags_env_and_purity(mini_repo, monkeypatch):
+    add_curriculum(mini_repo)
+    captured: dict[str, object] = {}
+    orig_entry = REGISTRY["inspect"]
+
+    def fake_handler(ctx, req):
+        captured["req"] = dict(req)
+        return Result(
+            {"id": req["id"], "snapshot_id": "sha256:abc"},
+            text_view={
+                "reply": req.get("reply"),
+                "lecture": req.get("lecture"),
+                "snapshot_id": "sha256:abc",
+            },
+        )
+
+    def fake_text(view: dict[str, object]) -> str:
+        return f"lec={view.get('lecture')} cmd={format_command('inspect "X"', view)}"
+
+    monkeypatch.setitem(
+        REGISTRY,
+        "inspect",
+        replace(orig_entry, handler=fake_handler, text=fake_text),
+    )
+
+    from contextlib import redirect_stdout
+
+    # 1. Explicit --text prints commands ending with ` --text`.
+    from io import StringIO
+
+    import los
+
+    buf = StringIO()
+    with redirect_stdout(buf):
+        rc = los.main(["--root", str(mini_repo), "inspect", "unit-demo-l01", "--text"])
+    assert rc == 0
+    assert buf.getvalue() == 'lec=None cmd=inspect "X" --text\n'
+    assert captured["req"]["reply"] == "text"
+
+    # 2. LOS_REPLY=text + LOS_OPEN_LECTURE sets reply='chat' and fills empty lecture.
+    monkeypatch.setenv("LOS_REPLY", "text")
+    monkeypatch.setenv("LOS_OPEN_LECTURE", "unit-demo-l01")
+    buf = StringIO()
+    with redirect_stdout(buf):
+        rc = los.main(["--root", str(mini_repo), "inspect", "concept-demo"])
+    assert rc == 0
+    assert buf.getvalue() == 'lec=unit-demo-l01 cmd=inspect "X"\n'
+    assert captured["req"]["reply"] == "chat"
+    assert captured["req"]["lecture"] == "unit-demo-l01"
+
+    # 3. Explicit --text and --lecture win over env values.
+    buf = StringIO()
+    with redirect_stdout(buf):
+        rc = los.main(
+            [
+                "--root",
+                str(mini_repo),
+                "inspect",
+                "concept-demo",
+                "--text",
+                "--lecture",
+                "unit-explicit",
+            ]
+        )
+    assert rc == 0
+    assert buf.getvalue() == 'lec=unit-explicit cmd=inspect "X" --text\n'
+    assert captured["req"]["reply"] == "text"
+    assert captured["req"]["lecture"] == "unit-explicit"
+
+    # 4. --json still wins over LOS_REPLY=text and --text.
+    buf = StringIO()
+    with redirect_stdout(buf):
+        rc = los.main(
+            [
+                "--root",
+                str(mini_repo),
+                "inspect",
+                "unit-demo-l01",
+                "--text",
+                "--json",
+            ]
+        )
+    assert rc == 0
+    assert json.loads(buf.getvalue()) == {"id": "unit-demo-l01", "snapshot_id": "sha256:abc"}
+
+    # 5. Outcome.payload becomes text-reply envelope when text renderer runs.
+    ns = SimpleNamespace(
+        root=str(mini_repo),
+        json=False,
+        reply="text",
+        lecture=None,
+        id="unit-demo-l01",
+        more_ids=None,
+    )
+    outcome = pipeline_module.run_cli(mini_repo, "inspect", ns)
+    assert outcome.exit_code == 0
+    assert outcome.payload == text_reply_payload("sha256:abc")
+
+    # 6. Purity check catches mutation inside text renderer.
+    monkeypatch.setenv("LOS_ARCH_RENDER_CHECK", "1")
+    monkeypatch.setitem(
+        REGISTRY,
+        "inspect",
+        replace(
+            orig_entry,
+            handler=fake_handler,
+            text=lambda view: view.update({"mutated": True}) or "bad",  # type: ignore[func-returns-value]
+        ),
+    )
+    with pytest.raises(RenderPurityError):
+        pipeline_module.run_cli(mini_repo, "inspect", ns)

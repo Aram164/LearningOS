@@ -626,6 +626,35 @@ def test_generated_parser_matches_baseline_structure():
     compact_action.update(option_strings=["--compact"], dest="compact",
                           help=span_schema["properties"]["compact"]["description"])
     material_actions.insert(extract_idx + 2, compact_action)
+    # Step 1 (1.1): --text (reply) on inspect, material-span, resume; --lecture on inspect.
+    inspect_schema = json.loads((REQUESTS_DIR / "inspect.schema.json").read_text(encoding="utf-8"))
+    resume_schema = json.loads((REQUESTS_DIR / "resume.read.schema.json").read_text(encoding="utf-8"))
+    text_action = {
+        "option_strings": ["--text"], "dest": "reply", "nargs": 0,
+        "const_repr": "'text'", "default_repr": "None", "type": None,
+        "choices": None, "required": False, "metavar": None,
+        "action": "store_const",
+        "help": inspect_schema["properties"]["reply"]["description"],
+    }
+    lecture_action = {
+        "option_strings": ["--lecture"], "dest": "lecture", "nargs": None,
+        "const_repr": "None", "default_repr": "None", "type": None,
+        "choices": None, "required": False, "metavar": "UNIT_ID",
+        "action": "store",
+        "help": inspect_schema["properties"]["lecture"]["description"],
+    }
+    expected["subparsers"]["inspect"]["actions"].extend([
+        copy.deepcopy(text_action),
+        copy.deepcopy(lecture_action),
+    ])
+    material_actions.append({
+        **copy.deepcopy(text_action),
+        "help": span_schema["properties"]["reply"]["description"],
+    })
+    expected["subparsers"]["resume"]["actions"].append({
+        **copy.deepcopy(text_action),
+        "help": resume_schema["properties"]["reply"]["description"],
+    })
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -772,7 +801,14 @@ def test_corpus_parity():
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if argv and argv[0] == "material-span":
             if "namespace" in recorded:
-                recorded["namespace"].update(layout=False, compact=False)
+                recorded["namespace"].update(layout=False, compact=False, reply=None)
+            elif "error" in recorded:
+                recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
+        if argv and argv[0] in ("inspect", "resume"):
+            if "namespace" in recorded:
+                recorded["namespace"].setdefault("reply", None)
+                if argv[0] == "inspect":
+                    recorded["namespace"].setdefault("lecture", None)
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if "namespace" in recorded and "namespace" in actual:
@@ -824,11 +860,13 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
     stdout and all historical argument values remain exact.
     """
     result = copy.deepcopy(recorded)
-    command = argv[0] if argv else ""
+    command = result.get("namespace", {}).get("command") or (argv[0] if argv else "")
     additions = {"goal": {"authorize": False, "audit_file": None},
                  "route-patch": {"claim_evidence": None},
                  "material-span": {"material": None, "file_sha256": None,
-                                   "layout": False, "compact": False},
+                                   "layout": False, "compact": False, "reply": None},
+                 "inspect": {"reply": None, "lecture": None},
+                 "resume": {"reply": None},
                  # Plan C: the hook-injected study scope.
                  "material-context": {"session": None},
                  # R07: canonical-only degraded backup flag.
@@ -839,7 +877,7 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
         for name, default in additions[command].items():
             assert name not in result["namespace"], (command, name)
             result["namespace"][name] = default
-    elif command in ("material-span", "material-context", "backup-manifest"):
+    elif command in ("material-span", "material-context", "backup-manifest", "inspect", "resume"):
         # Added options changed the usage line; the error body stays exact.
         _normalize_error_usage(parser, result, command)
     elif command == "goal":
