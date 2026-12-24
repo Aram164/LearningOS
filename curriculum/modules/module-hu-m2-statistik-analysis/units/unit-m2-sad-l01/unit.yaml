@@ -17,36 +17,49 @@ knowledge_map:
     title: One dataset, several legitimate questions
     summary: A statistic is useful only relative to a question; totals, typical cases, likely cases, and
       decisions can require different summaries of the same observations.
+    concept_ids:
+    - concept-descriptive-statistics
   - id: knowledge-sad-l01-location
     title: Mean, median, mode, and robustness
     summary: Central-tendency summaries answer different questions, while outliers move the mean much
       more strongly than the median or mode.
     builds_on:
     - knowledge-sad-l01-data-questions
+    concept_ids:
+    - concept-descriptive-statistics
   - id: knowledge-sad-l01-distributions
     title: Frequencies, histograms, and empirical distributions
     summary: Counts become relative frequencies and distributions, making samples of different sizes and
       ranges comparable without pretending that the sample is the population.
     builds_on:
     - knowledge-sad-l01-location
+    concept_ids:
+    - concept-descriptive-statistics
   - id: knowledge-sad-l01-sampling-context
     title: Samples, populations, and context
     summary: A result changes with the sampled group; the same-looking numbers can describe different
       populations, and comparison requires attention to selection and context.
     builds_on:
     - knowledge-sad-l01-distributions
+    concept_ids:
+    - concept-descriptive-statistics
+    - concept-sampling-bias
   - id: knowledge-sad-l01-classification
     title: Confusion matrices and classification metrics
     summary: True/false positives and negatives support accuracy, precision, recall, sensitivity, and
       specificity; the useful metric depends on the error costs and class prevalence.
     builds_on:
     - knowledge-sad-l01-data-questions
+    concept_ids:
+    - concept-classification-metrics
   - id: knowledge-sad-l01-base-rates
     title: Base rates and Bayes by counting
     summary: Medical-test and classification examples expose why a high sensitivity need not imply a high
       posterior probability when the positive class is rare.
     builds_on:
     - knowledge-sad-l01-classification
+    concept_ids:
+    - concept-bayes-theorem
   - id: knowledge-sad-l01-course-map
     title: From description to inference and prediction
     summary: Descriptive statistics summarize observed data; probability models uncertainty; inference
@@ -54,6 +67,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l01-sampling-context
     - knowledge-sad-l01-base-rates
+    concept_ids:
+    - concept-descriptive-statistics
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

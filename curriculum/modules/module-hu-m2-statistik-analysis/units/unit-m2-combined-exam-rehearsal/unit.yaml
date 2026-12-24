@@ -18,24 +18,28 @@ knowledge_map:
     summary: The coverage matrix joins the two completed subject lanes while keeping their scope owners
       and error ledgers separate; any time/point split remains provisional unless supported by official
       evidence.
+    concept_ids: []
   - id: knowledge-m2-joint-switching
     title: Switching, order, and time control
     summary: A three-hour sitting adds context switching, question-order choice, time allocation, and
       recovery from a stuck problem beyond either subject's independent content.
     builds_on:
     - knowledge-m2-joint-blueprint
+    concept_ids: []
   - id: knowledge-m2-joint-simulation
     title: Full combined simulation
     summary: Two fresh, source-traceable halves are assembled into one uninterrupted three-hour paper,
       graded by predeclared rubrics and followed by evidence-based repair.
     builds_on:
     - knowledge-m2-joint-switching
+    concept_ids: []
   - id: knowledge-m2-joint-taper
     title: Final retrieval and taper
     summary: Short alternating retrieval, logistics, sleep, and a no-new-source boundary protect recall
       and execution in the final 72 hours.
     builds_on:
     - knowledge-m2-joint-simulation
+    concept_ids: []
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

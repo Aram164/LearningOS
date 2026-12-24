@@ -18,18 +18,24 @@ knowledge_map:
     title: Distribution choice from assumptions
     summary: Number of trials, independence, replacement, changing versus fixed success probability, stopping
       rule, and count interval determine which discrete model is valid.
+    concept_ids:
+    - concept-discrete-distributions
   - id: knowledge-sad-l07-bernoulli-binomial
     title: Bernoulli trials and the Binomial distribution
     summary: A Bernoulli variable records one success/failure, while Binomial(n,p) counts successes in
       n independent trials with constant p; combinatorics explains its PMF.
     builds_on:
     - knowledge-sad-l07-model-selection
+    concept_ids:
+    - concept-discrete-distributions
   - id: knowledge-sad-l07-hypergeometric
     title: Hypergeometric sampling without replacement
     summary: Drawing from a finite population without replacement makes trials dependent and adds the
       finite population correction absent from the Binomial model.
     builds_on:
     - knowledge-sad-l07-model-selection
+    concept_ids:
+    - concept-discrete-distributions
   - id: knowledge-sad-l07-geometric
     title: Geometric waiting times
     summary: 'The Geometric model counts trials until first success and has the memoryless property. Geometric
@@ -38,12 +44,16 @@ knowledge_map:
       3(a)(4), PDF p. 3; establish whether counts include the successful trial.'
     builds_on:
     - knowledge-sad-l07-bernoulli-binomial
+    concept_ids:
+    - concept-discrete-distributions
   - id: knowledge-sad-l07-poisson
     title: Poisson event counts
     summary: Poisson(lambda) models independent events occurring at a stable rate in an interval, with
       equal expectation and variance.
     builds_on:
     - knowledge-sad-l07-model-selection
+    concept_ids:
+    - concept-discrete-distributions
   - id: knowledge-sad-l07-relationships
     title: Limits, approximations, and moment signatures
     summary: Rare-event Binomials approach Poisson; distribution moments provide fast checks, but approximation
@@ -51,6 +61,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l07-bernoulli-binomial
     - knowledge-sad-l07-poisson
+    concept_ids:
+    - concept-discrete-distributions
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

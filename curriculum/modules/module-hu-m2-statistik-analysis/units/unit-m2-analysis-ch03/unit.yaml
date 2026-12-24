@@ -21,6 +21,8 @@ knowledge_map:
     title: Folgen (§3.1)
     summary: Sequences as functions on N, explicit and recursive definition, boundedness and monotonicity.
       The vocabulary every later criterion is stated in.
+    concept_ids:
+    - concept-sequences-convergence
   - id: knowledge-m2-analysis-ch03-rekursionen
     title: Ausflug – Lineare Rekursionsgleichungen (§§3.3-3.4)
     summary: Setting up a recurrence from a process and solving the linear homogeneous case. §3.3 is an
@@ -28,6 +30,8 @@ knowledge_map:
       half is examined even though the solution theory is not.
     builds_on:
     - knowledge-m2-analysis-ch03-folgen
+    concept_ids:
+    - concept-linear-recurrence
   - id: knowledge-m2-analysis-ch03-konvergenzkriterien
     title: Konvergenzkriterien für Folgen (§3.5)
     summary: 'The epsilon-N definition of convergence and the criteria that avoid it: monotone and bounded,
@@ -35,6 +39,8 @@ knowledge_map:
       graded skill, not knowing the list.'
     builds_on:
     - knowledge-m2-analysis-ch03-folgen
+    concept_ids:
+    - concept-sequences-convergence
   - id: knowledge-m2-analysis-ch03-rechenregeln
     title: Rechnen mit konvergenten Folgen (§3.6)
     summary: The limit laws for sums, products and quotients, the sandwich argument, and the standard
@@ -42,12 +48,16 @@ knowledge_map:
       a limit into a computation.
     builds_on:
     - knowledge-m2-analysis-ch03-konvergenzkriterien
+    concept_ids:
+    - concept-sequences-convergence
   - id: knowledge-m2-analysis-ch03-bestimmte-divergenz
     title: Bestimmt divergente Folgen (§3.7)
     summary: Divergence to plus or minus infinity as a positive statement rather than the mere absence
       of a limit, and the arithmetic that survives it.
     builds_on:
     - knowledge-m2-analysis-ch03-rechenregeln
+    concept_ids:
+    - concept-sequences-convergence
   - id: knowledge-m2-analysis-ch03-quadratwurzel
     title: Ausflug – Berechnung der Quadratwurzel (§3.8)
     summary: 'The Heron iteration as a monotone bounded recursive sequence whose limit is the root: the
@@ -55,6 +65,8 @@ knowledge_map:
       Serie 07''s Aufgabe 7.1.'
     builds_on:
     - knowledge-m2-analysis-ch03-konvergenzkriterien
+    concept_ids:
+    - concept-sequences-convergence
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

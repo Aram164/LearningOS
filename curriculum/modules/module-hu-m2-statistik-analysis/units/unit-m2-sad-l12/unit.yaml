@@ -17,36 +17,49 @@ knowledge_map:
     title: Decision trees, rules, and preference bias
     summary: Internal nodes test features, branches partition the instance space, and leaves predict;
       simpler rules encode a generalization preference rather than merely memorizing IDs.
+    concept_ids:
+    - concept-decision-trees
   - id: knowledge-sad-l12-entropy-id3
     title: Entropy, information gain, and ID3
     summary: Entropy measures class impurity, information gain measures the reduction after a split, and
       ID3 greedily chooses the feature that produces the largest gain.
     builds_on:
     - knowledge-sad-l12-tree-model
+    concept_ids:
+    - concept-information-gain
+    - concept-entropy
   - id: knowledge-sad-l12-regression
     title: Regression trees and variance reduction
     summary: Numeric targets replace class impurity with within-node squared-error or variance reduction
       while retaining the same recursive partition structure.
     builds_on:
     - knowledge-sad-l12-tree-model
+    concept_ids:
+    - concept-decision-trees
   - id: knowledge-sad-l12-pruning
     title: Tree growth, stopping, and pruning
     summary: Depth, minimum samples, purity thresholds, and post-pruning control complexity; an unpruned
       tree can fit noise and generalize poorly.
     builds_on:
     - knowledge-sad-l12-entropy-id3
+    concept_ids:
+    - concept-decision-trees
   - id: knowledge-sad-l12-bagging-forest
     title: Bagging and random forests
     summary: Bootstrap aggregation averages unstable learners, while random forests add feature subsampling
       to decorrelate trees and reduce ensemble variance.
     builds_on:
     - knowledge-sad-l12-pruning
+    concept_ids:
+    - concept-random-forest
   - id: knowledge-sad-l12-boosting
     title: Boosting
     summary: Sequential weak learners focus on residuals or misclassified examples, trading a coordinated
       bias reduction against sensitivity to noise and tuning.
     builds_on:
     - knowledge-sad-l12-tree-model
+    concept_ids:
+    - concept-boosting
   - id: knowledge-sad-l12-stacking
     title: Stacking and ensemble tradeoffs
     summary: A meta-learner combines diverse base predictions; leakage-safe out-of-fold construction,
@@ -54,6 +67,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l12-bagging-forest
     - knowledge-sad-l12-boosting
+    concept_ids:
+    - concept-ensemble-methods
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

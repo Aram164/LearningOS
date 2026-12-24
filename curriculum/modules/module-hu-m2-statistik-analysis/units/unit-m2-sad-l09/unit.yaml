@@ -17,42 +17,56 @@ knowledge_map:
     title: Statistics, estimators, and estimates
     summary: An estimator is a rule applied to random samples and is therefore random; an estimate is
       its realized numerical value for one observed sample.
+    concept_ids:
+    - concept-statistical-estimation
   - id: knowledge-sad-l09-properties
     title: Bias, consistency, efficiency, and mean squared error
     summary: Good estimators trade systematic error and variability; MSE decomposes into variance plus
       squared bias, while consistency describes large-sample convergence.
     builds_on:
     - knowledge-sad-l09-estimator
+    concept_ids:
+    - concept-statistical-estimation
   - id: knowledge-sad-l09-standard-error
     title: Sampling distributions and standard errors
     summary: The standard error is the standard deviation of an estimator's sampling distribution and
       usually shrinks with sample size; it is not the spread of the raw data.
     builds_on:
     - knowledge-sad-l09-estimator
+    concept_ids:
+    - concept-sampling-distribution
   - id: knowledge-sad-l09-z-interval
     title: z confidence intervals
     summary: With known population variance or an adequate Normal approximation, estimate plus/minus a
       z quantile times standard error gives a repeated-sampling coverage procedure.
     builds_on:
     - knowledge-sad-l09-standard-error
+    concept_ids:
+    - concept-confidence-interval
   - id: knowledge-sad-l09-t-interval
     title: t confidence intervals
     summary: Estimating variance from small samples introduces extra uncertainty captured by Student's
       t and its degrees of freedom.
     builds_on:
     - knowledge-sad-l09-z-interval
+    concept_ids:
+    - concept-confidence-interval
   - id: knowledge-sad-l09-bootstrap
     title: Bootstrap estimation
     summary: Resampling observations with replacement approximates an estimator's sampling distribution
       when a convenient analytic standard error is unavailable.
     builds_on:
     - knowledge-sad-l09-standard-error
+    concept_ids:
+    - concept-bootstrap
   - id: knowledge-sad-l09-data-bias
     title: Statistical uncertainty versus data bias
     summary: Narrow intervals cannot repair selection bias, measurement error, dependence, or population
       drift; the inferential model is only as credible as its sampling assumptions.
     builds_on:
     - knowledge-sad-l09-properties
+    concept_ids:
+    - concept-sampling-bias
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

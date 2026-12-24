@@ -22,6 +22,8 @@ knowledge_map:
     summary: Partitions, upper and lower sums, the integrability criterion, and the classes of function
       it covers — continuous and monotone. The definition is asked for in words at least as often as it
       is computed.
+    concept_ids:
+    - concept-riemann-integral
   - id: knowledge-m2-analysis-ch07-hauptsatz
     title: Hauptsatz und Integrationsregeln (§7.2)
     summary: 'Both parts of the fundamental theorem, then substitution and integration by parts as its
@@ -29,12 +31,16 @@ knowledge_map:
       Integration, then derive the second from the first.'
     builds_on:
     - knowledge-m2-analysis-ch07-riemann-integral
+    concept_ids:
+    - concept-riemann-integral
   - id: knowledge-m2-analysis-ch07-uneigentliche-integrale
     title: Uneigentliche Integrale (§7.3)
     summary: Integrals over unbounded intervals and of unbounded integrands, defined as limits — so convergence
       criteria return in an integral costume.
     builds_on:
     - knowledge-m2-analysis-ch07-hauptsatz
+    concept_ids:
+    - concept-riemann-integral
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

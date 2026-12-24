@@ -17,42 +17,57 @@ knowledge_map:
     title: Naive Bayes decision rule
     summary: Class priors multiply with feature likelihoods under conditional independence, and the largest
       posterior score determines the class without needing the shared evidence denominator.
+    concept_ids:
+    - concept-naive-bayes
   - id: knowledge-sad-l14-smoothing
     title: Zero counts and Laplace smoothing
     summary: Unseen feature-class pairs zero an entire likelihood product; additive pseudocounts prevent
       collapse while preserving normalized conditional distributions.
     builds_on:
     - knowledge-sad-l14-nb-recap
+    concept_ids:
+    - concept-laplace-smoothing
   - id: knowledge-sad-l14-numeric
     title: Numerical attributes and discretization
     summary: Numeric features can be binned into categorical events or modeled with a class-conditional
       density; binning changes information and probability estimates.
     builds_on:
     - knowledge-sad-l14-nb-recap
+    concept_ids:
+    - concept-naive-bayes
   - id: knowledge-sad-l14-gaussian
     title: Gaussian Naive Bayes
     summary: Each class-feature pair is modeled by a Normal density with estimated mean and variance,
       producing continuous likelihoods under the same conditional-independence factorization.
     builds_on:
     - knowledge-sad-l14-numeric
+    concept_ids:
+    - concept-gaussian-naive-bayes
   - id: knowledge-sad-l14-multinomial
     title: Multinomial Naive Bayes and log space
     summary: Count features such as words use multinomial event probabilities; log probabilities turn
       products into sums and prevent numerical underflow.
     builds_on:
     - knowledge-sad-l14-smoothing
+    concept_ids:
+    - concept-naive-bayes
   - id: knowledge-sad-l14-bayes-net
     title: Bayesian networks and factorization
     summary: A directed acyclic graph encodes local conditional dependencies, factorizing a joint distribution
       without assuming that all features are independent given the class.
     builds_on:
     - knowledge-sad-l14-nb-recap
+    concept_ids:
+    - concept-bayesian-network
   - id: knowledge-sad-l14-markov
     title: Conditional independence and Markov blankets
     summary: Graph structure determines which variables become independent when others are observed; a
       node's Markov blanket contains the local information needed for its conditional distribution.
     builds_on:
     - knowledge-sad-l14-bayes-net
+    concept_ids:
+    - concept-bayesian-network
+    - concept-conditional-independence
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

@@ -18,30 +18,40 @@ knowledge_map:
     title: The data-science pipeline
     summary: Data acquisition, cleaning, integration, exploration, feature construction, modeling, validation,
       communication, and action are coupled steps; modeling is only one part of the work.
+    concept_ids:
+    - concept-ml-lifecycle
   - id: knowledge-sad-l11-tasks
     title: Supervised and unsupervised tasks
     summary: Classification predicts categories, regression predicts quantities, and unsupervised methods
       seek structure without labels; the learning setup must match the target and available supervision.
     builds_on:
     - knowledge-sad-l11-pipeline
+    concept_ids:
+    - concept-supervised-learning
   - id: knowledge-sad-l11-representation
     title: Data types, features, and representation
     summary: Structured, text, image, graph, and temporal data require different preprocessing and representations;
       domain knowledge determines which transformations preserve useful information.
     builds_on:
     - knowledge-sad-l11-pipeline
+    concept_ids: []
   - id: knowledge-sad-l11-resampling
     title: Train, validation, test, cross-validation, and bootstrap
     summary: Separate data roles prevent evaluation leakage; repeated splits, cross-validation, and bootstrap
       estimate different aspects of out-of-sample uncertainty.
     builds_on:
     - knowledge-sad-l11-tasks
+    concept_ids:
+    - concept-cross-validation
+    - concept-bootstrap
   - id: knowledge-sad-l11-objectives
     title: Loss functions, hypotheses, and inductive bias
     summary: A learner searches a hypothesis space using an objective; architecture, regularization, features,
       and optimization encode assumptions about which solutions should generalize.
     builds_on:
     - knowledge-sad-l11-tasks
+    concept_ids:
+    - concept-supervised-learning
   - id: knowledge-sad-l11-evaluation
     title: Evaluation metrics and class imbalance
     summary: Accuracy, precision, recall, F1, macro/micro/weighted aggregation, and regression losses
@@ -49,6 +59,9 @@ knowledge_map:
       threshold curves and distinguish ROC-AUC from precision-recall AUC.
     builds_on:
     - knowledge-sad-l11-resampling
+    concept_ids:
+    - concept-classification-metrics
+    - concept-class-imbalance
   - id: knowledge-sad-l11-generalization
     title: Underfitting, overfitting, and bias-variance
     summary: Model complexity trades approximation bias against sensitivity to samples; data volume, regularization,
@@ -56,6 +69,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l11-objectives
     - knowledge-sad-l11-evaluation
+    concept_ids:
+    - concept-bias-variance-tradeoff
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

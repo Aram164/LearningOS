@@ -17,36 +17,49 @@ knowledge_map:
     title: Paired data and scatterplots
     summary: Correlation is defined on corresponding measurements; scatterplots reveal direction, form,
       outliers, and nonlinearity before any coefficient is calculated.
+    concept_ids:
+    - concept-correlation
   - id: knowledge-sad-l03-covariance
     title: Covariance and Pearson correlation
     summary: Covariance measures joint signed deviation, while Pearson normalization produces a scale-free
       coefficient in [-1,1] for linear association.
     builds_on:
     - knowledge-sad-l03-paired-data
+    concept_ids:
+    - concept-correlation
   - id: knowledge-sad-l03-interpretation
     title: Correlation is not causation
     summary: A numerical association can reflect confounding, reverse causality, selection, coincidence,
       or a real mechanism; computation alone cannot choose among these explanations.
     builds_on:
     - knowledge-sad-l03-covariance
+    concept_ids:
+    - concept-correlation
   - id: knowledge-sad-l03-simple-regression
     title: Simple linear regression and least squares
     summary: A line predicts one variable from another; residuals measure errors, and minimizing squared
       error determines slope and intercept.
     builds_on:
     - knowledge-sad-l03-covariance
+    concept_ids:
+    - concept-linear-regression
   - id: knowledge-sad-l03-multivariate
     title: Multivariate linear regression and the design matrix
     summary: Several predictors become columns of a matrix, one parameter vector produces predictions,
       and the normal equation expresses the closed-form least-squares solution.
     builds_on:
     - knowledge-sad-l03-simple-regression
+    concept_ids:
+    - concept-linear-regression
+    - concept-normal-equation
   - id: knowledge-sad-l03-gradient-descent
     title: Gradient descent as an alternative optimizer
     summary: Iterative updates follow the negative loss gradient; learning rate, initialization, scaling,
       and convergence determine whether the fitted parameters are reached reliably.
     builds_on:
     - knowledge-sad-l03-simple-regression
+    concept_ids:
+    - concept-gradient-descent
   - id: knowledge-sad-l03-scaling-weights
     title: Scaling, coefficient interpretation, and model limits
     summary: Feature units change coefficient magnitudes and optimization geometry; weights require context,
@@ -54,6 +67,9 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l03-multivariate
     - knowledge-sad-l03-gradient-descent
+    concept_ids:
+    - concept-feature-scaling
+    - concept-linear-regression
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

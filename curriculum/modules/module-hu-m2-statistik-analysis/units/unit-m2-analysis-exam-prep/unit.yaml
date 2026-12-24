@@ -22,6 +22,7 @@ knowledge_map:
     summary: Read the course contract and fix the three depths it defines — Wiederholung required, Ausflug
       at overview depth, Exkurs out of scope — then run a cold diagnostic so the chapter sessions can
       be entered at the right level rather than uniformly from zero.
+    concept_ids: []
   - id: knowledge-m2-analysis-anx
     title: Analysis-only retrieval and timed transfer
     summary: Mixed retrieval across all seven chapters, the HU WV set at its stated 30-45 minutes per
@@ -29,6 +30,7 @@ knowledge_map:
       records which hypotheses were dropped.
     builds_on:
     - knowledge-m2-analysis-calibrate
+    concept_ids: []
   - id: knowledge-m2-analysis-exkurse
     title: Deferred – Chapter 8 and the non-exam Exkurse
     summary: 'The explicit deferral ledger: script Chapter 8 in full, and every section labelled Exkurs.
@@ -36,6 +38,7 @@ knowledge_map:
       can be revisited if the lecturer changes scope.'
     builds_on:
     - knowledge-m2-analysis-calibrate
+    concept_ids: []
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

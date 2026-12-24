@@ -17,34 +17,46 @@ knowledge_map:
     title: Human probability judgments and framing
     summary: Equivalent outcomes can trigger different decisions when expressed as gains or losses, motivating
       a formal calculus instead of unaided intuition.
+    concept_ids:
+    - concept-probability
   - id: knowledge-sad-l04-events
     title: Random experiments, outcomes, and event spaces
     summary: A sample space contains possible outcomes; events are subsets, and set operations encode
       the logical structure of compound probability questions.
+    concept_ids:
+    - concept-probability
   - id: knowledge-sad-l04-axioms
     title: Probability axioms and derived rules
     summary: Non-negativity, normalization, and additivity generate complement, union, inclusion-exclusion,
       monotonicity, and bounds.
     builds_on:
     - knowledge-sad-l04-events
+    concept_ids:
+    - concept-probability
   - id: knowledge-sad-l04-conditional
     title: Conditional probability and total probability
     summary: Conditioning restricts the reference population; partitions decompose an event into mutually
       exclusive cases whose weighted probabilities sum to the whole.
     builds_on:
     - knowledge-sad-l04-axioms
+    concept_ids:
+    - concept-conditional-probability
   - id: knowledge-sad-l04-bayes
     title: Bayes' law and posterior reasoning
     summary: Bayes reverses a conditional using likelihoods and prior/base rates, explaining medical-test
       and classification paradoxes that raw accuracy obscures.
     builds_on:
     - knowledge-sad-l04-conditional
+    concept_ids:
+    - concept-bayes-theorem
   - id: knowledge-sad-l04-independence
     title: Independence and conditional independence
     summary: Independent events factorize jointly; conditional independence is a different claim that
       can hold or fail after a third variable is known.
     builds_on:
     - knowledge-sad-l04-conditional
+    concept_ids:
+    - concept-conditional-independence
   - id: knowledge-sad-l04-naive-bayes
     title: Categorical Naive Bayes classifier
     summary: Class priors and per-feature likelihoods produce a posterior score under a conditional-independence
@@ -52,6 +64,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l04-bayes
     - knowledge-sad-l04-independence
+    concept_ids:
+    - concept-naive-bayes
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

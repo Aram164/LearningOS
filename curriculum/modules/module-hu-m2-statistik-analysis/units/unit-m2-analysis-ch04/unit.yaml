@@ -19,6 +19,8 @@ knowledge_map:
     title: Reihen (§4.1)
     summary: 'Series as sequences of partial sums, the necessary null-sequence condition, and the two
       series whose sums can actually be computed: geometric and telescoping.'
+    concept_ids:
+    - concept-series
   - id: knowledge-m2-analysis-ch04-konvergenzkriterien
     title: Konvergenzkriterien für Reihen (§4.2)
     summary: Comparison (Majoranten/Minoranten), ratio, root and Leibniz criteria, each with its hypotheses
@@ -26,18 +28,24 @@ knowledge_map:
       list.
     builds_on:
     - knowledge-m2-analysis-ch04-reihen
+    concept_ids:
+    - concept-series
   - id: knowledge-m2-analysis-ch04-absolute-konvergenz
     title: Absolute Konvergenz (§4.3)
     summary: 'Absolute versus conditional convergence, and why the distinction is not pedantry: it is
       the hypothesis the rearrangement result turns on.'
     builds_on:
     - knowledge-m2-analysis-ch04-konvergenzkriterien
+    concept_ids:
+    - concept-series
   - id: knowledge-m2-analysis-ch04-umordnungen
     title: Ausflug – Umordnungen (§4.4)
     summary: 'The Riemann rearrangement phenomenon: a conditionally convergent series can be reordered
       to any value. Ausflug depth — know the statement and what it costs.'
     builds_on:
     - knowledge-m2-analysis-ch04-absolute-konvergenz
+    concept_ids:
+    - concept-series
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

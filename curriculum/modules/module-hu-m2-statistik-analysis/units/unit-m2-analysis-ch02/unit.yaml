@@ -20,18 +20,24 @@ knowledge_map:
     title: Wiederholung – Körperaxiome (§2.1)
     summary: 'The field axioms and the consequences drawn from them. Labelled Wiederholung: assumed from
       M1.2, restated here only to fix notation.'
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-anordnung
     title: Anordnung von R (§2.2)
     summary: The order axioms and the rules for manipulating inequalities. Every later estimate is an
       inequality argument, so fluency here is what makes epsilon arguments writable.
     builds_on:
     - knowledge-m2-analysis-ch02-koerperaxiome
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-intervalle-betrag
     title: Intervalle und Betragsfunktion (§2.3.1)
     summary: Interval notation and the absolute value as a distance, including the triangle inequality
       in the form the convergence definition uses.
     builds_on:
     - knowledge-m2-analysis-ch02-anordnung
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-supremum-infimum
     title: Supremum und Infimum von Mengen (§2.3.2)
     summary: Bounded sets, upper and lower bounds, supremum and infimum, and the difference between a
@@ -39,18 +45,24 @@ knowledge_map:
       5.4 exists.
     builds_on:
     - knowledge-m2-analysis-ch02-intervalle-betrag
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-vollstaendigkeitsaxiom
     title: Das Vollständigkeitsaxiom (§2.3.3)
     summary: The completeness axiom in the script's supremum form. It is the axiom that separates R from
       Q and the one every convergence theorem later cites, directly or through Bolzano-Weierstraß.
     builds_on:
     - knowledge-m2-analysis-ch02-supremum-infimum
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-folgerungen
     title: Folgerungen aus dem Vollständigkeitsaxiom (§2.3.4)
     summary: 'What completeness immediately buys: the Archimedean property and the density of Q in R.
       These are the steps that let an epsilon argument choose an N at all.'
     builds_on:
     - knowledge-m2-analysis-ch02-vollstaendigkeitsaxiom
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-potenzen-wurzeln
     title: Potenzen und Wurzeln reeller Zahlen (§§2.3.5-2.3.6)
     summary: Powers with integer and rational exponents, and the existence of n-th roots as the first
@@ -58,6 +70,8 @@ knowledge_map:
       task is its computational counterpart.
     builds_on:
     - knowledge-m2-analysis-ch02-folgerungen
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch02-maschinenzahlen
     title: Ausflug – Darstellung reeller Zahlen im Rechner (§2.4)
     summary: 'Floating-point machine numbers, rounding error and machine arithmetic: why a complete ordered
@@ -65,6 +79,8 @@ knowledge_map:
       understand and apply the core claims; not an exam focus.'
     builds_on:
     - knowledge-m2-analysis-ch02-potenzen-wurzeln
+    concept_ids:
+    - concept-floating-point-number
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

@@ -18,36 +18,49 @@ knowledge_map:
     title: 1-NN and k-NN as lazy learners
     summary: Neighbor methods store the training data and defer computation until prediction; k controls
       the local smoothness and bias-variance tradeoff.
+    concept_ids:
+    - concept-k-nearest-neighbors
   - id: knowledge-sad-l13-aggregation
     title: Classification, regression, voting, and weighting
     summary: Nominal labels use majority or weighted voting, numeric targets use local averages, and ties,
       imbalance, and distance weighting alter the decision.
     builds_on:
     - knowledge-sad-l13-neighbors
+    concept_ids:
+    - concept-k-nearest-neighbors
   - id: knowledge-sad-l13-metrics
     title: Similarities, distances, and metric axioms
     summary: Non-negativity, identity, symmetry, and triangle inequality define a metric; not every useful
       similarity is a metric, which affects algorithms and indexes.
     builds_on:
     - knowledge-sad-l13-neighbors
+    concept_ids:
+    - concept-distance-metrics
   - id: knowledge-sad-l13-minkowski
     title: Minkowski distances and feature scaling
     summary: Manhattan and Euclidean distance are Lp cases; units and high-dimensional irrelevant features
       can dominate neighborhoods unless representation and normalization are chosen deliberately.
     builds_on:
     - knowledge-sad-l13-metrics
+    concept_ids:
+    - concept-distance-metrics
+    - concept-feature-scaling
   - id: knowledge-sad-l13-special-measures
     title: Cosine, Jaccard, and Mahalanobis measures
     summary: Directional, set-valued, and covariance-aware data require different measures; each encodes
       a distinct invariance and assumption about what “similar” should mean.
     builds_on:
     - knowledge-sad-l13-metrics
+    concept_ids:
+    - concept-distance-metrics
   - id: knowledge-sad-l13-exact-indexing
     title: Exact similarity-search indexes
     summary: kd-trees, k-means-style partitions, and metric trees prune search using geometric or metric
       structure, but effectiveness degrades with dimension and data geometry.
     builds_on:
     - knowledge-sad-l13-minkowski
+    concept_ids:
+    - concept-similarity-search
   - id: knowledge-sad-l13-lsh
     title: Approximate search and locality-sensitive hashing
     summary: LSH trades guaranteed exact neighbors for sublinear candidate retrieval by making collision
@@ -55,6 +68,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l13-special-measures
     - knowledge-sad-l13-exact-indexing
+    concept_ids:
+    - concept-similarity-search
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

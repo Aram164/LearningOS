@@ -22,12 +22,16 @@ knowledge_map:
     summary: The limit of a function at an accumulation point, defined both directly and through the sequence
       criterion. Serie 08.4 asks for one limit proved both ways, which is the clearest signal of what
       the course wants here.
+    concept_ids:
+    - concept-limits-continuity
   - id: knowledge-m2-analysis-ch05-einseitige-grenzwerte
     title: Uneigentliche und einseitige Grenzwerte (§5.2)
     summary: One-sided limits, limits at infinity and infinite limits, and the discipline of falling back
       to one-sided limits when the two-sided one fails to exist.
     builds_on:
     - knowledge-m2-analysis-ch05-funktionsgrenzwerte
+    concept_ids:
+    - concept-limits-continuity
   - id: knowledge-m2-analysis-ch05-stetigkeit
     title: Stetige Funktionen (§5.3)
     summary: Continuity at a point and on a set, the epsilon-delta and sequence formulations, and the
@@ -35,6 +39,8 @@ knowledge_map:
       a recurring exam shape.
     builds_on:
     - knowledge-m2-analysis-ch05-funktionsgrenzwerte
+    concept_ids:
+    - concept-limits-continuity
   - id: knowledge-m2-analysis-ch05-zwischenwertsatz
     title: Zwischenwertsatz, Umkehrfunktion und Extrempunkte (§5.4)
     summary: The intermediate value theorem with its hypotheses stated exactly, the existence and continuity
@@ -42,6 +48,8 @@ knowledge_map:
       application second, in that order.
     builds_on:
     - knowledge-m2-analysis-ch05-stetigkeit
+    concept_ids:
+    - concept-limits-continuity
   - id: knowledge-m2-analysis-ch05-kompakte-intervalle
     title: Besonderheiten stetiger Funktionen auf abgeschlossenen, beschränkten Intervallen (§5.5)
     summary: Boundedness, attained maximum and minimum, and uniform continuity on a compact interval.
@@ -49,12 +57,16 @@ knowledge_map:
       in disguise.
     builds_on:
     - knowledge-m2-analysis-ch05-zwischenwertsatz
+    concept_ids:
+    - concept-limits-continuity
   - id: knowledge-m2-analysis-ch05-exponentialfunktion
     title: Exponentialfunktion und Logarithmen (§5.6)
     summary: 'The exponential series, the functional equation, the logarithm as its inverse and the general
       power. Kept computational: the laws must be usable, the construction need not be reproduced.'
     builds_on:
     - knowledge-m2-analysis-ch05-stetigkeit
+    concept_ids:
+    - concept-exponential-function
   - id: knowledge-m2-analysis-ch05-gleichmaessige-konvergenz
     title: Gleichmäßige Konvergenz von Funktionenfolgen (§5.7)
     summary: Pointwise versus uniform convergence of a sequence of functions, and what uniform convergence
@@ -62,6 +74,8 @@ knowledge_map:
       easy to arrive at the exam never having practised it.
     builds_on:
     - knowledge-m2-analysis-ch05-funktionsgrenzwerte
+    concept_ids:
+    - concept-uniform-convergence
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

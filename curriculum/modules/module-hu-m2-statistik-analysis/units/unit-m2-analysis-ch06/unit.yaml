@@ -21,12 +21,17 @@ knowledge_map:
     title: Differenzierbarkeit und Ableitungen (§6.1)
     summary: The derivative as a limit of difference quotients, differentiability implying continuity,
       and the calculation rules including chain rule and the derivative of an inverse function.
+    concept_ids:
+    - concept-differentiation
+    - concept-chain-rule
   - id: knowledge-m2-analysis-ch06-mittelwertsatz
     title: Mittelwertsatz der Differentialrechnung (§6.3)
     summary: 'Rolle''s theorem and the mean value theorem, and the corollaries that do the actual work:
       zero derivative means constant, and the sign of the derivative controls monotonicity.'
     builds_on:
     - knowledge-m2-analysis-ch06-differenzierbarkeit
+    concept_ids:
+    - concept-differentiation
   - id: knowledge-m2-analysis-ch06-trigonometrie
     title: Ausflug – Sinus-, Kosinus- und Tangensfunktion (§6.4)
     summary: The trigonometric functions and their derivatives. Ausflug depth in the script, but they
@@ -34,18 +39,24 @@ knowledge_map:
       kept usable rather than skipped.
     builds_on:
     - knowledge-m2-analysis-ch06-differenzierbarkeit
+    concept_ids:
+    - concept-trigonometric-function
   - id: knowledge-m2-analysis-ch06-hospital
     title: Regel von l'Hospital (§6.5)
     summary: L'Hospital's rule, its indeterminate forms, and the hypothesis check that has to precede
       every application. The commonest way to lose points here is applying it to a form that is not indeterminate.
     builds_on:
     - knowledge-m2-analysis-ch06-mittelwertsatz
+    concept_ids:
+    - concept-differentiation
   - id: knowledge-m2-analysis-ch06-hoehere-ableitungen
     title: Höhere Ableitungen (§6.7)
     summary: Higher derivatives, the C^k classes, and convexity — the vocabulary Taylor's theorem is stated
       in.
     builds_on:
     - knowledge-m2-analysis-ch06-mittelwertsatz
+    concept_ids:
+    - concept-differentiation
   - id: knowledge-m2-analysis-ch06-taylor
     title: Taylorpolynome und Taylorreihen (§6.8)
     summary: The Taylor polynomial, the Lagrange remainder and the error bound that makes the approximation
@@ -53,12 +64,16 @@ knowledge_map:
       external sets.
     builds_on:
     - knowledge-m2-analysis-ch06-hoehere-ableitungen
+    concept_ids:
+    - concept-taylor-series
   - id: knowledge-m2-analysis-ch06-interpolation
     title: Ausflug – Einblick in die numerische Interpolation (§6.10)
     summary: Polynomial interpolation and its error term, the chapter's second Informatik excursion. Ausflug
       depth — the idea and the error statement, not the algorithms.
     builds_on:
     - knowledge-m2-analysis-ch06-taylor
+    concept_ids:
+    - concept-polynomial-interpolation
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief

@@ -17,18 +17,25 @@ knowledge_map:
     title: Artificial neurons and linear-model equivalence
     summary: A neuron computes an affine weighted sum followed by an activation; with the identity activation,
       a one-layer network is multivariate linear regression.
+    concept_ids:
+    - concept-neural-network
   - id: knowledge-sad-l15-activation
     title: Nonlinearity, activation functions, and XOR
     summary: Stacking purely linear layers remains linear; nonlinear activations such as sigmoid, tanh,
       and ReLU let multilayer networks represent boundaries like XOR.
     builds_on:
     - knowledge-sad-l15-neuron
+    concept_ids:
+    - concept-activation-function
+    - concept-xor-problem
   - id: knowledge-sad-l15-output
     title: One-hot targets, output layers, and softmax
     summary: Regression and classification require different output parameterizations; softmax converts
       class scores into a normalized categorical distribution.
     builds_on:
     - knowledge-sad-l15-neuron
+    concept_ids:
+    - concept-softmax
   - id: knowledge-sad-l15-forward
     title: Multilayer forward passes, shapes, and parameter counts
     summary: Matrix multiplication, biases, activations, and layer dimensions define the forward graph;
@@ -36,18 +43,25 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l15-activation
     - knowledge-sad-l15-output
+    concept_ids:
+    - concept-neural-network
   - id: knowledge-sad-l15-backprop
     title: Loss gradients and backpropagation
     summary: The chain rule propagates output error backward through each operation, producing parameter
       gradients reused by gradient-based optimizers.
     builds_on:
     - knowledge-sad-l15-forward
+    concept_ids:
+    - concept-backpropagation
+    - concept-chain-rule
   - id: knowledge-sad-l15-training
     title: Training, generalization, and practical choices
     summary: Initialization, batches, learning rate, stopping, data volume, regularization, and validation
       interact; lower training loss alone is not evidence of a better model.
     builds_on:
     - knowledge-sad-l15-backprop
+    concept_ids:
+    - concept-bias-variance-tradeoff
   - id: knowledge-sad-l15-universality
     title: Expressiveness and universal approximation
     summary: Sufficiently wide nonlinear networks can approximate broad function classes, but the theorem
@@ -55,12 +69,15 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l15-activation
     - knowledge-sad-l15-training
+    concept_ids:
+    - concept-universal-approximation
   - id: knowledge-sad-l15-outlook
     title: CNN, RNN, and Transformer outlook
     summary: Convolutions encode locality and sharing, recurrent networks encode sequence state, and attention-based
       Transformers model interactions; these are orientation topics beyond the core MLP calculations.
     builds_on:
     - knowledge-sad-l15-forward
+    concept_ids: []
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

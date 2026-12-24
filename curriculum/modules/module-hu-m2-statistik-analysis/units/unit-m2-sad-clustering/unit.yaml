@@ -18,24 +18,32 @@ knowledge_map:
     title: Exploratory unsupervised learning
     summary: Clustering seeks useful groups without labels; the result depends on representation, similarity,
       objective, and chosen algorithm rather than revealing a unique ground truth automatically.
+    concept_ids:
+    - concept-clustering
   - id: knowledge-sad-clustering-families
     title: Hierarchical, partitioning, and density families
     summary: The main families express different assumptions about cluster nesting, number, compactness,
       shape, density, noise, and outliers.
     builds_on:
     - knowledge-sad-clustering-unsupervised
+    concept_ids:
+    - concept-clustering
   - id: knowledge-sad-clustering-kmeans
     title: k-means objective and iterations
     summary: Alternating nearest-centroid assignment and centroid recomputation decreases within-cluster
       squared distance until assignments stabilize.
     builds_on:
     - knowledge-sad-clustering-unsupervised
+    concept_ids:
+    - concept-k-means
   - id: knowledge-sad-clustering-initialization
     title: Initialization, convergence, and local optima
     summary: k, starting centroids, scale, and outliers can change the result; convergence guarantees
       a stable local solution, not the global optimum or the right number of clusters.
     builds_on:
     - knowledge-sad-clustering-kmeans
+    concept_ids:
+    - concept-k-means
   - id: knowledge-sad-clustering-evaluation
     title: Comparing clustering results
     summary: Within-cluster compactness, separation, stability, and domain usefulness offer partial validation,
@@ -43,6 +51,8 @@ knowledge_map:
     builds_on:
     - knowledge-sad-clustering-families
     - knowledge-sad-clustering-initialization
+    concept_ids:
+    - concept-clustering
 scope_sources:
 - source_id: source-sad-uebungen
   authority: brief

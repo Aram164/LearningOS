@@ -17,22 +17,31 @@ knowledge_map:
     title: The Normal family and its parameters
     summary: Mean locates the bell curve and variance controls spread; symmetry, density, and the 68-95-99.7
       rule support qualitative checks before calculation.
+    concept_ids:
+    - concept-normal-distribution
   - id: knowledge-sad-l08-standardization
     title: Standardization, CDFs, and quantiles
     summary: Z=(X-mu)/sigma maps any Normal variable to N(0,1), enabling probability and inverse-probability
       calculations through Phi and its quantiles.
     builds_on:
     - knowledge-sad-l08-normal
+    concept_ids:
+    - concept-normal-distribution
   - id: knowledge-sad-l08-transform-sum
     title: Linear transforms and sums of independent Normals
     summary: Affine transformations change mean and variance predictably, and independent Normal sums
       remain Normal with variances adding.
     builds_on:
     - knowledge-sad-l08-normal
+    concept_ids:
+    - concept-normal-distribution
   - id: knowledge-sad-l08-clt
     title: Law of large numbers versus central limit theorem
     summary: The LLN concerns convergence of an average to its expectation; the CLT concerns the approximately
       Normal shape and scale of its sampling fluctuations.
+    concept_ids:
+    - concept-law-of-large-numbers
+    - concept-central-limit-theorem
   - id: knowledge-sad-l08-approximation
     title: Normal approximation and continuity correction
     summary: Sums and counts may be approximated by a Normal law when conditions are adequate; discrete
@@ -40,18 +49,26 @@ knowledge_map:
     builds_on:
     - knowledge-sad-l08-standardization
     - knowledge-sad-l08-clt
+    concept_ids:
+    - concept-central-limit-theorem
+    - concept-normal-distribution
   - id: knowledge-sad-l08-likelihood
     title: Probability versus likelihood
     summary: A probability distribution varies data with parameters fixed; a likelihood treats observed
       data as fixed and compares parameter values by how well they explain it.
     builds_on:
     - knowledge-sad-l08-normal
+    concept_ids:
+    - concept-maximum-likelihood
   - id: knowledge-sad-l08-mle
     title: Maximum likelihood and the MSE bridge
     summary: Maximizing a product of densities becomes maximizing a log-likelihood; Gaussian error assumptions
       turn this into minimizing squared residuals.
     builds_on:
     - knowledge-sad-l08-likelihood
+    concept_ids:
+    - concept-maximum-likelihood
+    - concept-mean-squared-error
 scope_sources:
 - source_id: source-sad-ss26-lectures
   authority: slides

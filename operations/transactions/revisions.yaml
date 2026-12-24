@@ -671,32 +671,32 @@ revisions:
   unit-job-python-tooling: 1
   unit-job-python-type-hints: 1
   unit-job-rust-engineering-fluency: 2
-  unit-m2-analysis-ch01: 6
-  unit-m2-analysis-ch02: 9
-  unit-m2-analysis-ch03: 9
-  unit-m2-analysis-ch04: 7
-  unit-m2-analysis-ch05: 9
-  unit-m2-analysis-ch06: 8
-  unit-m2-analysis-ch07: 7
-  unit-m2-analysis-exam-prep: 12
-  unit-m2-combined-exam-rehearsal: 7
-  unit-m2-sad-clustering: 13
-  unit-m2-sad-exam-prep: 12
-  unit-m2-sad-l01: 10
-  unit-m2-sad-l02: 14
-  unit-m2-sad-l03: 25
-  unit-m2-sad-l04: 29
-  unit-m2-sad-l05: 17
-  unit-m2-sad-l06: 24
-  unit-m2-sad-l07: 21
-  unit-m2-sad-l08: 24
-  unit-m2-sad-l09: 17
-  unit-m2-sad-l10: 15
-  unit-m2-sad-l11: 15
-  unit-m2-sad-l12: 13
-  unit-m2-sad-l13: 12
-  unit-m2-sad-l14: 16
-  unit-m2-sad-l15: 17
+  unit-m2-analysis-ch01: 7
+  unit-m2-analysis-ch02: 10
+  unit-m2-analysis-ch03: 10
+  unit-m2-analysis-ch04: 8
+  unit-m2-analysis-ch05: 10
+  unit-m2-analysis-ch06: 9
+  unit-m2-analysis-ch07: 8
+  unit-m2-analysis-exam-prep: 13
+  unit-m2-combined-exam-rehearsal: 8
+  unit-m2-sad-clustering: 14
+  unit-m2-sad-exam-prep: 13
+  unit-m2-sad-l01: 11
+  unit-m2-sad-l02: 15
+  unit-m2-sad-l03: 26
+  unit-m2-sad-l04: 30
+  unit-m2-sad-l05: 18
+  unit-m2-sad-l06: 25
+  unit-m2-sad-l07: 22
+  unit-m2-sad-l08: 25
+  unit-m2-sad-l09: 18
+  unit-m2-sad-l10: 16
+  unit-m2-sad-l11: 16
+  unit-m2-sad-l12: 14
+  unit-m2-sad-l13: 13
+  unit-m2-sad-l14: 17
+  unit-m2-sad-l15: 18
   unit-python-depth-drills: 1
   unit-python-intermediate-roadmap: 2
   unit-python-oop-scope: 1

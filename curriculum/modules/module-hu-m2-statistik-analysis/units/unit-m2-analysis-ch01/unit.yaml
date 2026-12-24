@@ -21,6 +21,8 @@ knowledge_map:
     summary: The number sets N, Z, Q, R and the notation the script uses for them, together with the logical
       and set symbols fixed in the Bezeichnungen section. This is the vocabulary every later definition
       is written in.
+    concept_ids:
+    - concept-real-numbers
   - id: knowledge-m2-analysis-ch01-induktion
     title: Vollständige Induktion (§1.2)
     summary: 'The induction principle and its schema: base case, hypothesis, step. The script assumes
@@ -28,6 +30,8 @@ knowledge_map:
       and inside recursive-sequence arguments.'
     builds_on:
     - knowledge-m2-analysis-ch01-zahlenmengen
+    concept_ids:
+    - concept-proof-technique
   - id: knowledge-m2-analysis-ch01-beziehungen
     title: Wichtige Beziehungen in der Analysis (§1.3)
     summary: The standard inequalities and identities the later chapters apply without comment — triangle
@@ -35,6 +39,8 @@ knowledge_map:
       argument reaches for.
     builds_on:
     - knowledge-m2-analysis-ch01-induktion
+    concept_ids:
+    - concept-real-numbers
 scope_sources:
 - source_id: source-analysis-skript
   authority: brief
