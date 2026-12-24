@@ -123,6 +123,11 @@ roots:
       - research/occurrences
       - research/idempotency
       - research/sessions
+      # Step 4: private marks and other people's exercises kept beside Core.
+      # The allowlist names what is copied; without these two lines the folder
+      # would be absent from every backup without a message.
+      - study/marks
+      - study/exercises
     files: []
 excluded_names:
   - .DS_Store

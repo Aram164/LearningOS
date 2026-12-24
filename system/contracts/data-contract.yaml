@@ -19,9 +19,9 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 75
-schema_fingerprint: sha256:9a7fa05a2c3948a8d793d6bc68496700161e588adb45d58dc0d80b080dbce480
-record_schemas: 43
+contract_version: 76
+schema_fingerprint: sha256:f04d2003c5d4cd4cabb0ca73f29d10e1a32bac0547dedcb0902118ebde07b2d7
+record_schemas: 45
 history:
 - version: 1
   adopted: '2026-08-07'
@@ -539,3 +539,10 @@ history:
     its delegation digest; additive, existing receipts remain valid'
   migration: null
   fixture: tests/fixtures/formats/v75/
+- version: 76
+  adopted: '2026-12-25'
+  note: 'Study folder (Step 4): private study marks and foreign exercise record schemas
+    under LearningOS/reading-memory/study/ (marks/understood.json and exercises/<id>.json);
+    additive, existing records remain valid'
+  migration: null
+  fixture: tests/fixtures/formats/v76/

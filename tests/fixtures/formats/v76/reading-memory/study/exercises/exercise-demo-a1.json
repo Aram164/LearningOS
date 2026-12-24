@@ -1,0 +1,14 @@
+{
+  "about": "concept-expected-value",
+  "id": "exercise-demo-a1",
+  "kept_on": "2026-12-24",
+  "number": "A1",
+  "origin": "other",
+  "place": "Demo Sheet",
+  "run": "run-20261224-1a2b3c4d",
+  "sha256": "376779c95f51792e1a817bad3f149fbc383c0cec1d6757f4613e4a4fb91e00be",
+  "solution": "3.5",
+  "solution_by": "official",
+  "status": "active",
+  "task": "Compute the expected value of a fair six-sided die."
+}

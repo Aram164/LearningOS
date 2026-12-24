@@ -134,6 +134,7 @@ files = [
   "tools/learning_os/adapters/research_confinement.py",
   "tools/learning_os/adapters/study_policies.py",
   "tools/learning_os/store/study_fence.py",
+  "tools/learning_os/store/study_store.py",
   "tools/learning_os/store/private_journal.py",
   "tools/learning_os/store/receipt_chain.py",
   "tools/learning_os/derive/validation/revision_ledger.py",

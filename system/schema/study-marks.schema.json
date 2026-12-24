@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/study-marks.schema.json",
+  "title": "Private study marks record",
+  "description": "What Aram marked understood, stored only in LearningOS/reading-memory/study/marks/understood.json beside the Core repository. Never enters the public repositories, receipts, logs, generated files or search indexes. A mark on a whole topic includes the lecture points shown that day; a point added later stays open.",
+  "x-governs": "record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "marks"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "marks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "understood_on", "points_shown"],
+        "properties": {
+          "target": {
+            "description": "A topic ID or a lecture-point ID (a knowledge-map node ID).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "understood_on": {
+            "description": "The local calendar day he clicked understood.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "points_shown": {
+            "description": "The lecture-point IDs shown when the mark was set; for a point target that is the point itself.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1, "maxLength": 128}
+          }
+        }
+      }
+    }
+  }
+}

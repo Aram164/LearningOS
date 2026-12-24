@@ -11,6 +11,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/material_observations.py`
 - `tools/learning_os/store/observations.py`
 - `tools/learning_os/store/private_journal.py`
+- `tools/learning_os/store/study_store.py`
 
 ## Entry points
 
@@ -18,6 +19,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/materials/slices.py::build_unit_slices`
 - `tools/learning_os/store/materials/search_index.py::execute_search`
 - `tools/learning_os/store/materials/reading_cards.py::ReadingStore`
+- `tools/learning_os/store/study_store.py::StudyStore`
 
 ## Depends on and used by
 
@@ -47,7 +49,7 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 - `--compact` selects the `material-search-compact-v1` presentation (`store/materials/presentation.py`): the same ordered hits, material identities and physical pages, without curriculum bindings, route references, matched-page lists or block annotations. Retrieval is untouched; the compact form is a re-shaping of one answer, and it never drops study cards or the study summary a session attached. Pinning: `tests/test_material_search.py`.
 - `material-span --compact` and `material-study-span --compact` keep pinned file identity, text and delivery disclosures for evidence reading. Study compacts the span after gating and any covered-text omission, and serves the full study block. Pinning: `tests/test_material_span.py` and `tests/test_material_reading_cards.py`.
 
-- The private reading memory (ADR-021) lives in `LearningOS/reading-memory/`, beside the checkout and outside Core Git, the materials inventory and the manifest. `reading_cards.py` owns it: owner-only files, every record validated against `system/schema/material-reading-card.schema.json`, every write under one lock and a journal. A study read persists an open entry before returning text for any PDF span no current card or settled dismissal of the same digest contains; a session holds at most four open entries, and overdue or adoptable entries refuse new spans while pending and covered spans stay readable. Pinning: `tests/test_material_reading_cards.py`, `tests/test_study_hooks.py`.
+- The private reading memory (ADR-021) lives in `LearningOS/reading-memory/`, beside the checkout and outside Core Git, the materials inventory and the manifest. `reading_cards.py` owns it: owner-only files, every record validated against `system/schema/material-reading-card.schema.json`, every write under one lock and a journal. A study read persists an open entry before returning text for any PDF span no current card or settled dismissal of the same digest contains; a session holds at most four open entries, and overdue or adoptable entries refuse new spans while pending and covered spans stay readable. `study_store.py` adds the private study folder (`study/marks/understood.json`, `study/exercises/<id>.json`, schemas `study-marks` and `study-exercise`) on the same journal and backup allowlist. Pinning: `tests/test_material_reading_cards.py`, `tests/test_study_hooks.py`, `tests/test_study_store.py`.
 
 Plain Markdown and text quotations use `line_start` and `line_end`, one-based
 and inclusive, on the exact `material://` file. A declared locator line span
@@ -68,8 +70,7 @@ For a stale generation, refresh the text cache if needed, then run the ordinary 
 - `tests/test_material_span.py`
 - `tests/test_material_search.py`
 - `tests/test_material_reading_cards.py`
-- `tests/test_study_hooks.py`
-- `tests/test_study_launch.py`
+- `tests/test_study_hooks.py`, `tests/test_study_launch.py`
 
 ## Binding ADRs
 

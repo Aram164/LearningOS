@@ -430,6 +430,12 @@
   reason: "Shared authority-constrained atomic journal persistence for ../reading-memory/."
   witness: external
 
+"tools/learning_os/store/study_store.py":
+  effect: operational
+  destinations: ["../reading-memory/study/**"]
+  reason: "Stores private study marks and foreign exercises under ../reading-memory/study through the shared private journal."
+  witness: external
+
 "tools/learning_os/store/materials/research_view.py":
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]

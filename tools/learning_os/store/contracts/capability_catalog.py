@@ -87,24 +87,23 @@ def _string_list(value, *, label: str, required: bool = False) -> tuple[str, ...
     return tuple(item.strip() for item in value)
 
 
-def _validate_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
-    """Every declared scope must use the shared repository-relative grammar."""
-    for value in writes:
-        try:
-            normalize_scope_pattern(value)
-        except WriteScopeError as exc:
-            raise CapabilityCatalogError(f"{label} has an invalid write scope: {exc}") from exc
-
-
-def _validate_private_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
-    """Validate private-memory write scopes under ``../reading-memory/research/``."""
-    allowed_prefix = "../reading-memory/research"
+def _validate_private_write_scopes(
+    writes: tuple[str, ...], *, label: str, allowed_roots: tuple[str, ...] = ("research", "study"),
+) -> None:
+    """Validate private-memory write scopes under ``../reading-memory/``."""
+    allowed_prefixes = tuple(f"../reading-memory/{root}" for root in allowed_roots)
     for value in writes:
         if not value or "\\" in value or "\x00" in value or any(ch.isspace() for ch in value):
             raise CapabilityCatalogError(f"{label} has an invalid private write scope: {value!r}")
-        if value != allowed_prefix and not value.startswith(f"{allowed_prefix}/"):
+        prefix = next(
+            (candidate for candidate in allowed_prefixes
+             if value == candidate or value.startswith(f"{candidate}/")),
+            None,
+        )
+        if prefix is None:
             raise CapabilityCatalogError(
-                f"{label} private write scope must remain inside {allowed_prefix}/**: {value!r}"
+                f"{label} private write scope must remain inside "
+                f"{' or '.join(p + '/**' for p in allowed_prefixes)}: {value!r}"
             )
         suffix = value[len("../reading-memory/"):]
         try:
@@ -113,6 +112,18 @@ def _validate_private_write_scopes(writes: tuple[str, ...], *, label: str) -> No
             raise CapabilityCatalogError(
                 f"{label} has an invalid private write scope: {exc}"
             ) from exc
+
+
+def _validate_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
+    """Every declared scope uses the repository-relative grammar or a private study scope."""
+    for value in writes:
+        if value.startswith("../reading-memory/"):
+            _validate_private_write_scopes((value,), label=label, allowed_roots=("study",))
+            continue
+        try:
+            normalize_scope_pattern(value)
+        except WriteScopeError as exc:
+            raise CapabilityCatalogError(f"{label} has an invalid write scope: {exc}") from exc
 
 
 _CATALOG_CACHE: dict[str, tuple[dict, tuple[tuple[str, str], ...]]] = {}
@@ -412,7 +423,10 @@ def capability_write_scopes(root: Path | None = None) -> tuple[str, ...]:
 def _capability_write_scopes(base: Path) -> tuple[str, ...]:
     scopes: set[str] = set()
     for definition in command_definitions(base, include_internal=True).values():
-        scopes.update(normalize_scope_pattern(scope) for scope in definition.writes)
+        scopes.update(
+            normalize_scope_pattern(scope) for scope in definition.writes
+            if not scope.startswith("../")
+        )
     for definition in domain_capability_definitions(base).values():
         scopes.update(normalize_scope_pattern(scope) for scope in definition.writes)
     return tuple(sorted(scopes))
