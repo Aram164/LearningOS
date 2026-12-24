@@ -180,13 +180,13 @@ def test_four_lines_behavior_once_skip_worth_fallback_and_order(
     assert handle_chat(root, _req(root, "Erklär mir den Expected value bitte.", chat_id=chat_id, open_view=open_view), lambda: "/fake/codex") == 0
     out1 = capsys.readouterr().out
     assert "Expected value is the weighted mean." in out1
-    assert "**Expected value**" in out1
+    assert "**Erwartungswert**" in out1
     assert "- **Hängt zusammen:**" in out1
     assert "- **Lohnt sich:**" in out1 and "noch nichts eingetragen" not in out1.split("**Lohnt sich:**")[1].splitlines()[0]
     assert "In dieser Antwort steht keine Seite aus deinem Material." in out1
     assert "LearningOS checked change" in out1
-    assert out1.index("Expected value is the weighted mean.") < out1.index("**Expected value**")
-    assert out1.index("**Expected value**") < out1.index("In dieser Antwort steht keine Seite")
+    assert out1.index("Expected value is the weighted mean.") < out1.index("**Erwartungswert**")
+    assert out1.index("**Erwartungswert**") < out1.index("In dieser Antwort steht keine Seite")
     assert out1.index("In dieser Antwort steht keine Seite") < out1.index("LearningOS checked change")
 
     # Turn 2: repeated same topic -> no 4 lines, but academic topic without page link still warns once.
@@ -255,7 +255,7 @@ def test_lines_config_asked_off_invalid_and_slash_lines(
         monkeypatch.setattr(obsidian_chat, "run_session_turn", lambda *a, **kw: pytest.fail("/lines must start no agent"))
         assert handle_chat(root, _req(root, "/lines", chat_id=chat_id, resume=True, open_view=open_view)) == 0
         slash_out = capsys.readouterr().out
-        assert "**Expected value**" in slash_out
+        assert "**Erwartungswert**" in slash_out
         assert "- **Hängt zusammen:**" in slash_out
 
 
@@ -279,15 +279,15 @@ def test_around_error_prints_nothing_and_logs_one_line(
 
 
 @pytest.mark.full_repo
-def test_four_lines_match_prototype_on_real_repo_de_labels(
+def test_four_lines_match_prototype_on_real_repo_de_first_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Checked-in real-repo parity: four lines match `replies.py . lines Backpropagation --open unit-aml-l09 --lang de --labels`."""
+    """Checked-in real-repo parity: four lines match `replies.py . lines Backpropagation --open unit-aml-l09 --lang de`."""
     if not PROTOTYPE_REPLIES.is_file():
         pytest.skip(f"prototype replies missing: {PROTOTYPE_REPLIES}")
     proto = subprocess.run(
         [sys.executable, "-B", str(PROTOTYPE_REPLIES), str(REPO_ROOT),
-         "lines", "Backpropagation", "--open", "unit-aml-l09", "--lang", "de", "--labels"],
+         "lines", "Backpropagation", "--open", "unit-aml-l09", "--lang", "de"],
         capture_output=True, text=True, check=True,
     )
     expected_lines = proto.stdout.rsplit("\n\n-- ", 1)[0].strip()

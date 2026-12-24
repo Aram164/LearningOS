@@ -42,7 +42,7 @@ from learning_os.derive.projection.atlas import (
 )
 from learning_os.derive.projection.canvas import CANVAS_EDGE_COLORS, concept_depths
 from learning_os.derive.projection.common import json_header as _json_header
-from learning_os.derive.projection.concepts import PREREQ_TYPES
+from learning_os.derive.projection.concepts import LECTURE_MAP_TYPES, PREREQ_TYPES
 from learning_os.domain.relations import RelationRow, enriched_relation, is_active
 from learning_os.domain.snapshot import Note, Repo, Unit
 from learning_os.domain.vocabulary import DOMAIN_ID_RE
@@ -844,7 +844,7 @@ def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
         rows = [{"from": nid, "type": "builds-on", "to": base}
                 for nid, n in zip(ids, items, strict=True)
                 for base in _str_list(n.get("builds_on")) if base in ids]
-        depths = concept_depths(rows, set(ids))
+        depths = concept_depths(rows, set(ids), relation_types=LECTURE_MAP_TYPES)
         layers: dict[int, list[tuple[str, Mapping[str, object]]]] = {}
         for nid, n in zip(ids, items, strict=True):
             layers.setdefault(depths.get(nid, 0), []).append((nid, n))

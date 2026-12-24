@@ -65,20 +65,29 @@ def canvas_edge(a: str, b: str, t: str) -> dict:
     }
 
 
-def concept_depths(relations: Sequence[Mapping[str, object]], involved: set[str]) -> dict[str, int]:
-    """Longest-prerequisite-path depth over requires/builds-on edges (the same
-    edge set as the Mermaid concept map). Cycles fall back to depth 0.
+def concept_depths(
+    relations: Sequence[Mapping[str, object]],
+    involved: set[str],
+    *,
+    relation_types: Sequence[str] = PREREQ_TYPES,
+) -> dict[str, int]:
+    """Longest-prerequisite-path depth over the given prerequisite edge types.
+
+    Concept canvases use the strict concept prerequisite list (`requires`
+    only); lecture knowledge maps pass their own `builds-on` list so their
+    sequencing lines keep their depth layout. Cycles fall back to depth 0.
 
     Iterative explicit-stack traversal: identical results and cycle fallback to
     recursive post-order DFS without Python recursion limits or O(D^2) frozenset
     allocations on deep prerequisite chains.
     """
+    prereq_types = set(relation_types)
     prereqs: dict[str, list[str]] = {c: [] for c in involved}
     seen_edges: set[tuple[str, str]] = set()
     for r in relations:
         if not is_active(r):
             continue
-        if r.get("type") in PREREQ_TYPES:
+        if r.get("type") in prereq_types:
             a, b = str(r.get("from")), str(r.get("to"))
             if a in involved and b in involved and (a, b) not in seen_edges:
                 seen_edges.add((a, b))

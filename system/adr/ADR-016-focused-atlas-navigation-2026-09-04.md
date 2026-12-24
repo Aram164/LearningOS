@@ -13,6 +13,11 @@ projection is Core's, the rendering is the UI's).
 > available. The standard decision 9 set for such a capability — its own Core
 > command, evidence requirements, preview and receipt — is retained and becomes
 > the acceptance condition. Decisions 1-8 and 10 all remain in force.
+>
+> **Amended by ADR-032 (2026-12-24):** decision 4 now makes only `requires`
+> the strict prerequisite kind and the only kind whose cycle is an error;
+> `builds-on` remains a valid legacy semantic kind for old rows and may cycle
+> (decision 2's strict layer is read as `requires` alone).
 
 ## Context
 

@@ -148,7 +148,7 @@ def render_answer_around(
         open_unit=open_unit,
         worth=around.worth if around is not None else None,
         lang=lang,
-        first_names=False,
+        first_names=True,
     )
     target_key = str(view["key"])
     already_lines = set((shown or {}).get("lines") or ())
@@ -200,7 +200,7 @@ def render_last_topic_lines(
             point=point,
             open_unit=open_unit,
             lang=lang,
-            first_names=False,
+            first_names=True,
         )
         return render_four_lines(view)
     if target_key not in surroundings.concepts:
@@ -210,6 +210,6 @@ def render_last_topic_lines(
         cid=target_key,
         open_unit=open_unit,
         lang=lang,
-        first_names=False,
+        first_names=True,
     )
     return render_four_lines(view)

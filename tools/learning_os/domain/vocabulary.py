@@ -47,28 +47,29 @@ RELATION_TYPES = {
 # statement of relation semantics (mirrored in the concept-relations schema
 # description); tools that reason over the graph must follow it.
 #   requires        from needs to as a hard prerequisite (learn `to` first)
-#   builds-on       from extends/depends on to (softer prerequisite than requires)
-#   derives         from is derived/obtained from to
+#   builds-on       valid legacy kind: from builds on to, not a strict prerequisite
+#   derives         from yields to (to follows from from)
 #   generalizes     from is the more general case; to is the special case
 #   contrasts-with  symmetric: from and to are usefully compared/opposed
 #   equivalent-to   symmetric: from and to denote the same idea in different guises
 #   applies-in      from is applied within the context/domain to
 #   motivates       from provides the motivation for to
-# `requires` and `builds-on` are the only prerequisite edges (they define study
-# order — see tools/learning_os/derive/projection.py PREREQ_TYPES). The remaining six are
-# context, never prerequisites. `contrasts-with` and `equivalent-to` are
+# Only `requires` defines study order (ADR-016 decision 4 as amended by ADR-032;
+# see tools/learning_os/derive/projection/concepts.py PREREQ_TYPES). `builds-on`
+# remains a valid authored kind for old rows but is not a prerequisite and may
+# cycle; the other six are context too. `contrasts-with` and `equivalent-to` are
 # symmetric in meaning; the others are directional.
 RELATION_SEMANTICS = {
     "requires": "from needs to as a hard prerequisite",
-    "builds-on": "from extends/depends on to (soft prerequisite)",
-    "derives": "from is derived from to",
+    "builds-on": "from builds on to (legacy broader kind, not a strict prerequisite)",
+    "derives": "from yields to",
     "generalizes": "from is the general case, to the special case",
     "contrasts-with": "symmetric: usefully compared/opposed",
     "equivalent-to": "symmetric: same idea, different guise",
     "applies-in": "from is applied within the context/domain to",
     "motivates": "from provides the motivation for to",
 }
-PREREQUISITE_RELATIONS = ("requires", "builds-on")
+PREREQUISITE_RELATIONS = ("requires",)
 SYMMETRIC_RELATIONS = ("contrasts-with", "equivalent-to")
 
 NOTE_ROLES = {

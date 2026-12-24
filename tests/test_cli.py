@@ -267,6 +267,11 @@ def test_health_carries_adoption_section(mini_repo):
 
 # ---------------------------------------------------------- concept canvas
 def test_concept_canvas_is_valid_json_canvas(mini_repo):
+    f = mini_repo / "knowledge" / "concept-relations.yaml"
+    f.write_text(yaml.safe_dump({"relations": [
+        {"from": "concept-variance", "type": "requires",
+         "to": "concept-expected-value"},
+    ]}))
     outputs = generate_all(load_repo(mini_repo), generated_at="T1")
     data = json.loads(outputs["concept-canvas.canvas"])
     assert "_generated" in data
@@ -275,17 +280,17 @@ def test_concept_canvas_is_valid_json_canvas(mini_repo):
     for n in data["nodes"]:
         assert {"id", "type", "text", "x", "y", "width", "height"} <= set(n)
     # Study order, not the canonical sentence (ADR-016 decision 3). The
-    # relation reads "variance builds on expected value"; the arrow has to point
-    # at what you learn second.
+    # strict relation reads "variance requires expected value"; the arrow has to
+    # point at what you learn second.
     [edge] = data["edges"]
     assert edge["fromNode"] == "concept-expected-value"
     assert edge["fromSide"] == "right"
     assert edge["toNode"] == "concept-variance"
     assert edge["toSide"] == "left"
-    assert edge["label"] == "prerequisite for (builds-on)"
+    assert edge["label"] == "prerequisite for (requires)"
     # Identity is canonical and unchanged, so this is a direction fix rather
     # than a rewrite of every edge in the file.
-    assert edge["id"] == "concept-variance--builds-on--concept-expected-value"
+    assert edge["id"] == "concept-variance--requires--concept-expected-value"
     # prerequisite-depth layout: the dependent sits one layer right of its prereq
     xs = {n["id"]: n["x"] for n in data["nodes"]}
     assert xs["concept-variance"] > xs["concept-expected-value"]
@@ -317,12 +322,17 @@ def test_a_semantic_canvas_edge_keeps_its_canonical_direction(mini_repo):
 def test_the_canvas_and_the_mermaid_map_agree_on_study_direction(mini_repo):
     """Both are generated from one relation set. A test that asserts one and
     not the other proves nothing — and until 2026-09-04 they disagreed."""
+    f = mini_repo / "knowledge" / "concept-relations.yaml"
+    f.write_text(yaml.safe_dump({"relations": [
+        {"from": "concept-variance", "type": "requires",
+         "to": "concept-expected-value"},
+    ]}))
     outputs = generate_all(load_repo(mini_repo), generated_at="T1")
     [edge] = json.loads(outputs["concept-canvas.canvas"])["edges"]
     concept_map = outputs["concept-map.md"]
 
-    # The map says so in its own header, and draws `requires` solid and
-    # `builds-on` dotted. Either way the prerequisite is on the left.
+    # The map says so in its own header, and draws the strict `requires` edge
+    # solid with the prerequisite on the left.
     assert "Arrows point from prerequisite to dependent" in concept_map
     [arrow] = [ln for ln in concept_map.splitlines()
                if "-->" in ln or "-.->" in ln]

@@ -1140,6 +1140,18 @@ documents:
 
   # ---- decisions -----------------------------------------------------------
 
+  - path: system/procedures/link-a-course.md
+    audience: operator
+    applies_to: []
+    class: procedure
+    status: current
+    authority: binding
+    owner: workflows
+    summary: >-
+      Link a new course after Step 2: start/process lectures, file lecture-point
+      topics and loose/strict connections by FILING, read the coverage count and
+      second-reading sheet, and use book-partner suggestions without storing them.
+
   - path: system/adr/ADR-001-external-review-2026-07-17.md
     audience: developer
     applies_to: []
@@ -1511,6 +1523,22 @@ documents:
       incomplete head without refusing old notes, and leaves existing notes
       un-rebuilt.
     amends: []
+
+  - path: system/adr/ADR-032-only-requires-means-must-know-first-2026-12-24.md
+    audience: both
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Only `requires` defines study order and "must know first"; `builds-on`
+      stays a valid legacy semantic kind and may cycle; `derives` is "from
+      yields to"; lecture-map builds_on sequencing keeps its own list; app and
+      Core vocabulary are compared by a parity check. Amends ADR-016
+      decision 4.
+    amends:
+      - system/adr/ADR-016-focused-atlas-navigation-2026-09-04.md
 
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
