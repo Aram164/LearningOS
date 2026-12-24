@@ -151,6 +151,11 @@ cases:
     transport: cli
     request: {note: {id: 5, title: "Numeric id", path: "knowledge/notes/mathematics/note-5.md"}, body_file: "work/inbox/note-drop.md"}
     expect: {site: note.create.id-not-string}
+  - id: bad-head
+    kind: refusal
+    transport: cli
+    request: {note: {id: note-scenario-bad-head, title: "Bad head", path: "knowledge/notes/mathematics/note-scenario-bad-head.md", head: {shows: "x", bogus: 1}}, body_file: "work/inbox/note-drop.md"}
+    expect: {site: note.create.bad-head}
   - id: role-not-string
     kind: refusal
     transport: cli
