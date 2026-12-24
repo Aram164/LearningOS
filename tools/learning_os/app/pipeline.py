@@ -395,6 +395,8 @@ def _execute_cli(root: Path, operation: str, entry: Operation, args) -> Outcome:
 def _render_cli_error(error: dict, args) -> str:
     if getattr(args, "json", False):
         return json.dumps({"error": error}, ensure_ascii=False, **_json_layout()) + "\n"
+    if getattr(args, "reply", None) in ("text", "chat"):
+        return f"{error['message']}\n"
     lines = [f"los: {error['code']}: {error['message']}"]
     details = error.get("details") or {}
     for suggestion in details.get("suggestions", []):

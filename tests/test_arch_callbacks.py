@@ -299,22 +299,23 @@ def _callback_location(funcs: dict[str, list], rel: str, tree: ast.Module,
     if not isinstance(value, ast.Name):
         return rel, _resolve_callback(funcs, rel, kind, value, lineno), funcs
     bindings: list[ast.alias] = []
+    owner_module: str | None = None
     for node in tree.body:
         if not isinstance(node, ast.ImportFrom):
             continue
-        if node.level != 0 or node.module != (
-                "learning_os.app.handlers._shared"):
+        if node.level != 0 or node.module not in imports:
             continue
         for alias in node.names:
             if (alias.asname or alias.name) == value.id:
                 bindings.append(alias)
-    if not bindings:
+                owner_module = node.module
+    if not bindings or owner_module is None:
         return rel, _resolve_callback(funcs, rel, kind, value, lineno), funcs
     if len(bindings) != 1 or funcs.get(value.id):
         raise AssertionError(
             f"A18 {rel}:{lineno}: {value.id} has a conflicting or "
             f"ambiguous shared binding — {FIX}")
-    owner = imports.get("learning_os.app.handlers._shared")
+    owner = imports.get(owner_module)
     if owner is None:
         raise AssertionError(
             f"A18 {rel}:{lineno}: {value.id} resolves to 0 defs — {FIX}")
@@ -338,7 +339,13 @@ def _renderers() -> list[tuple[str, str, str, str, ast.AST, dict]]:
     shared_path = HANDLERS_DIR / "_shared.py"
     shared_rel = shared_path.relative_to(ROOT).as_posix()
     shared_tree = ast.parse(shared_path.read_text(encoding="utf-8"))
-    imports = {"learning_os.app.handlers._shared": (shared_rel, shared_tree)}
+    replies_path = ROOT / "tools" / "learning_os" / "app" / "study_replies.py"
+    replies_rel = replies_path.relative_to(ROOT).as_posix()
+    replies_tree = ast.parse(replies_path.read_text(encoding="utf-8"))
+    imports = {
+        "learning_os.app.handlers._shared": (shared_rel, shared_tree),
+        "learning_os.app.study_replies": (replies_rel, replies_tree),
+    }
     found = []
     for name, operations in sorted(_serving_modules().items()):
         path = HANDLERS_DIR / name

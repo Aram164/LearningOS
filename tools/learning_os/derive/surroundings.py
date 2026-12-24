@@ -1,0 +1,761 @@
+"""Surrounding context for topics and lectures (places, relations, exercises, steps).
+
+Computes plain JSON-safe view dicts over loaded canonical state so CLI replies,
+the chat helper, and later the Obsidian UI read one shared truth without coupling
+to any renderer or output format.
+"""
+
+from __future__ import annotations
+
+import collections
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+from learning_os.domain.material_refs import unit_routes
+from learning_os.domain.practice import PracticeItem, extract_items
+from learning_os.domain.snapshot import Note, Repo
+from learning_os.domain.topic_names import (
+    ANGLES,
+    KIND,
+    OTHER,
+    TopicNameIndex,
+    build_topic_index,
+    cut,
+    find,
+    fold,
+    named_lecture,
+    names,
+    names_topic,
+    nearest,
+    unit_name,
+)
+
+WHO: dict[str, str] = {
+    "operator-drafted": "agent",
+    "user": "yours",
+    "mixed": "yours and agent",
+    "external": "someone else",
+}
+
+_PAGE_NUM_RE = re.compile(r"(?:pp?\.|slides?|pages?)\s*(\d+)", re.I)
+_PAGE_RANGE_RE = re.compile(r"(?:pp?\.|slides?|pages?)\s*(\d+)\s*[-–]\s*(\d+)", re.I)
+_PATH_PREFIX_RE = re.compile(r"^(?:[\w.\- ]+/)+")
+
+
+def _as_data(item: object) -> dict[str, object]:
+    data = getattr(item, "data", None)
+    if isinstance(data, dict):
+        return data
+    if isinstance(item, dict):
+        return item
+    return {}
+
+
+def _str_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [x for x in raw if isinstance(x, str)]
+
+
+def pages(loc: str | None) -> int:
+    """Span length heuristic in pages for place ordering."""
+    text = loc or ""
+    rng = _PAGE_RANGE_RE.search(text)
+    if rng:
+        return int(rng.group(2)) - int(rng.group(1)) + 1
+    nums = _PAGE_NUM_RE.findall(text)
+    return 1 if nums else 999
+
+
+def where(route: Mapping[str, object]) -> str:
+    """Short locator display with leading folder prefixes stripped."""
+    loc = " ".join(str(route.get("locator") or "").split())
+    return cut(_PATH_PREFIX_RE.sub("", loc), 70)
+
+
+def task_line(prompt: str, label: str) -> str:
+    """Prompt-safe one-line summary of an exercise item (never solutions)."""
+    first_para = prompt.split("\n\n")[0]
+    cleaned = re.sub(r"[*_`#>]", "", first_para).replace(label + ".", "", 1)
+    return cut(cleaned, 90)
+
+
+def _task_sort_key(item: PracticeItem) -> tuple[str, int]:
+    digits = re.sub(r"\D", "", item.label)
+    return re.sub(r"\d", "", item.label), int(digits) if digits else 0
+
+
+@dataclass
+class Surroundings:
+    """Shared indexed view over one immutable repository snapshot."""
+
+    repo: Repo
+    concepts: dict[str, dict[str, object]]
+    index: TopicNameIndex
+    units: dict[str, dict[str, object]]
+    places: dict[str, dict[str, object]]
+    unit_places: dict[str, list[str]]
+    steps: dict[str, list[dict[str, object]]]
+    points: dict[str, list[dict[str, object]]]
+    module_order: dict[str, tuple[str, int]]
+    prepare: set[str]
+    steps_of: dict[str, list[tuple[str, dict[str, object]]]]
+    place_text: dict[str, str]
+    tasks: dict[str, tuple[Note, list[PracticeItem]]]
+    _named_cache: dict[str, set[str]] = field(default_factory=dict)
+
+
+def build_surroundings(repo: Repo) -> Surroundings:
+    """Construct indexed lookup structures from a loaded ``Repo``."""
+    concepts: dict[str, dict[str, object]] = {
+        cid: dict(cdata) for cid, cdata in repo.concepts.items() if not cdata.get("deprecated")
+    }
+    index = build_topic_index(concepts)
+    units: dict[str, dict[str, object]] = {uid: dict(u.data) for uid, u in repo.units.items()}
+    maps = getattr(repo, "source_maps", None)
+    if not isinstance(maps, Mapping):
+        maps = getattr(repo, "module_source_maps", {})
+    places: dict[str, dict[str, object]] = {}
+    unit_places: dict[str, list[str]] = collections.defaultdict(list)
+    for uid, u in repo.units.items():
+        sm = maps.get(u.module_id) if isinstance(maps, Mapping) else None
+        if sm is None:
+            continue
+        for route in unit_routes(_as_data(sm), u.module_id, uid):
+            rid = str(route["id"])
+            places[rid] = {**route, "unit": uid}
+            unit_places[uid].append(rid)
+
+    steps: dict[str, list[dict[str, object]]] = collections.defaultdict(list)
+    for sm in repo.study_maps.values():
+        data = _as_data(sm)
+        raw_uid = data.get("unit_id")
+        if not isinstance(raw_uid, str):
+            continue
+        raw_stages = data.get("stages")
+        steps[raw_uid] = [
+            stage
+            for stage in (raw_stages if isinstance(raw_stages, list) else [])
+            if isinstance(stage, dict)
+        ]
+
+    points: dict[str, list[dict[str, object]]] = {}
+    for uid, unit in units.items():
+        kmap = unit.get("knowledge_map")
+        raw_nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else []
+        points[uid] = [node for node in (raw_nodes or []) if isinstance(node, dict)]
+
+    module_order: dict[str, tuple[str, int]] = {}
+    for uid, unit in units.items():
+        raw_order = unit.get("order")
+        order_val = raw_order if isinstance(raw_order, int) else 0
+        module_order[uid] = (str(unit.get("module_id") or ""), order_val)
+
+    teaching = {
+        unit.get("module_id") for unit in units.values() if unit.get("kind") in ("lecture", "topic")
+    }
+    prepare = {
+        uid
+        for uid, unit in units.items()
+        if unit.get("kind") == "exam-block" and unit.get("module_id") in teaching
+    }
+
+    steps_of: dict[str, list[tuple[str, dict[str, object]]]] = collections.defaultdict(list)
+    for uid in units:
+        for stage in steps.get(uid, []):
+            for cid in _str_list(stage.get("concepts")):
+                steps_of[cid].append((uid, stage))
+
+    place_text: dict[str, str] = {
+        rid: " ".join(str(r.get(k) or "") for k in ("title", "angle", "angle_detail"))
+        for rid, r in places.items()
+    }
+
+    tasks: dict[str, tuple[Note, list[PracticeItem]]] = {}
+    for nid, note in repo.notes.items():
+        if note.meta.get("state") == "deprecated":
+            continue
+        role = note.meta.get("role")
+        if role in ("exercise-bank", "mock-exam"):
+            extracted = extract_items(nid, str(role), note.body).items
+            tasks[nid] = (note, sorted(extracted, key=_task_sort_key))
+
+    return Surroundings(
+        repo=repo,
+        concepts=concepts,
+        index=index,
+        units=units,
+        places=places,
+        unit_places=dict(unit_places),
+        steps=dict(steps),
+        points=points,
+        module_order=module_order,
+        prepare=prepare,
+        steps_of=dict(steps_of),
+        place_text=place_text,
+        tasks=tasks,
+    )
+
+
+def _step_places(s: Surroundings, stage: Mapping[str, object]) -> list[str]:
+    out: list[str] = []
+    raw_resources = stage.get("resources")
+    for res in raw_resources if isinstance(raw_resources, list) else []:
+        if not isinstance(res, dict):
+            continue
+        rid = res.get("route_id")
+        if rid is None and isinstance(res.get("material_ref"), dict):
+            rid = res["material_ref"].get("route_id")
+        if isinstance(rid, str) and rid in s.places:
+            out.append(rid)
+    return out
+
+
+def linked_points(s: Surroundings, cid: str) -> list[tuple[str, str, bool, str | None]]:
+    """Return ``(unit_id, point_title, certain, point_id)`` tuples for ``cid``."""
+    out: list[tuple[str, str, bool, str | None]] = []
+    for uid in s.units:
+        if uid in s.prepare:
+            continue
+        unit_pts = s.points.get(uid, [])
+        for node in unit_pts:
+            if cid in _str_list(node.get("concept_ids")):
+                out.append((uid, str(node["title"]), True, str(node["id"])))
+        done = {fold(title) for u2, title, _, _ in out if u2 == uid}
+        for stage in s.steps.get(uid, []):
+            if cid not in _str_list(stage.get("concepts")):
+                continue
+            st_title = str(stage.get("title") or "")
+            hit = next(
+                (n for n in unit_pts if fold(str(n.get("title") or "")) == fold(st_title)),
+                None,
+            )
+            if (
+                hit is not None
+                and hit.get("concept_ids") is None
+                and fold(str(hit.get("title") or "")) not in done
+            ):
+                out.append((uid, str(hit["title"]), False, str(hit["id"])))
+            elif hit is None:
+                out.append((uid, st_title, False, None))
+    return out
+
+
+def named_places(s: Surroundings, cid: str) -> set[str]:
+    """Return route IDs whose metadata text explicitly names ``cid``."""
+    if cid not in s._named_cache:
+        there = {uid for uid, *_ in linked_points(s, cid)}
+        pats = s.index.patterns.get(cid, ())
+        s._named_cache[cid] = {
+            rid
+            for rid, text in s.place_text.items()
+            if names_topic(pats, text, taught=(s.places[rid]["unit"] in there))
+        }
+    return s._named_cache[cid]
+
+
+def place_rows(
+    s: Surroundings, cid: str, open_unit: str | None
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Return sorted ``(direct_places, indirect_places)`` for ``cid``."""
+    links = linked_points(s, cid)
+    sure = {pid for _, _, ok, pid in links if ok and pid}
+    maybe = {pid for _, _, ok, pid in links if not ok and pid}
+    teaches = {uid for uid, *_ in links}
+    cls: dict[str, int] = {}
+    for rid in named_places(s, cid):
+        cls[rid] = 0 if s.places[rid]["unit"] in teaches else 2
+    for rid, route in s.places.items():
+        covers = set(_str_list(route.get("covers")))
+        if covers & sure:
+            cls[rid] = 0
+        elif covers & maybe:
+            cls[rid] = min(cls.get(rid, 1), 1)
+
+    def sort_key(rid: str) -> tuple[bool, int, bool, int, str]:
+        route = s.places[rid]
+        span = pages(str(route.get("locator") or "") if route.get("locator") else None)
+        return (route["unit"] != open_unit, cls[rid], span >= 999, span, rid)
+
+    indirect = {
+        rid for _, stage in s.steps_of.get(cid, []) for rid in _step_places(s, stage)
+    } - set(cls)
+    return (
+        [s.places[rid] for rid in sorted(cls, key=sort_key)],
+        [s.places[rid] for rid in sorted(indirect)],
+    )
+
+
+def banks_of(s: Surroundings, uid: str) -> list[str]:
+    """Return linked exercise banks / mock exams owned by ``uid``."""
+    unit = s.units.get(uid) or {}
+    artifacts = unit.get("artifacts")
+    art = artifacts if isinstance(artifacts, Mapping) else {}
+    other = art.get("other")
+    raw: list[object] = [
+        art.get("exercise_bank"),
+        art.get("mock_exam"),
+        *(other if isinstance(other, list) else []),
+    ]
+    return [nid for nid in dict.fromkeys(x for x in raw if isinstance(x, str)) if nid in s.tasks]
+
+
+def own_slides(s: Surroundings, uid: str) -> str:
+    """Return display text for the unit's own primary source."""
+    unit = s.units.get(uid) or {}
+    raw_rows = unit.get("scope_sources")
+    rows = raw_rows if isinstance(raw_rows, list) else []
+    for kind in ("slides", "brief", "reference"):
+        got = [
+            " ".join(str(r.get("locator") or "").split())
+            for r in rows
+            if isinstance(r, Mapping) and r.get("authority") == kind and r.get("locator")
+        ]
+        if got:
+            return cut(_PATH_PREFIX_RE.sub("", got[0]), 90)
+    return "none recorded"
+
+
+def tasks_naming(s: Surroundings, cid: str) -> list[tuple[str, list[str], str]]:
+    """Return ``(note_title, item_labels, note_id)`` for tasks naming ``cid``."""
+    out: list[tuple[str, list[str], str]] = []
+    there = {bid for uid, *_ in linked_points(s, cid) for bid in banks_of(s, uid)}
+    pats = s.index.patterns.get(cid, ())
+    for nid, (note, items) in sorted(s.tasks.items()):
+        hits = [
+            item.label for item in items if names_topic(pats, item.prompt, taught=(nid in there))
+        ]
+        if len(items) == 1 and cid in _str_list(note.meta.get("concepts")):
+            hits = [items[0].label]
+        if hits:
+            out.append((str(note.meta["title"]), hits, nid))
+    return out
+
+
+def relations(
+    s: Surroundings, cid: str, open_unit: str | None
+) -> list[tuple[str, str, object, object]]:
+    """Return sorted active relation tuples ``(phrase, other_label, context, origin)``."""
+    near = {
+        c for stage in s.steps.get(open_unit or "", []) for c in _str_list(stage.get("concepts"))
+    }
+    rows: list[tuple[int, bool, str, str, str, object, object]] = []
+    for rel in s.repo.relations:
+        if rel.get("status", "active") in ("retracted", "vetoed"):
+            continue
+        if cid not in (rel.get("from"), rel.get("to")):
+            continue
+        is_from = rel.get("from") == cid
+        other_obj = rel.get("to") if is_from else rel.get("from")
+        if not isinstance(other_obj, str) or other_obj not in s.concepts:
+            continue
+        rel_type = str(rel.get("type") or "")
+        from_phrase, to_phrase, rank = KIND[rel_type]
+        other_label = str(s.concepts[other_obj]["label"])
+        rows.append(
+            (
+                rank,
+                other_obj not in near,
+                fold(other_label),
+                from_phrase if is_from else to_phrase,
+                other_label,
+                rel.get("context"),
+                rel.get("origin"),
+            )
+        )
+    rows.sort(
+        key=lambda row: (
+            row[0],
+            row[1],
+            row[2],
+            row[3],
+            row[4],
+            str(row[5] or ""),
+            str(row[6] or ""),
+        )
+    )
+    return [(row[3], row[4], row[5], row[6]) for row in rows]
+
+
+def where_you_are(s: Surroundings, uid: str) -> dict[str, object]:
+    """Return plain status facts about marked steps in ``uid``."""
+    stages = s.steps.get(uid, [])
+    cur = next(
+        (
+            (idx, st)
+            for idx, st in enumerate(stages, 1)
+            if st.get("status") in ("in-progress", "active")
+        ),
+        None,
+    )
+    done = sum(1 for st in stages if st.get("status") in ("done", "completed"))
+    if cur is not None:
+        return {
+            "state": "active",
+            "active_step": cur[0],
+            "total_steps": len(stages),
+            "title": str(cur[1].get("title") or ""),
+            "done_count": done,
+        }
+    return {
+        "state": "done" if done else "none",
+        "active_step": None,
+        "total_steps": len(stages),
+        "title": None,
+        "done_count": done,
+    }
+
+
+def topic_view(
+    s: Surroundings,
+    cid: str,
+    *,
+    open_unit: str | None = None,
+    word: str | None = None,
+) -> dict[str, object]:
+    """Build plain JSON-safe view data for a topic."""
+    label, first, _ = names(s.concepts[cid])
+    concept = s.concepts[cid]
+    by: collections.OrderedDict[str, list[dict[str, object]]] = collections.OrderedDict()
+    sorted_links = sorted(
+        linked_points(s, cid),
+        key=lambda row: (row[0] != open_unit, s.module_order[row[0]]),
+    )
+    for uid, title, ok, _ in sorted_links:
+        by.setdefault(uid, []).append({"title": title, "certain": ok})
+
+    taught_in = [
+        {
+            "unit_id": uid,
+            "unit_name": unit_name(s.units[uid]["title"]),
+            "open_now": uid == open_unit,
+            "points": pts,
+        }
+        for uid, pts in by.items()
+    ]
+
+    rels = [
+        {
+            "phrase": phrase,
+            "other": other,
+            "reason": str(why) if why is not None else None,
+            "origin": str(origin) if origin is not None else None,
+            "is_guess": origin == "aram" and str(why).startswith("Guess"),
+        }
+        for phrase, other, why, origin in relations(s, cid, open_unit)
+    ]
+
+    direct, indirect = place_rows(s, cid, open_unit)
+    direct_rows = [
+        {
+            "id": str(r["id"]),
+            "depth": r.get("depth"),
+            "title": str(r.get("title") or ""),
+            "where": where(r),
+            "angle": str(r.get("angle") or "") if r.get("angle") is not None else None,
+        }
+        for r in direct
+    ]
+    direct_counts = collections.Counter(r.get("depth") for r in direct)
+    indirect_counts = collections.Counter(r.get("depth") for r in indirect)
+    missing_angles = [a for a in ANGLES if not direct_counts[a] and not indirect_counts[a]]
+    unassessed = int(direct_counts["unassessed"] + indirect_counts["unassessed"])
+    indirect_by_angle = [
+        {"angle": a, "count": int(indirect_counts[a])}
+        for a in (*ANGLES, *OTHER)
+        if indirect_counts[a]
+    ]
+
+    open_unit_data = s.units.get(open_unit or "") or {}
+    artifacts = open_unit_data.get("artifacts")
+    own_notes: set[str] = set()
+    if isinstance(artifacts, Mapping):
+        for val in artifacts.values():
+            if isinstance(val, list):
+                own_notes.update(x for x in val if isinstance(x, str))
+            elif isinstance(val, str):
+                own_notes.add(val)
+
+    def _note_sort_key(
+        entry: tuple[str, Note],
+    ) -> tuple[bool, bool, bool, str]:
+        nid, note = entry
+        cids = _str_list(note.meta.get("concepts"))
+        first_cid = cids[0] if cids else None
+        return (
+            nid not in own_notes,
+            note.meta.get("role") == "crosswalk",
+            first_cid != cid,
+            nid,
+        )
+
+    ordered_notes = sorted(s.repo.notes.items(), key=_note_sort_key)
+    notes_rows = [
+        {
+            "title": str(note.meta["title"]),
+            "authorship": WHO.get(str(note.meta.get("authorship") or ""), "?"),
+            "id": nid,
+        }
+        for nid, note in ordered_notes
+        if cid in _str_list(note.meta.get("concepts"))
+        and note.meta.get("role") not in ("exercise-bank", "mock-exam")
+        and note.meta.get("state") != "deprecated"
+    ]
+
+    exercises = [
+        {"title": title, "labels": labels, "id": nid} for title, labels, nid in tasks_naming(s, cid)
+    ]
+
+    meaning_val = concept.get("description")
+    return {
+        "kind": "topic",
+        "id": cid,
+        "label": label,
+        "first": first,
+        "word": word,
+        "meaning": str(meaning_val) if meaning_val is not None else None,
+        "taught_in": taught_in,
+        "connections": rels,
+        "direct_places": direct_rows,
+        "missing_angles": missing_angles,
+        "unassessed_count": unassessed,
+        "indirect_count": len(indirect),
+        "indirect_by_angle": indirect_by_angle,
+        "notes": notes_rows,
+        "exercises": exercises,
+        "practice_place_count": int(direct_counts["practice"]),
+    }
+
+
+def lecture_view(s: Surroundings, uid: str) -> dict[str, object]:
+    """Build plain JSON-safe view data for a lecture unit."""
+    unit = s.units[uid]
+    up_ids = s.unit_places.get(uid, [])
+    pt_rows: list[dict[str, object]] = []
+    for node in s.points.get(uid, []):
+        raw_ids = node.get("concept_ids")
+        explicit_empty = raw_ids == []
+        mark = ""
+        if raw_ids is None:
+            node_title = str(node.get("title") or "")
+            stage = next(
+                (
+                    st
+                    for st in s.steps.get(uid, [])
+                    if fold(str(st.get("title") or "")) == fold(node_title)
+                ),
+                None,
+            )
+            ids = _str_list(stage.get("concepts")) if stage is not None else []
+            mark = "?"
+        else:
+            ids = _str_list(raw_ids)
+        topic_labels = [f"{s.concepts[cid]['label']}{mark}" for cid in ids[:3] if cid in s.concepts]
+        nid = str(node["id"])
+        cnt = collections.Counter(
+            s.places[rid].get("depth")
+            for rid in up_ids
+            if nid in _str_list(s.places[rid].get("covers"))
+        )
+        pt_rows.append(
+            {
+                "title": str(node["title"]),
+                "topics": topic_labels,
+                "explicit_empty": explicit_empty,
+                "counts": [int(cnt[a]) for a in ANGLES],
+            }
+        )
+
+    banks = [
+        {
+            "title": str(s.tasks[bid][0].meta["title"]),
+            "id": bid,
+            "task_count": len(s.tasks[bid][1]),
+        }
+        for bid in banks_of(s, uid)
+    ]
+    practice_places = sum(1 for rid in up_ids if s.places[rid].get("depth") == "practice")
+    return {
+        "kind": "lecture",
+        "id": uid,
+        "title": str(unit["title"]),
+        "unit_name": unit_name(unit["title"]),
+        "own_slides": own_slides(s, uid),
+        "points": pt_rows,
+        "banks": banks,
+        "practice_places": practice_places,
+        "where_you_are": where_you_are(s, uid),
+    }
+
+
+def practice_view(s: Surroundings, cid: str, *, open_unit: str | None = None) -> dict[str, object]:
+    """Build plain JSON-safe view data for exercises on a topic."""
+    label = names(s.concepts[cid])[0]
+    named = tasks_naming(s, cid)
+    here = set(banks_of(s, open_unit)) if open_unit else set()
+    named.sort(key=lambda row: (row[2] not in here, row[2]))
+
+    named_blocks: list[dict[str, object]] = []
+    for title, labels, nid in named:
+        by_label = {item.label: item for item in s.tasks[nid][1]}
+        named_blocks.append(
+            {
+                "title": title,
+                "id": nid,
+                "items": [
+                    {
+                        "label": lab,
+                        "line": task_line(by_label[lab].prompt, lab),
+                    }
+                    for lab in labels
+                ],
+            }
+        )
+
+    direct, _ = place_rows(s, cid, open_unit)
+    pr_places = [
+        {
+            "id": str(r["id"]),
+            "title": str(r.get("title") or ""),
+            "where": where(r),
+            "angle": str(r.get("angle") or "") if r.get("angle") is not None else None,
+        }
+        for r in direct
+        if r.get("depth") == "practice"
+    ]
+
+    teach = list(collections.OrderedDict.fromkeys(u for u, *_ in linked_points(s, cid)))
+    rest_items: list[dict[str, object]] = []
+    if open_unit in teach and open_unit is not None:
+        matched_pairs = {(row[2], lab) for row in named for lab in row[1]}
+        for bid in banks_of(s, open_unit):
+            note, items = s.tasks[bid]
+            if note.meta.get("role") != "exercise-bank":
+                continue
+            for item in items:
+                if (bid, item.label) not in matched_pairs:
+                    rest_items.append(
+                        {
+                            "note_id": bid,
+                            "label": item.label,
+                            "line": task_line(item.prompt, item.label),
+                        }
+                    )
+
+    others = []
+    for uid in teach:
+        if uid == open_unit:
+            continue
+        cnt = sum(len(s.tasks[bid][1]) for bid in banks_of(s, uid))
+        if cnt:
+            others.append(
+                {
+                    "unit_id": uid,
+                    "unit_name": unit_name(s.units[uid]["title"]),
+                    "count": cnt,
+                }
+            )
+
+    whole = [
+        {"title": str(note.meta["title"]), "id": nid}
+        for nid, (note, items) in sorted(s.tasks.items())
+        if not items and cid in _str_list(note.meta.get("concepts"))
+    ]
+    return {
+        "kind": "practice_topic",
+        "id": cid,
+        "label": label,
+        "named": named_blocks,
+        "practice_places": pr_places,
+        "open_lecture_rest": rest_items,
+        "other_lectures": others,
+        "whole": whole,
+    }
+
+
+def practice_lecture_view(s: Surroundings, uid: str, *, most: int = 40) -> dict[str, object]:
+    """Build plain JSON-safe view data for exercises owned by a lecture."""
+    banks: list[dict[str, object]] = []
+    for bid in banks_of(s, uid):
+        note, items = s.tasks[bid]
+        banks.append(
+            {
+                "title": str(note.meta["title"]),
+                "id": bid,
+                "items": [
+                    {"label": item.label, "line": task_line(item.prompt, item.label)}
+                    for item in items
+                ],
+            }
+        )
+
+    pr_raw = sorted(
+        (
+            s.places[rid]
+            for rid in s.unit_places.get(uid, [])
+            if s.places[rid].get("depth") == "practice"
+        ),
+        key=lambda r: (
+            pages(str(r.get("locator") or "") if r.get("locator") else None),
+            str(r["id"]),
+        ),
+    )
+    pr_places = [
+        {
+            "id": str(r["id"]),
+            "title": str(r.get("title") or ""),
+            "where": where(r),
+            "angle": str(r.get("angle") or "") if r.get("angle") is not None else None,
+        }
+        for r in pr_raw
+    ]
+    return {
+        "kind": "practice_lecture",
+        "id": uid,
+        "title": str(s.units[uid]["title"]),
+        "most": most,
+        "banks": banks,
+        "practice_places": pr_places,
+    }
+
+
+def resolve_ask(
+    s: Surroundings, word: str, *, open_unit: str | None = None
+) -> tuple[str | None, str | None, str | None, list[str]]:
+    """Resolve ``word`` as ID -> topic name -> lecture name -> nearest labels.
+
+    Returns ``(kind, resolved_id, lookup_word, nearest_labels)``.
+    ``lookup_word`` is ``None`` when resolved directly by canonical ID so
+    ``Found through the word`` is only printed for non-ID lookups.
+    """
+    if word in s.concepts:
+        return "topic", word, None, []
+    if word in s.units:
+        return "lecture", word, None, []
+    cid = find(word, s.concepts, index=s.index)
+    if cid is not None:
+        return "topic", cid, word, []
+    uid = named_lecture(word, s.units, open_unit)
+    if uid is not None:
+        return "lecture", uid, None, []
+    near_ids = nearest(word, s.concepts, index=s.index)
+    near_labels = [names(s.concepts[nid])[0] for nid in near_ids]
+    return None, None, None, near_labels
+
+
+def ask_inspect_view(
+    s: Surroundings, word: str, *, open_unit: str | None = None
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Return ``(item_view, None)`` or ``(None, refusal_info)`` for ``word``."""
+    kind, resolved_id, lookup_word, near_labels = resolve_ask(s, word, open_unit=open_unit)
+    if kind == "topic" and resolved_id is not None:
+        return topic_view(s, resolved_id, open_unit=open_unit, word=lookup_word), None
+    if kind == "lecture" and resolved_id is not None:
+        return lecture_view(s, resolved_id), None
+    return None, {"word": word, "nearest": near_labels}
+
+
+def ordered_unit_points(s: Surroundings, uid: str) -> Sequence[Mapping[str, object]]:
+    """Expose knowledge nodes of ``uid`` in canonical order."""
+    return s.points.get(uid, ())

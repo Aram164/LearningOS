@@ -6,7 +6,14 @@ access, no clock reads, and no input mutation, verified by ``app/render.py``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+
+from learning_os.domain.topic_names import ANGLES, cut, fold
+
+TOPIC_BYTE_LIMIT = 4000
+LADDER: tuple[tuple[int, int, int], ...] = tuple(
+    [(7, 90, two) for two in range(5, -1, -1)] + [(5, 90, 0), (5, 60, 0), (4, 40, 0)]
+)
 
 
 def text_reply_payload(snapshot_id: object) -> dict[str, object]:
@@ -26,3 +33,243 @@ def reply_flag(view: Mapping[str, object]) -> str:
 def format_command(command: str, view: Mapping[str, object]) -> str:
     """Format a follow-up CLI command according to ``reply`` mode."""
     return f"{command}{reply_flag(view)}"
+
+
+def _mapping_list(raw: object) -> list[Mapping[str, object]]:
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, Mapping)]
+
+
+def _str_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, str)]
+
+
+def _int_list(raw: object) -> list[int]:
+    if not isinstance(raw, list):
+        return []
+    return [int(item) for item in raw if isinstance(item, int)]
+
+
+def _as_int(raw: object) -> int:
+    return int(raw) if isinstance(raw, int) else 0
+
+
+def _render_topic_step(
+    view: Mapping[str, object],
+    ctx: Mapping[str, object],
+    *,
+    n_rel: int,
+    n_text: int,
+    two: int,
+) -> str:
+    label = str(view["label"])
+    first_raw = view.get("first")
+    first = first_raw if isinstance(first_raw, str) and first_raw else None
+    cid = str(view["id"])
+    word_raw = view.get("word")
+    word = word_raw if isinstance(word_raw, str) and word_raw else None
+
+    first_suffix = f" ({first})" if first and fold(first) != fold(label) else ""
+    lines = [f"{label}{first_suffix} · {cid}"]
+    if word and fold(word) not in (fold(label), fold(first or "")):
+        lines.append(f'Found through the word "{word}".')
+
+    meaning = view.get("meaning")
+    lines.append("Meaning: " + (cut(meaning, 300) if meaning else "not written yet."))
+
+    taught_in = _mapping_list(view.get("taught_in"))
+    taught_parts: list[str] = []
+    for entry in taught_in[:4]:
+        pts = _mapping_list(entry.get("points"))
+        pt_text = ", ".join(
+            cut(str(pt.get("title") or "") + ("" if pt.get("certain") else "?"), 48)
+            for pt in pts[:2]
+        )
+        extra_pts = f" (+{len(pts) - 2})" if len(pts) > 2 else ""
+        open_tag = " (open now)" if entry.get("open_now") else ""
+        taught_parts.append(f"{entry['unit_name']}{open_tag}: {pt_text}{extra_pts}")
+    if taught_parts:
+        extra_lectures = f"; +{len(taught_in) - 4} more lectures" if len(taught_in) > 4 else ""
+        lines.append("Taught in: " + "; ".join(taught_parts) + extra_lectures)
+    else:
+        lines.append("Taught in: no lecture point names it yet.")
+
+    rels = _mapping_list(view.get("connections"))
+    lines.append("Connections:" if rels else "Connections: none recorded yet.")
+    for rel in rels[:n_rel]:
+        reason = rel.get("reason")
+        guess = " (your guess)" if rel.get("is_guess") else ""
+        reason_text = cut(reason, 120) if reason else "no reason recorded"
+        lines.append(f"  {rel['phrase']} {rel['other']}: {reason_text}{guess}")
+    if len(rels) > n_rel:
+        lines.append(f"  +{len(rels) - n_rel} more: `related {cid}`")
+
+    direct = _mapping_list(view.get("direct_places"))
+    lines.append(
+        "Places that name or teach it, by angle:"
+        if direct
+        else "Places that name or teach it: none."
+    )
+    for k, angle in enumerate(ANGLES):
+        rows = [row for row in direct if row.get("depth") == angle]
+        show = 2 if k < two else 1
+        for row in rows[:show]:
+            lines.append(
+                f"  {angle}: {cut(row.get('title'), 60)} · {row.get('where')} — "
+                f"{cut(row.get('angle'), n_text)} · {row.get('id')}"
+            )
+        if len(rows) > show:
+            lines[-1] += f" (+{len(rows) - show})"
+
+    miss = _str_list(view.get("missing_angles"))
+    unassessed = _as_int(view.get("unassessed_count"))
+    if miss and unassessed:
+        lines.append(
+            f"Missing angles: cannot say, {unassessed} places are not sorted by angle yet."
+        )
+    elif miss:
+        lines.append("Missing angles: " + ", ".join(miss) + ".")
+    else:
+        lines.append("Missing angles: none.")
+
+    indirect_count = _as_int(view.get("indirect_count"))
+    if indirect_count:
+        ind_rows = _mapping_list(view.get("indirect_by_angle"))
+        counts_str = ", ".join(f"{r['angle']} {r['count']}" for r in ind_rows)
+        lines.append(
+            f"In the same study step, not checked for this topic: "
+            f"{indirect_count} places ({counts_str})."
+        )
+
+    notes = _mapping_list(view.get("notes"))
+    if notes:
+        note_str = "; ".join(
+            f"{cut(n.get('title'), 60)} ({n.get('authorship')}) · {n.get('id')}" for n in notes[:3]
+        )
+        if len(notes) > 3:
+            note_str += f"; +{len(notes) - 3}"
+        lines.append(f"Notes: {note_str}")
+    else:
+        lines.append("Notes: none.")
+
+    exercises = _mapping_list(view.get("exercises"))
+    if exercises:
+        ex_parts = []
+        for ex in exercises[:3]:
+            labels = _str_list(ex.get("labels"))
+            lab_str = ", ".join(labels[:6]) + (f" (+{len(labels) - 6})" if len(labels) > 6 else "")
+            ex_parts.append(f"{cut(ex.get('title'), 44)}: {lab_str}")
+        ex_line = "; ".join(ex_parts) + (
+            f"; +{len(exercises) - 3} collections" if len(exercises) > 3 else ""
+        )
+        lines.append(f"Exercises: {ex_line}.")
+    else:
+        pr_count = _as_int(view.get("practice_place_count"))
+        lines.append(f"Exercises: no single task names it; {pr_count} practice places above.")
+
+    next_span = format_command("material-span ROUTE-ID", ctx)
+    next_practice = format_command(f'practice-context "{label}"', ctx)
+    next_search = format_command('material-search "…" --also "…"', ctx)
+    lines.append(f"Next: `{next_span}` · `{next_practice}` · `{next_search}`")
+    return "\n".join(lines)
+
+
+def render_topic(
+    view: Mapping[str, object],
+    context_view: Mapping[str, object] | None = None,
+) -> str:
+    """Render one topic view within the 4,000-byte reply budget."""
+    ctx = context_view if context_view is not None else view
+    rendered = ""
+    for n_rel, n_text, two in LADDER:
+        rendered = _render_topic_step(view, ctx, n_rel=n_rel, n_text=n_text, two=two)
+        if len(rendered.encode("utf-8")) <= TOPIC_BYTE_LIMIT:
+            return rendered
+    return rendered
+
+
+def render_lecture(
+    view: Mapping[str, object],
+    context_view: Mapping[str, object] | None = None,
+) -> str:
+    """Render one lecture view in canonical point order."""
+    ctx = context_view if context_view is not None else view
+    uid = str(view["id"])
+    lines = [
+        f"{view['title']} · {uid}",
+        f"Your slides: {view['own_slides']}",
+        "Points in order → topic · places: " + " / ".join(ANGLES),
+    ]
+    points = _mapping_list(view.get("points"))
+    for idx, pt in enumerate(points, 1):
+        topics = _str_list(pt.get("topics"))
+        cs = (
+            ", ".join(topics)
+            if topics
+            else ("no topic" if pt.get("explicit_empty") else "not looked at")
+        )
+        counts = " / ".join(str(c) for c in _int_list(pt.get("counts")))
+        lines.append(f"  {idx} {cut(pt.get('title'), 60)} → {cs} · {counts}")
+    if not points:
+        lines.append("  no points recorded for this lecture yet")
+
+    banks = _mapping_list(view.get("banks"))
+    if banks:
+        ex_str = "; ".join(
+            f"{cut(b.get('title'), 50)} ({b.get('task_count')} tasks) · {b.get('id')}"
+            for b in banks[:4]
+        )
+    else:
+        ex_str = f"{_as_int(view.get('practice_places'))} practice places"
+    lines.append(f"Exercises: {ex_str}")
+
+    wya_raw = view.get("where_you_are")
+    wya = wya_raw if isinstance(wya_raw, Mapping) else {}
+    state = wya.get("state")
+    if state == "active":
+        wya_text = (
+            f"step {wya.get('active_step')} of {wya.get('total_steps')} "
+            f"is marked active, {wya.get('title')}"
+        )
+    elif state == "done":
+        wya_text = f"{wya.get('done_count')} of {wya.get('total_steps')} steps are marked done"
+    else:
+        wya_text = "nothing recorded for this lecture"
+    lines.append(f"Where you are: {wya_text}")
+
+    next_inspect = format_command('inspect "TOPIC"', ctx)
+    next_practice = format_command(f'practice-context "{view["unit_name"]}"', ctx)
+    lines.append(f"Next: `{next_inspect}` · `study-sequence {uid}` · `{next_practice}`")
+    return "\n".join(lines)
+
+
+def render_unknown_topic_or_lecture(
+    word: str,
+    near_labels: Sequence[str],
+    view: Mapping[str, object] | None = None,
+) -> str:
+    """Format the readable exit-2 refusal when neither topic nor lecture matches."""
+    ctx = view if view is not None else {}
+    k = len(near_labels)
+    shown = ", ".join(f'"{lbl}"' for lbl in near_labels[:3]) + (
+        f" and {k - 3} more" if k > 3 else ""
+    )
+    near_part = f" Nearest: {shown}." if near_labels else ""
+    search_cmd = format_command(
+        f'material-search "{word}" --also "the same in the other language"', ctx
+    )
+    return f'No topic or lecture is called "{word}".{near_part} For words on a page: `{search_cmd}`'
+
+
+def inspect_text(view: dict[str, object]) -> str:
+    """Text renderer registered on ``inspect`` for topic and lecture replies."""
+    blocks: list[str] = []
+    for item in _mapping_list(view.get("items")):
+        if item.get("kind") == "lecture":
+            blocks.append(render_lecture(item, view))
+        else:
+            blocks.append(render_topic(item, view))
+    return "\n\n".join(blocks)

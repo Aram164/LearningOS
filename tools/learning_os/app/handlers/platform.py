@@ -24,8 +24,14 @@ from learning_os.app.gateway import read_structured_file as _read_structured_fil
 from learning_os.app.projection import fresh_manifest_and_repo as _fresh_manifest_and_repo
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
+from learning_os.app.study_replies import (
+    inspect_text,
+    render_unknown_topic_or_lecture,
+    text_reply_payload,
+)
 from learning_os.derive import masters_catalog
 from learning_os.derive.health import build_health_report
+from learning_os.derive.surroundings import ask_inspect_view, build_surroundings
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused
 from learning_os.domain.suggest import not_found, with_suggestions
 from learning_os.store.codec import dump_yaml as _dump_yaml
@@ -300,9 +306,95 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
         ) from exc
 
 
-@register("inspect", kind="query", parallel_safe=True, memo_profile="manifest", read_session_profile="manifest", effects=OperationEffects.READ)
+def _inspect_readable(ctx: OpContext, req: dict) -> Result:
+    """Resolve one or more topic/lecture queries for readable ``--text`` replies."""
+    queries = [req["id"], *(req.get("more_ids") or ())]
+    if len(queries) > 20:
+        raise WriteRefused(
+            "inspect accepts at most 20 IDs per batch",
+            site=f"{ctx.operation}.too-many-ids",
+            prefixed=True,
+            exit_code=2,
+        )
+    root = ctx.root
+    try:
+        snapshot = _snapshot(root)
+        manifest, repo = _fresh_manifest_and_repo(root, snapshot_id=snapshot)
+        non_readable: list[dict] = []
+        for item in queries:
+            record = record_payload(manifest, item)
+            if record is None:
+                record = structural_payload(manifest, item)
+            if record is not None and record.get("type") not in ("concept", "unit"):
+                non_readable.append(record)
+            else:
+                break
+        else:
+            _snapshot(root, snapshot)
+            if req.get("more_ids"):
+                return _inspect_batch(ctx, req)
+            payload = with_coordination_digests(root, non_readable[0])
+            payload = with_unit_scope_targets(repo, payload)
+            return Result(payload)
+
+        surroundings = build_surroundings(repo)
+        lecture_id = req.get("lecture")
+        items: list[dict[str, object]] = []
+        for item in queries:
+            item_view, refusal = ask_inspect_view(
+                surroundings, item, open_unit=lecture_id
+            )
+            if refusal is not None:
+                _snapshot(root, snapshot)
+                near_labels = refusal.get("nearest")
+                msg = render_unknown_topic_or_lecture(
+                    str(refusal["word"]),
+                    near_labels if isinstance(near_labels, list) else (),
+                    {"reply": req.get("reply")},
+                )
+                raise WriteRefused(
+                    msg,
+                    site=f"{ctx.operation}.unknown-id",
+                    exit_code=2,
+                )
+            assert item_view is not None
+            items.append(item_view)
+        _snapshot(root, snapshot)
+    except StaleSnapshot as exc:
+        raise StaleSnapshot(
+            str(exc),
+            site=f"{ctx.operation}.stale-snapshot",
+            prefixed=True,
+            exit_code=3,
+        ) from exc
+    except OSError as exc:
+        raise WriteRefused(
+            str(exc),
+            site=f"{ctx.operation}.read-failed",
+            prefixed=True,
+            exit_code=2,
+        ) from exc
+    view: dict[str, object] = {
+        "snapshot_id": snapshot,
+        "reply": req.get("reply"),
+        "items": items,
+    }
+    return Result(text_reply_payload(snapshot), text_view=view)
+
+
+@register(
+    "inspect",
+    kind="query",
+    parallel_safe=True,
+    memo_profile="manifest",
+    read_session_profile="manifest",
+    text=inspect_text,
+    effects=OperationEffects.READ,
+)
 def inspect(ctx: OpContext, req: dict) -> Result:
     """Inspect one record or structural id, or a batch of up to 20."""
+    if req.get("reply") and not req.get("json"):
+        return _inspect_readable(ctx, req)
     if req.get("more_ids"):
         return _inspect_batch(ctx, req)
     root = ctx.root

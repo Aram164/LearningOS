@@ -1,0 +1,346 @@
+"""Tests for Package 1.2: topic/lecture name resolution and readable inspect replies."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from unittest.mock import patch
+
+import pytest
+import yaml
+from conftest import REPO_ROOT
+from repo_builders import LOS, add_curriculum, rich_fixture, run_los, write_yaml
+
+from learning_os.app.study_replies import render_topic
+from learning_os.derive.surroundings import (
+    ask_inspect_view,
+    build_surroundings,
+    topic_view,
+)
+from learning_os.domain.topic_names import (
+    build_topic_index,
+    find,
+    language,
+    named_lecture,
+    recognise,
+)
+from learning_os.store.loader import load_repo
+
+
+def _run_env(repo, *argv: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, "-B", str(LOS), "--root", str(repo), *argv],
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        env=env,
+    )
+
+
+def _seed_extended_curriculum(mini_repo) -> None:
+    concepts_path = mini_repo / "knowledge/concepts.yaml"
+    data = yaml.safe_load(concepts_path.read_text(encoding="utf-8"))
+    data["concepts"].extend(
+        [
+            {
+                "id": "concept-chain-rule",
+                "label": "Chain rule",
+                "aliases": ["Kettenregel", "differentiation of compositions"],
+            },
+            {
+                "id": "concept-maximum-likelihood",
+                "label": "Maximum likelihood estimation",
+                "aliases": ["MLE"],
+            },
+            {
+                "id": "concept-withdrawn",
+                "label": "Withdrawn idea",
+                "aliases": ["Obsolete phrase"],
+                "deprecated": True,
+            },
+        ]
+    )
+    write_yaml(concepts_path, data)
+
+
+def test_topic_names_everyday_words_and_languages():
+    concepts = {
+        "concept-mle": {
+            "label": "Maximum likelihood estimation",
+            "aliases": ["MLE"],
+        },
+        "concept-chain-rule": {
+            "label": "Chain rule",
+            "aliases": ["Kettenregel", "composition rule"],
+        },
+        "concept-withdrawn": {
+            "label": "Withdrawn",
+            "aliases": ["DeprecatedAlias"],
+            "deprecated": True,
+        },
+    }
+    index = build_topic_index(concepts)
+    # Explicit ask always finds MLE even when no lecture is open.
+    assert find("MLE", concepts, index=index) == "concept-mle"
+    assert find("DeprecatedAlias", concepts, index=index) is None
+    assert find("concept-withdrawn", concepts, index=index) is None
+
+    # Unasked in message: MLE only matches while open lecture teaches it.
+    assert recognise("MLE helps estimate parameters", concepts, index=index) == []
+    assert recognise(
+        "MLE helps estimate parameters",
+        concepts,
+        taught={"concept-mle"},
+        index=index,
+    ) == [("concept-mle", "MLE")]
+
+    # Lecture name matching excludes Session blocks.
+    units = {
+        "unit-aml-l09": {"title": "AML Lecture 09 — Backpropagation"},
+        "unit-session-03": {"title": "Session 3 — Work"},
+        "unit-an-ch04": {"title": "Analysis Kapitel 4 — Stetigkeit"},
+    }
+    assert named_lecture("See AML 9", units) == "unit-aml-l09"
+    assert named_lecture("Vorlesung 9", units, open_unit="unit-aml-l09") == "unit-aml-l09"
+    assert named_lecture("Kapitel 4", units, open_unit="unit-an-ch04") == "unit-an-ch04"
+    assert named_lecture("Session 3", units) is None
+
+    assert language("Warum ist das so?") == "de"
+    assert language("Why does this hold?") == "en"
+    assert language("Backprop MLE", last="de") == "de"
+    assert language("Backprop MLE", last="en") == "en"
+
+
+def test_surroundings_rules_step_markers_prepare_deprecated_and_unassessed(mini_repo):
+    rich_fixture(mini_repo)
+    _seed_extended_curriculum(mini_repo)
+
+    # Study map step marks concept-chain-rule while node has concept_ids=None -> '?'.
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    unit["knowledge_map"]["nodes"].append(
+        {"id": "knowledge-demo-chain", "title": "Derive expected value"}
+    )
+    write_yaml(unit_path, unit)
+
+    sm_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"
+    sm = yaml.safe_load(sm_path.read_text(encoding="utf-8"))
+    sm["stages"][0]["concepts"] = ["concept-chain-rule"]
+    write_yaml(sm_path, sm)
+
+    # Exam-block unit in a teaching module must not appear under Taught in:.
+    write_yaml(
+        mini_repo / "curriculum/modules/module-demo/units/unit-demo-exam-prep/unit.yaml",
+        {
+            "id": "unit-demo-exam-prep",
+            "type": "unit",
+            "module_id": "module-demo",
+            "kind": "exam-block",
+            "title": "Demo Exam Prep",
+            "order": 99,
+            "scope": "Prep",
+            "status": "active",
+            "knowledge_map": {
+                "nodes": [
+                    {
+                        "id": "knowledge-demo-prep-1",
+                        "title": "Prep chain rule",
+                        "concept_ids": ["concept-chain-rule"],
+                    }
+                ]
+            },
+        },
+    )
+
+    # Unassessed place + retracted relation + deprecated note.
+    smap_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+    smap = yaml.safe_load(smap_path.read_text(encoding="utf-8"))
+    smap["sources"][0]["unit_routes"].append(
+        {
+            "unit_id": "unit-demo-l01",
+            "title": "Chain rule unsorted note",
+            "format": "book",
+            "angle": "Unsorted chain rule derivation.",
+            "covers": ["knowledge-demo-chain"],
+            "depth": "unassessed",
+            "scope": "current",
+            "locator": "notes.pdf p. 12",
+        }
+    )
+    write_yaml(smap_path, smap)
+
+    write_yaml(
+        mini_repo / "knowledge/concept-relations.yaml",
+        {
+            "relations": [
+                {
+                    "id": "rel-1",
+                    "from": "concept-chain-rule",
+                    "to": "concept-expected-value",
+                    "type": "requires",
+                    "context": "active link",
+                },
+                {
+                    "id": "rel-2",
+                    "from": "concept-chain-rule",
+                    "to": "concept-maximum-likelihood",
+                    "type": "applies-in",
+                    "status": "retracted",
+                    "context": "must not show",
+                },
+            ]
+        },
+    )
+    (mini_repo / "knowledge/notes/mathematics/note-deprecated.md").write_text(
+        "---\nid: note-deprecated\ntype: note\ntitle: Deprecated Note\n"
+        "created: 2026-07-16\nrole: synthesis\n"
+        "state: deprecated\nconcepts: [concept-chain-rule]\nsources: [source-demo-book]\n---\n\nOld text\n",
+        encoding="utf-8",
+    )
+
+    s = build_surroundings(load_repo(mini_repo))
+    tv, err = ask_inspect_view(s, "differentiation of compositions")
+    assert err is None and tv is not None
+    rendered = render_topic(tv)
+    assert 'Found through the word "differentiation of compositions".' in rendered
+    assert "Derive expected value?" in rendered
+    assert "Demo Exam Prep" not in rendered
+    assert "must not show" not in rendered
+    assert "note-deprecated" not in rendered
+    assert "cannot say, 1 places are not sorted by angle yet." in rendered
+
+
+def test_inspect_cli_text_mode_non_topic_fallback_and_refusals(mini_repo):
+    rich_fixture(mini_repo)
+    _seed_extended_curriculum(mini_repo)
+
+    # 1. Alias resolution adds Found through only for non-first aliases; Kettenregel == ID.
+    by_id = run_los(mini_repo, "inspect", "concept-chain-rule", "--text")
+    by_first = run_los(mini_repo, "inspect", "Kettenregel", "--text")
+    by_alias = run_los(mini_repo, "inspect", "differentiation of compositions", "--text")
+    assert by_id.returncode == 0, by_id.stderr
+    assert by_first.returncode == 0, by_first.stderr
+    assert by_alias.returncode == 0, by_alias.stderr
+    assert by_first.stdout == by_id.stdout
+    assert 'Found through the word "differentiation of compositions".' in by_alias.stdout
+    assert "--text" in by_id.stdout.splitlines()[-1]
+
+    # 2. Without text mode, name fails with exit 2 and standard message.
+    plain = run_los(mini_repo, "inspect", "Kettenregel")
+    assert plain.returncode == 2
+    assert plain.stderr.startswith("los: INVALID_REQUEST: record not found: Kettenregel")
+
+    # 3. Refusal with --text vs LOS_REPLY=text.
+    ref_flag = run_los(mini_repo, "inspect", "Zufallswald", "--text")
+    assert ref_flag.returncode == 2
+    assert ref_flag.stderr.strip() == (
+        'No topic or lecture is called "Zufallswald". For words on a page: '
+        '`material-search "Zufallswald" --also "the same in the other language" --text`'
+    )
+    ref_chat = _run_env(mini_repo, "inspect", "Zufallswald", env_extra={"LOS_REPLY": "text"})
+    assert ref_chat.returncode == 2
+    assert ref_chat.stderr.strip() == (
+        'No topic or lecture is called "Zufallswald". For words on a page: '
+        '`material-search "Zufallswald" --also "the same in the other language"`'
+    )
+
+    # 4. Non-topic/non-unit record (note) still prints today's JSON under --text.
+    note_proc = run_los(mini_repo, "inspect", "note-demo", "--text")
+    note_json = run_los(mini_repo, "inspect", "note-demo", "--json")
+    assert note_proc.returncode == 0, note_proc.stderr
+    assert note_proc.stdout == note_json.stdout
+    assert json.loads(note_proc.stdout)["id"] == "note-demo"
+
+    # 5. Multiple queries in one call return concatenated replies under one snapshot.
+    multi = run_los(mini_repo, "inspect", "Chain rule", "unit-demo-l01", "--text")
+    assert multi.returncode == 0, multi.stderr
+    assert "Chain rule (Kettenregel) · concept-chain-rule" in multi.stdout
+    assert "Expected value · unit-demo-l01" in multi.stdout
+
+    # 6. Purity guard verifies inspect --text never mutates text_view.
+    env_purity = {**os.environ, "LOS_ARCH_RENDER_CHECK": "1"}
+    pure = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(LOS),
+            "--root",
+            str(mini_repo),
+            "inspect",
+            "Kettenregel",
+            "--text",
+        ],
+        capture_output=True,
+        text=True,
+        env=env_purity,
+    )
+    assert pure.returncode == 0, pure.stderr
+
+
+def test_inspect_readable_stale_snapshot_exits_3(mini_repo):
+    add_curriculum(mini_repo)
+    _seed_extended_curriculum(mini_repo)
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers import platform as platform_mod
+    from learning_os.domain.failures import StaleSnapshot
+
+    calls = 0
+
+    def moving_snapshot(root, expected=None):
+        nonlocal calls
+        calls += 1
+        if expected is not None:
+            raise StaleSnapshot("canonical state changed")
+        return "sha256:" + "0" * 64
+
+    ctx = OpContext(
+        root=mini_repo,
+        operation="inspect",
+        channel="cli",
+        invocation="query",
+        gateway=None,
+    )
+    with patch.object(platform_mod, "_snapshot", side_effect=moving_snapshot):
+        with pytest.raises(StaleSnapshot):
+            platform_mod.inspect(ctx, {"id": "Chain rule", "reply": "text", "json": False})
+
+
+@pytest.mark.full_repo
+def test_real_repo_topics_under_4000_git_and_refusal_parity(real_repo):
+    s = build_surroundings(real_repo)
+    for cid in s.concepts:
+        rendered = render_topic(topic_view(s, cid))
+        assert len(rendered.encode("utf-8")) <= 4000, cid
+
+    # Git topic reports no angle as missing when places are unassessed.
+    git_cids = [cid for cid in s.concepts if "git" in cid]
+    assert git_cids
+    for gcid in git_cids:
+        rendered = render_topic(topic_view(s, gcid))
+        assert "Missing angles: cannot say," in rendered or "Missing angles: none." in rendered, (
+            gcid,
+            rendered,
+        )
+
+    # CLI checks against checked-in repo: Kettenregel == concept-chain-rule, Max Flow has alias line,
+    # Zufallswald exits 2 with REPLIES 8 sentence, non-text Kettenregel exits 2 with legacy error.
+    by_id = run_los(REPO_ROOT, "inspect", "concept-chain-rule", "--text")
+    by_first = run_los(REPO_ROOT, "inspect", "Kettenregel", "--text")
+    by_max_flow = run_los(REPO_ROOT, "inspect", "Max Flow", "--text")
+    assert by_id.returncode == 0, by_id.stderr
+    assert by_first.stdout == by_id.stdout
+    assert 'Found through the word "Max Flow".' in by_max_flow.stdout
+
+    zufall = run_los(REPO_ROOT, "inspect", "Zufallswald", "--text")
+    assert zufall.returncode == 2
+    assert zufall.stderr.strip() == (
+        'No topic or lecture is called "Zufallswald". For words on a page: '
+        '`material-search "Zufallswald" --also "the same in the other language" --text`'
+    )
+    plain = run_los(REPO_ROOT, "inspect", "Kettenregel")
+    assert plain.returncode == 2
+    assert plain.stderr.startswith("los: INVALID_REQUEST: record not found: Kettenregel")
