@@ -198,7 +198,7 @@ def _reported_version(output: str) -> str | None:
 
 def claude_env(binary: str) -> dict[str, str]:
     """Minimal environment for Claude turns; refuses builds the confinement kit has not verified."""
-    env = _base_env()
+    env = claude_fence_env()
     version = claude_version(binary, env)
     if version not in CLAUDE_VERIFIED_VERSIONS:
         from learning_os.adapters import agent_admission
@@ -214,9 +214,14 @@ def claude_env(binary: str) -> dict[str, str]:
     return env
 
 
+def claude_fence_env() -> dict[str, str]:
+    """Environment for the Claude Code confinement fence without the admission gate."""
+    return _base_env()
+
+
 def claude_probe_version(binary: str) -> str:
     """Read the Claude Code version with the same clean environment used for a turn."""
-    return claude_version(binary, _base_env())
+    return claude_version(binary, claude_fence_env())
 
 
 def load_claude_config(_root: Path) -> ProviderConfig:

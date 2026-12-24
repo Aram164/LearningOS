@@ -16,6 +16,7 @@ page-proof activation only when the strict evidence test also passes on it.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -26,7 +27,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -49,6 +51,7 @@ _REASON_FAILED = "a protection test failed"
 _REASON_SKIPPED = "a protection test was skipped"
 _REASON_NONE = "no protection test ran"
 _REASON_TIMEOUT = "the check took longer than two minutes"
+_REASON_CHANGED = "the program or protection files changed during the check"
 _RECORD_FIELDS = frozenset({
     "company", "version", "program_sha256", "test_files", "fence_files",
     "macos_version", "admitted_at", "codex_evidence", "checksum",
@@ -64,6 +67,8 @@ class ProofSpec:
     binary_env: str
     tests: tuple[str, ...]
     fence_files: tuple[str, ...]
+    #: Every testcase name the proof must run and pass; empty means fail closed.
+    expected_tests: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -88,6 +93,12 @@ PROOFS: dict[str, ProofSpec] = {
             CODEX_EVIDENCE_NODE,
         ),
         fence_files=("tools/learning_os/adapters/obsidian_chat_provider.py",),
+        expected_tests=(
+            "test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots",
+            "test_codex_sandbox_research_view_confinement",
+            "test_codex_sandbox_git_repo_and_semantic_fallback",
+            "test_runtime_witness_real_codex_launcher_and_collector",
+        ),
     ),
     "claude": ProofSpec(
         company="claude",
@@ -95,6 +106,14 @@ PROOFS: dict[str, ProofSpec] = {
         binary_env="LEARNINGOS_CLAUDE_BIN",
         tests=("tests/test_obsidian_chat_claude_sandbox.py",),
         fence_files=("tools/learning_os/adapters/obsidian_chat_provider_claude.py",),
+        expected_tests=(
+            "test_claude_sandbox_effect_on_the_installed_build",
+            "test_claude_sandbox_reads_research_view_behind_var_symlink",
+            "test_study_prompt_on_first_turn_and_resume",
+            "test_controller_delivers_claude_scope_and_preflight_on_first_turn_and_resume",
+            "test_real_cli_refusal_reports_one_line_and_keeps_failed_usage",
+            "test_real_cli_rejection_gives_local_recovery_only",
+        ),
     ),
     "gemini": ProofSpec(
         company="gemini",
@@ -102,6 +121,11 @@ PROOFS: dict[str, ProofSpec] = {
         binary_env="LEARNINGOS_GEMINI_BIN",
         tests=("tests/test_obsidian_chat_gemini_sandbox.py",),
         fence_files=("tools/learning_os/adapters/obsidian_chat_provider_gemini.py",),
+        expected_tests=(
+            "test_real_agy_forbidden_tools_rejected_and_fail_closed",
+            "test_real_agy_seatbelt_read_and_cross_scratch_resume",
+            "test_real_agy_error_modes_and_missing_conversation",
+        ),
     ),
 }
 
@@ -138,16 +162,124 @@ def _resolve(path_text: str, root: Path) -> Path:
     return path if path.is_absolute() else root / path
 
 
+def _module_paths(module: str, root: Path) -> list[Path]:
+    """Local files a dotted module name can denote, newest tools/tests first."""
+    if not module or module.startswith("."):
+        return []
+    candidates: list[Path] = []
+    if module == "learning_os" or module.startswith("learning_os."):
+        bases = [root / "tools"]
+    else:
+        bases = [root / "tests", root / "tools"]
+    rel = Path(*module.split("."))
+    for base in bases:
+        module_file = (base / rel).with_suffix(".py")
+        if module_file.is_file():
+            candidates.append(module_file)
+        init = base / rel / "__init__.py"
+        if init.is_file():
+            candidates.append(init)
+    return candidates
+
+
+def _relative_package(module_path: Path, root: Path) -> list[str]:
+    for base_name in ("tools", "tests"):
+        base = root / base_name
+        try:
+            rel = module_path.resolve().relative_to(base.resolve())
+        except (OSError, ValueError):
+            continue
+        parts = list(rel.with_suffix("").parts)
+        if parts and parts[-1] == "__init__":
+            parts = parts[:-1]
+        else:
+            parts = parts[:-1]
+        if base_name == "tools":
+            return ["tools", *parts]
+        return ["tests", *parts]
+    return []
+
+
+def _imports_of(path: Path, root: Path) -> set[Path]:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return set()
+    package_context = _relative_package(path, root)
+    found: set[Path] = set()
+
+    def add(module: str, member: str | None = None) -> None:
+        resolved = _module_paths(module, root)
+        found.update(resolved)
+        for module_path in resolved:
+            if module_path.name == "__init__.py" and member:
+                member_paths = _module_paths(f"{module}.{member}", root)
+                found.update(member_paths)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            level = node.level or 0
+            module = node.module or ""
+            if level:
+                if not package_context:
+                    continue
+                drop = level - 1
+                base = package_context[: max(0, len(package_context) - drop)]
+                if base and base[0] in {"tools", "tests"}:
+                    base = base[1:]
+                prefix = ".".join(base)
+                module = ".".join(part for part in (prefix, module) if part)
+            add(module)
+            for alias in node.names:
+                if alias.name != "*":
+                    add(f"{module}.{alias.name}" if module else alias.name)
+    return {item for item in found if item.is_file() and not item.is_symlink()}
+
+
+def _dependency_files(seeds: Iterable[Path], root: Path) -> list[Path]:
+    """The seeds plus every transitively imported local Python file."""
+    resolved_root = root.resolve()
+    seen: set[Path] = set()
+    queue: deque[Path] = deque()
+    for seed in seeds:
+        if seed.is_file() and not seed.is_symlink():
+            canonical = seed.resolve()
+            if canonical not in seen:
+                seen.add(canonical)
+                queue.append(canonical)
+    while queue:
+        current = queue.popleft()
+        if current.suffix != ".py":
+            continue
+        for dependency in _imports_of(current, resolved_root):
+            canonical = dependency.resolve()
+            if canonical not in seen:
+                seen.add(canonical)
+                queue.append(canonical)
+    return sorted(seen)
+
+
 def _file_fingerprints(paths: tuple[str, ...], root: Path) -> dict[str, str] | None:
-    seen: dict[str, str | None] = {}
+    ext = os.path.abspath(root)
+    seeds: list[Path] = []
     for raw in paths:
         path_text = raw.split("::", 1)[0]
-        if path_text in seen:
-            continue
-        seen[path_text] = _sha256_file(_resolve(path_text, root))
-    if any(value is None for value in seen.values()):
-        return None
-    return {key: str(value) for key, value in sorted(seen.items())}
+        seeds.append(_resolve(path_text, root))
+    closure = _dependency_files(seeds, root)
+    mapping: dict[str, str] = {}
+    for path in closure:
+        try:
+            key = path.relative_to(Path(ext).resolve()).as_posix()
+        except ValueError:
+            key = str(path)
+        digest = _sha256_file(path)
+        if digest is None:
+            return None
+        mapping[key] = digest
+    return dict(sorted(mapping.items()))
 
 
 def _identity(
@@ -157,7 +289,11 @@ def _identity(
     program_sha = _sha256_file(program)
     if program_sha is None:
         return None
-    tests = _file_fingerprints(spec.tests, root)
+    test_seeds = list(spec.tests)
+    for optional in ("tests/conftest.py", "pyproject.toml"):
+        if _resolve(optional, root).exists():
+            test_seeds.append(optional)
+    tests = _file_fingerprints(tuple(test_seeds), root)
     fence = _file_fingerprints(spec.fence_files, root)
     if tests is None or fence is None:
         return None
@@ -334,6 +470,9 @@ def is_evidence_admitted(
 
 
 def _parse_junit(path: Path, spec: ProofSpec) -> tuple[bool, str]:
+    expected_manifest = tuple(spec.expected_tests)
+    if not expected_manifest:
+        return False, _REASON_NONE
     try:
         if path.is_symlink() or not path.is_file():
             return False, _REASON_NONE
@@ -350,12 +489,8 @@ def _parse_junit(path: Path, spec: ProofSpec) -> tuple[bool, str]:
     if any(case.find("failure") is not None or case.find("error") is not None for case in cases):
         return False, _REASON_FAILED
     names = [str(case.get("name") or "") for case in cases]
-    for node in spec.tests:
-        if "::" not in node:
-            continue
-        expected = node.split("::")[-1]
-        if not any(name == expected or name.startswith(expected + "[") for name in names):
-            return False, _REASON_NONE
+    if len(names) != len(expected_manifest) or set(names) != set(expected_manifest):
+        return False, _REASON_NONE
     return True, ""
 
 
@@ -374,11 +509,16 @@ def _run_pytest(
     interpreter = python if python.is_file() else Path(sys.executable)
     command = [
         str(interpreter), "-B", "-m", "pytest", "-p", "no:cacheprovider",
-        *tests, f"--junitxml={junit}",
+        "-o", "addopts=", *tests, f"--junitxml={junit}",
     ]
-    env = dict(os.environ)
+    allowed_env = {
+        "HOME", "PATH", "TMPDIR", "TEMP", "TMP", "USER", "LOGNAME", "LANG",
+        "LC_ALL", "LC_CTYPE", "TERM", "SHELL", "SYSTEMROOT", "WINDIR",
+    }
+    env = {key: value for key, value in os.environ.items() if key in allowed_env}
     env[spec.binary_env] = str(Path(binary).resolve())
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     if env_extra:
         env.update(env_extra)
     timed_out = False
@@ -437,6 +577,7 @@ def _run_codex_evidence_proof(
         binary_env=spec.binary_env,
         tests=(CODEX_EVIDENCE_NODE,),
         fence_files=spec.fence_files,
+        expected_tests=(CODEX_EVIDENCE_NODE.split("::")[-1],),
     )
     passed, _reason = _run_pytest(
         root,
@@ -470,6 +611,9 @@ def admit(
         evidence = bool(record.get("codex_evidence")) if company == "codex" and record else None
         return AdmissionOutcome(True, None, False, evidence)
     started = time.monotonic()
+    identity_before = _identity(resolved_spec, binary, resolved_root)
+    if identity_before is None:
+        return AdmissionOutcome(False, _REASON_FAILED, False, None)
     if on_checking is not None:
         on_checking()
     passed, reason = _run_pytest(
@@ -481,6 +625,8 @@ def admit(
     )
     if not passed:
         return AdmissionOutcome(False, reason, True, None)
+    if _identity(resolved_spec, binary, resolved_root) != identity_before:
+        return AdmissionOutcome(False, _REASON_CHANGED, True, None)
     evidence_value = False
     if company == "codex":
         remaining = time.monotonic() + timeout_s - started
@@ -489,11 +635,10 @@ def admit(
         evidence_value = _run_codex_evidence_proof(
             resolved_root, resolved_spec, binary, timeout_s=remaining,
         )
-    identity = _identity(resolved_spec, binary, resolved_root)
-    if identity is None:
-        return AdmissionOutcome(False, _REASON_FAILED, True, None)
+        if _identity(resolved_spec, binary, resolved_root) != identity_before:
+            return AdmissionOutcome(False, _REASON_CHANGED, True, None)
     entry: dict[str, object] = {
-        **identity,
+        **identity_before,
         "version": version,
         "admitted_at": datetime.now().astimezone().date().isoformat(),
         "codex_evidence": evidence_value,

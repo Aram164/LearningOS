@@ -140,7 +140,7 @@ def test_handle_chat_cleans_up_view_on_turn_failure(
 
 def test_codex_sandbox_research_view_confinement(tmp_path: Path) -> None:
     """Production codex sandbox allows reading the materialized view leaf while blocking live store & siblings."""
-    codex_bin = shutil.which("codex")
+    codex_bin = obsidian_chat_provider.codex_binary()
     if codex_bin is None or sys.platform != "darwin":
         pytest.skip("requires macOS codex CLI for live Seatbelt sandbox effect check")
 
@@ -259,7 +259,7 @@ print(json.dumps(out, sort_keys=True))
 
 def test_codex_sandbox_git_repo_and_semantic_fallback(mini_repo: Path, tmp_path: Path) -> None:
     """Confined codex sandbox runs los.py on a git-backed repo without reading ~/.gitconfig and falls back explicitly."""
-    codex_bin = shutil.which("codex")
+    codex_bin = obsidian_chat_provider.codex_binary()
     if codex_bin is None or sys.platform != "darwin" or shutil.which("pdftotext") is None:
         pytest.skip("requires macOS codex CLI and pdftotext for live Seatbelt sandbox effect check")
 

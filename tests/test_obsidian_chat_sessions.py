@@ -896,3 +896,55 @@ def test_codex_sends_open_note_once_resends_on_change_or_ten_turns_while_claude_
     )
     assert "Gradient descent steps" in claude_prompt
     assert "The open note is unchanged" not in claude_prompt
+
+
+def test_unreceipted_turn_changes_refuses_unrelated_ledger_modification_with_valid_save(
+    tmp_path: Path,
+) -> None:
+    for case in ("revisions-extra", "idempotency-tampered"):
+        root = _commit_curriculum_repo(tmp_path / case)
+        before, receipts_before = _begin_turn(root)
+        result = _commit_capture(root, f"idem-ledger-{case}", "Valid save")
+        if case == "revisions-extra":
+            from learning_os.store.revisions import (
+                dump_revisions,
+                load_revisions,
+                revision_ledger_path,
+            )
+
+            revisions = load_revisions(root)
+            revisions["rogue-artifact"] = 7
+            revision_ledger_path(root).write_text(dump_revisions(revisions), encoding="utf-8")
+            expected = "operations/transactions/revisions.yaml"
+        else:
+            from learning_os.store.evidence import (
+                dump_idempotency_entries,
+                idempotency_ledger_path,
+                load_idempotency_entries,
+            )
+
+            entries = load_idempotency_entries(root)
+            key = f"idem-ledger-{case}"
+            entries[key]["snapshot_after"] = "sha256:" + "0" * 64
+            idempotency_ledger_path(root).write_text(
+                dump_idempotency_entries(entries), encoding="utf-8",
+            )
+            expected = "operations/transactions/idempotency.yaml"
+        missing = _unreceipted_after(root, before, receipts_before)
+        assert expected in missing, (case, result, missing)
+
+
+def test_unreceipted_turn_changes_refuses_forged_before_image(tmp_path: Path) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    result = _commit_capture(root, "idem-before-image", "Valid save")
+    rid = str(result["transaction_id"])
+    receipt_path = root / "operations/transactions" / f"{rid}.yaml"
+    receipt = yaml.safe_load(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["writes"][0]["created"] is True
+    receipt["writes"][0]["sha256_before"] = "0" * 64
+    receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
+    missing = _unreceipted_after(root, before, receipts_before)
+    assert f"operations/transactions/{rid}.yaml" in missing
+    assert "operations/transactions/idempotency.yaml" in missing
+    assert "operations/transactions/revisions.yaml" in missing

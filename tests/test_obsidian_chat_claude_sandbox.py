@@ -141,7 +141,7 @@ def _run(paths: dict[str, Path], steps: list[dict[str, object]], session: str | 
          ) -> tuple[list[dict[str, object]], StubLog, Path]:
     binary = claude.claude_binary()
     assert binary is not None
-    env = claude._base_env()  # the version gate is unit-tested; this kit is how a build gets verified
+    env = claude.claude_fence_env()  # the version gate is unit-tested; this kit is how a build gets verified
     scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn(
         root=paths["root"], scope=Scope(), read_roots=extra_roots, has_research=False,
     )
@@ -287,7 +287,7 @@ PY"""
             ]
             binary = claude.claude_binary()
             assert binary is not None
-            env = claude._base_env()
+            env = claude.claude_fence_env()
             scratch, process_env = claude.CLAUDE_PROVIDER.prepare_turn(
                 root=resolved_world, scope=Scope(), read_roots=extra_roots, has_research=False,
             )
@@ -368,6 +368,9 @@ def _controller_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"}},
     }))
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    monkeypatch.setattr(
+        claude.CLAUDE_PROVIDER, "build_env", lambda _binary: claude.claude_fence_env(),
+    )
     return state
 
 
@@ -380,7 +383,7 @@ def test_controller_delivers_claude_scope_and_preflight_on_first_turn_and_resume
 
     root = _world(mini_repo, tmp_path, monkeypatch)["root"]
     _controller_state(tmp_path, monkeypatch)
-    env = claude._base_env()
+    env = claude.claude_fence_env()
     notices = iter(("PRECHECK-ALPHA", "PRECHECK-BETA"))
     monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *_: next(notices))
     unit = "curriculum/modules/module-demo/units/unit-demo-l01"
@@ -452,7 +455,7 @@ def test_real_cli_refusal_reports_one_line_and_keeps_failed_usage(
         return encode(event, data)
 
     monkeypatch.setattr(claude_stub_api, "_sse", refusal)
-    env = claude._base_env()
+    env = claude.claude_fence_env()
     req = ChatRequest("chat-u7-claude", False, "0" * 16, "Try this", ChatContext(root, None, None, None, None))
     with stub_messages_api([{"text": "PRIVATE-REFUSAL"}] * 8) as (port, log):
         monkeypatch.setattr(claude, "_base_env", lambda: env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"})
@@ -475,7 +478,7 @@ def test_real_cli_rejection_gives_local_recovery_only(
 
     root = _world(mini_repo, tmp_path, monkeypatch)["root"]
     state = _controller_state(tmp_path, monkeypatch)
-    env = claude._base_env()
+    env = claude.claude_fence_env()
     req = ChatRequest("chat-u7-claude", False, "0" * 16, "Try this", ChatContext(root, None, None, None, None))
     with stub_messages_api([{"authentication_error": "PRIVATE-ERROR"}] * 8) as (port, log):
         monkeypatch.setattr(claude, "_base_env", lambda: env | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}"})

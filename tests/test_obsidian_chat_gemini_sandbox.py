@@ -164,7 +164,7 @@ def _run_real_agy(
 ) -> tuple[int, str, str | None, dict[str, int] | None, list[object], list[dict[str, object]]]:
     binary = gemini.gemini_binary()
     assert binary is not None
-    env = gemini._base_env()
+    env = gemini.gemini_fence_env()
     scratch, proc_env = gemini.GEMINI_PROVIDER.prepare_turn(
         root=root, scope=scope, read_roots=_runtime_extra_roots(view), has_research=has_research,
     )

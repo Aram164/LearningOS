@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from uuid import uuid4
@@ -49,16 +50,20 @@ def _spec(
     company: str = "codex",
     tests: tuple[str, ...] | None = None,
     fence: Path | None = None,
+    expected_tests: tuple[str, ...] | None = None,
 ) -> ProofSpec:
     if fence is None:
         fence = tmp_path / "fence.py"
         fence.write_text("FENCE = 1\n", encoding="utf-8")
+    if expected_tests is None:
+        expected_tests = tuple(re.findall(r"^def (test_\w+)\s*\(", test_file.read_text(encoding="utf-8"), re.M))
     return ProofSpec(
         company=company,
         program="Codex" if company == "codex" else company.capitalize(),
         binary_env="LEARNINGOS_CODEX_BIN" if company == "codex" else f"LEARNINGOS_{company.upper()}_BIN",
         tests=tests if tests is not None else (str(test_file),),
         fence_files=(str(fence),),
+        expected_tests=expected_tests,
     )
 
 
@@ -222,8 +227,9 @@ def test_codex_page_evidence_requires_the_strict_half_to_pass(
         "import os\ndef test_evidence():\n"
         "    assert os.environ.get('LOS_ADMIT_CODEX_EVIDENCE') != '1'\n",
     )
-    monkeypatch.setattr(agent_admission, "CODEX_EVIDENCE_NODE", str(strict_fail))
-    spec = _spec(tmp_path, strict_fail, tests=(str(strict_fail),))
+    fail_node = f"{strict_fail}::test_evidence"
+    monkeypatch.setattr(agent_admission, "CODEX_EVIDENCE_NODE", fail_node)
+    spec = _spec(tmp_path, strict_fail, tests=(fail_node,))
     outcome = agent_admission.admit(
         "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec,
     )
@@ -237,8 +243,9 @@ def test_codex_page_evidence_requires_the_strict_half_to_pass(
         "test_standin_evidence_pass.py",
         "def test_evidence():\n    assert True\n",
     )
-    monkeypatch.setattr(agent_admission, "CODEX_EVIDENCE_NODE", str(strict_pass))
-    pass_spec = _spec(tmp_path, strict_pass, tests=(str(strict_pass),))
+    pass_node = f"{strict_pass}::test_evidence"
+    monkeypatch.setattr(agent_admission, "CODEX_EVIDENCE_NODE", pass_node)
+    pass_spec = _spec(tmp_path, strict_pass, tests=(pass_node,))
     admitted = agent_admission.admit(
         "codex", str(binary), "9.9.8", root=REPO_ROOT, spec=pass_spec,
     )
@@ -381,7 +388,181 @@ def test_production_proof_specs_match_the_step_table() -> None:
     assert codex.binary_env == "LEARNINGOS_CODEX_BIN"
     assert agent_admission.PROOFS["claude"].tests == ("tests/test_obsidian_chat_claude_sandbox.py",)
     assert agent_admission.PROOFS["gemini"].tests == ("tests/test_obsidian_chat_gemini_sandbox.py",)
+    assert len(agent_admission.PROOFS["claude"].expected_tests) == 6
+    assert len(agent_admission.PROOFS["gemini"].expected_tests) == 3
+    assert len(codex.expected_tests) == 4
     for spec in agent_admission.PROOFS.values():
         for raw in (*spec.tests, *spec.fence_files):
             assert (REPO_ROOT / raw.split("::", 1)[0]).is_file(), raw
     assert agent_admission.CACHE_RELATIVE == Path(".config/learningos/admitted-agents.json")
+
+
+def test_transitive_fence_dependency_change_invalidates_admission(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "tools/learning_os").mkdir(parents=True)
+    (root / "pyproject.toml").write_text("[pytest]\n", encoding="utf-8")
+    (root / "tests/conftest.py").write_text("", encoding="utf-8")
+    shared = root / "tools/learning_os/shared_dep.py"
+    shared.write_text("VALUE = 1\n", encoding="utf-8")
+    fence = root / "tools/learning_os/fence.py"
+    fence.write_text("from learning_os.shared_dep import VALUE\n", encoding="utf-8")
+    test_file = root / "tests/test_proof.py"
+    test_file.write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    binary = _program(tmp_path)
+    spec = ProofSpec(
+        company="codex",
+        program="Codex",
+        binary_env="LEARNINGOS_CODEX_BIN",
+        tests=("tests/test_proof.py",),
+        fence_files=("tools/learning_os/fence.py",),
+        expected_tests=("test_ok",),
+    )
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=root, spec=spec,
+    )
+    assert outcome.admitted and outcome.checked
+    assert agent_admission.is_admitted(
+        "codex", str(binary), "9.9.9", root=root, spec=spec,
+    )
+    # A transitive import of the fence module is part of the identity.
+    shared.write_text("VALUE = 2\n", encoding="utf-8")
+    assert not agent_admission.is_admitted(
+        "codex", str(binary), "9.9.9", root=root, spec=spec,
+    )
+    checked = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=root, spec=spec,
+    )
+    assert checked.admitted and checked.checked
+
+
+def test_identity_change_during_proof_refuses_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binary = _program(tmp_path)
+    test_file = _test_file(
+        tmp_path,
+        "test_standin_mutates_binary.py",
+        "import os, pathlib\n"
+        "def test_mutates_binary():\n"
+        "    path = pathlib.Path(os.environ['LEARNINGOS_CODEX_BIN'])\n"
+        "    path.write_bytes(path.read_bytes() + b'# changed during check\\n')\n",
+    )
+    spec = _spec(tmp_path, test_file)
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec,
+    )
+    assert not outcome.admitted and outcome.checked
+    assert outcome.reason == "the program or protection files changed during the check"
+    assert not agent_admission.admission_path().exists()
+
+
+@pytest.mark.real_codex_version
+def test_handle_chat_admits_genuinely_unlisted_version_end_to_end(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import shutil
+
+    if os.name == "nt" or shutil.which("node") is None:
+        pytest.skip("Codex environment needs POSIX and node on PATH")
+    from learning_os.adapters import obsidian_chat
+    from learning_os.adapters.obsidian_chat_core import ChatContext, ChatRequest
+
+    rich_fixture(mini_repo)
+    root = mini_repo.resolve()
+    (root / ".codex").mkdir(exist_ok=True)
+    (root / ".codex/config.toml").write_text(
+        'model = "fixture-codex"\nmodel_reasoning_effort = "high"\n', encoding="utf-8",
+    )
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+
+    binary = _program(tmp_path, version="codex-cli 9.9.9")
+    assert "9.9.9" not in agent_admission.PROOFS["codex"].expected_tests
+    test_file = _pass_file(tmp_path)
+    spec = _spec(tmp_path, test_file)
+    monkeypatch.setitem(agent_admission.PROOFS, "codex", spec)
+    proof_calls: list[int] = []
+    original_run = agent_admission._run_pytest
+
+    def counted_run(*args: object, **kwargs: object) -> tuple[bool, str]:
+        proof_calls.append(1)
+        return original_run(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(agent_admission, "_run_pytest", counted_run)
+
+    def fake_turn(_root, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.write_text("", encoding="utf-8")
+        on_thread("83fecf57-abe3-4662-aba2-78cf843114f1")
+        return 0, json.dumps({"answer_markdown": "Answer", "proposal": None})
+
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    nonce = "k" * 43
+    context = ChatContext(root, None, None, None, None)
+    first = ChatRequest(str(uuid4()), False, nonce, "Explain it.", context)
+    assert obsidian_chat.handle_chat(root, first, lambda: str(binary)) == 0
+    out = capsys.readouterr().out
+    assert "Codex was updated to 9.9.9" in out
+    assert "Answer" in out
+    assert agent_admission.admission_path().is_file()
+    assert proof_calls == [1]
+
+    capsys.readouterr()
+    second = ChatRequest(str(uuid4()), False, nonce, "Explain it.", context)
+    assert obsidian_chat.handle_chat(root, second, lambda: str(binary)) == 0
+    out2 = capsys.readouterr().out
+    assert "Codex was updated to 9.9.9" not in out2
+    assert "Answer" in out2
+    assert proof_calls == [1]
+
+
+def test_missing_expected_testcase_refuses_even_when_pytest_succeeds(
+    tmp_path: Path,
+) -> None:
+    binary = _program(tmp_path)
+    test_file = _test_file(tmp_path, "test_standin_incomplete.py", "def test_one():\n    assert True\n")
+    spec = ProofSpec(
+        company="codex",
+        program="Codex",
+        binary_env="LEARNINGOS_CODEX_BIN",
+        tests=(str(test_file),),
+        fence_files=(str(tmp_path / "fence.py"),),
+        expected_tests=("test_one", "test_two"),
+    )
+    (tmp_path / "fence.py").write_text("FENCE = 1\n", encoding="utf-8")
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec,
+    )
+    assert not outcome.admitted and outcome.checked
+    assert outcome.reason == "no protection test ran"
+
+
+def test_pytest_addopts_does_not_change_proof_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k this_does_not_exist")
+    binary = _program(tmp_path)
+    test_file = _pass_file(tmp_path)
+    spec = _spec(tmp_path, test_file)
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec,
+    )
+    assert outcome.admitted and outcome.checked
+
+
+def test_protection_tests_use_unchecked_fence_bootstrap_and_candidate_binary() -> None:
+    evidence = (REPO_ROOT / "tests/test_obsidian_chat_evidence.py").read_text(encoding="utf-8")
+    assert "codex_env(" not in evidence
+    assert "codex_fence_env(" in evidence
+    claude = (REPO_ROOT / "tests/test_obsidian_chat_claude_sandbox.py").read_text(encoding="utf-8")
+    assert "claude_fence_env(" in claude
+    assert 'claude.CLAUDE_PROVIDER, "build_env"' in claude
+    research = (REPO_ROOT / "tests/test_obsidian_chat_research.py").read_text(encoding="utf-8")
+    assert 'shutil.which("codex")' not in research
+    assert "obsidian_chat_provider.codex_binary()" in research

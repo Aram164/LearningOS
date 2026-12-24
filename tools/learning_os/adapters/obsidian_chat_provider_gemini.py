@@ -296,7 +296,7 @@ def _require_clean_gemini_home(home: Path) -> None:
 
 def gemini_env(binary: str) -> dict[str, str]:
     """Minimal environment for Gemini turns; enforces clean home, verified version, and sign-in."""
-    env = _base_env()
+    env = gemini_fence_env()
     home = Path(env["HOME"])
     _require_clean_gemini_home(home)
     version = gemini_version(binary, env)
@@ -320,9 +320,14 @@ def gemini_env(binary: str) -> dict[str, str]:
     return env
 
 
+def gemini_fence_env() -> dict[str, str]:
+    """Environment for the Gemini confinement fence without the admission gate."""
+    return _base_env()
+
+
 def gemini_probe_version(binary: str) -> str:
     """Read the Antigravity CLI version with the same clean environment used for a turn."""
-    return gemini_version(binary, _base_env())
+    return gemini_version(binary, gemini_fence_env())
 
 
 def load_gemini_config(_root: Path) -> ProviderConfig:

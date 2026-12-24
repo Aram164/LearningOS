@@ -252,7 +252,12 @@ def unreceipted_changes(root: Path, changed: set[str], receipts_before: set[str]
 
 
 def snapshot_tree(root: Path) -> TreeState:
-    return {path: file_digest(root, path) for path in dirty_paths(root)}
+    paths = dirty_paths(root)
+    for relative in _TRANSACTION_LEDGERS:
+        candidate = root / relative
+        if candidate.exists() or candidate.is_symlink():
+            paths.add(relative)
+    return {path: file_digest(root, path) for path in paths}
 
 
 def gateway_result(
@@ -751,7 +756,7 @@ def _ensure_provider_admitted(
         print(render_line(lang, "checking", program=program, version=version), flush=True)
 
     outcome = agent_admission.admit(
-        company, binary, version, root=root, on_checking=checking,
+        company, binary, version, on_checking=checking,
     )
     if not outcome.admitted:
         print(
@@ -1220,6 +1225,24 @@ def _exits_within(child: subprocess.Popen[bytes], timeout: float) -> bool:
     return True
 
 
+def _git_head_digest(root: Path, relative: str) -> str | None:
+    """Pre-turn bytes of an unchanged tracked file, from Git's HEAD blob."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "show", f"HEAD:{relative}"],
+            capture_output=True, timeout=15, check=False,
+            env={
+                k: v for k, v in os.environ.items()
+                if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+            },
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not isinstance(proc.stdout, bytes):
+        return None
+    return hashlib.sha256(proc.stdout).hexdigest()
+
+
 def _unreceipted_turn_changes(
     root: Path, before: TreeState, changed: set[str], receipts_before: set[str],
 ) -> set[str]:
@@ -1227,16 +1250,51 @@ def _unreceipted_turn_changes(
     if not changed:
         return set()
     from learning_os.store.evidence import (
+        dump_idempotency_entries,
         load_idempotency_entries,
-        shared_ledgers_canonical,
+        shared_ledgers_proven_since,
         verify_idempotency_ledger_rows,
         verify_new_committed_evidence,
     )
-    from learning_os.store.receipt_chain import last_writes
+    from learning_os.store.receipt_chain import find_chain_breaks, last_writes, load_receipts
+    from learning_os.store.revisions import dump_revisions
 
     verified = verify_new_committed_evidence(root, receipts_before)
     if not verified:
         return changed
+    try:
+        receipts_all, _malformed = load_receipts(root)
+        chain_breaks = [
+            row for row in find_chain_breaks(receipts_all)
+            if str(row.get("receipt", "")) in verified
+        ]
+    except Exception:
+        return changed
+    if chain_breaks:
+        return changed
+    # Each new receipt's before-image must agree with the pre-turn bytes (when
+    # known), and a created row must truly have had no before-image.
+    for receipt in verified.values():
+        writes = receipt.get("writes")
+        if not isinstance(writes, list):
+            return changed
+        for write in writes:
+            if not isinstance(write, dict):
+                return changed
+            relative = write.get("path")
+            if not isinstance(relative, str) or not relative:
+                return changed
+            before_sha = write.get("sha256_before")
+            if relative in before:
+                if before_sha != before[relative]:
+                    return changed
+            elif write.get("created") is True:
+                if before_sha is not None:
+                    return changed
+            else:
+                head_digest = _git_head_digest(root, relative)
+                if head_digest is None or before_sha != head_digest:
+                    return changed
     verified_last, _skipped = last_writes([verified[rid] for rid in sorted(verified)])
     # A receipt's write rows must describe exactly what changed and match the
     # bytes now on disk; otherwise neither it nor the ledgers explain anything.
@@ -1264,6 +1322,14 @@ def _unreceipted_turn_changes(
     } & changed
     if ledger_paths:
         try:
+            revisions_before = before.get("operations/transactions/revisions.yaml")
+            if revisions_before is None:
+                revisions_before = hashlib.sha256(dump_revisions({}).encode("utf-8")).hexdigest()
+            idempotency_before = before.get("operations/transactions/idempotency.yaml")
+            if idempotency_before is None:
+                idempotency_before = hashlib.sha256(
+                    dump_idempotency_entries({}).encode("utf-8")
+                ).hexdigest()
             failures, _unverified = verify_idempotency_ledger_rows(root)
             entries = load_idempotency_entries(root)
             new_rows_ok = all(
@@ -1273,7 +1339,15 @@ def _unreceipted_turn_changes(
                 )
                 for rid in verified
             )
-            if not failures and new_rows_ok and shared_ledgers_canonical(root):
+            if (
+                not failures
+                and new_rows_ok
+                and shared_ledgers_proven_since(
+                    root,
+                    revisions_sha256=revisions_before,
+                    idempotency_sha256=idempotency_before,
+                )
+            ):
                 tx_ledgers.update(ledger_paths)
         except Exception:
             pass

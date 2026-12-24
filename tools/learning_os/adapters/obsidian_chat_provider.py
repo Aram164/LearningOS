@@ -314,7 +314,7 @@ def codex_version(binary: str, env: dict[str, str]) -> str:
 
 def codex_env(binary: str) -> dict[str, str]:
     """Minimal environment allowlist for Codex model turns; refuses unverified Codex builds (#113)."""
-    env = _codex_base_env(binary)
+    env = codex_fence_env(binary)
     version = codex_version(binary, env)
     if version not in CODEX_VERIFIED_VERSIONS:
         from learning_os.adapters import agent_admission
@@ -328,9 +328,14 @@ def codex_env(binary: str) -> dict[str, str]:
     return env
 
 
+def codex_fence_env(binary: str) -> dict[str, str]:
+    """Environment for the Codex confinement fence without the admission gate (protection-test bootstrap)."""
+    return _codex_base_env(binary)
+
+
 def codex_probe_version(binary: str) -> str:
     """Read the Codex version with the same clean environment used for a turn."""
-    return codex_version(binary, _codex_base_env(binary))
+    return codex_version(binary, codex_fence_env(binary))
 
 
 def _codex_base_env(binary: str) -> dict[str, str]:

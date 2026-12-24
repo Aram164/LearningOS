@@ -56,7 +56,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     TurnRecorder,
     codex_argv,
     codex_binary,
-    codex_env,
+    codex_fence_env,
     read_codex_events,
 )
 from learning_os.adapters.research_executor import ResearchExecutor
@@ -795,7 +795,7 @@ def test_runtime_witness_real_codex_launcher_and_collector(tmp_path, model_stub,
                 "model_providers.fixture.requires_openai_auth": False}
     for key, value in provider.items():
         argv[2:2] = ["-c", f"{key}={json.dumps(value)}"]
-    env = codex_env(binary) | {"HOME": str(home), "CODEX_HOME": str(home / ".codex")}
+    env = codex_fence_env(binary) | {"HOME": str(home), "CODEX_HOME": str(home / ".codex")}
     version = subprocess.run([binary, "--version"], capture_output=True, text=True, env=env,
                              stdin=subprocess.DEVNULL, check=True).stdout.strip()
     probed = (
