@@ -948,3 +948,26 @@ def test_unreceipted_turn_changes_refuses_forged_before_image(tmp_path: Path) ->
     assert f"operations/transactions/{rid}.yaml" in missing
     assert "operations/transactions/idempotency.yaml" in missing
     assert "operations/transactions/revisions.yaml" in missing
+
+
+def test_unreceipted_turn_changes_excuses_two_saves_to_the_same_file(
+    tmp_path: Path,
+) -> None:
+    from gateway_helpers import approved_v2_call
+
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    for number in (1, 2):
+        result = approved_v2_call(
+            root,
+            capability="stage.note.write",
+            payload={
+                "unit_id": "unit-demo-l01",
+                "stage_id": "stage-demo",
+                "text": f"Stage note save {number}.",
+            },
+            artifact_ids=["unit-demo-l01"],
+            idempotency_key=f"idem-same-file-{number}",
+        )
+        assert result.returncode == 0, (result.stdout, result.stderr)
+    assert _unreceipted_after(root, before, receipts_before) == set()

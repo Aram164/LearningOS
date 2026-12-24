@@ -52,6 +52,7 @@ _REASON_SKIPPED = "a protection test was skipped"
 _REASON_NONE = "no protection test ran"
 _REASON_TIMEOUT = "the check took longer than two minutes"
 _REASON_CHANGED = "the program or protection files changed during the check"
+_REASON_DEPENDENCY = "a required protection dependency is unavailable"
 _RECORD_FIELDS = frozenset({
     "company", "version", "program_sha256", "test_files", "fence_files",
     "macos_version", "admitted_at", "codex_evidence", "checksum",
@@ -174,10 +175,10 @@ def _module_paths(module: str, root: Path) -> list[Path]:
     rel = Path(*module.split("."))
     for base in bases:
         module_file = (base / rel).with_suffix(".py")
-        if module_file.is_file():
+        if module_file.exists() or module_file.is_symlink():
             candidates.append(module_file)
         init = base / rel / "__init__.py"
-        if init.is_file():
+        if init.exists() or init.is_symlink():
             candidates.append(init)
     return candidates
 
@@ -200,61 +201,73 @@ def _relative_package(module_path: Path, root: Path) -> list[str]:
     return []
 
 
-def _imports_of(path: Path, root: Path) -> set[Path]:
+def _imports_of(path: Path, root: Path) -> set[Path] | None:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (OSError, UnicodeDecodeError, SyntaxError):
-        return set()
+        return None
     package_context = _relative_package(path, root)
     found: set[Path] = set()
 
-    def add(module: str, member: str | None = None) -> None:
+    def add_module(module: str, *, required: bool) -> bool:
+        if not module:
+            return True
         resolved = _module_paths(module, root)
-        found.update(resolved)
+        if required and not resolved:
+            return False
         for module_path in resolved:
-            if module_path.name == "__init__.py" and member:
-                member_paths = _module_paths(f"{module}.{member}", root)
-                found.update(member_paths)
+            if module_path.is_symlink() or not module_path.is_file():
+                return False
+            found.add(module_path)
+        return True
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                add(alias.name)
+                if not add_module(alias.name, required=alias.name == "learning_os" or alias.name.startswith("learning_os.")):
+                    return None
         elif isinstance(node, ast.ImportFrom):
             level = node.level or 0
             module = node.module or ""
             if level:
                 if not package_context:
-                    continue
+                    return None
                 drop = level - 1
                 base = package_context[: max(0, len(package_context) - drop)]
                 if base and base[0] in {"tools", "tests"}:
                     base = base[1:]
                 prefix = ".".join(base)
                 module = ".".join(part for part in (prefix, module) if part)
-            add(module)
+            if not add_module(module, required=module == "learning_os" or module.startswith("learning_os.")):
+                return None
             for alias in node.names:
                 if alias.name != "*":
-                    add(f"{module}.{alias.name}" if module else alias.name)
-    return {item for item in found if item.is_file() and not item.is_symlink()}
+                    member = f"{module}.{alias.name}" if module else alias.name
+                    if not add_module(member, required=False):
+                        return None
+    return found
 
 
-def _dependency_files(seeds: Iterable[Path], root: Path) -> list[Path]:
-    """The seeds plus every transitively imported local Python file."""
+def _dependency_files(seeds: Iterable[Path], root: Path) -> list[Path] | None:
+    """The seeds plus every transitively imported local Python file; None if a dependency is unavailable."""
     resolved_root = root.resolve()
     seen: set[Path] = set()
     queue: deque[Path] = deque()
     for seed in seeds:
-        if seed.is_file() and not seed.is_symlink():
-            canonical = seed.resolve()
-            if canonical not in seen:
-                seen.add(canonical)
-                queue.append(canonical)
+        if seed.is_symlink() or not seed.is_file():
+            return None
+        canonical = seed.resolve()
+        if canonical not in seen:
+            seen.add(canonical)
+            queue.append(canonical)
     while queue:
         current = queue.popleft()
         if current.suffix != ".py":
             continue
-        for dependency in _imports_of(current, resolved_root):
+        dependencies = _imports_of(current, resolved_root)
+        if dependencies is None:
+            return None
+        for dependency in dependencies:
             canonical = dependency.resolve()
             if canonical not in seen:
                 seen.add(canonical)
@@ -269,6 +282,8 @@ def _file_fingerprints(paths: tuple[str, ...], root: Path) -> dict[str, str] | N
         path_text = raw.split("::", 1)[0]
         seeds.append(_resolve(path_text, root))
     closure = _dependency_files(seeds, root)
+    if closure is None:
+        return None
     mapping: dict[str, str] = {}
     for path in closure:
         try:
@@ -289,11 +304,8 @@ def _identity(
     program_sha = _sha256_file(program)
     if program_sha is None:
         return None
-    test_seeds = list(spec.tests)
-    for optional in ("tests/conftest.py", "pyproject.toml"):
-        if _resolve(optional, root).exists():
-            test_seeds.append(optional)
-    tests = _file_fingerprints(tuple(test_seeds), root)
+    test_seeds = (*spec.tests, "tests/conftest.py", "pyproject.toml")
+    tests = _file_fingerprints(test_seeds, root)
     fence = _file_fingerprints(spec.fence_files, root)
     if tests is None or fence is None:
         return None
@@ -613,7 +625,9 @@ def admit(
     started = time.monotonic()
     identity_before = _identity(resolved_spec, binary, resolved_root)
     if identity_before is None:
-        return AdmissionOutcome(False, _REASON_FAILED, False, None)
+        if on_checking is not None:
+            on_checking()
+        return AdmissionOutcome(False, _REASON_DEPENDENCY, True, None)
     if on_checking is not None:
         on_checking()
     passed, reason = _run_pytest(

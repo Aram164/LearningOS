@@ -1272,9 +1272,13 @@ def _unreceipted_turn_changes(
         return changed
     if chain_breaks:
         return changed
-    # Each new receipt's before-image must agree with the pre-turn bytes (when
-    # known), and a created row must truly have had no before-image.
-    for receipt in verified.values():
+    # Validate the ordered chain of new receipts: each write's before-image
+    # must equal the preceding new receipt's after-image for that path, or the
+    # pre-turn bytes when this is the first new write to the path, or None
+    # when created.
+    prior_after: dict[str, object] = {}
+    for rid in sorted(verified):
+        receipt = verified[rid]
         writes = receipt.get("writes")
         if not isinstance(writes, list):
             return changed
@@ -1285,7 +1289,13 @@ def _unreceipted_turn_changes(
             if not isinstance(relative, str) or not relative:
                 return changed
             before_sha = write.get("sha256_before")
-            if relative in before:
+            after_sha = write.get("sha256_after")
+            if after_sha is not None and not isinstance(after_sha, str):
+                return changed
+            if relative in prior_after:
+                if before_sha != prior_after[relative]:
+                    return changed
+            elif relative in before:
                 if before_sha != before[relative]:
                     return changed
             elif write.get("created") is True:
@@ -1295,6 +1305,7 @@ def _unreceipted_turn_changes(
                 head_digest = _git_head_digest(root, relative)
                 if head_digest is None or before_sha != head_digest:
                     return changed
+            prior_after[relative] = after_sha
     verified_last, _skipped = last_writes([verified[rid] for rid in sorted(verified)])
     # A receipt's write rows must describe exactly what changed and match the
     # bytes now on disk; otherwise neither it nor the ledgers explain anything.

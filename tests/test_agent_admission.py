@@ -566,3 +566,58 @@ def test_protection_tests_use_unchecked_fence_bootstrap_and_candidate_binary() -
     research = (REPO_ROOT / "tests/test_obsidian_chat_research.py").read_text(encoding="utf-8")
     assert 'shutil.which("codex")' not in research
     assert "obsidian_chat_provider.codex_binary()" in research
+
+
+def test_missing_or_symlinked_required_dependency_refuses_admission(
+    tmp_path: Path,
+) -> None:
+    binary = _program(tmp_path)
+    pass_file = _pass_file(tmp_path)
+
+    missing_fence = tmp_path / "missing-fence.py"
+    spec_missing = ProofSpec(
+        company="codex",
+        program="Codex",
+        binary_env="LEARNINGOS_CODEX_BIN",
+        tests=(str(pass_file),),
+        fence_files=(str(missing_fence),),
+        expected_tests=("test_one", "test_two"),
+    )
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec_missing,
+    )
+    assert not outcome.admitted
+    assert outcome.reason == "a required protection dependency is unavailable"
+
+    link_fence = tmp_path / "linked-fence.py"
+    link_fence.symlink_to(pass_file)
+    spec_symlink = ProofSpec(
+        company="codex",
+        program="Codex",
+        binary_env="LEARNINGOS_CODEX_BIN",
+        tests=(str(pass_file),),
+        fence_files=(str(link_fence),),
+        expected_tests=("test_one", "test_two"),
+    )
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec_symlink,
+    )
+    assert not outcome.admitted
+    assert outcome.reason == "a required protection dependency is unavailable"
+
+    link_test = tmp_path / "test_linked.py"
+    link_test.symlink_to(pass_file)
+    spec_linked_test = ProofSpec(
+        company="codex",
+        program="Codex",
+        binary_env="LEARNINGOS_CODEX_BIN",
+        tests=(str(link_test),),
+        fence_files=(str(tmp_path / "fence.py"),),
+        expected_tests=("test_one", "test_two"),
+    )
+    (tmp_path / "fence.py").write_text("FENCE = 1\n", encoding="utf-8")
+    outcome = agent_admission.admit(
+        "codex", str(binary), "9.9.9", root=REPO_ROOT, spec=spec_linked_test,
+    )
+    assert not outcome.admitted
+    assert outcome.reason == "a required protection dependency is unavailable"
