@@ -146,14 +146,20 @@ def merged(
         return as_dict
 
     def fresh(hit: dict[str, object]) -> bool:
+        """Whether *hit* is new; mutates nothing, so rejected hits stay candidates."""
         key = (hit.get("sha256"), hit.get("page"))
         snippet = str(hit.get("snippet") or "")
         fingerprint = re.sub(r"\W+", "", snippet).casefold()[:60]
         if key in seen or (len(fingerprint) == 60 and fingerprint in prints):
             return False
+        return True
+
+    def accept(hit: dict[str, object]) -> None:
+        key = (hit.get("sha256"), hit.get("page"))
+        snippet = str(hit.get("snippet") or "")
+        fingerprint = re.sub(r"\W+", "", snippet).casefold()[:60]
         seen.add(key)
         prints.add(fingerprint)
-        return True
 
     lists = [run(q) for q in queries]
     info = lists[0]
@@ -167,7 +173,14 @@ def merged(
                     if isinstance(raw_hits, list)
                     else []
                 )
-                top.extend([h for h in hit_list if fresh(h)][:OWN])
+                chosen = 0
+                for hit in hit_list:
+                    if chosen >= OWN:
+                        break
+                    if fresh(hit):
+                        accept(hit)
+                        top.append(hit)
+                        chosen += 1
 
     for i in range(DEEP):
         for res_dict in lists:
@@ -176,6 +189,7 @@ def merged(
                 continue
             hit = raw_hits[i]
             if isinstance(hit, dict) and fresh(hit):
+                accept(hit)
                 rest.append(hit)
 
     def is_list(hit: Mapping[str, object]) -> bool:

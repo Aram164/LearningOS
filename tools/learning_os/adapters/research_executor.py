@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -38,6 +38,7 @@ from learning_os.store.contracts.json_schema import (
     validate_contract,
 )
 from learning_os.store.materials.presentation import material_open_url
+from learning_os.store.materials.search_index import resolve_doc_prefix
 from learning_os.store.materials.slices import (
     describe_page_request,
     parse_explicit_page_ranges,
@@ -534,6 +535,15 @@ class ResearchExecutor:
 
     def build_argv(self, request: MaterialSpanRequest) -> list[str]:
         """Build the child argv for one validated request (a test seam)."""
+        if (
+            request.place is not None
+            and request.file_sha256 is None
+            and _PLACE_HANDLE_RE.fullmatch(request.place) is not None
+        ):
+            found = resolve_doc_prefix(self.data_root, request.place.split(":", 1)[0])
+            if found is not None:
+                digest = found[0] if found[0].startswith("sha256:") else f"sha256:{found[0]}"
+                request = replace(request, file_sha256=digest)
         return material_span_argv(self.python, self.los_script, self.data_root, request)
 
     @staticmethod

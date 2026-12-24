@@ -2594,3 +2594,50 @@ def test_real_repo_two_language_search_and_own_slides() -> None:
     for line in r_lec.stdout.splitlines():
         if line[:2].strip().isdigit():
             assert " · Index · " not in line and " · Literatur" not in line
+
+
+def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Candidates past the three own-slide slots must stay available later in the merge."""
+    from types import SimpleNamespace
+
+    from learning_os.derive.search import two_languages
+
+    # Four fresh hits in one own-slide search. Only the first three enter the top block;
+    # the fourth must not be consumed by the deduplicator and must appear from the main list.
+    own_hits = [
+        {"sha256": f"{i:064x}", "page": i, "snippet": f"own page {i}", "material": "lecture.pdf"}
+        for i in range(1, 5)
+    ]
+
+    class _Result:
+        def __init__(self, payload: dict[str, object]) -> None:
+            self._payload = payload
+
+        def to_dict(self) -> dict[str, object]:
+            return self._payload
+
+    def fake_execute(root, query, *, material=None, **kwargs):
+        del root, kwargs
+        if material == "lecture.pdf" and query == "alpha":
+            hits = own_hits
+        elif material is None and query == "alpha":
+            hits = [own_hits[3]]
+        else:
+            hits = []
+        return _Result({"hits": hits, "observations_sha256": f"obs-{query}-{material}"})
+
+    monkeypatch.setattr(two_languages, "execute_search", fake_execute)
+    monkeypatch.setattr(two_languages, "_material_pdf_files", lambda repo: ["lecture.pdf"])
+    monkeypatch.setattr(two_languages, "own_files", lambda repo, uid, files: list(files))
+
+    rows, own_count, _info, _digest = two_languages.merged(
+        tmp_path,
+        SimpleNamespace(learningos_root=tmp_path, sources={}, units={}),  # type: ignore[arg-type]
+        "alpha",
+        also="beta",
+        uid="unit-demo",
+    )
+    assert own_count == 3
+    assert [row["page"] for row in rows] == [1, 2, 3, 4]
