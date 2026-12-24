@@ -93,6 +93,9 @@ _ALLOWED_PROPOSALS = frozenset({
     "module.sitting.update",
     "program.semester.update",
     "workspace.next-action.update",
+    "study.save",
+    "study.take-back",
+    "unit.plan.revise",
 })
 _SPAN_HANDLE_RE = re.compile(r"^[0-9a-f]{12}:[1-9][0-9]*(?:-[1-9][0-9]*)?$")
 _ROUTE_ID_RE = re.compile(r"^route-[a-z0-9][a-z0-9-]{0,120}$")

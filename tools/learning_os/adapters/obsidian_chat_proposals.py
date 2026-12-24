@@ -28,6 +28,7 @@ from learning_os.adapters.obsidian_chat_core import (
     ChatMap,
     ChatRefusal,
     ChatRequest,
+    GitStatusError,
     Scope,
     chat_event,
     chat_lock,
@@ -38,12 +39,16 @@ from learning_os.adapters.obsidian_chat_core import (
     normalize_user_message,
     parse_capability_hint,
     read_verified_private_file,
+    receipt_index,
     remove_private_file,
     require_private_directory,
     result_error,
     run_core,
     sandbox_markers_present,
     save_map,
+    snapshot_tree,
+    tree_diff,
+    unreceipted_changes,
     utc_now,
     write_new_private,
     write_private,
@@ -63,6 +68,7 @@ from learning_os.app.handlers.notes import RESERVED_ROLES
 from learning_os.app.handlers.research import prepare_capture_items
 from learning_os.app.note_claim_admission import resolve_claim_drafts
 from learning_os.app.pipeline import preview_registered_operation
+from learning_os.app.study_replies import render_line
 from learning_os.derive.learning_runtime import read_stage_results
 from learning_os.derive.projection.modules_view import academic_deadlines, exam_spine
 from learning_os.derive.semantics.predicates import needs_study_map
@@ -73,6 +79,7 @@ from learning_os.derive.semesters import (
     semester_matches,
     semester_plan,
 )
+from learning_os.domain import note_form
 from learning_os.domain.codes import REVISION_CONFLICT, STALE_SNAPSHOT
 from learning_os.domain.curriculum.lifecycle import module_lifecycle, workspace_is_open
 from learning_os.domain.failures import (
@@ -85,6 +92,10 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.snapshot import Program, Repo, Workspace
+from learning_os.domain.topic_names import KIND as RELATION_KINDS
+from learning_os.domain.topic_names import find as find_topic
+from learning_os.domain.topic_names import language as message_language
+from learning_os.domain.topic_names import names as concept_names
 from learning_os.domain.vocabulary import FRONTMATTER_RE
 from learning_os.store import observations
 from learning_os.store.contracts.json_schema import load_standalone_validator
@@ -97,6 +108,7 @@ from learning_os.store.materials.research_store import (
     read_research_delegation,
 )
 from learning_os.store.private_journal import canonical_json_bytes
+from learning_os.store.strict_json import loads_strict
 
 ALLOWLIST = frozenset({
     "stage.progress.update",
@@ -109,6 +121,50 @@ ALLOWLIST = frozenset({
     "module.sitting.update",
     "program.semester.update",
     "workspace.next-action.update",
+    "study.save",
+    "study.take-back",
+    "unit.plan.revise",
+})
+_STUDY_CAPABILITIES = frozenset({"study.save", "study.take-back"})
+_IMMEDIATE_UNDO_RE = re.compile(
+    r"(?i)(?:\bundo\b"
+    r"|\btake\b[^.!?\n]{0,24}\bback\b"
+    r"|\bbring\b[^.!?\n]{0,24}\bback\b"
+    r"|\breject\b"
+    r"|\bthrow\b[^.!?\n]{0,24}\bout\b"
+    r"|\brückgängig\b"
+    r"|\bnimm\b[^.!?\n]{0,36}\bzurück\b"
+    r"|\bhol\b[^.!?\n]{0,36}\bzurück\b"
+    r"|\bverwirf\b"
+    r"|\bwirf\b[^.!?\n]{0,36}\braus\b)"
+)
+_KEPT_REGISTER_FILES = (
+    "operations/transactions/idempotency.yaml",
+    "operations/transactions/revisions.yaml",
+    "operations/transactions/lineage.yaml",
+)
+_STUDY_ITEM_FIELDS: dict[str, frozenset[str]] = {
+    "explanation": frozenset({
+        "type", "about", "also", "kind", "title", "shows", "needs",
+        "leaves_out", "text", "pages", "also_used",
+    }),
+    "connection": frozenset({
+        "type", "from", "kind", "to", "reason", "page", "quote",
+    }),
+    "guess": frozenset({"type", "from", "kind", "to", "reason"}),
+    "exercise": frozenset({
+        "type", "about", "task", "solution", "solution_by", "origin",
+        "place", "number",
+    }),
+}
+_STUDY_PROGRAM_FIELDS = frozenset({
+    "id", "created", "reviewed", "role", "state", "authorship",
+    "transcription", "semantic_review", "concepts", "sources", "attachments",
+    "contexts", "evidence", "supersedes", "atlas_question",
+    "material_analysis", "claims", "claim_refs", "path", "file", "file_name",
+    "links", "headings", "made_by", "sources_section", "source",
+    "file_sha256", "recorded_source_digest", "inspected_range",
+    "frozen_input_sha256", "frozen_input_bytes", "anchors", "run",
 })
 _ACADEMIC_RECORD_CAPABILITIES = frozenset({
     "module.attempt.record",
@@ -186,6 +242,8 @@ class Proposal:
     request_id_prefix: str = ""
     gateway_channel: str = "codex"
     schema: str = "learningos-chat-proposal/1"
+    delegated: bool = False
+    announced: bool = False
 
     @property
     def key(self) -> str:
@@ -515,6 +573,73 @@ def _validate_academic_proposal(
     )
 
 
+def _check_study_program_fields(capability: str, payload: Mapping[str, object]) -> None:
+    """Refuse fields the program writes before schema validation hides their name."""
+    if capability == "study.save":
+        if "run" in payload:
+            raise ChatRefusal('"run" is written by the program. Leave it out.')
+        items = payload.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, Mapping):
+                    continue
+                kind = item.get("type")
+                if not isinstance(kind, str) or kind not in _STUDY_ITEM_FIELDS:
+                    continue
+                for field in item:
+                    if field in _STUDY_PROGRAM_FIELDS:
+                        raise ChatRefusal(
+                            f'"{field}" is written by the program. Leave it out.'
+                        )
+                    if field not in _STUDY_ITEM_FIELDS[kind]:
+                        raise ChatRefusal(f'"{field}" is not a field of a {kind} item.')
+    elif capability == "study.take-back" and "run_id" in payload:
+        raise ChatRefusal('"run_id" is written by the program. Leave it out.')
+
+
+def _validate_unit_plan_revise_proposal(
+    root: Path,
+    payload: dict[str, object],
+    scope: Scope,
+    raw_input: str,
+) -> ValidatedProposal:
+    if scope.ambiguities:
+        raise ChatRefusal("Resolve the ambiguous study scope first.")
+    repo = load_repo(root)
+    unit_id = str(payload["unit_id"])
+    if repo.units.get(unit_id) is None:
+        raise ChatRefusal(f"Unknown unit: {unit_id}.")
+    if (
+        scope.unit_id is not None
+        and unit_id != scope.unit_id
+        and unit_id not in named_ids(raw_input)
+    ):
+        raise ChatRefusal("The proposal targets a different unit than the resolved study scope.")
+    record = cast("Mapping[str, object]", payload["record"])
+    changes = record.get("route_changes")
+    if (
+        not isinstance(changes, Mapping)
+        or set(changes) != {"add"}
+        or not isinstance(changes.get("add"), list)
+        or not 1 <= len(changes["add"]) <= 3
+    ):
+        raise ChatRefusal("A new place is one to three additions to one lecture, and nothing else.")
+    for entry in cast("list[object]", changes["add"]):
+        if (
+            not isinstance(entry, Mapping)
+            or not isinstance(entry.get("source_id"), str)
+            or not isinstance(entry.get("route"), Mapping)
+        ):
+            raise ChatRefusal("Each added place needs its source and its route.")
+    if not isinstance(record.get("plan_contract"), Mapping) or not isinstance(
+        record.get("claim_evidence"), list
+    ):
+        raise ChatRefusal("A new place needs its plan contract and its proof.")
+    return ValidatedProposal(
+        "unit.plan.revise", payload, _sha(_json_bytes(payload)), unit_id=unit_id,
+    )
+
+
 def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str) -> ValidatedProposal:
     if not isinstance(proposed, dict):
         raise ChatRefusal("The proposal format is invalid.")
@@ -532,6 +657,7 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
         raise ChatRefusal("The proposal payload is malformed.") from exc
     if not isinstance(payload, dict):
         raise ChatRefusal("The proposal payload must be an object.")
+    _check_study_program_fields(capability, payload)
     if (
         any(key.endswith(("_file", "_sha256")) or (isinstance(value, str) and value.startswith("@"))
             for key, value in payload.items())
@@ -547,6 +673,10 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
         field_name = ".".join(str(part) for part in error.absolute_path) or "payload"
         raise ChatRefusal(f"The proposal has an invalid {field_name} field.")
 
+    if capability in _STUDY_CAPABILITIES:
+        return ValidatedProposal(capability, payload, _sha(_json_bytes(payload)))
+    if capability == "unit.plan.revise":
+        return _validate_unit_plan_revise_proposal(root, payload, scope, raw_input)
     if capability == "research.capture":
         return _validate_research_capture_proposal(root, payload, scope, raw_input)
     if capability == "note.create":
@@ -654,6 +784,8 @@ def load_proposal(state_dir: Path, proposal_id: str) -> Proposal | None:
             or not isinstance(proposal.vault_path, str) or not isinstance(proposal.payload, dict)
             or not isinstance(proposal.request_id_prefix, str)
             or proposal.gateway_channel != "codex"
+            or not isinstance(proposal.delegated, bool)
+            or not isinstance(proposal.announced, bool)
             or len(proposal.request_id) > 128
             or _REQUEST_ID_RE.fullmatch(proposal.request_id) is None
             or proposal.payload_sha256 != _sha(_json_bytes(proposal.payload))
@@ -1049,6 +1181,234 @@ def _render_academic_preview(
     return "\n".join(lines)
 
 
+_GERMAN_RELATION_PHRASES = {
+    "needs": "braucht",
+    "needed for": "gebraucht für",
+    "builds on": "baut auf",
+    "extended by": "erweitert durch",
+    "gives": "ergibt",
+    "follows from": "folgt aus",
+    "general case of": "allgemeiner als",
+    "special case of": "Spezialfall von",
+    "used in": "gebraucht in",
+    "uses": "benutzt",
+    "leads to": "führt zu",
+    "answers a problem from": "löst ein Problem von",
+    "not the same as": "nicht dasselbe wie",
+}
+
+
+def _preview_core_line(record: Mapping[str, object]) -> str:
+    writes = record.get("writes")
+    warnings = record.get("warnings_delta")
+    paths = [str(path) for path in writes] if isinstance(writes, list) else []
+    warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
+    return (
+        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
+        f"new warnings: {warning_count or 'none'}"
+    )
+
+
+def _study_items(payload: Mapping[str, object]) -> list[Mapping[str, object]]:
+    raw = payload.get("items")
+    if not isinstance(raw, list):
+        return []
+    return [cast("Mapping[str, object]", item) for item in raw if isinstance(item, Mapping)]
+
+
+def _place_from_handles(handles: object) -> str:
+    if not isinstance(handles, list):
+        return ""
+    pages: list[int] = []
+    labels: list[str] = []
+    for raw in handles:
+        if not isinstance(raw, str):
+            continue
+        labels.append(raw)
+        match = re.fullmatch(r"([0-9a-f]{12}):([1-9][0-9]*)(?:-([1-9][0-9]*))?", raw.strip())
+        if match is None:
+            continue
+        first = int(match.group(2))
+        last = int(match.group(3) or match.group(2))
+        pages.extend((first, last))
+    if not pages:
+        return labels[0] if labels else ""
+    first_page, last_page = min(pages), max(pages)
+    return (
+        f"pdf p. {first_page}" if first_page == last_page
+        else f"pdf pp. {first_page}\u2013{last_page}"
+    )
+
+
+def _place_from_handle(raw: object) -> str:
+    if not isinstance(raw, str):
+        return ""
+    match = re.fullmatch(r"([0-9a-f]{12}):([1-9][0-9]*)", raw.strip())
+    return f"pdf p. {int(match.group(2))}" if match is not None else raw.strip()
+
+
+def _concept_labels(repo: Repo, concept_ids: object) -> list[str]:
+    if not isinstance(concept_ids, list):
+        return []
+    out: list[str] = []
+    for raw in concept_ids:
+        cid = str(raw)
+        concept = repo.concepts.get(cid)
+        out.append(concept_names(concept)[0] if concept is not None else cid)
+    return out
+
+
+def _topic_label(repo: Repo, word: object) -> str:
+    text = str(word or "")
+    cid = find_topic(text, repo.concepts) if text else None
+    if cid is not None and cid in repo.concepts:
+        return concept_names(repo.concepts[cid])[0]
+    return text
+
+
+def _relation_phrase(kind: object, lang: str) -> str:
+    entry = RELATION_KINDS.get(str(kind))
+    phrase = entry[0] if entry is not None else str(kind)
+    if lang == "de":
+        return _GERMAN_RELATION_PHRASES.get(phrase, phrase)
+    return phrase
+
+
+def _kept_label(root: Path, repo: Repo, item_id: str) -> dict[str, object]:
+    from learning_os.app.handlers.study import _kept_label as kept_label
+
+    return kept_label(repo, item_id)
+
+
+def _stay_text(root: Path, repo: Repo, stay: Mapping[str, object]) -> str:
+    item_id = str(stay.get("id") or "")
+    label = str(_kept_label(root, repo, item_id).get("title") or item_id)
+    reason = str(stay.get("reason") or "")
+    date_raw = stay.get("date")
+    date_text = (
+        note_form.day(str(date_raw)[:10])
+        if isinstance(date_raw, str) and len(date_raw) >= 10 else ""
+    )
+    if reason == "changed":
+        suffix = f", changed by you on {date_text}" if date_text else ", changed by you"
+        return f"{label} ({item_id}){suffix}"
+    if reason == "solved":
+        return f"{label} ({item_id}), a task of it is recorded as solved"
+    if reason == "pinned":
+        return f"{label} ({item_id}), pinned"
+    if reason == "guess":
+        return f"{label} ({item_id}), your guess"
+    return f"{label} ({item_id}), {reason or 'stays'}"
+
+
+def _render_study_preview(
+    root: Path,
+    proposal: Proposal,
+    result_payload: Mapping[str, object],
+    record: Mapping[str, object],
+) -> str:
+    repo = load_repo(root)
+    capability = proposal.capability
+    if capability == "study.save":
+        notes_raw = result_payload.get("notes")
+        connections_raw = result_payload.get("connections")
+        notes = [cast("Mapping[str, object]", row) for row in notes_raw
+                 if isinstance(row, Mapping)] if isinstance(notes_raw, list) else []
+        connections = [cast("Mapping[str, object]", row) for row in connections_raw
+                       if isinstance(row, Mapping)] if isinstance(connections_raw, list) else []
+        # Results preserve item order within their kind.
+        lines = ["Keep study items"]
+        explanations = [r for r in notes if r.get("type") == "explanation"]
+        exercises = [r for r in notes if r.get("type") == "exercise"]
+        exp_i = 0
+        ex_i = 0
+        conn_i = 0
+        for item in _study_items(proposal.payload):
+            kind = str(item.get("type") or "")
+            if kind == "explanation":
+                row = explanations[exp_i] if exp_i < len(explanations) else {}
+                exp_i += 1
+                topics = ", ".join(_concept_labels(repo, row.get("concepts"))) or _topic_label(
+                    repo, item.get("about")
+                )
+                place = _place_from_handles(item.get("pages"))
+                lines.append(
+                    f"- Explanation: {item.get('title', '')} · {topics} · {place} → {row.get('id', '')}"
+                )
+            elif kind == "exercise":
+                row = exercises[ex_i] if ex_i < len(exercises) else {}
+                ex_i += 1
+                lines.append(
+                    f"- Exercise: {row.get('title') or item.get('about', '')} → {row.get('id', '')}"
+                )
+            else:
+                row = connections[conn_i] if conn_i < len(connections) else {}
+                conn_i += 1
+                if kind == "connection":
+                    phrase = _relation_phrase(item.get("kind"), "en")
+                    lines.append(
+                        f"- Connection: {_topic_label(repo, item.get('from'))} {phrase} "
+                        f"{_topic_label(repo, item.get('to'))} — {item.get('reason', '')} "
+                        f"({_place_from_handle(item.get('page'))}) → {row.get('id', '')}"
+                    )
+                else:
+                    lines.append(
+                        f"- Guess: {_topic_label(repo, item.get('from'))} and "
+                        f"{_topic_label(repo, item.get('to'))} → {row.get('id', '')}"
+                    )
+        lines.append(_preview_core_line(record))
+        return "\n".join(lines)
+
+    action = str(result_payload.get("action") or "take-back")
+    heading = {
+        "take-back": "Take back study items",
+        "reject": "Reject study items",
+        "restore": "Bring back study items",
+    }.get(action, "Take back study items")
+    lines = [heading]
+    changed_raw = result_payload.get("changed_ids")
+    changed = [str(x) for x in changed_raw] if isinstance(changed_raw, list) else []
+    for item_id in changed:
+        label = _kept_label(root, repo, item_id)
+        lines.append(f"- Withdrawn: {label.get('title', item_id)} ({item_id})")
+    stays_raw = result_payload.get("stays")
+    stays = [cast("Mapping[str, object]", row) for row in stays_raw
+             if isinstance(row, Mapping)] if isinstance(stays_raw, list) else []
+    for stay in stays:
+        lines.append(f"- Stays: {_stay_text(root, repo, stay)}")
+    lines.append(_preview_core_line(record))
+    return "\n".join(lines)
+
+
+def _render_unit_plan_preview(
+    root: Path,
+    proposal: Proposal,
+    record: Mapping[str, object],
+) -> str:
+    repo = load_repo(root)
+    unit_id = str(proposal.payload.get("unit_id") or "")
+    unit = repo.units.get(unit_id)
+    unit_title = str(unit.data.get("title") or unit_id) if unit is not None else unit_id
+    record_payload = cast("Mapping[str, object]", proposal.payload["record"])
+    changes = cast("Mapping[str, object]", record_payload["route_changes"])
+    adds = cast("list[object]", changes["add"])
+    lines = [f"Add a place to {unit_title} ({unit_id})"]
+    for raw in adds:
+        entry = cast("Mapping[str, object]", raw)
+        route = cast("Mapping[str, object]", entry["route"])
+        covers = route.get("covers")
+        cover_labels = ", ".join(str(x) for x in covers) if isinstance(covers, list) else ""
+        lines.append(
+            f"- {route.get('title', '')} · {route.get('format', '')} · "
+            f"{route.get('locator', '')} · {entry.get('source_id', '')}"
+        )
+        lines.append(f"  What it adds: {route.get('angle', '')}")
+        if cover_labels:
+            lines.append(f"  Covers: {cover_labels}")
+    lines.append(_preview_core_line(record))
+    return "\n".join(lines)
+
+
 def render_preview(
     root: Path,
     proposal: Proposal,
@@ -1072,6 +1432,10 @@ def render_preview(
         snapshot=snapshot,
         expected_revisions=record.get("expected_revisions", {}),
     )
+    if capability in _STUDY_CAPABILITIES:
+        return _render_study_preview(root, proposal, result_payload, record)
+    if capability == "unit.plan.revise":
+        return _render_unit_plan_preview(root, proposal, record)
     if capability == "note.create":
         return _render_note_create_preview(root, proposal, provider, result_payload, result_writes, record)
     if capability in _ACADEMIC_RECORD_CAPABILITIES:
@@ -1281,6 +1645,386 @@ def _pin_note_create_material_hashes(
     note_spec["claims"] = pinned_claims
 
 
+def _run_study_tool(
+    root: Path, tool: str, args: list[str], *, stdin_text: str | None = None,
+    timeout: int = 120,
+) -> subprocess.CompletedProcess[str]:
+    from learning_os.adapters.study_broker import run_study_chat_tool
+
+    return run_study_chat_tool(root, tool, args, stdin_text, timeout=timeout)
+
+
+def _study_gateway_result(
+    root: Path, proposal: Proposal, envelope_text: str, *, timeout: int = 120,
+) -> tuple[int, dict[str, object]]:
+    if sandbox_markers_present(dict(os.environ)):
+        raise ChatRefusal("The chat controller must run outside the model sandbox.")
+    before = snapshot_tree(root)
+    receipts_before, _ = receipt_index(root)
+    result: dict[str, object] = {}
+    try:
+        process = _run_study_tool(
+            root, "capability",
+            ["capability", proposal.capability, "--payload-file", "-"],
+            stdin_text=envelope_text, timeout=timeout,
+        )
+        try:
+            data = loads_strict(process.stdout)
+        except (ValueError, RecursionError):
+            data = None
+        if isinstance(data, dict):
+            result = data
+        elif process.returncode:
+            try:
+                err_data = loads_strict(process.stderr) if process.stderr.strip() else None
+            except (ValueError, RecursionError):
+                err_data = None
+            if isinstance(err_data, dict):
+                result = err_data
+            else:
+                result = {
+                    "error": {
+                        "message": process.stderr.strip()[-1800:]
+                        or "Core refused the request."
+                    }
+                }
+    finally:
+        changed = tree_diff(before, snapshot_tree(root))
+        missing = unreceipted_changes(root, changed, receipts_before)
+        if missing:
+            raise GitStatusError(
+                "changes lack a matching receipt: " + ", ".join(sorted(missing))
+            )
+    return process.returncode, result
+
+
+def _load_committed_receipt(root: Path, proposal: Proposal) -> dict[str, object] | None:
+    summary = proposal.receipt or {}
+    relative = summary.get("receipt_path")
+    if not isinstance(relative, str):
+        return None
+    if relative.startswith("/") or ".." in Path(relative).parts:
+        return None
+    path = root / relative
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _pending_commit_path(state_dir: Path) -> Path:
+    return state_dir / "kept-pending.json"
+
+
+def _read_pending_commits(state_dir: Path) -> list[str]:
+    path = _pending_commit_path(state_dir)
+    try:
+        raw = loads_strict(read_verified_private_file(path).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [str(item) for item in raw if isinstance(item, str) and item]
+
+
+def _write_pending_commits(state_dir: Path, paths: list[str]) -> None:
+    path = _pending_commit_path(state_dir)
+    if not paths:
+        remove_private_file(path)
+        return
+    try:
+        write_private(path, _json_bytes(sorted(set(paths))))
+    except (OSError, ValueError):
+        pass
+
+
+def _commit_kept_proposal(root: Path, state_dir: Path, proposal: Proposal) -> None:
+    receipt = _load_committed_receipt(root, proposal)
+    if receipt is None:
+        return
+    meta = receipt.get("metadata")
+    run = meta.get("run") if isinstance(meta, Mapping) else None
+    run_id = str(run.get("id")) if isinstance(run, Mapping) and run.get("id") else str(
+        proposal.payload.get("run_id") or proposal.payload.get("run") or "study"
+    )
+    paths: list[str] = []
+    writes = receipt.get("writes")
+    if isinstance(writes, list):
+        for row in writes:
+            if isinstance(row, Mapping) and isinstance(row.get("path"), str):
+                paths.append(str(row["path"]))
+    summary = proposal.receipt or {}
+    receipt_rel = summary.get("receipt_path")
+    if isinstance(receipt_rel, str):
+        paths.append(receipt_rel)
+    for register in _KEPT_REGISTER_FILES:
+        if (root / register).is_file():
+            paths.append(register)
+    pending = _read_pending_commits(state_dir)
+    all_paths = sorted({path for path in [*paths, *pending] if (root / path).is_file()})
+    if not all_paths:
+        return
+    from learning_os.app.session import commit_kept_paths
+
+    error = commit_kept_paths(root, all_paths, run_id)
+    if error is not None:
+        _write_pending_commits(state_dir, all_paths)
+        chat_event(state_dir, proposal.chat_key, "kept-commit-failed", error[:300])
+        return
+    _write_pending_commits(state_dir, [])
+
+
+def _new_study_run_id() -> str:
+    return f"run-{observations.today().strftime('%Y%m%d')}-{secrets.token_hex(4)}"
+
+
+def _message_asks_undo(message: str) -> bool:
+    return _IMMEDIATE_UNDO_RE.search(message) is not None
+
+
+def _split_study_save_proposed(proposed: object) -> list[object]:
+    if not isinstance(proposed, dict) or proposed.get("capability") != "study.save":
+        return [proposed]
+    raw = proposed.get("payload_json")
+    if not isinstance(raw, str):
+        return [proposed]
+    try:
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        return [proposed]
+    if not isinstance(payload, dict):
+        return [proposed]
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return [proposed]
+    private: list[object] = []
+    public: list[object] = []
+    for item in items:
+        if (
+            isinstance(item, Mapping)
+            and item.get("type") == "exercise"
+            and item.get("origin") not in ("aram", "agent")
+        ):
+            private.append(item)
+        else:
+            public.append(item)
+    if not private or not public:
+        return [proposed]
+    base = {key: value for key, value in payload.items() if key != "items"}
+    return [
+        {
+            **proposed,
+            "payload_json": json.dumps({**base, "items": group}, ensure_ascii=False),
+        }
+        for group in (public, private)
+    ]
+
+
+def _clean_study_reason(message: str) -> str:
+    text = message.strip()
+    text = re.sub(r"^seal_envelope:\s*", "", text)
+    if "\n" in text:
+        text = next((line.strip() for line in text.splitlines() if line.strip()), text)
+    text = text.removesuffix("; fix the payload and seal again").strip()
+    if text.startswith("Not saved, "):
+        text = text[len("Not saved, "):]
+    elif text.startswith("Not saved: "):
+        text = text[len("Not saved: "):]
+    return text
+
+
+def _study_failure_line(root: Path, lang: str, message: str) -> str:
+    reason = _clean_study_reason(message)
+    match = re.search(r"exists already as ([a-z0-9][a-z0-9-]*)", reason)
+    if match is not None:
+        repo = load_repo(root)
+        note = repo.notes.get(match.group(1))
+        if note is not None:
+            title = str(note.meta.get("title") or note.id)
+            created = str(note.meta.get("created") or observations.today().isoformat())
+            return render_line(lang, "already", title=title, date=note_form.day(created))
+    if lang != "de" and reason.startswith("item "):
+        return f"Not saved, {reason}"
+    return render_line(lang, "not-saved", reason=reason)
+
+
+def _study_check_result(
+    root: Path, proposal: Proposal, state_dir: Path,
+) -> dict[str, object]:
+    record = _read_record(proposal.file(state_dir, "check"))
+    snapshot = record.get("expected_snapshot")
+    if not isinstance(snapshot, str):
+        return {}
+    try:
+        result_payload, _writes = preview_registered_operation(
+            root,
+            proposal.capability,
+            proposal.payload,
+            request_id=proposal.request_id,
+            idempotency_key=proposal.key,
+            channel=proposal.gateway_channel,
+            approval_kind="operator-approval",
+            snapshot=snapshot,
+            expected_revisions=record.get("expected_revisions", {}),
+        )
+    except (ChatRefusal, WriteRefused, OSError):
+        return {}
+    return result_payload
+
+
+def _takeback_action(root: Path, proposal: Proposal) -> str:
+    payload = proposal.payload
+    if payload.get("rejected") is True:
+        return "reject"
+    if payload.get("restore") is True:
+        return "restore"
+    run_value = payload.get("run")
+    if isinstance(run_value, str):
+        from learning_os.app.handlers.study import _receipt_documents, _receipt_run
+
+        for receipt in _receipt_documents(root):
+            if receipt.get("capability") != "study.take-back":
+                continue
+            run = _receipt_run(receipt)
+            if isinstance(run, Mapping) and run.get("id") == run_value:
+                return "restore"
+    return "take-back"
+
+
+def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]:
+    receipt = _load_committed_receipt(root, proposal)
+    if receipt is None:
+        return []
+    repo = load_repo(root)
+    meta_raw = receipt.get("metadata")
+    meta = cast("Mapping[str, object]", meta_raw) if isinstance(meta_raw, Mapping) else {}
+    run_raw = meta.get("run")
+    run = cast("Mapping[str, object]", run_raw) if isinstance(run_raw, Mapping) else {}
+    items_raw = run.get("items")
+    run_items = [
+        cast("Mapping[str, object]", row) for row in items_raw
+        if isinstance(row, Mapping)
+    ] if isinstance(items_raw, list) else []
+    if proposal.capability == "study.save":
+        lines: list[str] = []
+        for index, item in enumerate(_study_items(proposal.payload)):
+            run_item = run_items[index] if index < len(run_items) else {}
+            item_id = str(run_item.get("id") or "")
+            kind = str(item.get("type") or "")
+            if kind == "explanation":
+                note = repo.notes.get(item_id)
+                concepts = note.meta.get("concepts") if note is not None else None
+                topics = ", ".join(_concept_labels(repo, concepts)) or _topic_label(
+                    repo, item.get("about")
+                )
+                title = str(
+                    item.get("title")
+                    or (note.meta.get("title") if note is not None else "")
+                    or ""
+                )
+                lines.append(render_line(
+                    lang, "saved", title=title, topics=topics,
+                    place=_place_from_handles(item.get("pages")),
+                ))
+            elif kind == "connection":
+                a = _topic_label(repo, item.get("from"))
+                b = _topic_label(repo, item.get("to"))
+                lines.append(render_line(
+                    lang, "saved-link", A=a,
+                    phrase=_relation_phrase(item.get("kind"), lang), B=b,
+                    reason=str(item.get("reason") or ""),
+                    place=_place_from_handle(item.get("page")),
+                ))
+            elif kind == "guess":
+                lines.append(render_line(
+                    lang, "saved-guess",
+                    A=_topic_label(repo, item.get("from")),
+                    B=_topic_label(repo, item.get("to")),
+                ))
+            elif kind == "exercise":
+                note = repo.notes.get(item_id)
+                title = str(
+                    (note.meta.get("title") if note is not None else "")
+                    or item.get("about") or "exercise"
+                )
+                if title.startswith("Exercise "):
+                    title = title[len("Exercise "):]
+                concepts = note.meta.get("concepts") if note is not None else None
+                topics = ", ".join(_concept_labels(repo, concepts)) or _topic_label(
+                    repo, item.get("about")
+                )
+                lines.append(render_line(lang, "saved-task", title=title, topics=topics))
+        return lines
+    action = _takeback_action(root, proposal)
+    raw_changed = meta.get("updated_ids")
+    changed_ids = (
+        [str(item) for item in raw_changed] if isinstance(raw_changed, list)
+        else [str(row.get("id") or "") for row in run_items]
+    )
+    titles = [
+        str(_kept_label(root, repo, item_id).get("title") or item_id)
+        for item_id in changed_ids if item_id
+    ]
+    joined = ", ".join(titles) if titles else str(proposal.payload.get("run") or "it")
+    if action == "reject":
+        return [render_line(lang, "thrown-out", title=title) for title in (titles or [joined])]
+    if action == "take-back":
+        return [render_line(lang, "taken-back", titles=joined)]
+    return [render_line(lang, "taken-back", titles=joined)]
+
+
+def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
+    repo = load_repo(root)
+    if proposal.capability == "study.save":
+        titles: list[str] = []
+        for item in _study_items(proposal.payload):
+            kind = str(item.get("type") or "")
+            if kind == "explanation":
+                titles.append(str(item.get("title") or "explanation"))
+            elif kind == "connection":
+                a = _topic_label(repo, item.get("from"))
+                b = _topic_label(repo, item.get("to"))
+                titles.append(f"{a} {_relation_phrase(item.get('kind'), 'en')} {b}")
+            elif kind == "guess":
+                titles.append(
+                    f"{_topic_label(repo, item.get('from'))} and "
+                    f"{_topic_label(repo, item.get('to'))}"
+                )
+            elif kind == "exercise":
+                titles.append(str(item.get("about") or "exercise"))
+        return ", ".join(titles) or "study item"
+    receipt = _load_committed_receipt(root, proposal)
+    titles = []
+    if receipt is not None:
+        meta_raw = receipt.get("metadata")
+        meta = cast("Mapping[str, object]", meta_raw) if isinstance(meta_raw, Mapping) else {}
+        run_raw = meta.get("run")
+        run = cast("Mapping[str, object]", run_raw) if isinstance(run_raw, Mapping) else {}
+        raw_items = run.get("items")
+        if isinstance(raw_items, list):
+            for row in raw_items:
+                if isinstance(row, Mapping) and row.get("id"):
+                    item_id = str(row["id"])
+                    titles.append(str(_kept_label(root, repo, item_id).get("title") or item_id))
+    return ", ".join(titles) or str(proposal.payload.get("run") or "study item")
+
+
+def _study_failure_message(root: Path, state_dir: Path, proposal: Proposal, lang: str) -> None:
+    print(_study_failure_line(root, lang, proposal.error or "Core did not confirm the change."),
+          flush=True)
+
+
+def _announce_study_success(
+    root: Path, state_dir: Path, proposal: Proposal, lang: str,
+) -> None:
+    for line in _study_success_lines(root, proposal, lang):
+        print(line, flush=True)
+    proposal.announced = True
+    proposal.save(state_dir, "committed")
+    _commit_kept_proposal(root, state_dir, proposal)
+
+
 def check_and_seal(
     root: Path,
     state_dir: Path,
@@ -1289,6 +2033,7 @@ def check_and_seal(
     validated: ValidatedProposal,
     *,
     provider: ChatProvider = CODEX_PROVIDER,
+    delegated: bool = False,
 ) -> tuple[Proposal, str]:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
@@ -1313,6 +2058,7 @@ def check_and_seal(
         validated.payload, validated.payload_sha256,
         request_id_prefix=provider_request_id_prefix(provider),
         gateway_channel=provider_gateway_channel(provider),
+        delegated=delegated and validated.capability in _STUDY_CAPABILITIES,
     )
     if len(proposal.request_id) > 128 or _REQUEST_ID_RE.fullmatch(proposal.request_id) is None:
         raise ChatRefusal("The proposal request id is invalid.")
@@ -1352,10 +2098,14 @@ def check_and_seal(
             proposal.payload_sha256 = pkg_sha
             validated = replace(validated, payload=pkg_payload, payload_sha256=pkg_sha)
         write_new_private(payload_path, _json_bytes(validated.payload))
-        checked = run_core(root, "seal_envelope.py", [
+        check_args = [
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
             *common, "--guards", "auto", "--check-out", str(check_path),
-        ], timeout=120)
+        ]
+        if delegated and validated.capability in _STUDY_CAPABILITIES:
+            checked = _run_study_tool(root, "seal", check_args, timeout=120)
+        else:
+            checked = run_core(root, "seal_envelope.py", check_args, timeout=120)
         if not check_path.is_file():
             raise ChatRefusal(checked.stderr.strip()[-1800:] or "Core returned no check record.")
         record = _read_record(check_path)
@@ -1363,9 +2113,12 @@ def check_and_seal(
             raise ChatRefusal(check_refusal_message(record))
         preview = render_preview(root, proposal, validated, record, provider=provider)
         format_approval_message(proposal, preview, "AAAA")
-        sealed = run_core(root, "seal_envelope.py", [
-            "--guards-from", str(check_path), *common, "--out", str(envelope_path),
-        ], timeout=120)
+        seal_args = ["--guards-from", str(check_path), *common, "--out", str(envelope_path)]
+        if delegated and validated.capability in _STUDY_CAPABILITIES:
+            seal_args = ["--capability", validated.capability, *seal_args]
+            sealed = _run_study_tool(root, "seal", seal_args, timeout=120)
+        else:
+            sealed = run_core(root, "seal_envelope.py", seal_args, timeout=120)
         if sealed.returncode or envelope_path.is_symlink() or not envelope_path.is_file():
             raise ChatRefusal(sealed.stderr.strip()[-1800:] or "Core did not seal the checked change.")
         envelope_bytes = envelope_path.read_bytes()
@@ -1418,11 +2171,22 @@ def format_approval_message(proposal: Proposal, preview: str, code: str) -> str:
     return output
 
 
-def present(state_dir: Path, proposal: Proposal, preview: str) -> None:
+def present(
+    state_dir: Path,
+    proposal: Proposal,
+    preview: str,
+    *,
+    prefix: str = "",
+    line_key: str | None = None,
+    lang: str = "en",
+) -> None:
     if proposal.state != "checked" or proposal.preview_sha256 != _sha(preview.encode()):
         raise ChatRefusal("The proposal preview changed before it could be shown.")
     code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4))
-    output = format_approval_message(proposal, preview, code)
+    if line_key is not None:
+        output = prefix + render_line(lang, line_key, preview=preview, CODE=code) + "\n"
+    else:
+        output = prefix + format_approval_message(proposal, preview, code)
     if sys.stdout.write(output) != len(output):
         raise OSError("the checked preview was not fully written")
     sys.stdout.flush()
@@ -1629,9 +2393,14 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         return
     proposal.save(state_dir, "submitting")
     try:
-        code, result = gateway_result(root, "los.py", [
-            "capability", proposal.capability, "--payload-file", str(path),
-        ], timeout=120)
+        if proposal.delegated and proposal.capability in _STUDY_CAPABILITIES:
+            code, result = _study_gateway_result(
+                root, proposal, env_bytes.decode("utf-8"), timeout=120,
+            )
+        else:
+            code, result = gateway_result(root, "los.py", [
+                "capability", proposal.capability, "--payload-file", str(path),
+            ], timeout=120)
     except subprocess.SubprocessError:
         chat_event(state_dir, proposal.chat_key, "submission-unconfirmed")
         return
@@ -1663,12 +2432,22 @@ def reconcile_all(root: Path, state_dir: Path, current_key: str) -> list[Proposa
         if proposal is None:
             chat_event(state_dir, current_key, "proposal-corrupt", path.name)
             continue
-        if proposal.vault_path != str(root) or proposal.state not in _UNSETTLED:
+        if proposal.vault_path != str(root):
             continue
         if proposal.chat_key == current_key:
-            submit(root, state_dir, proposal)
-            if proposal.state == "committed":
+            was_unsettled = proposal.state in _UNSETTLED
+            if was_unsettled:
+                submit(root, state_dir, proposal)
+            if proposal.state == "committed" and (
+                was_unsettled
+                or (
+                    proposal.capability in _STUDY_CAPABILITIES
+                    and not proposal.announced
+                )
+            ):
                 committed_for_current.append(proposal)
+            continue
+        if proposal.state not in _UNSETTLED:
             continue
         try:
             with chat_lock(state_dir, proposal.chat_key):
@@ -1699,6 +2478,192 @@ def receipt_label(proposal: Proposal) -> str:
         if isinstance(receipt.get("observation_id"), str):
             return f"private R1 observation {receipt['observation_id']}"
     return f"key {proposal.key}"
+
+
+def _supersede_pending(
+    state_dir: Path, request: ChatRequest, chat: ChatMap, proposal: Proposal,
+) -> None:
+    if chat.pending_proposal_id and chat.pending_proposal_id != proposal.proposal_id:
+        prior = load_proposal(state_dir, chat.pending_proposal_id)
+        if prior and prior.chat_key == request.key and (
+            prior.state in _PREVIEW_STATES
+            or (prior.state == "lapsed" and prior.turn == chat.turns - 1)
+        ):
+            prior.save(state_dir, "superseded")
+
+
+def _present_study_pending(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    proposal: Proposal,
+    preview: str,
+    *,
+    permission_state: Mapping[str, object],
+    lang: str,
+    takeback: bool,
+) -> ChatMap:
+    _supersede_pending(state_dir, request, chat, proposal)
+    new_chat = replace(chat, pending_proposal_id=proposal.proposal_id)
+    save_map(state_dir, request.key, new_chat)
+    state = str(permission_state.get("state") or "missing")
+    prefix = ""
+    if state == "expired":
+        expires = permission_state.get("expires")
+        date_text = (
+            note_form.day(expires)
+            if isinstance(expires, str) and expires else ""
+        )
+        prefix = render_line(lang, "expired", date=date_text, preview=preview) + "\n\n"
+    elif state != "active":
+        prefix = render_line(lang, "switched-off", preview=preview) + "\n\n"
+    if takeback and state == "active":
+        present(state_dir, proposal, preview, line_key="ask-code", lang=lang)
+    else:
+        present(state_dir, proposal, preview, prefix=prefix)
+    return new_chat
+
+
+def _process_study_validated(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    validated: ValidatedProposal,
+    *,
+    provider: ChatProvider,
+    permission: Mapping[str, object],
+    lang: str,
+) -> ChatMap:
+    capability = validated.capability
+    state = str(permission.get("state") or "missing")
+    active = state == "active"
+    attempts = 0
+    while attempts < 3:
+        attempts += 1
+        try:
+            proposal, preview = check_and_seal(
+                root, state_dir, request, chat, validated,
+                provider=provider, delegated=active,
+            )
+        except (ChatRefusal, OSError) as exc:
+            message = str(exc)
+            lowered = message.lower()
+            if active and capability == "study.save" and attempts < 3 and (
+                "snapshot changed" in lowered or "stale" in lowered
+            ):
+                continue
+            print(_study_failure_line(root, lang, message), flush=True)
+            return chat
+        if capability == "study.save":
+            if active:
+                proposal.save(state_dir, "approved")
+                submit(root, state_dir, proposal)
+                if proposal.state == "committed":
+                    _announce_study_success(root, state_dir, proposal, lang)
+                    return chat
+                if proposal.state == "stale" and attempts < 3:
+                    continue
+                print(
+                    _study_failure_line(
+                        root, lang, proposal.error or "Core did not confirm the save."
+                    ),
+                    flush=True,
+                )
+                return chat
+            proposal.delegated = False
+            return _present_study_pending(
+                root, state_dir, request, chat, proposal, preview,
+                permission_state=permission, lang=lang, takeback=False,
+            )
+        if capability == "study.take-back":
+            if active:
+                result = _study_check_result(root, proposal, state_dir)
+                stays_raw = result.get("stays")
+                untouched = isinstance(stays_raw, list) and not stays_raw
+                if untouched and _message_asks_undo(request.user_message):
+                    proposal.save(state_dir, "approved")
+                    submit(root, state_dir, proposal)
+                    if proposal.state == "committed":
+                        _announce_study_success(root, state_dir, proposal, lang)
+                        return chat
+                    if proposal.state == "stale" and attempts < 3:
+                        continue
+                    print(
+                        _study_failure_line(
+                            root, lang,
+                            proposal.error or "Core did not confirm the take-back.",
+                        ),
+                        flush=True,
+                    )
+                    return chat
+                proposal.delegated = False
+                return _present_study_pending(
+                    root, state_dir, request, chat, proposal, preview,
+                    permission_state=permission, lang=lang, takeback=True,
+                )
+            proposal.delegated = False
+            return _present_study_pending(
+                root, state_dir, request, chat, proposal, preview,
+                permission_state=permission, lang=lang, takeback=True,
+            )
+    return chat
+
+
+def _finish_study_turn(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    scope: Scope,
+    proposed: object,
+    *,
+    provider: ChatProvider,
+    lang: str,
+) -> None:
+    from learning_os.app.handlers.study import study_permission_state
+
+    parts = _split_study_save_proposed(proposed)
+    run_id = _new_study_run_id()
+    permission = study_permission_state(root)
+    for part in parts:
+        try:
+            validated = validate_proposal(root, part, scope, request.user_message)
+        except ChatRefusal as exc:
+            print(_study_failure_line(root, lang, str(exc)), flush=True)
+            continue
+        if validated.capability == "study.save":
+            payload = dict(validated.payload)
+            payload["run"] = run_id
+            validated = replace(
+                validated, payload=payload, payload_sha256=_sha(_json_bytes(payload)),
+            )
+        elif validated.capability == "study.take-back":
+            payload = dict(validated.payload)
+            payload["run_id"] = run_id
+            validated = replace(
+                validated, payload=payload, payload_sha256=_sha(_json_bytes(payload)),
+            )
+        else:
+            continue
+        chat = _process_study_validated(
+            root, state_dir, request, chat, validated,
+            provider=provider, permission=permission, lang=lang,
+        )
+
+
+def announce_recovered_study(
+    root: Path, state_dir: Path, proposal: Proposal, lang: str,
+) -> str:
+    """Print and persist the truth for a kept study save recovered after a crash."""
+    titles = _study_recovered_titles(root, proposal)
+    line = render_line(lang, "restored-after-crash", titles=titles)
+    print(line, flush=True)
+    proposal.announced = True
+    proposal.save(state_dir, "committed")
+    _commit_kept_proposal(root, state_dir, proposal)
+    return line
 
 
 def handle_reply(
@@ -1733,14 +2698,25 @@ def handle_reply(
         elif matches_code and is_active_presented and proposal is not None:
             proposal.save(state_dir, "approved")
             submit(root, state_dir, proposal)
+            lang = message_language(request.user_message)
             if proposal.state == "committed" and proposal.receipt:
-                if is_publish_proposal:
+                if proposal.capability in _STUDY_CAPABILITIES:
+                    _announce_study_success(root, state_dir, proposal, lang)
+                elif is_publish_proposal:
                     print(
                         f"Created the public-intended local note ({receipt_label(proposal)}; "
                         "uncommitted in working tree, not committed or pushed to GitHub)."
                     )
                 else:
                     print(f"Applied the checked change ({receipt_label(proposal)}).")
+            elif proposal.capability in _STUDY_CAPABILITIES:
+                print(
+                    _study_failure_line(
+                        root, lang,
+                        proposal.error or "Core has yet to confirm the approved change.",
+                    ),
+                    flush=True,
+                )
             else:
                 print(proposal.error or "Core has yet to confirm the approved change.")
         elif is_active_presented and is_publish_proposal:
@@ -1844,6 +2820,15 @@ def finish_answer(
     print(answer or "(no answer text)", flush=True)
     chat = _print_answer_around(root, state_dir, request, chat, scope, raw, answer)
     if proposed is None:
+        return
+    if (
+        isinstance(proposed, Mapping)
+        and proposed.get("capability") in _STUDY_CAPABILITIES
+    ):
+        _finish_study_turn(
+            root, state_dir, request, chat, scope, proposed,
+            provider=provider, lang=message_language(request.user_message),
+        )
         return
     try:
         validated = validate_proposal(root, proposed, scope, request.user_message)

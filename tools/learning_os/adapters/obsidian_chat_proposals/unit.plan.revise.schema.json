@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "unit_id",
+    "record"
+  ],
+  "description": "Add one to three new places (video, chapter, page) to one lecture. Open the place, say which lecture points it really explains, what it adds and how deep it goes. Always shown to Aram first; only his yes CODE stores it. One to three places in one go and nothing else; no topic, order or removal change.",
+  "properties": {
+    "unit_id": {
+      "type": "string",
+      "pattern": "^unit-[a-z0-9-]+$",
+      "description": "Existing lecture unit id, e.g. unit-aml-l09."
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "plan_contract",
+        "route_changes",
+        "claim_evidence"
+      ],
+      "description": "Narrow unit.plan.revise revision with plan_contract {version:1, plan_template_version:1}, route_changes {add:[{source_id, route:{id, unit_id, title, format, angle, angle_detail, covers, depth, scope, locator, url}}]} (1-3 adds, no update or remove), and claim_evidence covers:ROUTE external proof.",
+      "properties": {
+        "plan_contract": {
+          "type": "object",
+          "description": "Plan contract: version 1 and plan_template_version 1."
+        },
+        "route_changes": {
+          "type": "object",
+          "description": "Only add: an array of one to three {source_id, route} entries; no update or remove."
+        },
+        "claim_evidence": {
+          "type": "array",
+          "description": "One proof per added route: {claim_id: covers:ROUTE_ID, evidence: [{kind: external, ref: URL, note: what it shows}]}."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "unit_id": "unit-demo-l01",
+      "record": {
+        "plan_contract": {
+          "version": 1,
+          "plan_template_version": 1
+        },
+        "route_changes": {
+          "add": [
+            {
+              "source_id": "source-demo-book",
+              "route": {
+                "id": "route-000000000000000000000011",
+                "unit_id": "unit-demo-l01",
+                "title": "One worked example",
+                "format": "video",
+                "angle": "One full backward pass with numbers.",
+                "angle_detail": "A worked case of the lecture point, intuition only.",
+                "covers": [
+                  "knowledge-demo-expectation"
+                ],
+                "depth": "intuition",
+                "scope": "complementary",
+                "locator": "12:30–15:10",
+                "url": "https://example.org/video"
+              }
+            }
+          ]
+        },
+        "claim_evidence": [
+          {
+            "claim_id": "covers:route-000000000000000000000011",
+            "evidence": [
+              {
+                "kind": "external",
+                "ref": "https://example.org/video",
+                "note": "Opened 2026-12-24; it works one example for the lecture point."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
