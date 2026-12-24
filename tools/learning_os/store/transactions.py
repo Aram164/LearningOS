@@ -61,6 +61,7 @@ from learning_os.store.contracts.gateway import (
     APPROVAL_KINDS,
     GATEWAY_CHANNELS,
     INGRESS_KEEPER,
+    INGRESS_STUDY_CHAT,
     INGRESS_UI,
     KEEPER_CAPABILITY,
     KEEPER_CHANNEL,
@@ -2305,7 +2306,13 @@ class TransactionService:
             ):
                 raise TransactionFailure(
                     "an Atlas Keeper receipt requires managed ingress and its effective delegation digest")
-            if run.request.ingress in (INGRESS_UI, INGRESS_KEEPER):
+            if run.request.ingress == INGRESS_STUDY_CHAT:
+                if run.capability not in ("study.save", "study.take-back") \
+                        or not receipt["metadata"].get("delegation_sha256"):
+                    raise TransactionFailure(
+                        "a study-chat receipt requires study.save or study.take-back "
+                        "and its effective delegation digest")
+            if run.request.ingress in (INGRESS_UI, INGRESS_KEEPER, INGRESS_STUDY_CHAT):
                 receipt["metadata"]["ingress"] = run.request.ingress
             receipt["authority"] = {
                 "capability_contract_version": 2,

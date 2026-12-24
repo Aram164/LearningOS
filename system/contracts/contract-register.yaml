@@ -147,6 +147,20 @@ contracts:
     checker: learning_os.app.handlers.atlas
     test: tests/test_atlas_authoring.py
 
+  - declaration: system/contracts/delegations/study-agent.yaml
+    governs: >-
+      Aram's standing permission for autonomous study saving (ADR-031): whether
+      study.save and study.take-back writes admitted through the study-chat door
+      may be kept without his explicit approval while status is active and today
+      lies between granted and expires, and how many items one save may carry.
+      Read by the study handlers on every study-chat write; a missing,
+      malformed, suspended or expired permission refuses autonomous admission.
+      Every study-chat receipt records the SHA-256 of the exact permission bytes
+      admitted, so a write can be matched to the policy in force.
+    enforced_by: runtime
+    checker: learning_os.app.handlers.study
+    test: tests/test_study_save.py
+
   - declaration: system/contracts/delegations/research-observer.yaml
     governs: >-
       Aram's standing delegation for private research observation (R1): whether

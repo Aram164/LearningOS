@@ -146,6 +146,12 @@ Skills and projects use modules and units without false academic metadata.
    concept relations through the confined broker. Core admits only the
    delegated relation capability. Aram can veto or pin the resulting rows
    in the app.
+   A second exception is the study agent's saving permission (ADR-031): while
+   `system/contracts/delegations/study-agent.yaml` is active, the study chat
+   keeps checked explanations, exercises and loose connections through the
+   `study-chat` door. Everything saved carries its page evidence and declared
+   origin, is announced in one line, and can be taken back or rejected; setting
+   its `status: suspended` stops autonomous saving at once.
    A plan change whose content you chose, such as which resource or which stage,
    is one of these: show the learner the exact `--check` result and apply it on
    their yes. A change the learner dictated exactly, such as moving one named

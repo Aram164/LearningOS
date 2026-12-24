@@ -86,6 +86,7 @@ files = [
   "tools/learning_os/domain/note_form.py",
   "tools/learning_os/app/claim_admission.py",
   "tools/learning_os/app/handlers/claims.py",
+  "tools/learning_os/app/handlers/study.py",
   "tools/learning_os/app/note_claim_admission.py",
   "tools/learning_os/derive/claim_epistemics.py",
   "tools/learning_os/domain/note_claims.py",

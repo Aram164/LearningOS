@@ -1,0 +1,23 @@
+# Aram's standing permission for autonomous study saving (ADR-031).
+#
+# On 2026-12-23 Aram gave one year: "Agents may save explanations, exercises
+# and connections for one year without asking; one word in one file stops it."
+#
+# While this file says `status: active` and today lies between `granted` and
+# `expires`, the study chat's agent may save checked explanations, exercises
+# and loose connections through the `study-chat` door, at most `max_operations`
+# items in one save. The handler reads this file on every study-chat write and
+# stamps the SHA-256 of its exact bytes into the receipt. If it is suspended,
+# expired or missing, the change is shown and needs `yes CODE` as before.
+#
+# To stop autonomous saving at once, set `status: suspended`. Renewing is one
+# date in this file, on Aram's word.
+schema_version: 1
+delegate: study-agent
+granted_by: aram
+granted: 2026-12-23
+expires: 2027-12-22
+status: suspended
+capability: study.save
+channel: codex
+max_operations: 8

@@ -47,7 +47,7 @@ goal-detector motivating it.
 | `WorkspaceMayCoordinate` | claim kind | OPERATOR.md rule 6 | unknown kinds do not coordinate |
 | `QuarantineExcluded` | path | OPERATOR.md rule 4 | malformed paths treated excluded |
 | `ExternalSibling` | path | OPERATOR.md rule 3 | empty paths treated external |
-| `RelationMayApply` | type, endpoints, inferred flag | ADR-015; OPERATOR.md rule 2 | inferred or malformed never applies |
+| `RelationMayApply` | type, endpoints, inferred flag | ADR-015; OPERATOR.md rule 2; ADR-031 | inferred or malformed never applies without review; a study-chat connection is the second admitted exception under an active study-agent permission |
 | `DossierFresh` | cached/current hashes | Phase 5 dossier contract | empty maps never fresh |
 | `AttemptConsistent` | attempt/sitting termins | OPERATOR.md rule 5 | malformed lists inconsistent |
 | `NeedsSourceReview` | reviewed flag, bytes-current flag | OPERATOR.md rule 2 | non-boolean inputs never fire |
