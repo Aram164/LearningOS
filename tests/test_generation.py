@@ -777,3 +777,16 @@ def test_generate_rebuilds_through_an_empty_output_dir_and_refuses_a_full_one(mi
         write_outputs(load_repo(mini_repo),
                       generate_all(load_repo(mini_repo), generated_at="T1"))
     assert (manifest / "keep.txt").is_file()
+
+
+def test_the_first_name_of_a_topic_stays_first_in_the_app_data(mini_repo):
+    """The first alias is the name German books use; sorting would lose that."""
+    path = mini_repo / "knowledge" / "concepts.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert "aliases:" in text
+    from learning_os.derive.projection.projection.records_knowledge import project_concepts
+    repo = load_repo(mini_repo)
+    cid = sorted(repo.concepts)[0]
+    repo.concepts[cid]["aliases"] = ["Varianz", "Mean squared deviation"]
+    [row] = [row for row in project_concepts(repo) if row["id"] == cid]
+    assert row["aliases"] == ["Varianz", "Mean squared deviation"]

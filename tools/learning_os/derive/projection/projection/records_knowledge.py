@@ -167,7 +167,8 @@ def project_concepts(repo: Repo) -> list[dict]:
             "id": cid, "type": "concept", "title": c.get("label", ""),
             "path": str(repo.concept_origins.get(cid, "").relative_to(repo.root))
             if repo.concept_origins.get(cid) else "knowledge/concepts.yaml",
-            "aliases": sorted(c.get("aliases", []) or []),
+            # Authored order: the first one is the name German books use.
+            "aliases": list(c.get("aliases", []) or []),
             "deprecated": bool(c.get("deprecated", False)),
         }
         description = c.get("description")
