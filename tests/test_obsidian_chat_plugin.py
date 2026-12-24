@@ -251,6 +251,7 @@ def test_patched_adapter_emits_protocol(plugin_fixture):
     assert payload["resume"] is True
     assert payload["user_message"] == "hi"
     assert payload["context"]["active_file_text"] == "x"
+    assert "open_view" in payload["context"]
     assert len(payload["nonce"]) == 43
 
 
@@ -400,3 +401,61 @@ def test_real_host_lifecycle_against_a_stub_controller(tmp_path, monkeypatch):
     assert silent_failure == ["error", "", ["Process exited with code 3"]]
     assert split_text == ["idle", "\u00dcber \u2211 \U0001f9e0", []]
     assert paragraphs == ["idle", "First.\n\nSecond.", []]
+
+
+def test_put_back_restores_after_obsidian_update_from_checked_copy(plugin_fixture):
+    """1.11: install --put-back rewrites the adjusted add-on after Obsidian replaced it."""
+    plugin_dir, pristine, _pristine_sha, patched_sha = plugin_fixture
+    args = ["--plugin-dir", str(plugin_dir)]
+    assert ocp.main(["install", *args]) == 0
+    updated = pristine + b"\n// obsidian update\n"
+    (plugin_dir / "main.js").write_bytes(updated)
+    assert ocp.main(["status", *args]) == 3
+    assert ocp.main(["install", "--put-back", *args]) == 0
+    assert _digest((plugin_dir / "main.js").read_bytes()) == patched_sha
+
+    # The checked copy is enough even without its sidecar proof file.
+    (plugin_dir / "main.js").write_bytes(updated)
+    (plugin_dir / "main.js.learningos-pristine.sha256").unlink()
+    assert ocp.main(["install", "--put-back", *args]) == 0
+    assert _digest((plugin_dir / "main.js").read_bytes()) == patched_sha
+
+    # Without the checked copy it refuses and leaves the updated file untouched.
+    (plugin_dir / "main.js").write_bytes(updated)
+    (plugin_dir / "main.js.learningos-pristine").unlink()
+    before = (plugin_dir / "main.js").read_bytes()
+    assert ocp.main(["install", "--put-back", *args]) != 0
+    assert (plugin_dir / "main.js").read_bytes() == before
+
+
+def test_plugin_tool_writes_exact_files_inside_core_shaped_folder(tmp_path, monkeypatch):
+    """1.11: a Core-shaped folder (.obsidian/plugins/agentic-copilot inside a repo) is writable
+    only for main.js and its two pristine backup files."""
+    from learning_os.store.contracts.write_scopes import WriteScopeError
+
+    pristine = SYNTHETIC_PRISTINE
+    monkeypatch.setattr(ocp, "PRISTINE_SHA256", _digest(pristine))
+    monkeypatch.setattr(ocp, "PATCHED_SHA256", _digest(ocp.patch_bytes(pristine)))
+    core = tmp_path / "Core"
+    (core / "system/contracts").mkdir(parents=True)
+    (core / "system/contracts/capabilities.yaml").write_text("schema_version: 1\n", encoding="utf-8")
+    plugin_dir = core / ".obsidian/plugins/agentic-copilot"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "main.js").write_bytes(pristine)
+    args = ["--plugin-dir", str(plugin_dir)]
+
+    assert ocp.main(["install", *args]) == 0
+    assert _digest((plugin_dir / "main.js").read_bytes()) == ocp.PATCHED_SHA256
+    assert (plugin_dir / "main.js.learningos-pristine").read_bytes() == pristine
+    assert (plugin_dir / "main.js.learningos-pristine.sha256").is_file()
+
+    (plugin_dir / "main.js").write_bytes(pristine + b"\n// updated\n")
+    assert ocp.main(["install", "--put-back", *args]) == 0
+    assert _digest((plugin_dir / "main.js").read_bytes()) == ocp.PATCHED_SHA256
+
+    with pytest.raises(WriteScopeError):
+        ocp._guard_plugin_file(plugin_dir / "other.js", plugin_dir)
+    with pytest.raises(WriteScopeError):
+        other_dir = core / "notes"
+        other_dir.mkdir()
+        ocp._guard_plugin_file(other_dir / "main.js", other_dir)

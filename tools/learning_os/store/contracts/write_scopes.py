@@ -255,6 +255,7 @@ def guard_tool_output_path(
     repo_root: Path | None = None,
     allow_existing_dir: bool = False,
     scopes: tuple[str, ...] | list[str] | None = None,
+    allowed_repository_files: tuple[str, ...] | None = None,
 ) -> Path:
     """Refuse caller-supplied output targets inside a repository or through symlinks.
 
@@ -352,6 +353,8 @@ def guard_tool_output_path(
                 raise WriteScopeError(
                     f"refusing tool output inside protected root {hit}/: {raw_path}"
                 )
+            if allowed_repository_files is not None and rel.as_posix() in allowed_repository_files:
+                continue
             if not admitted_repository_output(rel.parts):
                 raise WriteScopeError(
                     "refusing tool output inside the repository: only a declared "

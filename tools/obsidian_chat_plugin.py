@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import sys
 from pathlib import Path
 
@@ -77,6 +78,41 @@ def patch_bytes(pristine: bytes) -> bytes:
     return before + _ADAPTER + adapter
 
 
+_PLUGIN_FILES = frozenset({
+    "main.js",
+    "main.js.learningos-pristine",
+    "main.js.learningos-pristine.sha256",
+})
+
+
+def _has_symlink_component(path: Path) -> bool:
+    for component in (path, *path.parents):
+        if component == component.parent:
+            break
+        if len(component.parts) == 2 and component.parts[1] in {"tmp", "var", "etc"}:
+            continue
+        if component.is_symlink():
+            return True
+    return False
+
+
+def _guard_plugin_file(path: Path, directory: Path) -> Path:
+    """Allow the one real add-on folder inside a repository, and only its three files."""
+    absolute = Path(os.path.abspath(path))
+    folder = Path(os.path.abspath(directory))
+    if (
+        absolute.parent == folder
+        and absolute.name in _PLUGIN_FILES
+        and len(folder.parts) >= 3
+        and folder.parts[-3:] == (".obsidian", "plugins", "agentic-copilot")
+        and not _has_symlink_component(absolute)
+        and folder.is_dir()
+    ):
+        allowed = tuple(f".obsidian/plugins/agentic-copilot/{name}" for name in sorted(_PLUGIN_FILES))
+        return guard_tool_output_path(path, allowed_repository_files=allowed)
+    return guard_tool_output_path(path)
+
+
 def _read(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"expected regular plugin file: {path.name}")
@@ -93,19 +129,47 @@ def _backup(target: Path, data: bytes) -> None:
 
 def change_plugin(action: str, directory: Path) -> int:
     path = directory / "main.js"
-    original = _read(path)
-    current = digest(original)
+    if not path.is_symlink() and path.is_file():
+        original = _read(path)
+    elif action == "put-back":
+        original = b""
+    else:
+        original = _read(path)
+    current = digest(original) if original else "absent"
     state = {
         PRISTINE_SHA256: "pristine", PREVIOUS_SHA256: "previous", PATCHED_SHA256: "patched",
     }.get(current, "unknown")
     if action == "status":
         print(f"{state} {current}")
         return 3 if state == "unknown" else 0
+    if action == "put-back":
+        target = _guard_plugin_file(path, directory)
+        backup = _guard_plugin_file(directory / "main.js.learningos-pristine", directory)
+        proof = _guard_plugin_file(directory / "main.js.learningos-pristine.sha256", directory)
+        if not backup.is_file() or backup.is_symlink():
+            raise ValueError("the checked pristine copy is missing")
+        pristine = _read(backup)
+        if digest(pristine) != PRISTINE_SHA256:
+            raise ValueError("the checked pristine copy could not be verified")
+        expected = (PRISTINE_SHA256 + "\n").encode()
+        if proof.exists() or proof.is_symlink():
+            if proof.is_symlink() or _read(proof) != expected:
+                raise ValueError("the pristine backup proof could not be verified")
+        replacement = patch_bytes(pristine)
+        if digest(replacement) != PATCHED_SHA256:
+            raise ValueError("the patch does not produce the pinned replacement")
+        if original and _read(path) != original:
+            raise ValueError("the plugin changed during verification")
+        atomic_write_bytes(target, replacement)
+        if _read(path) != replacement:
+            raise ValueError("the installed bytes did not match the verified replacement")
+        print(f"patched {digest(replacement)}")
+        return 0
     if state == "unknown":
         raise ValueError("refusing an unknown Agentic Copilot digest")
-    target = guard_tool_output_path(path)
-    backup = guard_tool_output_path(directory / "main.js.learningos-pristine")
-    proof = guard_tool_output_path(directory / "main.js.learningos-pristine.sha256")
+    target = _guard_plugin_file(path, directory)
+    backup = _guard_plugin_file(directory / "main.js.learningos-pristine", directory)
+    proof = _guard_plugin_file(directory / "main.js.learningos-pristine.sha256", directory)
     expected = (PRISTINE_SHA256 + "\n").encode()
     if action == "install" and state == "patched":
         return 0
@@ -137,6 +201,8 @@ def build_parser() -> argparse.ArgumentParser:
     """The tool's CLI surface (SPEC §7.4, PLAN D11)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("status", "install", "remove"))
+    parser.add_argument("--put-back", action="store_true",
+                        help="write the adjusted add-on again from the checked copy beside it")
     parser.add_argument("--plugin-dir", type=Path,
                         default=ROOT / ".obsidian/plugins/agentic-copilot")
     return parser
@@ -145,7 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return change_plugin(args.action, args.plugin_dir)
+        action = "put-back" if args.action == "install" and args.put_back else args.action
+        return change_plugin(action, args.plugin_dir)
     except (OSError, ValueError) as exc:
         print(f"LearningOS: {exc}", file=sys.stderr)
         return 2
