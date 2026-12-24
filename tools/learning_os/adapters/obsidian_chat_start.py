@@ -21,8 +21,8 @@ _KEEPING_STEP_1 = (
     "`study-kept`, it lists what agents kept. If he throws one item out for good, set "
     "`rejected`.\n"
     "- Everything else your answer form lists (progress, results, lecture notes, exam dates, "
-    "status): only on his word, only facts he states, and he sees it first. Plan changes go "
-    "to Review in the app.\n"
+    "status): only on his word, only facts he states, he sees it first and it happens after "
+    "his yes. Plan changes go to Review in the app.\n"
     "- You never mark a topic as understood. Only he does, in the app."
 )
 WEB_OFF_TEXT = "Web search is OFF: say so if a question needs it."
