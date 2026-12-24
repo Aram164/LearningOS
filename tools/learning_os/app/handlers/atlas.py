@@ -1064,7 +1064,10 @@ def concept_create(ctx: OpContext, req: dict) -> Result:
 
 
 _CONCEPT_ID_RE = re.compile(r"^concept-[a-z0-9]+(?:-[a-z0-9]+)*$")
-_CONCEPT_TOPIC_REVISE_FIELDS = frozenset({"id", "add", "remove", "primary"})
+_CONCEPT_TOPIC_REVISE_FIELDS = frozenset({
+    "id", "add", "remove", "primary",
+    "label", "description", "first_name", "add_names", "remove_names",
+})
 
 
 def _node_content_end(node: yaml.Node) -> int:
@@ -1094,8 +1097,8 @@ def _line_end(raw: str, idx: int) -> int:
     return len(raw) if nl == -1 else nl + 1
 
 
-def _render_topics_block(topics: list[str], indent: int) -> str:
-    rendered = _dump_yaml({"topics": topics})
+def _render_field_block(field: str, value: object, indent: int) -> str:
+    rendered = _dump_yaml({field: value})
     pad = " " * indent
     return "".join(
         (pad + line if line.strip() else line)
@@ -1103,13 +1106,52 @@ def _render_topics_block(topics: list[str], indent: int) -> str:
     )
 
 
-def _edit_concept_topics_in_yaml(
+def _concept_field_edit(
+    rel: str, cid: str, raw: str, item_node: yaml.MappingNode, field: str,
+    before: object, after: object,
+) -> tuple[tuple[int, int, str] | None, str]:
+    """One in-place edit for a field that exists, or the block to append for one that does not."""
+    key_indent = item_node.value[0][0].start_mark.column
+    index = next(
+        (idx for idx, (key, _val) in enumerate(item_node.value)
+         if isinstance(key, yaml.ScalarNode) and key.value == field),
+        None,
+    )
+    if index is None:
+        return None, _render_field_block(field, after, key_indent) if after else ""
+    key_node, val_node = item_node.value[index]
+    k_start = key_node.start_mark.index
+    l_start = _line_start(raw, k_start)
+    val_end = _line_end(raw, _node_content_end(val_node))
+    if raw[l_start:k_start].strip() == "":
+        start, end = l_start, val_end
+        replacement = _render_field_block(field, after, key_indent) if after else ""
+    elif after:
+        # The field is the first key on the `- ` sequence-item line.
+        start, end = k_start, val_end
+        replacement = _render_field_block(field, after, key_indent)[key_indent:]
+    else:
+        if index + 1 >= len(item_node.value):
+            raise WriteRefused(f"{rel}: cannot remove sole '{field}' key from concept '{cid}'")
+        start, end = k_start, item_node.value[index + 1][0].start_mark.index
+        replacement = ""
+    # C2: fail closed rather than silently stripping an authored YAML comment.
+    # A '#' that belongs to the value itself is content, not a comment.
+    if raw[start:end].count("#") > str(before).count("#"):
+        raise WriteRefused(
+            f"{rel}: concept '{cid}' contains comments inside its '{field}' block; "
+            "refusing automatic rewrite so authored comments are not lost"
+        )
+    return (start, end, replacement), ""
+
+
+def _edit_concept_fields_in_yaml(
     root: Path,
     destination: Path,
     raw: str,
-    updates: dict[str, list[str]],
+    updates: dict[str, dict[str, object]],
 ) -> str:
-    """Update only targeted concepts' ``topics`` fields in place, preserving comments & layout."""
+    """Update only the named fields of targeted concepts in place, preserving comments & layout."""
     rel = destination.relative_to(root).as_posix()
     if "\r" in raw:
         raise WriteRefused(
@@ -1158,69 +1200,29 @@ def _edit_concept_topics_in_yaml(
             raise WriteRefused(f"{rel}: concept '{cid}' appears more than once on disk")
         matched.add(cid)
 
-        after = updates[cid]
-        if after:
-            item_data["topics"] = list(after)
-        else:
-            item_data.pop("topics", None)
-
         if (
             not isinstance(item_node, yaml.MappingNode)
             or item_node.flow_style
             or not item_node.value
         ):
             raise WriteRefused(
-                f"{rel}: concept '{cid}' must be a block YAML mapping to revise topics in place"
+                f"{rel}: concept '{cid}' must be a block YAML mapping to revise it in place"
             )
-        key_indent = item_node.value[0][0].start_mark.column
-        topics_index = next(
-            (
-                idx
-                for idx, (k, _v) in enumerate(item_node.value)
-                if isinstance(k, yaml.ScalarNode) and k.value == "topics"
-            ),
-            None,
-        )
-
-        if topics_index is None:
-            if not after:
-                continue
+        appended = ""
+        for field, after in updates[cid].items():
+            before = item_data.get(field)
+            if after:
+                item_data[field] = copy.deepcopy(after)
+            else:
+                item_data.pop(field, None)
+            edit, new_block = _concept_field_edit(rel, cid, raw, item_node, field, before, after)
+            appended += new_block
+            if edit is not None:
+                edits.append(edit)
+        if appended:
             insert_at = _line_end(raw, _node_content_end(item_node))
             prefix = "" if (insert_at == 0 or raw[insert_at - 1] == "\n") else "\n"
-            edits.append((insert_at, insert_at, prefix + _render_topics_block(after, key_indent)))
-        else:
-            topics_key, topics_val = item_node.value[topics_index]
-            k_start = topics_key.start_mark.index
-            l_start = _line_start(raw, k_start)
-            val_end = _line_end(raw, _node_content_end(topics_val))
-            leading = raw[l_start:k_start]
-            if leading.strip() == "":
-                edit_start, edit_end = l_start, val_end
-                replacement = _render_topics_block(after, key_indent) if after else ""
-            elif after:
-                # `topics` is the first key on the `- ` sequence-item line.
-                block = _render_topics_block(after, key_indent)
-                edit_start, edit_end = k_start, val_end
-                replacement = block[key_indent:]
-            else:
-                # `topics` is the first key on the `- ` sequence-item line and
-                # is deleted through to the following key.
-                if topics_index + 1 >= len(item_node.value):
-                    raise WriteRefused(
-                        f"{rel}: cannot remove sole 'topics' key from concept '{cid}'"
-                    )
-                next_key_start = item_node.value[topics_index + 1][0].start_mark.index
-                edit_start, edit_end = k_start, next_key_start
-                replacement = ""
-            # C2: fail closed rather than silently stripping authored YAML
-            # comments inside the actual edit span of an existing `topics:`
-            # block (valid topic ids match `^topic-[a-z0-9-]+$` and never `#`).
-            if "#" in raw[edit_start:edit_end]:
-                raise WriteRefused(
-                    f"{rel}: concept '{cid}' contains comments inside its 'topics' block; "
-                    "refusing automatic rewrite so authored comments are not lost"
-                )
-            edits.append((edit_start, edit_end, replacement))
+            edits.append((insert_at, insert_at, prefix + appended))
 
     absent = sorted(set(updates) - matched)
     if absent:
@@ -1246,13 +1248,94 @@ def _edit_concept_topics_in_yaml(
     return updated
 
 
+def _plan_concept_words(
+    cid: str, item: dict, known: dict,
+) -> tuple[dict[str, object], dict[str, object], list[str]]:
+    """Label, meaning and names of one row: new field values, diff entries, and the names it adds.
+
+    Names change by naming what comes first, what is added and what is removed,
+    like the topics beside them, so no search word can get lost unnoticed. For
+    the same reason a new label keeps the old one as a name.
+    """
+    fields: dict[str, object] = {}
+    shown: dict[str, object] = {}
+    added: list[str] = []
+    text = item.get("description")
+    if text is not None:
+        if not isinstance(text, str) or not text.strip() or text != " ".join(text.split()):
+            raise WriteRefused(f"{cid}: 'description' must be one non-empty line of text")
+        if text == known.get("description"):
+            raise WriteRefused(f"{cid}: this is already its description")
+        fields["description"] = text
+        shown |= {"description_before": known.get("description"), "description_after": text}
+
+    label, first = item.get("label"), item.get("first_name")
+    add, remove = item.get("add_names"), item.get("remove_names")
+    if label is None and first is None and add is None and remove is None:
+        return fields, shown, added
+    for name in [one for one in (label, first) if one is not None] + list(add or []) + list(remove or []):
+        if not isinstance(name, str) or not name.strip() or name != " ".join(name.split()):
+            raise WriteRefused(f"{cid}: every name must be one non-empty line of text")
+    before = [name for name in known.get("aliases") or []]
+    names = list(before)
+    if label is not None:
+        old = str(known.get("label"))
+        if label == old:
+            raise WriteRefused(f"{cid}: this is already its label")
+        fields["label"] = label
+        shown |= {"label_before": old, "label_after": label}
+        added.append(label)
+        if _norm_term(old) not in {_norm_term(name) for name in [label, *names]}:
+            names.append(old)
+    for name in remove or []:
+        if name not in names:
+            raise WriteRefused(f"{cid}: '{name}' is not one of its names: {', '.join(before) or 'none'}")
+        names.remove(name)
+    for name in add or []:
+        if _norm_term(name) in {_norm_term(have) for have in names}:
+            raise WriteRefused(f"{cid}: '{name}' is one of its names already")
+        names.append(name)
+        added.append(name)
+    if first is not None:
+        rest = [have for have in names if _norm_term(have) != _norm_term(first)]  # a new spelling replaces the old one
+        if rest == names:
+            added.append(first)
+        names = [first, *rest]
+    if names != before:
+        fields["aliases"] = names
+        shown |= {"names_before": before, "names_after": names}
+    elif label is None:
+        raise WriteRefused(f"{cid}: no change to its names")
+    return fields, shown, added
+
+
+def _refuse_taken_names(
+    repo, updates: dict[str, dict[str, object]], added: dict[str, list[str]],
+) -> None:
+    """A name leads to one topic. Checked on the state after the whole batch."""
+    holders: dict[str, set[str]] = {}
+    for cid, concept in repo.concepts.items():
+        new = updates.get(cid, {})
+        names = new.get("aliases", concept.get("aliases") or [])
+        for name in [new.get("label", concept.get("label")), *names]:  # type: ignore[misc]
+            if isinstance(name, str) and name.strip():
+                holders.setdefault(_norm_term(name), set()).add(cid)
+    for cid, names in added.items():
+        for name in names:
+            others = holders.get(_norm_term(name), set()) - {cid}
+            if others:
+                raise WriteRefused(
+                    f"{cid}: '{name}' already leads to {min(others)}; remove it there first"
+                )
+
+
 def _plan_concept_topic_one(
     root: Path,
     repo,
     item: object,
     position: int,
-) -> tuple[str, list[str], dict[str, object], Path]:
-    """Validate one concept's topic delta row and compute its updated topics."""
+) -> tuple[str, dict[str, object], dict[str, object], Path, list[str]]:
+    """Validate one concept's delta row and compute its updated fields."""
     if not isinstance(item, dict):
         raise WriteRefused(f"record {position}: must be an object")
     cid = item.get("id")
@@ -1280,9 +1363,11 @@ def _plan_concept_topic_one(
         raise WriteRefused(f"{cid}: 'remove' must be a list of topic ids")
     if raw_primary is not None and (not isinstance(raw_primary, str) or not raw_primary):
         raise WriteRefused(f"{cid}: 'primary' must be a non-empty topic id")
-    if not add_list and not remove_list and raw_primary is None:
+    words, words_shown, names_added = _plan_concept_words(cid, item, known)
+    if not add_list and not remove_list and raw_primary is None and not words:
         raise WriteRefused(
-            f"{cid}: at least one of 'add', 'remove', or 'primary' is required"
+            f"{cid}: at least one of 'add', 'remove', 'primary', 'label', 'description', "
+            "'first_name', 'add_names' or 'remove_names' is required"
         )
     if len(set(add_list)) != len(add_list):
         raise WriteRefused(f"{cid}: 'add' contains duplicate topic ids")
@@ -1338,11 +1423,15 @@ def _plan_concept_topic_one(
                 f"{cid}: no change to topics ('{raw_primary}' is already the primary topic)"
             )
 
+    updates: dict[str, object] = dict(words)
+    if after != before:
+        updates["topics"] = after
     record = copy.deepcopy(known)
-    if after:
-        record["topics"] = after
-    else:
-        record.pop("topics", None)
+    for field, value in updates.items():
+        if value:
+            record[field] = value
+        else:
+            record.pop(field, None)
     _schema(root, "concepts", {"concepts": [record]})
 
     origin = repo.concept_origins.get(cid)
@@ -1361,7 +1450,8 @@ def _plan_concept_topic_one(
     }
     if raw_primary is not None:
         diff_row["primary"] = raw_primary
-    return cid, after, diff_row, destination
+    diff_row |= words_shown
+    return cid, updates, diff_row, destination, names_added
 
 
 def _plan_concept_topics_revise(root: Path, repo, data: object) -> dict[str, object]:
@@ -1382,27 +1472,31 @@ def _plan_concept_topics_revise(root: Path, repo, data: object) -> dict[str, obj
         )
 
     diff: list[dict[str, object]] = []
-    per_file: dict[Path, dict[str, list[str]]] = {}
+    per_file: dict[Path, dict[str, dict[str, object]]] = {}
     seen: set[str] = set()
+    updates: dict[str, dict[str, object]] = {}
+    added: dict[str, list[str]] = {}
     for position, item in enumerate(items):
-        cid, after, row, destination = _plan_concept_topic_one(
+        cid, fields, row, destination, names_added = _plan_concept_topic_one(
             root, repo, item, position
         )
         if cid in seen:
             raise WriteRefused(f"{cid}: named twice in one batch")
         seen.add(cid)
         diff.append(row)
-        per_file.setdefault(destination, {})[cid] = after
+        updates[cid], added[cid] = fields, names_added
+        per_file.setdefault(destination, {})[cid] = fields
+    _refuse_taken_names(repo, updates, added)
 
     writes: dict[Path, str] = {}
-    for destination, updates in per_file.items():
+    for destination, file_updates in per_file.items():
         rel = destination.relative_to(root).as_posix()
         try:
             raw = destination.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise WriteRefused(f"cannot read {rel}: {exc}") from exc
-        writes[destination] = _edit_concept_topics_in_yaml(
-            root, destination, raw, updates
+        writes[destination] = _edit_concept_fields_in_yaml(
+            root, destination, raw, file_updates
         )
 
     paths = sorted({str(row["path"]) for row in diff})

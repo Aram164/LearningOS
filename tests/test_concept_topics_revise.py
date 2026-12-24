@@ -279,7 +279,7 @@ def test_strict_delta_semantics_and_guard_refusals(mini_repo: Path) -> None:
         # Bad concept ID syntax
         [{"id": "not-a-concept", "add": ["topic-probability"]}],
         # Unsupported field
-        [{"id": "concept-expected-value", "add": ["topic-probability"], "label": "Tamper"}],
+        [{"id": "concept-expected-value", "add": ["topic-probability"], "deprecated": True}],
         # Duplicate concept in batch
         [
             {"id": "concept-expected-value", "add": ["topic-probability"]},
@@ -1600,3 +1600,71 @@ def test_topic_revision_witness_rejects_a_corrupted_observation(mini_repo: Path)
     assert replayed["operations"]["trace_log"].startswith(after_commit["operations"]["trace_log"])
     assert replayed["operations"]["trace_log"] != after_commit["operations"]["trace_log"]
     _ni_check_corruptions(after_commit, replayed, _ni_replay_corruptions(replayed), revision=None)
+
+
+def test_meaning_and_names_change_in_place(mini_repo: Path) -> None:
+    _seed_topics_and_concepts(mini_repo)
+    path = mini_repo / "knowledge" / "concepts.yaml"
+    records = [
+        {
+            "id": "concept-expected-value",
+            "description": "The long-run average of a random quantity, also called mean #1.",
+            "first_name": "expectation",
+            "add_names": ["mean"],
+        },
+        {"id": "concept-chain-rule", "description": "How a derivative passes through a composition."},
+        {"id": "concept-variance", "first_name": "Streuung", "remove_names": ["Varianz"]},
+    ]
+    checked = _check_topics(mini_repo, records)
+    rows = {row["id"]: row for row in checked["diff"]}
+    assert rows["concept-expected-value"]["names_before"] == ["Erwartungswert", "expectation"]
+    assert rows["concept-expected-value"]["names_after"] == ["expectation", "Erwartungswert", "mean"]
+    assert rows["concept-chain-rule"]["description_before"] is None
+    proc = _apply_topics(mini_repo, records, key="words-in-place")
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+    raw = path.read_text(encoding="utf-8")
+    for line in ("# ------------------------------------------------------------ mathematics",
+                 "# ------------------------------------------------------------ calculus",
+                 "    aliases: [Kettenregel]", "    topics: [topic-analysis-calculus]"):
+        assert line in raw
+    after = {c["id"]: c for c in yaml.safe_load(raw)["concepts"]}
+    assert after["concept-expected-value"]["aliases"] == ["expectation", "Erwartungswert", "mean"]
+    assert after["concept-expected-value"]["description"].endswith("mean #1.")
+    assert after["concept-variance"]["aliases"] == ["Streuung"]
+    assert after["concept-chain-rule"]["label"] == "Chain rule"
+
+
+def test_names_lead_to_one_topic(mini_repo: Path) -> None:
+    _seed_topics_and_concepts(mini_repo)
+    cases = [
+        ([{"id": "concept-variance", "add_names": ["Erwartungswert"]}], "already leads to concept-expected-value"),
+        ([{"id": "concept-variance", "first_name": "chain rule"}], "already leads to concept-chain-rule"),
+        ([{"id": "concept-variance", "add_names": ["varianz"]}], "is one of its names already"),
+        ([{"id": "concept-variance", "remove_names": ["Streuung"]}], "is not one of its names"),
+        ([{"id": "concept-variance", "label": "Variance"}], "already its label"),
+        ([{"id": "concept-variance", "label": "Expectation"}], "already leads to concept-expected-value"),
+        ([{"id": "concept-variance", "first_name": "Varianz"}], "no change to its names"),
+        ([{"id": "concept-variance", "description": "two\nlines"}], "one non-empty line"),
+        ([{"id": "concept-expected-value",
+           "description": "Probability-weighted average of a random variable."}], "already its description"),
+    ]
+    for records, sentence in cases:
+        proc = run_los(
+            mini_repo, "concept-topics-revise", "--record", json.dumps({"records": records}), "--check",
+        )
+        assert proc.returncode != 0 and sentence in proc.stderr + proc.stdout, (records, proc.stderr)
+
+    # A new label keeps the old one as a name; a first name may change its spelling.
+    renamed = _check_topics(mini_repo, [{"id": "concept-variance", "label": "Variance of a random variable"},
+                                        {"id": "concept-chain-rule", "first_name": "kettenregel"}])["diff"]
+    assert renamed[0]["label_after"] == "Variance of a random variable"
+    assert renamed[0]["names_after"] == ["Varianz", "Variance"]
+    assert renamed[1]["names_after"] == ["kettenregel"]
+
+    # One batch may hand a name over: checked on the state after the whole batch.
+    handed = [
+        {"id": "concept-expected-value", "remove_names": ["expectation"]},
+        {"id": "concept-variance", "add_names": ["expectation"]},
+    ]
+    assert _check_topics(mini_repo, handed)["diff"][1]["names_after"] == ["Varianz", "expectation"]

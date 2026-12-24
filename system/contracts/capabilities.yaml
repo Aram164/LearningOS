@@ -544,7 +544,9 @@ commands:
     - knowledge/concepts.yaml
     - knowledge/concepts/**
     invariants:
-    - revises topics only on 1 to 20 existing concepts; labels, aliases, descriptions, domain_hints, evidence and lifecycle fields are unchanged
+    - revises topics, label, aliases and description on 1 to 20 existing concepts; ids, domain_hints, evidence and lifecycle fields are unchanged
+    - a new label keeps the old one as an alias, so every word that led to the concept still does
+    - aliases change only by naming what comes first (first_name), what is added (add_names) and what is removed (remove_names); a name another concept already holds after the batch is refused
     - topic additions and removals must reference known topic ids from sources/topics.yaml with strict delta semantics (no adding already-held topics, removing unheld topics, duplicates, overlaps or no-ops)
     - preserves existing topic ordering followed by additions in supplied order (so topics[0] names the primary topic), supports atomic primary-topic promotion via optional 'primary', and deletes the topics field when none remain
     - edits only the targeted concept records in place (supporting both consolidated knowledge/concepts.yaml and partitioned knowledge/concepts/*.yaml), preserving comments outside rewritten topics blocks, flow lists and untouched bytes; proves every write by parse-back equality and refuses CR/CRLF, flow-style concept mappings, or existing topics blocks containing inline comments
@@ -553,7 +555,9 @@ commands:
       record:
         description: >-
           Batch of 1 to 20 per-concept topic delta rows naming an existing concept
-          id and explicit add, remove, and/or primary topic ids from sources/topics.yaml.
+          id with explicit add, remove, and/or primary topic ids from sources/topics.yaml,
+          a new label, a description of one line, and/or first_name, add_names and
+          remove_names for its aliases.
         accepted:
         - records
         required:
@@ -569,6 +573,11 @@ commands:
               - add
               - remove
               - primary
+              - label
+              - description
+              - first_name
+              - add_names
+              - remove_names
               required:
               - id
               types:
@@ -581,6 +590,21 @@ commands:
                 - "null"
                 primary:
                 - string
+                - "null"
+                label:
+                - string
+                - "null"
+                description:
+                - string
+                - "null"
+                first_name:
+                - string
+                - "null"
+                add_names:
+                - array
+                - "null"
+                remove_names:
+                - array
                 - "null"
   atlas.question.save:
     handler: atlas_question_save
