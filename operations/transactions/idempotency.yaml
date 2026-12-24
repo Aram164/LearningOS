@@ -6500,6 +6500,105 @@ entries:
       note-statistical-inference-experimental-reliability: 4
     snapshot_before: sha256:632144e479812690ae5f3ec95f03c6deddff84b8b7368684fb6c0c4f55bd1b9c
     snapshot_after: sha256:0a86f54659da5875325bb054d4b5fb6d31e2b36b6d5f47d149e7c3c9a9064bbc
+  step2-topics-01-133002cf2aa0:
+    request_id: request-step2-topics-01-133002cf2aa0-265cb3ec
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:184db936b0f62a27fc081b3cd2297d558dcf77b3b96dce0e3b8ebbe35675d6fd
+    transaction_id: transaction-20261224-232709-001
+    receipt_path: operations/transactions/transaction-20261224-232709-001.yaml
+    revisions:
+      registry-concepts: 13
+    snapshot_before: sha256:0a86f54659da5875325bb054d4b5fb6d31e2b36b6d5f47d149e7c3c9a9064bbc
+    snapshot_after: sha256:9134c88c24e8c8bc0b1a389f7486b1b725aa286f9ee3453e658762df8bf0ca3b
+  step2-topics-02-4abdeffd06db:
+    request_id: request-step2-topics-02-4abdeffd06db-d7697074
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:f7d4e080862e534f2e2eea440fe8f4f903b2763c1bfa38dc37648252bab663f2
+    transaction_id: transaction-20261224-232724-001
+    receipt_path: operations/transactions/transaction-20261224-232724-001.yaml
+    revisions:
+      registry-concepts: 14
+    snapshot_before: sha256:9134c88c24e8c8bc0b1a389f7486b1b725aa286f9ee3453e658762df8bf0ca3b
+    snapshot_after: sha256:8905f663c7ae72bd59be5dedd4f1a36484d52430a4aa3288d92d45670c8d8d22
+  step2-topics-03-c717ab268066:
+    request_id: request-step2-topics-03-c717ab268066-7b5d7ae2
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:8a57cef48f3559582e0f2d8889af52d809ac1f0e04c8453858ea699d376e9c0a
+    transaction_id: transaction-20261224-232741-001
+    receipt_path: operations/transactions/transaction-20261224-232741-001.yaml
+    revisions:
+      registry-concepts: 15
+    snapshot_before: sha256:8905f663c7ae72bd59be5dedd4f1a36484d52430a4aa3288d92d45670c8d8d22
+    snapshot_after: sha256:7d50af33845274dae447b32215cda8a5eef11ae3466642da981bbc01c08276bb
+  step2-topics-04-6b823b9d8b2b:
+    request_id: request-step2-topics-04-6b823b9d8b2b-7b4300c8
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:1819b8f783c0aa8cb336bdac3177ea6e9641a25cb06f13cb9732afc7df5f505a
+    transaction_id: transaction-20261224-232800-001
+    receipt_path: operations/transactions/transaction-20261224-232800-001.yaml
+    revisions:
+      registry-concepts: 16
+    snapshot_before: sha256:7d50af33845274dae447b32215cda8a5eef11ae3466642da981bbc01c08276bb
+    snapshot_after: sha256:c6b3e2adfe3dd718a9895ee16f6b8668faf5428c6ece28755519b3bba952d7b2
+  step2-topics-05-984a27156519:
+    request_id: request-step2-topics-05-984a27156519-aaec5d35
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:bad63ef7583e582db537fe2e55b2d32e27ad7f6764d4513e91729ade19d05ab6
+    transaction_id: transaction-20261224-232816-001
+    receipt_path: operations/transactions/transaction-20261224-232816-001.yaml
+    revisions:
+      registry-concepts: 17
+    snapshot_before: sha256:c6b3e2adfe3dd718a9895ee16f6b8668faf5428c6ece28755519b3bba952d7b2
+    snapshot_after: sha256:6acf75e2ffc26a329bf2ecfba9504e3dda7612eb0d746966dbe9d4c3fdd6e8bd
+  step2-topics-06-663281aae48e:
+    request_id: request-step2-topics-06-663281aae48e-6dd873bb
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:2751cdf9ce975af295e9e38fb3966771c67f530878ee78e35397bd8b4be022b3
+    transaction_id: transaction-20261224-232833-001
+    receipt_path: operations/transactions/transaction-20261224-232833-001.yaml
+    revisions:
+      registry-concepts: 18
+    snapshot_before: sha256:6acf75e2ffc26a329bf2ecfba9504e3dda7612eb0d746966dbe9d4c3fdd6e8bd
+    snapshot_after: sha256:69f66e8b19373ab351a403b4c2b53de7eb3cfaca40c5d46739ed7de0183bbd7b
+  step2-topics-07-c4d86df9ade6:
+    request_id: request-step2-topics-07-c4d86df9ade6-116f79af
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:019def5c4732c8c6a550632e8e97600470fe1215a1257689fc4164b1227572c8
+    transaction_id: transaction-20261224-232849-001
+    receipt_path: operations/transactions/transaction-20261224-232849-001.yaml
+    revisions:
+      registry-concepts: 19
+    snapshot_before: sha256:69f66e8b19373ab351a403b4c2b53de7eb3cfaca40c5d46739ed7de0183bbd7b
+    snapshot_after: sha256:f9c4f032bea414121e6785b2777bb7f9318751cf82ffacb85965b27fb1979d40
+  step2-topics-08-80f1e572238e:
+    request_id: request-step2-topics-08-80f1e572238e-a9f200ea
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:29c77c498284735e9ed8842e50adefe3229178049792f6db77e8fe820159bc00
+    transaction_id: transaction-20261224-232905-001
+    receipt_path: operations/transactions/transaction-20261224-232905-001.yaml
+    revisions:
+      registry-concepts: 20
+    snapshot_before: sha256:f9c4f032bea414121e6785b2777bb7f9318751cf82ffacb85965b27fb1979d40
+    snapshot_after: sha256:56b6a7c049c08a55b94d8df4929110560f33dea30f5e32154b1239f27d8ff05e
+  step2-topics-09-7aec3406f6f9:
+    request_id: request-step2-topics-09-7aec3406f6f9-3af779e1
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:17bdf93e467e678f1d148f914b92a3bca508861a3265b5f395f158690639bb7c
+    transaction_id: transaction-20261224-232920-001
+    receipt_path: operations/transactions/transaction-20261224-232920-001.yaml
+    revisions:
+      registry-concepts: 21
+    snapshot_before: sha256:56b6a7c049c08a55b94d8df4929110560f33dea30f5e32154b1239f27d8ff05e
+    snapshot_after: sha256:0e9dbd66d11f1360834eb5d822674089106a60b54b64064a516226996d5f1322
   step6-catalog-populate-20260923:
     request_id: request-step6-catalog-populate-20260923
     capability: masters-planning.catalog.update

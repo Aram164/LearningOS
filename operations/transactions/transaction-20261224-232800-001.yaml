@@ -1,0 +1,38 @@
+schema_version: 2
+id: transaction-20261224-232800-001
+type: transaction-receipt
+status: committed
+capability: concept.topics.revise
+committed_at: '2026-12-24T23:28:00+01:00'
+snapshot_before: sha256:7d50af33845274dae447b32215cda8a5eef11ae3466642da981bbc01c08276bb
+snapshot_after: sha256:c6b3e2adfe3dd718a9895ee16f6b8668faf5428c6ece28755519b3bba952d7b2
+expected_revisions:
+  registry-concepts: 15
+artifact_revisions:
+  registry-concepts:
+    before: 15
+    after: 16
+writes:
+- path: knowledge/concepts.yaml
+  sha256_before: 725d353b7f62c88446b933dfb8f66bf0cfb0a7f0b1971630d818324460873579
+  sha256_after: e7542c829e1397dbe2cc1ffc849d26ccc3be24907419b31ffbba84895dd18f68
+  created: false
+metadata:
+  data_roots_sha256: sha256:b322859cbc17be832a0ad2ba003372144b616f9afbb53b003a1984d3de4d168a
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: concept.topics.revise
+    declared_writes:
+    - knowledge/concepts.yaml
+    - knowledge/concepts/**
+request:
+  channel: operator
+  request_id: request-step2-topics-04-6b823b9d8b2b-7b4300c8
+  idempotency_key: step2-topics-04-6b823b9d8b2b
+  intent_sha256: sha256:1819b8f783c0aa8cb336bdac3177ea6e9641a25cb06f13cb9732afc7df5f505a
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1819b8f783c0aa8cb336bdac3177ea6e9641a25cb06f13cb9732afc7df5f505a

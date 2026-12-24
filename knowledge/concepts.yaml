@@ -3,7 +3,8 @@ concepts:
   - id: concept-descriptive-statistics
     label: Descriptive statistics
     aliases: [deskriptive Statistik, Lagemasse, Streuungsmasse, scale types, Skalenniveaus]
-    description: Population/sample, scale types, location and dispersion measures, quantiles, boxplots.
+    description: Methods that condense the data one actually has into a few numbers, tables or pictures, so
+      that its typical values, spread and shape can be read off directly.
     topics:
     - topic-statistics-inference
   - id: concept-variance
@@ -12,67 +13,99 @@ concepts:
     topics:
     - topic-probability
     - topic-statistics-inference
+    description: The average squared distance of a random quantity, or of a list of data values, from its
+      own mean. It measures how widely the values scatter.
   - id: concept-expected-value
     label: Expected value
     aliases: [Erwartungswert, expectation]
     topics:
     - topic-probability
     - topic-statistics-inference
+    description: 'The long-run average of a random quantity: every possible value weighted by how likely it
+      is, then added up or integrated.'
   - id: concept-probability
     label: Probability
     aliases: [Wahrscheinlichkeit, probability axioms, Wahrscheinlichkeitsaxiome]
     topics:
     - topic-probability
+    description: A number between 0 and 1 that says how likely an event of a random experiment is, assigned
+      so that the numbers of events that exclude each other add up.
   - id: concept-conditional-probability
     label: Conditional probability
     aliases: [bedingte Wahrscheinlichkeit]
     topics:
     - topic-probability
     - topic-probabilistic-ml
+    description: How likely one event is once another is known to have happened, found by looking only at
+      the cases in which the known event occurs.
   - id: concept-bayes-theorem
     label: Bayes' theorem
     aliases: [Satz von Bayes, Bayes rule]
     topics:
     - topic-probability
     - topic-probabilistic-ml
+    description: 'A rule for reversing a conditional probability: it gives how plausible a cause is after
+      an observation, from how well the cause predicts the observation and how plausible the cause was before.'
   - id: concept-combinatorics
     label: Combinatorics
     aliases: [Kombinatorik, counting, Abzählverfahren]
     topics:
     - topic-discrete-math-proofs
     - topic-probability
+    description: The mathematics of counting in how many ways objects can be chosen or arranged, by reasoning
+      about the choices instead of listing them all.
   - id: concept-random-variable
     label: Random variable
     aliases: [Zufallsvariable, CDF, PDF]
     topics:
     - topic-probability
+    description: A function that assigns a number to every outcome of a random experiment, so that chance
+      can be handled with ordinary arithmetic.
   - id: concept-discrete-distributions
     label: Discrete distributions
-    aliases: [Binomialverteilung, binomial distribution, Poisson distribution, Poissonverteilung, hypergeometric distribution]
+    aliases:
+    - diskrete Verteilungen
+    - Binomialverteilung
+    - binomial distribution
+    - Poisson distribution
+    - Poissonverteilung
+    - hypergeometric distribution
     topics:
     - topic-probability
+    description: Probability laws for quantities that take only separate, countable values, each law belonging
+      to one kind of random experiment.
   - id: concept-normal-distribution
     label: Normal distribution
     aliases: [Normalverteilung, Gaussian distribution, Gauss-Verteilung, z-score]
     topics:
     - topic-probability
     - topic-statistics-inference
+    description: A symmetric, bell-shaped law for continuous random quantities that is fixed completely by
+      its mean and its variance.
   - id: concept-central-limit-theorem
     label: Central limit theorem
     aliases: [Zentraler Grenzwertsatz, CLT]
     topics:
     - topic-probability
     - topic-statistics-inference
+    description: The result that the sum or average of many independent random quantities with the same finite-variance
+      law follows approximately a bell curve, whatever the shape of the single law.
   - id: concept-maximum-likelihood
     label: Maximum likelihood estimation
-    aliases: [MLE, Maximum-Likelihood-Schätzung, likelihood]
+    aliases:
+    - Maximum-Likelihood-Schätzung
+    - MLE
+    - likelihood
     topics:
     - topic-statistics-inference
     - topic-probabilistic-ml
+    description: 'A way to estimate unknown model parameters: choose the values under which the observed data
+      would have been most probable.'
   - id: concept-statistical-estimation
     label: Statistical estimation
     aliases: [Parameterschätzung, point estimation, confidence interval, Konfidenzintervall, t-distribution]
-    description: Point estimators (unbiased/consistent/efficient) and interval estimation.
+    description: Inferring an unknown population quantity from a random sample, either as one best value or
+      as a range with a stated reliability.
     topics:
     - topic-statistics-inference
   - id: concept-hypothesis-testing
@@ -80,11 +113,18 @@ concepts:
     aliases: [Hypothesentest, Testtheorie, p-value, p-Wert, z-test, t-test, Signifikanzniveau]
     topics:
     - topic-statistics-inference
+    description: A decision procedure that asks whether sample data are too unlikely under a default assumption
+      to keep holding on to it, with a limit set in advance on how often a true default is rejected.
   - id: concept-bootstrap
     label: Bootstrap resampling
-    aliases: [Bootstrapping, resampling]
+    aliases:
+    - Bootstrap-Verfahren
+    - Bootstrapping
+    - resampling
     topics:
     - topic-statistics-inference
+    description: 'A way to gauge how much an estimate would vary: draw many new samples with replacement from
+      the data at hand, recompute the estimate each time and look at the scatter.'
 
   # ------------------------------------------------------- regression & GD
   - id: concept-linear-regression
@@ -93,25 +133,36 @@ concepts:
     topics:
     - topic-statistical-learning
     - topic-statistics-inference
+    description: A model that predicts a number as a weighted sum of input features plus a constant, with
+      weights usually chosen to make the squared prediction errors as small as possible.
   - id: concept-mean-squared-error
     label: Mean squared error
-    aliases: [MSE, quadratischer Fehler, squared loss]
+    aliases:
+    - mittlerer quadratischer Fehler
+    - MSE
+    - quadratischer Fehler
+    - squared loss
     topics:
     - topic-statistical-learning
     - topic-model-evaluation
+    description: The average of the squared differences between predicted and true values, a measure in which
+      large misses count far more than small ones.
   - id: concept-normal-equation
     label: Normal equation
     aliases: [Normalgleichung, closed-form least squares]
-    description: "w = (XᵀX)⁻¹Xᵀy — appears in SaD 03 first as k = (AᵀA)⁻¹Aᵀy."
+    description: The system of linear equations whose solution gives the least-squares weights, obtained by
+      requiring the error vector to be perpendicular to every feature column.
     topics:
-    - topic-linear-algebra
     - topic-statistical-learning
+    - topic-linear-algebra
   - id: concept-regularization
     label: Regularization
     aliases: [Regularisierung, Ridge, Lasso, L2 penalty, L1 penalty]
     topics:
     - topic-statistical-learning
     - topic-numerical-optimization
+    description: Adding a price for complexity to a training objective, so that the fit gives up a little
+      accuracy on the training data in return for smaller, more stable parameters.
   - id: concept-gradient-descent
     label: Gradient descent
     aliases: [Gradientenverfahren, Gradientenabstieg, SGD, stochastic gradient descent, mini-batch gradient descent]
@@ -119,24 +170,42 @@ concepts:
     - topic-numerical-optimization
     - topic-statistical-learning
     - topic-deep-learning
+    description: 'An iterative method for minimising a function: from the current point, take a small step
+      in the direction in which the function falls fastest, and repeat.'
   - id: concept-adam-optimizer
     label: Adam optimizer
-    aliases: [Adam, momentum, RMSProp]
+    aliases:
+    - Adam optimizer
+    - Adam
+    - momentum
+    - RMSProp
     topics:
     - topic-numerical-optimization
     - topic-deep-learning
+    description: A first-order training algorithm that gives each parameter its own step size, using running
+      averages of past gradients and of their squares.
   - id: concept-convexity
     label: Convexity
     aliases: [Konvexität, convex optimization, PSD Hessian]
     topics:
     - topic-convex-optimization
     - topic-analysis-calculus
+    description: 'A shape property: for a function, the straight segment between any two points of its graph
+      stays on or above the graph; for a set, the segment between any two of its points stays inside.'
   - id: concept-feature-scaling
     label: Feature scaling
-    aliases: [z-normalization, z-Normalisierung, min-max scaling, standardization, Standardisierung]
+    aliases:
+    - Feature scaling
+    - z-normalization
+    - z-Normalisierung
+    - min-max scaling
+    - standardization
+    - Standardisierung
     topics:
     - topic-feature-engineering
     - topic-statistical-learning
+    description: Transforming each input column to a comparable range or spread before learning, so that no
+      column dominates merely because of its unit.
 
   # ----------------------------------------------------------- classification
   - id: concept-logistic-regression
@@ -145,80 +214,133 @@ concepts:
     topics:
     - topic-statistical-learning
     - topic-probabilistic-ml
+    description: A classifier that squashes a weighted sum of the features to a value between 0 and 1, read
+      as the probability of a class, with weights fitted to make the observed labels most probable.
   - id: concept-sigmoid
     label: Sigmoid function
     aliases: [Sigmoidfunktion, logistic function]
     topics:
     - topic-deep-learning
     - topic-statistical-learning
+    description: An S-shaped function, 1/(1 + e^(−z)), that maps any real number smoothly to a value between
+      0 and 1.
   - id: concept-decision-boundary
     label: Decision boundary
     aliases: [Entscheidungsgrenze, separating hyperplane, Hyperebene]
     topics:
     - topic-statistical-learning
+    description: The set of points in feature space at which a classifier switches from predicting one class
+      to predicting another.
   - id: concept-cross-entropy
     label: Cross-entropy loss
     aliases: [Kreuzentropie, binary cross-entropy, negative log-likelihood]
     topics:
+    - topic-statistical-learning
     - topic-deep-learning
     - topic-probabilistic-ml
+    description: 'A loss for predicted probabilities: the negative logarithm of the probability the model
+      gave to the true class, averaged over the examples.'
   - id: concept-naive-bayes
     label: Naive Bayes
-    aliases: [Naïve Bayes, NB classifier, multinomial naive Bayes]
+    aliases:
+    - Naive Bayes
+    - Naïve Bayes
+    - NB classifier
+    - multinomial naive Bayes
     topics:
     - topic-probabilistic-ml
     - topic-statistical-learning
+    description: A probabilistic classifier that picks the class with the highest posterior score while treating
+      the features as independent of each other once the class is known.
   - id: concept-laplace-smoothing
     label: Laplace smoothing
     aliases: [Laplace-Glättung, additive smoothing, pseudocount]
     topics:
     - topic-probabilistic-ml
     - topic-statistics-inference
+    description: Adding a small constant to every count before turning counts into probabilities, so that
+      something never seen in the data still gets a probability above zero.
   - id: concept-gaussian-naive-bayes
     label: Gaussian naive Bayes
-    aliases: [GNB]
+    aliases:
+    - Gaussian naive Bayes
+    - GNB
     topics:
     - topic-probabilistic-ml
     - topic-statistical-learning
+    description: A classifier for numeric features that describes each feature within each class by its own
+      bell curve and multiplies the resulting densities with the class prior.
   - id: concept-k-nearest-neighbors
     label: k-nearest neighbors
-    aliases: [k-NN, kNN, nächste Nachbarn, similarity-based learning]
+    aliases:
+    - k-nächste-Nachbarn
+    - k-NN
+    - kNN
+    - nächste Nachbarn
+    - similarity-based learning
     topics:
     - topic-statistical-learning
+    description: A method that predicts for a new point by looking up the most similar stored examples and
+      taking their majority label or average value.
   - id: concept-classification-metrics
     label: Classification evaluation metrics
-    aliases: [confusion matrix, Konfusionsmatrix, precision, recall, F1 score, Wahrheitsmatrix, micro/macro averaging]
+    aliases:
+    - Klassifikationsmetriken
+    - confusion matrix
+    - Konfusionsmatrix
+    - precision
+    - recall
+    - F1 score
+    - Wahrheitsmatrix
+    - micro/macro averaging
     topics:
     - topic-model-evaluation
+    description: Numbers that rate a classifier by counting its right and wrong decisions and weighing the
+      kinds of mistakes in different ways.
   - id: concept-bias-variance-tradeoff
     label: Bias-variance tradeoff
     aliases: [Bias-Varianz-Dilemma, overfitting, underfitting, generalization]
     topics:
     - topic-learning-theory
     - topic-model-evaluation
+    description: 'The tension between two sources of prediction error: models too rigid to capture the pattern,
+      and models so flexible that they change with every training sample.'
   - id: concept-curse-of-dimensionality
     label: Curse of dimensionality
     aliases: [Fluch der Dimensionalität]
     topics:
     - topic-learning-theory
     - topic-feature-engineering
+    description: 'The loss of usable structure as the number of features grows: space expands so fast that
+      data become sparse and all points look almost equally far apart.'
   - id: concept-correlation
     label: Correlation
     aliases: [Korrelation, covariance, Kovarianz, Pearson r]
     topics:
     - topic-statistics-inference
     - topic-probability
+    description: A number between −1 and 1 that says how closely two quantities follow a common straight line
+      and in which direction.
   - id: concept-basis-functions
     label: Basis functions
-    aliases: [basis expansion, polynomial features, Polynomregression, feature engineering]
+    aliases:
+    - Basisfunktionen
+    - basis expansion
+    - polynomial features
+    - Polynomregression
+    - feature engineering
     topics:
     - topic-feature-engineering
     - topic-statistical-learning
+    description: Fixed transformations of the inputs, such as powers or local bumps, whose outputs serve as
+      new features so that a linear model can fit curves.
   - id: concept-cross-validation
     label: Cross-validation
     aliases: [Kreuzvalidierung, k-fold CV]
     topics:
     - topic-model-evaluation
+    description: 'A way to estimate how well a model predicts unseen data: split the data into parts, hold
+      out each part once for testing, train on the rest and average the scores.'
 
   # ------------------------------------------------------------------ trees
   - id: concept-entropy
@@ -227,22 +349,33 @@ concepts:
     topics:
     - topic-probability
     - topic-statistical-learning
+    description: 'A measure of the uncertainty of a random outcome: the average surprise, usually in bits,
+      of learning which value occurred.'
   - id: concept-information-gain
     label: Information gain
     aliases: [Informationsgewinn]
     topics:
     - topic-statistical-learning
     - topic-probability
+    description: The drop in uncertainty about a target that comes from learning the value of another variable.
   - id: concept-decision-trees
     label: Decision trees
     aliases: [Entscheidungsbaum, Entscheidungsbäume, ID3, pruning]
     topics:
     - topic-statistical-learning
+    description: A model that predicts by asking a sequence of questions about single features, following
+      one branch per answer until a leaf gives the prediction.
   - id: concept-random-forest
     label: Random forest
-    aliases: [Random Forests, bagging, boosting]
+    aliases:
+    - Random forest
+    - Random Forests
+    - bagging
+    - boosting
     topics:
     - topic-statistical-learning
+    description: A predictor that averages, or takes the majority vote of, many decision trees that were made
+      different on purpose by random choices of data and features.
 
   # ------------------------------------------------------- neural networks
   - id: concept-perceptron
@@ -251,36 +384,53 @@ concepts:
     topics:
     - topic-statistical-learning
     - topic-deep-learning
+    description: A two-class linear classifier that outputs the sign of a weighted sum and learns by correcting
+      its weights only when it misclassifies an example.
   - id: concept-kernel-trick
     label: Kernel trick
     aliases: [Kernel-Trick, RBF kernel, polynomial kernel, feature map]
     topics:
     - topic-kernel-methods
     - topic-statistical-learning
+    description: Replacing every dot product in an algorithm by a function that gives the dot product in a
+      richer feature space, without ever computing the coordinates there.
   - id: concept-xor-problem
     label: XOR problem
     aliases: [XOR-Problem, linear separability, lineare Separierbarkeit]
     topics:
     - topic-deep-learning
     - topic-learning-theory
+    description: The task of learning the exclusive-or of two bits, whose four points cannot be split correctly
+      by any single straight line.
   - id: concept-neural-network
     label: Neural network
     aliases: [neuronales Netz, MLP, multilayer perceptron, mehrschichtiges Perzeptron, forward pass, ANN]
     topics:
     - topic-deep-learning
+    description: A model built from layers of simple units, each of which takes a weighted sum of the previous
+      layer's outputs and passes it through a nonlinear function.
   - id: concept-softmax
     label: Softmax
     aliases: [Softmax-Funktion, differentiable argmax]
     topics:
     - topic-deep-learning
     - topic-probabilistic-ml
+    description: A function that turns a list of real-valued scores into positive numbers that sum to one,
+      giving the largest scores the largest shares.
   - id: concept-backpropagation
     label: Backpropagation
-    aliases: [Backprop, Fehlerrückführung, computation graph, Berechnungsgraph]
+    aliases:
+    - Backpropagation
+    - Backprop
+    - Fehlerrückführung
+    - computation graph
+    - Berechnungsgraph
     topics:
     - topic-deep-learning
     - topic-analysis-calculus
     - topic-numerical-optimization
+    description: An algorithm that computes the derivative of a network's loss with respect to every weight
+      in one backward sweep, reusing the results of later layers for earlier ones.
   - id: concept-chain-rule
     label: Chain rule
     aliases: [Kettenregel]
@@ -288,59 +438,100 @@ concepts:
     - topic-analysis-calculus
     - topic-deep-learning
     - topic-numerical-optimization
+    description: 'The rule for differentiating a function inside another function: multiply the outer function''s
+      derivative, taken at the inner value, by the inner function''s derivative.'
   - id: concept-weight-decay
     label: Weight decay
-    aliases: [L2 weight decay, Frobenius-norm regularization]
+    aliases:
+    - Weight decay
+    - L2 weight decay
+    - Frobenius-norm regularization
     topics:
     - topic-deep-learning
     - topic-numerical-optimization
+    description: A training technique that shrinks every weight by a small factor at each step, so that large
+      weights survive only if the data keep supporting them.
   - id: concept-dropout
     label: Dropout
     topics:
     - topic-deep-learning
+    description: A training technique for neural networks that switches off a random subset of units at every
+      step, so that no unit can rely on particular others.
+    aliases:
+    - Dropout
   - id: concept-early-stopping
     label: Early stopping
     aliases: [frühes Stoppen]
     topics:
     - topic-deep-learning
     - topic-model-evaluation
+    description: Ending iterative training at the point where the error on held-out data stops improving,
+      even though the training error would still fall.
 
   # ------------------------------------------- programming & data systems
   - id: concept-python
     label: Python
-    aliases: [Fluent Python, Python data model]
+    aliases:
+    - Python
+    - Fluent Python
+    - Python data model
     domain_hints: [programming]
     topics:
     - topic-python-craft
+    description: A general-purpose, dynamically typed programming language in which everything is an object
+      and language features such as loops and operators call agreed special methods.
   - id: concept-git
     label: Git
-    aliases: [GitHub, version control, Versionsverwaltung]
+    aliases:
+    - Git
+    - GitHub
+    - version control
+    - Versionsverwaltung
     domain_hints: [programming]
     topics:
     - topic-tooling-environments
     - topic-software-engineering
+    description: A distributed version-control program that stores a project's history as linked snapshots,
+      with a full copy of that history in every working copy.
   - id: concept-scikit-learn
     label: scikit-learn
-    aliases: [sklearn, estimator API, fit-transform]
+    aliases:
+    - scikit-learn
+    - sklearn
+    - estimator API
+    - fit-transform
     domain_hints: [programming, machine-learning]
     topics:
     - topic-statistical-learning
     - topic-python-craft
+    description: A Python library for classical machine learning in which every method offers the same small
+      set of calls for learning from data and applying the result.
   - id: concept-skrub
     label: skrub DataOps
-    aliases: [skrub, DataOp, lazy computation graph]
+    aliases:
+    - skrub DataOps
+    - skrub
+    - DataOp
+    - lazy computation graph
     domain_hints: [data-systems]
-    description: Canonical concept identity for skrub DataOps.
+    description: A Python mechanism that records operations on tables and models as a graph instead of running
+      them at once, so that the whole workflow can be fitted, tuned and reused as one object.
     topics:
     - topic-data-management-for-ml
     - topic-ml-lifecycle
   - id: concept-data-provenance
     label: Data provenance
-    aliases: [Provenienz, lineage, provenance tracking]
+    aliases:
+    - Datenherkunft
+    - Provenienz
+    - lineage
+    - provenance tracking
     domain_hints: [data-systems]
     topics:
     - topic-provenance-lineage
     - topic-data-management-for-ml
+    description: A record of where a piece of data came from and which steps and inputs produced it, kept
+      so that results can be traced, explained and repeated.
 
   # ------------------------------------------------------ analysis (M2 half)
   - id: concept-real-numbers
@@ -348,144 +539,285 @@ concepts:
     aliases: [reelle Zahlen, completeness, Vollständigkeit, Archimedean property, Supremum]
     topics:
     - topic-analysis-calculus
+    description: 'The number system that fills the whole number line without gaps: numbers can be added, multiplied
+      and ordered, and every bounded non-empty set has a least upper bound.'
   - id: concept-sequences-convergence
     label: Sequences and convergence
-    aliases: [Folgen, Konvergenz, epsilon-N, limsup, Bolzano-Weierstrass, Teilfolgen]
+    aliases:
+    - Folgen und Konvergenz
+    - Folgen
+    - Konvergenz
+    - epsilon-N
+    - limsup
+    - Bolzano-Weierstrass
+    - Teilfolgen
     topics:
     - topic-analysis-calculus
+    description: A sequence is an endless numbered list of values; it converges if its terms get and stay
+      as close as one likes to one fixed number, the limit.
   - id: concept-series
     label: Series
     aliases: [Reihen, Konvergenzkriterien, ratio test, Quotientenkriterium, geometric series, alternating series]
     topics:
     - topic-analysis-calculus
+    description: An endless sum of numbers, given its value as the limit of the sums of the first n terms
+      if that limit exists.
   - id: concept-limits-continuity
     label: Limits and continuity
-    aliases: [Grenzwerte, Stetigkeit, intermediate value theorem, Zwischenwertsatz, epsilon-delta]
+    aliases:
+    - Grenzwerte und Stetigkeit
+    - Grenzwerte
+    - Stetigkeit
+    - intermediate value theorem
+    - Zwischenwertsatz
+    - epsilon-delta
     topics:
     - topic-analysis-calculus
+    description: What the values of a function approach as its input nears a point; where the approached value
+      equals the function's own value there, small input changes cause only small output changes.
   - id: concept-uniform-convergence
     label: Uniform convergence
     aliases: [gleichmäßige Konvergenz, pointwise convergence, M-test]
     topics:
     - topic-analysis-calculus
+    description: 'A way in which a sequence of functions approaches a limit function: the largest gap over
+      the whole domain shrinks to zero, so one index works for all points at once.'
   - id: concept-differentiation
     label: Differentiation
     aliases: [Ableitung, mean value theorem, Mittelwertsatz, Rolle, l'Hospital, derivative]
     topics:
     - topic-analysis-calculus
+    description: 'Finding how fast a function changes at a point: the slope of its graph there, obtained as
+      the limit of slopes over shorter and shorter intervals.'
   - id: concept-taylor-series
     label: Taylor series
-    aliases: [Taylor, Taylorpolynom, Lagrange error bound, Restglied]
+    aliases:
+    - Taylorreihe
+    - Taylor
+    - Taylorpolynom
+    - Lagrange error bound
+    - Restglied
     topics:
     - topic-analysis-calculus
+    description: An infinite polynomial that rebuilds a smooth function around one point from the values of
+      all its derivatives at that point.
   - id: concept-riemann-integral
     label: Riemann integral
-    aliases: [Integralrechnung, fundamental theorem of calculus, Hauptsatz, partielle Integration, Substitution]
+    aliases:
+    - Riemann-Integral
+    - Integralrechnung
+    - fundamental theorem of calculus
+    - Hauptsatz
+    - partielle Integration
+    - Substitution
     topics:
     - topic-analysis-calculus
+    description: The signed area between a function's graph and the axis over an interval, obtained by adding
+      up thinner and thinner rectangles.
   - id: concept-proof-technique
     label: Proof technique
     aliases: [Beweistechnik, mathematische Beweise, Musterlösungen, Induktion]
     topics:
     - topic-discrete-math-proofs
     - topic-analysis-calculus
+    description: A standard pattern of argument that shows a mathematical statement must be true, chosen to
+      fit the logical form of the statement.
 
   # -------------------------------------------------------- ML systems (AMLS)
   - id: concept-ml-systems
     label: ML systems
-    aliases: [ML system landscape, ML frameworks, ML-in-DB]
+    aliases:
+    - ML-Systeme
+    - ML system landscape
+    - ML frameworks
+    - ML-in-DB
     domain_hints: [systems]
     topics:
+    - topic-ml-compilation
     - topic-ml-lifecycle
     - topic-performance-scaling
+    description: Software that takes a machine-learning program written at a high level and carries it out
+      efficiently on given data and hardware.
   - id: concept-program-rewrites
     label: Program rewrites and operator selection
-    aliases: [size inference, rewrites, operator selection, query compilation]
+    aliases:
+    - Program rewrites and operator selection
+    - size inference
+    - rewrites
+    - operator selection
+    - query compilation
     domain_hints: [systems]
     topics:
     - topic-ml-compilation
     - topic-languages-compilers
+    description: The compiler steps that replace a high-level data or matrix program by an equivalent but
+      cheaper one and then pick a concrete algorithm for each operation.
   - id: concept-operator-fusion
     label: Operator fusion
-    aliases: [fusion, codegen, runtime adaptation]
+    aliases:
+    - Operator fusion
+    - fusion
+    - codegen
+    - runtime adaptation
     domain_hints: [systems]
     topics:
     - topic-ml-compilation
     - topic-performance-scaling
+    description: Combining several operations of a data or matrix program into one generated loop, so that
+      intermediate results are never written out in full.
   - id: concept-data-parallelism
     label: Data- and task-parallel execution
-    aliases: [data parallelism, task parallelism, distributed training, tensor parallelism, pipeline parallelism]
+    aliases:
+    - Data- and task-parallel execution
+    - data parallelism
+    - task parallelism
+    - distributed training
+    - tensor parallelism
+    - pipeline parallelism
     domain_hints: [systems]
     topics:
-    - topic-distributed-training
     - topic-performance-scaling
+    - topic-distributed-training
+    description: Speeding up a computation by dividing it among several workers that run at the same time,
+      either by splitting the data or by splitting the work.
   - id: concept-parameter-servers
     label: Parameter servers
-    aliases: [collective communication, ZeRO, all-reduce, async SGD]
+    aliases:
+    - Parameter servers
+    - collective communication
+    - ZeRO
+    - all-reduce
+    - async SGD
     domain_hints: [systems]
     topics:
     - topic-distributed-training
     - topic-distributed-systems
+    description: An architecture for distributed training in which central nodes hold the model's weights
+      while workers fetch them, compute gradients on their own data and send updates back.
   - id: concept-llm-systems
     label: LLM training and inference systems
-    aliases: [LLM inference, transformer training, KV cache]
+    aliases:
+    - LLM training and inference systems
+    - LLM inference
+    - transformer training
+    - KV cache
     domain_hints: [systems]
     topics:
     - topic-distributed-training
     - topic-model-serving
     - topic-language-models
+    description: Systems that make it feasible to train very large text models across many devices and to
+      run them for many users at acceptable speed and cost.
   - id: concept-hardware-accelerators
     label: Hardware accelerators
-    aliases: [GPU, TPU, roofline model, arithmetic intensity, hybrid execution]
+    aliases:
+    - Hardwarebeschleuniger
+    - GPU
+    - TPU
+    - roofline model
+    - arithmetic intensity
+    - hybrid execution
     domain_hints: [systems]
     topics:
     - topic-hardware-accelerators
     - topic-performance-scaling
+    description: Processors built for one class of computation, such as large matrix products, that do it
+      much faster or with less energy than a general-purpose processor.
   - id: concept-data-access-optimization
     label: Data access optimization
-    aliases: [caching, partitioning, indexing, compression, locality]
+    aliases:
+    - Data access optimization
+    - caching
+    - partitioning
+    - indexing
+    - compression
+    - locality
     domain_hints: [systems]
     topics:
     - topic-data-management-for-ml
     - topic-databases
     - topic-performance-scaling
+    description: Cutting the time a computation waits for its data by changing where the data are kept, how
+      they are laid out and how much of them must be read.
   - id: concept-ml-lifecycle
     label: ML lifecycle
-    aliases: [data acquisition, data cleaning, data preparation, model selection, model management, MLOps]
+    aliases:
+    - ML lifecycle
+    - data acquisition
+    - data cleaning
+    - data preparation
+    - model selection
+    - model management
+    - MLOps
     domain_hints: [systems]
     topics:
     - topic-ml-lifecycle
+    description: The recurring sequence of stages a machine-learning application passes through, from obtaining
+      data to running a model in production and improving it again.
   - id: concept-ml-fairness-explainability
     label: ML debugging, fairness and explainability
-    aliases: [fairness metrics, explainability, saliency, occlusion, LIME, model debugging]
+    aliases:
+    - ML debugging, fairness and explainability
+    - fairness metrics
+    - explainability
+    - saliency
+    - occlusion
+    - LIME
+    - model debugging
     domain_hints: [systems, machine-learning]
     topics:
     - topic-model-evaluation
     - topic-ml-lifecycle
+    description: 'Checks on a trained model beyond average accuracy: where it goes wrong, whether it treats
+      groups of people equally, and why it gives a certain prediction.'
   - id: concept-model-serving
     label: Model serving
-    aliases: [serving systems, inference serving, prediction service]
+    aliases:
+    - Model serving
+    - serving systems
+    - inference serving
+    - prediction service
     domain_hints: [systems]
     topics:
     - topic-model-serving
+    description: Running a trained model as a service that answers prediction requests reliably within given
+      limits on time and cost.
 
   # -------------------------------------------------- deep architectures
   - id: concept-convolutional-networks
     label: Convolutional neural networks
-    aliases: [CNN, convolution, pooling, AlexNet, ResNet, Faltungsnetz]
+    aliases:
+    - Convolutional neural networks
+    - CNN
+    - convolution
+    - pooling
+    - AlexNet
+    - ResNet
+    - Faltungsnetz
     topics:
     - topic-deep-learning
     - topic-computer-vision
+    description: Neural networks for grid-like data such as images that slide small learned filters over the
+      input, so the same pattern is recognised wherever it appears.
   - id: concept-recurrent-networks
     label: Recurrent neural networks
-    aliases: [RNN, LSTM, GRU, BPTT, sequence models]
+    aliases:
+    - rekurrente neuronale Netze
+    - RNN
+    - LSTM
+    - GRU
+    - BPTT
+    - sequence models
     topics:
     - topic-deep-learning
     - topic-language-models
+    description: Neural networks for sequences that read one element at a time and carry a hidden state forward
+      as a memory of what came before.
   - id: concept-tokenization
     label: Tokenization
     aliases: [Tokenisierung, token, Token, subword, Subwort, vocabulary, Vokabular, BPE]
-    description: Splitting text into vocabulary units; subwords avoid the type-explosion of word-level vocabularies.
+    description: Cutting text into units from a fixed list and replacing each by its number, so that a model
+      can process the text.
     topics:
     - topic-language-models
   - id: concept-embedding
@@ -495,10 +827,13 @@ concepts:
     - topic-language-models
     - topic-feature-engineering
     - topic-deep-learning
+    description: A learned list of numbers that stands for a discrete object such as a word, placed so that
+      objects used in similar ways lie close together.
   - id: concept-contextual-embedding
     label: Contextual embedding
     aliases: [kontextuelle Einbettung, kontextabhängige Einbettung, contextualized representation]
-    description: Token representation that depends on surrounding tokens, as opposed to a fixed static embedding.
+    description: A vector for one occurrence of a word that is computed from the whole surrounding text, so
+      the same word gets different vectors in different sentences.
     topics:
     - topic-language-models
     - topic-deep-learning
@@ -508,43 +843,70 @@ concepts:
     topics:
     - topic-deep-learning
     - topic-language-models
+    description: A mechanism that builds a new vector for each position as a weighted average of the vectors
+      at all positions, with weights computed from how well the positions match.
   - id: concept-positional-encoding
     label: Positional encoding
     aliases: [Positionskodierung, positional embedding, Positionseinbettung]
     topics:
     - topic-deep-learning
     - topic-language-models
+    description: Information about where an element stands in a sequence, given to a model as numbers because
+      its layers would otherwise treat the input as an unordered set.
   - id: concept-layer-normalization
     label: Layer normalization
-    aliases: [LayerNorm, Layer-Normalisierung, Schichtnormalisierung]
+    aliases:
+    - Layer normalization
+    - LayerNorm
+    - Layer-Normalisierung
+    - Schichtnormalisierung
     topics:
     - topic-deep-learning
     - topic-language-models
+    description: Rescaling the activations of one example inside a network to mean 0 and variance 1 across
+      its features, followed by a learned stretch and shift.
   - id: concept-residual-connection
     label: Residual connection
     aliases: [Residualverbindung, skip connection, Skip-Verbindung, shortcut connection]
     topics:
     - topic-deep-learning
+    description: A bypass in a network that adds a block's input to its output, so the block only has to learn
+      a correction to what it received.
   - id: concept-transformer
     label: Transformer
-    aliases: [Transformer-Architektur, transformer block, Transformer-Block, context window, Kontextfenster]
+    aliases:
+    - Transformer
+    - Transformer-Architektur
+    - transformer block
+    - Transformer-Block
+    - context window
+    - Kontextfenster
     topics:
     - topic-deep-learning
     - topic-language-models
+    description: A neural network for sequences that stacks identical blocks in which positions first exchange
+      information through attention and are then processed one by one.
   - id: concept-language-modelling
     label: Language modelling
     aliases: [Sprachmodell, language model, LM, next-token prediction, Next-Token-Vorhersage, LLM, large language model, großes Sprachmodell, language modelling head]
     topics:
     - topic-language-models
     - topic-generative-modeling
+    description: Assigning probabilities to texts, in practice by predicting a probability for every possible
+      next token given the tokens so far.
 
   # ------------------------------------------------------------ algorithms
   - id: concept-fast-multiplication
     label: Fast multiplication
-    aliases: [Karatsuba, schnellere Multiplikation]
+    aliases:
+    - schnelle Multiplikation
+    - Karatsuba
+    - schnellere Multiplikation
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: Multiplying two long numbers with fewer digit operations than the school method by splitting
+      them in halves and saving one of the four half-size products.
   - id: concept-amortized-analysis
     label: Amortized analysis
     aliases: [amortisierte Analyse, potential method, Bankkonto-Methode]
@@ -552,6 +914,8 @@ concepts:
     topics:
     - topic-algorithms-data-structures
     - topic-complexity-computability
+    description: Bounding the average cost per operation over any worst-case sequence of operations, so that
+      rare expensive steps are paid for by the many cheap ones around them.
   - id: concept-b-trees
     label: B-trees
     aliases: [B-Bäume, B-Baum]
@@ -559,40 +923,53 @@ concepts:
     topics:
     - topic-algorithms-data-structures
     - topic-databases
+    description: Balanced search trees whose nodes hold many keys, made so that a search on disk or another
+      slow store needs only very few block reads.
   - id: concept-fibonacci-heaps
     label: Fibonacci heaps
     aliases: [Fibonacci-Heaps]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: A priority queue made of a loose collection of heap-ordered trees that postpones tidying
+      up until the minimum is removed, which makes lowering a key cheap on average.
   - id: concept-splay-trees
     label: Splay trees
     aliases: [Splay-Bäume, self-adjusting trees]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: Binary search trees that store no balance information but move every accessed key to the
+      root by rotations, so that frequently used keys stay near the top.
   - id: concept-cuckoo-hashing
     label: Cuckoo hashing
     aliases: [Cuckoo-Hashing]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: A way to store keys in which every key has exactly two permitted places, and a new key may
+      push out an old one, which then moves to its other place.
   - id: concept-shortest-paths
     label: Shortest paths
     aliases: [kürzeste Wege, Dijkstra, Bellman-Ford, all-pairs shortest paths]
     domain_hints: [algorithms]
     topics:
     - topic-graph-algorithms
+    description: The problem of finding, in a graph with edge lengths, routes between nodes whose total length
+      is as small as possible.
   - id: concept-max-flow
     label: Maximum flow
     aliases: [maximaler Fluss, Ford-Fulkerson, min cut]
     domain_hints: [algorithms]
     topics:
     - topic-graph-algorithms
+    description: The problem of sending as much as possible from a source to a sink through a network whose
+      edges have limited capacity.
   - id: concept-bipartite-matching
     label: Bipartite matching
     aliases: [bipartites Matching, augmenting path, augmentierender Pfad, Hopcroft-Karp]
-    description: Matchings in bipartite graphs via augmenting paths. Distinct from stable matching — Algo 2 devotes a separate lecture to each.
+    description: The problem of pairing as many nodes as possible across the two sides of a graph, using each
+      node at most once and only pairs joined by an edge.
     domain_hints: [algorithms]
     topics:
     - topic-graph-algorithms
@@ -601,55 +978,84 @@ concepts:
     aliases: [stabiles Matching, Gale-Shapley, Heiratsproblem, stable marriage, deferred acceptance]
     domain_hints: [algorithms]
     topics:
-    - topic-algorithms-data-structures
     - topic-graph-algorithms
+    - topic-algorithms-data-structures
+    description: The problem of pairing two equally large groups according to everyone's preference lists
+      so that no two people would both rather have each other than their assigned partners.
   - id: concept-computational-geometry
     label: Computational geometry
     aliases: [algorithmische Geometrie, convex hull, konvexe Hülle, sweep line, Sweep-Line, closest pair, dichtestes Punktepaar, Graham scan]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: The study of algorithms whose input consists of points, lines, polygons or other shapes given
+      by coordinates.
 
   # ---------------------------------- Algo 2 prerequisites (Phase 0, from the
   # decks' own Erinnerung/Wiederholung slides — see unit-algo2-exam-prep)
   - id: concept-asymptotic-analysis
     label: Asymptotic analysis
-    aliases: [O-Notation, Landau notation, big-O, Laufzeitanalyse, asymptotische Analyse, Elementaroperationen]
+    aliases:
+    - asymptotische Analyse
+    - O-Notation
+    - Landau notation
+    - big-O
+    - Laufzeitanalyse
+    - Elementaroperationen
     domain_hints: [algorithms]
     topics:
-    - topic-complexity-computability
     - topic-algorithms-data-structures
+    - topic-complexity-computability
+    description: Describing how the cost of an algorithm grows with the input size while ignoring constant
+      factors and small inputs.
   - id: concept-recurrences-master-theorem
     label: Recurrences and the master theorem
-    aliases: [Mastertheorem, master theorem, Rekursionsgleichung, recurrence relation, divide and conquer, Teile und Herrsche]
+    aliases:
+    - Rekursionsgleichungen und Mastertheorem
+    - Mastertheorem
+    - master theorem
+    - Rekursionsgleichung
+    - recurrence relation
+    - divide and conquer
+    - Teile und Herrsche
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
     - topic-complexity-computability
+    description: Equations that give the cost for size n through the cost for smaller sizes, together with
+      a ready-made rule for reading off the growth in the most common case.
   - id: concept-adt-dictionary
     label: ADT Dictionary
     aliases: [Wörterbuch, associative array, assoziatives Array, Symboltabelle, search-insert-delete]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: 'An abstract data type that stores entries under unique keys and promises three operations:
+      find an entry by its key, insert one, and delete one.'
   - id: concept-binary-search-trees
     label: Binary search trees
     aliases: [binäre Suchbäume, BST, Suchbaumeigenschaft, balancierte Suchbäume, AVL, rotation, Rotation]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: Trees with at most two children per node in which all keys to the left of a node are smaller
+      and all keys to its right are larger.
   - id: concept-adt-priority-queue
     label: ADT Priority Queue
     aliases: [Prioritätswarteschlange, binary heap, Binärheap, binomial heap, Binomial-Heap, decrease-key, extract-min]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: An abstract data type that stores elements with a key and always gives access to the one
+      with the smallest (or largest) key.
   - id: concept-hashing-chaining
     label: Hashing with chaining
     aliases: [Hashing mit Verkettung, hash table, Hashtabelle, Hashfunktion, universal hashing, universelles Hashing, Kollision]
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: Storing entries in an array at a position computed from the key, where entries that land
+      in the same position are kept together in a list.
   - id: concept-graph-basics
     label: Graph representations and traversal
     aliases: [Graphen, Adjazenzliste, adjacency list, BFS, DFS, Breitensuche, Tiefensuche, gerichteter Graph, Kreis, cycle]
@@ -657,13 +1063,26 @@ concepts:
     topics:
     - topic-graph-algorithms
     - topic-algorithms-data-structures
+    description: Nodes joined by edges as a model of connections, how such a structure is stored in memory,
+      and how all its nodes are visited in a systematic order.
   - id: concept-complex-roots-of-unity
     label: Complex numbers and roots of unity
-    aliases: [komplexe Zahlen, Einheitswurzeln, roots of unity, Polynome, polynomials, Stützstellen, interpolation]
+    aliases:
+    - komplexe Zahlen und Einheitswurzeln
+    - komplexe Zahlen
+    - Einheitswurzeln
+    - roots of unity
+    - Polynome
+    - polynomials
+    - Stützstellen
+    - interpolation
     domain_hints: [algorithms, mathematics]
     topics:
+    - topic-analysis-calculus
     - topic-discrete-math-proofs
     - topic-algorithms-data-structures
+    description: Numbers of the form a + bi with i² = −1, seen as points in the plane; those whose n-th power
+      is 1 lie evenly spaced on the circle of radius 1.
   - id: concept-determinant-orientation
     label: Determinants and orientation tests
     aliases: [Determinante, cross product, Kreuzprodukt, orientation test, Orientierungstest, counterclockwise, Vorzeichen]
@@ -671,12 +1090,19 @@ concepts:
     topics:
     - topic-linear-algebra
     - topic-algorithms-data-structures
+    description: A number computed from a square matrix that gives the signed volume spanned by its columns;
+      in the plane its sign tells whether three points make a left or a right turn.
   - id: concept-fft
     label: Fast Fourier transform
-    aliases: [FFT, schnelle Fourier-Transformation, polynomial multiplication]
+    aliases:
+    - schnelle Fourier-Transformation
+    - FFT
+    - polynomial multiplication
     domain_hints: [algorithms]
     topics:
     - topic-algorithms-data-structures
+    description: A divide-and-conquer algorithm that evaluates a polynomial at n evenly spaced points of the
+      complex unit circle in O(n log n) instead of O(n²) steps.
   # ------------------------------------------ registered 2026-08-22 to close the
   # concept gap on the AML and SaD lecture maps. Every entry below is taught by a
   # current 2026 deck and was previously unnameable, so 97 stages carried no
@@ -684,144 +1110,265 @@ concepts:
   # could not see half the semester.
   - id: concept-supervised-learning
     label: Supervised and unsupervised learning
-    aliases: [supervised learning, unsupervised learning, überwachtes Lernen, learning task, labelled data]
-    description: The distinction between learning from labelled examples and seeking structure without labels, and what each licenses.
+    aliases:
+    - überwachtes und unüberwachtes Lernen
+    - supervised learning
+    - unsupervised learning
+    - überwachtes Lernen
+    - learning task
+    - labelled data
+    description: The division of learning tasks by whether the examples come with the right answers, which
+      decides what can be learned and how success is checked.
     domain_hints: [machine-learning]
     topics:
     - topic-statistical-learning
   - id: concept-linear-algebra
     label: Vectors, matrices, and linear-algebra mechanics
-    aliases: [linear algebra, lineare Algebra, dot product, Skalarprodukt, matrix product, transpose, design matrix, vectorization]
-    description: Vectors, transposes, dot and matrix products, shapes, inverses, and the design-matrix form predictions and losses are written in.
+    aliases:
+    - lineare Algebra
+    - linear algebra
+    - dot product
+    - Skalarprodukt
+    - matrix product
+    - transpose
+    - design matrix
+    - vectorization
+    description: 'Calculating with vectors and matrices: arrays of numbers with rules for adding, multiplying
+      and inverting them that describe linear maps.'
     domain_hints: [mathematics, machine-learning]
     topics:
     - topic-linear-algebra
     - topic-statistical-learning
   - id: concept-newton-method
     label: Newton and second-order optimization
-    aliases: [Newton method, Newton-Verfahren, second-order optimization, Hessian, Hesse-Matrix]
-    description: Curvature-aware updates, the cost of the Hessian, and how they compare with first-order descent.
+    aliases:
+    - Newton-Verfahren
+    - Newton method
+    - second-order optimization
+    - Hessian
+    - Hesse-Matrix
+    description: 'An iterative way to minimise a function that uses its curvature as well as its slope: fit
+      a parabola at the current point and jump to the lowest point of that parabola.'
     domain_hints: [machine-learning, mathematics]
     topics:
     - topic-numerical-optimization
     - topic-analysis-calculus
   - id: concept-activation-function
     label: Activation functions
-    aliases: [activation function, Aktivierungsfunktion, ReLU, tanh, nonlinearity, Nichtlinearität]
-    description: Why stacked linear layers collapse, and how sigmoid, tanh, ReLU and relatives change what a network can represent.
+    aliases:
+    - Aktivierungsfunktion
+    - activation function
+    - ReLU
+    - tanh
+    - nonlinearity
+    - Nichtlinearität
+    description: Simple nonlinear functions applied to each unit's weighted sum in a neural network, without
+      which any number of layers would act like a single linear one.
     domain_hints: [machine-learning]
     topics:
     - topic-deep-learning
   - id: concept-vanishing-gradients
     label: Vanishing and exploding gradients
-    aliases: [vanishing gradient, exploding gradient, verschwindende Gradienten, gradient health]
-    description: Repeated Jacobian factors with depth, saturation, the symptoms that diagnose them, and the remedies the course covers.
+    aliases:
+    - verschwindende und explodierende Gradienten
+    - vanishing gradient
+    - exploding gradient
+    - verschwindende Gradienten
+    - gradient health
+    description: 'A training problem of deep networks: the error signal is multiplied by a factor at every
+      layer on its way back, so it shrinks towards zero or grows without bound.'
     domain_hints: [machine-learning]
     topics:
     - topic-deep-learning
     - topic-numerical-optimization
   - id: concept-universal-approximation
     label: Universal approximation
-    aliases: [universal approximation, Universalitätssatz, expressiveness, approximation theorem]
-    description: Sufficiently wide nonlinear networks approximate broad function classes, without any guarantee of efficient learning or generalization.
+    aliases:
+    - Universal approximation
+    - Universalitätssatz
+    - expressiveness
+    - approximation theorem
+    description: The result that a network with a single hidden layer and a suitable nonlinearity can come
+      as close as desired to any continuous function on a bounded region, given enough units.
     domain_hints: [machine-learning]
     topics:
-    - topic-learning-theory
     - topic-deep-learning
+    - topic-learning-theory
   - id: concept-clustering
     label: Clustering
-    aliases: [clustering, Clusteranalyse, cluster analysis, grouping without labels]
-    description: Grouping unlabelled data, where representation, similarity, objective and algorithm each change the answer.
+    aliases:
+    - Clustering
+    - Clusteranalyse
+    - cluster analysis
+    - grouping without labels
+    description: Dividing unlabelled data into groups so that members of the same group are more alike than
+      members of different groups.
     domain_hints: [machine-learning]
     topics:
     - topic-statistical-learning
   - id: concept-k-means
     label: k-means
     aliases: [k-means, k-Means, Lloyd algorithm, centroid, within-cluster sum of squares]
-    description: Alternating assignment and centroid recomputation, its monotone objective, and its dependence on k, initialization and scale.
+    description: A method that divides data into a chosen number of groups by alternately assigning each point
+      to the nearest group centre and moving each centre to the average of its points.
     domain_hints: [machine-learning]
     topics:
     - topic-statistical-learning
   - id: concept-ensemble-methods
     label: Ensembles and stacking
-    aliases: [ensemble, Ensemble-Methoden, stacking, meta-learner, out-of-fold]
-    description: Combining diverse base predictors, and the leakage-safe out-of-fold construction that makes a meta-learner honest.
+    aliases:
+    - Ensemble-Methoden
+    - ensemble
+    - stacking
+    - meta-learner
+    - out-of-fold
+    description: Combining the predictions of several models into one, which is better than a single model
+      when their errors differ.
     domain_hints: [machine-learning]
     topics:
     - topic-statistical-learning
   - id: concept-distance-metrics
     label: Distances, similarities, and metric axioms
-    aliases: [metric axioms, Metrik, triangle inequality, Dreiecksungleichung, cosine similarity, Jaccard, Mahalanobis]
-    description: What makes a similarity a metric, and which invariance each of the directional, set-valued and covariance-aware measures encodes.
+    aliases:
+    - Distanz- und Ähnlichkeitsmaße
+    - metric axioms
+    - Metrik
+    - triangle inequality
+    - Dreiecksungleichung
+    - cosine similarity
+    - Jaccard
+    - Mahalanobis
+    description: Functions that assign to two objects a number for how far apart or how alike they are, chosen
+      to match what should count as a difference.
     domain_hints: [machine-learning, mathematics]
     topics:
     - topic-feature-engineering
     - topic-linear-algebra
   - id: concept-similarity-search
     label: Similarity-search indexing
-    aliases: [similarity search, kd-tree, metric tree, nearest-neighbour index, Ähnlichkeitssuche]
-    description: Pruning search with geometric or metric structure, and why that pruning degrades as dimensionality grows.
+    aliases:
+    - Ähnlichkeitssuche
+    - similarity search
+    - kd-tree
+    - metric tree
+    - nearest-neighbour index
+    description: Organising stored objects so that those closest to a query can be found without comparing
+      the query with every one of them.
     domain_hints: [machine-learning, algorithms]
     topics:
     - topic-algorithms-data-structures
     - topic-databases
   - id: concept-simpsons-paradox
     label: Simpson's paradox
-    aliases: [Simpson paradox, Simpsons Paradox, aggregation paradox, stratification, confounding]
-    description: A trend that reverses once groups are combined, because group sizes and hidden variables change the weighting.
+    aliases:
+    - Simpson-Paradoxon
+    - Simpson paradox
+    - Simpsons Paradox
+    - aggregation paradox
+    - stratification
+    - confounding
+    description: A reversal in which a trend seen in every subgroup disappears or turns round when the groups
+      are put together.
     domain_hints: [statistics]
     topics:
     - topic-statistics-inference
     - topic-probability
   - id: concept-sampling-bias
     label: Sampling bias and representativeness
-    aliases: [sampling bias, Stichprobenverzerrung, nonresponse, survivorship bias, selection bias, representative sample]
-    description: Coverage, nonresponse, survivorship and convenience decide whether a sample supports a population claim; no interval repairs a biased sample.
+    aliases:
+    - Stichprobenverzerrung
+    - sampling bias
+    - nonresponse
+    - survivorship bias
+    - selection bias
+    - representative sample
+    description: A systematic difference between the cases that enter a data set and the population it should
+      stand for, caused by how the cases were chosen.
     domain_hints: [statistics]
     topics:
     - topic-statistics-inference
     - topic-research-method
   - id: concept-law-of-large-numbers
     label: Law of large numbers and Chebyshev bounds
-    aliases: [law of large numbers, Gesetz der grossen Zahlen, Chebyshev, Tschebyscheff, concentration inequality]
-    description: A distribution-free tail bound, and why sample averages stabilize as observations accumulate.
+    aliases:
+    - Gesetz der großen Zahlen und Tschebyscheff-Ungleichung
+    - law of large numbers
+    - Gesetz der grossen Zahlen
+    - Chebyshev
+    - Tschebyscheff
+    - concentration inequality
+    description: The result that the average of more and more independent repetitions settles at the expected
+      value, together with a bound on how likely larger deviations are.
     domain_hints: [statistics, mathematics]
     topics:
     - topic-probability
     - topic-statistics-inference
   - id: concept-chi-square-test
     label: Chi-square tests
-    aliases: [chi-square, Chi-Quadrat, goodness of fit, test of independence, expected counts]
-    description: Goodness-of-fit and independence tests from observed against expected counts, with their degrees-of-freedom and count-size conditions.
+    aliases:
+    - Chi-Quadrat-Test
+    - chi-square
+    - Chi-Quadrat
+    - goodness of fit
+    - test of independence
+    - expected counts
+    description: Significance tests for counts in categories that compare the observed counts with those one
+      would expect if the null hypothesis were true.
     domain_hints: [statistics]
     topics:
     - topic-statistics-inference
   - id: concept-nonparametric-tests
     label: Rank and permutation tests
-    aliases: [nonparametric test, rank test, Rangtest, permutation test, Permutationstest, exchangeability]
-    description: Reducing distributional assumptions by ranking, or building the null distribution directly from exchangeability.
+    aliases:
+    - Rang- und Permutationstests
+    - nonparametric test
+    - rank test
+    - Rangtest
+    - permutation test
+    - Permutationstest
+    - exchangeability
+    description: Significance tests that work without assuming a particular shape for the data, by using only
+      the order of the values or by reshuffling group labels.
     domain_hints: [statistics]
     topics:
     - topic-statistics-inference
   - id: concept-multiple-testing
     label: Multiple testing and false discovery
-    aliases: [multiple testing, multiples Testen, family-wise error rate, false discovery rate, Bonferroni]
-    description: Repeated tests inflate the chance of at least one false positive; family-wise and false-discovery control answer different questions.
+    aliases:
+    - multiples Testen
+    - multiple testing
+    - family-wise error rate
+    - false discovery rate
+    - Bonferroni
+    description: The problem that carrying out many significance tests makes some false alarms almost certain,
+      and the corrections that keep their number under control.
     domain_hints: [statistics]
     topics:
     - topic-statistics-inference
   - id: concept-bayesian-network
     label: Bayesian networks
-    aliases: [Bayesian network, Bayes-Netz, directed acyclic graph, factorization]
-    description: A DAG encoding local conditional dependencies, factorizing a joint distribution without assuming every feature is independent.
+    aliases:
+    - Bayes'sches Netz
+    - Bayesian network
+    - Bayes-Netz
+    - directed acyclic graph
+    - factorization
+    description: A graph of random variables whose arrows show direct dependence, so that a large joint distribution
+      can be written as a product of small tables, one per variable.
     domain_hints: [machine-learning, statistics]
     topics:
     - topic-probabilistic-ml
     - topic-probability
   - id: concept-conditional-independence
     label: Conditional independence
-    aliases: [conditional independence, bedingte Unabhängigkeit, independence, Unabhängigkeit, Markov blanket]
-    description: Independence that holds or fails only once a third variable is known — a different claim from joint factorization.
+    aliases:
+    - bedingte Unabhängigkeit
+    - conditional independence
+    - independence
+    - Unabhängigkeit
+    - Markov blanket
+    description: A relation between two random quantities in which, once a third one is known, learning one
+      of them tells nothing more about the other.
     domain_hints: [statistics, machine-learning]
     topics:
     - topic-probability
@@ -831,60 +1378,105 @@ concepts:
     topics:
     - topic-databases
     - topic-statistics-inference
+    description: Reducing many values to a few summary values, either for a whole table or separately for
+      each group of rows.
+    aliases:
+    - Aggregation
   - id: concept-aggregation-family
     label: Aggregation family
     topics:
     - topic-databases
+    description: The class of table operations in a query plan that turn many rows into fewer summary rows
+      and are therefore handled by the same planning rules.
+    aliases:
+    - Aggregation family
   - id: concept-dataframe-ops
     label: Dataframe operations
     topics:
     - topic-databases
+    description: 'The basic steps for transforming tables held in memory: choosing rows and columns, computing
+      new columns, combining tables, summarising groups and changing the layout.'
+    aliases:
+    - Dataframe-Operationen
   - id: concept-dataframe-semantics
     label: Dataframe semantics
     topics:
     - topic-databases
     - topic-languages-compilers
+    description: The rules that fix exactly which result a table operation must return, including row order,
+      column types, missing values and row labels.
+    aliases:
+    - Dataframe-Semantik
   - id: concept-dispatch
     label: Dispatch
     topics:
-    - topic-databases
     - topic-languages-compilers
+    - topic-databases
+    description: A mechanism that picks, for each call of an operation, which of several implementations runs,
+      based on the types or properties of the arguments.
+    aliases:
+    - Dispatch
   - id: concept-join-family
     label: Join family
     topics:
     - topic-databases
+    description: Table operations that combine rows of two tables which match on a condition, usually equal
+      key values.
+    aliases:
+    - Join-Operationen
   - id: concept-logical-ir
     label: Logical IR
     topics:
-    - topic-databases
     - topic-languages-compilers
+    - topic-databases
+    description: A graph of operations that states what a program computes, independent of the library or
+      algorithm that will later carry it out.
+    aliases:
+    - Logical IR
   - id: concept-map-family
     label: Map family
     topics:
     - topic-databases
+    description: Table operations that compute each output row from the matching input row alone, so the number
+      and order of rows stay the same.
+    aliases:
+    - Map-Operationen
   - id: concept-op-rewriting
     label: Operation rewriting
     topics:
     - topic-databases
     - topic-ml-compilation
+    description: Replacing a small pattern of operations in a query or program plan by another pattern that
+      gives the same result at lower cost.
+    aliases:
+    - Operation rewriting
   - id: concept-projection-family
     label: Projection family
     topics:
     - topic-databases
+    description: Table operations that decide which columns the result has, by keeping, dropping, renaming
+      or computing them, while the rows stay as they are.
+    aliases:
+    - Projektionsoperationen
   - id: concept-selection-family
     label: Selection family
     topics:
     - topic-databases
+    description: Table operations that decide which rows the result has, by a condition, a position or chance,
+      while the columns stay as they are.
+    aliases:
+    - Selektionsoperationen
   - id: concept-data-leakage
     label: Data Leakage
     aliases:
+    - Data Leakage
     - train-test leakage
     - group leakage
     - temporal leakage
     - data-generation leakage
     - Datenleck
-    description: Information from held-out evaluation splits or acquisition artifacts unavailable at inference
-      time that enters training, preprocessing, or selection.
+    description: Information entering the training or tuning of a model that will be unavailable at prediction
+      time or comes from the evaluation data, so that measured quality is better than real quality.
     domain_hints:
     - machine-learning
     - data-systems
@@ -907,6 +1499,7 @@ concepts:
   - id: concept-distribution-shift
     label: Distribution Shift
     aliases:
+    - Distribution Shift
     - data distribution shift
     - dataset shift
     - covariate shift
@@ -914,8 +1507,8 @@ concepts:
     - concept drift
     - training-serving skew
     - Verteilungswechsel
-    description: Mismatch between training and production joint distributions P(X,Y), decomposed into covariate
-      shift P(X), label shift P(Y), concept drift P(Y|X), and schema changes.
+    description: A difference between the data a model was trained on and the data it meets in use, which
+      makes its learned patterns less valid.
     domain_hints:
     - machine-learning
     - mathematics
@@ -938,13 +1531,14 @@ concepts:
   - id: concept-model-calibration
     label: Model Calibration
     aliases:
+    - Model Calibration
     - probability calibration
     - calibration curve
     - reliability diagram
     - Platt scaling
     - Kalibrierung
-    description: Agreement between a model's predicted probabilities and observed empirical event frequencies,
-      distinct from pairwise ranking discrimination metrics (AUROC).
+    description: 'The agreement between the probabilities a model states and how often the events really happen:
+      of all cases given 80 percent, about 80 percent should be positive.'
     domain_hints:
     - machine-learning
     - mathematics
@@ -960,13 +1554,14 @@ concepts:
   - id: concept-class-imbalance
     label: Class Imbalance
     aliases:
+    - Class Imbalance
     - imbalanced classification
     - cost-sensitive learning
     - focal loss
     - SMOTE
     - Klassenungleichgewicht
-    description: Skewed label prevalence or asymmetric error costs creating minority-signal scarcity and
-      majority-heuristic optimization traps; addressed via PR metrics, resampling, or weighted/focal losses.
+    description: A situation in classification where some classes have far fewer examples than others, so
+      a model can look good while ignoring the rare ones.
     domain_hints:
     - machine-learning
     - mathematics
@@ -983,6 +1578,7 @@ concepts:
   - id: concept-storage-engines
     label: Storage Engines
     aliases:
+    - Storage Engines
     - storage engine
     - LSM-tree
     - SSTable
@@ -991,8 +1587,8 @@ concepts:
     - columnar storage
     - bitmap encoding
     - Speicher-Engine
-    description: Physical index and file layouts for durable reads/writes, contrasting in-place page stores
-      (B-trees + WAL/latches), append-only LSM-trees/SSTables, and compressed columnar storage.
+    description: The part of a database that decides how records are laid out on disk and in memory, how they
+      are found again and how they survive a crash.
     domain_hints:
     - data-systems
     - algorithms
@@ -1014,14 +1610,15 @@ concepts:
   - id: concept-stream-processing
     label: Stream Processing
     aliases:
+    - Stream Processing
     - event time
     - processing time
     - watermark
     - change data capture
     - CDC
     - Datenstromverarbeitung
-    description: Continuous stateful processing over unbounded event logs using event-time vs processing-time
-      windows, watermarks, straggler policies, and CDC stream-table joins.
+    description: Computing results continuously over events that keep arriving without end, instead of over
+      a finished data set.
     domain_hints:
     - data-systems
     - ml-systems
@@ -1032,11 +1629,12 @@ concepts:
       quote: In data warehouses, this issue is known as a slowly changing dimension (SCD)
       source_id: source-kleppmann-ddia
     topics:
-    - topic-distributed-systems
     - topic-databases
+    - topic-distributed-systems
   - id: concept-model-compression
     label: Model Compression
     aliases:
+    - Modellkompression
     - quantization
     - PTQ
     - QAT
@@ -1045,9 +1643,8 @@ concepts:
     - SmoothQuant
     - weight pruning
     - knowledge distillation
-    - Modellkompression
-    description: Techniques shrinking parameter footprint and inference cost—quantization (PTQ/QAT, GPTQ/AWQ/SmoothQuant),
-      pruning, knowledge distillation, and low-rank factorization.
+    description: Making a trained model smaller and cheaper to run while losing as little of its quality as
+      possible.
     domain_hints:
     - ml-systems
     - machine-learning
@@ -1064,13 +1661,14 @@ concepts:
   - id: concept-online-experimentation
     label: Online Experimentation
     aliases:
+    - Online Experimentation
     - shadow deployment
     - A/B testing
     - canary release
     - interleaving experiments
     - switchback test
-    description: Live production validation protocols—shadow deployment, randomized A/B tests, interference
-      switchbacks, progressive canary rollouts, and interleaved ranking experiments.
+    description: Comparing versions of a running system on real users under controlled conditions, to learn
+      which one really works better before everyone gets it.
     domain_hints:
     - machine-learning
     - ml-systems
@@ -1088,6 +1686,7 @@ concepts:
   - id: concept-fault-tolerance-recovery
     label: Fault Tolerance and Recovery
     aliases:
+    - Fehlertoleranz und Wiederherstellung
     - fault tolerance
     - checkpointing
     - checkpoint storm
@@ -1095,8 +1694,8 @@ concepts:
     - idempotence
     - fencing token
     - Fehlertoleranz
-    description: Mechanisms preserving progress under node failure—distributed training checkpoints, Spark
-      RDD deterministic lineage, Flink barrier snapshots, and idempotent offset-fenced writes.
+    description: The ability of a system to continue correctly, or to resume with little lost work, after
+      some of its machines or processes fail.
     domain_hints:
     - data-systems
     - ml-systems
@@ -1118,10 +1717,10 @@ concepts:
   - id: concept-singular-value-decomposition
     label: Singular value decomposition
     aliases:
-    - SVD
     - Singulärwertzerlegung
-    description: Factor a real rectangular matrix A = U Sigma V^T into orthogonal bases connected by nonnegative
-      singular values.
+    - SVD
+    description: 'A way to split any real matrix into three simple steps: a rotation or reflection, a stretching
+      along perpendicular axes, and another rotation or reflection.'
     domain_hints:
     - mathematics
     - machine-learning
@@ -1137,10 +1736,10 @@ concepts:
   - id: concept-principal-component-analysis
     label: Principal component analysis
     aliases:
-    - PCA
     - Hauptkomponentenanalyse
-    description: Fit an orthogonal low-dimensional subspace to centered data by maximizing retained variance
-      or minimizing reconstruction error.
+    - PCA
+    description: A method that replaces many correlated features by a few new perpendicular directions, chosen
+      so that the data vary as much as possible along them.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1156,11 +1755,12 @@ concepts:
   - id: concept-kullback-leibler-divergence
     label: Kullback–Leibler divergence
     aliases:
+    - Kullback-Leibler-Divergenz
     - KL divergence
     - relative entropy
     - relative Entropie
-    description: Directed expected log-density ratio measuring extra code length or distributional divergence
-      from P to Q.
+    description: 'A measure of how badly one probability distribution stands in for another: the expected
+      extra surprise when data come from the first but are predicted with the second.'
     domain_hints:
     - mathematics
     - machine-learning
@@ -1176,10 +1776,11 @@ concepts:
   - id: concept-maximum-a-posteriori-estimation
     label: Maximum a posteriori estimation
     aliases:
+    - Maximum-a-posteriori-Schätzung
     - MAP estimation
     - MAP-Schätzung
-    description: Point estimation maximizing the posterior distribution under a prior and likelihood; Gaussian
-      prior yields ridge penalty.
+    description: A way to estimate unknown parameters by choosing their most probable value after combining
+      the observed data with what was believed beforehand.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1195,10 +1796,10 @@ concepts:
   - id: concept-jacobian
     label: Jacobian matrix
     aliases:
-    - Jacobian
     - Jacobi-Matrix
-    description: Coordinate matrix of first partial derivatives of a vector-valued map acting linearly on
-      input tangent perturbations.
+    - Jacobian
+    description: The table of all first partial derivatives of a function with several inputs and several
+      outputs, which gives the best linear approximation at a point.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1215,10 +1816,11 @@ concepts:
   - id: concept-posterior-predictive-distribution
     label: Posterior predictive distribution
     aliases:
+    - Posterior predictive distribution
     - Posterior predictive
     - Posterior-prädiktive Verteilung
-    description: Distribution of a future observation obtained by integrating its likelihood over the full
-      parameter posterior.
+    description: The probability distribution of a future observation after seeing data, averaged over all
+      parameter values in proportion to how plausible the data make them.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1236,8 +1838,7 @@ concepts:
     aliases:
     - Teststärke
     - Power function
-    description: Probability 1 - beta of rejecting H0 as a function of the generating parameter under an
-      alternative hypothesis.
+    description: The probability that a significance test detects an effect that is really there.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1253,10 +1854,10 @@ concepts:
   - id: concept-condition-number
     label: Condition number
     aliases:
-    - conditioning
     - Konditionszahl
-    description: Spectral ratio kappa = sigma_max / sigma_min governing linear-system sensitivity and steepest-descent
-      valley zig-zagging.
+    - conditioning
+    description: A number that says how strongly small relative errors in the input of a problem, such as
+      a system of linear equations, can be magnified in its solution.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1273,10 +1874,10 @@ concepts:
   - id: concept-strong-convexity
     label: Strong convexity
     aliases:
-    - m-strong convexity
     - starke Konvexität
-    description: Uniform curvature lower bound nabla^2 f(x) >= mI (m > 0), equivalently f(x) - (m/2)||x||^2
-      convex, ensuring a unique minimum.
+    - m-strong convexity
+    description: The property of a function that it bends upwards everywhere by at least a fixed positive
+      amount, so a parabola of that curvature fits under it at every point.
     domain_hints:
     - mathematics
     - machine-learning
@@ -1292,12 +1893,12 @@ concepts:
   - id: concept-autonomous-mle-agent
     label: Autonomous MLE agent
     aliases:
+    - Autonomous MLE agent
     - MLE agent
     - code-space ML agent
     - autonomer MLE-Agent
-    description: LLM-guided iterative search over executable ML programs. A scaffold runs candidate scripts,
-      collects metrics and errors, and uses that feedback to draft, debug, refine and select a pipeline
-      before held-out evaluation.
+    description: A program in which a language model repeatedly writes, runs and improves machine-learning
+      code, guided by the scores and error messages of its earlier attempts.
     domain_hints:
     - machine-learning
     - ml-systems
@@ -1315,10 +1916,11 @@ concepts:
   - id: concept-agent-computer-interface
     label: Agent-computer interface
     aliases:
+    - Agent-computer interface
     - ACI
     - agent harness interface
-    description: Tools and observations through which an agent interacts with its execution environment,
-      including file navigation, editing, search, execution feedback and context management.
+    description: The set of commands an AI agent can give to a computer and the form in which the results
+      are shown to it.
     domain_hints:
     - software
     - machine-learning
@@ -1334,10 +1936,11 @@ concepts:
   - id: concept-validation-search-overfitting
     label: Validation search overfitting
     aliases:
+    - Validation search overfitting
     - search-loop overfitting
     - Validierungs-Such-Überanpassung
-    description: Adaptive reuse of validation feedback during candidate search or final selection that favors
-      candidates with inflated validation scores relative to their performance on unseen data.
+    description: The growing gap between validation score and real quality that arises when the same validation
+      data are used again and again to steer a search for better models.
     domain_hints:
     - machine-learning
     - mathematics
@@ -1354,12 +1957,12 @@ concepts:
   - id: concept-scoped-agent-memory
     label: Scoped agent memory
     aliases:
+    - Scoped agent memory
     - sibling memory
     - ancestral debug memory
     - scoped memory
-    description: Operator-specific retrieval over execution history. AIRA shows sibling plans to draft and
-      improve operators to encourage diversity, and the ancestral debugging chain to the debug operator
-      so it can see prior repair attempts.
+    description: 'A rule for what an AI agent sees of its own history: each kind of step gets only the past
+      attempts that are useful for it.'
     domain_hints:
     - machine-learning
     - software
@@ -1381,10 +1984,11 @@ concepts:
   - id: concept-winners-curse
     label: Winner's curse
     aliases:
+    - Fluch des Gewinners
     - selection optimism
     - max-statistic bias
-    description: The maximum of noisy estimates overstates the true value of the item it selects; the overstatement
-      grows with the number of candidates and with evaluation noise, and shrinks as candidates become correlated.
+    description: The effect that the best-looking of several noisily measured options is, on average, worse
+      than its measurement says, because being picked favours lucky errors.
     domain_hints:
     - statistics
     - machine-learning
@@ -1394,9 +1998,10 @@ concepts:
   - id: concept-selection-regret
     label: Candidate selection regret
     aliases:
+    - Candidate selection regret
     - selection regret
-    description: The true held-out quality forgone by a selection rule, equal to the pool's best candidate
-      minus the one chosen; an outcome of the choice, measurable without any adaptive reuse of validation.
+    description: 'The true quality lost by a selection rule: how much better the best available candidate
+      would have been than the one that was picked.'
     domain_hints:
     - statistics
     - machine-learning
