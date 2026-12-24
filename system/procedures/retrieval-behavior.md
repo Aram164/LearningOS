@@ -109,7 +109,7 @@ $ los inspect concept-expected-value
 ```scrut {interpolated: true}
 $ los related concept-expected-value
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":1,"snapshot_id":"$LOS_FIXTURE_SNAPSHOT_1","contract":"related-records","id":"concept-expected-value","items":[{"id":"concept-variance","type":"concept","title":"Variance","path":"knowledge/concepts.yaml","via":["relation"]},{"id":"note-demo","type":"note","title":"Demo note","path":"knowledge/notes/mathematics/note-demo.md","via":["backlink:concept_to_notes"]},{"id":"note-demo-analysis","type":"note","title":"Expected value — analysis of Demo Book §1","path":"knowledge/notes/mathematics/note-demo-analysis.md","via":["backlink:concept_to_notes"]}],"total":3,"offset":0,"next_offset":null}
+{"schema_version":1,"snapshot_id":"$LOS_FIXTURE_SNAPSHOT_1","contract":"related-records","id":"concept-expected-value","items":[{"id":"concept-variance","type":"concept","title":"Variance","path":"knowledge/concepts.yaml","via":["relation"]},{"id":"note-demo","type":"note","title":"Demo note","path":"knowledge/notes/mathematics/note-demo.md","via":["backlink:concept_to_notes"]},{"id":"note-demo-analysis","type":"note","title":"Expected value — analysis of Demo Book §1","path":"knowledge/notes/mathematics/note-demo-analysis.md","via":["backlink:concept_to_notes"]},{"id":"unit-demo-l01","type":"unit","title":"Expected value","path":"curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","via":["stage-concept:stage-demo-pending"]}],"total":4,"offset":0,"next_offset":null}
 ```
 
 ## Read what explains it
