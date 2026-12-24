@@ -352,12 +352,16 @@ def facts_tell(root: Path, ask: str) -> str:
         "note": r"\.notes\b",
         "source": r"\.sources\b",
     }.get(row.get("fact"), re.escape(Path(owners[0]).name.replace("*", "")))
-    files = subprocess.run(
-        ["grep", "-rlE", str(word), "tools/learning_os", "--include=*.py"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    ).stdout.split()
+    word_re = re.compile(str(word))
+    files = []
+    for path in sorted((root / "tools/learning_os").rglob("*.py")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            if word_re.search(path.read_text(encoding="utf-8")):
+                files.append(path.relative_to(root).as_posix())
+        except (OSError, UnicodeDecodeError):
+            continue
     parts = sorted({"/".join(item.split("/")[2:4]).removesuffix(".py") for item in files})
     lines.append(
         f"Read by {len(files)} program files in: {', '.join(parts[:14])}"
@@ -394,7 +398,7 @@ def facts_after(root: Path, base: str) -> list[str]:
     files = _fact_diff_named(_fact_git(root, "diff", "--name-status", base))
     files |= {
         path: "A"
-        for path in _fact_git(root, "ls-files", "-o", "--exclude-standard").splitlines()
+        for path in _fact_git(root, "ls-files", "--others", "--exclude-standard").splitlines()
         if path
     }
     lines: list[str] = []

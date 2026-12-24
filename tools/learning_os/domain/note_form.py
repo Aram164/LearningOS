@@ -191,7 +191,7 @@ def lead(body: str) -> str | None:
             if not line.startswith(">"):
                 break
             quote.append(line.lstrip("> ").strip())
-        text = " ".join(item for item in quote if item)
-        if text and SENTENCE.match(text) and len(text) <= 400:
-            return text
+        joined = " ".join(item for item in quote if item)
+        if joined and SENTENCE.match(joined) and len(joined) <= 400:
+            return joined
     return None
