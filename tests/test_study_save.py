@@ -60,7 +60,9 @@ def _receipt(**metadata: object) -> dict:
 
 def test_all_historical_receipts_still_validate(repo_root: Path) -> None:
     receipts = sorted((repo_root / "operations" / "transactions").glob("transaction-*.yaml"))
-    assert len(receipts) == 530
+    # 530 receipts from the Step 0/1/2 Code A baseline plus the 170 migrated
+    # Step 2 data receipts present in the integrated worktree.
+    assert len(receipts) == 700
     for path in receipts:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         present, errors = transaction_receipt_errors(repo_root, data)
