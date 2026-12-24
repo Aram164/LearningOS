@@ -1203,8 +1203,13 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
         mid, uid = sm.module_id, sm.data.get("unit_id")
         if mid not in real_repo.modules or not isinstance(uid, str) or not uid:
             continue
+        points = (real_repo.units[uid].data.get("knowledge_map") or {}).get("nodes") or () if uid in real_repo.units else ()
         for stage in sm.data.get("stages") or ():
-            for cid in stage.get("concepts") or ():
+            # Once somebody has looked at it, the lecture point of the same title owns the step's topics.
+            title = re.sub(r"[\W_]+", " ", str(stage.get("title")).casefold()).strip()
+            owners = [p for p in points if re.sub(r"[\W_]+", " ", str(p.get("title")).casefold()).strip() == title]
+            owned = owners[0].get("concept_ids") if len(owners) == 1 else None
+            for cid in (stage.get("concepts") or ()) if owned is None else owned:
                 if isinstance(cid, str) and cid in known_concepts:
                     expected_module_concepts.setdefault(mid, set()).add(cid)
                     expected_unit_concepts.setdefault(uid, set()).add(cid)

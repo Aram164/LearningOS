@@ -35,6 +35,7 @@ from learning_os.derive.material_synthesis import material_synthesis_freshness
 from learning_os.derive.semantics.claim_status import claims_summary, observe_claims_with_audits
 from learning_os.derive.semantics.source_use import evidence_label as _evidence_label
 from learning_os.derive.semantics.source_use import use_evidence as _use_evidence
+from learning_os.domain.curriculum.stages import stage_concepts
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
 from learning_os.domain.material_inventory import render_manifest
 from learning_os.domain.material_refs import (
@@ -2067,13 +2068,14 @@ def _concept_stage_routes(repo) -> dict[str, dict[str, list[tuple[str, dict]]]]:
     joined: dict[str, dict[str, list[tuple[str, dict]]]] = {}
     for map_id in sorted(repo.study_maps):
         stages = repo.study_maps[map_id].data.get("stages", []) or []
+        unit = repo.units.get(str(repo.study_maps[map_id].unit_id))
         for stage in stages:
             if not isinstance(stage, dict):
                 continue
             stage_id = stage.get("id")
             if not isinstance(stage_id, str) or not stage_id:
                 continue
-            concepts = stage.get("concepts") or []
+            concepts = stage_concepts(stage, unit.data if unit else None) or []
             if not concepts:
                 continue
             placed: list[tuple[str, dict]] = []

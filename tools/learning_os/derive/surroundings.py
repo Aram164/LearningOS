@@ -13,6 +13,7 @@ import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from learning_os.domain.curriculum.stages import stage_concepts
 from learning_os.domain.material_refs import unit_routes
 from learning_os.domain.practice import PracticeItem, extract_items
 from learning_os.domain.snapshot import Note, Repo
@@ -140,11 +141,17 @@ def build_surroundings(repo: Repo) -> Surroundings:
         if not isinstance(raw_uid, str):
             continue
         raw_stages = data.get("stages")
-        steps[raw_uid] = [
-            stage
-            for stage in (raw_stages if isinstance(raw_stages, list) else [])
-            if isinstance(stage, dict)
-        ]
+        unit_data = units.get(raw_uid)
+        normalized: list[dict[str, object]] = []
+        for stage in raw_stages if isinstance(raw_stages, list) else []:
+            if not isinstance(stage, dict):
+                continue
+            stage_copy = dict(stage)
+            effective = stage_concepts(stage_copy, unit_data)
+            if effective is not None:
+                stage_copy["concepts"] = effective
+            normalized.append(stage_copy)
+        steps[raw_uid] = normalized
 
     points: dict[str, list[dict[str, object]]] = {}
     for uid, unit in units.items():

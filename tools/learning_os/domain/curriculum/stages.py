@@ -8,6 +8,7 @@ clock is read exactly where the rule needs a date.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -270,3 +271,24 @@ def progress_entry(summary: str, upcoming: str | None,
     if upcoming is not None:
         entry["next"] = upcoming.strip()
     return entry
+
+
+def _same_words(title: object) -> str:
+    return re.sub(r"[\W_]+", " ", str(title or "").casefold()).strip()
+
+
+def stage_concepts(stage: Mapping[str, object], unit: Mapping[str, object] | None) -> list[str] | None:
+    """The topics a study step teaches: one owner, the lecture point of the same title.
+
+    A point that somebody has looked at carries ``concept_ids``, even an empty
+    list. Then the step shows exactly those, so a corrected point never leaves
+    an outdated copy behind. Without such a point the step's own list counts.
+    """
+    knowledge_map = (unit or {}).get("knowledge_map")
+    nodes = knowledge_map.get("nodes") if isinstance(knowledge_map, dict) else None
+    wanted = _same_words(stage.get("title"))
+    same = [node for node in nodes or [] if isinstance(node, dict) and _same_words(node.get("title")) == wanted]
+    if len(same) == 1 and wanted and isinstance(same[0].get("concept_ids"), list):
+        return list(same[0]["concept_ids"])
+    own = stage.get("concepts")
+    return list(own) if isinstance(own, list) else None

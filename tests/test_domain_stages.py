@@ -11,6 +11,7 @@ import datetime as dt
 from learning_os.domain.curriculum.stages import (
     apply_stage_action,
     progress_entry,
+    stage_concepts,
 )
 
 FIXED = dt.date(2026, 10, 1)
@@ -242,3 +243,20 @@ def test_progress_entry_omits_next_when_not_given():
     assert entry == {"updated": "2026-10-01", "summary": "did the reading"}
     assert "next" not in entry
     assert clock.calls == 1
+
+
+def test_a_step_shows_the_topics_of_its_lecture_point():
+    def unit(*nodes: dict) -> dict:
+        return {"knowledge_map": {"nodes": list(nodes)}}
+
+    step = {"title": "IID samples & the sample mean", "concepts": ["concept-variance"]}
+    looked_at = {"title": "IID samples, the sample mean", "concept_ids": ["concept-sampling-distribution"]}
+    assert stage_concepts(step, unit(looked_at)) == ["concept-sampling-distribution"]
+    # Looked at and nothing fits: the step shows nothing either.
+    assert stage_concepts(step, unit({**looked_at, "concept_ids": []})) == []
+    # Nobody has looked yet, another title, two points of one title, no lecture: the step's own list.
+    assert stage_concepts(step, unit({"title": looked_at["title"]})) == ["concept-variance"]
+    assert stage_concepts(step, unit({**looked_at, "title": "Variance"})) == ["concept-variance"]
+    assert stage_concepts(step, unit(looked_at, looked_at)) == ["concept-variance"]
+    assert stage_concepts(step, None) == ["concept-variance"]
+    assert stage_concepts({"title": "Other"}, unit(looked_at)) is None
