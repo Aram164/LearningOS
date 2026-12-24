@@ -632,6 +632,60 @@ def is_source_plan_only(root: Path, unit_id: str, study_map: object) -> bool:
     return masked_new == masked_old
 
 
+def is_concept_links_only(root: Path, unit_id: str, unit_patch: object) -> bool:
+    """True when ``unit_patch`` changes only ``concept_ids`` of existing lecture points.
+
+    Saying which topics a lecture point teaches changes no material, no step and
+    no order, so it must not claim a coverage audit. Narrow and fail-closed like
+    ``is_source_plan_only``: any other difference keeps the full audit gate.
+    """
+    import copy as _copy
+
+    import yaml as _yaml
+
+    if not isinstance(unit_patch, dict) or set(unit_patch) != {"knowledge_map"} or not unit_id:
+        return False
+    matches = sorted(root.glob(f"curriculum/modules/*/units/{unit_id}/unit.yaml"))
+    if len(matches) != 1:
+        return False
+    try:
+        current = _yaml.safe_load(matches[0].read_text(encoding="utf-8"))["knowledge_map"]
+    except Exception:
+        return False
+
+    def masked(value: object) -> object:
+        value = _copy.deepcopy(value)
+        if isinstance(value, dict):
+            for node in value.get("nodes") or []:
+                if isinstance(node, dict):
+                    node.pop("concept_ids", None)
+        return value
+
+    new = unit_patch["knowledge_map"]
+    return new != current and masked(new) == masked(current)
+
+
+def is_unit_links_only(root: Path, row: dict) -> bool:
+    """The same narrow rule for an assembled package row: whole unit record, whole study map."""
+    import yaml as _yaml
+
+    unit, study_map = row.get("unit"), row.get("study_map")
+    if not isinstance(unit, dict) or not isinstance(unit.get("id"), str):
+        return False
+    folders = sorted(root.glob(f"curriculum/modules/*/units/{unit['id']}"))
+    if len(folders) != 1:
+        return False
+    try:
+        old_unit = _yaml.safe_load((folders[0] / "unit.yaml").read_text(encoding="utf-8"))
+        old_map = _yaml.safe_load((folders[0] / "study-map.yaml").read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    rest = {key: value for key, value in unit.items() if key != "knowledge_map"}
+    old_rest = {key: value for key, value in old_unit.items() if key != "knowledge_map"}
+    return (rest == old_rest and study_map in (None, old_map)
+            and is_concept_links_only(root, unit["id"], {"knowledge_map": unit.get("knowledge_map")}))
+
+
 def coverage_audit_problems(root: Path, contract: dict) -> list[str]:
     """The audit-evidence rules shared by the module (v2) and unit (v1) contracts."""
     problems: list[str] = []
@@ -848,7 +902,13 @@ def module_plan_contract_problems(root: Path, package: dict) -> list[str]:
         )
         and not package.get("material_syntheses")
     )
-    if source_plan_only:
+    links_only = (
+        len(units) == 1
+        and isinstance(units[0], dict)
+        and is_unit_links_only(root, units[0])
+        and not package.get("material_syntheses")
+    )
+    if source_plan_only or links_only:
         if contract.get("plan_template_version") != PLAN_TEMPLATE_VERSION:
             problems.append(
                 f"plan_contract.plan_template_version must be {PLAN_TEMPLATE_VERSION}"

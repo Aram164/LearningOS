@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from learning_os.app._plan_gate import coverage_audit_problems as _coverage_audit_problems
+from learning_os.app._plan_gate import is_concept_links_only as _is_concept_links_only
 from learning_os.app._plan_gate import is_source_plan_only as _is_source_plan_only
 from learning_os.app._plan_gate import (
     master_promotion_check_result as _master_promotion_check_result,
@@ -259,13 +260,18 @@ def _unit_revision_contract_problems(root: Path, unit_id: str, revision: dict) -
             "version 2 belongs to module.plan.import"
         )
     elif (
-        _is_source_plan_only(root, unit_id, revision.get("study_map"))
-        and revision.get("route_changes") in (None, {})
+        revision.get("route_changes") in (None, {})
         and all(revision.get(field) is None for field in (
-            "material_synthesis", "material_synthesis_patch", "unit_patch",
+            "material_synthesis", "material_synthesis_patch",
             "stage_patches", "stage_additions", "stage_order"))
         and not revision.get("claim_evidence")
         and not revision.get("acknowledgments")
+        and (
+            (revision.get("unit_patch") is None
+             and _is_source_plan_only(root, unit_id, revision.get("study_map")))
+            or (revision.get("study_map") is None
+                and _is_concept_links_only(root, unit_id, revision.get("unit_patch")))
+        )
     ):
         if contract.get("plan_template_version") != PLAN_TEMPLATE_VERSION:
             problems.append(

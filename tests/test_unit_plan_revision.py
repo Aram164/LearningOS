@@ -2332,3 +2332,29 @@ def test_retired_stage_evidence_names_learner_state(tmp_path):
     assert row["detour_id"] == "detour-1"
     assert row["working_note"].endswith("notes.md")
 
+
+
+def test_concept_links_only_revision_passes_without_a_coverage_audit(mini_repo, tmp_path):
+    """Changing only lecture-point concept_ids needs no coverage audit; any other edit still does."""
+    from repo_builders import _compact_revision, _compact_setup
+
+    _compact_setup(mini_repo)
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    knowledge_map = unit["knowledge_map"]
+    nodes = knowledge_map["nodes"]
+    nodes[1]["concept_ids"] = ["concept-expected-value"]
+    revision = _compact_revision(mini_repo, unit_patch={"knowledge_map": knowledge_map})
+    revision["plan_contract"] = {"version": 1, "plan_template_version": 1}
+    revision.pop("route_changes")
+
+    proc = _check_revision(mini_repo, tmp_path, revision, "links-only.yaml")
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert json.loads(proc.stdout)["canonical_files_written"] == 0
+
+    changed = yaml.safe_load(yaml.safe_dump(knowledge_map))
+    changed["nodes"][1]["summary"] = "A changed summary is not a concept link."
+    revision["unit_patch"] = {"knowledge_map": changed}
+    proc = _check_revision(mini_repo, tmp_path, revision, "links-and-words.yaml")
+    assert proc.returncode != 0
+    assert "plan_contract.coverage_audit must name the completed audit" in proc.stderr
