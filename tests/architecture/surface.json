@@ -12121,7 +12121,7 @@
   "stage.note.write.schema.json": "83f18cb5fb35af4a4674021a33f343d013b0252f00deaad8874415ae9beeb0fc",
   "stage.progress.update.schema.json": "50f7d840666f6c5db501fe23c239bf7ce20d7883e0b9d2888bbb44b954c61c2f",
   "status.read.schema.json": "3583d0fb76db5a39f2c7818a9844eb5b8ac1471ad409788db38fb4e6590d3ff2",
-  "study.kept.schema.json": "b7fc0fa3777e03a8fd263ea34df0e5e61263c7468a9e7140ccc7a3f24ca3160d",
+  "study.kept.schema.json": "35b209ea49783265e606240114d9226689b368627bc64a30308100a1a6505fb8",
   "study.save.schema.json": "bbd250c05599752a0df102c2a5d2353e3cbd215fb38b691d970699f54871df04",
   "study.sequence.schema.json": "0b704bc9aff10f2f2d2453208d96f780bd62d7eeeca157675140cc5566443a05",
   "study.take-back.schema.json": "07f99fc07f9c33d3ef88453612782d4d9a4b6990a6e80c3b1d6ab59a3aaad408",

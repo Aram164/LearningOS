@@ -1275,7 +1275,7 @@ def _relation_phrase(kind: object, lang: str) -> str:
 
 
 def _kept_label(root: Path, repo: Repo, item_id: str) -> dict[str, object]:
-    from learning_os.app.handlers.study import _kept_label as kept_label
+    from learning_os.app.handlers.study import kept_label
 
     return kept_label(repo, item_id)
 
@@ -1881,12 +1881,12 @@ def _takeback_action(root: Path, proposal: Proposal) -> str:
         return "restore"
     run_value = payload.get("run")
     if isinstance(run_value, str):
-        from learning_os.app.handlers.study import _receipt_documents, _receipt_run
+        from learning_os.app.handlers.study import receipt_documents, receipt_run
 
-        for receipt in _receipt_documents(root):
+        for receipt in receipt_documents(root):
             if receipt.get("capability") != "study.take-back":
                 continue
-            run = _receipt_run(receipt)
+            run = receipt_run(receipt)
             if isinstance(run, Mapping) and run.get("id") == run_value:
                 return "restore"
     return "take-back"

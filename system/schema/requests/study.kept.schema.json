@@ -54,7 +54,7 @@
     },
     "json": {
       "type": "boolean",
-      "description": "machine-readable list of kept runs",
+      "description": "no-op: this command always prints JSON",
       "x-los-cli": {
         "flags": [
           "--json"

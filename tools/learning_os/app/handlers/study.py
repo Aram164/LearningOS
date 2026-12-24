@@ -1478,7 +1478,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
 # ------------------------------------------------------ take-back and kept list
 
 
-def _receipt_documents(root: Path) -> list[dict[str, object]]:
+def receipt_documents(root: Path) -> list[dict[str, object]]:
     from learning_os.store.receipt_chain import committed_receipts, load_receipts
 
     loaded, _malformed = load_receipts(root)
@@ -1491,13 +1491,13 @@ def _receipt_meta(receipt: Mapping[str, object]) -> dict[str, object]:
     return cast(dict[str, object], raw) if isinstance(raw, dict) else {}
 
 
-def _receipt_run(receipt: Mapping[str, object]) -> dict[str, object] | None:
+def receipt_run(receipt: Mapping[str, object]) -> dict[str, object] | None:
     raw = _receipt_meta(receipt).get("run")
     return cast(dict[str, object], raw) if isinstance(raw, dict) else None
 
 
 def _receipt_run_items(receipt: Mapping[str, object]) -> list[dict[str, object]]:
-    run = _receipt_run(receipt)
+    run = receipt_run(receipt)
     items = run.get("items") if run else None
     if not isinstance(items, list):
         return []
@@ -1710,7 +1710,7 @@ def _takeback_targets(
             raise _refusal("the run id must look like run-YYYYMMDD-xxxxxxxx.", "study.take-back.bad-run")
         matching = [
             receipt for receipt in receipts
-            if (_receipt_run(receipt) or {}).get("id") == run_value
+            if (receipt_run(receipt) or {}).get("id") == run_value
         ]
         if not matching:
             raise _refusal(f'no kept run has the ID "{run_value}".', "study.take-back.unknown-run")
@@ -1780,7 +1780,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                 "note.revise or concept.relations.change.",
                 "study.take-back.wrong-entrance",
             )
-    receipts = _receipt_documents(root)
+    receipts = receipt_documents(root)
     targets, target_is_takeback = _takeback_targets(root, req, receipts)
     action = _takeback_action_name(req, target_is_takeback)
     repo = ctx.repo()
@@ -1954,7 +1954,7 @@ _KEPT_PARAGRAPH = (
 )
 
 
-def _kept_label(repo: Repo, item_id: str) -> dict[str, object]:
+def kept_label(repo: Repo, item_id: str) -> dict[str, object]:
     if item_id.startswith("note-"):
         note = repo.notes.get(item_id)
         if note is not None:
@@ -1989,7 +1989,7 @@ def _kept_label(repo: Repo, item_id: str) -> dict[str, object]:
 
 
 def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dict[str, object]:
-    receipts = _receipt_documents(root)
+    receipts = receipt_documents(root)
     grouped: dict[str, dict[str, object]] = {}
     takebacks: dict[str, str] = {}
     for receipt in receipts:
@@ -2003,7 +2003,7 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
             continue
         if capability != "study.save":
             continue
-        run = _receipt_run(receipt)
+        run = receipt_run(receipt)
         if not run or not isinstance(run.get("id"), str):
             continue
         run_id = str(run["id"])
@@ -2037,7 +2037,7 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
         taken_dates: list[str] = []
         for item in items:
             item_id = str(item.get("id"))
-            label = _kept_label(repo, item_id)
+            label = kept_label(repo, item_id)
             item_rows.append(label)
             if item_id in takebacks:
                 taken_dates.append(takebacks[item_id])

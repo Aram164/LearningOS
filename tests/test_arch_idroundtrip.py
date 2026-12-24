@@ -394,9 +394,10 @@ def test_id_scan_changes_no_production_file():
     before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in watched}
     assert len(list(_stdout_strings())) > 0
-    # Builder Task 78 resolved the ten ::review rows below; only the
-    # unrelated lineage claim review remains undecided.
-    assert sum(_review_signatures().values()) == 1
+    # Builder Task 78 resolved the ten ::review rows below; the lineage
+    # claim review and two Step 3 study.take-back request rows remain
+    # undecided.
+    assert sum(_review_signatures().values()) == 3
     after = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
              for p in watched}
     assert after == before
@@ -1150,10 +1151,10 @@ def test_digest_owner_negatives_keep_class_message_and_exit(tmp_path):
 
 def test_six_owner_rows_resolved_and_eleven_reviews_retained():
     current = _review_signatures()
-    # Builder Task 78 resolved ten further ::review rows; only the
-    # unrelated lineage claim review remains undecided.
-    assert sum(current.values()) == 1, (
-        f"A6 want exactly the 1 retained review: {sorted(current)} — {FIX}")
+    # Builder Task 78 resolved ten further ::review rows; the lineage
+    # claim review and two Step 3 study.take-back request rows remain.
+    assert sum(current.values()) == 3, (
+        f"A6 want exactly the 3 retained reviews: {sorted(current)} — {FIX}")
     removed = {
         "ai-action.delivery.apply::/properties/artifact_sha256::review",
         "ai-action.delivery.apply::/properties/delivery_id::review",

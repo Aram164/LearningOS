@@ -91,6 +91,18 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-10-23: record the count fix/remaining-issues-2026-10-23 introduced with #22 task reading; the registries.py generated-input regex exception is gone (a0057c65, #11 path-shaped GENERATED_DIRECTORIES) and its entry is removed"
+  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_clean_study_reason::substring::\n"
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
+  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_clean_study_reason::method::Not saved, "
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
+  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_clean_study_reason::method::Not saved: "
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A3-prose-2:
   - signature: tools/learning_os/store/derived/store.py::read_state::regex::[0-9a-f]{64}
     count: 1
@@ -117,6 +129,10 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-10-17: Approve the exact packet (6.1-DEBT-DISPOSITION-20261017.md)"
+  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_message_asks_undo::regex::(?i)(?:\\bundo\\b|\\btake\\b[^.!?\\n]{0,24}\\b"
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A4-plumbing: []
   A4-plumbing-2: []
   A8-transcripts:
@@ -135,6 +151,14 @@ checks:
     count: 1
     since: approved
     approved_by: 'Aram 2026-10-08: i approve you decide the best course of action'
+  - signature: study.take-back::/properties/run_id::review
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
+  - signature: study.take-back::/properties/ids::review
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A13-request-schemas: []
   A5-suggestions:
   - signature: cli.ui-capability::*
@@ -163,6 +187,14 @@ checks:
     approved_by: 'Aram 2026-10-13: Make routine technical decisions yourself and continue
       through completion; Codex narrows the inherited lineage star to its existing
       unresolved claim-owner pointer'
+  - signature: study.take-back::/properties/run_id::review
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
+  - signature: study.take-back::/properties/ids::review
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A7-output:
   - signature: cli.ui-capability::*
     count: 1
