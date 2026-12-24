@@ -250,8 +250,23 @@ def _require_clean_gemini_home(home: Path) -> None:
     if cfg_dir.exists():
         for name in _DISALLOWED_CONFIG_ENTRIES:
             path = cfg_dir / name
-            if path.exists() or path.is_symlink():
-                raise ProviderConfigError("Gemini's dedicated chat home contains unexpected customization files.")
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if name == "plugins":
+                # agy 1.6.1 creates an empty owner-owned plugins directory on
+                # first start. It holds no customization while empty; any
+                # installed plugin, symlink or file stays fail-closed.
+                try:
+                    info = path.lstat()
+                    if (
+                        stat.S_ISDIR(info.st_mode)
+                        and info.st_uid == os.getuid()
+                        and next(path.iterdir(), None) is None
+                    ):
+                        continue
+                except OSError:
+                    pass
+            raise ProviderConfigError("Gemini's dedicated chat home contains unexpected customization files.")
         # agy 1.6.1 creates this default on first use. Reject custom plugin policy.
         config_path = cfg_dir / "config.json"
         if config_path.exists() or config_path.is_symlink():
