@@ -465,8 +465,8 @@ class ReadEndpoint:
                 if layout:
                     cmd.append("--layout")
                 return self._invoke(cmd, expect_json=False)
-            digest = self.digests.get(argument)
-            if digest is None:
+            material_digest = self.digests.get(argument)
+            if material_digest is None:
                 raise ReadRefusal(
                     "Use a FILE:PAGE handle, a route id, or a verified material path returned this turn."
                 )
@@ -483,7 +483,7 @@ class ReadEndpoint:
                 "--extract",
                 f"--material={argument}",
                 f"--pages={selected_pages}",
-                f"--file-sha256={digest}",
+                f"--file-sha256={material_digest}",
             ]
             if layout:
                 cmd.append("--layout")
