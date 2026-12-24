@@ -232,6 +232,7 @@
    "tests/test_obsidian_chat_gemini.py",
    "tests/test_obsidian_chat_gemini_sandbox.py",
    "tests/test_obsidian_chat_lifecycle.py",
+   "tests/test_obsidian_chat_lookup.py",
    "tests/test_obsidian_chat_note_create.py",
    "tests/test_obsidian_chat_plugin.py",
    "tests/test_obsidian_chat_progress.py",

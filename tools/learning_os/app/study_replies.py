@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from learning_os.domain.topic_names import ANGLES, cut, fold
 
 TOPIC_BYTE_LIMIT = 4000
+LOOKUP_BYTE_LIMIT = 8000
 LADDER: tuple[tuple[int, int, int], ...] = tuple(
     [(7, 90, two) for two in range(5, -1, -1)] + [(5, 90, 0), (5, 60, 0), (4, 40, 0)]
 )
@@ -663,3 +664,37 @@ def resume_text(view: dict[str, object]) -> str:
         f"Next: `{format_command(next_target, view)}` · all open plans: `bootstrap --compact`"
     )
     return "\n".join(lines)
+
+
+def render_lookup(view: Mapping[str, object]) -> tuple[str, list[str]]:
+    """Render pre-turn lecture and topic lookup text within ``LOOKUP_BYTE_LIMIT``."""
+    ctx: dict[str, object] = {"reply": "chat"}
+    parts: list[str] = []
+    lecture_raw = view.get("lecture")
+    if isinstance(lecture_raw, Mapping):
+        lec_text = render_lecture(lecture_raw, ctx)
+        if len(lec_text.encode("utf-8")) > LOOKUP_BYTE_LIMIT:
+            kept: list[str] = []
+            for line in lec_text.splitlines():
+                candidate = "\n".join([*kept, line])
+                if len(candidate.encode("utf-8")) > LOOKUP_BYTE_LIMIT:
+                    break
+                kept.append(line)
+            lec_text = "\n".join(kept)
+        if lec_text:
+            parts.append(lec_text)
+
+    shown_topics: list[str] = []
+    for tv in _mapping_list(view.get("topics")):
+        cid = str(tv["id"])
+        full = render_topic(tv, ctx)
+        used = len("\n\n".join(parts).encode("utf-8"))
+        sep = 2 if parts else 0
+        left = LOOKUP_BYTE_LIMIT - used - sep
+        if len(full.encode("utf-8")) > left:
+            head = full.split("\nPlaces that")[0] + f'\nMore: `inspect "{tv["label"]}"`'
+            full = head if len(head.encode("utf-8")) <= left else ""
+        if full:
+            parts.append(full)
+            shown_topics.append(cid)
+    return "\n\n".join(parts), shown_topics

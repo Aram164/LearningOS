@@ -64,6 +64,8 @@ SYNTHETIC_PRISTINE = (
     b'  async sendMessage() {\n'
     b'    const imagePaths = this.pendingImages.map((img) => img.tempPath);\n'
     b'    this.inputEl.value = "";\n'
+    b'    const context = {};\n'
+    b'    context.vaultPath = this.computeCwd();\n'
     b'  }\n'
     b'};\n'
 )

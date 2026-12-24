@@ -487,7 +487,7 @@ def test_managed_pdf_is_opt_in_and_switches_on_resume(vault, standin, monkeypatc
     assert args[args.index("--max-concurrent") + 1] == "8"
     assert not Path(args[args.index("--scratch-dir") + 1]).exists()
     marker = settings["shell_environment_policy"]["set"]
-    assert marker == {"LOS_CHAT_MANAGED_PDF": "1"} and "LOS_CHAT_MANAGED_PDF" in managed["env"]
+    assert marker == {"LOS_CHAT_MANAGED_PDF": "1", "LOS_REPLY": "text"} and "LOS_CHAT_MANAGED_PDF" in managed["env"]
     refusal = subprocess.run(
         [
             sys.executable,

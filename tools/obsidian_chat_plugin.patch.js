@@ -12,8 +12,7 @@
           vault_path: context.vaultPath,
           active_file_path: context.activeFilePath ?? null,
           active_file_text: context.activeFileContent ?? null,
-          selection: context.selection ?? null,
-          cursor: context.cursorPosition ?? null
+          selection: context.selection ?? null, cursor: context.cursorPosition ?? null, open_view: context.openView ?? null
         },
         plugin: { version: "1.5.3", patch: "learningos-chat-patch/1" }
       };
@@ -48,3 +47,5 @@
       else if (session) session.learningOSCancelled = true;
       return;
     }
+// @view
+    if (this.adapter.learningOSChat) { const view = this.app.workspace.getMostRecentLeaf()?.view, state = view?.getState?.() ?? {}, type = view?.getViewType?.() ?? null, text = (value) => typeof value === "string" ? value : null; context.openView = type && type !== CHAT_VIEW_TYPE ? { type, unit: text(state.unitId), stage: text(state.stageId), concept: text(state.concept) } : null; }

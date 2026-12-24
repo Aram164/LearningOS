@@ -33,6 +33,7 @@ from learning_os.store.strict_json import loads_strict
 PROTOCOL = "learningos-chat/1"
 _PATCH = "learningos-chat-patch/1"
 _MAP_SCHEMA = "learningos-chat-map/1"
+_SHOWN_KEYS = frozenset({"lecture", "topics", "lines", "last", "note"})
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _CHAT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -73,6 +74,7 @@ class ChatContext:
     active_file_text: str | None
     selection: str | None
     cursor: tuple[int, int] | None
+    open_view: dict[str, str | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class ChatMap:
     #: Research workspaces any turn of this conversation was shown (#126). ``None`` only on maps
     #: written before the field existed; the next launched turn records them.
     research_workspaces: list[str] | None = None
+    shown: dict[str, list[str]] | None = None
     schema: str = _MAP_SCHEMA
 
     @classmethod
@@ -386,6 +389,16 @@ def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
                 or turn_val <= 0
             ):
                 raise ValueError("invalid pending log entry")
+        if chat.shown is not None and (
+            not isinstance(chat.shown, dict)
+            or set(chat.shown) - _SHOWN_KEYS
+            or any(
+                not isinstance(value, list)
+                or any(not isinstance(item, str) for item in value)
+                for value in chat.shown.values()
+            )
+        ):
+            raise ValueError("invalid saved shown state")
         return chat
     except (TypeError, ValueError):
         chat_event(state_dir, request.key, "map-corrupt")
@@ -456,6 +469,25 @@ def controller_message(raw: str) -> bool:
             or re.fullmatch(r"(?:yes|ja|approve|apply) [a-z0-9]{4}", normalized) is not None)
 
 
+def _read_open_view(raw: object) -> dict[str, str | None] | None:
+    """Normalize optional ``context.open_view``; invalid values count as absent."""
+    if not isinstance(raw, dict):
+        return None
+    view_type = raw.get("type")
+    if not isinstance(view_type, str) or not view_type or "\0" in view_type or len(view_type) > 128:
+        return None
+    normalized: dict[str, str | None] = {"type": view_type}
+    for key in ("unit", "stage", "concept"):
+        val = raw.get(key)
+        if val is None:
+            normalized[key] = None
+        elif isinstance(val, str) and "\0" not in val and len(val) <= 256:
+            normalized[key] = val or None
+        else:
+            return None
+    return normalized
+
+
 def _read_context(value: object, root: Path) -> ChatContext:
     if not isinstance(value, dict):
         raise ChatRequestError("invalid open note context")
@@ -489,7 +521,7 @@ def _read_context(value: object, root: Path) -> ChatContext:
         if type(line) is not int or type(ch) is not int or line < 0 or ch < 0:
             raise ChatRequestError("invalid open note cursor")
         position = (line, ch)
-    return ChatContext(vault_path, path, note, selection, position)
+    return ChatContext(vault_path, path, note, selection, position, _read_open_view(value.get("open_view")))
 
 
 def read_request(stdin: BinaryIO, *, root: Path) -> ChatRequest:

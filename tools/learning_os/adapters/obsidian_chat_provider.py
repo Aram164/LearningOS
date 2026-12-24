@@ -424,6 +424,7 @@ def codex_argv(
     config: ProviderConfig | None = None,
     extra_read_roots: Sequence[Path] = (),
     mre_scratch: Path | None = None,
+    open_lecture: str | None = None,
 ) -> list[str]:
     """Build read-only Codex exec / exec resume argv with disabled deputy features."""
     resolved = load_codex_config(root) if config is None else config
@@ -450,6 +451,11 @@ def codex_argv(
     for feature in DEPUTY_FEATURES:
         common.extend(("--disable", feature))
     common.extend(("-m", resolved.model, "-c", f'model_reasoning_effort="{resolved.effort}"'))
+    common.extend(("-c", 'shell_environment_policy.set.LOS_REPLY="text"'))
+    if open_lecture:
+        common.extend(
+            ("-c", f"shell_environment_policy.set.LOS_OPEN_LECTURE={json.dumps(open_lecture, ensure_ascii=False)}")
+        )
     if mre_scratch is not None:
         common.extend(mre_flags(root, mre_scratch))
     if schema_path is None:
@@ -622,6 +628,7 @@ class CodexProvider:
         extra_read_roots: Sequence[Path] = (),
         turn_scratch: Path | None = None,
         study_prompt: bool = False,
+        open_lecture: str | None = None,
     ) -> list[str]:
         del study_prompt
         return codex_argv(
@@ -633,6 +640,7 @@ class CodexProvider:
             config=config,
             extra_read_roots=extra_read_roots,
             mre_scratch=turn_scratch,
+            open_lecture=open_lecture,
         )
 
     def is_valid_session_id(self, value: object) -> TypeGuard[str]:

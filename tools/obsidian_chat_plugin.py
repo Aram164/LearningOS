@@ -13,8 +13,8 @@ from learning_os.store.fs import atomic_write_bytes_exclusive
 from learning_os.store.transactions import atomic_write_bytes
 
 PRISTINE_SHA256 = "76aeb229b1cf2551dcdeac517a383c380a25476c3e463b89dcf09cae871b0ee4"
-PREVIOUS_SHA256 = "84aa750e1bf10a201dcd6557ecde0a7acdf320afcb2d32ad61a3ff4ddbec0de7"
-PATCHED_SHA256 = "6333623945987d8540bd20d59a5ee1b2b7a62d987e31a041cad5b6d846843d4d"
+PREVIOUS_SHA256 = "6333623945987d8540bd20d59a5ee1b2b7a62d987e31a041cad5b6d846843d4d"
+PATCHED_SHA256 = "b2cbdab3568a236959cd959da516e4b9bd9ab1bc47bad8c48e115d7a8506f0b4"
 ROOT = Path(__file__).resolve().parent.parent
 _ADAPTER = b"var GenericCliAdapter = class {"
 _SPAWN = b"\n  buildSpawnArgs(opts) {\n"
@@ -28,6 +28,7 @@ _ERROR = b'          this.emit({\n            sessionId,\n            type: "err
 _COPY = b'    const cmd = `${session.adapter.binaryName} --resume ${session.cliSessionId}`;'
 _NOTICE = b'"Resume command copied to clipboard"'
 _LABEL = b'click to copy resume command`'
+_CWD = b"    context.vaultPath = this.computeCwd();"
 _IMAGES = b'    const imagePaths = this.pendingImages.map((img) => img.tempPath);'
 
 
@@ -44,6 +45,7 @@ def patch_bytes(pristine: bytes) -> bytes:
     spawn, patch = patch.split(b"// @stream\n")
     stream, images = patch.split(b"// @images\n")
     images, stop = images.split(b"// @stop\n")
+    stop, view = stop.split(b"// @view\n")
     # Keep /status observational. The controller refuses an unknown chat on resume.
     # Capture the current turn before flush clears it. Suppress only the redundant
     # fallback notice, never a real stderr message or the failed session status.
@@ -66,6 +68,7 @@ def patch_bytes(pristine: bytes) -> bytes:
         (_NOTICE, b'this.adapter.learningOSChat ? "Chat ID copied to clipboard" : ' + _NOTICE),
         (_LABEL, b'click to copy ${this.adapter.learningOSChat ? "chat ID" : "resume command"}`'),
         (_IMAGES, images + _IMAGES),
+        (_CWD, _CWD + b"\n" + view.rstrip(b"\n")),
     )
     for anchor, replacement in edits:
         if anchor not in adapter:

@@ -1270,8 +1270,8 @@ def test_phase6_legacy_session_corrupt_sidecar_prompt_drift_and_map_rollback(
     saved_raw = json.loads((state_dir / "chats" / f"{legacy_req.key}.json").read_bytes())
     expected_map_fields = {
         "brief_sha256", "chat_id", "created_at", "last_brief_inputs", "pending_log",
-        "pending_proposal_id", "provider", "research_workspaces", "schema", "state",
-        "thread_id", "turns", "updated_at", "vault_path",
+        "pending_proposal_id", "provider", "research_workspaces", "schema", "shown",
+        "state", "thread_id", "turns", "updated_at", "vault_path",
     }
     assert set(saved_raw) == expected_map_fields
     assert obsidian_chat.load_map(state_dir, legacy_req, provider=CLAUDE_PROVIDER) is not None

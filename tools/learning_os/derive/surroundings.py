@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import collections
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from learning_os.domain.material_refs import unit_routes
@@ -28,6 +28,7 @@ from learning_os.domain.topic_names import (
     names,
     names_topic,
     nearest,
+    recognise,
     unit_name,
 )
 
@@ -771,3 +772,62 @@ def ask_practice_view(
 def ordered_unit_points(s: Surroundings, uid: str) -> Sequence[Mapping[str, object]]:
     """Expose knowledge nodes of ``uid`` in canonical order."""
     return s.points.get(uid, ())
+
+
+def lookup(
+    s: Surroundings,
+    message: str,
+    *,
+    open_unit: str | None = None,
+    open_concept: str | None = None,
+    explicit_unit: str | None = None,
+    lecture_shown: str | None = None,
+    topics_shown: Collection[str] = (),
+) -> dict[str, object]:
+    """Build pre-turn lookup view data (lecture and up to two recognised topics)."""
+    fallback_unit = open_unit if isinstance(open_unit, str) and open_unit in s.units else None
+    named = (
+        explicit_unit
+        if isinstance(explicit_unit, str) and explicit_unit in s.units
+        else named_lecture(message, s.units, fallback_unit)
+    )
+    effective_unit = named or fallback_unit
+    show_lecture = bool(effective_unit and effective_unit != lecture_shown)
+
+    taught: set[str] = set()
+    if effective_unit is not None:
+        taught.update(
+            cid
+            for stage in s.steps.get(effective_unit, [])
+            for cid in _str_list(stage.get("concepts"))
+        )
+        taught.update(
+            cid
+            for node in s.points.get(effective_unit, [])
+            for cid in _str_list(node.get("concept_ids"))
+        )
+
+    recognised = recognise(message, s.concepts, taught=taught, index=s.index)
+    if recognised:
+        candidates: list[tuple[str, str | None]] = list(recognised)
+    elif isinstance(open_concept, str) and open_concept in s.concepts:
+        candidates = [(open_concept, None)]
+    else:
+        candidates = []
+
+    already = set(topics_shown)
+    topics = [
+        topic_view(s, cid, open_unit=effective_unit, word=word)
+        for cid, word in candidates
+        if cid not in already
+    ]
+    return {
+        "lecture_id": effective_unit,
+        "show_lecture": show_lecture,
+        "lecture": (
+            lecture_view(s, effective_unit)
+            if show_lecture and effective_unit is not None
+            else None
+        ),
+        "topics": topics,
+    }

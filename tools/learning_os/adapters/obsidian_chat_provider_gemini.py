@@ -437,6 +437,8 @@ def configure_turn(
         "GIT_CONFIG_NOSYSTEM=1",
         "PYTHONDONTWRITEBYTECODE=1",
         f"LOS_RESEARCH_VIEW={read_roots[0].resolve()}",
+        "LOS_REPLY=text",
+        *([f"LOS_OPEN_LECTURE={scope.unit_id}"] if scope.unit_id else []),
         "/usr/bin/sandbox-exec",
         "-f",
         str(profile),
