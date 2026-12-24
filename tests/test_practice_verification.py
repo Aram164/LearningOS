@@ -5,8 +5,14 @@ actual GatewayEnvelopeV2 transaction — never learner records.
 """
 import hashlib
 import json
+import os
+import re
+import subprocess
+import sys
 
+import pytest
 import yaml
+from conftest import REPO_ROOT
 from gateway_helpers import (
     approved_v2_envelope,
     run_v2_capability,
@@ -781,3 +787,222 @@ def test_verification_hashes_and_quotes_one_read_of_the_pinned_bytes(
     problem = practice_store.verified_binding(load_repo(mini_repo), binding)
     assert problem == "binding file is missing or its digest changed"
     assert len(reads) == 2
+
+
+def test_callout_folds_match_details_hashes_with_code_table_and_quote():
+    from learning_os.domain.practice import content_sha256, extract_items
+
+    details_note = """\
+**A1. Explain with code, table and quote.**
+<details>
+<summary>Solution</summary>
+First line.
+
+> Nested quote inside solution.
+
+```python
+def f(x):
+    return x + 1
+```
+
+| col1 | col2 |
+|---|---|
+| a | b |
+</details>
+
+**A2. Short question.**
+<details>
+<summary>Answer</summary>
+Exact answer.
+</details>
+"""
+    callout_note = """\
+**A1. Explain with code, table and quote.**
+
+> [!success]- Solution
+> First line.
+>
+> > Nested quote inside solution.
+>
+> ```python
+> def f(x):
+>     return x + 1
+> ```
+>
+> | col1 | col2 |
+> |---|---|
+> | a | b |
+
+**A2. Short question.**
+> [!success]- Answer
+> Exact answer.
+"""
+    mixed_note = """\
+**A1. Explain with code, table and quote.**
+<details>
+<summary>Solution</summary>
+First line.
+
+> Nested quote inside solution.
+
+```python
+def f(x):
+    return x + 1
+```
+
+| col1 | col2 |
+|---|---|
+| a | b |
+</details>
+
+**A2. Short question.**
+> [!success]- Answer
+> Exact answer.
+"""
+    ex_details = extract_items("note-folds", "exercise-bank", details_note)
+    ex_callout = extract_items("note-folds", "exercise-bank", callout_note)
+    ex_mixed = extract_items("note-folds", "exercise-bank", mixed_note)
+    assert not ex_details.diagnostics
+    assert not ex_callout.diagnostics
+    assert not ex_mixed.diagnostics
+    assert len(ex_details.items) == 2
+
+    def hashes(ex):
+        return [
+            (
+                item.item_id,
+                item.prompt,
+                item.solution,
+                item.kind,
+                content_sha256(item.item_id, item.prompt, item.solution),
+            )
+            for item in ex.items
+        ]
+
+    assert hashes(ex_callout) == hashes(ex_details)
+    assert hashes(ex_mixed) == hashes(ex_details)
+
+    # Diagnostic checks: bold label inside callout ignored, duplicate answer flagged, empty flagged.
+    diag_note = """\
+**A1. Two answers?**
+<details>
+<summary>Solution</summary>
+First
+</details>
+
+> [!success]- Solution
+> Second
+
+**A2. Label inside callout:**
+
+> [!success]- Solution
+> > nested
+> **L1. Inside solution**
+> Done.
+
+**A3. Empty callout:**
+> [!success]- Solution
+"""
+    diag_ex = extract_items("note-diag", "exercise-bank", diag_note)
+    reasons = {d.label: d.reason for d in diag_ex.diagnostics}
+    assert reasons["A1"] == "multiple details answers"
+    assert reasons["A3"] == "malformed question or key"
+    assert [item.label for item in diag_ex.items] == ["A2"]
+
+
+def test_practice_context_readable_mode_topics_lectures_and_note_fallback(mini_repo):
+    from repo_builders import LOS, rich_fixture
+
+    rich_fixture(mini_repo)
+    _note(mini_repo, "note-practice-bank", "exercise-bank", BANK_SOLUTION)
+
+    # 1. Topic name switches to readable list.
+    topic_res = run_los(mini_repo, "practice-context", "Expected value", "--text")
+    assert topic_res.returncode == 0, topic_res.stderr
+    assert "Exercises on Expected value · concept-expected-value" in topic_res.stdout
+    assert "Tasks that name it:" in topic_res.stdout
+    assert "--text" in topic_res.stdout.splitlines()[-1]
+
+    # 2. Lecture name lists its own collections and practice places.
+    lec_res = run_los(mini_repo, "practice-context", "unit-demo-l01", "--text")
+    assert lec_res.returncode == 0, lec_res.stderr
+    assert "Exercises of Expected value · unit-demo-l01" in lec_res.stdout
+
+    # 3. Note ID keeps today's JSON output even with --text.
+    note_text = run_los(mini_repo, "practice-context", "note-practice-bank", "--text")
+    note_json = run_los(mini_repo, "practice-context", "note-practice-bank", "--json")
+    assert note_text.returncode == 0, note_text.stderr
+    assert note_text.stdout == note_json.stdout
+    assert json.loads(note_text.stdout)["contract"] == "practice-context-v1"
+
+    # 4. Unknown query refuses with exit 2 and REPLIES 8 sentence.
+    miss = run_los(mini_repo, "practice-context", "Zufallswald", "--text")
+    assert miss.returncode == 2
+    assert miss.stderr.strip() == (
+        'No topic or lecture is called "Zufallswald". For words on a page: '
+        '`material-search "Zufallswald" --also "the same in the other language" --text`'
+    )
+
+    # 5. Purity check passes under LOS_ARCH_RENDER_CHECK=1.
+    pure = subprocess.run(
+        [
+            sys.executable, "-B", str(LOS), "--root", str(mini_repo),
+            "practice-context", "Expected value", "--text",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LOS_ARCH_RENDER_CHECK": "1"},
+    )
+    assert pure.returncode == 0, pure.stderr
+
+
+@pytest.mark.full_repo
+def test_real_repo_folds_and_practice_topic_queries(real_repo):
+    from learning_os.domain.practice import content_sha256, extract_items
+
+    practice_notes = [
+        n for n in real_repo.notes.values()
+        if n.meta.get("role") in ("exercise-bank", "mock-exam")
+    ]
+    assert len(practice_notes) == 59
+
+    total = 0
+    for note in practice_notes:
+        orig = extract_items(note.id, note.meta.get("role"), note.body)
+        total += len(orig.items)
+
+        def to_callout(m):
+            header = m.group(1)
+            inner = m.group(2).strip("\r\n")
+            quoted = "\n".join(f"> {line}" if line else ">" for line in inner.splitlines())
+            return f"\n> [!success]- {header}\n{quoted}\n"
+
+        converted = re.sub(
+            r"\n*<details>\s*<summary>\s*(Solution|Answer)\s*</summary>\s*(.*?)</details>\s*",
+            to_callout,
+            note.body,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        fold_res = extract_items(note.id, note.meta.get("role"), converted)
+        assert [
+            (i.item_id, content_sha256(i.item_id, i.prompt, i.solution))
+            for i in fold_res.items
+        ] == [
+            (i.item_id, content_sha256(i.item_id, i.prompt, i.solution))
+            for i in orig.items
+        ], note.id
+    assert total == 507
+
+    mle = run_los(REPO_ROOT, "practice-context", "Maximum likelihood", "--text")
+    assert mle.returncode == 0, mle.stderr
+    assert "logistic regression" not in mle.stdout.lower()
+
+    bp = run_los(
+        REPO_ROOT, "practice-context", "Backpropagation",
+        "--lecture", "unit-aml-l09", "--text",
+    )
+    assert bp.returncode == 0, bp.stderr
+    other_hdr = "Other tasks of the open lecture, not sorted by topic. Read one before you offer it:"
+    assert other_hdr in bp.stdout
+    after_other = bp.stdout.split(other_hdr, 1)[1].split("Next:", 1)[0]
+    assert "    C1:" in after_other

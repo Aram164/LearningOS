@@ -48,6 +48,10 @@ _DETAILS_SUMMARY = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _DETAILS_ANY_TAG = re.compile(r"<details(?:\s[^>]*)?>|</details\s*>", re.IGNORECASE)
+_CALLOUT_HEADER = re.compile(
+    r"^>[ \t]*\[!success\]-[ \t]*(solution|answer)[ \t]*$",
+    re.IGNORECASE,
+)
 _FENCE_OPEN = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
 
 
@@ -57,6 +61,14 @@ class _DetailsSpan:
     outer_end: int
     inner_start: int
     inner_end: int
+
+
+@dataclass(frozen=True)
+class _CalloutSpan:
+    outer_start: int
+    outer_end: int
+    kind_header: str
+    solution: str
 
 
 @dataclass(frozen=True)
@@ -199,6 +211,59 @@ def _scan_details(
     return top_level, unclosed_starts
 
 
+def _scan_callouts(
+    text: str,
+    code_spans: list[tuple[int, int]],
+    details_spans: list[_DetailsSpan],
+) -> list[_CalloutSpan]:
+    """Scan top-level foldable Obsidian callouts (`> [!success]- Solution|Answer`)."""
+    details_ranges = [(span.outer_start, span.outer_end) for span in details_spans]
+    lines = text.splitlines(keepends=True)
+    callouts: list[_CalloutSpan] = []
+    pos = 0
+    idx = 0
+    while idx < len(lines):
+        raw_line = lines[idx]
+        stripped_eol = raw_line.rstrip("\r\n")
+        if not _in_spans(pos, code_spans) and not _in_spans(pos, details_ranges):
+            header_m = _CALLOUT_HEADER.match(stripped_eol)
+            if header_m:
+                outer_start = pos
+                kind_header = header_m.group(1).lower()
+                end_pos = pos + len(stripped_eol)
+                scan_pos = pos + len(raw_line)
+                body_lines: list[str] = []
+                j = idx + 1
+                while j < len(lines):
+                    nxt = lines[j]
+                    nxt_no_eol = nxt.rstrip("\r\n")
+                    if not nxt_no_eol.startswith(">"):
+                        break
+                    if nxt_no_eol.startswith("> "):
+                        body_lines.append(nxt_no_eol[2:])
+                    elif nxt_no_eol == ">":
+                        body_lines.append("")
+                    else:
+                        body_lines.append(nxt_no_eol[1:])
+                    end_pos = scan_pos + len(nxt_no_eol)
+                    scan_pos += len(nxt)
+                    j += 1
+                callouts.append(
+                    _CalloutSpan(
+                        outer_start=outer_start,
+                        outer_end=end_pos,
+                        kind_header=kind_header,
+                        solution="\n".join(body_lines).strip(),
+                    )
+                )
+                pos = scan_pos
+                idx = j
+                continue
+        pos += len(raw_line)
+        idx += 1
+    return callouts
+
+
 def _label_matches(
     text: str,
     pattern: re.Pattern[str],
@@ -206,15 +271,20 @@ def _label_matches(
     *,
     code_spans: list[tuple[int, int]] | None = None,
     details_spans: list[_DetailsSpan] | None = None,
+    callout_spans: list[_CalloutSpan] | None = None,
 ) -> list[re.Match[str]]:
-    """Label matches, skipping fenced code and optionally balanced `<details>`."""
+    """Label matches, skipping fenced code and optionally fold spans."""
     fences = _fenced_code_spans(text) if code_spans is None else code_spans
     matches = [m for m in pattern.finditer(text) if not _in_spans(m.start(), fences)]
     if not outside_details:
         return matches
     if details_spans is None:
         details_spans, _ = _scan_details(text, fences)
-    ranges = [(span.outer_start, span.outer_end) for span in details_spans]
+    if callout_spans is None:
+        callout_spans = _scan_callouts(text, fences, details_spans)
+    ranges = [(span.outer_start, span.outer_end) for span in details_spans] + [
+        (span.outer_start, span.outer_end) for span in callout_spans
+    ]
     return [m for m in matches if not any(start <= m.start() < end for start, end in ranges)]
 
 
@@ -227,9 +297,15 @@ def _split_blocks(
     *,
     code_spans: list[tuple[int, int]] | None = None,
     details_spans: list[_DetailsSpan] | None = None,
+    callout_spans: list[_CalloutSpan] | None = None,
 ) -> dict[str, tuple[str, int, int]]:
     matches = _label_matches(
-        text, pattern, outside_details, code_spans=code_spans, details_spans=details_spans,
+        text,
+        pattern,
+        outside_details,
+        code_spans=code_spans,
+        details_spans=details_spans,
+        callout_spans=callout_spans,
     )
     result: dict[str, tuple[str, int, int]] = {}
     for i, match in enumerate(matches):
@@ -252,11 +328,17 @@ def _label_counts(
     *,
     code_spans: list[tuple[int, int]] | None = None,
     details_spans: list[_DetailsSpan] | None = None,
+    callout_spans: list[_CalloutSpan] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     counts: dict[str, int] = {}
     first_offsets: dict[str, int] = {}
     for match in _label_matches(
-        text, pattern, outside_details, code_spans=code_spans, details_spans=details_spans,
+        text,
+        pattern,
+        outside_details,
+        code_spans=code_spans,
+        details_spans=details_spans,
+        callout_spans=callout_spans,
     ):
         label = match.group(1)
         counts[label] = counts.get(label, 0) + 1
@@ -300,13 +382,24 @@ def _details(
     *,
     code_spans: list[tuple[int, int]],
     details_spans: list[_DetailsSpan],
+    callout_spans: list[_CalloutSpan],
     unclosed_starts: list[int],
 ) -> None:
     counts, first_offsets = _label_counts(
-        text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+        text,
+        _BOLD,
+        outside_details=True,
+        code_spans=code_spans,
+        details_spans=details_spans,
+        callout_spans=callout_spans,
     )
     blocks = _split_blocks(
-        text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+        text,
+        _BOLD,
+        outside_details=True,
+        code_spans=code_spans,
+        details_spans=details_spans,
+        callout_spans=callout_spans,
     )
     for label, count in sorted(counts.items()):
         if count > 1:
@@ -323,14 +416,20 @@ def _details(
             span for span in details_spans
             if block_start <= span.outer_start and span.outer_end <= block_end
         ]
-        answer_matches: list[tuple[_DetailsSpan, str, str]] = []
+        block_callouts = [
+            span for span in callout_spans
+            if block_start <= span.outer_start and span.outer_end <= block_end
+        ]
+        answer_matches: list[tuple[int, str, str]] = []
         for span in block_spans:
             inner = text[span.inner_start:span.inner_end]
             summary_m = _DETAILS_SUMMARY.match(inner)
             if summary_m:
                 answer_matches.append(
-                    (span, summary_m.group(1).lower(), inner[summary_m.end():].strip()),
+                    (span.outer_start, summary_m.group(1).lower(), inner[summary_m.end():].strip()),
                 )
+        for cspan in block_callouts:
+            answer_matches.append((cspan.outer_start, cspan.kind_header, cspan.solution))
         if not answer_matches:
             if "[open]" not in block.splitlines()[0]:
                 out.diagnostics.append(PracticeDiagnostic(
@@ -340,9 +439,9 @@ def _details(
             out.diagnostics.append(PracticeDiagnostic(
                 note_id, label, "multiple details answers", offset=block_start))
             continue
-        span, kind_header, solution = answer_matches[0]
-        prompt = text[block_start:span.outer_start].strip()
-        prior_details = any(other.outer_start < span.outer_start for other in block_spans)
+        ans_start, kind_header, solution = answer_matches[0]
+        prompt = text[block_start:ans_start].strip()
+        prior_details = any(other.outer_start < ans_start for other in block_spans)
         if not prompt or not solution or prior_details:
             out.diagnostics.append(PracticeDiagnostic(
                 note_id, label, "malformed question or key", offset=block_start))
@@ -454,12 +553,23 @@ def extract_items(note_id: str, role: str | None, body: str) -> Extraction:
         _icop(note_id, text, out, code_spans=code_spans)
     else:
         details_spans, unclosed_starts = _scan_details(text, code_spans)
+        callout_spans = _scan_callouts(text, code_spans, details_spans)
         if _label_matches(
-            text, _BOLD, outside_details=True, code_spans=code_spans, details_spans=details_spans,
+            text,
+            _BOLD,
+            outside_details=True,
+            code_spans=code_spans,
+            details_spans=details_spans,
+            callout_spans=callout_spans,
         ):
             _details(
-                note_id, text, out,
-                code_spans=code_spans, details_spans=details_spans, unclosed_starts=unclosed_starts,
+                note_id,
+                text,
+                out,
+                code_spans=code_spans,
+                details_spans=details_spans,
+                callout_spans=callout_spans,
+                unclosed_starts=unclosed_starts,
             )
         else:
             out.diagnostics.append(PracticeDiagnostic(

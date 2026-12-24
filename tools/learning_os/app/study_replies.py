@@ -273,3 +273,141 @@ def inspect_text(view: dict[str, object]) -> str:
         else:
             blocks.append(render_topic(item, view))
     return "\n\n".join(blocks)
+
+
+def render_practice_topic(
+    view: Mapping[str, object],
+    context_view: Mapping[str, object] | None = None,
+) -> str:
+    """Render readable exercises view for one topic (`practice-context NAME --text`)."""
+    ctx = context_view if context_view is not None else view
+    label = str(view["label"])
+    lines = [f"Exercises on {label} · {view['id']}"]
+
+    named = _mapping_list(view.get("named"))
+    lines.append("Tasks that name it:" if named else "Tasks that name it: none.")
+    room = 12
+    seen: set[str] = set()
+    for block in named:
+        nid = str(block["id"])
+        items = _mapping_list(block.get("items"))
+        if room <= 0:
+            left = sum(
+                len(_mapping_list(other.get("items")))
+                for other in named
+                if str(other["id"]) not in seen
+            )
+            lines.append(f"  +{left} in other collections")
+            break
+        lines.append(f"  {cut(block.get('title'), 60)} · {nid}")
+        seen.add(nid)
+        for item in items[:room]:
+            lines.append(f"    {item['label']}: {item['line']}")
+        if len(items) > room:
+            lines.append(f"    +{len(items) - room} more")
+        room -= len(items)
+
+    pr_places = _mapping_list(view.get("practice_places"))
+    lines.append(
+        f"Practice places in your material: {len(pr_places)}"
+        + (":" if pr_places else ".")
+    )
+    for place in pr_places[:4]:
+        lines.append(
+            f"  {cut(place.get('title'), 60)} · {place.get('where')} — "
+            f"{cut(place.get('angle'), 90)} · {place.get('id')}"
+        )
+    if len(pr_places) > 4:
+        lines.append(f"  +{len(pr_places) - 4} more")
+
+    rest = _mapping_list(view.get("open_lecture_rest"))
+    if rest:
+        lines.append(
+            "Other tasks of the open lecture, not sorted by topic. Read one before you offer it:"
+        )
+        for item in rest[:12]:
+            lines.append(f"    {item['label']}: {item['line']}")
+        if len(rest) > 12:
+            lines.append(
+                f"    +{len(rest) - 12} more: `practice-context {rest[0]['note_id']}`"
+            )
+
+    others = _mapping_list(view.get("other_lectures"))
+    if others:
+        others_str = "; ".join(
+            f"{o['unit_name']} ({o['count']})" for o in others[:5]
+        )
+        call_cmd = format_command(f'practice-context "{others[0]["unit_name"]}"', ctx)
+        lines.append(
+            f"Other lectures that teach it, tasks not sorted by topic: {others_str}. "
+            f"Call `{call_cmd}`."
+        )
+
+    whole = _mapping_list(view.get("whole"))
+    if whole:
+        whole_str = "; ".join(
+            f"{cut(w.get('title'), 50)} · {w.get('id')}" for w in whole[:3]
+        ) + (f"; +{len(whole) - 3}" if len(whole) > 3 else "")
+        lines.append(f"Whole collections, not split into tasks: {whole_str}")
+
+    next_span = format_command("material-span ROUTE-ID", ctx)
+    lines.append(
+        f"Next: a place `{next_span}`; a solution only when he asks: `note-read NOTE-ID`"
+    )
+    return "\n".join(lines)
+
+
+def render_practice_lecture(
+    view: Mapping[str, object],
+    context_view: Mapping[str, object] | None = None,
+) -> str:
+    """Render readable exercises view for one lecture (`practice-context LECTURE --text`)."""
+    ctx = context_view if context_view is not None else view
+    lines = [f"Exercises of {view['title']} · {view['id']}"]
+    room = _as_int(view.get("most")) or 40
+    banks = _mapping_list(view.get("banks"))
+    for bank in banks:
+        items = _mapping_list(bank.get("items"))
+        lines.append(
+            f"  {cut(bank.get('title'), 60)} · {bank.get('id')}"
+            + ("" if items else ": not split into tasks, read it as a whole")
+        )
+        avail = max(room, 0)
+        for item in items[:avail]:
+            lines.append(f"    {item['label']}: {item['line']}")
+        if len(items) > avail:
+            lines.append(
+                f"    +{len(items) - avail} more: `practice-context {bank['id']}`"
+            )
+        room -= len(items)
+    if not banks:
+        lines.append("  No collection of its own.")
+
+    pr_places = _mapping_list(view.get("practice_places"))
+    lines.append(
+        f"Practice places in your material: {len(pr_places)}"
+        + (":" if pr_places else ".")
+    )
+    for place in pr_places[:6]:
+        lines.append(
+            f"  {cut(place.get('title'), 60)} · {place.get('where')} — "
+            f"{cut(place.get('angle'), 90)} · {place.get('id')}"
+        )
+    if len(pr_places) > 6:
+        lines.append(f"  +{len(pr_places) - 6} more")
+
+    next_span = format_command("material-span ROUTE-ID", ctx)
+    lines.append(
+        f"Next: a place `{next_span}`; a solution only when he asks: `note-read NOTE-ID`"
+    )
+    return "\n".join(lines)
+
+
+def practice_text(view: dict[str, object]) -> str:
+    """Text renderer registered on ``practice.context`` for topic/lecture lists."""
+    item = view.get("item")
+    if not isinstance(item, Mapping):
+        return ""
+    if item.get("kind") == "practice_lecture":
+        return render_practice_lecture(item, view)
+    return render_practice_topic(item, view)

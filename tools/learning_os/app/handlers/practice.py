@@ -17,8 +17,15 @@ from typing import NotRequired, TypedDict, cast
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
+from learning_os.app.study_replies import (
+    practice_text,
+    render_unknown_topic_or_lecture,
+    text_reply_payload,
+)
+from learning_os.derive.surroundings import ask_practice_view, build_surroundings
 from learning_os.domain.failures import (
     NotFound,
+    StaleSnapshot,
     WriteRefused,
 )
 from learning_os.domain.practice import content_sha256, extract_items
@@ -82,7 +89,7 @@ def _redact_verification_row(row: PracticeRow | None) -> dict[str, object] | Non
     return cast(dict[str, object], _strip_quotes(row))
 
 
-@register("practice.context", kind="porcelain", effects=OperationEffects.READ)
+@register("practice.context", kind="porcelain", text=practice_text, effects=OperationEffects.READ)
 def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
     """Prompt-safe practice summaries for one note, at one snapshot."""
     root = ctx.root
@@ -90,6 +97,39 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
     snapshot = _snapshot(root, request.get("expected_snapshot"))
     repo = ctx.repo()
     note = repo.notes.get(request["note_id"])
+    if note is None and req.get("reply") and not req.get("json"):
+        surroundings = build_surroundings(repo)
+        lecture_val = req.get("lecture")
+        lecture_id = lecture_val if isinstance(lecture_val, str) else None
+        item_view, refusal = ask_practice_view(
+            surroundings, request["note_id"], open_unit=lecture_id
+        )
+        if _snapshot(root) != snapshot:
+            raise StaleSnapshot(
+                "snapshot changed while reading practice context",
+                site="practice.context.snapshot-changed",
+                prefixed=True,
+                exit_code=3,
+            )
+        if refusal is not None:
+            near_labels = refusal.get("nearest")
+            msg = render_unknown_topic_or_lecture(
+                str(refusal["word"]),
+                near_labels if isinstance(near_labels, list) else (),
+                {"reply": req.get("reply")},
+            )
+            raise WriteRefused(
+                msg,
+                site="practice.context.unknown-note",
+                exit_code=2,
+            )
+        assert item_view is not None
+        view: dict[str, object] = {
+            "snapshot_id": snapshot,
+            "reply": req.get("reply"),
+            "item": item_view,
+        }
+        return Result(text_reply_payload(snapshot), text_view=view)
     if note is None:
         raise NotFound(
             "note", request["note_id"], repo.notes,

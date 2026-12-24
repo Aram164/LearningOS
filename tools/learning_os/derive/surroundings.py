@@ -756,6 +756,18 @@ def ask_inspect_view(
     return None, {"word": word, "nearest": near_labels}
 
 
+def ask_practice_view(
+    s: Surroundings, word: str, *, open_unit: str | None = None
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Return readable practice ``(item_view, None)`` or ``(None, refusal_info)``."""
+    kind, resolved_id, _lookup_word, near_labels = resolve_ask(s, word, open_unit=open_unit)
+    if kind == "topic" and resolved_id is not None:
+        return practice_view(s, resolved_id, open_unit=open_unit), None
+    if kind == "lecture" and resolved_id is not None:
+        return practice_lecture_view(s, resolved_id), None
+    return None, {"word": word, "nearest": near_labels}
+
+
 def ordered_unit_points(s: Surroundings, uid: str) -> Sequence[Mapping[str, object]]:
     """Expose knowledge nodes of ``uid`` in canonical order."""
     return s.points.get(uid, ())
