@@ -1011,7 +1011,9 @@ def test_real_repo_folds_and_practice_topic_queries(real_repo):
             (i.item_id, content_sha256(i.item_id, i.prompt, i.solution))
             for i in orig.items
         ], note.id
-    assert total == 507
+    # 507 baseline tasks plus the 13 unlocked tasks of the two hand-folded
+    # Betriebssysteme notes from the Step 2 data migration.
+    assert total == 520
 
     mle = run_los(REPO_ROOT, "practice-context", "Maximum likelihood", "--text")
     assert mle.returncode == 0, mle.stderr
