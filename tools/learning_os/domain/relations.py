@@ -68,6 +68,18 @@ def normalize_quote(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+def quote_on_page(quote: str, page_text: str) -> bool:
+    """Whether a page carries these words, compared by letters and digits only.
+
+    PDF text breaks words in ways no reader sees: loose umlaut dots ("f\u00a8ur"),
+    ligatures, a hyphen at the end of a line. None of them changes a word.
+    """
+    def letters(text: str) -> str:
+        return "".join(ch for ch in unicodedata.normalize("NFKD", text).casefold() if ch.isalnum())
+    wanted = letters(quote)
+    return bool(wanted) and wanted in letters(page_text)
+
+
 def evidence_state(row: Mapping[str, object], binding_states: list[str] | None = None) -> str:
     """Precedence: disputed > stale > missing > verified (§P1 step 6)."""
     if row.get("evidence_disputed"):

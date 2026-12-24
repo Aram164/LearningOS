@@ -90,3 +90,13 @@ def test_text_quote_preserves_one_based_inclusive_lines():
                                 "line_start": 2, "line_end": 4})
     assert (quote.line_start, quote.line_end) == (2, 4)
     assert quote.page is None and quote.window is None
+
+
+def test_a_quote_is_found_by_its_letters_and_digits():
+    from learning_os.domain.relations import quote_on_page
+
+    page = "Der Beweis h\u00a8angt daran, daß die Funktion diffe-\nrenzierbar ist: \ufb01nite Summe, f(x) = 2x + 1."
+    for quote in ("Beweis hängt daran", "Funktion differenzierbar ist", "finite Summe", "F(X)  =  2x + 1"):
+        assert quote_on_page(quote, page), quote
+    for quote in ("Beweis hinkt daran", "", " … ", "2x + 2"):
+        assert not quote_on_page(quote, page), quote

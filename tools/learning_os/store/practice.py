@@ -28,7 +28,7 @@ from learning_os.domain.relations import (
     EvidenceBinding,
     RelationRow,
     evidence_state,
-    normalize_quote,
+    quote_on_page,
 )
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.store.contracts.json_schema import load_standalone_validator
@@ -508,6 +508,6 @@ def verified_binding(repo: Repo, binding: Mapping[str, object]) -> str | None:
         return f"binding page could not be read: {exc}"
     if page > page_count:
         return "binding page is outside the pinned file"
-    if quote and (not normalize_quote(quote) or normalize_quote(quote) not in normalize_quote(page_text)):
+    if quote and not quote_on_page(quote, page_text):
         return "quote does not appear verbatim on the pinned page"
     return None
