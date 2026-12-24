@@ -202,6 +202,16 @@ def test_every_transcript_on_disk_is_indexed():
     assert not failures, "\n".join(failures)
 
 
+def test_link_a_course_is_small_and_named():
+    procedure = PROCEDURES / "link-a-course.md"
+    assert procedure.is_file()
+    assert procedure.stat().st_size <= 6000
+    text = procedure.read_text(encoding="utf-8")
+    assert "start-a-module.md" in text and "process-a-lecture.md" in text
+    assert "link_coverage.py" in text and "Topics: X of Y lecture points" in text
+    assert "link-a-course.md" in (ROOT / "system/FILING.md").read_text(encoding="utf-8")
+
+
 def test_change_one_fact_is_one_page_and_named():
     procedure = PROCEDURES / "change-one-fact.md"
     assert procedure.stat().st_size <= 4000

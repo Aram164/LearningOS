@@ -177,9 +177,11 @@ Then **two second readings in all**, one after M2 and one after the other course
 3. If it does not pass, that sort is read again for these courses, and a new sample is drawn.
 
 **When Aram orders a curating session,** three replies show where to look. None of them is a list for him, and none runs by itself:
-- `--partners` of the link-coverage report: topics that stand on the same pages of his books and have no connection.
-- `--questions` of the report (from step 4): topics he asked about without a page in the answer, and answers about a topic that nobody recognised in his question, so a name may be missing. Topics and numbers only, never his words, and it goes into no file.
+- `tools/link_coverage.py --partners`: topics that stand on the same pages of his books and have no connection (`tools/link_coverage.py --root CORE COURSE --partners` limits suggestions to a course); connected, vetoed and retracted pairs are left out and counted; suggestions are never stored.
+- `tools/link_coverage.py --questions` (from step 4): topics he asked about without a page in the answer, and answers about a topic that nobody recognised in his question, so a name may be missing. Topics and numbers only, never his words, and it goes into no file.
 - `study-kept` (from step 3): what agents kept. Two explanations of one topic that show the same: propose to take back the weaker one.
+
+A new course is linked with [link-a-course.md](../procedures/link-a-course.md); its coverage, second-reading sheet and partner suggestions all come from `tools/link_coverage.py`.
 
 Aram checks no samples. In the chat, the program's own checks are the second reading: page exists, quote is on it, topic exists, nothing copied, not rejected before. They show that the page is there, not that the explanation is right. That is why it stays marked "agent, unreviewed" wherever it is shown.
 

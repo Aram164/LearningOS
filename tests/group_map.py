@@ -81,6 +81,7 @@ GROUPS: dict[str, list[str]] = {
         "test_materials_catalogue.py",
         "test_verbatim.py",
         "test_verbatim_anchor_admission.py",
+        "test_link_coverage.py",
     ],
     # Semantics, synthesis, dossiers, goals, runtime, operator questions.
     "synthesis": [
