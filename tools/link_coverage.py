@@ -247,7 +247,8 @@ def _material_index(root: Path) -> Path:
 
 
 def _pages_of(db_path: Path, all_names: dict[str, list[str]]) -> dict[str, set[tuple[str, int]]]:
-    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    db = sqlite3.connect(uri, uri=True)
     try:
         material = dict(db.execute("select sha256, material from docs"))
         pages: dict[str, set[tuple[str, int]]] = {}
