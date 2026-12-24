@@ -55,7 +55,10 @@
       "id": "TX1",
       "metadata": {
         "data_roots_sha256": "sha256:74fcd5e6a7e245d217009c135a34c796a3a94790772ef7018a78849965a45805",
-        "fingerprint_definition": 2
+        "fingerprint_definition": 2,
+        "updated_ids": [
+          "concept-variance.builds-on.concept-expected-value"
+        ]
       },
       "request": {
         "approval": {

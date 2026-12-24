@@ -1,6 +1,6 @@
 {
   "canonical_changed": {
-    "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md": "7679a485acbafb7f6b5f2cfba8f36c66a5ae6413b5ef45fd3d3e2868fbfdc9e1"
+    "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd"
   },
   "exit": 0,
   "idempotency_changed": {
@@ -64,14 +64,14 @@
         "created_ids": [
           "note-expected-value-why-expectation-sums"
         ],
-        "data_roots_sha256": "sha256:8ac1fbaf67edb4382e0e5a508de24ba3bc2722af7dc3b72afa57d19757b274c0",
+        "data_roots_sha256": "sha256:bd03bc55b6b4c186b0e37b91eebb43fd5ff0222b00cb2bb08e9d0953647432bc",
         "fingerprint_definition": 2,
         "run": {
           "id": "run-20261001-1a2b3c4d",
           "items": [
             {
               "id": "note-expected-value-why-expectation-sums",
-              "sha256": "7679a485acbafb7f6b5f2cfba8f36c66a5ae6413b5ef45fd3d3e2868fbfdc9e1"
+              "sha256": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd"
             }
           ]
         }
@@ -95,7 +95,7 @@
         {
           "created": true,
           "path": "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md",
-          "sha256_after": "7679a485acbafb7f6b5f2cfba8f36c66a5ae6413b5ef45fd3d3e2868fbfdc9e1",
+          "sha256_after": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd",
           "sha256_before": null
         }
       ]
