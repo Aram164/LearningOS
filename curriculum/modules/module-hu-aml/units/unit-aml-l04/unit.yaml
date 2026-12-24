@@ -15,35 +15,47 @@ knowledge_map:
   - id: knowledge-aml-l04-multivariate
     title: Multivariate linear regression
     summary: Multiple predictors, augmented design matrices, vectorized prediction, gradients, and dimensions.
+    concept_ids:
+    - concept-linear-regression
   - id: knowledge-aml-l04-normal-equation
     title: Normal equation
     summary: The matrix closed form, invertibility and singularity, and when direct solution differs from
       iterative optimization.
     builds_on:
     - knowledge-aml-l04-multivariate
+    concept_ids:
+    - concept-normal-equation
   - id: knowledge-aml-l04-basis
     title: Polynomial basis expansion
     summary: Nonlinear functions learned by transforming inputs while retaining a model linear in its
       parameters.
     builds_on:
     - knowledge-aml-l04-multivariate
+    concept_ids:
+    - concept-basis-functions
   - id: knowledge-aml-l04-overfitting
     title: Complexity and overfitting
     summary: Flexible polynomial features, train/test behaviour, bias-variance, and validation-based model
       choice.
     builds_on:
     - knowledge-aml-l04-basis
+    concept_ids:
+    - concept-bias-variance-tradeoff
   - id: knowledge-aml-l04-ridge
     title: Ridge and L2 regularization
     summary: Penalized MSE, lambda, coefficient shrinkage, intercept treatment, and the closed-form Ridge
       solution.
     builds_on:
     - knowledge-aml-l04-overfitting
+    concept_ids:
+    - concept-regularization
   - id: knowledge-aml-l04-lasso
     title: Lasso and L1 regularization
     summary: L1 geometry, sparse coefficients, feature selection behaviour, and comparison with Ridge.
     builds_on:
     - knowledge-aml-l04-overfitting
+    concept_ids:
+    - concept-regularization
 scope_sources:
 - source_id: source-aml-ss26-lectures
   authority: slides

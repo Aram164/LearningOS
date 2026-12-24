@@ -4,8 +4,8 @@ module_id: module-job-python-engineering
 kind: topic
 title: Dataclasses, properties, enums and slots
 order: 6
-scope: Data records, field factories, post-init, class variables, validated attributes,
-  Enum and the practical constraints of slots.
+scope: Data records, field factories, post-init, class variables, validated attributes, Enum and the practical
+  constraints of slots.
 status: ready
 scope_sources:
 - source_id: source-fluent-python
@@ -20,10 +20,12 @@ artifacts: {}
 workspace_ids: []
 current_study_map: study-map-job-python-dataclasses-properties
 knowledge_map:
-  summary: Data records, field factories, post-init, class variables, validated attributes,
-    Enum and the practical constraints of slots.
+  summary: Data records, field factories, post-init, class variables, validated attributes, Enum and the
+    practical constraints of slots.
   nodes:
   - id: knowledge-python-dataclasses-properties
     title: Dataclasses, properties, enums and slots
-    summary: Data records, field factories, post-init, class variables, validated
-      attributes, Enum and the practical constraints of slots.
+    summary: Data records, field factories, post-init, class variables, validated attributes, Enum and
+      the practical constraints of slots.
+    concept_ids:
+    - concept-python

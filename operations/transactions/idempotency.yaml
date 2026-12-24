@@ -4065,6 +4065,17 @@ entries:
       unit-job-polars-expressions: 15
     snapshot_before: sha256:b05b3a1dacef5917bc0cb0ce000dd7f6084502c10bf6532d62506b796751d0c7
     snapshot_after: sha256:cbe4638257f28a16a257a3624d2bc79e369686cfc259c578fbf53080aa5bd85c
+  reviewed-0773945f667542b5925db2975a258baf:
+    request_id: request-reviewed-a73237159b3a45a9b94b8aeb98be2f4d
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:078b944c67a4388be9fa37959a43855af67fb9a08a4013871222e3ff528fa3b6
+    transaction_id: transaction-20261224-234633-001
+    receipt_path: operations/transactions/transaction-20261224-234633-001.yaml
+    revisions:
+      unit-aml-exam-prep: 11
+    snapshot_before: sha256:639f78505ab147d2f9b1b1451f3953da67dd71056b71b0790c6dfcd093479fe7
+    snapshot_after: sha256:a8f8a506ad179cfd44e16f5c6918aef0000d72812c09962a3ec2f4fe2a23e09f
   reviewed-0a038f6cadf5422a9e66484037292ee3:
     request_id: request-reviewed-413184611fcd4665aece91164eff3e98
     capability: unit.plan.revise
@@ -4076,6 +4087,28 @@ entries:
       unit-m2-sad-l11: 16
     snapshot_before: sha256:d28b44de1178c352c4e69e4c6cf409a9e86c6466479d3af4ec9685c4da7af247
     snapshot_after: sha256:f8704e00f5d03860aa32a4814fd192184c05fbb79307d5ffe12a47fa69b95069
+  reviewed-0b0463757fbe4d85b9e648da8947a70a:
+    request_id: request-reviewed-20bb7a962a2b4e2a93c7711da704fcd6
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:c270be2248c939020994a7b6fe804ea50280ab4263a2ae4f8c989439ca8b2f9a
+    transaction_id: transaction-20261224-235408-001
+    receipt_path: operations/transactions/transaction-20261224-235408-001.yaml
+    revisions:
+      unit-python-depth-drills: 2
+    snapshot_before: sha256:55e02845f53e0cb213db086a98e40b24460337c415590da9aeece13f31314d15
+    snapshot_after: sha256:ebb9bc1cd36e8a472a18650c5246cd9ab5b1da8d4f72016d07288a1a38cc0f3e
+  reviewed-0c831b4858cf447189b633c8f3fe8836:
+    request_id: request-reviewed-5e89d673d1e946c1a00dbcd2b50fe6c9
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:72f3441acdc847464f36fa383405ed03e26087c62be349968dbafeee2b2c6628
+    transaction_id: transaction-20261224-234823-001
+    receipt_path: operations/transactions/transaction-20261224-234823-001.yaml
+    revisions:
+      unit-aml-l07: 7
+    snapshot_before: sha256:ea49f27866af1064e29aba5b348cc023cf8c390ec407369f0116254d5e30d0fb
+    snapshot_after: sha256:d59e0d16505a6d1b95f67a26521b06e91961105ceba6c9d6c9e89a86396a20d4
   reviewed-0d585bb037364d36ac81f08fee1fcbc8:
     request_id: request-reviewed-19de00453da84685b5c10c6ead68a039
     capability: unit.plan.revise
@@ -4134,6 +4167,17 @@ entries:
       unit-m2-sad-l02: 14
     snapshot_before: sha256:09a1dd1e0e137c81698735b3c8b38db6c2ae2395f1b677456f988c5786615260
     snapshot_after: sha256:c3c4427950ee563a2cc091e0dd113f55788ff4bb02499f66183b39c90800ada9
+  reviewed-11df2f4739e14b09ba1b9453dbd102fc:
+    request_id: request-reviewed-b45823b03d594447a33ae1e0f1f3e01c
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:01fb1211f8f29be23891ff5b8089bb218aa916dc4ae9330ac71a72ff8427d8a1
+    transaction_id: transaction-20261224-234942-001
+    receipt_path: operations/transactions/transaction-20261224-234942-001.yaml
+    revisions:
+      unit-job-git-fluency: 4
+    snapshot_before: sha256:9fcd54b48d2bbc70a84e1f94b1e31e9cab8c2b8bb39eada04435f4623f25b514
+    snapshot_after: sha256:c8cc144b8ab2f45625bc230b0c3458f154ec2bd16ccec745538cd7f08f6a054c
   reviewed-122c4e6f9c18441389a5470a8e3a4c1a:
     request_id: request-reviewed-c580f43db191441aa1fd46756b8681cc
     capability: unit.plan.revise
@@ -4216,6 +4260,17 @@ entries:
       unit-m2-sad-l03: 23
     snapshot_before: sha256:585b63b3f6ce0ac9ed6c06ff7b93992f19b82b79eed7b74006206bc966c8712e
     snapshot_after: sha256:745e055e87694f92ae571ff190822e23b84bfe828287327c3c0da3d9605a7da3
+  reviewed-2610f04b4a7946778aa9819c26cdaf49:
+    request_id: request-reviewed-6499e4f83e654995b6572d6bc13d9727
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:6f1155004fb15878f5e1a8867310023b33eb4db118b0f2698403f826ac3dd8cc
+    transaction_id: transaction-20261224-234617-001
+    receipt_path: operations/transactions/transaction-20261224-234617-001.yaml
+    revisions:
+      unit-algo2-exam-prep: 4
+    snapshot_before: sha256:af41c00c9e8eafd4420697b65121657b084ad92ab82c59c909d8263c0f01695f
+    snapshot_after: sha256:639f78505ab147d2f9b1b1451f3953da67dd71056b71b0790c6dfcd093479fe7
   reviewed-299cf9f681d04d019ebc5b869facc6f6:
     request_id: request-reviewed-0e4182d0847643279b21a6afc4100e73
     capability: unit.plan.revise
@@ -4366,6 +4421,17 @@ entries:
       unit-m2-sad-l07: 21
     snapshot_before: sha256:32322490ce6acd19c0ae3bbc0c9eb3354f657868e677d313f49e235a67aa88ae
     snapshot_after: sha256:f75379f3cb740a6954117342e27240bf4285e05308e6f3d264ee3aeb41fc78fa
+  reviewed-425a239478de4b24ba227e2fde50b24c:
+    request_id: request-reviewed-9491566e441b425082d7892277facbd3
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:214eeb87d8508933912dab845677386536b500208be8f50624b0a1c9d7474a8f
+    transaction_id: transaction-20261224-235353-001
+    receipt_path: operations/transactions/transaction-20261224-235353-001.yaml
+    revisions:
+      unit-job-python-type-hints: 2
+    snapshot_before: sha256:e7ef160a8f71372c02d62538b0a289ef35c31d56ad04fadef4d38be35acb48db
+    snapshot_after: sha256:55e02845f53e0cb213db086a98e40b24460337c415590da9aeece13f31314d15
   reviewed-426e679244f24ff1a3421d87ab0c8006:
     request_id: request-reviewed-3d02b55cfa6543948bf9822637057319
     capability: module.plan.import
@@ -4380,6 +4446,17 @@ entries:
       unit-job-engineering-tools-fluency: 3
     snapshot_before: sha256:01803e24598c7513d1436b02cd9c9d27c9d3d8066f19a622e52360816ea0a830
     snapshot_after: sha256:d563ff6fdff6115d98ff649d04ad697f892a66db7216abbafda3cb3b547f5f90
+  reviewed-43ae0d3f7d6d4a86beadb7f89eaf6e17:
+    request_id: request-reviewed-d3797ce35e134b539391f549ca139591
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:9b0af2f47716d2fcbebc12cfe5f1b26641e68ffa9ad954d919d9edd7f6108a90
+    transaction_id: transaction-20261224-234926-001
+    receipt_path: operations/transactions/transaction-20261224-234926-001.yaml
+    revisions:
+      unit-aml-l11: 8
+    snapshot_before: sha256:e6ce278f5fda247a4008528360264c217ff8f118a83a46541ac6e51c1390a453
+    snapshot_after: sha256:9fcd54b48d2bbc70a84e1f94b1e31e9cab8c2b8bb39eada04435f4623f25b514
   reviewed-44bf16c254a349f08d6bf99d735af0ba:
     request_id: request-reviewed-046e3d7ad32d4433964c9ad9b954c4e4
     capability: unit.map.import
@@ -4392,6 +4469,17 @@ entries:
       unit-m2-sad-l15: 16
     snapshot_before: sha256:4559959c0bae68a357f86a8a9cd5c309fac4489459aa044ed136cd6638eb35bf
     snapshot_after: sha256:585b63b3f6ce0ac9ed6c06ff7b93992f19b82b79eed7b74006206bc966c8712e
+  reviewed-458ec458ca08459887d665eccb616787:
+    request_id: request-reviewed-9af525811ee24f448d15ec0520394f2c
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:05792210f35b192cc7148fd0136d15b1bc726ccf2f6e43914e81c772c78a2daf
+    transaction_id: transaction-20261224-235424-001
+    receipt_path: operations/transactions/transaction-20261224-235424-001.yaml
+    revisions:
+      unit-python-intermediate-roadmap: 3
+    snapshot_before: sha256:ebb9bc1cd36e8a472a18650c5246cd9ab5b1da8d4f72016d07288a1a38cc0f3e
+    snapshot_after: sha256:7fc9e8fdafe6c85e218f853d82ba516cf5d9be903afd0b66b53216b615642058
   reviewed-45af6b250da24ea2af3571825a0f05f0:
     request_id: request-reviewed-f3e23f1a2ca9473b97371a247839b7bb
     capability: module.plan.import
@@ -4447,6 +4535,17 @@ entries:
       unit-aml-exam-prep: 8
     snapshot_before: sha256:24197f662054e676d03534479cf30a14b9594864a27ea0484a11e0d0e3fdcb71
     snapshot_after: sha256:ea5be3f9c1fd81f296589ef86dd71f70ad828879604268c9bb09bf2acb269535
+  reviewed-498edd3723dd49ff8cf7223363acc6f3:
+    request_id: request-reviewed-14e89d8ba3304b54a61086c08c3f78d5
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:1381743d5bae24d27a9a8d1544a6bf5dc4cc4030a0d2de8cf516cee5c7e9a4d8
+    transaction_id: transaction-20261224-235012-001
+    receipt_path: operations/transactions/transaction-20261224-235012-001.yaml
+    revisions:
+      unit-job-python-dataclasses-properties: 2
+    snapshot_before: sha256:b5ba0bee42f37dd909a323e0b6965b789a6eff27eb60c25e741380517b565017
+    snapshot_after: sha256:fa81f93237dfd98355dd0f7bad55ff2b6b0876c20371202fb8d3d396d74663ee
   reviewed-49935376da614391824cb616c78912f1:
     request_id: request-reviewed-08c5324a6045424d9e975864c14687b7
     capability: unit.map.import
@@ -4459,6 +4558,17 @@ entries:
       unit-m2-sad-l08: 24
     snapshot_before: sha256:f75379f3cb740a6954117342e27240bf4285e05308e6f3d264ee3aeb41fc78fa
     snapshot_after: sha256:d8643770f58403fdd98eb0ea60933b875034a1c6937380b577ada96d86b4c541
+  reviewed-4af97e44e89940bba0935a1c089ab340:
+    request_id: request-reviewed-25ebda75715a488594126ab61ca69c0f
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:9767ffd385babb0cb73897ce467a2805bbcce7c8e422187aaa9c735c543a8861
+    transaction_id: transaction-20261224-234855-001
+    receipt_path: operations/transactions/transaction-20261224-234855-001.yaml
+    revisions:
+      unit-aml-l09: 8
+    snapshot_before: sha256:61ab28308d508a6dd137fc5bf3f1406630d1a7ef2514019e02f7d6beb5070c92
+    snapshot_after: sha256:8ae8320bdaeba49bdb6ea608cb81c206427a1d6389d6ba54cd384d3fa9da0878
   reviewed-4c8a0f6c64504a72b17c66fbf7de2b44:
     request_id: request-reviewed-8774ba3400914ffcaf2c8ab113ad3840
     capability: unit.map.import
@@ -4495,6 +4605,28 @@ entries:
       unit-icop-l01-linear-programming: 2
     snapshot_before: sha256:127092301dbb12a760cdd526c189f5e5536a60fec428621ffbd66b30f453ac26
     snapshot_after: sha256:01c58ab125a97aafa7e0bdddc0b6cceff7054bd9afa6daf066db6831b79b16d7
+  reviewed-539a28f5345a476bb2df1a31dfe2a394:
+    request_id: request-reviewed-be0c0d359b194fd6a37d7e95b2d8a39c
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:4aef5927e8c6fd14ba798cbbc38329e67d080fac9263790fec65da038f28a78b
+    transaction_id: transaction-20261224-234957-001
+    receipt_path: operations/transactions/transaction-20261224-234957-001.yaml
+    revisions:
+      unit-job-python-classes-inheritance: 2
+    snapshot_before: sha256:c8cc144b8ab2f45625bc230b0c3458f154ec2bd16ccec745538cd7f08f6a054c
+    snapshot_after: sha256:b5ba0bee42f37dd909a323e0b6965b789a6eff27eb60c25e741380517b565017
+  reviewed-5720df15f76349f1b8262bce70c798ea:
+    request_id: request-reviewed-8b885b1e84e244b6be11acd6e5648637
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:c82caed7938346a5882779db0fcc5008b6ee5bb5ba7507d58d8b2c155d2cf9eb
+    transaction_id: transaction-20261224-234648-001
+    receipt_path: operations/transactions/transaction-20261224-234648-001.yaml
+    revisions:
+      unit-aml-l01: 7
+    snapshot_before: sha256:a8f8a506ad179cfd44e16f5c6918aef0000d72812c09962a3ec2f4fe2a23e09f
+    snapshot_after: sha256:4f69ce7efed9229c4859ffc24f619fcbb4189377b2b48041829b8e6543022d1f
   reviewed-584c95e73fcc4264b2c302802044d592:
     request_id: request-reviewed-9094232ebc57416c8da38b6fb21280e0
     capability: unit.map.import
@@ -4507,6 +4639,28 @@ entries:
       unit-m2-sad-l13: 12
     snapshot_before: sha256:fd87966223f4fc3d75eaa1cebd70baa4c3cd81f407b225f0ea0b4ebab09e1a03
     snapshot_after: sha256:931dd3a45e434dbc099e7741749b89b0ff9e5eb2176528fc60ee7f00d0e69149
+  reviewed-5949023a96f64cf980b1665a38594b32:
+    request_id: request-reviewed-5551a99141494f8a84504ab495c721dc
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:6f15faf52cc824c5afbc7f1f96d47c2c7cd4a007279c475e0533b49cf1ca4ba5
+    transaction_id: transaction-20261224-235056-001
+    receipt_path: operations/transactions/transaction-20261224-235056-001.yaml
+    revisions:
+      unit-job-python-errors-logging: 2
+    snapshot_before: sha256:eee0fda56be969643e281fae6b5e3a5fe4e7b1f447b004692477e662a3c1ce05
+    snapshot_after: sha256:d7a42de8a625ce7509d07737486091f6b8bb88d111ded7e76d1db07e624a272a
+  reviewed-5a7773b470c74594ae517133bc7c2353:
+    request_id: request-reviewed-1ad0eca3ba534940a794f4497a4d92d9
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:6f69c529a2444201c3f1bb01fdf1a93be3a253bdb5a647dd0033530e78f0ec50
+    transaction_id: transaction-20261224-235042-001
+    receipt_path: operations/transactions/transaction-20261224-235042-001.yaml
+    revisions:
+      unit-job-python-engineering-fluency: 6
+    snapshot_before: sha256:9dc7aa7ebbcd5c7d3fe764333afd1257068b6ec5e7d80f539f7822bd101db104
+    snapshot_after: sha256:eee0fda56be969643e281fae6b5e3a5fe4e7b1f447b004692477e662a3c1ce05
   reviewed-5d2371cd4bbf4fa181360ee7932bf97a:
     request_id: request-reviewed-01cce0b8f44145f9b537358071563869
     capability: unit.plan.revise
@@ -4551,6 +4705,28 @@ entries:
       unit-m2-analysis-ch03: 10
     snapshot_before: sha256:3c02335629fda9d492fceb26abf32031d6a238622436093a4e1eb360fa1c979e
     snapshot_after: sha256:71b06017268dfb59b247ef0541f60f0d2f7519939d219920ec43a40f514dff37
+  reviewed-604a0d3ff14c40a6abba8bae4ae72852:
+    request_id: request-reviewed-d4fb4fbc55c54c3cb526416a3c7ed45e
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:9b7fe33c9f4f2e705afe10ad400a0949dd7b0f14b9d51d81831a7238835ba29a
+    transaction_id: transaction-20261224-235240-001
+    receipt_path: operations/transactions/transaction-20261224-235240-001.yaml
+    revisions:
+      unit-job-python-newer-python: 2
+    snapshot_before: sha256:4d20177b604e9cd91907f85df6d31ec303dd5cc7d15579fd35a071be8970d36c
+    snapshot_after: sha256:fb7589439822b795e5926f405620c03bb04a9dd794048f3db3b1b1ef56089fa2
+  reviewed-605fa5f7c55c4fd68d514f31b19178da:
+    request_id: request-reviewed-ee1735fa24e842b8a2c715904263b36e
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:9f6a0217d023c3804cb8a80507381fa15cd67e0186eca0ae966f1d6c4cd2309c
+    transaction_id: transaction-20261224-234704-001
+    receipt_path: operations/transactions/transaction-20261224-234704-001.yaml
+    revisions:
+      unit-aml-l02: 8
+    snapshot_before: sha256:4f69ce7efed9229c4859ffc24f619fcbb4189377b2b48041829b8e6543022d1f
+    snapshot_after: sha256:a5cea89594689ecfff4ebf0d7464ad09a2c7a26f5b2562cf67df9879d0a6217b
   reviewed-608bc446d5374d22aebcb3a8dda6cd94:
     request_id: request-reviewed-fba7726e99e7457c8f5046eec8f54f43
     capability: unit.map.import
@@ -4563,6 +4739,28 @@ entries:
       unit-m2-sad-exam-prep: 12
     snapshot_before: sha256:0257a1d837f8d5a9d58d2489f821216127d97ddcccd9a9136557793aab17bdb9
     snapshot_after: sha256:1b20ae2f1cbf448dd77dfee2fb9dd8fa6fd87a936431062bafd40216b4102c90
+  reviewed-620e6df1621e45b2a5186fbfaa4209ea:
+    request_id: request-reviewed-07c3d412b9804f70b31a225b2545e12b
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:1ae2587317c35e9c58bb8ab35b6b8cb98c1eae9ab66b8dbe215f85f38cbe0a37
+    transaction_id: transaction-20261224-235210-001
+    receipt_path: operations/transactions/transaction-20261224-235210-001.yaml
+    revisions:
+      unit-job-python-modules-imports: 2
+    snapshot_before: sha256:532583d49019e8a6a8e4d69497a6e27d5161b93b4e8dc6bba40b9e2b3fbc3646
+    snapshot_after: sha256:97925c8764d03765d2102c7c62a388743ae34558a59ce30f6c3a069a8c8a788c
+  reviewed-6378282295bf47be8054a2feea934816:
+    request_id: request-reviewed-18258b2ed4fc4e0ab2dc54ade3efab3c
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:91079c27c3a59c76e9c0690088d1b8166c2b08c5d0bc22b49aa91a58c81561e0
+    transaction_id: transaction-20261224-234735-001
+    receipt_path: operations/transactions/transaction-20261224-234735-001.yaml
+    revisions:
+      unit-aml-l04: 7
+    snapshot_before: sha256:ecfb33b664b140f7ac53a21d7ec0d178d26351fee426c18459a677420c0f59a1
+    snapshot_after: sha256:03d40a3ae1b5d720b2c0ce270a422447d35f50e715b40f12c6a25ab11148e8ba
   reviewed-67e434295b9a4b3b95c0ed652adba66d:
     request_id: request-reviewed-c4e24120c84f429eb71960524de3cf55
     capability: unit.plan.revise
@@ -4622,6 +4820,28 @@ entries:
       unit-bs-os-structure: 1
     snapshot_before: sha256:b0b80d029ae16dca22f4c252f80a36d96c545da45a949e6ed1272d63e2d26e18
     snapshot_after: sha256:9d818d21ab15f8c7ed06914944cc7b0ff2c311f4b9fe6e8aa5f47889e849b167
+  reviewed-7015f06165dc48deb3af99bf6537919e:
+    request_id: request-reviewed-95ae9fbcebcb4462a12ef137ae3ff230
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:5237d86fecabfc12eac2c5950aca19e6aa1199f0af85e3e14b0f68fe0fde8cd3
+    transaction_id: transaction-20261224-235338-001
+    receipt_path: operations/transactions/transaction-20261224-235338-001.yaml
+    revisions:
+      unit-job-python-tooling: 2
+    snapshot_before: sha256:2274846fa139496c60cc66820dfa303e05d7925f2807c68df3c7c19d69f9ea67
+    snapshot_after: sha256:e7ef160a8f71372c02d62538b0a289ef35c31d56ad04fadef4d38be35acb48db
+  reviewed-71f3d8ad6bbc44d8a7f35ecf1ce8cdb0:
+    request_id: request-reviewed-e4a52043166b438fbb3ccbd02da6674b
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:ad1c788290fe34bc2399d6ca65eeaa476f7eb078dd339b3f365f259e19a62d2d
+    transaction_id: transaction-20261224-234719-001
+    receipt_path: operations/transactions/transaction-20261224-234719-001.yaml
+    revisions:
+      unit-aml-l03: 8
+    snapshot_before: sha256:a5cea89594689ecfff4ebf0d7464ad09a2c7a26f5b2562cf67df9879d0a6217b
+    snapshot_after: sha256:ecfb33b664b140f7ac53a21d7ec0d178d26351fee426c18459a677420c0f59a1
   reviewed-72380ee982194f85b506461eb6e69ee6:
     request_id: request-reviewed-869db140e1064dbca9e4f1f2d8aeca21
     capability: module.plan.import
@@ -4658,6 +4878,17 @@ entries:
       unit-m2-analysis-ch04: 8
     snapshot_before: sha256:71b06017268dfb59b247ef0541f60f0d2f7519939d219920ec43a40f514dff37
     snapshot_after: sha256:12becd8bdd5ff82c9da6d1519d00501a86e878831fe2e616ea3b5dad0ba74272
+  reviewed-7488570d8fa0409ca5e5eff6127c9eeb:
+    request_id: request-reviewed-b68c1eb5264b42a795cd75f205d43f68
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:ca539ed88c600517aab5920c40b7a40454dff0d719d4dedc9e936208b0a4d41e
+    transaction_id: transaction-20261224-235309-001
+    receipt_path: operations/transactions/transaction-20261224-235309-001.yaml
+    revisions:
+      unit-job-python-special-methods: 2
+    snapshot_before: sha256:e3eb0995c0ef3e5c63a36ef29eab8c34b49d9d635a75c913d46204b9838cc728
+    snapshot_after: sha256:ebc32d674d8d0d172a817db516f3deed0167437e08cdca6b546c77738b74dcba
   reviewed-754a3ae203c34bcfa1cadb8245c9e782:
     request_id: request-reviewed-4c81a6dc1f4b4650a7f89fdd49633df8
     capability: module.plan.import
@@ -4672,6 +4903,17 @@ entries:
       unit-job-git-fluency: 3
     snapshot_before: sha256:655e642dae7d6cfdcca681cd3d39c39e32bfce9cc038f62bfc5271af39b55445
     snapshot_after: sha256:eea3f9c585179f7baa889bd04965da04683c3a147aa79079c491631ddefde004
+  reviewed-77cfff3edce941c29da5c179fbd0c2d3:
+    request_id: request-reviewed-5b4f5e6a6e80452e80d7f6c16cd1cec9
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:1adf89d23e044a458f6fe24138f94de172f9c9f282b7aca75d02b6ebde671b8d
+    transaction_id: transaction-20261224-235439-001
+    receipt_path: operations/transactions/transaction-20261224-235439-001.yaml
+    revisions:
+      unit-python-oop-scope: 2
+    snapshot_before: sha256:7fc9e8fdafe6c85e218f853d82ba516cf5d9be903afd0b66b53216b615642058
+    snapshot_after: sha256:9e3e73dfc3d507eb624c5322c29cfcd916ad793287b345c26052b09d076c7bf9
   reviewed-7a2018d550d9497d8912a29d7f6d1ade:
     request_id: request-reviewed-0dea3624246c4ae59763d4db8ab91d88
     capability: module.plan.import
@@ -4690,6 +4932,17 @@ entries:
       unit-python-oop-scope: 1
     snapshot_before: sha256:c6bd580ef0a30609c7ba7781561a2e8fa36e98c2f41ad2f59915ab95285afc5c
     snapshot_after: sha256:47a5a3a42c205b17dde09d67c1de93a7db7ef526664e511c8777e549c9b5a0a4
+  reviewed-7e9aa0248cac4baca8098474fb66d071:
+    request_id: request-reviewed-5c77c8d985b84a8eb220d01be9f4740b
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:168ec72055582e06c96aa6da14490ae42e1d355fe323298cf55e0335c1ecfce5
+    transaction_id: transaction-20261224-234751-001
+    receipt_path: operations/transactions/transaction-20261224-234751-001.yaml
+    revisions:
+      unit-aml-l05: 7
+    snapshot_before: sha256:03d40a3ae1b5d720b2c0ce270a422447d35f50e715b40f12c6a25ab11148e8ba
+    snapshot_after: sha256:4d5c758580aacb00830e147596991ee2e775e0dd7ada9b31dbc3a37001dffdeb
   reviewed-7ea4bfaae2664fa0819a282f7e8d5a4a:
     request_id: request-reviewed-204c624784a04ffc9b6475a19fad72e9
     capability: unit.plan.revise
@@ -4701,6 +4954,17 @@ entries:
       unit-m2-analysis-ch02: 10
     snapshot_before: sha256:8bdf2f8c4dd54a47d85de5f1dfb198395474fc2afc9249cc6376dddc91a803b3
     snapshot_after: sha256:3c02335629fda9d492fceb26abf32031d6a238622436093a4e1eb360fa1c979e
+  reviewed-7eff76cc415140f294d80211b036582f:
+    request_id: request-reviewed-da3b37d5c6d844bdb0af6ff0b1941778
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:7b85f60186f217150856f5cd56e7b7fdbc87822adc52668a05e98a21c8969806
+    transaction_id: transaction-20261224-235156-001
+    receipt_path: operations/transactions/transaction-20261224-235156-001.yaml
+    revisions:
+      unit-job-python-iterators-with: 2
+    snapshot_before: sha256:1729bc4586fe78ff517e5281d1fe377bbdaa2b9dfa5c7d959b2fadeb4a464acb
+    snapshot_after: sha256:532583d49019e8a6a8e4d69497a6e27d5161b93b4e8dc6bba40b9e2b3fbc3646
   reviewed-8214a11a2b2b419d8107bcfb7b9273a0:
     request_id: request-reviewed-12187f7224f64cf388a00ba0fb155d61
     capability: unit.plan.revise
@@ -4814,6 +5078,17 @@ entries:
       unit-job-polars-pandas-fluency: 13
     snapshot_before: sha256:cfee71f8822322ce2442238b17eb68411de4965b0bcb68d81e671111265c64f9
     snapshot_after: sha256:eb8fe4c0221be09551783a982466477a42e03c8c1e52599dadc0c653fd729da3
+  reviewed-8fe7f5d82062466ab30b74578439cc9d:
+    request_id: request-reviewed-e76dfc659e0d41b18c845877c1683ffb
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:06878e7ebe30b7b283f34b65eddafcd8b3e588cd7554f1f33974be5426ac5f2f
+    transaction_id: transaction-20261224-234807-001
+    receipt_path: operations/transactions/transaction-20261224-234807-001.yaml
+    revisions:
+      unit-aml-l06: 7
+    snapshot_before: sha256:4d5c758580aacb00830e147596991ee2e775e0dd7ada9b31dbc3a37001dffdeb
+    snapshot_after: sha256:ea49f27866af1064e29aba5b348cc023cf8c390ec407369f0116254d5e30d0fb
   reviewed-921e0bea51294f40bddf8237f3ef9b4a:
     request_id: request-reviewed-3fab663fc2d84a079604c9db797cdefa
     capability: unit.map.import
@@ -4837,6 +5112,39 @@ entries:
       unit-m2-analysis-ch07: 8
     snapshot_before: sha256:586123910acd28481682ca6d1e67322e74f6fa7cc76c6a57113e00669d66494d
     snapshot_after: sha256:90eb6b78227954b9ae323130fa5c78c970aad2642e9430181837bde71e2f3b94
+  reviewed-9307c667b43741d980c8a6057f2baa79:
+    request_id: request-reviewed-a5ef0d7aafee45a599139a9164f2b787
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:3062cfe2783764776dac3272f377db84e3985ab443f789bb3cc426197ce1b579
+    transaction_id: transaction-20261224-235126-001
+    receipt_path: operations/transactions/transaction-20261224-235126-001.yaml
+    revisions:
+      unit-job-python-functions-scope: 2
+    snapshot_before: sha256:3ea8e36b4405b0d28416e78288ed81ea720122c06cd3d0748edb56977a382088
+    snapshot_after: sha256:8452ad3af894fe8ea5d827272dce2c012f43d8db71dc7bcafaf96d848e5dd6a3
+  reviewed-970a357280924c5e84ce31a4d2976d10:
+    request_id: request-reviewed-703acea70a0447d4b1bdd567e9572ac7
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:d9c93e9a6b1ba82c2d8057512119b9bf643c3a6e9ec8e16d3e706fc0c1ab77ff
+    transaction_id: transaction-20261224-235324-001
+    receipt_path: operations/transactions/transaction-20261224-235324-001.yaml
+    revisions:
+      unit-job-python-testing: 2
+    snapshot_before: sha256:ebc32d674d8d0d172a817db516f3deed0167437e08cdca6b546c77738b74dcba
+    snapshot_after: sha256:2274846fa139496c60cc66820dfa303e05d7925f2807c68df3c7c19d69f9ea67
+  reviewed-973817495b6d4f26ad8e69309cab642d:
+    request_id: request-reviewed-30dc6daa375e487e8626137a7e335f68
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:87d9393d356699b1025087e9ceda81548a82365d613ac007dacfa4f12aab24be
+    transaction_id: transaction-20261224-234911-001
+    receipt_path: operations/transactions/transaction-20261224-234911-001.yaml
+    revisions:
+      unit-aml-l10: 9
+    snapshot_before: sha256:8ae8320bdaeba49bdb6ea608cb81c206427a1d6389d6ba54cd384d3fa9da0878
+    snapshot_after: sha256:e6ce278f5fda247a4008528360264c217ff8f118a83a46541ac6e51c1390a453
   reviewed-9749be9e66a64c92bc700b12e9d89649:
     request_id: request-reviewed-88d2eec4cacf4dd49ac5c19b9ece8cf4
     capability: unit.map.import
@@ -5026,6 +5334,17 @@ entries:
       unit-m2-sad-l03: 26
     snapshot_before: sha256:9b8eba9842fa181210663cd0e2e975a144812e7e4c319b289fd48fce00b29d52
     snapshot_after: sha256:420f168aa51c55b26fffd59cfd2d9ba305cd3771a09330ff36a164015bc231f2
+  reviewed-bbdba066d1184f9ea941083be2d10ba0:
+    request_id: request-reviewed-92e6616cab354996ab9460aab527c4c2
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:dc669c9dccb77b00fedfa41f47d4b68773fa759cb61a7649ba2120c7694331aa
+    transaction_id: transaction-20261224-235026-001
+    receipt_path: operations/transactions/transaction-20261224-235026-001.yaml
+    revisions:
+      unit-job-python-decorators-registration: 2
+    snapshot_before: sha256:fa81f93237dfd98355dd0f7bad55ff2b6b0876c20371202fb8d3d396d74663ee
+    snapshot_after: sha256:9dc7aa7ebbcd5c7d3fe764333afd1257068b6ec5e7d80f539f7822bd101db104
   reviewed-c0f43eddba9d4e2a8a3de3bf968b9eb6:
     request_id: request-reviewed-fa7bb8bf825b49f29fcef37fba01d2e1
     capability: unit.plan.revise
@@ -5049,6 +5368,17 @@ entries:
       unit-m2-sad-l07: 18
     snapshot_before: sha256:625b57a4cc62abfa965b3a1d23fe70f567f59745a6376dd44c5f1b4eb3e9a2cd
     snapshot_after: sha256:6d69f854edf5562e156a54a4be95406fa2d2f7e182a190d4b8fbecc8cd4ff731
+  reviewed-c97a3e85c4b9450481b43547b46c1768:
+    request_id: request-reviewed-680f1106441046a18200e87180db9e31
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:cf42eb7afed8ad95dfe059c390cbcd7f42e07926123aae7a43736487c6a48a15
+    transaction_id: transaction-20261224-235254-001
+    receipt_path: operations/transactions/transaction-20261224-235254-001.yaml
+    revisions:
+      unit-job-python-read-stratum: 2
+    snapshot_before: sha256:fb7589439822b795e5926f405620c03bb04a9dd794048f3db3b1b1ef56089fa2
+    snapshot_after: sha256:e3eb0995c0ef3e5c63a36ef29eab8c34b49d9d635a75c913d46204b9838cc728
   reviewed-cafaee1377054396a189d4d2299b6d68:
     request_id: request-reviewed-1066f184e06e44a0b44b13a98897eba1
     capability: unit.map.import
@@ -5072,6 +5402,17 @@ entries:
       unit-m2-sad-l04: 27
     snapshot_before: sha256:b567f58f64379cc0dd715658708aeb7d703dba0b7da7cb567e144a1883036f9d
     snapshot_after: sha256:fc446c77624ff56b7cb9bbd725b3c4b80acbaca697ef280933c62946af3e05aa
+  reviewed-cd3370c59f364872b1e4ee7764ab90ca:
+    request_id: request-reviewed-de1778b5a72c4fd68fde286bb2f7eddf
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:76e903d56f494e5812350aa6318f63b381b8bd18dd87c45fda7167c45adcceb8
+    transaction_id: transaction-20261224-235141-001
+    receipt_path: operations/transactions/transaction-20261224-235141-001.yaml
+    revisions:
+      unit-job-python-interfaces-dispatch: 2
+    snapshot_before: sha256:8452ad3af894fe8ea5d827272dce2c012f43d8db71dc7bcafaf96d848e5dd6a3
+    snapshot_after: sha256:1729bc4586fe78ff517e5281d1fe377bbdaa2b9dfa5c7d959b2fadeb4a464acb
   reviewed-cf75d9b4b14e457da7bd3d268647213b:
     request_id: request-reviewed-609aec690b044cf48097bf7e4bd076ef
     capability: unit.plan.revise
@@ -5083,6 +5424,17 @@ entries:
       unit-m2-sad-l02: 12
     snapshot_before: sha256:76357f0c52423cc99cc0a4caeeb706990adbf46eaac810c580a0d98f4d040e46
     snapshot_after: sha256:9b10e63f4097c7203a22cf7ca69290ab75d25bda9d0dd0df1278bf192f62dc00
+  reviewed-d0eb09650d314235ade93a9e0ca5eb15:
+    request_id: request-reviewed-d57e322df75f44b69a8a7243a8e6ac69
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:494a903914a187b83441c8411f610d5759bf417bc9a29024550324f45ddfb98c
+    transaction_id: transaction-20261224-235111-001
+    receipt_path: operations/transactions/transaction-20261224-235111-001.yaml
+    revisions:
+      unit-job-python-everyday-data: 2
+    snapshot_before: sha256:d7a42de8a625ce7509d07737486091f6b8bb88d111ded7e76d1db07e624a272a
+    snapshot_after: sha256:3ea8e36b4405b0d28416e78288ed81ea720122c06cd3d0748edb56977a382088
   reviewed-d629c2487906430e85ff8a055dbce797:
     request_id: request-reviewed-d82d9f04c8744ef487f2dbb641e1cc91
     capability: unit.plan.revise
@@ -5174,6 +5526,17 @@ entries:
       file:operations/transactions/lineage.yaml: 1
     snapshot_before: sha256:a2cbc2f04b7acc3d7668312541839d5ef47b3583ae102a2298214e754e8c6f2c
     snapshot_after: sha256:a2cbc2f04b7acc3d7668312541839d5ef47b3583ae102a2298214e754e8c6f2c
+  reviewed-f021e899a7a84308947a3ea8f2a71b44:
+    request_id: request-reviewed-75e6c30a70954bc382cddc3faca3f187
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:f31c77a2f4d283e48b35404943f3f9bef3f1eaaacf8194c9858cee2ab4ea0a57
+    transaction_id: transaction-20261224-234839-001
+    receipt_path: operations/transactions/transaction-20261224-234839-001.yaml
+    revisions:
+      unit-aml-l08: 6
+    snapshot_before: sha256:d59e0d16505a6d1b95f67a26521b06e91961105ceba6c9d6c9e89a86396a20d4
+    snapshot_after: sha256:61ab28308d508a6dd137fc5bf3f1406630d1a7ef2514019e02f7d6beb5070c92
   reviewed-f0fc861f97804884a2d31868391612ae:
     request_id: request-reviewed-41948fc9968e44b1a571c758415492d8
     capability: unit.plan.revise
@@ -5220,6 +5583,17 @@ entries:
       note-bs-os-basics-reference: 1
     snapshot_before: sha256:969347251f408e4e01655b2831745a757e3395007a81db35e687d2661393b217
     snapshot_after: sha256:b7595091f3ff178d4a3bdc8d501df4b9b7a266bdc21ba739a39ee7426e50ded2
+  reviewed-fe9cb67d205048a7999b9595b44b8681:
+    request_id: request-reviewed-5c32a62db59d41dda8da173a996e76b0
+    capability: unit.plan.revise
+    channel: operator
+    intent_sha256: sha256:ef26077520d31d5dda1898f9129ea2534f95af7a1821c062d6366e5eae4b86bf
+    transaction_id: transaction-20261224-235225-001
+    receipt_path: operations/transactions/transaction-20261224-235225-001.yaml
+    revisions:
+      unit-job-python-names-mutation: 2
+    snapshot_before: sha256:97925c8764d03765d2102c7c62a388743ae34558a59ce30f6c3a069a8c8a788c
+    snapshot_after: sha256:4d20177b604e9cd91907f85df6d31ec303dd5cc7d15579fd35a071be8970d36c
   roadmap-url-fix-20261104:
     request_id: request-roadmap-url-fix-20261104-927e658b
     capability: unit.map.import

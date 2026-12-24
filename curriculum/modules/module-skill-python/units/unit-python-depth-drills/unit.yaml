@@ -134,36 +134,56 @@ knowledge_map:
     title: Stage 0 — Names, identity & mutation
     summary: Work Stage 0 (Names, identity & mutation) until its self-test needs no lookups; unlocks everything
       below it.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-1
     title: Stage 1 — Functions as first-class objects
     summary: Work Stage 1 (Functions as first-class objects) until its self-test needs no lookups; unlocks
       stages 2, 3 and 8.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-2
     title: Stage 2 — Scope & closures
     summary: Work Stage 2 (Scope & closures) until its self-test needs no lookups; unlocks stage 3.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-3
     title: Stage 3 — Decorators
     summary: Work Stage 3 (Decorators) until its self-test needs no lookups; unlocks stage 5.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-4
     title: Stage 4 — Classes as objects
     summary: Work Stage 4 (Classes as objects) until its self-test needs no lookups; unlocks stages 6
       and 8.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-5
     title: Stage 5 — Imports & registration
     summary: Work Stage 5 (Imports & registration) until its self-test needs no lookups; unlocks registry
       and plugin code.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-6
     title: Stage 6 — The data model & dunders
     summary: Work Stage 6 (The data model & dunders) until its self-test needs no lookups; unlocks stages
       7 and 8.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-7
     title: Stage 7 — Generators & iterators
     summary: Work Stage 7 (Generators & iterators) until its self-test needs no lookups; unlocks tree
       and graph traversal code.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-8
     title: Stage 8 — Interfaces & dispatch
     summary: Work Stage 8 (Interfaces & dispatch) until its self-test needs no lookups; unlocks design
       reviews.
+    concept_ids:
+    - concept-python
   - id: knowledge-python-depth-capstone
     title: Capstone — rebuild blind
     summary: 'Close the ladder: rebuild the capstone exercises without the guides open.'
+    concept_ids:
+    - concept-python

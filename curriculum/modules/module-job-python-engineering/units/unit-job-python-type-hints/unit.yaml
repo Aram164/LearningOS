@@ -4,9 +4,8 @@ module_id: module-job-python-engineering
 kind: topic
 title: Type hints
 order: 10
-scope: 'Read and write baseline-compatible annotations: built-in generics, unions,
-  Callable, Iterable, TypeVar, generic classes, forward references and Protocol. Hints
-  do not enforce values at runtime.'
+scope: 'Read and write baseline-compatible annotations: built-in generics, unions, Callable, Iterable,
+  TypeVar, generic classes, forward references and Protocol. Hints do not enforce values at runtime.'
 status: ready
 scope_sources:
 - source_id: source-fluent-python
@@ -21,12 +20,12 @@ artifacts: {}
 workspace_ids: []
 current_study_map: study-map-job-python-type-hints
 knowledge_map:
-  summary: 'Read and write baseline-compatible annotations: built-in generics, unions,
-    Callable, Iterable, TypeVar, generic classes, forward references and Protocol.
-    Hints do not enforce values at runtime.'
+  summary: 'Read and write baseline-compatible annotations: built-in generics, unions, Callable, Iterable,
+    TypeVar, generic classes, forward references and Protocol. Hints do not enforce values at runtime.'
   nodes:
   - id: knowledge-python-type-hints
     title: Type hints
-    summary: 'Read and write baseline-compatible annotations: built-in generics, unions,
-      Callable, Iterable, TypeVar, generic classes, forward references and Protocol.
-      Hints do not enforce values at runtime.'
+    summary: 'Read and write baseline-compatible annotations: built-in generics, unions, Callable, Iterable,
+      TypeVar, generic classes, forward references and Protocol. Hints do not enforce values at runtime.'
+    concept_ids:
+    - concept-python

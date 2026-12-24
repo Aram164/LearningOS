@@ -4,8 +4,8 @@ module_id: module-job-python-engineering
 kind: topic
 title: Classes and inheritance
 order: 5
-scope: Instances, class and instance attributes, bound methods, constructors, classmethod
-  and staticmethod, super, method resolution and composition versus inheritance.
+scope: Instances, class and instance attributes, bound methods, constructors, classmethod and staticmethod,
+  super, method resolution and composition versus inheritance.
 status: ready
 scope_sources:
 - source_id: source-fluent-python
@@ -20,12 +20,12 @@ artifacts: {}
 workspace_ids: []
 current_study_map: study-map-job-python-classes-inheritance
 knowledge_map:
-  summary: Instances, class and instance attributes, bound methods, constructors,
-    classmethod and staticmethod, super, method resolution and composition versus
-    inheritance.
+  summary: Instances, class and instance attributes, bound methods, constructors, classmethod and staticmethod,
+    super, method resolution and composition versus inheritance.
   nodes:
   - id: knowledge-python-classes-inheritance
     title: Classes and inheritance
-    summary: Instances, class and instance attributes, bound methods, constructors,
-      classmethod and staticmethod, super, method resolution and composition versus
-      inheritance.
+    summary: Instances, class and instance attributes, bound methods, constructors, classmethod and staticmethod,
+      super, method resolution and composition versus inheritance.
+    concept_ids:
+    - concept-python

@@ -63,3 +63,4 @@ knowledge_map:
     title: Optional former engineering and diagnostic path
     summary: Preserved former diagnostic, repair, optimizer, project and engineering activities; all deferred
       and outside the 16-topic reading path.
+    concept_ids: []

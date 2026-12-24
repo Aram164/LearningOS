@@ -18,24 +18,32 @@ knowledge_map:
     title: Linear classifiers and separability
     summary: Scores, thresholds, hyperplane boundaries, class overlap, and linearly separable versus nonseparable
       data.
+    concept_ids:
+    - concept-decision-boundary
   - id: knowledge-aml-l07-perceptron
     title: Perceptron learning
     summary: Sign activation, mistake-driven updates, primal form, convergence assumptions, and classifier
       behaviour.
     builds_on:
     - knowledge-aml-l07-linear-geometry
+    concept_ids:
+    - concept-perceptron
   - id: knowledge-aml-l07-dual
     title: Dual perceptron
     summary: Expressing weights as training-point combinations, Gram matrices, and predictions through
       dot products.
     builds_on:
     - knowledge-aml-l07-perceptron
+    concept_ids:
+    - concept-perceptron
   - id: knowledge-aml-l07-xor
     title: Boolean gates and the XOR wall
     summary: AND/OR realizations, the XOR contradiction, and the representational limit of one linear
       boundary.
     builds_on:
     - knowledge-aml-l07-linear-geometry
+    concept_ids:
+    - concept-xor-problem
   - id: knowledge-aml-l07-kernels
     title: Feature maps and kernel trick
     summary: Implicit high-dimensional mappings, valid kernels, polynomial kernels, and efficient dot-product
@@ -43,17 +51,23 @@ knowledge_map:
     builds_on:
     - knowledge-aml-l07-dual
     - knowledge-aml-l07-xor
+    concept_ids:
+    - concept-kernel-trick
   - id: knowledge-aml-l07-rbf
     title: RBF kernels and landmarks
     summary: Gaussian similarity, bandwidth effects, landmark features, nonlinear boundaries, and bias-variance
       behaviour.
     builds_on:
     - knowledge-aml-l07-kernels
+    concept_ids:
+    - concept-kernel-trick
   - id: knowledge-aml-l07-multiclass
     title: Multiclass classification
     summary: One-vs-rest scores, argmax prediction, and multiclass perceptron updates.
     builds_on:
     - knowledge-aml-l07-perceptron
+    concept_ids:
+    - concept-perceptron
 scope_sources:
 - source_id: source-aml-ss26-lectures
   authority: slides

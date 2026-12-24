@@ -17,36 +17,51 @@ knowledge_map:
     title: XOR and layered representation
     summary: Hidden units build intermediate features so multiple linear boundaries compose into a nonlinear
       classifier.
+    concept_ids:
+    - concept-xor-problem
+    - concept-neural-network
   - id: knowledge-aml-l08-forward
     title: Forward propagation and shapes
     summary: Layer equations, weights, biases, activations, batch dimensions, parameter counts, and the
       shared worked example.
     builds_on:
     - knowledge-aml-l08-xor-stacking
+    concept_ids:
+    - concept-neural-network
   - id: knowledge-aml-l08-activations
     title: Activations and expressiveness
     summary: Why stacked linear layers collapse, and how sigmoid, tanh, ReLU, and related nonlinearities
       change capacity.
     builds_on:
     - knowledge-aml-l08-forward
+    concept_ids:
+    - concept-activation-function
+    - concept-universal-approximation
   - id: knowledge-aml-l08-output
     title: Output layers by task
     summary: Identity outputs for regression, sigmoid for binary/multilabel prediction, and softmax for
       multiclass probabilities.
     builds_on:
     - knowledge-aml-l08-forward
+    concept_ids:
+    - concept-softmax
+    - concept-sigmoid
   - id: knowledge-aml-l08-softmax
     title: Softmax and multiclass scores
     summary: Normalized exponentials, differentiable argmax intuition, probability interpretation, and
       class prediction.
     builds_on:
     - knowledge-aml-l08-output
+    concept_ids:
+    - concept-softmax
   - id: knowledge-aml-l08-metrics
     title: Classification metrics
     summary: Confusion-matrix counts, accuracy, precision, recall, F1, and micro/macro/weighted multiclass
       averaging.
     builds_on:
     - knowledge-aml-l08-output
+    concept_ids:
+    - concept-classification-metrics
 scope_sources:
 - source_id: source-aml-ss26-lectures
   authority: slides

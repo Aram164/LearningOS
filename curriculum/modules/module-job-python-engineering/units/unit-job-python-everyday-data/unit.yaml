@@ -4,9 +4,8 @@ module_id: module-job-python-engineering
 kind: topic
 title: Everyday data structures and expressions
 order: 1
-scope: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys and
-  sets. Choose ordinary containers and read compact expressions without memorising
-  signatures.
+scope: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys and sets. Choose ordinary
+  containers and read compact expressions without memorising signatures.
 status: ready
 scope_sources:
 - source_id: source-fluent-python
@@ -21,12 +20,12 @@ artifacts: {}
 workspace_ids: []
 current_study_map: study-map-job-python-everyday-data
 knowledge_map:
-  summary: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys
-    and sets. Choose ordinary containers and read compact expressions without memorising
-    signatures.
+  summary: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys and sets. Choose ordinary
+    containers and read compact expressions without memorising signatures.
   nodes:
   - id: knowledge-python-everyday-data
     title: Everyday data structures and expressions
-    summary: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys
-      and sets. Choose ordinary containers and read compact expressions without memorising
-      signatures.
+    summary: Comprehensions, unpacking, slicing, sorting, dictionaries, missing keys and sets. Choose
+      ordinary containers and read compact expressions without memorising signatures.
+    concept_ids:
+    - concept-python

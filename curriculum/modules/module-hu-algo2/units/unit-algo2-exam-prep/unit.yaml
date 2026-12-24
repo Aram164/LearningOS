@@ -34,6 +34,10 @@ knowledge_map:
       and Dijkstra, complex roots of unity, determinants and orientation, and proof presentation out loud.
       Every item is named by a deck's own Erinnerung or Wiederholung slide, not inferred. Run as diagnostics
       first - most should pass and be skipped.
+    concept_ids:
+    - concept-binary-search-trees
+    - concept-hashing-chaining
+    - concept-graph-basics
   - id: knowledge-algo2-fast-multiplication
     title: T01 - Schnellere Multiplikation
     summary: Number representation and addition cost, the school method and its tight 3n^2 bound, the
@@ -41,6 +45,9 @@ knowledge_map:
       giving O(n^log2(3)). The decisive point is 3 versus 4 as the branching factor. Toom-k as Ausblick.
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-fast-multiplication
+    - concept-recurrences-master-theorem
   - id: knowledge-algo2-amortized-analysis
     title: T02 - Amortisierte Analyse
     summary: Aggregate analysis, the accounting method and the potential method, each carried through
@@ -49,6 +56,8 @@ knowledge_map:
       average-case. Load-bearing for two later topics.
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-amortized-analysis
   - id: knowledge-algo2-b-trees
     title: T03 - B-Bäume
     summary: Motivated entirely by secondary-storage access costs. Minimal degree t, the height bound
@@ -57,6 +66,8 @@ knowledge_map:
       invariant. B+ and B*.
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-b-trees
   - id: knowledge-algo2-fibonacci-heaps
     title: T04 - Fibonacci-Heaps
     summary: Lazy structure of unordered min-heap-ordered trees with a root list and marking. Potential
@@ -65,6 +76,9 @@ knowledge_map:
       >= F_{k+2} >= phi^k.
     builds_on:
     - knowledge-algo2-amortized-analysis
+    concept_ids:
+    - concept-fibonacci-heaps
+    - concept-adt-priority-queue
   - id: knowledge-algo2-splay-trees
     title: T05 - Splay-Bäume
     summary: Self-adjusting BSTs with no balance information. The splay operation with zig, zig-zig and
@@ -72,6 +86,8 @@ knowledge_map:
       the 3(r(t) - r(p)) + 1 lemma, and O(log n) amortized. Dynamic optimality remains open.
     builds_on:
     - knowledge-algo2-amortized-analysis
+    concept_ids:
+    - concept-splay-trees
   - id: knowledge-algo2-cuckoo-hashing
     title: T06 - Cuckoo Hashing
     summary: Two hash functions and two permitted positions, giving search and delete in worst-case O(1)
@@ -80,6 +96,8 @@ knowledge_map:
       expected O(1).
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-cuckoo-hashing
   - id: knowledge-algo2-shortest-paths
     title: T07 - Kürzeste Wege
     summary: What breaks with negative weights. Relaxation and optimal substructure, Bellman-Ford in Theta(nm)
@@ -88,6 +106,8 @@ knowledge_map:
       I.
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-shortest-paths
   - id: knowledge-algo2-maximum-flow
     title: T08 - Maximaler Fluss
     summary: Flow networks, why naive greedy fails, and the residual network whose backward edges restore
@@ -96,6 +116,8 @@ knowledge_map:
       to extract the cut. Variant reductions and Menger.
     builds_on:
     - knowledge-algo2-shortest-paths
+    concept_ids:
+    - concept-max-flow
   - id: knowledge-algo2-bipartite-matching
     title: T09 - Bipartites Matching
     summary: Maximal versus maximum, alternating and augmenting paths, and Berge's theorem with its vertex-disjoint
@@ -103,6 +125,8 @@ knowledge_map:
       O(m*sqrt(n)). Also solvable by reduction to maximum flow. General graphs need blossoms.
     builds_on:
     - knowledge-algo2-maximum-flow
+    concept_ids:
+    - concept-bipartite-matching
   - id: knowledge-algo2-stable-matching
     title: T10 - Stable Matching
     summary: A different problem from T09 - always perfect, optimizing stability against preferences rather
@@ -111,6 +135,8 @@ knowledge_map:
       every proposer and pessimal for every receiver.
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-stable-matching
   - id: knowledge-algo2-computational-geometry
     title: T11 - Algorithmische Geometrie
     summary: Orientation by the sign of a determinant, chosen to avoid division and trigonometry, and
@@ -119,6 +145,9 @@ knowledge_map:
       at O(n log n). Closest pair, where pre-sorting once turns O(n log^2 n) into O(n log n).
     builds_on:
     - knowledge-algo2-phase0
+    concept_ids:
+    - concept-computational-geometry
+    - concept-determinant-orientation
   - id: knowledge-algo2-fft
     title: T12 - Schnelle Fourier-Transformation
     summary: Polynomial representations and their differing operation costs, the recursive split p(x)
@@ -127,6 +156,9 @@ knowledge_map:
       of polynomials and integers - closing the question lecture 1 opened.
     builds_on:
     - knowledge-algo2-fast-multiplication
+    concept_ids:
+    - concept-fft
+    - concept-complex-roots-of-unity
   - id: knowledge-algo2-oral-delivery
     title: Oral delivery and exam transfer
     summary: Converting knowledge into a 30-minute viva - five-minute summaries per topic, follow-up question
@@ -141,6 +173,7 @@ knowledge_map:
     - knowledge-algo2-fibonacci-heaps
     - knowledge-algo2-splay-trees
     - knowledge-algo2-cuckoo-hashing
+    concept_ids: []
 scope_sources:
 - source_id: source-algo2-hu-materials
   authority: slides

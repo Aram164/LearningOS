@@ -609,19 +609,19 @@ revisions:
   study-map-python-depth-drills: 1
   study-map-python-intermediate-roadmap: 2
   study-map-python-oop-scope: 1
-  unit-algo2-exam-prep: 3
-  unit-aml-exam-prep: 10
-  unit-aml-l01: 6
-  unit-aml-l02: 7
-  unit-aml-l03: 7
-  unit-aml-l04: 6
-  unit-aml-l05: 6
-  unit-aml-l06: 6
-  unit-aml-l07: 6
-  unit-aml-l08: 5
-  unit-aml-l09: 7
-  unit-aml-l10: 8
-  unit-aml-l11: 7
+  unit-algo2-exam-prep: 4
+  unit-aml-exam-prep: 11
+  unit-aml-l01: 7
+  unit-aml-l02: 8
+  unit-aml-l03: 8
+  unit-aml-l04: 7
+  unit-aml-l05: 7
+  unit-aml-l06: 7
+  unit-aml-l07: 7
+  unit-aml-l08: 6
+  unit-aml-l09: 8
+  unit-aml-l10: 9
+  unit-aml-l11: 8
   unit-amls-l01: 1
   unit-amls-l02: 1
   unit-amls-l03: 1
@@ -641,7 +641,7 @@ revisions:
   unit-bs-processes: 3
   unit-icop-l01-linear-programming: 3
   unit-job-engineering-tools-fluency: 3
-  unit-job-git-fluency: 3
+  unit-job-git-fluency: 4
   unit-job-polars-aggregation-windows: 4
   unit-job-polars-backend-loop: 6
   unit-job-polars-capstone-transition: 4
@@ -653,23 +653,23 @@ revisions:
   unit-job-polars-pandas-fluency: 21
   unit-job-polars-schema-missing-types: 17
   unit-job-polars-selection-backend: 22
-  unit-job-python-classes-inheritance: 1
-  unit-job-python-dataclasses-properties: 1
-  unit-job-python-decorators-registration: 1
-  unit-job-python-engineering-fluency: 5
-  unit-job-python-errors-logging: 1
-  unit-job-python-everyday-data: 1
-  unit-job-python-functions-scope: 1
-  unit-job-python-interfaces-dispatch: 1
-  unit-job-python-iterators-with: 1
-  unit-job-python-modules-imports: 1
-  unit-job-python-names-mutation: 1
-  unit-job-python-newer-python: 1
-  unit-job-python-read-stratum: 1
-  unit-job-python-special-methods: 1
-  unit-job-python-testing: 1
-  unit-job-python-tooling: 1
-  unit-job-python-type-hints: 1
+  unit-job-python-classes-inheritance: 2
+  unit-job-python-dataclasses-properties: 2
+  unit-job-python-decorators-registration: 2
+  unit-job-python-engineering-fluency: 6
+  unit-job-python-errors-logging: 2
+  unit-job-python-everyday-data: 2
+  unit-job-python-functions-scope: 2
+  unit-job-python-interfaces-dispatch: 2
+  unit-job-python-iterators-with: 2
+  unit-job-python-modules-imports: 2
+  unit-job-python-names-mutation: 2
+  unit-job-python-newer-python: 2
+  unit-job-python-read-stratum: 2
+  unit-job-python-special-methods: 2
+  unit-job-python-testing: 2
+  unit-job-python-tooling: 2
+  unit-job-python-type-hints: 2
   unit-job-rust-engineering-fluency: 2
   unit-m2-analysis-ch01: 7
   unit-m2-analysis-ch02: 10
@@ -697,7 +697,7 @@ revisions:
   unit-m2-sad-l13: 13
   unit-m2-sad-l14: 17
   unit-m2-sad-l15: 18
-  unit-python-depth-drills: 1
-  unit-python-intermediate-roadmap: 2
-  unit-python-oop-scope: 1
+  unit-python-depth-drills: 2
+  unit-python-intermediate-roadmap: 3
+  unit-python-oop-scope: 2
   workspace-thesis-mle-medical: 4

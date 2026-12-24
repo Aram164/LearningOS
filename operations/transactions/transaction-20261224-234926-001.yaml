@@ -1,0 +1,41 @@
+schema_version: 2
+id: transaction-20261224-234926-001
+type: transaction-receipt
+status: committed
+capability: unit.plan.revise
+committed_at: '2026-12-24T23:49:26+01:00'
+snapshot_before: sha256:e6ce278f5fda247a4008528360264c217ff8f118a83a46541ac6e51c1390a453
+snapshot_after: sha256:9fcd54b48d2bbc70a84e1f94b1e31e9cab8c2b8bb39eada04435f4623f25b514
+expected_revisions:
+  unit-aml-l11: 7
+artifact_revisions:
+  unit-aml-l11:
+    before: 7
+    after: 8
+writes:
+- path: curriculum/modules/module-hu-aml/units/unit-aml-l11/unit.yaml
+  sha256_before: d53f27b0752f8e11d330d3fc57298d3177f43a48d9f39e4d42bbc66f67e8d3a5
+  sha256_after: 8e9586adcfdf8a3e4e52b6af06c434be54b53a0936fe74efc775600a61630fb5
+  created: false
+metadata:
+  data_roots_sha256: sha256:8fbc6b16c51ac7b7b28fe1171181cdd504dff910ae4d4da4f84c464f423c4087
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: unit.plan.revise
+    declared_writes:
+    - curriculum/modules/**
+    - work/active/**
+    - sources/sources.yaml
+    - sources/registry/**
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-reviewed-d3797ce35e134b539391f549ca139591
+  idempotency_key: reviewed-43ae0d3f7d6d4a86beadb7f89eaf6e17
+  intent_sha256: sha256:9b0af2f47716d2fcbebc12cfe5f1b26641e68ffa9ad954d919d9edd7f6108a90
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:9b0af2f47716d2fcbebc12cfe5f1b26641e68ffa9ad954d919d9edd7f6108a90

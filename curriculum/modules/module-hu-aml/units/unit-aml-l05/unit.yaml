@@ -16,32 +16,47 @@ knowledge_map:
     title: Binary classification problem
     summary: Positive/negative classes, discrete outputs, and why ordinary linear regression plus a threshold
       is unstable.
+    concept_ids:
+    - concept-logistic-regression
   - id: knowledge-aml-l05-boundary
     title: Linear decision boundary
     summary: The separator w·x=0, score signs, threshold geometry, and basis expansion for curved boundaries.
     builds_on:
     - knowledge-aml-l05-classification
+    concept_ids:
+    - concept-decision-boundary
   - id: knowledge-aml-l05-sigmoid
     title: Sigmoid, probability, and log-odds
     summary: Squashing linear scores to [0,1], probabilistic interpretation, thresholds, odds, and logits.
     builds_on:
     - knowledge-aml-l05-boundary
+    concept_ids:
+    - concept-sigmoid
+    - concept-logistic-regression
   - id: knowledge-aml-l05-likelihood
     title: Bernoulli likelihood
     summary: Probability of observed labels, products over examples, log-likelihood, and maximum-likelihood
       estimation.
     builds_on:
     - knowledge-aml-l05-sigmoid
+    concept_ids:
+    - concept-maximum-likelihood
+    - concept-logistic-regression
   - id: knowledge-aml-l05-cross-entropy
     title: Cross-entropy loss
     summary: Negative log-likelihood, the combined binary loss, why MSE is unsuitable here, and vectorization.
     builds_on:
     - knowledge-aml-l05-likelihood
+    concept_ids:
+    - concept-cross-entropy
   - id: knowledge-aml-l05-gradient
     title: Gradient and optimization handoff
     summary: dL/dw = Xᵀ(σ(Xw)-y)/m, convexity, no closed form, and the bridge to gradient descent.
     builds_on:
     - knowledge-aml-l05-cross-entropy
+    concept_ids:
+    - concept-logistic-regression
+    - concept-gradient-descent
 scope_sources:
 - source_id: source-aml-ss26-lectures
   authority: slides

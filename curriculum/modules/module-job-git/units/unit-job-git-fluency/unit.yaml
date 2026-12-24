@@ -496,64 +496,96 @@ knowledge_map:
     title: Snapshots, objects, the commit DAG, and refs
     summary: Predict and control Snapshots, objects, the commit DAG, and refs in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-02
     title: 'The state triangle: working tree, index, and HEAD'
     summary: 'Predict and control The state triangle: working tree, index, and HEAD in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.'
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-03
     title: Intentional staging and atomic commits
     summary: Predict and control Intentional staging and atomic commits in a disposable repository, explain
       every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-04
     title: Branches, HEAD, revision syntax, and detached work
     summary: Predict and control Branches, HEAD, revision syntax, and detached work in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-05
     title: Merge bases, three-way merges, and conflicts
     summary: Predict and control Merge bases, three-way merges, and conflicts in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-06
     title: Rebase and deliberate history editing
     summary: Predict and control Rebase and deliberate history editing in a disposable repository, explain
       every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-07
     title: 'Undo and recovery: restore, reset, revert, and reflog'
     summary: 'Predict and control Undo and recovery: restore, reset, revert, and reflog in a disposable
       repository, explain every state transition, and prove the result with inspection or recovery evidence.'
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-08
     title: Stash and honest work-in-progress management
     summary: Predict and control Stash and honest work-in-progress management in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-09
     title: Remotes, remote-tracking refs, fetch, and upstreams
     summary: Predict and control Remotes, remote-tracking refs, fetch, and upstreams in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-10
     title: Pull, push, divergence, and force-with-lease
     summary: Predict and control Pull, push, divergence, and force-with-lease in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-11
     title: Pull requests, forks, and reviewable contribution flow
     summary: Predict and control Pull requests, forks, and reviewable contribution flow in a disposable
       repository, explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-12
     title: 'Selective history: cherry-pick, tags, and releases'
     summary: 'Predict and control Selective history: cherry-pick, tags, and releases in a disposable repository,
       explain every state transition, and prove the result with inspection or recovery evidence.'
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-13
     title: 'History archaeology: log, show, blame, search, and bisect'
     summary: 'Predict and control History archaeology: log, show, blame, search, and bisect in a disposable
       repository, explain every state transition, and prove the result with inspection or recovery evidence.'
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-14
     title: 'Repository hygiene: ignore rules, attributes, config, hooks, and secrets'
     summary: 'Predict and control Repository hygiene: ignore rules, attributes, config, hooks, and secrets
       in a disposable repository, explain every state transition, and prove the result with inspection
       or recovery evidence.'
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-15
     title: Worktrees, parallel tickets, and advanced repository layouts
     summary: Predict and control Worktrees, parallel tickets, and advanced repository layouts in a disposable
       repository, explain every state transition, and prove the result with inspection or recovery evidence.
+    concept_ids:
+    - concept-git
   - id: knowledge-job-git-stage-16
     title: 'Capstone: two clones, one feature, one failure, full recovery'
     summary: 'Predict and control Capstone: two clones, one feature, one failure, full recovery in a disposable
       repository, explain every state transition, and prove the result with inspection or recovery evidence.'
+    concept_ids:
+    - concept-git

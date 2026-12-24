@@ -1,0 +1,41 @@
+schema_version: 2
+id: transaction-20261224-235338-001
+type: transaction-receipt
+status: committed
+capability: unit.plan.revise
+committed_at: '2026-12-24T23:53:38+01:00'
+snapshot_before: sha256:2274846fa139496c60cc66820dfa303e05d7925f2807c68df3c7c19d69f9ea67
+snapshot_after: sha256:e7ef160a8f71372c02d62538b0a289ef35c31d56ad04fadef4d38be35acb48db
+expected_revisions:
+  unit-job-python-tooling: 1
+artifact_revisions:
+  unit-job-python-tooling:
+    before: 1
+    after: 2
+writes:
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-tooling/unit.yaml
+  sha256_before: 4d13877daa54f4be97b4f1c3c6873f4427463e22393769bfcb95820e5a5048eb
+  sha256_after: 59207c0c6a9779e4a68cc420e3424626b9f776ea73b803e0d27183bbb48bf2ea
+  created: false
+metadata:
+  data_roots_sha256: sha256:034831a9f07baff0d37c451becc1d678adaacdf3b6cc5b84ae4113a4a40b0081
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: unit.plan.revise
+    declared_writes:
+    - curriculum/modules/**
+    - work/active/**
+    - sources/sources.yaml
+    - sources/registry/**
+    - operations/transactions/lineage.yaml
+request:
+  channel: operator
+  request_id: request-reviewed-95ae9fbcebcb4462a12ef137ae3ff230
+  idempotency_key: reviewed-7015f06165dc48deb3af99bf6537919e
+  intent_sha256: sha256:5237d86fecabfc12eac2c5950aca19e6aa1199f0af85e3e14b0f68fe0fde8cd3
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:5237d86fecabfc12eac2c5950aca19e6aa1199f0af85e3e14b0f68fe0fde8cd3
