@@ -207,6 +207,7 @@ def _study_repo(mini_repo: Path, *, permission: str = "active") -> tuple[Path, s
 def _seal_and_submit(
     root: Path, payload: dict, key: str, *, channel: str = "codex",
     ingress: str = "study-chat", tmp_path: Path | None = None,
+    capability: str = "study.save",
 ) -> tuple[int, str, str]:
     work = tmp_path or Path(tempfile.mkdtemp(prefix="study-save-"))
     work.mkdir(parents=True, exist_ok=True)
@@ -215,7 +216,7 @@ def _seal_and_submit(
     record = work / f"{key}-record.json"
     base = [
         "--root", str(root),
-        "--capability", "study.save", "--payload", f"@{payload_path}",
+        "--capability", capability, "--payload", f"@{payload_path}",
         "--key", key, "--channel", channel,
         "--approval-kind", "operator-approval", "--guards", "auto",
         "--check-out", str(record),
@@ -242,7 +243,7 @@ def _seal_and_submit(
     if first.returncode != 0:
         return first.returncode, first.stdout, first.stderr
     second = run_tool("seal", [
-        "--root", str(root), "--capability", "study.save", "--key", key,
+        "--root", str(root), "--capability", capability, "--key", key,
         "--channel", channel, "--approval-kind", "operator-approval",
         "--guards-from", str(record), "--submit",
     ])

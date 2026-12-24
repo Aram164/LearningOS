@@ -1,0 +1,21 @@
+{
+  "canonical_changed": {},
+  "exit": 0,
+  "idempotency_changed": {},
+  "outcome": "ok",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "",
+  "stdout": "{\"schema_version\":1,\"runs\":[],\"total_runs\":0,\"older_count\":0,\"older_before\":null,\"paragraph\":\"Taking back a run withdraws everything the run added, in all its saves. Nothing is deleted; every ID still opens. What Aram kept, solved, changed or removed stays exactly as he left it. A note does not hold its record: the record goes, the note stays and says so. The mark \\\"understood\\\" belongs to the idea and stays. What other runs and curating did stays. What Aram removed may not be filed again by an agent; what was taken back may. A connection whose two ends open the same idea after a merge is hidden, not changed. Taking back is a save of its own and can itself be taken back.\",\"next\":\"study.take-back in \\\"proposal\\\", with a run or with single IDs\",\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\"}\n",
+  "stdout_json": {
+    "next": "study.take-back in \"proposal\", with a run or with single IDs",
+    "older_before": null,
+    "older_count": 0,
+    "paragraph": "Taking back a run withdraws everything the run added, in all its saves. Nothing is deleted; every ID still opens. What Aram kept, solved, changed or removed stays exactly as he left it. A note does not hold its record: the record goes, the note stays and says so. The mark \"understood\" belongs to the idea and stays. What other runs and curating did stays. What Aram removed may not be filed again by an agent; what was taken back may. A connection whose two ends open the same idea after a merge is hidden, not changed. Taking back is a save of its own and can itself be taken back.",
+    "runs": [],
+    "schema_version": 1,
+    "snapshot_id": "<FIXTURE_SNAPSHOT>",
+    "total_runs": 0
+  }
+}

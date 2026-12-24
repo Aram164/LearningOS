@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capabilities/study.take-back.schema.json",
+  "title": "payload for capability study.take-back",
+  "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {
+    "ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "single kept item IDs instead of a run"
+    },
+    "rejected": {
+      "type": "boolean",
+      "description": "throw the item out for good (blocks the pair/pages/text)"
+    },
+    "restore": {
+      "type": "boolean",
+      "description": "bring back what a take-back or rejection withdrew"
+    },
+    "run": {
+      "type": "string",
+      "description": "run identity (run-YYYYMMDD-xxxxxxxx) whose kept items are taken back, rejected or brought back"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "run identity for this take-back receipt (made by the chat program per message; Core makes one when omitted)"
+    }
+  }
+}

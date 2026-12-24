@@ -116,6 +116,8 @@ _SUBCOMMAND_ORDER = (
     "runtime-session",
     "study-sequence",
     "study-save",
+    "study-take-back",
+    "study-kept",
     "observation-append",
     "stage-result",
     "ability-observation-append",

@@ -270,6 +270,7 @@
    "tests/test_source_topics_revise.py",
    "tests/test_study_map_obligation.py",
    "tests/test_study_save.py",
+   "tests/test_study_take_back.py",
    "tests/test_synthesis_analysis_refs.py",
    "tests/test_tree_contract.py",
    "tests/test_ui_gateway_recovery.py",

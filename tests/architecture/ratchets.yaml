@@ -135,7 +135,11 @@ checks:
     count: 1
     since: approved
     approved_by: 'Aram 2026-10-08: i approve you decide the best course of action'
-  A13-request-schemas: []
+  A13-request-schemas:
+  - signature: study.take-back::*::success
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A5-suggestions:
   - signature: cli.ui-capability::*
     count: 1

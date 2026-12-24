@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -1424,3 +1424,661 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             metadata=metadata,
         ),
     )
+
+
+# ------------------------------------------------------ take-back and kept list
+
+
+def _receipt_documents(root: Path) -> list[dict[str, object]]:
+    from learning_os.store.receipt_chain import committed_receipts, load_receipts
+
+    loaded, _malformed = load_receipts(root)
+    committed, _skipped = committed_receipts(loaded)
+    return [dict(row) for row in committed]
+
+
+def _receipt_meta(receipt: Mapping[str, object]) -> dict[str, object]:
+    raw = receipt.get("metadata")
+    return cast(dict[str, object], raw) if isinstance(raw, dict) else {}
+
+
+def _receipt_run(receipt: Mapping[str, object]) -> dict[str, object] | None:
+    raw = _receipt_meta(receipt).get("run")
+    return cast(dict[str, object], raw) if isinstance(raw, dict) else None
+
+
+def _receipt_run_items(receipt: Mapping[str, object]) -> list[dict[str, object]]:
+    run = _receipt_run(receipt)
+    items = run.get("items") if run else None
+    if not isinstance(items, list):
+        return []
+    return [cast(dict[str, object], item) for item in items if isinstance(item, dict)]
+
+
+def _receipt_ids(receipt: Mapping[str, object]) -> set[str]:
+    meta = _receipt_meta(receipt)
+    out: set[str] = set()
+    for key in ("created_ids", "updated_ids"):
+        value = meta.get(key)
+        if isinstance(value, list):
+            out.update(str(item) for item in value)
+    for item in _receipt_run_items(receipt):
+        if isinstance(item.get("id"), str):
+            out.add(str(item["id"]))
+    return out
+
+
+def _connection_fingerprint(row: Mapping[str, object]) -> str:
+    return hashlib.sha256(
+        json.dumps(dict(row), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _find_connection(
+    root: Path, name: str,
+) -> tuple[dict[Path, RelationRegistry], Path, int, dict[str, object]] | None:
+    parts = name.split(".")
+    if len(parts) != 3:
+        return None
+    from_id, kind, to_id = parts
+    registries = _relation_registries(root)
+    for path, data in registries.items():
+        for index, row in enumerate(data["relations"]):
+            if (
+                row.get("from") == from_id
+                and row.get("type") == kind
+                and row.get("to") == to_id
+            ):
+                return registries, path, index, row
+    return None
+
+
+def _local_day_time(iso: str) -> tuple[str, str]:
+    try:
+        moment = _dt.datetime.fromisoformat(iso).astimezone()
+    except ValueError:
+        return iso[:10], ""
+    return note_form.day(moment.date().isoformat()), moment.strftime("%H:%M")
+
+
+def _note_file_sha(note: Note) -> str | None:
+    try:
+        return hashlib.sha256(note.path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _receipt_writes_path(receipt: Mapping[str, object], relative: str) -> bool:
+    writes = receipt.get("writes")
+    if not isinstance(writes, list):
+        return False
+    return any(
+        isinstance(row, dict) and row.get("path") == relative for row in writes
+    )
+
+
+def _later_change(
+    receipts: Sequence[dict[str, object]], source_receipt: Mapping[str, object],
+    item_id: str, note_relative: str | None,
+) -> str | None:
+    source_id = str(source_receipt.get("id", ""))
+    later: str | None = None
+    for receipt in receipts:
+        if str(receipt.get("id", "")) <= source_id:
+            continue
+        if item_id in _receipt_ids(receipt) or (
+            note_relative is not None and _receipt_writes_path(receipt, note_relative)
+        ):
+            committed = receipt.get("committed_at")
+            if isinstance(committed, str):
+                later = committed
+    return later
+
+
+def _exercise_solved(root: Path, repo: Repo, note: Note) -> bool:
+    if note.meta.get("role") != "exercise-bank":
+        return False
+    try:
+        from learning_os.domain.practice import extract_items
+        from learning_os.store.practice import CHECKED_STATUSES, load_sidecar
+
+        extracted = extract_items(note.id, note.meta.get("role"), note.body or "")
+        if not extracted.items:
+            return False
+        sidecar = load_sidecar(root)
+        item_ids = {item.item_id for item in extracted.items}
+        return any(
+            row.get("item_id") in item_ids and row.get("status") in CHECKED_STATUSES
+            for row in sidecar.get("items", [])
+        )
+    except Exception:
+        return False
+
+
+def _item_state_for_save(
+    root: Path, repo: Repo, receipts: Sequence[dict[str, object]],
+    source_receipt: Mapping[str, object], item_id: str, fingerprint: object,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Return (current descriptor, stay reason) for one saved item."""
+    if item_id.startswith("note-"):
+        note = repo.notes.get(item_id)
+        if note is None:
+            return None, {"id": item_id, "reason": "the note is missing"}
+        relative = note.path.relative_to(root).as_posix()
+        current = _note_file_sha(note)
+        if current != fingerprint:
+            try:
+                changed = _dt.date.fromtimestamp(note.path.stat().st_mtime).isoformat()
+            except OSError:
+                changed = observations.today().isoformat()
+            return {"kind": "note", "note": note, "relative": relative}, {
+                "id": item_id, "reason": "changed", "date": changed,
+                "title": str(note.meta.get("title") or item_id),
+            }
+        later = _later_change(receipts, source_receipt, item_id, relative)
+        if later is not None:
+            return {"kind": "note", "note": note, "relative": relative}, {
+                "id": item_id, "reason": "changed", "date": later[:10],
+                "title": str(note.meta.get("title") or item_id),
+            }
+        if _exercise_solved(root, repo, note):
+            return {"kind": "note", "note": note, "relative": relative}, {
+                "id": item_id, "reason": "solved", "date": None,
+            }
+        return {"kind": "note", "note": note, "relative": relative}, None
+    found = _find_connection(root, item_id)
+    if found is None:
+        parts = item_id.split(".")
+        if len(parts) == 3:
+            from_id, _kind, to_id = parts
+            candidates = []
+            for candidate_path, data in _relation_registries(root).items():
+                for candidate_index, candidate in enumerate(data["relations"]):
+                    if candidate.get("from") == from_id and candidate.get("to") == to_id:
+                        candidates.append((candidate_path, candidate_index, candidate))
+            if len(candidates) == 1:
+                candidate_path, candidate_index, candidate = candidates[0]
+                later = _later_change(receipts, source_receipt, item_id, None)
+                try:
+                    changed = _dt.date.fromtimestamp(candidate_path.stat().st_mtime).isoformat()
+                except OSError:
+                    changed = observations.today().isoformat()
+                return None, {
+                    "id": item_id, "reason": "changed",
+                    "date": later[:10] if later else changed,
+                }
+        return None, {"id": item_id, "reason": "the connection is missing"}
+    _registries, path, _index, row = found
+    if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
+        return {"kind": "connection", "path": path, "row": row}, {
+            "id": item_id, "reason": "guess", "date": None,
+        }
+    if _connection_fingerprint(row) != fingerprint:
+        later = _later_change(receipts, source_receipt, item_id, None)
+        try:
+            changed = _dt.date.fromtimestamp(path.stat().st_mtime).isoformat()
+        except OSError:
+            changed = observations.today().isoformat()
+        return {"kind": "connection", "path": path, "row": row}, {
+            "id": item_id, "reason": "changed", "date": later[:10] if later else changed,
+        }
+    later = _later_change(receipts, source_receipt, item_id, None)
+    if later is not None:
+        return {"kind": "connection", "path": path, "row": row}, {
+            "id": item_id, "reason": "changed", "date": later[:10],
+        }
+    return {"kind": "connection", "path": path, "row": row}, None
+
+
+def _write_note_state(root: Path, note: Note, *, state: str, semantic_review: str) -> bytes:
+    from learning_os.app.handlers._shared import rewrite_frontmatter
+    from learning_os.store.loader import parse_frontmatter
+
+    original = note.path.read_bytes()
+    meta, _body = parse_frontmatter(original.decode("utf-8"), note.path)
+    meta["state"] = state
+    meta["semantic_review"] = semantic_review
+    return rewrite_frontmatter(meta, original)
+
+
+def _relation_write(path: Path, registry: RelationRegistry) -> str:
+    return yaml.safe_dump(registry, sort_keys=False, allow_unicode=True)
+
+
+def _takeback_targets(
+    root: Path, req: dict[str, object], receipts: Sequence[dict[str, object]],
+) -> tuple[list[tuple[str, object, Mapping[str, object]]], bool]:
+    """Resolve the run or IDs into (item id, fingerprint, source receipt)."""
+    run_value = req.get("run")
+    ids_value = req.get("ids")
+    if (run_value is None) == (ids_value is None):
+        raise _refusal(
+            "study.take-back needs a run or single item IDs; it is not a listing.",
+            "study.take-back.bad-target",
+        )
+    if run_value is not None:
+        if not isinstance(run_value, str) or not _RUN_RE.fullmatch(run_value):
+            raise _refusal("the run id must look like run-YYYYMMDD-xxxxxxxx.", "study.take-back.bad-run")
+        matching = [
+            receipt for receipt in receipts
+            if (_receipt_run(receipt) or {}).get("id") == run_value
+        ]
+        if not matching:
+            raise _refusal(f'no kept run has the ID "{run_value}".', "study.take-back.unknown-run")
+        is_takeback_run = any(receipt.get("capability") == "study.take-back" for receipt in matching)
+        targets: list[tuple[str, object, Mapping[str, object]]] = []
+        seen: set[str] = set()
+        for receipt in matching:
+            for item in _receipt_run_items(receipt):
+                item_id = item.get("id")
+                if not isinstance(item_id, str) or item_id in seen:
+                    continue
+                seen.add(item_id)
+                targets.append((item_id, item.get("sha256"), receipt))
+        return targets, is_takeback_run
+    if not isinstance(ids_value, list) or not ids_value or any(
+        not isinstance(item, str) or not item.strip() for item in ids_value
+    ):
+        raise _refusal("ids must be a non-empty list of item IDs.", "study.take-back.bad-ids")
+    targets = []
+    for raw_id in ids_value:
+        item_id = raw_id.strip()
+        matches: list[tuple[str, object, Mapping[str, object]]] = []
+        for receipt in reversed(receipts):
+            for item in _receipt_run_items(receipt):
+                if item.get("id") == item_id:
+                    matches.append((item_id, item.get("sha256"), receipt))
+                    break
+            if matches:
+                break
+        if not matches:
+            raise _refusal(f'no kept item has the ID "{item_id}".', "study.take-back.unknown-item")
+        targets.append(matches[0])
+    return targets, False
+
+
+def _takeback_action_name(req: dict[str, object], target_is_takeback: bool) -> str:
+    rejected = req.get("rejected") is True
+    restore = req.get("restore") is True
+    if rejected and restore:
+        raise _refusal("choose either rejected or restore, not both.", "study.take-back.bad-action")
+    if restore or target_is_takeback:
+        return "restore"
+    if rejected:
+        return "reject"
+    return "take-back"
+
+
+@register("study.take-back", kind="command", effects=OperationEffects.CANONICAL_WRITE)
+def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Take back, reject or bring back saved study items in one transaction."""
+    root = ctx.root
+    request = current_gateway_request()
+    metadata: dict[str, object] = {}
+    if request is not None and request.ingress == INGRESS_STUDY_CHAT:
+        _delegation, digest = study_delegation(root)
+        metadata["delegation_sha256"] = digest
+    else:
+        if request is not None and request.ingress != INGRESS_CLI:
+            raise _refusal(
+                "study.take-back is only open to the study chat. In a work session use "
+                "note.revise or concept.relations.change.",
+                "study.take-back.wrong-entrance",
+            )
+        if request is not None and request.channel != "codex":
+            raise _refusal(
+                "study.take-back is only open to the study chat. In a work session use "
+                "note.revise or concept.relations.change.",
+                "study.take-back.wrong-entrance",
+            )
+    receipts = _receipt_documents(root)
+    targets, target_is_takeback = _takeback_targets(root, req, receipts)
+    action = _takeback_action_name(req, target_is_takeback)
+    repo = ctx.repo()
+    writes: dict[Path, bytes | str] = {}
+    changed: list[str] = []
+    stay_list: list[dict[str, object]] = []
+    run_items: list[dict[str, str]] = []
+    relation_registries: dict[Path, RelationRegistry] | None = None
+    touched_relation_files: set[Path] = set()
+    note_results: list[dict[str, object]] = []
+
+    for item_id, fingerprint, source_receipt in targets:
+        if action == "restore":
+            takers = [
+                receipt for receipt in receipts
+                if receipt.get("capability") == "study.take-back"
+                and item_id in _receipt_ids(receipt)
+            ]
+            if not takers:
+                stay_list.append({"id": item_id, "reason": "not taken back", "date": None})
+                continue
+            taker = takers[-1]
+            taker_fp = next(
+                (item.get("sha256") for item in _receipt_run_items(taker) if item.get("id") == item_id),
+                None,
+            )
+            if item_id.startswith("note-"):
+                note = repo.notes.get(item_id)
+                if note is None:
+                    stay_list.append({"id": item_id, "reason": "missing", "date": None})
+                    continue
+                relative = note.path.relative_to(root).as_posix()
+                current = _note_file_sha(note)
+                later = _later_change(receipts, taker, item_id, relative)
+                if taker_fp is None or current != taker_fp or later is not None:
+                    date = later[:10] if later else _dt.date.fromtimestamp(note.path.stat().st_mtime).isoformat()
+                    stay_list.append({"id": item_id, "reason": "changed", "date": date})
+                    continue
+                content = _write_note_state(root, note, state="rough", semantic_review="unreviewed")
+                writes[note.path] = content
+                changed.append(item_id)
+                run_items.append({"id": item_id, "sha256": hashlib.sha256(content).hexdigest()})
+                note_results.append({"id": item_id, "title": note.meta.get("title", item_id)})
+            else:
+                found = _find_connection(root, item_id)
+                if found is None:
+                    stay_list.append({"id": item_id, "reason": "missing", "date": None})
+                    continue
+                registries, path, index, row = found
+                if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
+                    stay_list.append({"id": item_id, "reason": "guess", "date": None})
+                    continue
+                later = _later_change(receipts, taker, item_id, None)
+                current_fp = _connection_fingerprint(row)
+                if taker_fp is None or current_fp != taker_fp or later is not None:
+                    date = later[:10] if later else _dt.date.fromtimestamp(path.stat().st_mtime).isoformat()
+                    stay_list.append({"id": item_id, "reason": "changed", "date": date})
+                    continue
+                restored = {
+                    key: value for key, value in row.items()
+                    if key not in ("status", "status_reason")
+                }
+                if relation_registries is None:
+                    relation_registries = registries
+                registries[path]["relations"][index] = restored
+                touched_relation_files.add(path)
+                changed.append(item_id)
+                run_items.append({"id": item_id, "sha256": _connection_fingerprint(restored)})
+            continue
+
+        descriptor, stay = _item_state_for_save(
+            root, repo, receipts, source_receipt, item_id, fingerprint,
+        )
+        if stay is not None:
+            stay_list.append(stay)
+            continue
+        if descriptor is None:
+            continue
+        if descriptor["kind"] == "note":
+            note = cast(Note, descriptor["note"])
+            content = _write_note_state(
+                root, note,
+                state="deprecated",
+                semantic_review="user-reviewed" if action == "reject" else str(
+                    note.meta.get("semantic_review") or "unreviewed"
+                ),
+            )
+            writes[note.path] = content
+            changed.append(item_id)
+            run_items.append({"id": item_id, "sha256": hashlib.sha256(content).hexdigest()})
+            note_results.append({"id": item_id, "title": note.meta.get("title", item_id)})
+        else:
+            path = cast(Path, descriptor["path"])
+            row = cast(dict[str, object], descriptor["row"])
+            if relation_registries is None:
+                relation_registries = _relation_registries(root)
+            for index, existing in enumerate(relation_registries[path]["relations"]):
+                if (
+                    existing.get("from") == row.get("from")
+                    and existing.get("type") == row.get("type")
+                    and existing.get("to") == row.get("to")
+                ):
+                    new_row = dict(row)
+                    if action == "reject":
+                        new_row["status"] = "vetoed"
+                        new_row["status_reason"] = "rejected by Aram"
+                    else:
+                        new_row["status"] = "retracted"
+                        new_row["status_reason"] = "taken back"
+                    relation_registries[path]["relations"][index] = new_row
+                    touched_relation_files.add(path)
+                    changed.append(item_id)
+                    run_items.append({"id": item_id, "sha256": _connection_fingerprint(new_row)})
+                    break
+
+    if relation_registries is not None:
+        for path in touched_relation_files:
+            writes[path] = _relation_write(path, relation_registries[path])
+    if not writes:
+        raise _refusal("nothing to take back: every item stays.", "study.take-back.nothing")
+    run_id_raw = req.get("run_id")
+    if run_id_raw is None:
+        run_id = f"run-{observations.today().strftime('%Y%m%d')}-{secrets.token_hex(4)}"
+    elif isinstance(run_id_raw, str) and _RUN_RE.fullmatch(run_id_raw):
+        run_id = run_id_raw
+    else:
+        raise _refusal("run_id must look like run-YYYYMMDD-xxxxxxxx.", "study.take-back.bad-run-id")
+    metadata["run"] = {"id": run_id, "items": run_items}
+    metadata["created_ids"] = []
+    metadata["updated_ids"] = sorted(set(changed))
+    try:
+        expected_revisions = parse_expected_revisions(
+            cast(Sequence[str] | None, req.get("expected_revision"))
+        )
+    except ValueError as exc:
+        raise _refusal(str(exc), "study.take-back.bad-expected-revision") from exc
+    artifact_ids: list[str] = []
+    if request is not None:
+        artifact_ids.append(request_artifact_id("study.take-back", request.idempotency_key))
+    else:
+        artifact_ids.append("study:take-back")
+    if touched_relation_files:
+        artifact_ids.append(RELATION_ARTIFACT)
+    return Result(
+        {
+            "ok": True,
+            "run_id": run_id,
+            "action": action,
+            "changed_ids": sorted(set(changed)),
+            "stays": stay_list,
+            "notes": note_results,
+        },
+        proposal=TransactionProposal(
+            capability="study.take-back",
+            writes=writes,
+            artifact_ids=artifact_ids,
+            expected_revisions=expected_revisions,
+            metadata=metadata,
+        ),
+    )
+
+
+_KEPT_PARAGRAPH = (
+    "Taking back a run withdraws everything the run added, in all its saves. Nothing is deleted; "
+    "every ID still opens. What Aram kept, solved, changed or removed stays exactly as he left it. "
+    "A note does not hold its record: the record goes, the note stays and says so. The mark "
+    "\"understood\" belongs to the idea and stays. What other runs and curating did stays. What Aram "
+    "removed may not be filed again by an agent; what was taken back may. A connection whose two "
+    "ends open the same idea after a merge is hidden, not changed. Taking back is a save of its own "
+    "and can itself be taken back."
+)
+
+
+def _kept_label(repo: Repo, item_id: str) -> dict[str, object]:
+    if item_id.startswith("note-"):
+        note = repo.notes.get(item_id)
+        if note is not None:
+            kind = "exercise" if note.meta.get("role") == "exercise-bank" else "explanation"
+            topic = ""
+            binding = note.meta.get("material_analysis")
+            if isinstance(binding, dict):
+                anchors = binding.get("anchors")
+                if isinstance(anchors, list) and anchors and isinstance(anchors[0], dict):
+                    topic = str(anchors[0].get("topic") or "")
+            if not topic and isinstance(note.meta.get("concepts"), list) and note.meta["concepts"]:
+                topic = str(note.meta["concepts"][0])
+            topic_label = names(repo.concepts[topic])[0] if topic in repo.concepts else topic
+            return {
+                "id": item_id, "type": kind, "title": str(note.meta.get("title") or item_id),
+                "topic": topic_label,
+            }
+        return {"id": item_id, "type": "explanation", "title": item_id, "topic": ""}
+    parts = item_id.split(".")
+    if len(parts) == 3:
+        from_id, kind, to_id = parts
+        from_label = names(repo.concepts[from_id])[0] if from_id in repo.concepts else from_id
+        to_label = names(repo.concepts[to_id])[0] if to_id in repo.concepts else to_id
+        phrase = {"requires": "needs", "builds-on": "builds on", "derives": "gives",
+                  "generalizes": "general case of", "applies-in": "used in",
+                  "motivates": "leads to", "contrasts-with": "not the same as"}.get(kind, kind)
+        return {
+            "id": item_id, "type": "connection",
+            "title": f"{from_label} {phrase} {to_label}", "topic": "",
+        }
+    return {"id": item_id, "type": "connection", "title": item_id, "topic": ""}
+
+
+def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dict[str, object]:
+    receipts = _receipt_documents(root)
+    grouped: dict[str, dict[str, object]] = {}
+    takebacks: dict[str, str] = {}
+    for receipt in receipts:
+        capability = receipt.get("capability")
+        if capability == "study.take-back":
+            meta = _receipt_meta(receipt)
+            updated = meta.get("updated_ids")
+            if isinstance(updated, list):
+                for item_id in updated:
+                    takebacks[str(item_id)] = str(receipt.get("committed_at") or "")
+            continue
+        if capability != "study.save":
+            continue
+        run = _receipt_run(receipt)
+        if not run or not isinstance(run.get("id"), str):
+            continue
+        run_id = str(run["id"])
+        grouped_entry = grouped.setdefault(run_id, {
+            "run_id": run_id,
+            "committed_at": str(receipt.get("committed_at") or ""),
+            "items": [],
+            "receipts": [],
+        })
+        cast(list[object], grouped_entry["items"]).extend(_receipt_run_items(receipt))
+        cast(list[object], grouped_entry["receipts"]).append(receipt)
+    ordered = sorted(
+        grouped.values(),
+        key=lambda row: (str(row["committed_at"]), str(row["run_id"])),
+        reverse=True,
+    )
+    if before is not None:
+        ids = [str(row["run_id"]) for row in ordered]
+        if before not in ids:
+            raise _refusal(f'no kept run has the ID "{before}".', "study.kept.unknown-before")
+        ordered = ordered[ids.index(before) + 1:]
+    total = len(ordered)
+    shown = ordered[:10]
+    runs_out: list[dict[str, object]] = []
+    for row in shown:
+        receipts_for_run = cast(list[dict[str, object]], row["receipts"])
+        source_receipt = receipts_for_run[-1]
+        items = cast(list[dict[str, object]], row["items"])
+        item_rows: list[dict[str, object]] = []
+        stays: list[dict[str, object]] = []
+        taken_dates: list[str] = []
+        for item in items:
+            item_id = str(item.get("id"))
+            label = _kept_label(repo, item_id)
+            item_rows.append(label)
+            if item_id in takebacks:
+                taken_dates.append(takebacks[item_id])
+            descriptor, stay = _item_state_for_save(
+                root, repo, receipts, source_receipt, item_id, item.get("sha256"),
+            )
+            if stay is not None:
+                stay_descriptor = {
+                    **stay,
+                    **({"title": label.get("title")} if stay.get("reason") == "changed" and label.get("type") == "note" else {}),
+                }
+                if stay.get("reason") == "changed" and stay_descriptor.get("title"):
+                    stay_descriptor["text"] = f"{stay_descriptor['title']}, changed by you on {_day(str(stay.get('date')))}"
+                else:
+                    stay_descriptor["text"] = str(item_id)
+                stays.append(stay_descriptor)
+        taken_back_on = max(taken_dates) if taken_dates else None
+        result_entry: dict[str, object] = {
+            "run_id": row["run_id"],
+            "committed_at": row["committed_at"],
+            "items": item_rows,
+            "stays": stays,
+            "taken_back_on": taken_back_on,
+        }
+        runs_out.append(result_entry)
+    return {
+        "schema_version": 1,
+        "runs": runs_out,
+        "total_runs": total,
+        "older_count": max(0, total - len(shown)),
+        "older_before": str(shown[-1]["run_id"]) if shown else None,
+        "paragraph": _KEPT_PARAGRAPH,
+        "next": 'study.take-back in "proposal", with a run or with single IDs',
+    }
+
+
+def _study_kept_lines(payload: Mapping[str, object]) -> list[str]:
+    runs = payload.get("runs")
+    rows = [row for row in runs if isinstance(row, dict)] if isinstance(runs, list) else []
+    raw_total = payload.get("total_runs")
+    total = raw_total if isinstance(raw_total, int) else len(rows)
+    lines = [f"Kept by agents, newest first: {total} runs." if total else "Kept by agents, newest first: none yet."]
+    for row in rows:
+        day, time_text = _local_day_time(str(row.get("committed_at") or ""))
+        extra = ""
+        taken = row.get("taken_back_on")
+        if isinstance(taken, str) and taken:
+            tday, _ttime = _local_day_time(taken)
+            extra = f" · taken back on {tday}"
+        if time_text:
+            lines.append(f"{row.get('run_id')} · {day}, {time_text}{extra}")
+        else:
+            lines.append(f"{row.get('run_id')} · {day}{extra}")
+        for item in cast(list[dict[str, object]], row.get("items") or []):
+            kind = str(item.get("type") or "explanation")
+            topic = str(item.get("topic") or "")
+            id_ = str(item.get("id") or "")
+            if kind == "connection":
+                lines.append(f"  {item.get('title')} · connection")
+            else:
+                lines.append(f"  {item.get('title')} · {kind} · {topic} · {id_}")
+        stays = cast(list[dict[str, object]], row.get("stays") or [])
+        if stays:
+            texts = ", ".join(str(stay.get("text")) for stay in stays)
+            lines.append(f"  Stays if taken back: {texts}.")
+    raw_older = payload.get("older_count")
+    older = raw_older if isinstance(raw_older, int) else 0
+    if older:
+        lines.append(f"+{older} older: study-kept --before {payload.get('older_before')}")
+    if rows:
+        lines.append(str(payload.get("paragraph") or _KEPT_PARAGRAPH))
+        lines.append(f"Next: `{payload.get('next')}`")
+    return lines
+
+
+@register("study.kept", kind="porcelain", text=lambda view: "\n".join(
+    cast(Sequence[str], view["lines"])
+), effects=OperationEffects.READ)
+def study_kept(ctx: OpContext, req: dict[str, object]) -> Result:
+    """List what agents kept, computed from the receipts (REPLIES 10)."""
+    root = ctx.root
+    snapshot = ctx.snapshot_id()
+    repo = ctx.repo()
+    before = req.get("before")
+    payload = study_kept_runs(root, repo, before=before if isinstance(before, str) else None)
+    payload["snapshot_id"] = snapshot
+    if req.get("reply") and not req.get("json"):
+        lines = _study_kept_lines(payload)
+        return Result(
+            {"schema_version": 1, "snapshot_id": snapshot},
+            text_view={"snapshot_id": snapshot, "lines": lines},
+        )
+    return Result(payload)

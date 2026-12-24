@@ -25,7 +25,7 @@ facts:
 - fact: connection
   says: kind, direction, reason, proof, withdrawn or rejected
   owner: [knowledge/concept-relations.yaml, knowledge/concept-relations/*.yaml]
-  doors: [concept.relations.change, study.save]
+  doors: [concept.relations.change, study.save, study.take-back]
   follows: ["must know first", replies, maps, app data]
   copies: ["kinds and must-know list in the app: scripts/check-gateway-parity.mjs (from 2.13)"]
   form: system/schema/concept-relations.schema.json
@@ -53,7 +53,7 @@ facts:
 - fact: note
   says: an explanation, an exercise and its solution, his own notes
   owner: [knowledge/notes/*/*.md, knowledge/notes/*/*/*.md]
-  doors: [note.create, note.revise, study.save]
+  doors: [note.create, note.revise, study.save, study.take-back]
   also: {note.analysis.save: closes in 6.1, note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
   follows: [short text in lists, replies, exercise reader, search]
   form: system/schema/note.schema.json
