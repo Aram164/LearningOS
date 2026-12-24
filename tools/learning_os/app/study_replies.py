@@ -6,6 +6,7 @@ access, no clock reads, and no input mutation, verified by ``app/render.py``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 
 from learning_os.domain.topic_names import ANGLES, cut, fold
@@ -411,3 +412,49 @@ def practice_text(view: dict[str, object]) -> str:
     if item.get("kind") == "practice_lecture":
         return render_practice_lecture(item, view)
     return render_practice_topic(item, view)
+
+
+def material_search_text(view: dict[str, object]) -> str:
+    """Text renderer registered on ``material.search`` for merged two-language hits."""
+    also = view.get("also")
+    said = f'"{view.get("query")}"' + (f' and "{also}"' if also else "")
+    own_count = _as_int(view.get("own_count"))
+    lecture_id = view.get("lecture_id")
+    own_flag = (
+        " Your slides first."
+        if own_count
+        else (" Your slides do not contain these words." if lecture_id else "")
+    )
+    lines = [
+        f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "
+        f"documents for {said}.{own_flag}"
+    ]
+    rows = _mapping_list(view.get("rows"))
+    if not rows:
+        lines.append("No page found.")
+    for row in rows:
+        sec = row.get("section_title")
+        sec_part = f" · {cut(sec, 48)}" if sec else ""
+        lines.append(
+            f"{row.get('rank')} {row.get('book')} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
+        )
+        snippet = re.sub(r"[\[\]]", "", str(row.get("snippet") or ""))
+        lines.append("   " + cut(snippet, 110))
+    if not also:
+        lines.append(
+            'Only one language searched. Add `--also "the same in the other language"`.'
+        )
+    offset = _as_int(view.get("offset"))
+    limit = _as_int(view.get("limit")) or 10
+    total_rows = _as_int(view.get("total_rows"))
+    more = (
+        f"; more: the same call with `--offset {offset + limit} "
+        f"--expected-observations {view.get('digest16')}`"
+        if total_rows > offset + limit
+        else ""
+    )
+    example = view.get("next_example") or "…"
+    span_cmd = format_command("material-span FILE:PAGE", view)
+    ex_cmd = format_command(f"material-span {example}", view)
+    lines.append(f"Next: `{span_cmd}`, for example `{ex_cmd}`{more}")
+    return "\n".join(lines)

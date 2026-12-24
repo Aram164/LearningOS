@@ -78,25 +78,35 @@ def _cached_pdf(world: Path, pdf: Path) -> tuple[str, int]:
 
     sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
     record = json.loads(
-        (world / "generated" / ".text-cache" / sha / "index.json").read_text(encoding="utf-8"))
+        (world / "generated" / ".text-cache" / sha / "index.json").read_text(encoding="utf-8")
+    )
     return sha, int(record["pages"])
 
 
-def _write_outline(world: Path, sha: str, page_total: int,
-                   sections: list[OutlineSection], status: str = "present") -> Path:
+def _write_outline(
+    world: Path, sha: str, page_total: int, sections: list[OutlineSection], status: str = "present"
+) -> Path:
     base = get_outline_base_dir(world)
     base.mkdir(parents=True, exist_ok=True)
     target = base / f"{sha}.json"
-    target.write_text(json.dumps(outline_payload(
-        sha, "fixture.pdf", page_total, status, sections, "tests"), indent=1), encoding="utf-8")
+    target.write_text(
+        json.dumps(
+            outline_payload(sha, "fixture.pdf", page_total, status, sections, "tests"), indent=1
+        ),
+        encoding="utf-8",
+    )
     return target
 
 
 def _write_page_outline(world: Path, pdf: Path) -> str:
     """One section per page, as a slide deck with per-slide bookmarks has."""
     sha, pages = _cached_pdf(world, pdf)
-    _write_outline(world, sha, pages, [
-        OutlineSection(f"Slide {page}", 0, (), page, page) for page in range(1, pages + 1)])
+    _write_outline(
+        world,
+        sha,
+        pages,
+        [OutlineSection(f"Slide {page}", 0, (), page, page) for page in range(1, pages + 1)],
+    )
     return sha
 
 
@@ -587,8 +597,12 @@ def test_nfd_input_punctuation_refusal_has_more_and_deterministic_order(
     paged_15 = []
     for off in (0, 5, 10):
         page_res = execute_search(
-            world, "Expected", limit=5, offset=off,
-            expected_observations_arg=None if off == 0 else one_15.observations_sha256)
+            world,
+            "Expected",
+            limit=5,
+            offset=off,
+            expected_observations_arg=None if off == 0 else one_15.observations_sha256,
+        )
         _validate_response(page_res.to_dict())
         assert page_res.has_more is True
         paged_15.extend((h["sha256"], h["page"]) for h in page_res.hits)
@@ -597,8 +611,8 @@ def test_nfd_input_punctuation_refusal_has_more_and_deterministic_order(
 
     # Final page (20 pages contain "Expected" out of 24)
     tail_res = execute_search(
-        world, "Expected", limit=10, offset=15,
-        expected_observations_arg=one_15.observations_sha256)
+        world, "Expected", limit=10, offset=15, expected_observations_arg=one_15.observations_sha256
+    )
     assert len(tail_res.hits) == 5
     assert tail_res.has_more is False
 
@@ -705,19 +719,23 @@ def test_outline_normalization_owns_pages_and_keeps_ancestors() -> None:
         (1, "6.2 Fundamentals", 12),
         (2, "6.2.1  Bayes\u2019 Theorem", 14),
         (2, "6.2.2 Prediction", 17),
-        (1, "dangling", None),        # unresolvable destination: dropped
-        (1, "out of range", 99),      # outside the document: dropped
-        (0, "", 18),                  # untitled: dropped
+        (1, "dangling", None),  # unresolvable destination: dropped
+        (1, "out of range", 99),  # outside the document: dropped
+        (0, "", 18),  # untitled: dropped
         (0, "7 Errors", 20),
-        (1, "7.1 Same page child", 20),   # same start page: the later row owns it
+        (1, "7.1 Same page child", 20),  # same start page: the later row owns it
     ]
     status, sections = normalize_outline(rows, 25)
     assert status == "present"
     owned = [(row.title, row.start_page, row.end_page) for row in sections]
     assert owned == [
-        ("Front matter", 1, 9), ("6 Probability", 10, 10), ("6.1 Big idea", 11, 11),
-        ("6.2 Fundamentals", 12, 13), ("6.2.1 Bayes\u2019 Theorem", 14, 16),
-        ("6.2.2 Prediction", 17, 19), ("7.1 Same page child", 20, 25),
+        ("Front matter", 1, 9),
+        ("6 Probability", 10, 10),
+        ("6.1 Big idea", 11, 11),
+        ("6.2 Fundamentals", 12, 13),
+        ("6.2.1 Bayes\u2019 Theorem", 14, 16),
+        ("6.2.2 Prediction", 17, 19),
+        ("7.1 Same page child", 20, 25),
     ]
     bayes = sections[4]
     assert bayes.level == 2 and bayes.path == ("6 Probability", "6.2 Fundamentals")
@@ -733,6 +751,7 @@ def test_outline_normalization_owns_pages_and_keeps_ancestors() -> None:
     # The widest range equals material-span's page cap, and grows only
     # through neighbouring matched pages.
     from learning_os.store.materials.slices import MAX_SLICE_PAGES
+
     assert search_index.MAX_SPAN_PAGES == MAX_SLICE_PAGES
     assert span_pages_for(288, [287, 288, 289]) == "pdf pp. 287-289"
     assert span_pages_for(288, [288, 300]) == "pdf p. 288"
@@ -742,18 +761,23 @@ def test_outline_normalization_owns_pages_and_keeps_ancestors() -> None:
 
 def test_outline_payload_validation_fails_closed() -> None:
     sha = "a" * 64
-    good = outline_payload(sha, "x.pdf", 10, "present",
-                           [OutlineSection("One", 0, (), 1, 4),
-                            OutlineSection("Two", 0, (), 5, 10)], "tests")
+    good = outline_payload(
+        sha,
+        "x.pdf",
+        10,
+        "present",
+        [OutlineSection("One", 0, (), 1, 4), OutlineSection("Two", 0, (), 5, 10)],
+        "tests",
+    )
     assert parse_outline_payload(good, sha) is not None
     assert parse_outline_payload(good, "b" * 64) is None
     for mutate in (
         lambda d: d.update(schema_version=True),
         lambda d: d.update(normalizer="material-outline-0"),
         lambda d: d.update(status="mystery"),
-        lambda d: d.update(status="absent"),                         # sections contradict status
-        lambda d: d["sections"][1].update(start_page=4),            # overlap
-        lambda d: d["sections"][1].update(end_page=11),             # beyond the page count
+        lambda d: d.update(status="absent"),  # sections contradict status
+        lambda d: d["sections"][1].update(start_page=4),  # overlap
+        lambda d: d["sections"][1].update(end_page=11),  # beyond the page count
         lambda d: d["sections"][0].update(level=-1),
         lambda d: d["sections"][0].update(path="not-a-list"),
         lambda d: d["sections"][0].update(title=""),
@@ -765,18 +789,25 @@ def test_outline_payload_validation_fails_closed() -> None:
 
 def test_query_names_expand_only_on_an_exact_concept_name() -> None:
     concepts = {
-        "concept-bayes-theorem": {"label": "Bayes' theorem",
-                                  "aliases": ["Satz von Bayes", "Bayes rule"]},
+        "concept-bayes-theorem": {
+            "label": "Bayes' theorem",
+            "aliases": ["Satz von Bayes", "Bayes rule"],
+        },
         "concept-other": {"label": "Other", "aliases": ["PDF"]},
     }
     names, ids = expand_query_names("Satz  von BAYES", concepts)
     assert ids == ["concept-bayes-theorem"]
     assert names == ["satz von bayes", "bayes theorem", "bayes rule"]
     assert expand_query_names("Bayes theorem", concepts)[0] == [
-        "bayes theorem", "satz von bayes", "bayes rule"]
+        "bayes theorem",
+        "satz von bayes",
+        "bayes rule",
+    ]
     # A concept name inside a longer question is not a request for the concept.
     assert expand_query_names("Satz von Bayes Beispiel", concepts) == (
-        ["satz von bayes beispiel"], [])
+        ["satz von bayes beispiel"],
+        [],
+    )
     assert expand_query_names("pdf", None) == (["pdf"], [])
     # Without extra names the tiers are exactly the single-query tiers.
     assert build_tiered_queries("Satz von Bayes", []) == build_tiered_queries("Satz von Bayes")
@@ -792,14 +823,26 @@ def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: P
     without an outline land in explicit unsectioned groups with a reason."""
     lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
     lecture_sha, pages = _cached_pdf(world, lecture)
-    _write_outline(world, lecture_sha, pages, [
-        OutlineSection("1 Expectation", 0, (), 3, 9),
-        OutlineSection("2 Tail bounds", 0, (), 10, 24),
-    ])
+    _write_outline(
+        world,
+        lecture_sha,
+        pages,
+        [
+            OutlineSection("1 Expectation", 0, (), 3, 9),
+            OutlineSection("2 Tail bounds", 0, (), 10, 24),
+        ],
+    )
     res = execute_search(world, "Expected value", limit=10)
     _validate_response(res.to_dict())
-    groups = [(h["section"]["title"] if h["section"] else None, h["unsectioned"],
-               h["pages"], h["pages_total"]) for h in res.hits]
+    groups = [
+        (
+            h["section"]["title"] if h["section"] else None,
+            h["unsectioned"],
+            h["pages"],
+            h["pages_total"],
+        )
+        for h in res.hits
+    ]
     # Equal BM25 scores tie-break by page, so groups rank at their first page.
     assert groups == [
         (None, "before-first-heading", [1, 2], 2),
@@ -813,8 +856,13 @@ def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: P
         # span_reference still opens the best page, as before grouping.
         assert hit["span_reference"]["pages"] == f"pdf p. {hit['page']}"
     tail = next(h for h in res.hits if h["section"] and h["section"]["title"] == "2 Tail bounds")
-    assert tail["section"] == {"title": "2 Tail bounds", "level": 0, "path": [],
-                               "start_page": 10, "end_page": 24}
+    assert tail["section"] == {
+        "title": "2 Tail bounds",
+        "level": 0,
+        "path": [],
+        "start_page": 10,
+        "end_page": 24,
+    }
     assert tail["span_pages"] == "pdf pp. 10-20"
 
     # A cache file that fails validation, an outline-less document, and a
@@ -822,11 +870,13 @@ def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: P
     outline_file = get_outline_base_dir(world) / f"{lecture_sha}.json"
     outline_file.write_text("{not json", encoding="utf-8")
     assert {h["unsectioned"] for h in execute_search(world, "Expected", limit=5).hits} == {
-        "cache-invalid"}
+        "cache-invalid"
+    }
     assert load_outline(world, lecture_sha).status == "cache-invalid"
     _write_outline(world, lecture_sha, pages, [], status="absent")
     assert {h["unsectioned"] for h in execute_search(world, "Expected", limit=5).hits} == {
-        "no-outline"}
+        "no-outline"
+    }
     outline_file.unlink()
     only = execute_search(world, "Expected", limit=5).hits
     assert [(h["unsectioned"], h["pages_total"]) for h in only] == [("not-harvested", 20)]
@@ -837,20 +887,32 @@ def test_group_paging_is_stable_across_offsets(world: Path) -> None:
     """limit/offset count groups over one fixed scan: no group repeats or moves."""
     lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
     lecture_sha, pages = _cached_pdf(world, lecture)
-    _write_outline(world, lecture_sha, pages, [
-        OutlineSection(f"Part {i}", 0, (), start, min(start + 2, pages))
-        for i, start in enumerate(range(1, pages + 1, 3), start=1)])
+    _write_outline(
+        world,
+        lecture_sha,
+        pages,
+        [
+            OutlineSection(f"Part {i}", 0, (), start, min(start + 2, pages))
+            for i, start in enumerate(range(1, pages + 1, 3), start=1)
+        ],
+    )
     whole = execute_search(world, "Expected", limit=50)
     keys = [(h["sha256"], h["section"]["title"]) for h in whole.hits]
     assert len(keys) == len(set(keys)) == 7 and whole.has_more is False
     paged: list[tuple[str, str]] = []
     for offset in range(0, 7, 2):
         window = execute_search(
-            world, "Expected", limit=2, offset=offset,
-            expected_observations_arg=None if offset == 0 else whole.observations_sha256)
+            world,
+            "Expected",
+            limit=2,
+            offset=offset,
+            expected_observations_arg=None if offset == 0 else whole.observations_sha256,
+        )
         _validate_response(window.to_dict())
         assert window.has_more is (offset + 2 < 7)
-        assert [h["rank"] for h in window.hits] == list(range(offset + 1, offset + 1 + len(window.hits)))
+        assert [h["rank"] for h in window.hits] == list(
+            range(offset + 1, offset + 1 + len(window.hits))
+        )
         paged.extend((h["sha256"], h["section"]["title"]) for h in window.hits)
     assert paged == keys
     assert sum(h["pages_total"] for h in whole.hits) == 20
@@ -874,8 +936,9 @@ def test_scan_cap_bounds_candidates_and_reports_truncation(
 def test_concept_alias_finds_the_same_material_in_both_languages(world: Path) -> None:
     """`Erwartungswert` (alias) and `Expected value` (label) find the same pages."""
     german = world.parent / "materials" / "source-demo-book" / "skript-de.pdf"
-    write_minimal_pdf(german, ["Der Erwartungswert gewichtet jedes Ergebnis",
-                               "Varianz und Streuung"])
+    write_minimal_pdf(
+        german, ["Der Erwartungswert gewichtet jedes Ergebnis", "Varianz und Streuung"]
+    )
     _refresh_manifest_and_text_cache(world)
     builder.build_index_generation(world, force=True)
 
@@ -912,17 +975,21 @@ def test_material_outline_tool_harvests_bookmarks_and_skips_changed_bytes(world:
     builder.build_index_generation(world, force=True)
     sha, pages = _cached_pdf(world, lecture)
 
-    paths = {"text_cache": world / "generated" / ".text-cache",
-             "outline_dir": get_outline_base_dir(world),
-             "materials_root": world.parent / "materials"}
+    paths = {
+        "text_cache": world / "generated" / ".text-cache",
+        "outline_dir": get_outline_base_dir(world),
+        "materials_root": world.parent / "materials",
+    }
     pending = material_outline.run(refresh=False, **paths)
     assert pending["outcomes"].get("not-harvested", 0) >= 1
     first = material_outline.run(refresh=True, **paths)
     assert first["outcomes"]["written-present"] == 1
     record = load_outline(world, sha)
     assert [(s.title, s.path, s.start_page, s.end_page) for s in record.sections] == [
-        ("1 Expectation", (), 1, 1), ("1.1 Weights", ("1 Expectation",), 2, 16),
-        ("2 Bounds", (), 17, pages)]
+        ("1 Expectation", (), 1, 1),
+        ("1.1 Weights", ("1 Expectation",), 2, 16),
+        ("2 Bounds", (), 17, pages),
+    ]
     assert material_outline.main(["--check", "--repo", str(world)]) == 0
     again = material_outline.run(refresh=True, **paths)
     assert not any(name.startswith("written") for name in again["outcomes"])
@@ -942,11 +1009,20 @@ def test_material_outline_tool_harvests_bookmarks_and_skips_changed_bytes(world:
 
 
 def _open_material_reference(world: Path, ref: dict[str, object]) -> dict[str, object]:
-    ctx = OpContext(root=world, operation="material.span", channel="cli",
-                    invocation="query", gateway=None)
-    outcome = REGISTRY["material.span"].handler(ctx, {
-        "unit_id": None, "route_id": None, "material": ref["material"],
-        "pages": ref["pages"], "extract": ref["extract"], "file_sha256": ref["file_sha256"]})
+    ctx = OpContext(
+        root=world, operation="material.span", channel="cli", invocation="query", gateway=None
+    )
+    outcome = REGISTRY["material.span"].handler(
+        ctx,
+        {
+            "unit_id": None,
+            "route_id": None,
+            "material": ref["material"],
+            "pages": ref["pages"],
+            "extract": ref["extract"],
+            "file_sha256": ref["file_sha256"],
+        },
+    )
     assert outcome is not None
     return outcome.payload
 
@@ -964,8 +1040,11 @@ def test_every_verified_hit_carries_a_material_reference_that_opens(world: Path)
     loose = by_material["_unsorted/review/loose.pdf"]
     assert loose["span_reference"] is None and loose["is_mapped"] is False
     assert loose["material_reference"] == {
-        "material": "_unsorted/review/loose.pdf", "pages": "pdf p. 2", "extract": True,
-        "file_sha256": f"sha256:{loose['sha256']}"}
+        "material": "_unsorted/review/loose.pdf",
+        "pages": "pdf p. 2",
+        "extract": True,
+        "file_sha256": f"sha256:{loose['sha256']}",
+    }
     opened = _open_material_reference(world, loose["material_reference"])
     assert opened["source_id"] is None and opened["route_id"] is None
     assert "Chebyshev bound in an unrouted review" in opened["spans"][0]["excerpt"]
@@ -1051,9 +1130,15 @@ def test_f2_study_search_compact_pointer_labels_and_card_read(world: Path) -> No
     builder.build_index_generation(world, force=True)
 
     span_proc = run_los(
-        world, "material-study-span",
-        "--material", "source-demo-book/lecture-01.pdf",
-        "--pages", "pdf pp. 18-20", "--extract", "--session", session,
+        world,
+        "material-study-span",
+        "--material",
+        "source-demo-book/lecture-01.pdf",
+        "--pages",
+        "pdf pp. 18-20",
+        "--extract",
+        "--session",
+        session,
     )
     assert span_proc.returncode == 0, span_proc.stderr
     entry_id = json.loads(span_proc.stdout)["study"]["reads"][0]["entry"]
@@ -1069,8 +1154,13 @@ def test_f2_study_search_compact_pointer_labels_and_card_read(world: Path) -> No
         ],
     }
     settle_proc = run_los(
-        world, "material-card-settle", entry_id,
-        "--card", json.dumps(card_req), "--session", session,
+        world,
+        "material-card-settle",
+        entry_id,
+        "--card",
+        json.dumps(card_req),
+        "--session",
+        session,
     )
     assert settle_proc.returncode == 0, settle_proc.stderr
     card_id = json.loads(settle_proc.stdout)["card"]["card"]
@@ -1101,9 +1191,18 @@ def test_f2_study_search_compact_pointer_labels_and_card_read(world: Path) -> No
 
 def test_outline_refuses_protected_cache_dir(tmp_path, capsys):
     target = tmp_path / "records" / "outlines"
-    assert material_outline.main([
-        "--refresh", "--repo", str(tmp_path), "--outline-dir", str(target),
-    ]) == 2
+    assert (
+        material_outline.main(
+            [
+                "--refresh",
+                "--repo",
+                str(tmp_path),
+                "--outline-dir",
+                str(target),
+            ]
+        )
+        == 2
+    )
     assert "protected root records/" in capsys.readouterr().err
     assert not target.exists()
 
@@ -1216,9 +1315,7 @@ def test_multi_file_source_reports_partial_and_the_unindexed_member(world: Path)
         "unindexed_total": 1,
         "unindexed": [{"material": "material-lab/added-later.pdf", "reason": "not-in-text-cache"}],
         "unavailable_reason": None,
-        "explanation": (
-            "1 of 2 requested PDFs are searchable; the others are listed in unindexed"
-        ),
+        "explanation": ("1 of 2 requested PDFs are searchable; the others are listed in unindexed"),
     }
     assert res.coverage["scope_complete"] is False
 
@@ -1306,7 +1403,9 @@ def test_incompatible_filters_are_an_explained_empty_intersection(world: Path) -
     lecture = "source-demo-book/lecture-01.pdf"
     assert execute_search(world, "Chebyshev", limit=5).hits
 
-    res = execute_search(world, "Chebyshev", limit=5, source_id="source-demo-book", material=lecture)
+    res = execute_search(
+        world, "Chebyshev", limit=5, source_id="source-demo-book", material=lecture
+    )
     _validate_response(res.to_dict())
     assert res.status == "ok" and res.hits == [] and res.has_more is False
     assert res.scope["state"] == "empty-intersection"
@@ -1322,7 +1421,9 @@ def test_source_folder_with_unit_filter_marks_outside_filter_members(world: Path
     """A folder source narrowed by --unit reports what the filter removed."""
     _register_sources(world, {"source-demo-folder": "material://source-demo-book/"})
 
-    res = execute_search(world, "Chebyshev", limit=5, source_id="source-demo-folder", unit_id="unit-demo-l01")
+    res = execute_search(
+        world, "Chebyshev", limit=5, source_id="source-demo-folder", unit_id="unit-demo-l01"
+    )
     _validate_response(res.to_dict())
     assert res.scope["requested_documents"] == 2 and res.scope["indexed_documents"] == 1
     assert res.scope["unindexed"] == [
@@ -1339,7 +1440,9 @@ def test_source_folder_with_unit_filter_marks_outside_filter_members(world: Path
     _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
     _publish(world)
     _register_sources(world, {"source-lab": "material://material-lab/"})
-    blocked = execute_search(world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01")
+    blocked = execute_search(
+        world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01"
+    )
     assert blocked.hits == [] and blocked.scope["state"] == "empty-intersection"
     assert blocked.scope["explanation"] == (
         "the requested scope and the unit filter share no indexed material; "
@@ -1355,11 +1458,13 @@ def test_unknown_source_refuses_and_bad_material_matches_material_span(world: Pa
     assert unknown.value.site == "material.search.unknown-source"
     assert unknown.value.exit_code == 2
 
-    ctx = OpContext(root=world, operation="material.search", channel="cli",
-                    invocation="query", gateway=None)
+    ctx = OpContext(
+        root=world, operation="material.search", channel="cli", invocation="query", gateway=None
+    )
     with pytest.raises(NotFound) as via_handler:
         REGISTRY["material.search"].handler(
-            ctx, {"query": "Chebyshev", "limit": 5, "source": "source-not-registered"})
+            ctx, {"query": "Chebyshev", "limit": 5, "source": "source-not-registered"}
+        )
     assert via_handler.value.site == "material.search.unknown-source"
 
     for bad, site in (
@@ -1382,12 +1487,21 @@ def test_unknown_source_refuses_and_bad_material_matches_material_span(world: Pa
     assert linked.value.site == "material.search.bad-material"
 
     # The same spelling material-span refuses is the one material-search refuses.
-    span_ctx = OpContext(root=world, operation="material.span", channel="cli",
-                         invocation="query", gateway=None)
+    span_ctx = OpContext(
+        root=world, operation="material.span", channel="cli", invocation="query", gateway=None
+    )
     with pytest.raises(WriteRefused) as span_refusal:
         REGISTRY["material.span"].handler(
-            span_ctx, {"unit_id": None, "route_id": None, "material": "source-demo-book/linked.pdf",
-                       "pages": "pdf p. 1", "extract": True, "file_sha256": None})
+            span_ctx,
+            {
+                "unit_id": None,
+                "route_id": None,
+                "material": "source-demo-book/linked.pdf",
+                "pages": "pdf p. 1",
+                "extract": True,
+                "file_sha256": None,
+            },
+        )
     with pytest.raises(WriteRefused) as search_refusal:
         execute_search(world, "Chebyshev", limit=5, material="source-demo-book/linked.pdf")
     assert str(span_refusal.value) == str(search_refusal.value)
@@ -1492,8 +1606,13 @@ def test_scoped_paging_is_stable_across_offsets(world: Path) -> None:
 
     first = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
     second = execute_search(
-        world, "Bregman", limit=1, offset=1, source_id="source-lab",
-        expected_observations_arg=first.observations_sha256)
+        world,
+        "Bregman",
+        limit=1,
+        offset=1,
+        source_id="source-lab",
+        expected_observations_arg=first.observations_sha256,
+    )
     assert first.has_more is True and second.has_more is False
     assert first.hits[0]["material"] != second.hits[0]["material"]
     again = execute_search(world, "Bregman", limit=1, offset=0, source_id="source-lab")
@@ -1526,8 +1645,16 @@ def test_scoped_hit_keeps_the_same_reading_card_and_digest(world: Path) -> None:
     builder.build_index_generation(world, force=True)
 
     span_proc = run_los(
-        world, "material-study-span", "--material", lecture,
-        "--pages", "pdf p. 19", "--extract", "--session", session)
+        world,
+        "material-study-span",
+        "--material",
+        lecture,
+        "--pages",
+        "pdf p. 19",
+        "--extract",
+        "--session",
+        session,
+    )
     assert span_proc.returncode == 0, span_proc.stderr
     entry_id = json.loads(span_proc.stdout)["study"]["reads"][0]["entry"]
     card_req = {
@@ -1540,14 +1667,20 @@ def test_scoped_hit_keeps_the_same_reading_card_and_digest(world: Path) -> None:
         "pointers": [{"page": 19, "kind": "statement", "label": "Chebyshev tail bound proof"}],
     }
     settle_proc = run_los(
-        world, "material-card-settle", entry_id, "--card", json.dumps(card_req),
-        "--session", session)
+        world,
+        "material-card-settle",
+        entry_id,
+        "--card",
+        json.dumps(card_req),
+        "--session",
+        session,
+    )
     assert settle_proc.returncode == 0, settle_proc.stderr
     card_id = json.loads(settle_proc.stdout)["card"]["card"]
 
     scoped = run_los(
-        world, "material-search", "Chebyshev", "--material", lecture,
-        "--session", reader_session)
+        world, "material-search", "Chebyshev", "--material", lecture, "--session", reader_session
+    )
     assert scoped.returncode == 0, scoped.stderr
     scoped_payload = json.loads(scoped.stdout)
     _validate_response(scoped_payload)
@@ -1555,11 +1688,15 @@ def test_scoped_hit_keeps_the_same_reading_card_and_digest(world: Path) -> None:
     assert [card["card"] for card in hit["cards"]] == [card_id]
     assert scoped_payload["study"]["cards"] == 1
 
-    plain = json.loads(run_los(
-        world, "material-search", "Chebyshev", "--session", reader_session).stdout)
+    plain = json.loads(
+        run_los(world, "material-search", "Chebyshev", "--session", reader_session).stdout
+    )
     same = next(h for h in plain["hits"] if h["material"] == lecture)
     assert (same["sha256"], same["page"], same["span_pages"]) == (
-        hit["sha256"], hit["page"], hit["span_pages"])
+        hit["sha256"],
+        hit["page"],
+        hit["span_pages"],
+    )
     assert [card["card"] for card in same["cards"]] == [card_id]
 
     opened = _open_material_reference(world, hit["material_reference"])
@@ -1591,15 +1728,12 @@ def test_source_and_material_intersect_by_physical_file_not_by_digest(world: Pat
         ("source-demo-book", attached),
         ("source-scenario-bare", book),
     ):
-        res = execute_search(
-            world, "Fixture book", limit=5, source_id=source_id, material=material)
+        res = execute_search(world, "Fixture book", limit=5, source_id=source_id, material=material)
         _validate_response(res.to_dict())
         assert res.hits == [] and res.has_more is False
         assert res.scope["state"] == "empty-intersection"
         assert res.scope["indexed_documents"] == 0
-        assert res.scope["unindexed"] == [
-            {"material": material, "reason": "outside-filter"}
-        ]
+        assert res.scope["unindexed"] == [{"material": material, "reason": "outside-filter"}]
         assert res.scope["explanation"] == (
             f"the requested material is not part of source {source_id!r}; "
             "the intersection is empty, not an unrestricted search"
@@ -1607,7 +1741,8 @@ def test_source_and_material_intersect_by_physical_file_not_by_digest(world: Pat
         assert res.coverage["scope_complete"] is False
 
     own = execute_search(
-        world, "Fixture book", limit=5, source_id="source-demo-book", material=book)
+        world, "Fixture book", limit=5, source_id="source-demo-book", material=book
+    )
     assert [h["material"] for h in own.hits] == [book]
     assert own.scope["state"] == "indexed"
     assert own.scope["indexed_documents"] == 1 and own.scope["unindexed"] == []
@@ -1633,8 +1768,7 @@ def test_member_changed_to_an_indexed_digest_stays_searchable(world: Path) -> No
     assert res.scope["indexed_documents"] == 3
     assert res.scope["unindexed"] == []
     # The digest one.pdf now holds is named by one.pdf, the first sorted path.
-    assert [h["material"] for h in res.hits] == [
-        "material-lab/one.pdf", "material-lab/two.pdf"]
+    assert [h["material"] for h in res.hits] == ["material-lab/one.pdf", "material-lab/two.pdf"]
 
 
 @needs_pdftotext
@@ -1699,8 +1833,7 @@ def test_unit_filter_counts_only_the_documents_it_searched(world: Path) -> None:
     _lab_pdf(world, "material-lab/bregman.pdf", ["Bregman projection onto a convex set"])
     _publish(world)
     _register_sources(world, {"source-lab": "material://material-lab/"})
-    res = execute_search(
-        world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01")
+    res = execute_search(world, "Bregman", limit=5, source_id="source-lab", unit_id="unit-demo-l01")
     _validate_response(res.to_dict())
     assert res.hits == [] and res.scope["state"] == "empty-intersection"
     assert res.scope["indexed_documents"] == 0
@@ -1753,8 +1886,7 @@ def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
     same = execute_search(world, "Expected", limit=3)
     assert same.observations_sha256 == digest
 
-    second = execute_search(
-        world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
+    second = execute_search(world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
     assert [h["rank"] for h in second.hits] == [3, 4]
 
     with pytest.raises(WriteRefused) as missing:
@@ -1764,13 +1896,17 @@ def test_continuation_is_bound_to_the_observed_state(world: Path) -> None:
 
     with pytest.raises(StaleSnapshot):
         execute_search(
-            world, "Expected", limit=2, offset=2,
-            expected_observations_arg=digest, material="source-demo-book/lecture-01.pdf")
+            world,
+            "Expected",
+            limit=2,
+            offset=2,
+            expected_observations_arg=digest,
+            material="source-demo-book/lecture-01.pdf",
+        )
 
     write_minimal_pdf(lecture, ["Replaced between pages"])
     with pytest.raises(StaleSnapshot) as changed:
-        execute_search(
-            world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
+        execute_search(world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
     assert "re-run from offset 0" in str(changed.value)
 
 
@@ -1797,8 +1933,14 @@ def test_continuation_refuses_when_the_scope_stops_being_searchable(world: Path)
     write_minimal_pdf(first_pdf, ["Replaced between pages, no longer searchable"])
     write_minimal_pdf(second_pdf, ["Also replaced, no longer searchable"])
     with pytest.raises(StaleSnapshot) as changed:
-        execute_search(world, "Chebyshev", limit=1, offset=1,
-                       source_id="source-lab", expected_observations_arg=digest)
+        execute_search(
+            world,
+            "Chebyshev",
+            limit=1,
+            offset=1,
+            source_id="source-lab",
+            expected_observations_arg=digest,
+        )
     assert "re-run from offset 0" in str(changed.value)
 
 
@@ -1815,15 +1957,13 @@ def test_empty_continuation_remains_valid_only_while_its_scope_is_empty(world: P
     assert first.status == "ok" and not first.hits and not first.has_more
     digest = first.observations_sha256
     assert isinstance(digest, str)
-    same = execute_search(
-        world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
+    same = execute_search(world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
     assert same.status == "ok" and not same.hits and not same.has_more
     assert same.observations_sha256 == digest
 
     existing.write_bytes(original)
     with pytest.raises(StaleSnapshot, match="re-run from offset 0"):
-        execute_search(
-            world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
+        execute_search(world, "Chebyshev", offset=1, expected_observations_arg=digest, **args)
 
 
 @needs_pdftotext
@@ -1838,21 +1978,24 @@ def test_continuation_is_bound_to_alias_expansion(world: Path) -> None:
 
     registry_path = world / "knowledge" / "concepts.yaml"
     registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
-    (concept,) = [row for row in registry["concepts"]
-                  if row["id"] == "concept-expected-value"]
+    (concept,) = [row for row in registry["concepts"] if row["id"] == "concept-expected-value"]
     concept["aliases"].append("mathematical expectation")
     write_yaml(registry_path, registry)
 
     with pytest.raises(StaleSnapshot):
-        execute_search(world, "Expected value", limit=2, offset=2,
-                       expected_observations_arg=digest)
+        execute_search(world, "Expected value", limit=2, offset=2, expected_observations_arg=digest)
 
     # The new expansion names a usable continuation: refusing the old digest
     # is not a refusal to page at all.
     fresh = execute_search(world, "Expected value", limit=2)
     assert fresh.expansion["names"][-1] == "mathematical expectation"
-    second = execute_search(world, "Expected value", limit=2, offset=2,
-                            expected_observations_arg=fresh.observations_sha256)
+    second = execute_search(
+        world,
+        "Expected value",
+        limit=2,
+        offset=2,
+        expected_observations_arg=fresh.observations_sha256,
+    )
     assert [h["rank"] for h in second.hits] == [3, 4]
 
 
@@ -1878,8 +2021,7 @@ def test_continuation_is_bound_to_route_associations(world: Path) -> None:
     write_yaml(smap_path, smap)
 
     with pytest.raises(StaleSnapshot):
-        execute_search(world, "Expected", limit=2, offset=2,
-                       expected_observations_arg=digest)
+        execute_search(world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
 
 
 @needs_pdftotext
@@ -1893,8 +2035,7 @@ def test_continuation_is_bound_to_harvested_grouping(world: Path) -> None:
     _write_outline(world, sha, pages, [OutlineSection("Whole deck", 0, (), 1, pages)])
 
     with pytest.raises(StaleSnapshot):
-        execute_search(world, "Expected", limit=2, offset=2,
-                       expected_observations_arg=digest)
+        execute_search(world, "Expected", limit=2, offset=2, expected_observations_arg=digest)
 
 
 # ---- R3E-02: registry-backed bibliographic identity -------------------------
@@ -1974,9 +2115,14 @@ def test_exact_file_identity_takes_precedence_over_a_folder_and_keeps_missing_au
     registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
     folder = registry["sources"][0]
     folder["material"] = "material://source-demo-book/"
-    exact = {**folder, "id": "source-exact", "title": "Registered Paper",
-             "material": "material://source-demo-book/lecture-01.pdf",
-             "year": 2025, "organization": "Example University"}
+    exact = {
+        **folder,
+        "id": "source-exact",
+        "title": "Registered Paper",
+        "material": "material://source-demo-book/lecture-01.pdf",
+        "year": 2025,
+        "organization": "Example University",
+    }
     exact.pop("authors", None)
     registry["sources"].append(exact)
     write_yaml(registry_path, registry)
@@ -1984,9 +2130,13 @@ def test_exact_file_identity_takes_precedence_over_a_folder_and_keeps_missing_au
     hit = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world)).hits[0]
     assert hit["title"] == "Registered Paper"
     assert hit["bibliographic"] == {
-        "source_ids": ["source-exact"], "material_binding": "exact-file",
-        "metadata_basis": "registered-source", "title": "Registered Paper",
-        "authors": [], "year": 2025, "organization": "Example University",
+        "source_ids": ["source-exact"],
+        "material_binding": "exact-file",
+        "metadata_basis": "registered-source",
+        "title": "Registered Paper",
+        "authors": [],
+        "year": 2025,
+        "organization": "Example University",
     }
 
 
@@ -1996,20 +2146,30 @@ def test_bibliography_ignores_stale_exact_paths_and_discloses_ambiguous_folders(
     registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
     first = registry["sources"][0]
     first["material"] = "material://source-demo-book/"
-    registry["sources"].extend([
-        {**first, "id": "source-folder", "title": "Other Folder"},
-        {**first, "id": "source-stale", "title": "Stale Title",
-         "material": "material://source-demo-book/renamed.pdf"},
-    ])
+    registry["sources"].extend(
+        [
+            {**first, "id": "source-folder", "title": "Other Folder"},
+            {
+                **first,
+                "id": "source-stale",
+                "title": "Stale Title",
+                "material": "material://source-demo-book/renamed.pdf",
+            },
+        ]
+    )
     write_yaml(registry_path, registry)
     repo = load_repo(world)
     assert "source-demo-book/renamed.pdf" not in search_index.bibliography_index(repo)
     hit = execute_search(world, "Chebyshev", limit=1, repo=repo).hits[0]
     assert hit["title"] == "Lecture 01"
     assert hit["bibliographic"] == {
-        "source_ids": ["source-demo-book", "source-folder"], "material_binding": "multiple-sources",
-        "metadata_basis": "registered-source", "title": None, "authors": [],
-        "year": None, "organization": None,
+        "source_ids": ["source-demo-book", "source-folder"],
+        "material_binding": "multiple-sources",
+        "metadata_basis": "registered-source",
+        "title": None,
+        "authors": [],
+        "year": None,
+        "organization": None,
     }
     scoped = execute_search(world, "Chebyshev", source_id="source-stale", repo=repo)
     assert scoped.status == "ok" and scoped.hits == []
@@ -2022,14 +2182,17 @@ def test_continuation_is_bound_to_the_bibliographic_identity(world: Path) -> Non
 
     _set_source_material(world, "material://source-demo-book/lecture-01.pdf")
     first = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world))
-    _set_source_material(
-        world, "material://source-demo-book/lecture-01.pdf", title="Retitled Book")
+    _set_source_material(world, "material://source-demo-book/lecture-01.pdf", title="Retitled Book")
     second = execute_search(world, "Chebyshev", limit=1, repo=load_repo(world))
     assert second.hits[0]["title"] == "Retitled Book"
     assert second.observations_sha256 != first.observations_sha256
     with pytest.raises(ObservationsChanged):
         execute_search(
-            world, "Chebyshev", limit=1, offset=1, repo=load_repo(world),
+            world,
+            "Chebyshev",
+            limit=1,
+            offset=1,
+            repo=load_repo(world),
             expected_observations_arg=first.observations_sha256,
         )
 
@@ -2037,14 +2200,19 @@ def test_continuation_is_bound_to_the_bibliographic_identity(world: Path) -> Non
 # ---- R3E-01: compact research presentation ---------------------------------
 
 COMPACT_SCHEMA = json.loads(
-    (REPO_ROOT / "system" / "schema" / "material-search-compact.schema.json")
-    .read_text(encoding="utf-8"))
+    (REPO_ROOT / "system" / "schema" / "material-search-compact.schema.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def _search_payload(world: Path, **request: object) -> dict[str, object]:
-    ctx = OpContext(root=world, operation="material.search", channel="cli",
-                    invocation="query", gateway=None)
-    outcome = REGISTRY["material.search"].handler(ctx, {"query": "Chebyshev", "limit": 5, **request})
+    ctx = OpContext(
+        root=world, operation="material.search", channel="cli", invocation="query", gateway=None
+    )
+    outcome = REGISTRY["material.search"].handler(
+        ctx, {"query": "Chebyshev", "limit": 5, **request}
+    )
     return dict(outcome.payload)
 
 
@@ -2057,9 +2225,16 @@ def test_compact_is_a_presentation_of_the_same_answer(world: Path) -> None:
     assert compact["contract"] == "material-search-compact-v1"
     assert full["contract"] == "material-search-v1"
     assert [(h["rank"], h["material"], h["page"]) for h in compact["hits"]] == [
-        (h["rank"], h["material"], h["page"]) for h in full["hits"]]
-    for key in ("has_more", "scope", "observations_sha256", "retrieval_mode",
-                "semantic_index_status", "snapshot_id"):
+        (h["rank"], h["material"], h["page"]) for h in full["hits"]
+    ]
+    for key in (
+        "has_more",
+        "scope",
+        "observations_sha256",
+        "retrieval_mode",
+        "semantic_index_status",
+        "snapshot_id",
+    ):
         assert compact.get(key) == full.get(key)
     assert compact["observations_sha256"] == full["observations_sha256"]
     assert compact["coverage"]["scope_complete"] == full["coverage"]["scope_complete"]
@@ -2071,12 +2246,25 @@ def test_compact_drops_navigation_bookkeeping_and_keeps_the_evidence(world: Path
     """The omitted fields are re-derivable; the kept ones open the page."""
     full = _search_payload(world)
     compact = _search_payload(world, compact=True)
-    dropped = {"sha256", "score", "is_mapped", "bindings", "bindings_total",
-               "span_reference", "pages", "pages_total", "blocks", "block_attribution"}
+    dropped = {
+        "sha256",
+        "score",
+        "is_mapped",
+        "bindings",
+        "bindings_total",
+        "span_reference",
+        "pages",
+        "pages_total",
+        "blocks",
+        "block_attribution",
+    }
     assert dropped.isdisjoint(compact["hits"][0])
     assert dropped.issubset(full["hits"][0])
     hit = compact["hits"][0]
-    assert hit["material_reference"]["file_sha256"] == full["hits"][0]["material_reference"]["file_sha256"]
+    assert (
+        hit["material_reference"]["file_sha256"]
+        == full["hits"][0]["material_reference"]["file_sha256"]
+    )
     assert hit["span_pages"] == full["hits"][0]["span_pages"]
     if hit["section"] is None:
         assert hit["unsectioned"] and full["hits"][0]["section"] is None
@@ -2099,9 +2287,7 @@ def test_compact_response_is_materially_smaller(world: Path) -> None:
     from learning_os.store.materials.presentation import compact_search_payload
 
     full = _search_payload(world)
-    full["hits"] = [
-        {**full["hits"][0], "rank": rank} for rank in range(1, 9)
-    ]
+    full["hits"] = [{**full["hits"][0], "rank": rank} for rank in range(1, 9)]
     compact = compact_search_payload({**full, "hits": full["hits"]})
     full_bytes = len(json.dumps(full, ensure_ascii=False))
     compact_bytes = len(json.dumps(compact, ensure_ascii=False))
@@ -2113,21 +2299,48 @@ def test_compact_presentation_keeps_study_cards_and_the_summary() -> None:
     from learning_os.store.materials.presentation import compact_search_payload
 
     payload = {
-        "schema_version": 1, "contract": "material-search-v1", "status": "ok",
-        "query": "q", "has_more": False, "snapshot_id": "sha256:" + "1" * 64,
-        "retrieval_mode": "lexical", "semantic_index_status": "not-requested",
-        "fingerprint": "0" * 64, "observations_sha256": "sha256:" + "2" * 64,
+        "schema_version": 1,
+        "contract": "material-search-v1",
+        "status": "ok",
+        "query": "q",
+        "has_more": False,
+        "snapshot_id": "sha256:" + "1" * 64,
+        "retrieval_mode": "lexical",
+        "semantic_index_status": "not-requested",
+        "fingerprint": "0" * 64,
+        "observations_sha256": "sha256:" + "2" * 64,
         "freshness": {"matches_text_cache": True, "changed_shas": []},
-        "coverage": {"documents_indexed": 1, "documents_total": 1, "pages_indexed": 1,
-                     "pages_total": 1, "pages_without_text": 0, "scope_complete": True,
-                     "documents_without_text": [], "excluded_cache_entries": [],
-                     "unindexed_route_materials": []},
-        "scope": {"state": "indexed"}, "expansion": None, "scan_truncated": False,
+        "coverage": {
+            "documents_indexed": 1,
+            "documents_total": 1,
+            "pages_indexed": 1,
+            "pages_total": 1,
+            "pages_without_text": 0,
+            "scope_complete": True,
+            "documents_without_text": [],
+            "excluded_cache_entries": [],
+            "unindexed_route_materials": [],
+        },
+        "scope": {"state": "indexed"},
+        "expansion": None,
+        "scan_truncated": False,
         "study": {"session": "s", "cards": 1},
-        "hits": [{"rank": 1, "page": 2, "material": "m.pdf", "title": "M",
-                  "bibliographic": None, "snippet": "s", "span_pages": "pdf p. 2",
-                  "section": None, "unsectioned": "no-outline", "channels": ["lexical"],
-                  "material_reference": None, "cards": [{"card_id": "c1"}]}],
+        "hits": [
+            {
+                "rank": 1,
+                "page": 2,
+                "material": "m.pdf",
+                "title": "M",
+                "bibliographic": None,
+                "snippet": "s",
+                "span_pages": "pdf p. 2",
+                "section": None,
+                "unsectioned": "no-outline",
+                "channels": ["lexical"],
+                "material_reference": None,
+                "cards": [{"card_id": "c1"}],
+            }
+        ],
     }
     compact = compact_search_payload(payload)
     assert compact["hits"][0]["cards"] == [{"card_id": "c1"}]
@@ -2138,14 +2351,246 @@ def test_compact_presentation_keeps_an_unavailable_answer_explained() -> None:
     """A failed search says why in the compact contract too."""
     from learning_os.store.materials.presentation import compact_search_payload
 
-    compact = compact_search_payload({
-        "schema_version": 1, "contract": "material-search-v1", "status": "unavailable",
-        "query": "q", "has_more": False, "snapshot_id": "sha256:" + "1" * 64,
-        "reason": "index_missing", "message": "rebuild it", "hits": [],
-        "study": {"session": "s", "cards": 0},
-    })
+    compact = compact_search_payload(
+        {
+            "schema_version": 1,
+            "contract": "material-search-v1",
+            "status": "unavailable",
+            "query": "q",
+            "has_more": False,
+            "snapshot_id": "sha256:" + "1" * 64,
+            "reason": "index_missing",
+            "message": "rebuild it",
+            "hits": [],
+            "study": {"session": "s", "cards": 0},
+        }
+    )
     assert (compact["status"], compact["reason"], compact["message"]) == (
-        "unavailable", "index_missing", "rebuild it")
+        "unavailable",
+        "index_missing",
+        "rebuild it",
+    )
     assert compact["hits"] == []
     assert compact["study"] == {"session": "s", "cards": 0}
     jsonschema.validate(compact, COMPACT_SCHEMA)
+
+
+def test_also_requires_text_mode_and_refuses_json(world: Path) -> None:
+    """--also belongs strictly to readable output and never changes the JSON contract."""
+    as_json = run_los(world, "material-search", "variance", "--also", "Varianz", "--json")
+    assert as_json.returncode == 2
+    err = json.loads(as_json.stderr)["error"]
+    assert "readable" in err["message"] and "--json" in err["message"]
+
+    plain = run_los(world, "material-search", "variance", "--also", "Varianz")
+    assert plain.returncode == 2
+    assert "readable" in plain.stderr
+
+
+def test_two_language_readable_search_pagination_and_rebuilt_index_refusal(
+    world: Path,
+) -> None:
+    """Readable two-language search deduplicates, sorts lists last, pages cleanly, and guards index rebuilds."""
+    from learning_os.derive.search.two_languages import book_name
+
+    # book_name formats registered books with surnames and strips trailing hashes on filenames.
+    sources = {
+        "s1": {"type": "book", "title": "Analysis", "authors": ["Daniel Grieser"]},
+        "s2": {"type": "notes", "title": "Ignored Deck", "authors": ["Ada Lovelace"]},
+    }
+    assert book_name(sources, "math/analysis.pdf", ["s1"]) == "Grieser, Analysis"
+    assert (
+        book_name(sources, "ml/lecture_01_0123456789abcdef0123456789abcdef.pdf", ["s2"])
+        == "lecture_01"
+    )
+
+    # Seed 14 distinct pages across two PDFs (13 regular sections + 1 Index section) to exercise paging.
+    mat_root = world.parent / "materials"
+    p_en = [
+        f"Chain rule page {i} discusses total differentiation and proof." for i in range(1, 8)
+    ] + ["Index alphabetical chain proof listing."]
+    p_de = [f"Kettenregel Beweis Seite {i} erklaert totale Ableitung." for i in range(1, 8)]
+    write_minimal_pdf(mat_root / "source-demo-book" / "multi-en.pdf", p_en)
+    write_minimal_pdf(mat_root / "source-demo-book" / "multi-de.pdf", p_de)
+    _refresh_manifest_and_text_cache(world)
+    builder.build_index_generation(world)
+
+    sha_en, n_en = _cached_pdf(world, mat_root / "source-demo-book" / "multi-en.pdf")
+    sha_de, n_de = _cached_pdf(world, mat_root / "source-demo-book" / "multi-de.pdf")
+    _write_outline(
+        world,
+        sha_en,
+        n_en,
+        [OutlineSection(f"Section {i}", 0, (), i, i) for i in range(1, 8)]
+        + [OutlineSection("Index", 0, (), 8, 8)],
+    )
+    _write_outline(
+        world,
+        sha_de,
+        n_de,
+        [OutlineSection(f"Abschnitt {i}", 0, (), i, i) for i in range(1, 8)],
+    )
+
+    # Single-language search prints missing --also hint.
+    one_lang = run_los(world, "material-search", "Chain rule", "--text")
+    assert one_lang.returncode == 0, one_lang.stderr
+    assert 'Add `--also "the same in the other language"`' in one_lang.stdout
+
+    # Empty hits print "No page found." while retaining Searched coverage line.
+    empty = run_los(
+        world, "material-search", "nonexistentxyztoken", "--also", "unbekanntxyztoken", "--text"
+    )
+    assert empty.returncode == 0, empty.stderr
+    assert "Searched " in empty.stdout
+    assert "No page found." in empty.stdout
+
+    # Two-language first page prints 10 rows and --offset 10 --expected-observations continuation.
+    page1 = run_los(
+        world,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--text",
+    )
+    assert page1.returncode == 0, page1.stderr
+    assert "Only one language searched" not in page1.stdout
+    import re as _re
+
+    m = _re.search(r"--offset 10 --expected-observations ([0-9a-f]{16})", page1.stdout)
+    assert m is not None, page1.stdout
+    obs16 = m.group(1)
+    # Index section must not land ahead of substantive sections on page 1.
+    assert " · Index · " not in page1.stdout
+
+    # Page 2 returns rows 11.. without duplicates.
+    page2 = run_los(
+        world,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--offset",
+        "10",
+        "--expected-observations",
+        obs16,
+        "--text",
+    )
+    assert page2.returncode == 0, page2.stderr
+    handles1 = set(_re.findall(r"[0-9a-f]{12}:\d+", page1.stdout))
+    handles2 = set(_re.findall(r"[0-9a-f]{12}:\d+", page2.stdout))
+    assert len(handles2) >= 4
+    assert not (handles1 & handles2)
+    assert " · Index · " in page2.stdout
+
+    # Purity check passes under LOS_ARCH_RENDER_CHECK=1.
+    import subprocess as _sub
+
+    pure = _sub.run(
+        [
+            sys.executable,
+            "-B",
+            str(REPO_ROOT / "tools/los.py"),
+            "--root",
+            str(world),
+            "material-search",
+            "Kettenregel Beweis",
+            "--also",
+            "chain rule proof",
+            "--text",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LOS_ARCH_RENDER_CHECK": "1"},
+    )
+    assert pure.returncode == 0, pure.stderr
+
+    # Rebuilding the index invalidates the continuation token -> exit 3, "search again".
+    write_minimal_pdf(
+        mat_root / "source-demo-book" / "extra-de.pdf",
+        ["Zusatz Kettenregel Beweis."],
+    )
+    _refresh_manifest_and_text_cache(world)
+    builder.build_index_generation(world)
+    stale = run_los(
+        world,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--offset",
+        "10",
+        "--expected-observations",
+        obs16,
+        "--text",
+    )
+    assert stale.returncode == 3
+    assert "search again" in stale.stderr
+
+
+@pytest.mark.full_repo
+def test_real_repo_two_language_search_and_own_slides() -> None:
+    import re as _re
+
+    r1 = run_los(
+        REPO_ROOT,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--text",
+    )
+    assert r1.returncode == 0, r1.stderr
+    assert "Labs/Schreyer" in r1.stdout and ":460" in r1.stdout
+    assert "Grieser" in r1.stdout and ":228" in r1.stdout
+    m = _re.search(r"--offset 10 --expected-observations ([0-9a-f]{16})", r1.stdout)
+    assert m is not None
+    r2 = run_los(
+        REPO_ROOT,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--offset",
+        "10",
+        "--expected-observations",
+        m.group(1),
+        "--text",
+    )
+    assert r2.returncode == 0, r2.stderr
+    first_handles = set(_re.findall(r" · ([0-9a-f]{12}:\d+)$", r1.stdout, _re.M))
+    second_handles = set(_re.findall(r" · ([0-9a-f]{12}:\d+)$", r2.stdout, _re.M))
+    assert len(first_handles) == 10 and len(second_handles) == 10
+    assert not (first_handles & second_handles)
+
+    stale = run_los(
+        REPO_ROOT,
+        "material-search",
+        "Kettenregel Beweis",
+        "--also",
+        "chain rule proof",
+        "--offset",
+        "10",
+        "--expected-observations",
+        "0" * 16,
+        "--text",
+    )
+    assert stale.returncode == 3 and "search again" in stale.stderr
+
+    r_lec = run_los(
+        REPO_ROOT,
+        "material-search",
+        "verschwindender Gradient",
+        "--also",
+        "vanishing gradient",
+        "--lecture",
+        "unit-aml-l09",
+        "--text",
+    )
+    assert r_lec.returncode == 0, r_lec.stderr
+    assert "Your slides first." in r_lec.stdout
+    top3_block = "\n".join(r_lec.stdout.splitlines()[:7])
+    assert "VL 09-neural-networks · pdf p. 69" in top3_block
+    for line in r_lec.stdout.splitlines():
+        if line[:2].strip().isdigit():
+            assert " · Index · " not in line and " · Literatur" not in line

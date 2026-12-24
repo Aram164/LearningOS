@@ -1,0 +1,274 @@
+"""Two-language merged PDF search and display naming for readable replies."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.topic_names import cut
+from learning_os.store.materials.search_index import (
+    ObservationsChanged,
+    RetrievalMode,
+    execute_search,
+)
+
+LISTS = re.compile(
+    r"^(subject |author |name )?(index|bibliography|references|contents?|table of contents?|glossary)$"
+    r"|^(literatur|stichwort|sach|namen|personen|inhalts)(verzeichnis|register)$"
+    r"|^literatur$|^register$",
+    re.I,
+)
+DEEP = 25
+OWN = 3
+
+
+def _as_dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _str_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def book_name(
+    sources: Mapping[str, object],
+    material_relpath: str,
+    source_ids: Sequence[str] = (),
+) -> str:
+    """Display name for a PDF: registered book title (with author surnames) or filename stem."""
+    raw_stem = material_relpath.rsplit("/", 1)[-1].removesuffix(".pdf")
+    name = re.sub(r"_[0-9a-f]{32}$", "", raw_stem)
+    for sid in source_ids:
+        src = sources.get(sid)
+        data = getattr(src, "data", src)
+        if not isinstance(data, Mapping):
+            continue
+        title = data.get("title")
+        if not isinstance(title, str) or not title or data.get("type") != "book":
+            continue
+        raw_authors = data.get("authors")
+        authors = (
+            [a for a in raw_authors if isinstance(a, str) and a.split()]
+            if isinstance(raw_authors, list)
+            else []
+        )
+        surnames = [a.split()[-1] for a in authors]
+        if len(surnames) <= 2:
+            who = surnames
+        else:
+            who = [f"{surnames[0]} et al."]
+        named = any(w.split()[0].casefold() in title.casefold() for w in who)
+        label = title if named or not who else f"{'/'.join(who)}, {title}"
+        return cut(label, 52)
+    return cut(name, 52)
+
+
+def book(repo: Repo, hit: Mapping[str, object]) -> str:
+    """Display name for one search hit using ``book_name``."""
+    bib = hit.get("bibliographic")
+    sids = _str_list(bib.get("source_ids")) if isinstance(bib, Mapping) else []
+    return book_name(repo.sources, str(hit.get("material") or ""), sids)
+
+
+def own_files(repo: Repo, uid: str, files: Sequence[str]) -> list[str]:
+    """Materials-relative PDFs declared as the open lecture's own slides/brief/reference."""
+    unit = repo.units.get(uid)
+    if unit is None:
+        return []
+    rows = (getattr(unit, "data", None) or {}).get("scope_sources")
+    if not isinstance(rows, list):
+        return []
+    for kind in ("slides", "brief", "reference"):
+        names: list[str] = []
+        for row in rows:
+            if not isinstance(row, Mapping) or row.get("authority") != kind:
+                continue
+            loc = str(row.get("locator") or "")
+            match = re.match(r"\s*(.+?\.pdf)", loc, re.I)
+            if match:
+                names.append(match.group(1))
+        got = [f for f in files if any(f == n or f.endswith("/" + n) for n in names)]
+        if got:
+            return sorted(got)
+    return []
+
+
+def _material_pdf_files(repo: Repo) -> list[str]:
+    mat_root = repo.learningos_root / "materials"
+    if not mat_root.exists():
+        return []
+    resolved = mat_root.resolve()
+    if not resolved.is_dir():
+        return []
+    return sorted(p.relative_to(resolved).as_posix() for p in resolved.rglob("*.pdf"))
+
+
+def merged(
+    repo_root: Path,
+    repo: Repo,
+    words: str,
+    also: str | None = None,
+    uid: str | None = None,
+    *,
+    unit_id: str | None = None,
+    module_id: str | None = None,
+    source_id: str | None = None,
+    material: str | None = None,
+    mode: RetrievalMode | None = None,
+) -> tuple[list[dict[str, object]], int, dict[str, object], str]:
+    """Search up to two languages: own slides first (at most 3), alternating hits, index pages last."""
+    queries = [q for q in (words, also) if q]
+    seen: set[tuple[object, object]] = set()
+    prints: set[str] = set()
+    top: list[dict[str, object]] = []
+    rest: list[dict[str, object]] = []
+    digests: list[str] = []
+
+    def run(q: str, *, mat: str | None = None) -> dict[str, object]:
+        result = execute_search(
+            repo_root,
+            q,
+            limit=DEEP,
+            repo=repo,
+            unit_id=unit_id,
+            module_id=module_id,
+            source_id=source_id,
+            material=mat if mat is not None else material,
+            mode=mode,
+        )
+        as_dict = _as_dict(result.to_dict())
+        digests.append(str(as_dict.get("observations_sha256") or ""))
+        return as_dict
+
+    def fresh(hit: dict[str, object]) -> bool:
+        key = (hit.get("sha256"), hit.get("page"))
+        snippet = str(hit.get("snippet") or "")
+        fingerprint = re.sub(r"\W+", "", snippet).casefold()[:60]
+        if key in seen or (len(fingerprint) == 60 and fingerprint in prints):
+            return False
+        seen.add(key)
+        prints.add(fingerprint)
+        return True
+
+    lists = [run(q) for q in queries]
+    info = lists[0]
+    if uid and material is None:
+        all_files = _material_pdf_files(repo)
+        for fname in own_files(repo, uid, all_files):
+            for q in queries:
+                raw_hits = run(q, mat=fname).get("hits")
+                hit_list = (
+                    [h for h in raw_hits if isinstance(h, dict)]
+                    if isinstance(raw_hits, list)
+                    else []
+                )
+                top.extend([h for h in hit_list if fresh(h)][:OWN])
+
+    for i in range(DEEP):
+        for res_dict in lists:
+            raw_hits = res_dict.get("hits")
+            if not isinstance(raw_hits, list) or i >= len(raw_hits):
+                continue
+            hit = raw_hits[i]
+            if isinstance(hit, dict) and fresh(hit):
+                rest.append(hit)
+
+    def is_list(hit: Mapping[str, object]) -> bool:
+        section = hit.get("section")
+        title = section.get("title") if isinstance(section, Mapping) else None
+        return bool(LISTS.match(str(title or "").strip()))
+
+    top = [h for h in top if not is_list(h)]
+    rest = list(top[OWN:]) + rest
+    rows = top[:OWN] + [h for h in rest if not is_list(h)] + [h for h in rest if is_list(h)]
+    digest = hashlib.sha256("\n".join(digests).encode("utf-8")).hexdigest()
+    return rows, len(top[:OWN]), info, digest
+
+
+def search_text_view(
+    repo_root: Path,
+    repo: Repo,
+    *,
+    query: str,
+    also: str | None = None,
+    lecture_id: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+    expected_observations: str | None = None,
+    reply: str | None = None,
+    unit_id: str | None = None,
+    module_id: str | None = None,
+    source_id: str | None = None,
+    material: str | None = None,
+    mode: RetrievalMode | None = None,
+) -> tuple[dict[str, object], str]:
+    """Run two-language search and return ``(text_view, full_digest)``."""
+    rows, own_count, info, digest = merged(
+        repo_root,
+        repo,
+        query,
+        also,
+        lecture_id,
+        unit_id=unit_id,
+        module_id=module_id,
+        source_id=source_id,
+        material=material,
+        mode=mode,
+    )
+    digest16 = digest[:16]
+    if expected_observations is not None and expected_observations not in (digest, digest16):
+        raise ObservationsChanged(
+            "material, filters or section grouping observed by this search changed; search again"
+        )
+    if offset > 0 and expected_observations is None:
+        raise ObservationsChanged("continuation requires --expected-observations; search again")
+
+    cov = info.get("coverage")
+    cov_map = cov if isinstance(cov, Mapping) else {}
+    page_rows = rows[offset : offset + limit]
+    view_rows: list[dict[str, object]] = []
+    for rank, hit in enumerate(page_rows, offset + 1):
+        sec = hit.get("section")
+        sec_title = sec.get("title") if isinstance(sec, Mapping) else None
+        sha = str(hit.get("sha256") or "")
+        page_no = hit.get("page")
+        view_rows.append(
+            {
+                "rank": rank,
+                "book": book(repo, hit),
+                "page": page_no,
+                "section_title": str(sec_title)
+                if isinstance(sec_title, str) and sec_title
+                else None,
+                "handle": f"{sha[:12]}:{page_no}",
+                "snippet": str(hit.get("snippet") or ""),
+            }
+        )
+
+    next_example = (
+        f"{str(page_rows[0].get('sha256') or '')[:12]}:{page_rows[0].get('page')}"
+        if page_rows
+        else None
+    )
+    view: dict[str, object] = {
+        "snapshot_id": "",
+        "reply": reply,
+        "query": query,
+        "also": also,
+        "lecture_id": lecture_id,
+        "own_count": own_count,
+        "documents_indexed": cov_map.get("documents_indexed"),
+        "documents_total": cov_map.get("documents_total"),
+        "limit": limit,
+        "offset": offset,
+        "total_rows": len(rows),
+        "digest16": digest16,
+        "next_example": next_example,
+        "rows": view_rows,
+    }
+    return view, digest

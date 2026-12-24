@@ -5028,6 +5028,19 @@
     "type": null
    },
    {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "also",
+    "metavar": "WORDS",
+    "nargs": null,
+    "option_strings": [
+     "--also"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store_true",
     "choices": null,
     "default_repr": "False",
@@ -11777,7 +11790,7 @@
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
   "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
-  "material.search.schema.json": "a195d4e8294baa5ff5facb5fec2d02e2f501406cdc9a368b9cdb73ec0af6f955",
+  "material.search.schema.json": "0f601e13656f91bee3c179ef70077baab0b62d1cdb1d9569b20bea09cd38dee1",
   "material.span.schema.json": "04447d01f9b25f365954a1c1cf42409c3bc4f5a8619d897d0f7dd67faa0cb8b7",
   "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",

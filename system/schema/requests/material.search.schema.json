@@ -272,6 +272,28 @@
         "envelope_owned": false
       }
     },
+    "also": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "second-language query for readable (--text) merged search; refused with --json",
+      "x-los-cli": {
+        "flags": [
+          "--also"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "WORDS",
+        "required": false,
+        "stdin": false,
+        "transport_only": true,
+        "envelope_owned": false
+      }
+    },
     "reply": {
       "type": "string",
       "enum": [

@@ -21,6 +21,7 @@ from learning_os.app.handlers._shared import render_creation_check as _render_cr
 from learning_os.app.handlers._shared import window_values as _window_values
 from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
+from learning_os.app.study_replies import material_search_text, text_reply_payload
 from learning_os.derive.learning_runtime import (
     RuntimeInputError,
     read_stage_results,
@@ -2471,9 +2472,11 @@ def material_context(ctx: OpContext, req: dict) -> Result:
         ) from exc
 
 
-@register("material.search", kind="query", effects=OperationEffects.READ)
+@register("material.search", kind="query", text=material_search_text, effects=OperationEffects.READ)
 def material_search(ctx: OpContext, req: dict) -> Result:
     """Search local learning materials and return bounded candidate references."""
+    from learning_os.derive.search.two_languages import search_text_view
+    from learning_os.domain.topic_names import named_lecture
     from learning_os.store.materials.search_index import (
         DEFAULT_SEARCH_LIMIT,
         MAX_QUERY_LENGTH,
@@ -2486,6 +2489,14 @@ def material_search(ctx: OpContext, req: dict) -> Result:
 
     root = ctx.root
     session = _study_session(ctx, req, required=False)
+    also_raw = req.get("also")
+    if also_raw is not None and (req.get("json") or not req.get("reply")):
+        raise WriteRefused(
+            "--also is only supported in readable reply mode (--text), not with --json",
+            site=f"{ctx.operation}.no-terms",
+            prefixed=True,
+            exit_code=2,
+        )
     raw_query = req.get("query") or ""
     if not isinstance(raw_query, str) or not raw_query.strip():
         raise WriteRefused(
@@ -2536,6 +2547,32 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             prefixed=True,
             exit_code=2,
         )
+
+    clean_also: str | None = None
+    if isinstance(also_raw, str) and also_raw.strip():
+        clean_also = also_raw.strip()
+        if len(clean_also) > MAX_QUERY_LENGTH:
+            raise WriteRefused(
+                f"query length {len(clean_also)} exceeds maximum of {MAX_QUERY_LENGTH} characters",
+                site=f"{ctx.operation}.query-too-long",
+                prefixed=True,
+                exit_code=2,
+            )
+        also_terms = normalize_query_terms(clean_also)
+        if not also_terms:
+            raise WriteRefused(
+                "material.search --also contains no searchable terms after normalization",
+                site=f"{ctx.operation}.no-terms",
+                prefixed=True,
+                exit_code=2,
+            )
+        if len(also_terms) > MAX_QUERY_TERMS:
+            raise WriteRefused(
+                f"material.search --also has {len(also_terms)} terms after normalization (maximum is {MAX_QUERY_TERMS})",
+                site=f"{ctx.operation}.too-many-terms",
+                prefixed=True,
+                exit_code=2,
+            )
 
     expected_raw = req.get("expected_observations")
     if offset and not expected_raw:
@@ -2602,6 +2639,52 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
+
+    if req.get("reply") and not req.get("json"):
+        lecture_raw = req.get("lecture")
+        lecture_id: str | None = None
+        if isinstance(lecture_raw, str) and lecture_raw.strip():
+            if lecture_raw in repo.units:
+                lecture_id = lecture_raw
+            else:
+                unit_dicts = {uid: u.data for uid, u in repo.units.items()}
+                lecture_id = named_lecture(lecture_raw, unit_dicts)
+                if lecture_id is None:
+                    complaint = with_suggestions(
+                        f"unknown unit: {lecture_raw!r}", lecture_raw, repo.units
+                    )
+                    raise NotFound(
+                        "unit",
+                        lecture_raw,
+                        repo.units,
+                        message=complaint,
+                        site=f"{ctx.operation}.unknown-unit",
+                        gateway_message=f"los: {complaint}",
+                        exit_code=2,
+                    )
+        try:
+            view, _digest = search_text_view(
+                root,
+                repo,
+                query=clean_query,
+                also=clean_also,
+                lecture_id=lecture_id,
+                limit=limit,
+                offset=offset,
+                expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
+                reply=req.get("reply"),
+                unit_id=unit_filter,
+                module_id=module_filter,
+                source_id=source_filter,
+                material=material_filter,
+                mode=req.get("mode"),
+            )
+        except ObservationsChanged as exc:
+            exc.site = f"{ctx.operation}.observations-changed"
+            raise
+        snapshot_val = _snapshot(root)
+        view["snapshot_id"] = snapshot_val
+        return Result(text_reply_payload(snapshot_val), text_view=view)
 
     try:
         search_res = execute_search(
