@@ -111,6 +111,7 @@ files = [
   "tools/learning_os/adapters/seal_parser.py",
   "tools/learning_os/adapters/study_broker.py",
   "tools/learning_os/adapters/keeper_ingress.py",
+  "tools/learning_os/adapters/agent_admission.py",
   "tools/learning_os/adapters/obsidian_chat.py",
   "tools/learning_os/adapters/obsidian_chat_around.py",
   "tools/learning_os/adapters/obsidian_chat_start.py",

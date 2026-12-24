@@ -201,12 +201,22 @@ def claude_env(binary: str) -> dict[str, str]:
     env = _base_env()
     version = claude_version(binary, env)
     if version not in CLAUDE_VERIFIED_VERSIONS:
-        raise ProviderConfigError(
-            f"Claude Code {version} is not verified for the confined chat. "
-            f"Use a verified version ({', '.join(sorted(CLAUDE_VERIFIED_VERSIONS))}) "
-            "or start a new chat with /use codex."
-        )
+        from learning_os.adapters import agent_admission
+
+        if not agent_admission.is_admitted("claude", binary, version):
+            from learning_os.adapters.obsidian_chat_provider import UnverifiedVersionError
+
+            raise UnverifiedVersionError(
+                f"Claude Code {version} is not verified for the confined chat. "
+                f"Use a verified version ({', '.join(sorted(CLAUDE_VERIFIED_VERSIONS))}) "
+                "or start a new chat with /use codex."
+            )
     return env
+
+
+def claude_probe_version(binary: str) -> str:
+    """Read the Claude Code version with the same clean environment used for a turn."""
+    return claude_version(binary, _base_env())
 
 
 def load_claude_config(_root: Path) -> ProviderConfig:

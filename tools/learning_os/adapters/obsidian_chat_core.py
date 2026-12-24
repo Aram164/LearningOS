@@ -75,6 +75,8 @@ class ChatContext:
     selection: str | None
     cursor: tuple[int, int] | None
     open_view: dict[str, str | None] | None = None
+    #: False only when the request context omitted ``open_view`` entirely (old add-on).
+    open_view_sent: bool = True
 
 
 @dataclass(frozen=True)
@@ -521,7 +523,11 @@ def _read_context(value: object, root: Path) -> ChatContext:
         if type(line) is not int or type(ch) is not int or line < 0 or ch < 0:
             raise ChatRequestError("invalid open note cursor")
         position = (line, ch)
-    return ChatContext(vault_path, path, note, selection, position, _read_open_view(value.get("open_view")))
+    return ChatContext(
+        vault_path, path, note, selection, position,
+        _read_open_view(value.get("open_view")),
+        "open_view" in value,
+    )
 
 
 def read_request(stdin: BinaryIO, *, root: Path) -> ChatRequest:

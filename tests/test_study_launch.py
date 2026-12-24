@@ -802,10 +802,10 @@ def test_codex_launch_only_for_versions_that_save_login_in_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The study home's auth.json link is safe only where Codex saves the login
-    behind the link without replacing it (0.153.4 and 0.177.4, each read in its
-    source at the release tag). Any other version is refused before
-    a home exists or a session starts: fail closed."""
-    for verified in ("0.153.4", "0.177.4"):
+    behind the link without replacing it (0.153.4, 0.177.4 and 0.179.0, each
+    read in its source at the release tag). Any other version is refused
+    before a home exists or a session starts: fail closed."""
+    for verified in ("0.153.4", "0.177.4", "0.179.0"):
         assert study_launch.check_codex_saves_login_in_place(
             str(_fake_codex_version(tmp_path, verified))
         ) == verified

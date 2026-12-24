@@ -301,11 +301,16 @@ def gemini_env(binary: str) -> dict[str, str]:
     _require_clean_gemini_home(home)
     version = gemini_version(binary, env)
     if version not in GEMINI_VERIFIED_VERSIONS:
-        raise ProviderConfigError(
-            f"Antigravity CLI {version} is not verified for the confined chat. "
-            f"Use a verified version ({', '.join(sorted(GEMINI_VERIFIED_VERSIONS))}) "
-            "or start a new chat with /use codex."
-        )
+        from learning_os.adapters import agent_admission
+
+        if not agent_admission.is_admitted("gemini", binary, version):
+            from learning_os.adapters.obsidian_chat_provider import UnverifiedVersionError
+
+            raise UnverifiedVersionError(
+                f"Antigravity CLI {version} is not verified for the confined chat. "
+                f"Use a verified version ({', '.join(sorted(GEMINI_VERIFIED_VERSIONS))}) "
+                "or start a new chat with /use codex."
+            )
     signed_in, _detail = gemini_auth_status(binary, env)
     if not signed_in:
         raise ProviderConfigError(
@@ -313,6 +318,11 @@ def gemini_env(binary: str) -> dict[str, str]:
             f"Run `HOME=~/{GEMINI_HOME_REL} agy login` outside chat, or start a new chat with /use codex."
         )
     return env
+
+
+def gemini_probe_version(binary: str) -> str:
+    """Read the Antigravity CLI version with the same clean environment used for a turn."""
+    return gemini_version(binary, _base_env())
 
 
 def load_gemini_config(_root: Path) -> ProviderConfig:

@@ -798,7 +798,10 @@ def test_runtime_witness_real_codex_launcher_and_collector(tmp_path, model_stub,
     env = codex_env(binary) | {"HOME": str(home), "CODEX_HOME": str(home / ".codex")}
     version = subprocess.run([binary, "--version"], capture_output=True, text=True, env=env,
                              stdin=subprocess.DEVNULL, check=True).stdout.strip()
-    probed = version.removeprefix("codex-cli ") in CODEX_EVIDENCE_VERSIONS
+    probed = (
+        version.removeprefix("codex-cli ") in CODEX_EVIDENCE_VERSIONS
+        or os.environ.get("LOS_ADMIT_CODEX_EVIDENCE") == "1"
+    )
     before = _files(data_root)
     collector = ManagedReadCollector()
     stderr = (tmp_path / "codex.stderr").open("wb")

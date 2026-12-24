@@ -50,6 +50,13 @@
   reason: "Re-executes only this controller script through the repository virtual environment before Core imports."
   witness: external
 
+"tools/learning_os/adapters/agent_admission.py":
+  effect: operational
+  destinations: ["~/.config/learningos/**", "<TMPDIR>/**", "<DELEGATED_GATEWAY_LAUNCHER>"]
+  reason: "Runs provider protection proofs in temporary files and stores verified agent-version entries in the private 0600 admission cache."
+  witness: external
+  contract: "Phase A, learningos-chat/1: model output carries no write authority."
+
 "tools/learning_os/adapters/obsidian_chat.py":
   effect: operational
   destinations: ["<DELEGATED_GATEWAY_LAUNCHER>", "~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**", "<TMPDIR>/los-mre-*/**"]
@@ -112,7 +119,7 @@
 "tools/obsidian_chat_plugin.py":
   effect: operational
   destinations: ["<EXPLICIT_OUT_DIR>/**"]
-  reason: "Atomically verifies, backs up, patches, and restores an explicit disposable Agentic Copilot plugin copy."
+  reason: "Atomically verifies, backs up, patches, restores and puts back only main.js and its pristine copies in an Agentic Copilot plugin directory, including the vault folder inside a Core checkout."
   witness: external
 
 "tools/compare_world.py":

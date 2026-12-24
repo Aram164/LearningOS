@@ -353,6 +353,8 @@ _ALLOWED_EXTERNAL_PREFIXES = (
     "../reading-memory/",
     "../scratch/",
     "~/.local/state/learningos/",
+    # Step 1.11: the private agent-version admission cache the plan mandates.
+    "~/.config/learningos/",
 )
 _ALLOWED_PLACEHOLDER_PREFIXES = (
     "<PRIVATE_REPORT_DIR>/",
@@ -384,6 +386,7 @@ _PINNED_PLACEHOLDER_OWNERS = {
     "<DELEGATED_GATEWAY_LAUNCHER>": frozenset({
         "tools/agent_run.py", "tools/study_launch.py", "tools/codex_obsidian.py",
         "tools/learning_os/adapters/study_broker.py",
+        "tools/learning_os/adapters/agent_admission.py",
         "tools/learning_os/adapters/obsidian_chat.py",
         "tools/learning_os/adapters/obsidian_chat_core.py",
         "tools/learning_os/adapters/obsidian_chat_gemini_read.py",
@@ -3929,6 +3932,8 @@ class _ModuleWriteSites:
             ("tools/learning_os/adapters/obsidian_chat_gemini_read.py", "ReadEndpoint._invoke", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/research_executor.py", "ResearchExecutor.execute", "argv"):
+                _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/agent_admission.py", "_run_pytest", "command"):
                 _DELEGATED_LAUNCHER_TOKEN,
         }
         token = pinned_launchers.get((self.rel, scope.qualname, unparsed_cmd))

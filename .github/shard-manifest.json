@@ -83,6 +83,7 @@
    "tests/test_workflows.py"
   ],
   "rest-1": [
+   "tests/test_agent_admission.py",
    "tests/test_agent_efficiency.py",
    "tests/test_agent_run.py",
    "tests/test_arch_error_details.py",

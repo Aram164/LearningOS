@@ -147,6 +147,7 @@ GROUPS: dict[str, list[str]] = {
     # Gateways, CLI, capabilities, transactions, recovery, operations,
     # diagnostics, and the write path they exercise.
     "gateway": [
+        "test_agent_admission.py",
         "test_agent_efficiency.py",
         "test_agent_run.py",
         "test_projection_readiness.py",

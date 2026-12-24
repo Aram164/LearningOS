@@ -725,10 +725,22 @@ def test_unverified_codex_refuses_the_turn_but_not_controller_commands(
 ):
     root, _state = _setup_vault(mini_repo, tmp_path, monkeypatch)
     newer = str(_version_stub(tmp_path, "codex-cli 9.9.9"))
+    from learning_os.adapters import agent_admission
+
+    def refuse_admission(*_args: object, **kwargs: object) -> agent_admission.AdmissionOutcome:
+        checking = kwargs.get("on_checking")
+        if callable(checking):
+            checking()
+        return agent_admission.AdmissionOutcome(False, "a protection test failed", True, None)
+
+    monkeypatch.setattr(agent_admission, "admit", refuse_admission)
     monkeypatch.setattr(obsidian_chat, "run_session_turn", lambda *a, **k: pytest.fail("model started"))
     chat_id = str(uuid4())
     assert handle_chat(root, _request(root, "Explain", chat_id=chat_id), lambda: newer) == 0
-    assert "Codex 9.9.9 is not verified" in capsys.readouterr().out
+    refusal = capsys.readouterr().out
+    assert "Codex was updated to 9.9.9" in refusal
+    assert "Codex 9.9.9 did not pass the protection check: a protection test failed" in refusal
+    assert "Your message is still here." in refusal
     assert handle_chat(root, _request(root, "/status", chat_id=chat_id), lambda: newer) == 0
     assert "no model ran" in capsys.readouterr().out
     assert handle_chat(root, _request(root, "log: version gate", chat_id=chat_id), lambda: newer) == 0

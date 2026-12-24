@@ -117,6 +117,10 @@ class ProviderConfigError(Exception):
     """A provider binary, configuration, or policy error that refuses the turn."""
 
 
+class UnverifiedVersionError(ProviderConfigError):
+    """The provider binary reports a version neither listed nor admitted by proof."""
+
+
 @dataclass(frozen=True)
 class ProviderConfig:
     model: str
@@ -313,12 +317,20 @@ def codex_env(binary: str) -> dict[str, str]:
     env = _codex_base_env(binary)
     version = codex_version(binary, env)
     if version not in CODEX_VERIFIED_VERSIONS:
-        raise ProviderConfigError(
-            f"Codex {version} is not verified for the confined chat. Run the sandbox effect test "
-            "(tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots) "
-            "on it, then add it to CODEX_VERIFIED_VERSIONS."
-        )
+        from learning_os.adapters import agent_admission
+
+        if not agent_admission.is_admitted("codex", binary, version):
+            raise UnverifiedVersionError(
+                f"Codex {version} is not verified for the confined chat. Run the sandbox effect test "
+                "(tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots) "
+                "on it, then add it to CODEX_VERIFIED_VERSIONS."
+            )
     return env
+
+
+def codex_probe_version(binary: str) -> str:
+    """Read the Codex version with the same clean environment used for a turn."""
+    return codex_version(binary, _codex_base_env(binary))
 
 
 def _codex_base_env(binary: str) -> dict[str, str]:

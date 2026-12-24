@@ -24,6 +24,7 @@ from types import FrameType
 from typing import IO, Literal, NamedTuple
 from uuid import uuid4
 
+from learning_os.adapters import agent_admission
 from learning_os.adapters.claude_token import inherited_token_fds
 from learning_os.adapters.obsidian_chat_around import (
     TURN_AROUND,
@@ -115,6 +116,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
 )
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
+    CODEX_VERIFIED_VERSIONS,
     DEFAULT_PROVIDER,
     EXPERIMENTAL_PROVIDERS,
     SUPPORTED_PROVIDERS,
@@ -128,6 +130,8 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfig,
     ProviderConfigError,
     TurnRecorder,
+    UnverifiedVersionError,
+    codex_probe_version,
     codex_version,
     get_provider,
     is_valid_codex_thread_id,
@@ -149,7 +153,9 @@ from learning_os.adapters.obsidian_chat_provider import (
 )
 from learning_os.adapters.obsidian_chat_provider_claude import (
     CLAUDE_PROVIDER,
+    CLAUDE_VERIFIED_VERSIONS,
     ClaudeProvider,
+    claude_probe_version,
     compose_claude_prompt,
     load_claude_study_prompt,
     render_claude_turn_context,
@@ -157,8 +163,10 @@ from learning_os.adapters.obsidian_chat_provider_claude import (
 from learning_os.adapters.obsidian_chat_provider_gemini import (
     GEMINI_EFFORTS,
     GEMINI_PROVIDER,
+    GEMINI_VERIFIED_VERSIONS,
     GeminiProvider,
     encode_gemini_stdin,
+    gemini_probe_version,
     gemini_status_label,
     load_gemini_study_prompt,
 )
@@ -186,9 +194,10 @@ from learning_os.app.lock import (
     LOS_PROJECTION_REFRESH_ENV,
     has_armed_inflight,
 )
-from learning_os.app.study_replies import render_lookup
+from learning_os.app.study_replies import render_line, render_lookup
 from learning_os.derive.surroundings import build_surroundings, lookup
 from learning_os.domain.snapshot import Repo, Unit
+from learning_os.domain.topic_names import language
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.loader import LoaderError, load_repo
@@ -676,9 +685,87 @@ def citation_checks(
     if provider_name != "codex" or not (managed_pdf and codex_research):
         return False
     try:
-        return codex_version(binary, env) in CODEX_EVIDENCE_VERSIONS
+        version = codex_version(binary, env)
     except ProviderConfigError:
         return False
+    if version in CODEX_EVIDENCE_VERSIONS:
+        return True
+    return agent_admission.is_evidence_admitted("codex", binary, version)
+
+
+_PROVIDER_PROBES = {
+    "codex": codex_probe_version,
+    "claude": claude_probe_version,
+    "gemini": gemini_probe_version,
+}
+_PROVIDER_VERIFIED_VERSIONS = {
+    "codex": CODEX_VERIFIED_VERSIONS,
+    "claude": CLAUDE_VERIFIED_VERSIONS,
+    "gemini": GEMINI_VERIFIED_VERSIONS,
+}
+_PROVIDER_PROGRAM_NAMES = {"codex": "Codex", "claude": "Claude", "gemini": "Gemini"}
+_PROVIDER_OTHER_CHOICES = {"codex": "Claude", "claude": "Codex", "gemini": "Codex or Claude"}
+_ADDON_NOTICE_FILE = "addon-updated.json"
+
+
+def _local_day() -> str:
+    return datetime.now().astimezone().date().isoformat()
+
+
+def _addon_updated_line(state_dir: Path, request: ChatRequest) -> str | None:
+    """One line per day when the add-on request no longer carries ``open_view``."""
+    if request.context.open_view_sent:
+        return None
+    path = state_dir / _ADDON_NOTICE_FILE
+    day = _local_day()
+    try:
+        if path.is_file() and not path.is_symlink():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("date") == day:
+                return None
+    except (OSError, ValueError, RecursionError):
+        pass
+    try:
+        write_private(path, (json.dumps({"date": day}) + "\n").encode("utf-8"))
+    except (OSError, ValueError, ChatRefusal):
+        pass
+    return render_line(language(request.user_message), "add-on-updated")
+
+
+def _ensure_provider_admitted(
+    company: str, binary: str, root: Path, state_dir: Path, request: ChatRequest,
+) -> bool:
+    probe = _PROVIDER_PROBES.get(company)
+    if probe is None:
+        return True
+    try:
+        version = probe(binary)
+    except ProviderConfigError as exc:
+        raise ChatRefusal(str(exc)) from exc
+    if version in _PROVIDER_VERIFIED_VERSIONS.get(company, frozenset()):
+        return True
+    lang = language(request.user_message)
+    program = _PROVIDER_PROGRAM_NAMES.get(company, company.capitalize())
+
+    def checking() -> None:
+        print(render_line(lang, "checking", program=program, version=version), flush=True)
+
+    outcome = agent_admission.admit(
+        company, binary, version, root=root, on_checking=checking,
+    )
+    if not outcome.admitted:
+        print(
+            render_line(
+                lang, "not-admitted", program=program, version=version,
+                reason=outcome.reason or "the protection check did not pass",
+                others=_PROVIDER_OTHER_CHOICES.get(company, "another program"),
+            ),
+            flush=True,
+        )
+        return False
+    if outcome.checked and company == "codex" and outcome.codex_evidence is False:
+        chat_event(state_dir, request.key, "codex-evidence-unproven", version)
+    return True
 
 
 def verify_citations(
@@ -1922,6 +2009,9 @@ def handle_chat(
                     )
                 except ProviderConfigError as exc:
                     raise ChatRefusal(str(exc)) from exc
+            addon_line = _addon_updated_line(state_dir, request)
+            if addon_line:
+                print(addon_line, flush=True)
             chat = start_turn(request, saved, provider_name=active_provider.name)
             if find_binary is not None:
                 binary = find_binary()
@@ -1933,6 +2023,15 @@ def handle_chat(
                 raise ChatRefusal(f"{active_provider.name.capitalize()} CLI not found.")
             try:
                 env = active_provider.build_env(binary)
+            except UnverifiedVersionError:
+                if not _ensure_provider_admitted(
+                    active_provider.name, binary, root, state_dir, request,
+                ):
+                    return 0
+                try:
+                    env = active_provider.build_env(binary)
+                except ProviderConfigError as exc:
+                    raise ChatRefusal(str(exc)) from exc
             except ProviderConfigError as exc:
                 raise ChatRefusal(str(exc)) from exc
             effective_context = _effective_context(request.context)

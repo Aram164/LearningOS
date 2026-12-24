@@ -155,8 +155,11 @@ _RUNTIME_HOME_RETENTION_DAYS = 30
 #:   ``auth.json`` and serialises the commit on the real ``auth.json.lock``
 #:   (``storage_commit.rs``), the lock unsandboxed sessions take too. The
 #:   profile allows exactly those names (``_RUNTIME_REAL_HOME_PREFIXES``).
+#: - 0.179.0 keeps the same resolve-then-replace and commit-lock paths, read
+#:   in ``storage.rs``, ``storage_file.rs`` and ``storage_commit.rs`` at tag
+#:   ``rust-v0.179.0``.
 #: Any other version is refused.
-_CODEX_IN_PLACE_AUTH_VERSIONS = frozenset({"0.153.4", "0.177.4"})
+_CODEX_IN_PLACE_AUTH_VERSIONS = frozenset({"0.153.4", "0.177.4", "0.179.0"})
 #: The SSH agent: its variable is not forwarded, and connecting to its socket,
 #: or to any socket under ``~/.ssh`` (OpenSSH's default ``agent/`` folder,
 #: ControlMaster sockets), is denied. Reads are open, so a study agent could

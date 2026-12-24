@@ -20,6 +20,10 @@ semantic owners:
    scripts as a source of business rules.
 2. `adapters/` parses the CLI and shapes its input and output types.  It owns no
    semantic rule.
+   The Obsidian chat's updated agent programs pass through
+   `adapters/agent_admission.py`, which runs the exact protection tests once,
+   stores identity-bound admission under `~/.config/learningos/admitted-agents.json`
+   (0600), and keeps the Codex page-evidence proof on its stricter half.
 3. `app/` owns the operation surface: `registry.py` maps an operation name to
    its handler, `pipeline.py` runs one operation (admission, snapshot,
    transaction, receipt), and `handlers/` holds one module per operation
