@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["answer_markdown", "proposal"],
+  "required": ["answer_markdown", "proposal", "around"],
   "properties": {
     "answer_markdown": {"type": "string"},
     "proposal": {
@@ -23,6 +23,26 @@
             },
             "payload_json": {"type": "string", "maxLength": 65536},
             "rationale": {"type": "string", "maxLength": 1000}
+          }
+        }
+      ]
+    },
+    "around": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["about", "worth", "skip"],
+          "properties": {
+            "about": {"type": ["string", "null"]},
+            "worth": {"type": ["string", "null"]},
+            "skip": {
+              "anyOf": [
+                {"type": "null"},
+                {"type": "string", "enum": ["trying", "only-this", "no-topic"]}
+              ]
+            }
           }
         }
       ]

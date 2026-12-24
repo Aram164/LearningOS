@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import re
+import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -31,6 +32,10 @@ from learning_os.domain.topic_names import (
     recognise,
     unit_name,
 )
+from learning_os.store.materials.presentation import material_open_url
+from learning_os.store.materials.resolution import resolve_route_material_files
+from learning_os.store.materials.slices import parse_locator_page_ranges
+from learning_os.store.receipt_chain import sha256_file
 
 WHO: dict[str, str] = {
     "operator-drafted": "agent",
@@ -830,4 +835,245 @@ def lookup(
             else None
         ),
         "topics": topics,
+    }
+
+
+def _place_link(s: Surroundings, route: Mapping[str, object]) -> str | None:
+    files = resolve_route_material_files(s.repo, dict(route))
+    got = parse_locator_page_ranges(str(route.get("locator") or ""))
+    first = min((a for a, _ in got), default=None) if got else None
+    if len(files) == 1 and str(files[0].path).endswith(".pdf"):
+        try:
+            digest = sha256_file(files[0].path)
+            return material_open_url(digest, first or 1)
+        except OSError:
+            pass
+    url = route.get("url")
+    return str(url) if isinstance(url, str) and url else None
+
+
+def _note_link(s: Surroundings, nid: str) -> str:
+    core = s.repo.root.resolve()
+    rel = s.repo.notes[nid].path.resolve().relative_to(core).as_posix().removesuffix(".md")
+    return "obsidian://open?" + urllib.parse.urlencode(
+        {"vault": core.name, "file": rel}, quote_via=urllib.parse.quote
+    )
+
+
+def point_for_about(
+    s: Surroundings, about: str, open_unit: str | None = None
+) -> tuple[str, dict[str, object]] | None:
+    """Resolve a lecture knowledge-map point by ID or title."""
+    needle_fold = fold(about)
+    units_order = (
+        [open_unit, *(uid for uid in sorted(s.points) if uid != open_unit)]
+        if open_unit is not None
+        else sorted(s.points)
+    )
+    for uid in units_order:
+        if open_unit is not None and uid != open_unit:
+            continue
+        for node in s.points.get(uid, ()):
+            if node.get("id") == about or fold(str(node.get("title") or "")) == needle_fold:
+                return uid, node
+    return None
+
+
+def point_by_key(s: Surroundings, key: str) -> tuple[str, dict[str, object]] | None:
+    """Resolve a serialized ``point:<unit_id>:<point_id>`` key stored in ``shown``."""
+    if not key.startswith("point:"):
+        return None
+    rest = key.removeprefix("point:")
+    uid, sep, pid = rest.partition(":")
+    if not sep:
+        return None
+    for node in s.points.get(uid, ()):
+        if node.get("id") == pid:
+            return uid, node
+    return None
+
+
+def unit_is_academic(s: Surroundings, uid: str) -> bool:
+    """Return True when ``uid`` belongs to a module with ``kind == 'academic'``."""
+    unit = s.units.get(uid)
+    if unit is None:
+        return False
+    mid = str(unit.get("module_id") or "")
+    mod = s.repo.modules.get(mid)
+    mod_data = getattr(mod, "data", mod)
+    return isinstance(mod_data, Mapping) and mod_data.get("kind") == "academic"
+
+
+def topic_is_academic(s: Surroundings, cid: str) -> bool:
+    """Return True when ``cid`` is taught in at least one ``academic`` module."""
+    return any(unit_is_academic(s, uid) for uid, *_ in linked_points(s, cid))
+
+
+def resolve_four_lines_target(
+    s: Surroundings,
+    *,
+    about: str | None,
+    skip: str | None,
+    open_unit: str | None,
+    looked_topics: Sequence[str],
+) -> tuple[str | None, tuple[str, dict[str, object]] | None, bool, bool]:
+    """Return ``(cid, point, is_academic, suppressed_by_skip)`` per REPLIES §9.2 and §9.3."""
+    if skip in ("trying", "only-this"):
+        return None, None, False, True
+
+    cid: str | None = None
+    point: tuple[str, dict[str, object]] | None = None
+    clean_about = about.strip() if isinstance(about, str) and about.strip() else None
+
+    if skip == "no-topic":
+        fallback = next((c for c in looked_topics if c in s.concepts), None)
+        if fallback is None:
+            return None, None, False, True
+        cid = fallback
+    else:
+        if clean_about is not None:
+            cid = find(clean_about, s.concepts, index=s.index)
+            if cid is None:
+                point = point_for_about(s, clean_about, open_unit)
+        if cid is None and point is None:
+            cid = next((c for c in looked_topics if c in s.concepts), None)
+
+    if cid is not None:
+        return cid, None, topic_is_academic(s, cid), False
+    if point is not None:
+        uid, node = point
+        academic = unit_is_academic(s, uid) or any(
+            topic_is_academic(s, c) for c in _str_list(node.get("concept_ids")) if c in s.concepts
+        )
+        return None, point, academic, False
+    return None, None, False, False
+
+
+def four_lines_view(
+    s: Surroundings,
+    *,
+    cid: str | None = None,
+    point: tuple[str, dict[str, object]] | None = None,
+    open_unit: str | None = None,
+    worth: str | None = None,
+    lang: str = "en",
+    first_names: bool = False,
+) -> dict[str, object]:
+    """Build plain JSON-safe view data for the four answer lines."""
+    near = open_unit
+    if point is not None:
+        uid, node = point
+        pid = str(node["id"])
+        direct = [
+            s.places[rid]
+            for rid in s.unit_places.get(uid, [])
+            if pid in _str_list(s.places[rid].get("covers"))
+        ]
+        indirect: list[dict[str, object]] = []
+        topics = [c for c in _str_list(node.get("concept_ids")) if c in s.concepts]
+        title = str(node["title"])
+        near = uid
+        naming: set[str] = set()
+        key = f"point:{uid}:{pid}"
+    else:
+        assert cid is not None
+        direct, indirect = place_rows(s, cid, open_unit)
+        topics = [cid]
+        label, first, _ = names(s.concepts[cid])
+        title = (first or label) if (lang == "de" and first_names) else label
+        naming = named_places(s, cid)
+        key = cid
+
+    topic_labels = {str(s.concepts[t]["label"]) for t in topics}
+    rel_rows = [
+        row
+        for c in topics
+        for row in relations(s, c, open_unit)
+        if row[1] not in topic_labels
+    ]
+    by_label = {str(s.concepts[c]["label"]): c for c in s.concepts}
+    connects_rows: list[dict[str, object]] = []
+    for phrase, other, why, _ in rel_rows[:3]:
+        other_cid = by_label[other]
+        german = names(s.concepts[other_cid])[1]
+        connects_rows.append(
+            {
+                "phrase": phrase,
+                "other": other,
+                "german": german,
+                "why": str(why) if why else None,
+            }
+        )
+
+    pr = [r for r in direct if r.get("depth") == "practice"]
+    here = banks_of(s, near) if near else []
+    named = [item for c in topics for item in tasks_naming(s, c)]
+    named.sort(key=lambda item: (item[2] not in here, item[2]))
+
+    practise_named: dict[str, object] | None = None
+    practise_here_bank: dict[str, object] | None = None
+    if named:
+        bank_title, labels, nid = named[0]
+        practise_named = {
+            "title": bank_title,
+            "labels": labels,
+            "url": _note_link(s, nid),
+        }
+    elif here and (point is not None or (cid is not None and near in {u for u, *_ in linked_points(s, cid)})):
+        first_bank = here[0]
+        practise_here_bank = {
+            "title": str(s.tasks[first_bank][0].meta["title"]),
+            "url": _note_link(s, first_bank),
+        }
+
+    practise_first_place: dict[str, object] | None = None
+    if pr and not (practise_named or practise_here_bank):
+        practise_first_place = {
+            "title": str(pr[0].get("title") or ""),
+            "url": _place_link(s, pr[0]),
+        }
+
+    order = ("intuition", "derivation", "implementation", "practice", "course-aligned")
+    pick = s.places.get(worth) if isinstance(worth, str) else None
+    if pick is None:
+        pick = next(
+            (
+                r
+                for ok in (True, False)
+                for angle in order
+                for r in direct
+                if r.get("depth") == angle and (r["id"] in naming) == ok
+            ),
+            None,
+        )
+    worth_place: dict[str, object] | None = None
+    if pick is not None:
+        worth_place = {
+            "title": str(pick.get("title") or ""),
+            "url": _place_link(s, pick),
+            "where": where(pick),
+            "angle": str(pick.get("angle") or "") if pick.get("angle") is not None else "",
+        }
+
+    cnt = collections.Counter(r.get("depth") for r in direct)
+    ind = collections.Counter(r.get("depth") for r in indirect)
+    have = [{"angle": angle, "count": int(cnt[angle])} for angle in ANGLES if cnt[angle]]
+    miss = [angle for angle in ANGLES if not cnt[angle] and not ind[angle]]
+    unassessed = int(cnt["unassessed"] + ind["unassessed"])
+
+    return {
+        "key": key,
+        "title": title,
+        "lang": lang,
+        "first_names": first_names,
+        "connects": connects_rows,
+        "connects_more": max(0, len(rel_rows) - 3),
+        "practise_named": practise_named,
+        "practise_here_bank": practise_here_bank,
+        "practise_places_count": len(pr),
+        "practise_first_place": practise_first_place,
+        "worth_place": worth_place,
+        "angles_have": have,
+        "angles_missing": miss,
+        "angles_unassessed": unassessed,
     }

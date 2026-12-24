@@ -306,7 +306,7 @@ def test_reader_takes_the_session_answer_and_usage_from_the_stream() -> None:
                    "service_tier": "standard", "server_tool_use": {"web_search_requests": 0}}},
     ], seen)
     assert seen == [SESSION]
-    assert json.loads(text) == answer
+    assert json.loads(text) == answer | {"around": None}
     assert CLAUDE_PROVIDER.normalize_answer(text) == ("**Hi**", None)
     assert usage == {"cache_read_input_tokens": 0, "input_tokens": 300, "output_tokens": 60}
 
@@ -935,7 +935,7 @@ def test_malformed_stream_lines_never_supply_session_answer_usage_or_refusal() -
     # record. Only valid objects participate in the single-terminal check.
     ok_rec = TurnRecorder()
     text, usage = _read([init, *bad_lines, result, *bad_lines], [], recorder=ok_rec)
-    assert json.loads(text) == result["structured_output"]
+    assert json.loads(text) == dict(result["structured_output"]) | {"around": None}
     assert ok_rec.outcome == "completed" and usage == {"output_tokens": 7}
     dup_rec = TurnRecorder()
     assert _read([init, result, *bad_lines, result], [], recorder=dup_rec)[0] == ""

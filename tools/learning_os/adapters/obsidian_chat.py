@@ -25,6 +25,11 @@ from typing import IO, Literal, NamedTuple
 from uuid import uuid4
 
 from learning_os.adapters.claude_token import inherited_token_fds
+from learning_os.adapters.obsidian_chat_around import (
+    TURN_AROUND,
+    AroundTurn,
+    render_last_topic_lines,
+)
 from learning_os.adapters.obsidian_chat_citations import (
     CitationLimitExceeded,
     resolve_citations,
@@ -201,6 +206,7 @@ _TURN_TIMEOUT = 600.0
 _UNIT_PATH = re.compile(r"^curriculum/modules/(module-[a-z0-9-]+)/units/(unit-[a-z0-9-]+)/")
 _STATUS_COMMAND = "/status"
 _RESET_COMMAND = "/reset"
+_LINES_COMMAND = "/lines"
 _RESEARCH_STATE_TEXT = {
     "absent": "absent: there is no private research store yet",
     "empty": "empty: no observations for this chat's scope",
@@ -479,6 +485,7 @@ class ChatConfig:
     managed_pdf: bool = False
     codex_research: bool = False
     experimental_gemini: bool = False
+    lines: Literal["once", "asked", "off"] = "once"
 
 
 def _parse_provider_configs(raw: object) -> dict[str, ProviderConfig]:
@@ -527,6 +534,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 "managed_pdf",
                 "codex_research",
                 "experimental_gemini",
+                "lines",
             }:
                 raise ValueError("invalid v2 chat configuration")
             managed_pdf = config.get("managed_pdf", False)
@@ -541,6 +549,12 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
             progress = config.get("progress", True)
             if not isinstance(progress, bool):
                 raise ValueError("invalid progress flag")
+            lines_raw = config.get("lines", "once")
+            if not isinstance(lines_raw, str) or lines_raw not in ("once", "asked", "off"):
+                raise ValueError("invalid lines setting")
+            lines_mode: Literal["once", "asked", "off"] = (
+                "once" if lines_raw == "once" else ("asked" if lines_raw == "asked" else "off")
+            )
             provider_raw = config.get("provider", DEFAULT_PROVIDER)
             if not isinstance(provider_raw, str) or provider_raw not in SUPPORTED_PROVIDERS:
                 raise ValueError("invalid default provider")
@@ -553,6 +567,7 @@ def load_chat_config(state_dir: Path, key: str | None = None) -> ChatConfig:
                 managed_pdf=managed_pdf,
                 codex_research=codex_research,
                 experimental_gemini=experimental_gemini,
+                lines=lines_mode,
             )
         raise ValueError("invalid chat configuration schema")
     except FileNotFoundError:
@@ -1692,6 +1707,14 @@ def handle_chat(
             if normalize_user_message(request.user_message) == _STATUS_COMMAND:
                 print(status_report(root, state_dir, request, saved), flush=True)
                 return 0
+            if normalize_user_message(request.user_message) == _LINES_COMMAND:
+                rendered = render_last_topic_lines(
+                    root,
+                    saved.shown if saved is not None else None,
+                    message=request.user_message,
+                )
+                print(rendered or "No topic in this chat yet.", flush=True)
+                return 0
             reconciled = reconcile_all(root, state_dir, request.key)
             saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
             if normalize_user_message(request.user_message) == _RESET_COMMAND:
@@ -2254,10 +2277,20 @@ def handle_chat(
                         prev_shown["topics"] = seen_topics
                     chat = replace(chat, shown=prev_shown)
             save_map(state_dir, request.key, chat)
-            finish_answer(
-                root, state_dir, request, chat, scope, answer, provider=active_provider,
-                decoded=(shown_answer, proposed),
+            around_token = TURN_AROUND.set(
+                AroundTurn(
+                    open_unit=open_lecture,
+                    looked_topics=looked.topics if looked is not None else (),
+                    lines_mode=chat_config.lines,
+                )
             )
+            try:
+                finish_answer(
+                    root, state_dir, request, chat, scope, answer, provider=active_provider,
+                    decoded=(shown_answer, proposed),
+                )
+            finally:
+                TURN_AROUND.reset(around_token)
             return 0
     except ChatRefusal as exc:
         print(f"LearningOS: {exc}")

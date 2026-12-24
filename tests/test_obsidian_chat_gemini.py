@@ -303,7 +303,7 @@ def test_read_gemini_events_success_progress_and_usage() -> None:
     answer, seen, outcome, usage, progress = _feed_events(events)
     assert seen == [CONV_ID]
     assert outcome == TURN_COMPLETED
-    assert json.loads(answer) == {"answer_markdown": "Grounded answer.", "proposal": None}
+    assert json.loads(answer) == {"answer_markdown": "Grounded answer.", "proposal": None, "around": None}
     assert usage == {
         "cache_read_tokens": 100,
         "input_tokens": 500,

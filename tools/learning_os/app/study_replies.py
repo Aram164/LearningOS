@@ -698,3 +698,194 @@ def render_lookup(view: Mapping[str, object]) -> tuple[str, list[str]]:
             parts.append(full)
             shown_topics.append(cid)
     return "\n\n".join(parts), shown_topics
+
+
+LINES: dict[str, dict[str, str]] = {
+    "en": {
+        "no-page": "No page from your material in this answer.",
+        "checking": (
+            "{program} was updated to {version}. Its protection is checked once, "
+            "about 15 seconds."
+        ),
+        "not-admitted": (
+            "{program} {version} did not pass the protection check: {reason} "
+            "Use {others} until that is repaired. Your message is still here."
+        ),
+        "add-on-updated": (
+            "The chat add-on was updated in Obsidian and has lost its LearningOS part. "
+            'Say in a work session: "Put the chat add-on back."'
+        ),
+    },
+    "de": {
+        "no-page": "In dieser Antwort steht keine Seite aus deinem Material.",
+        "checking": (
+            "{program} wurde auf {version} aktualisiert. Der Schutz wird einmal "
+            "geprüft, etwa 15 Sekunden."
+        ),
+        "not-admitted": (
+            "{program} {version} hat die Schutzprüfung nicht bestanden: {reason} "
+            "Nimm bis zur Reparatur {others}. Deine Nachricht steht noch da."
+        ),
+        "add-on-updated": (
+            "Die Chat-Erweiterung wurde in Obsidian aktualisiert und hat ihren LearningOS-Teil "
+            "verloren. Sag in einer Arbeitssitzung: „Stell die Chat-Erweiterung wieder her.“"
+        ),
+    },
+}
+
+_FOUR_LINE_WORDS: dict[str, dict[str, str]] = {
+    "en": {
+        "connects": "Connects",
+        "practise": "Practise",
+        "worth": "Worth covering",
+        "angles": "Angles",
+        "none": "nothing recorded yet",
+        "tasks": "its tasks are not sorted by topic",
+        "more": "+{n} more",
+        "places": "{n} places in your material",
+        "missing": "missing: {a}",
+        "unsorted": "{n} places not sorted by angle yet",
+        "course-aligned": "Follow the course",
+        "intuition": "Build intuition",
+        "derivation": "Derive it",
+        "practice": "Practise",
+        "implementation": "Implement it",
+    },
+    "de": {
+        "connects": "Hängt zusammen",
+        "practise": "Üben",
+        "worth": "Lohnt sich",
+        "angles": "Zugänge",
+        "none": "noch nichts eingetragen",
+        "tasks": "Aufgaben dort nicht nach Thema sortiert",
+        "more": "+{n} weitere",
+        "places": "{n} Stellen in deinem Material",
+        "missing": "fehlt: {a}",
+        "unsorted": "{n} Stellen noch keinem Zugang zugeordnet",
+        "course-aligned": "Wie in der Vorlesung",
+        "intuition": "Anschaulich",
+        "derivation": "Herleitung",
+        "practice": "Üben",
+        "implementation": "Programmieren",
+    },
+}
+
+_GERMAN_RELATIONS: dict[str, str] = {
+    "needs": "braucht",
+    "needed for": "gebraucht für",
+    "builds on": "baut auf",
+    "extended by": "erweitert durch",
+    "gives": "ergibt",
+    "follows from": "folgt aus",
+    "general case of": "allgemeiner als",
+    "special case of": "Spezialfall von",
+    "used in": "gebraucht in",
+    "uses": "benutzt",
+    "leads to": "führt zu",
+    "answers a problem from": "löst ein Problem von",
+    "not the same as": "nicht dasselbe wie",
+}
+
+
+def render_line(lang: str, key: str, **values: object) -> str:
+    """Format a fixed chat controller notice sentence in ``de`` or ``en``."""
+    table = LINES["de"] if lang == "de" else LINES["en"]
+    return table[key].format(**values)
+
+
+def _linked(text: str, url: object) -> str:
+    clean = text.replace("[", "(").replace("]", ")")
+    return f"[{clean}]({url})" if isinstance(url, str) and url else clean
+
+
+def render_four_lines(view: Mapping[str, object]) -> str:
+    """Render the four lines shown under an answer (pure over ``four_lines_view``)."""
+    lang = "de" if view.get("lang") == "de" else "en"
+    words = _FOUR_LINE_WORDS[lang]
+    first_names = bool(view.get("first_names", False))
+    lines = [f"**{view.get('title', '')}**"]
+
+    show: list[str] = []
+    for row in _mapping_list(view.get("connects")):
+        phrase = str(row.get("phrase") or "")
+        phrase_disp = _GERMAN_RELATIONS.get(phrase, phrase) if lang == "de" else phrase
+        german = row.get("german")
+        other = str(row.get("other") or "")
+        other_disp = (
+            str(german) if (lang == "de" and isinstance(german, str) and german and first_names) else other
+        )
+        why = row.get("why")
+        why_text = f": {cut(str(why), 90)}" if isinstance(why, str) and why else ""
+        show.append(f"{phrase_disp} {other_disp}{why_text}")
+    more_rel = view.get("connects_more")
+    connects_more = more_rel if isinstance(more_rel, int) and more_rel > 0 else 0
+    if show:
+        conn_body = " · ".join(show) + (
+            f" · {words['more'].format(n=connects_more)}" if connects_more else ""
+        )
+    else:
+        conn_body = words["none"]
+    lines.append(f"- **{words['connects']}:** {conn_body}")
+
+    parts: list[str] = []
+    practise_named = view.get("practise_named")
+    practise_here_bank = view.get("practise_here_bank")
+    practise_places_raw = view.get("practise_places_count")
+    pr_count = practise_places_raw if isinstance(practise_places_raw, int) else 0
+    if isinstance(practise_named, Mapping):
+        labels = _str_list(practise_named.get("labels"))
+        tail = f" (+{len(labels) - 6})" if len(labels) > 6 else ""
+        parts.append(
+            f"{_linked(cut(str(practise_named.get('title') or ''), 50), practise_named.get('url'))}: "
+            + ", ".join(labels[:6])
+            + tail
+        )
+        if pr_count:
+            parts.append(words["places"].format(n=pr_count))
+    elif isinstance(practise_here_bank, Mapping):
+        parts.append(
+            f"{_linked(cut(str(practise_here_bank.get('title') or ''), 50), practise_here_bank.get('url'))} "
+            f"({words['tasks']})"
+        )
+        if pr_count:
+            parts.append(words["places"].format(n=pr_count))
+    else:
+        first_place = view.get("practise_first_place")
+        if isinstance(first_place, Mapping) and pr_count:
+            more = f" · {words['more'].format(n=pr_count - 1)}" if pr_count > 1 else ""
+            parts.append(
+                f"{_linked(cut(str(first_place.get('title') or ''), 60), first_place.get('url'))}{more}"
+            )
+    lines.append(f"- **{words['practise']}:** " + (" · ".join(parts) or words["none"]))
+
+    worth_place = view.get("worth_place")
+    if isinstance(worth_place, Mapping):
+        worth_link = _linked(cut(str(worth_place.get("title") or ""), 60), worth_place.get("url"))
+        worth_body = (
+            f"{worth_link}, {worth_place.get('where') or ''}: "
+            f"{cut(str(worth_place.get('angle') or ''), 120)}"
+        )
+    else:
+        worth_body = words["none"]
+    lines.append(f"- **{words['worth']}:** {worth_body}")
+
+    have: list[str] = []
+    for entry in _mapping_list(view.get("angles_have")):
+        angle = entry.get("angle")
+        count = entry.get("count")
+        if isinstance(angle, str) and isinstance(count, int) and angle in words:
+            have.append(f"{words[angle]} {count}")
+    missing = [words[a] for a in _str_list(view.get("angles_missing")) if a in words]
+    unassessed_raw = view.get("angles_unassessed")
+    unassessed = unassessed_raw if isinstance(unassessed_raw, int) else 0
+    if not missing:
+        tail_parts: list[str] = []
+    elif unassessed:
+        tail_parts = [words["unsorted"].format(n=unassessed)]
+    else:
+        tail_parts = [words["missing"].format(a=", ".join(missing))]
+    lines.append(
+        f"- **{words['angles']}:** "
+        + (" · ".join([*have, *tail_parts]) if (have or unassessed) else words["none"])
+    )
+    return "\n".join(lines)

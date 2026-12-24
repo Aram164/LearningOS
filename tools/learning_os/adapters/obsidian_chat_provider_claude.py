@@ -51,6 +51,7 @@ from learning_os.adapters.claude_token import (
     read_claude_study_token,
     token_pipe,
 )
+from learning_os.adapters.obsidian_chat_around import settle_around
 from learning_os.adapters.obsidian_chat_core import (
     ChatRefusal,
     ChatRequest,
@@ -411,14 +412,16 @@ def _structured_answer(event: dict[str, object]) -> str:
     structured = event.get("structured_output")
     if not isinstance(structured, dict):
         return ""
+    settled, _reason = settle_around(structured)
     schema = Path(__file__).with_name("obsidian_chat_answer.schema.json")
     # This self-contained CLI schema has no $schema dialect for registry lookup.
     contract = loads_strict(schema.read_bytes())
-    if not isinstance(contract, dict) or not Draft202012Validator(contract).is_valid(structured):
+    if not isinstance(contract, dict) or not Draft202012Validator(contract).is_valid(settled):
         return ""
-    if not structured["answer_markdown"].strip() and structured["proposal"] is None:
+    answer_md = settled.get("answer_markdown")
+    if not isinstance(answer_md, str) or (not answer_md.strip() and settled.get("proposal") is None):
         return ""
-    return json.dumps(structured, ensure_ascii=False)
+    return json.dumps(settled, ensure_ascii=False)
 
 
 def _api_failure(result: dict[str, object], limit: dict[str, object], error: object) -> str:

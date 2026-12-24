@@ -35,6 +35,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, TypeGuard
 
+from learning_os.adapters.obsidian_chat_around import settle_around
 from learning_os.adapters.obsidian_chat_core import (
     ChatRefusal,
     Scope,
@@ -559,13 +560,14 @@ def _extract_usage(raw: object) -> dict[str, int] | None:
 def _validate_structured_output(structured: object) -> str:
     if not isinstance(structured, dict):
         return ""
+    settled, _reason = settle_around(structured)
     validator = load_standalone_validator(_ANSWER_SCHEMA, local_references=False)
-    if not validator.is_valid(structured):
+    if not validator.is_valid(settled):
         return ""
-    answer_md = structured.get("answer_markdown")
-    if not isinstance(answer_md, str) or (not answer_md.strip() and structured.get("proposal") is None):
+    answer_md = settled.get("answer_markdown")
+    if not isinstance(answer_md, str) or (not answer_md.strip() and settled.get("proposal") is None):
         return ""
-    return json.dumps(structured, ensure_ascii=False)
+    return json.dumps(settled, ensure_ascii=False)
 
 
 class GeminiFailure(StrEnum):

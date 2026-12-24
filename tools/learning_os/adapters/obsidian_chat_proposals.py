@@ -20,6 +20,10 @@ from uuid import uuid4
 
 import yaml
 
+from learning_os.adapters.obsidian_chat_around import (
+    TURN_AROUND,
+    render_answer_around,
+)
 from learning_os.adapters.obsidian_chat_core import (
     ChatMap,
     ChatRefusal,
@@ -1775,6 +1779,56 @@ def handle_reply(
     return False
 
 
+def _print_answer_around(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    chat: ChatMap,
+    scope: Scope,
+    raw: str,
+    shown_answer: str,
+) -> ChatMap:
+    turn = TURN_AROUND.get()
+    open_unit = turn.open_unit if turn is not None else scope.unit_id
+    looked_topics = turn.looked_topics if turn is not None else ()
+    lines_mode = turn.lines_mode if turn is not None else "once"
+    try:
+        outcome = render_answer_around(
+            root,
+            message=request.user_message,
+            raw_answer=raw,
+            shown_answer=shown_answer,
+            open_unit=open_unit,
+            looked_topics=looked_topics,
+            shown=chat.shown,
+            lines_mode=lines_mode,
+        )
+    except Exception as exc:  # noqa: BLE001 - best-effort enrichment never blocks an answer
+        chat_event(state_dir, request.key, "around-failed", type(exc).__name__)
+        return chat
+    if outcome.settled_reason == "invalid":
+        chat_event(state_dir, request.key, "around-settled", "invalid")
+    if outcome.lines_text:
+        print(f"\n{outcome.lines_text}", flush=True)
+    if outcome.no_page_text:
+        prefix = "\n" if not outcome.lines_text else ""
+        print(f"{prefix}{outcome.no_page_text}", flush=True)
+    if outcome.target_key is not None:
+        updated_shown: dict[str, list[str]] = {
+            k: list(v) for k, v in (chat.shown or {}).items()
+        }
+        updated_shown["last"] = [outcome.target_key, outcome.lang]
+        if outcome.lines_printed:
+            seen_lines = updated_shown.get("lines", [])
+            if outcome.target_key not in seen_lines:
+                seen_lines.append(outcome.target_key)
+            updated_shown["lines"] = seen_lines
+        if updated_shown != (chat.shown or {}):
+            chat = replace(chat, shown=updated_shown)
+            save_map(state_dir, request.key, chat)
+    return chat
+
+
 def finish_answer(
     root: Path,
     state_dir: Path,
@@ -1788,6 +1842,7 @@ def finish_answer(
 ) -> None:
     answer, proposed = decode_answer(raw, provider=provider) if decoded is None else decoded
     print(answer or "(no answer text)", flush=True)
+    chat = _print_answer_around(root, state_dir, request, chat, scope, raw, answer)
     if proposed is None:
         return
     try:
