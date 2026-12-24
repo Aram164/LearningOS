@@ -108,6 +108,10 @@ direct `los` call below. The runner is experimental: verify a run report
 against the repository before acting on it, and never treat it as settled
 output.
 
+Filing rules and forms live in [FILING.md](FILING.md); the eight ordinary
+changes, each with its exact operation and payload, are in
+[change-one-fact.md](procedures/change-one-fact.md).
+
 To learn who owns a stored fact and which operations change it, run
 `tools/system_map.py --fact NAME_OR_FILE`; to see what an open change still
 drags along, run `tools/system_map.py --after [BASE]`.

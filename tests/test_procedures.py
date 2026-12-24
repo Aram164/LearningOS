@@ -202,6 +202,21 @@ def test_every_transcript_on_disk_is_indexed():
     assert not failures, "\n".join(failures)
 
 
+def test_change_one_fact_is_one_page_and_named():
+    procedure = PROCEDURES / "change-one-fact.md"
+    assert procedure.stat().st_size <= 4000
+    text = procedure.read_text(encoding="utf-8")
+    for operation in (
+        "concept.topics.revise", "concept.relations.change",
+        "note.create", "route.patch", "unit.plan.revise",
+    ):
+        assert operation in text, operation
+    operator = (ROOT / "system/OPERATOR.md").read_text(encoding="utf-8")
+    assert "FILING.md" in operator
+    assert "change-one-fact.md" in operator
+    assert "change-one-fact.md" in (ROOT / "system/FILING.md").read_text(encoding="utf-8")
+
+
 def _scrut_bin() -> Path:
     configured = os.environ.get("LOS_SCRUT_BIN")
     if configured:

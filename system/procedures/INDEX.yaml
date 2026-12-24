@@ -62,3 +62,4 @@ linked_transcripts:
   - {doc: system/OPERATOR.md, transcript: system/procedures/shelving-session-closure.md}
   - {doc: system/OPERATOR.md, transcript: system/procedures/research-observations.md}
   - {doc: system/OPERATOR.md, transcript: system/procedures/claim-provenance.md}
+  - {doc: system/OPERATOR.md, transcript: system/procedures/change-one-fact.md}

@@ -103,6 +103,18 @@ documents:
       Existing permissions, note handling and deeper policy, separated from
       the automatically loaded task adapter without changing their meaning.
 
+  - path: system/FILING.md
+    audience: both
+    applies_to: []
+    class: contract
+    status: current
+    authority: binding
+    owner: operator-contract
+    summary: >-
+      One rule book for every agent: filing permission, the form of a note
+      and an exercise, meanings and names of a topic, lecture-point links,
+      connection kinds, new topics and places.
+
   - path: system/CLAUDE.md
     audience: operator
     applies_to: [open-work-or-priority-question, resume-recorded-study]
@@ -677,6 +689,18 @@ documents:
       Executable Scrut transcript of OPERATOR's Start here: capability
       discovery, the open-question brief, one snapshot-pinned expansion,
       and the named-record, scan, and saved-reasoning reads.
+
+  - path: system/procedures/change-one-fact.md
+    audience: operator
+    applies_to: []
+    class: procedure
+    status: current
+    authority: binding
+    owner: workflows
+    summary: >-
+      Executable Scrut transcript of the eight ordinary changes: where each
+      fact lives, its operation and one-line payload, each with a working
+      example.
 
   - path: system/procedures/create-durable-note.md
     audience: operator

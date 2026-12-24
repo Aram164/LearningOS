@@ -9,9 +9,10 @@ defaults:
 Executable transcript of replacing one note and one concept: the
 successor note is an ordinary creation whose record declares
 `supersedes`, which deprecates the predecessor atomically; the concept
-half marks `deprecated` with `replaced_by` (no approved capability
-writes the concept registry, so that edit runs only in this disposable
-transcript fixture). Generated indexes mark both as deprecated without
+half marks `deprecated` with `replaced_by` (concept.create and
+concept.topics.revise write the concept registry, but deprecation and
+replacement still have no approved capability, so that edit runs only in
+this disposable transcript fixture). Generated indexes mark both as deprecated without
 erasing them. `tests/test_procedures.py` runs it with Scrut; `<REPO>`
 comes from the `LOS_REPO` environment variable the test sets.
 

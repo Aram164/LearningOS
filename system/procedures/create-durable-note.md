@@ -11,9 +11,11 @@ the existing note when it fits, otherwise create with a stable
 suffix-free id and registered concept, source, and workspace context.
 `reference` keeps its dedicated capability and is refused here; a
 learner's question goes through its own save; the shelving branch is
-the existing shelving transcript. `tests/test_procedures.py` runs it
-with Scrut; `<REPO>` comes from the `LOS_REPO` environment variable
-the test sets.
+the existing shelving transcript. The what — the four head lines, the
+last Sources section and what may be filed — is in
+[FILING](../FILING.md) sections 2.1 and 3; this transcript is the how.
+`tests/test_procedures.py` runs it with Scrut; `<REPO>` comes from the
+`LOS_REPO` environment variable the test sets.
 
 ## Build the fixture
 

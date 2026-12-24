@@ -12,8 +12,10 @@ add the readable stable ID with its German alias and a short
 disambiguation through `concept.create`, and rebuild the generated outputs.
 Creating concepts in an initialized repository runs through `concept.create`
 (`TransactionService`), emitting a receipt and bumping `registry-concepts`.
-`tests/test_procedures.py` runs this transcript with Scrut; `<REPO>` comes
-from the `LOS_REPO` environment variable the test sets.
+The what — labels, meanings and names — is in [FILING](../FILING.md)
+section 4; this transcript is the how. `tests/test_procedures.py` runs this
+transcript with Scrut; `<REPO>` comes from the `LOS_REPO` environment
+variable the test sets.
 
 ## Build the fixture
 

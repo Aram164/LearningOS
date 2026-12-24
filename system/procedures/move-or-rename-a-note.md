@@ -10,8 +10,10 @@ Executable transcript of moving one note to a new bucket: the ID is
 preserved, explicit path links are repaired (the fixture holds none, so
 the count is measured at zero), ID-based references stay unchanged, and
 generated artifacts are rebuilt and validated. No approved capability
-moves a note path, so the move below runs only in this disposable
-transcript fixture. `tests/test_procedures.py` runs it with Scrut;
+moves a note path or renames a note ID; topics are changed by
+concept.topics.revise and the filing rules are in [FILING](../FILING.md).
+The move below runs only in this disposable transcript fixture.
+`tests/test_procedures.py` runs it with Scrut;
 `<REPO>` comes from the `LOS_REPO` environment variable the test sets.
 
 ## Build the fixture

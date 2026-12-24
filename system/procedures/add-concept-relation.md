@@ -7,10 +7,11 @@ defaults:
 # Add a concept relation (WORKFLOWS §5)
 
 Executable transcript of registering one relation edge: confirm both
-endpoint ids, add the narrowest fitting type with its condition and a
-supporting note, and refuse the duplicate. `tests/test_procedures.py`
-runs it with Scrut; `<REPO>` comes from the `LOS_REPO` environment
-variable the test sets.
+endpoint ids, add the fitting kind with its condition and a supporting note,
+and refuse the duplicate. Kinds and their meanings are in
+[FILING](../FILING.md) section 6; this transcript is the how.
+`tests/test_procedures.py` runs it with Scrut; `<REPO>` comes from the
+`LOS_REPO` environment variable the test sets.
 
 ## Build the fixture
 
@@ -21,7 +22,7 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
 ## Confirm both concept ids exist
 
 1. confirm both concept IDs exist;
-2. choose the narrowest supported type — if none fits, the relationship belongs in note prose;
+2. choose the kind by [FILING](../FILING.md) section 6 — if none fits, the relationship belongs in note prose;
 3. add optional context if the relationship is conditional;
 4. optionally cite a supporting note or source;
 5. avoid duplicate edges;
@@ -34,8 +35,8 @@ $ los inspect concept-variance concept-expected-value | $LOS_REPO/.venv/bin/pyth
 
 ## Seal the edge with derived guards
 
-The narrowest fitting type is `requires`; the condition and the
-supporting note ride along.
+This example uses `requires`; the condition and the supporting note ride
+along.
 
 ```scrut {output_stream: stderr}
 $ $H/los-seal --capability concept.relations.change --payload '{"change": {"operations": [{"action": "add", "new": {"from": "concept-variance", "type": "requires", "to": "concept-expected-value", "context": "When variance is learned as a second moment.", "source": "note-demo"}}]}}' --key relation-requires --guards auto --check-out "$TMPDIR/relation-requires-check.json" > /dev/null
