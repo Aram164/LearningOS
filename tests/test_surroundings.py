@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from conftest import REPO_ROOT
-from repo_builders import LOS, add_curriculum, rich_fixture, run_los, write_yaml
+from repo_builders import LOS, add_curriculum, material_fixture, rich_fixture, run_los, write_yaml
 
 from learning_os.app.study_replies import render_topic
 from learning_os.derive.surroundings import (
@@ -113,6 +113,61 @@ def test_topic_names_everyday_words_and_languages():
     assert language("Why does this hold?") == "en"
     assert language("Backprop MLE", last="de") == "de"
     assert language("Backprop MLE", last="en") == "en"
+
+
+def test_stable_stage_node_keeps_projection_materials_and_surroundings_consistent(mini_repo):
+    from learning_os.app.handlers.materials import _concept_stage_routes
+    from learning_os.derive.projection.projection.stages import project_stages
+    from learning_os.derive.surroundings import lecture_view, linked_points
+    from learning_os.domain.curriculum.stages import stage_concepts
+
+    _repo, _route_id, _smid = material_fixture(mini_repo)
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    unit["knowledge_map"]["nodes"][1].update(
+        title="Renamed point after review", concept_ids=["concept-expected-value"])
+    write_yaml(unit_path, unit)
+    map_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"
+    study_map = yaml.safe_load(map_path.read_text(encoding="utf-8"))
+    stage = study_map["stages"][0]
+    stage.update(knowledge_node_id="knowledge-demo-expectation",
+                 title="Renamed study step independently",
+                 concepts=["concept-variance"])
+    write_yaml(map_path, study_map)
+
+    from learning_os.domain.material_refs import unit_routes
+
+    repo = load_repo(mini_repo)
+    route_id = str(unit_routes(
+        repo.module_source_maps["module-demo"], "module-demo", "unit-demo-l01"
+    )[0]["id"])
+    source_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+    source_map = yaml.safe_load(source_path.read_text(encoding="utf-8"))
+    source_map["sources"][0]["unit_routes"][0]["id"] = route_id
+    write_yaml(source_path, source_map)
+    for resource in stage.get("resources", []):
+        resource["route_id"] = route_id
+    write_yaml(map_path, study_map)
+    repo = load_repo(mini_repo)
+    unit_data = repo.units["unit-demo-l01"].data
+    assert stage_concepts(stage, unit_data) == ["concept-expected-value"]
+    projected = project_stages(repo, study_map, resource_routes=[])
+    assert projected[0]["concepts"] == ["concept-expected-value"]
+
+    joined = _concept_stage_routes(repo)
+    assert "stage-demo" in joined.get("concept-expected-value", {})
+    assert "stage-demo" not in joined.get("concept-variance", {})
+
+    surroundings = build_surroundings(repo)
+    linked = linked_points(surroundings, "concept-expected-value")
+    assert any(
+        uid == "unit-demo-l01" and certain and point_id == "knowledge-demo-expectation"
+        for uid, _title, certain, point_id in linked
+    )
+    assert not any(title == "Renamed study step independently" for _uid, title, _c, _p in linked)
+    view = lecture_view(surroundings, "unit-demo-l01")
+    point = next(row for row in view["points"] if row["title"] == "Renamed point after review")
+    assert point["topics"] == ["Expected value"]
 
 
 def test_surroundings_rules_step_markers_prepare_deprecated_and_unassessed(mini_repo):

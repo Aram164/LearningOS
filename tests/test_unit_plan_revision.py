@@ -2502,3 +2502,135 @@ def test_one_to_three_new_places_need_only_their_proof(mini_repo, tmp_path):
         "claim_evidence": evidence(22),
     }, "place-vague.yaml")
     assert vague.returncode != 0
+
+
+def test_narrow_revision_exemptions_reject_unrelated_payloads(mini_repo, tmp_path):
+    """The admission perimeter, not only the predicate, keeps small changes narrow."""
+    import copy
+
+    from learning_os.app._plan_gate import module_plan_contract_problems
+    from learning_os.store.loader import load_repo
+
+    # --- topic-only revision perimeter (unit.plan.revise) ---
+    _compact_setup(mini_repo)
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    knowledge_map = unit["knowledge_map"]
+    knowledge_map["nodes"][1]["concept_ids"] = ["concept-expected-value"]
+    topic_only = _compact_revision(mini_repo, unit_patch={"knowledge_map": knowledge_map})
+    topic_only["plan_contract"] = {"version": 1, "plan_template_version": 1}
+    topic_only.pop("route_changes")
+
+    # Unrelated module/unit structural field through unit_patch.
+    unrelated_unit = copy.deepcopy(topic_only)
+    unrelated_unit["unit_patch"]["title"] = "Unrelated retitle"
+    proc = _check_revision(mini_repo, tmp_path, unrelated_unit, "links-unrelated-unit.yaml")
+    assert proc.returncode != 0 and "coverage_audit" in proc.stderr
+
+    # A source-map change alongside a topic-only unit change asks for the audit.
+    unrelated_map = copy.deepcopy(topic_only)
+    unrelated_map["route_changes"] = {"update": [
+        {"route_id": "route-demo-book", "fields": {"angle": "Changed angle."}}]}
+    proc = _check_revision(mini_repo, tmp_path, unrelated_map, "links-unrelated-map.yaml")
+    assert proc.returncode != 0 and "coverage_audit" in proc.stderr
+
+    # Unexpected extra payload field is refused before any exemption.
+    extra_field = copy.deepcopy(topic_only)
+    extra_field["module_patch"] = {"status": "paused"}
+    proc = _check_revision(mini_repo, tmp_path, extra_field, "links-extra.yaml")
+    assert proc.returncode != 0
+
+    # --- direct module.plan.import package cannot ride unrelated changes on the same exemption ---
+    _stamp_template(mini_repo)
+    repo = load_repo(mini_repo)
+    study_map = copy.deepcopy(next(iter(repo.study_maps.values())).data)
+    package = {
+        "module_id": "module-demo",
+        "plan_contract": {"version": 2, "plan_template_version": 1},
+        "module_patch": {},
+        "source_map": copy.deepcopy(repo.module_source_maps["module-demo"]),
+        "source_patches": [],
+        "units": [{"unit": copy.deepcopy(unit), "study_map": study_map}],
+        "material_syntheses": [],
+        "claim_evidence": [],
+        "acknowledgments": [],
+        "workspace_updates": [],
+    }
+    assert module_plan_contract_problems(mini_repo, package) == []
+    for field, value in (
+        ("module_patch", {"status": "paused"}),
+        ("source_patches", [{"id": "source-demo-book", "title": "Changed"}]),
+        ("workspace_updates", [{"id": "workspace-demo"}]),
+        ("claim_evidence", [{"claim_id": "covers:route-demo-book", "evidence": []}]),
+        ("acknowledgments", [{"kind": "x", "text": "y"}]),
+    ):
+        mutated = copy.deepcopy(package)
+        mutated[field] = value
+        problems = module_plan_contract_problems(mini_repo, mutated)
+        assert any("coverage_audit" in problem for problem in problems), (field, problems)
+    changed_map = copy.deepcopy(package)
+    changed_map["source_map"]["sources"][0]["unit_routes"][0]["angle"] = "Unrelated map edit."
+    problems = module_plan_contract_problems(mini_repo, changed_map)
+    assert any("coverage_audit" in problem for problem in problems), problems
+    changed_unit = copy.deepcopy(package)
+    changed_unit["units"][0]["unit"]["title"] = "Unrelated module edit"
+    problems = module_plan_contract_problems(mini_repo, changed_unit)
+    assert any("coverage_audit" in problem for problem in problems), problems
+
+    # --- small material addition perimeter ---
+    _sliced_unit(mini_repo, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    _audit(mini_repo)
+    def place(number: int, **overrides) -> dict:
+        route = {
+            "id": f"route-perimeter-{number}", "unit_id": "unit-demo-l01",
+            "title": f"Try {number}", "format": "video",
+            "angle": "One full backward pass with numbers.",
+            "angle_detail": "Contribution: one backward pass. Depth: intuition.",
+            "covers": ["knowledge-demo-expectation"], "depth": "intuition",
+            "scope": "complementary", "locator": "12:30–15:10",
+            "url": f"https://example.org/perimeter-{number}",
+        }
+        route.update(overrides)
+        return route
+    def proof(number: int, claim_id: str | None = None) -> list[dict]:
+        return [{
+            "claim_id": claim_id or f"covers:route-perimeter-{number}",
+            "evidence": [{"kind": "external", "ref": f"https://example.org/perimeter-{number}",
+                          "note": "Opened and checked."}],
+        }]
+    def place_revision(record: dict, **extra) -> dict:
+        return {
+            "unit_id": "unit-demo-l01",
+            "plan_contract": {"version": 1, "plan_template_version": 1},
+            **record, **extra,
+        }
+    valid_place = {
+        "route_changes": {"add": [{"source_id": "source-demo-book",
+                                   "route": place(31)}]},
+        "claim_evidence": proof(31),
+    }
+    # Missing/mismatched supporting evidence is still refused.
+    missing = _check_revision(mini_repo, tmp_path, place_revision({
+        "route_changes": valid_place["route_changes"],
+    }), "place-missing-proof.yaml")
+    assert missing.returncode != 0
+    mismatched = _check_revision(mini_repo, tmp_path, place_revision({
+        "route_changes": valid_place["route_changes"],
+        "claim_evidence": proof(31, "covers:route-unrelated"),
+    }), "place-wrong-proof.yaml")
+    assert mismatched.returncode != 0
+    # Adding a place while also changing a unit field or whole study map needs the audit.
+    with_unit = _check_revision(mini_repo, tmp_path, place_revision(valid_place, unit_patch={
+        "knowledge_map": knowledge_map}), "place-and-unit.yaml")
+    assert with_unit.returncode != 0 and "coverage_audit" in with_unit.stderr
+    with_map = _check_revision(mini_repo, tmp_path, place_revision(valid_place, study_map={
+        "id": "study-map-demo-l01", "type": "study-map", "unit_id": "unit-demo-l01",
+        "status": "active", "current_stage": "stage-demo", "stages": []}), "place-and-map.yaml")
+    assert with_map.returncode != 0 and "coverage_audit" in with_map.stderr
+    # A route addition cannot replace or duplicate an existing route's identity.
+    replacement = _check_revision(mini_repo, tmp_path, place_revision({
+        "route_changes": {"add": [{"source_id": "source-demo-book", "route": place(
+            32, id="route-demo-book", title="Replacement disguised as addition")}]},
+        "claim_evidence": proof(32, "covers:route-demo-book"),
+    }), "place-replacement.yaml")
+    assert replacement.returncode != 0

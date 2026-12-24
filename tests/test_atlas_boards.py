@@ -1205,10 +1205,19 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
             continue
         points = (real_repo.units[uid].data.get("knowledge_map") or {}).get("nodes") or () if uid in real_repo.units else ()
         for stage in sm.data.get("stages") or ():
-            # Once somebody has looked at it, the lecture point of the same title owns the step's topics.
-            title = re.sub(r"[\W_]+", " ", str(stage.get("title")).casefold()).strip()
-            owners = [p for p in points if re.sub(r"[\W_]+", " ", str(p.get("title")).casefold()).strip() == title]
-            owned = owners[0].get("concept_ids") if len(owners) == 1 else None
+            # Once somebody has looked at it, the stable lecture point owns the step's topics.
+            key = stage.get("knowledge_node_id")
+            node = None
+            if isinstance(key, str) and key.strip():
+                hits = [p for p in points if isinstance(p, dict) and p.get("id") == key]
+                node = hits[0] if len(hits) == 1 else None
+            else:
+                stage_id = str(stage.get("id") or "")
+                if stage_id.startswith("stage-"):
+                    inferred = "knowledge-" + stage_id[len("stage-"):]
+                    hits = [p for p in points if isinstance(p, dict) and p.get("id") == inferred]
+                    node = hits[0] if len(hits) == 1 else None
+            owned = node.get("concept_ids") if node is not None and isinstance(node.get("concept_ids"), list) else None
             for cid in (stage.get("concepts") or ()) if owned is None else owned:
                 if isinstance(cid, str) and cid in known_concepts:
                     expected_module_concepts.setdefault(mid, set()).add(cid)

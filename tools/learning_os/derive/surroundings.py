@@ -13,7 +13,7 @@ import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from learning_os.domain.curriculum.stages import stage_concepts
+from learning_os.domain.curriculum.stages import stage_concepts, stage_node
 from learning_os.domain.material_refs import unit_routes
 from learning_os.domain.practice import PracticeItem, extract_items
 from learning_os.domain.snapshot import Note, Repo
@@ -235,21 +235,20 @@ def linked_points(s: Surroundings, cid: str) -> list[tuple[str, str, bool, str |
         for node in unit_pts:
             if cid in _str_list(node.get("concept_ids")):
                 out.append((uid, str(node["title"]), True, str(node["id"])))
-        done = {fold(title) for u2, title, _, _ in out if u2 == uid}
+        done = {point_id for u2, _, _, point_id in out if u2 == uid and point_id is not None}
+        unit_data = s.units.get(uid)
         for stage in s.steps.get(uid, []):
             if cid not in _str_list(stage.get("concepts")):
                 continue
             st_title = str(stage.get("title") or "")
-            hit = next(
-                (n for n in unit_pts if fold(str(n.get("title") or "")) == fold(st_title)),
-                None,
-            )
+            hit = stage_node(stage, unit_data)
             if (
                 hit is not None
                 and hit.get("concept_ids") is None
-                and fold(str(hit.get("title") or "")) not in done
+                and str(hit.get("id")) not in done
             ):
-                out.append((uid, str(hit["title"]), False, str(hit["id"])))
+                out.append((uid, str(hit.get("title") or ""), False, str(hit.get("id"))))
+                done.add(str(hit.get("id")))
             elif hit is None:
                 out.append((uid, st_title, False, None))
     return out
@@ -551,12 +550,13 @@ def lecture_view(s: Surroundings, uid: str) -> dict[str, object]:
         explicit_empty = raw_ids == []
         mark = ""
         if raw_ids is None:
-            node_title = str(node.get("title") or "")
+            node_id = str(node.get("id") or "")
             stage = next(
                 (
                     st
                     for st in s.steps.get(uid, [])
-                    if fold(str(st.get("title") or "")) == fold(node_title)
+                    if (hit := stage_node(st, unit)) is not None
+                    and str(hit.get("id") or "") == node_id
                 ),
                 None,
             )

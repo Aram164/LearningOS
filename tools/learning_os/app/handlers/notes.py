@@ -456,24 +456,36 @@ def _precheck_note(note: object, body: bytes) -> dict:
     return note
 
 
-def _render_head_body(meta: dict, head: dict, body_text: str) -> str:
-    """Render the FILING 2.1 head and last section around the agent's text."""
+def _render_head_body(meta: dict, head: dict, body_text: str, root: Path) -> str:
+    """Render the FILING 2.1 head and last section around the agent's text.
+
+    The footer is display text only and always says ``not checked by the
+    program``. A page handle becomes a clickable material link only when the
+    existing search index resolves its 12-hex prefix uniquely and the page is
+    inside the file; otherwise the agent's text stays plain.
+    """
+    from learning_os.store.materials.search_index import resolve_doc_prefix
+
     def page_items(raw: object) -> list[str]:
         items: list[str] = []
         for item in raw if isinstance(raw, list) else []:
             if not isinstance(item, str) or not item.strip():
                 continue
-            match = re.fullmatch(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?", item.strip())
-            if match is not None:
+            cleaned = item.strip()
+            match = re.fullmatch(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?", cleaned)
+            if match is not None and int(match.group(3) or match.group(2)) >= int(match.group(2)):
                 first = int(match.group(2))
                 last = int(match.group(3) or match.group(2))
-                span = f"p. {first}" if first == last else f"pp. {first}–{last}"
-                items.append(
-                    f"[pdf {span}](obsidian://learningos-material"
-                    f"?sha256={match.group(1)}&page={first})"
-                )
-            else:
-                items.append(item.strip())
+                resolved = resolve_doc_prefix(root, match.group(1))
+                if resolved is not None and last <= resolved[2]:
+                    sha = resolved[0]
+                    span = f"p. {first}" if first == last else f"pp. {first}–{last}"
+                    items.append(
+                        f"[pdf {span}](obsidian://learningos-material"
+                        f"?sha256={sha}&page={first})"
+                    )
+                    continue
+            items.append(cleaned)
         return items
 
     pages = page_items(head.get("pages"))
@@ -581,7 +593,7 @@ def _resolve_note_create(root: Path, repo, note: dict,
     _schema(root, "note", meta)
     body_text = body.decode("utf-8")
     if note.get("head") is not None:
-        body = _render_head_body(meta, note["head"], body_text).encode("utf-8")
+        body = _render_head_body(meta, note["head"], body_text, root).encode("utf-8")
         body_text = body.decode("utf-8")
     admit_created_claims(repo, meta, body_text, operation="note.create",
                          verified=True)

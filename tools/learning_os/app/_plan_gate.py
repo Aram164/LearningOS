@@ -930,6 +930,31 @@ def _structured_inventory_problems(root: Path, audit_ref: str) -> list[str]:
         return problems
     return inventory_row_problems(block, observed, materials)
 
+def _package_source_map_unchanged(root: Path, package: dict) -> bool:
+    """Whether a package's carried source map equals the live module map."""
+    source_map = package.get("source_map")
+    if source_map is None:
+        return True
+    module_id = package.get("module_id")
+    if not isinstance(module_id, str) or not module_id:
+        return False
+    path = root / "curriculum/modules" / module_id / "source-map.yaml"
+    try:
+        current = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return source_map == current
+
+
+def _package_scope_extras_clear(package: dict, *, allow_claim_evidence: bool) -> bool:
+    """No unrelated structural change rides along with a narrow exemption."""
+    if package.get("module_patch") or package.get("source_patches") \
+            or package.get("workspace_updates") or package.get("material_syntheses") \
+            or package.get("acknowledgments"):
+        return False
+    return allow_claim_evidence or not package.get("claim_evidence")
+
+
 def module_plan_contract_problems(root: Path, package: dict) -> list[str]:
     """Verify the human review evidence required before a plan is executable."""
     problems: list[str] = []
@@ -945,26 +970,27 @@ def module_plan_contract_problems(root: Path, package: dict) -> list[str]:
     source_plan_only = (
         len(units) == 1
         and isinstance(units[0], dict)
+        and _package_scope_extras_clear(package, allow_claim_evidence=False)
+        and _package_source_map_unchanged(root, package)
         and is_source_plan_only(
             root,
             str((units[0].get("unit") or {}).get("id") or units[0].get("study_map", {}).get("unit_id") or ""),
             units[0].get("study_map"),
         )
-        and not package.get("material_syntheses")
     )
     links_only = (
         len(units) == 1
         and isinstance(units[0], dict)
+        and _package_scope_extras_clear(package, allow_claim_evidence=False)
+        and _package_source_map_unchanged(root, package)
         and is_unit_links_only(root, units[0])
-        and not package.get("material_syntheses")
     )
     places_only = (
         len(units) == 1
         and isinstance(units[0], dict)
         and isinstance((units[0].get("unit") or {}).get("id"), str)
+        and _package_scope_extras_clear(package, allow_claim_evidence=True)
         and is_added_places_only(root, units[0]["unit"]["id"], package)
-        and not package.get("material_syntheses")
-        and not package.get("module_patch")
     )
     if source_plan_only or links_only or places_only:
         if contract.get("plan_template_version") != PLAN_TEMPLATE_VERSION:

@@ -8,6 +8,13 @@
 # form    = the schema that describes it (changing it is code work: changing-contracts.md)
 # owner may be a list: the first pattern is used today, the others are allowed splits of the same file
 # wide (at the end) = operations whose write scope is wider than the files a row names; the list may get shorter, never longer
+# The check is an architectural regression guard, not a proof of semantic uniqueness:
+# it checks complete wildcard-path intersection across every owner pattern and every
+# operation write pattern (including borrows), duplicate/overlapping owners across all
+# owner patterns, and concrete historical receipt paths against the shared write-scope
+# matcher and the declared owners. It does not enumerate every infinite path a broad
+# wildcard writer could reach; shrinking a broad writer scope is preferred over widening
+# this table.
 facts:
 - fact: topic
   says: name, other names, meaning, areas
@@ -38,14 +45,14 @@ facts:
   form: system/schema/module-source-map.schema.json
 - fact: study-step
   says: order, state and materials of the steps of a lecture
-  owner: curriculum/modules/*/units/*/study-map.yaml
+  owner: [curriculum/modules/*/units/*/study-map.yaml, curriculum/modules/*/units/*/stages/*/attachments/*]
   doors: [stage.progress.update, unit.map.import, unit.plan.revise]
-  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof}
+  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof, ai-action.delivery.apply: delivery, source.record.revise: proof, stage.note.write: closes in 6.1, unit.material-synthesis.publish: summary, unit.source-selection.set: selection}
   follows: ["continue", status, app data]
   form: system/schema/study-map.schema.json
 - fact: note
   says: an explanation, an exercise and its solution, his own notes
-  owner: knowledge/notes/*/*.md
+  owner: [knowledge/notes/*/*.md, knowledge/notes/*/*/*.md]
   doors: [note.create, note.revise]
   also: {note.analysis.save: closes in 6.1, note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
   follows: [short text in lists, replies, exercise reader, search]
@@ -67,10 +74,10 @@ facts:
 - {fact: programme, says: a study programme and its semesters, owner: curriculum/programs/*.yaml, doors: [program.semester.update], follows: [home page, course lists]}
 - {fact: continue, says: where he goes on, owner: curriculum/resume.yaml, doors: [stage.progress.update], follows: ["continue"]}
 - {fact: lecture-notes, says: his own notes on a lecture or a study step, owner: [curriculum/modules/*/units/*/notes.md, curriculum/modules/*/units/*/stages/*/notes.md], doors: [unit.note.append], also: {stage.note.write: closes in 6.1, unit.map.import: import, unit.plan.revise: import, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review}, follows: [lecture page]}
-- {fact: reading-summary, says: what the materials of a lecture say together, owner: curriculum/modules/*/units/*/material-synthesis.yaml, doors: [unit.material-synthesis.publish], also: {source.record.revise: proof, unit.plan.revise: import, module.plan.import: import, unit.map.import: import, module.create: new course}, follows: [lecture page]}
+- {fact: reading-summary, says: what the materials of a lecture say together, owner: curriculum/modules/*/units/*/material-synthesis.yaml, doors: [unit.material-synthesis.publish], also: {source.record.revise: proof, unit.plan.revise: import, module.plan.import: import, unit.map.import: import, module.create: new course, ai-action.delivery.apply: delivery}, follows: [lecture page]}
 - {fact: collection, says: a curated list of sources, owner: sources/collections/*.yaml, doors: [collection.entry.revise, collection.create], follows: [library]}
 - {fact: checked-solution, says: whether the solution of an exercise was checked, owner: knowledge/practice-index.yaml, doors: [practice.verification.record], follows: [replies, exercise reader]}
-- {fact: inbox, says: what came in and has no place yet, owner: work/inbox/*, doors: [capture.create, inbox.resolve], follows: [home page]}
+- {fact: inbox, says: what came in and has no place yet, owner: [work/inbox/*, work/inbox/*/*], doors: [capture.create, inbox.resolve], follows: [home page]}
 - {fact: study-result, says: what he did and how it went, owner: [work/active/*/stage-results.jsonl, work/active/*/observations.jsonl, work/active/*/ability-observations.jsonl], doors: [learner.stage-result.append, learner.observation.append, learner.ability-observation.append], also: {module.plan.import: import, unit.plan.revise: import, workspace.complete: closing, workspace.next-action.update: next}, follows: [status]}
 - {fact: workspace, says: a running piece of work and its next step, owner: work/active/*/CONTEXT.md, doors: [workspace.next-action.update, workspace.complete], also: {module.plan.import: import, unit.plan.revise: import}, follows: [home page]}
 - {fact: coordination, says: what waits for what, owner: work/COORDINATION.md, doors: [coordination.section.revise], follows: [home page]}

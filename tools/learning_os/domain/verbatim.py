@@ -15,6 +15,11 @@ _CHARACTERS = str.maketrans({
     "′": "'", "’": "'", "‘": "'", "\u00ad": "",
 })
 _LINE_HYPHEN = re.compile(r"(?<=\w)-[ \t]*\r?\n[ \t]*(?=\w)")
+#: PDF extractors sometimes place a spacing diaeresis beside its vowel
+#: ("f¨ur", "h¨angt", "fu¨r", "GR¨OSSE"). Rejoin it canonically instead of
+#: dropping all non-alphanumeric characters (which would erase operators).
+_DIAERESIS_AFTER = re.compile(r"([aeiouyAEIOUY])\u00a8")
+_DIAERESIS_BEFORE = re.compile(r"\u00a8([aeiouyAEIOUY])")
 _GERMAN = frozenset("der die das den dem des ein eine einer eines und oder ist sind wird werden für von mit auf im in zu zum zur dass nicht sich als auch bei aus durch eine einen einem dieser diese dieses wir man kann können sei seien gilt wenn dann".split())
 _ENGLISH = frozenset("the a an and or is are was were be been being for of with on in to that not as also by from through this these those we can may let if then which it its our has have".split())
 
@@ -23,13 +28,21 @@ class QuoteError(ValueError):
     """The declared excerpt or place is malformed."""
 
 
+def _rejoin_diaeresis(text: str) -> str:
+    def composed(match: re.Match[str]) -> str:
+        return unicodedata.normalize("NFC", match.group(1) + "\u0308")
+
+    return _DIAERESIS_BEFORE.sub(composed, _DIAERESIS_AFTER.sub(composed, text))
+
+
 def normalise(text: str) -> str:
-    value = unicodedata.normalize("NFC", text.translate(_CHARACTERS)).casefold()
+    repaired = _rejoin_diaeresis(text.translate(_CHARACTERS))
+    value = unicodedata.normalize("NFC", repaired).casefold()
     return "".join(character for character in value if not character.isspace())
 
 
 def matches(excerpt: str, observed_text: str) -> bool:
-    needle = normalise(excerpt)
+    needle = normalise(_LINE_HYPHEN.sub("", excerpt))
     if not needle:
         return False
     return any(needle in normalise(variant) for variant in (

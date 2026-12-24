@@ -245,18 +245,54 @@ def test_progress_entry_omits_next_when_not_given():
     assert clock.calls == 1
 
 
-def test_a_step_shows_the_topics_of_its_lecture_point():
+def test_a_step_shows_the_topics_of_its_lecture_point_by_stable_identity():
     def unit(*nodes: dict) -> dict:
         return {"knowledge_map": {"nodes": list(nodes)}}
 
-    step = {"title": "IID samples & the sample mean", "concepts": ["concept-variance"]}
-    looked_at = {"title": "IID samples, the sample mean", "concept_ids": ["concept-sampling-distribution"]}
-    assert stage_concepts(step, unit(looked_at)) == ["concept-sampling-distribution"]
+    looked_at = {
+        "id": "knowledge-sample-mean",
+        "title": "IID samples, the sample mean",
+        "concept_ids": ["concept-sampling-distribution"],
+    }
+    explicit = {
+        "id": "stage-other",
+        "knowledge_node_id": "knowledge-sample-mean",
+        "title": "A renamed step",
+        "concepts": ["concept-variance"],
+    }
+    conventional = {
+        "id": "stage-sample-mean",
+        "title": "A renamed step too",
+        "concepts": ["concept-variance"],
+    }
+    # Explicit key and the existing stage-/knowledge- convention both beat
+    # the step's legacy list, even when titles change independently.
+    assert stage_concepts(explicit, unit(looked_at)) == ["concept-sampling-distribution"]
+    assert stage_concepts(conventional, unit(looked_at)) == ["concept-sampling-distribution"]
     # Looked at and nothing fits: the step shows nothing either.
-    assert stage_concepts(step, unit({**looked_at, "concept_ids": []})) == []
-    # Nobody has looked yet, another title, two points of one title, no lecture: the step's own list.
-    assert stage_concepts(step, unit({"title": looked_at["title"]})) == ["concept-variance"]
-    assert stage_concepts(step, unit({**looked_at, "title": "Variance"})) == ["concept-variance"]
-    assert stage_concepts(step, unit(looked_at, looked_at)) == ["concept-variance"]
-    assert stage_concepts(step, None) == ["concept-variance"]
-    assert stage_concepts({"title": "Other"}, unit(looked_at)) is None
+    assert stage_concepts(explicit, unit({**looked_at, "concept_ids": []})) == []
+    assert stage_concepts(conventional, unit({**looked_at, "concept_ids": []})) == []
+    # Nobody has looked yet: the step's own list remains the fallback.
+    assert stage_concepts(explicit, unit({"id": looked_at["id"], "title": looked_at["title"]})) == [
+        "concept-variance"
+    ]
+    assert stage_concepts(conventional, unit({"id": looked_at["id"], "title": looked_at["title"]})) == [
+        "concept-variance"
+    ]
+    # Duplicate titles never choose arbitrarily; stable ids still do.
+    duplicate = {**looked_at, "id": "knowledge-other", "concept_ids": ["concept-other"]}
+    assert stage_concepts(explicit, unit(looked_at, duplicate)) == ["concept-sampling-distribution"]
+    assert stage_concepts(conventional, unit(looked_at, duplicate)) == ["concept-sampling-distribution"]
+    assert stage_concepts(
+        {"title": "IID samples, the sample mean", "concepts": ["concept-variance"]},
+        unit(looked_at, duplicate),
+    ) == ["concept-variance"]
+    # A title alone is not a stable association, and a broken explicit key
+    # does not fall back to the convention or the title.
+    assert stage_concepts({"title": looked_at["title"], "concepts": ["concept-variance"]}, unit(looked_at)) == [
+        "concept-variance"
+    ]
+    broken = {**conventional, "knowledge_node_id": "knowledge-missing"}
+    assert stage_concepts(broken, unit(looked_at)) == ["concept-variance"]
+    assert stage_concepts(conventional, None) == ["concept-variance"]
+    assert stage_concepts({"id": "stage-other", "title": "Other"}, unit(looked_at)) is None

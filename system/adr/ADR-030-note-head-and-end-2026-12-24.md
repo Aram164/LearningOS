@@ -24,6 +24,15 @@ the words.
    form; without `head` it preserves the body verbatim as before. The chat's
    `note.create` form requires `head`. Validation warns (`NOTE-HEAD`) when a
    note's head is begun and incomplete and never refuses an old note.
+   `head` is display text only: the generic `note.create` path always writes
+   `Checked: not checked by the program`, rejects any program-written field
+   (including a claimed check), resolves a page handle to a full material
+   link only when the existing index resolves it uniquely, and leaves
+   invalid, ambiguous or unknown references as plain text. The sole owners
+   of verified provenance remain the established material binding and
+   quotation machinery (`store.practice.verified_binding` for quotes,
+   `store.practice.verified_page` for an existing page with readable text,
+   and the note claim/relation evidence structures).
 3. **Short text order.** Projection uses `lead(body)` first: the `Shows`
    sentence, then a one-sentence quote under the title (a build remark such as
    "Build note" or "Canonical synthesis" is not one), then today's first

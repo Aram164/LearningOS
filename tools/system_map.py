@@ -15,13 +15,19 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections import deque
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 import yaml
 from code_reachability import _direct_imports, _module_name
 
-from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_write_target
+from learning_os.store.contracts.write_scopes import (
+    WriteScopeError,
+    scope_matches,
+    scoped_write_target,
+)
 
 HEADINGS = ("Purpose", "Owned paths", "Entry points", "Depends on and used by",
             "Invariants", "Pinning tests", "Binding ADRs")
@@ -131,6 +137,110 @@ def _fact_example(pattern: str) -> str:
     return pattern.replace("**", "x").replace("*", "x")
 
 
+def _fact_tokens(pattern: str) -> tuple[tuple[str, str], ...]:
+    """Tokens of the facts.yaml path vocabulary: ``*`` (not /) and ``**`` (any)."""
+    tokens: list[tuple[str, str]] = []
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith("**", index):
+            tokens.append(("any", ""))
+            index += 2
+        elif pattern[index] == "*":
+            tokens.append(("seg", ""))
+            index += 1
+        else:
+            tokens.append(("lit", pattern[index]))
+            index += 1
+    return tuple(tokens)
+
+
+def _fact_closure(tokens: tuple[tuple[str, str], ...], state: int) -> frozenset[int]:
+    out = {state}
+    index = state
+    while index < len(tokens) and tokens[index][0] in {"any", "seg"}:
+        index += 1
+        out.add(index)
+    return frozenset(out)
+
+
+def _fact_moves(
+    tokens: tuple[tuple[str, str], ...], states: frozenset[int],
+) -> list[tuple[tuple[str, str], frozenset[int]]]:
+    moves: list[tuple[tuple[str, str], frozenset[int]]] = []
+    for index in states:
+        if index >= len(tokens):
+            continue
+        kind, value = tokens[index]
+        if kind == "any":
+            moves.append((("any", ""), _fact_closure(tokens, index)))
+        elif kind == "seg":
+            moves.append((("nonslash", ""), _fact_closure(tokens, index)))
+        else:
+            moves.append((("lit", value), _fact_closure(tokens, index + 1)))
+    return moves
+
+
+def _fact_classes_overlap(left: tuple[str, str], right: tuple[str, str]) -> bool:
+    lk, lv = left
+    rk, rv = right
+    if lk == "any" or rk == "any":
+        return True
+    if lk == "nonslash":
+        return rk != "lit" or rv != "/"
+    if rk == "nonslash":
+        return lk != "lit" or lv != "/"
+    return lv == rv
+
+
+@cache
+def _fact_overlaps(left: str, right: str) -> bool:
+    """Whether the two supported path patterns share at least one path.
+
+    Complete intersection for ``*`` (any run without ``/``) and ``**`` (any
+    run including ``/``), not a sample filename: ``knowledge/*/a.yaml`` and
+    ``knowledge/notes/*.yaml`` intersect at ``knowledge/notes/a.yaml`` even
+    though neither pattern's wildcard example matches the other pattern.
+    """
+    left_tokens = _fact_tokens(left)
+    right_tokens = _fact_tokens(right)
+    start = (_fact_closure(left_tokens, 0), _fact_closure(right_tokens, 0))
+    queue: deque[tuple[frozenset[int], frozenset[int]]] = deque([start])
+    seen = {start}
+    while queue:
+        left_states, right_states = queue.popleft()
+        if len(left_tokens) in left_states and len(right_tokens) in right_states:
+            return True
+        left_moves = _fact_moves(left_tokens, left_states)
+        right_moves = _fact_moves(right_tokens, right_states)
+        for left_class, left_next in left_moves:
+            for right_class, right_next in right_moves:
+                if not _fact_classes_overlap(left_class, right_class):
+                    continue
+                pair = (left_next, right_next)
+                if pair not in seen:
+                    seen.add(pair)
+                    queue.append(pair)
+    return False
+
+
+def _fact_path_allowed(path: str, patterns: list[str]) -> bool:
+    """Whether a concrete stored path is allowed by a capability's write list.
+
+    Uses the shared write-scope matcher when the declared pattern is in its
+    vocabulary (all in-repository capability scopes), falling back to the
+    facts.yaml wildcard for the one external ``../`` scope that cannot carry
+    a concrete stored path anyway.
+    """
+    for pattern in patterns:
+        try:
+            if scope_matches(path, pattern):
+                return True
+        except WriteScopeError:
+            if _fact_rx(pattern).match(path):
+                return True
+    return False
+
+
 def _fact_operations(catalog: dict) -> dict[str, dict]:
     return {
         key: value
@@ -190,7 +300,7 @@ def facts_check(root: Path) -> list[str]:
     if not isinstance(wide, dict) or not isinstance(borrows, dict):
         return [f"{FACTS_RELATIVE}: wide and borrows must be mappings"]
     errors: list[str] = []
-    seen: set[str] = set()
+    claimed: list[tuple[str, str]] = []
     needed_wide: set[str] = set()
     for row in rows:
         if not isinstance(row, dict):
@@ -211,9 +321,9 @@ def facts_check(root: Path) -> list[str]:
         found = {
             operation
             for operation in operations
-            for pattern in _fact_writes(operation, operations)
+            for pattern in _fact_may(operation, table, operations)
             for owner in owners
-            if _fact_rx(pattern).match(_fact_example(owner))
+            if _fact_overlaps(pattern, owner)
         }
         for operation in sorted(found - named - set(wide)):
             errors.append(f"{fact}: {operation} may write {file}, and the table does not name it")
@@ -223,9 +333,18 @@ def facts_check(root: Path) -> list[str]:
         form = row.get("form")
         if form and not (root / str(form)).is_file():
             errors.append(f"{fact}: form {form} does not exist")
-        if file in seen:
-            errors.append(f"two kinds of fact claim {file}")
-        seen.add(file)
+        for owner in owners:
+            for other_fact, other_owner in claimed:
+                if not _fact_overlaps(owner, other_owner):
+                    continue
+                if owner == other_owner:
+                    errors.append(f"two kinds of fact claim {owner}")
+                else:
+                    errors.append(
+                        f"two kinds of fact claim overlapping {owner} and {other_owner} "
+                        f"({fact}, {other_fact})"
+                    )
+            claimed.append((fact, owner))
     for operation in sorted(set(wide) - set(operations)):
         errors.append(f"wide: {operation} is not an operation")
     if len(wide) > WIDE_LIMIT:
@@ -235,18 +354,20 @@ def facts_check(root: Path) -> list[str]:
     for operation in sorted((set(wide) & set(operations)) - needed_wide):
         errors.append(f"wide: {operation} is not needed by any fact row; remove it")
     for operation, borrowed in sorted(borrows.items()):
+        if operation not in operations:
+            errors.append(f"borrows: {operation} is not an operation")
         if borrowed not in operations:
             errors.append(f"borrows: {operation} borrows from unknown operation {borrowed}")
+    all_owners = [
+        owner
+        for row in rows
+        if isinstance(row, dict)
+        for owner in _fact_owners(row)
+    ]
     for operation in sorted(operations):
-        for pattern in _fact_writes(operation, operations):
+        for pattern in _fact_may(operation, table, operations):
             if pattern.startswith(STORED_PREFIXES) and not any(
-                any(
-                    _fact_rx(owner).match(_fact_example(pattern))
-                    or _fact_rx(pattern).match(_fact_example(owner))
-                    for owner in _fact_owners(row)
-                )
-                for row in rows
-                if isinstance(row, dict)
+                _fact_overlaps(pattern, owner) for owner in all_owners
             ):
                 errors.append(f"nobody owns {pattern}, written by {operation}")
     did: set[tuple[str, str]] = set()
@@ -272,19 +393,13 @@ def facts_check(root: Path) -> list[str]:
                     and write["path"].startswith(STORED_PREFIXES)
                 ):
                     did.add((operation, write["path"]))
-    disallowed = {
-        operation
-        for operation, path in did
-        if not any(_fact_rx(pattern).match(path) for pattern in _fact_may(operation, table, operations))
-    }
-    for operation in sorted(disallowed):
-        path = next(
-            path
-            for other, path in sorted(did)
-            if other == operation
-            and not any(_fact_rx(pattern).match(path) for pattern in _fact_may(operation, table, operations))
-        )
-        errors.append(f"receipts: {operation} wrote {path}, and its list does not allow it")
+                    if not any(_fact_rx(owner).match(write["path"]) for owner in all_owners):
+                        errors.append(
+                            f"receipts: {operation} wrote {write['path']}, and no fact row owns it"
+                        )
+    for operation, path in sorted(did):
+        if not _fact_path_allowed(path, _fact_may(operation, table, operations)):
+            errors.append(f"receipts: {operation} wrote {path}, and its list does not allow it")
     return errors
 
 

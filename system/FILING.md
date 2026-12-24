@@ -93,7 +93,7 @@ Old records keep their wording. A form binds what is written or rewritten from s
 
 **Save when** he asks, or when an explanation cost real work and he will want it again. Not every answer, and never the same thing twice.
 
-**Look first** at what the topic already has: `search "TOPIC" --type note` lists it, and titles say what a note shows. If one of them gives him the same, save nothing and name that one in your answer. Save beside it only what it lacks: another derivation or picture, a worked case, a program, a condition, a counterexample. The title and "Shows" then say what is new.
+**Look first** at what the topic already has: `search "TOPIC" --type note` lists it, and titles say what a note shows. Also look for related notes and near-duplicate candidates; these mechanisms run on sparse data now, not after a threshold. If one of them gives him the same, save nothing and name that one in your answer. Save beside it only what it lacks: another derivation or picture, a worked case, a program, a condition, a counterexample. The title and "Shows" then say what is new. Comparative retrieval, selective retention and relevant factual history analysis likewise work with the records available now.
 
 **Explanation**
 1. **Own words.** The form of 2.1.

@@ -472,6 +472,44 @@ def _registered_is_file(repo: Repo, registered_path: str) -> bool:
     return PurePosixPath(registered_path).suffix.lower() in _MATERIAL_FILE_SUFFIXES
 
 
+def _verified_page(
+    repo: Repo,
+    binding: Mapping[str, object],
+    *,
+    with_text: bool,
+) -> tuple[str | None, str | None]:
+    source_id = binding.get("source_id")
+    if not isinstance(source_id, str) or source_id not in repo.sources:
+        return None, "binding names an unknown source"
+    relative = binding.get("material_relpath")
+    if not isinstance(relative, str) or PurePosixPath(relative).suffix.lower() != ".pdf":
+        return None, "binding must name a material PDF"
+    registered = parse_material_uri(repo.sources[source_id].get("material"))
+    if registered is not None and _registered_is_file(repo, registered.path):
+        if relative != registered.path:
+            return None, "binding PDF does not match the registered source file"
+    elif not relative.startswith((registered.path if registered else source_id).rstrip("/") + "/"):
+        return None, "binding PDF is outside the registered source"
+    page = binding.get("page")
+    quote = binding.get("quote", "")
+    if type(page) is not int or page < 1 or not isinstance(quote, str):
+        return None, "binding needs a physical PDF page and a text excerpt"
+    pinned = _pinned_material_bytes(repo, relative)
+    if pinned is None:
+        return None, "binding file is missing or its digest changed"
+    data, digest = pinned
+    if digest != binding.get("file_sha256"):
+        return None, "binding file is missing or its digest changed"
+    try:
+        page_count, page_text = _pinned_page(
+            data, digest, page, with_text=with_text)
+    except Exception as exc:  # extraction failure refuses, never passes
+        return None, f"binding page could not be read: {exc}"
+    if page > page_count:
+        return None, "binding page is outside the pinned file"
+    return (page_text if with_text else ""), None
+
+
 def verified_binding(repo: Repo, binding: Mapping[str, object]) -> str | None:
     """Why a proposed source binding cannot be admitted, or None.
 
@@ -479,35 +517,27 @@ def verified_binding(repo: Repo, binding: Mapping[str, object]) -> str | None:
     quote is carried — the quote verbatim on that page (open item 2, via the
     existing span machinery: `pdf_page_text` over the pinned bytes).
     """
-    source_id = binding.get("source_id")
-    if not isinstance(source_id, str) or source_id not in repo.sources:
-        return "binding names an unknown source"
-    relative = binding.get("material_relpath")
-    if not isinstance(relative, str) or PurePosixPath(relative).suffix.lower() != ".pdf":
-        return "binding must name a material PDF"
-    registered = parse_material_uri(repo.sources[source_id].get("material"))
-    if registered is not None and _registered_is_file(repo, registered.path):
-        if relative != registered.path:
-            return "binding PDF does not match the registered source file"
-    elif not relative.startswith((registered.path if registered else source_id).rstrip("/") + "/"):
-        return "binding PDF is outside the registered source"
-    page = binding.get("page")
     quote = binding.get("quote", "")
-    if type(page) is not int or page < 1 or not isinstance(quote, str):
-        return "binding needs a physical PDF page and a text excerpt"
-    pinned = _pinned_material_bytes(repo, relative)
-    if pinned is None:
-        return "binding file is missing or its digest changed"
-    data, digest = pinned
-    if digest != binding.get("file_sha256"):
-        return "binding file is missing or its digest changed"
-    try:
-        page_count, page_text = _pinned_page(
-            data, digest, page, with_text=bool(quote))
-    except Exception as exc:  # extraction failure refuses, never passes
-        return f"binding page could not be read: {exc}"
-    if page > page_count:
-        return "binding page is outside the pinned file"
-    if quote and not quote_on_page(quote, page_text):
+    page_text, problem = _verified_page(repo, binding, with_text=bool(quote))
+    if problem is not None:
+        return problem
+    if isinstance(quote, str) and quote and not quote_on_page(quote, page_text or ""):
         return "quote does not appear verbatim on the pinned page"
     return None
+
+
+def verified_page(repo: Repo, binding: Mapping[str, object]) -> tuple[str | None, str | None]:
+    """The verified page text for a material binding, or ``(None, reason)``.
+
+    Input contract: the same mapping as :func:`verified_binding`
+    (``source_id``, ``material_relpath``, ``file_sha256``, ``page``, optional
+    ``quote``). It verifies a registered source, a PDF inside that source,
+    the pinned file digest, and physical page bounds using the existing
+    one-read span machinery, and returns the extracted page text. Any failed
+    check returns the reason and no text; callers must not render a
+    "Checked: the pages exist and have text" footer unless this returns
+    readable text (the existing practice/study gate requires at least 40
+    non-mark characters, matching ``_readable``).
+    """
+    page_text, problem = _verified_page(repo, binding, with_text=True)
+    return (page_text, None) if problem is None else (None, problem)

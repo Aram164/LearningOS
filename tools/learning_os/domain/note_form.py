@@ -57,6 +57,13 @@ def render(head: Mapping[str, object], body: str, foot: Mapping[str, object]) ->
     carries either the material page fields of the prototype (source, file,
     pages, sha, also, words) or the direct lines pages_text, also_text and
     checked_text when the caller has no material binding yet.
+
+    Rendering is display-only: the Sources lines never create or replace
+    canonical evidence. Only a caller that has verified the binding through
+    the existing material admission (`store.practice.verified_binding` for a
+    quote, `store.practice.verified_page` for a page that exists and has
+    readable text) may pass the structured verified footer. The generic
+    ``note.create`` path passes ``checked_text="not checked by the program"``.
     """
     title = _text(head.get("title"))
     shows = _text(head.get("shows"))

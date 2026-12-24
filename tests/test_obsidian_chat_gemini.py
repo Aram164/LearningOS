@@ -194,6 +194,25 @@ def test_gemini_version_gate_clean_home_and_auth_preflight(tmp_path: Path, monke
     (empty_mcp.parent / "config.json").write_text('{"plugins":{"swarm":{"enabled":true}}}', encoding="utf-8")
     gemini._require_clean_gemini_home(g_home)
 
+    # agy 1.6.1 also creates an empty plugins/ directory on first start.
+    # Only that exact empty, owner-owned real directory is accepted.
+    plugins_dir = g_home / ".gemini/config/plugins"
+    plugins_dir.mkdir()
+    gemini._require_clean_gemini_home(g_home)
+    (plugins_dir / "rogue.yaml").write_text("plugin: rogue\n", encoding="utf-8")
+    with pytest.raises(ProviderConfigError, match="unexpected customization files"):
+        gemini._require_clean_gemini_home(g_home)
+    (plugins_dir / "rogue.yaml").unlink()
+    plugins_dir.rmdir()
+    plugins_dir.symlink_to(tmp_path)
+    with pytest.raises(ProviderConfigError, match="unexpected customization files"):
+        gemini._require_clean_gemini_home(g_home)
+    plugins_dir.unlink()
+    plugins_dir.write_text("rogue", encoding="utf-8")
+    with pytest.raises(ProviderConfigError, match="unexpected customization files"):
+        gemini._require_clean_gemini_home(g_home)
+    plugins_dir.unlink()
+
     # Restricted override in settings.json fails closed.
     settings_path = g_home / ".gemini/antigravity-cli/settings.json"
     settings_path.parent.mkdir(parents=True, exist_ok=True)

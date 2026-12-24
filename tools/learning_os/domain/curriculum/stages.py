@@ -8,7 +8,6 @@ clock is read exactly where the rule needs a date.
 from __future__ import annotations
 
 import datetime as dt
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -273,22 +272,39 @@ def progress_entry(summary: str, upcoming: str | None,
     return entry
 
 
-def _same_words(title: object) -> str:
-    return re.sub(r"[\W_]+", " ", str(title or "").casefold()).strip()
+def stage_node(stage: Mapping[str, object], unit: Mapping[str, object] | None) -> Mapping[str, object] | None:
+    """The knowledge-map node a study step teaches, by stable identity only.
 
-
-def stage_concepts(stage: Mapping[str, object], unit: Mapping[str, object] | None) -> list[str] | None:
-    """The topics a study step teaches: one owner, the lecture point of the same title.
-
-    A point that somebody has looked at carries ``concept_ids``, even an empty
-    list. Then the step shows exactly those, so a corrected point never leaves
-    an outdated copy behind. Without such a point the step's own list counts.
+    Explicit ``knowledge_node_id`` wins; old stages without it use the
+    existing ``stage-<slug>`` / ``knowledge-<slug>`` convention that the
+    validator already resolves. Titles never create an association.
     """
     knowledge_map = (unit or {}).get("knowledge_map")
     nodes = knowledge_map.get("nodes") if isinstance(knowledge_map, dict) else None
-    wanted = _same_words(stage.get("title"))
-    same = [node for node in nodes or [] if isinstance(node, dict) and _same_words(node.get("title")) == wanted]
-    if len(same) == 1 and wanted and isinstance(same[0].get("concept_ids"), list):
-        return list(same[0]["concept_ids"])
+    if not isinstance(nodes, list):
+        return None
+    key = stage.get("knowledge_node_id")
+    if isinstance(key, str) and key.strip():
+        same = [node for node in nodes if isinstance(node, dict) and node.get("id") == key]
+        return same[0] if len(same) == 1 else None
+    stage_id = stage.get("id")
+    if isinstance(stage_id, str) and stage_id.startswith("stage-"):
+        inferred = "knowledge-" + stage_id[len("stage-"):]
+        same = [node for node in nodes if isinstance(node, dict) and node.get("id") == inferred]
+        return same[0] if len(same) == 1 else None
+    return None
+
+
+def stage_concepts(stage: Mapping[str, object], unit: Mapping[str, object] | None) -> list[str] | None:
+    """The topics a study step teaches: one owner, its stable lecture point.
+
+    A point that somebody has looked at carries ``concept_ids``, even an empty
+    list. Then the step shows exactly those, so a corrected point never leaves
+    an outdated copy behind. An unreviewed point or a step with no stable link
+    keeps the step's own list as the legacy fallback.
+    """
+    node = stage_node(stage, unit)
+    if node is not None and isinstance(node.get("concept_ids"), list):
+        return list(node["concept_ids"])
     own = stage.get("concepts")
     return list(own) if isinstance(own, list) else None

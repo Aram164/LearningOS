@@ -614,6 +614,26 @@ def test_verified_binding_handles_dotted_dir_and_mismatched_file(mini_repo):
     assert verified_binding(load_repo(mini_repo), binding) == "binding PDF does not match the registered source file"
 
 
+def test_verified_page_returns_text_only_for_a_verified_binding(mini_repo):
+    from learning_os.store.loading import load_repo
+    from learning_os.store.practice import verified_binding, verified_page
+
+    binding = _binding(mini_repo)
+    repo = load_repo(mini_repo)
+    text, problem = verified_page(repo, binding)
+    assert problem is None and text is not None and QUOTE in text
+    assert verified_binding(repo, binding) is None
+    for bad, expected in (
+        ({**binding, "source_id": "source-nobody"}, "unknown source"),
+        ({**binding, "material_relpath": "source-demo-book/book.txt"}, "material PDF"),
+        ({**binding, "file_sha256": "0" * 64}, "missing or its digest changed"),
+        ({**binding, "page": 99}, "outside the pinned file"),
+        ({**binding, "page": True}, "physical PDF page"),
+    ):
+        page_text, reason = verified_page(repo, bad)
+        assert page_text is None and reason is not None and expected in reason
+
+
 def test_extraction_balanced_details_fences_and_direct_offsets(mini_repo):
     from learning_os.domain.practice import content_sha256, extract_items
 

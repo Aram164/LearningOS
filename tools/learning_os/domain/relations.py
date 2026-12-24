@@ -10,6 +10,9 @@ import unicodedata
 from collections.abc import Mapping
 from typing import NotRequired, TypedDict
 
+from learning_os.domain.verbatim import matches as _quote_matches
+from learning_os.domain.verbatim import normalise as _verbatim_normalise
+
 
 class EvidenceBinding(TypedDict):
     source_id: str
@@ -69,15 +72,16 @@ def normalize_quote(text: str) -> str:
 
 
 def quote_on_page(quote: str, page_text: str) -> bool:
-    """Whether a page carries these words, compared by letters and digits only.
+    """Whether a page carries these words, using the shared quotation engine.
 
-    PDF text breaks words in ways no reader sees: loose umlaut dots ("f\u00a8ur"),
-    ligatures, a hyphen at the end of a line. None of them changes a word.
+    PDF extraction artifacts are tolerated: loose umlaut dots ("f\u00a8ur"),
+    ligatures, soft hyphens, line-break hyphenation and irregular whitespace.
+    Punctuation and mathematical symbols stay significant: ``x + y`` does not
+    match ``x − y``, ``x = 0`` does not match ``x ≠ 0`` and ``a / b`` does not
+    match ``ab``.
     """
-    def letters(text: str) -> str:
-        return "".join(ch for ch in unicodedata.normalize("NFKD", text).casefold() if ch.isalnum())
-    wanted = letters(quote)
-    return bool(wanted) and wanted in letters(page_text)
+    wanted = _verbatim_normalise(quote)
+    return any(ch.isalnum() for ch in wanted) and _quote_matches(quote, page_text)
 
 
 def evidence_state(row: Mapping[str, object], binding_states: list[str] | None = None) -> str:

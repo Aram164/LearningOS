@@ -137,6 +137,115 @@ def test_planted_faults_are_each_named_and_stop_the_check(tmp_path):
     )
 
 
+def test_owner_overlap_detects_secondary_patterns_intersections_and_receipt_paths(tmp_path):
+    # 1. Duplicate-owner detection covers every declared owner pattern, not only owners[0].
+    root = _facts_fixture(tmp_path / "owners")
+    (root / "knowledge").mkdir(exist_ok=True)
+    facts = yaml.safe_load((root / "system/developer/facts.yaml").read_text(encoding="utf-8"))
+    facts["facts"][0]["owner"] = ["knowledge/widgets.yaml", "knowledge/secondary.yaml"]
+    facts["facts"].append({
+        "fact": "other", "says": "another", "owner": ["knowledge/other.yaml", "knowledge/secondary.yaml"],
+        "doors": ["widget.change"], "follows": [],
+    })
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+    assert any(
+        "two kinds of fact claim knowledge/secondary.yaml" in error
+        for error in sm.facts_check(root)
+    )
+
+    # 2. Intersecting wildcard paths are found even when no wildcard example matches.
+    root = _facts_fixture(tmp_path / "intersect")
+    caps_path = root / "system/contracts/capabilities.yaml"
+    caps = yaml.safe_load(caps_path.read_text(encoding="utf-8"))
+    caps["commands"]["widget.change"]["writes"] = ["knowledge/*/widgets.yaml"]
+    caps["commands"]["other.change"] = {"handler": "other", "writes": ["knowledge/notes/*.yaml"]}
+    caps_path.write_text(yaml.safe_dump(caps), encoding="utf-8")
+    (root / "operations/transactions/transaction-0001.yaml").write_text(
+        "capability: widget.change\nwrites:\n- path: knowledge/x/widgets.yaml\n", encoding="utf-8",
+    )
+    facts = yaml.safe_load((root / "system/developer/facts.yaml").read_text(encoding="utf-8"))
+    facts["facts"][0]["owner"] = "knowledge/*/widgets.yaml"
+    facts["facts"][0]["doors"] = ["widget.change"]
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+    errors = sm.facts_check(root)
+    # knowledge/notes/widgets.yaml matches both patterns; neither example matched before.
+    assert any(
+        "widget: other.change may write knowledge/*/widgets.yaml" in error for error in errors
+    ), errors
+
+    # A partial-segment wildcard intersection also counts.
+    root = _facts_fixture(tmp_path / "broad")
+    caps_path = root / "system/contracts/capabilities.yaml"
+    caps = yaml.safe_load(caps_path.read_text(encoding="utf-8"))
+    caps["commands"]["widget.change"]["writes"] = ["knowledge/notes-x/xx"]
+    caps["commands"]["other.change"] = {"handler": "other", "writes": ["knowledge/notes-*/x*"]}
+    caps_path.write_text(yaml.safe_dump(caps), encoding="utf-8")
+    (root / "operations/transactions/transaction-0001.yaml").write_text(
+        "capability: widget.change\nwrites:\n- path: knowledge/notes-x/xx\n", encoding="utf-8",
+    )
+    facts = yaml.safe_load((root / "system/developer/facts.yaml").read_text(encoding="utf-8"))
+    facts["facts"][0]["owner"] = "knowledge/*/x.md"
+    facts["facts"][0]["doors"] = ["widget.change"]
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+    errors = sm.facts_check(root)
+    assert any(
+        "widget: other.change may write knowledge/*/x.md" in error for error in errors
+    ), errors
+
+    # 3. Historical receipt paths must match some owner and the allowed write scope.
+    root = _facts_fixture(tmp_path / "receipt")
+    caps_path = root / "system/contracts/capabilities.yaml"
+    caps = yaml.safe_load(caps_path.read_text(encoding="utf-8"))
+    caps["commands"]["widget.change"]["writes"] = ["knowledge/notes/**"]
+    caps_path.write_text(yaml.safe_dump(caps), encoding="utf-8")
+    facts = yaml.safe_load((root / "system/developer/facts.yaml").read_text(encoding="utf-8"))
+    facts["facts"][0]["owner"] = "knowledge/notes/*/*.md"
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+    (root / "operations/transactions/transaction-0001.yaml").write_text(
+        "capability: widget.change\nwrites:\n- path: knowledge/notes/a/b/c.md\n", encoding="utf-8",
+    )
+    errors = sm.facts_check(root)
+    assert any(
+        "receipts: widget.change wrote knowledge/notes/a/b/c.md, and no fact row owns it" in error
+        for error in errors
+    ), errors
+    assert not any("its list does not allow it" in error for error in errors), errors
+
+
+def test_borrowed_write_scope_counts_for_ownership_and_receipts(tmp_path):
+    root = _facts_fixture(tmp_path / "borrow")
+    caps_path = root / "system/contracts/capabilities.yaml"
+    caps = yaml.safe_load(caps_path.read_text(encoding="utf-8"))
+    caps["commands"]["borrower.change"] = {"handler": "borrower", "writes": ["operations/note.txt"]}
+    caps_path.write_text(yaml.safe_dump(caps), encoding="utf-8")
+    facts = yaml.safe_load((root / "system/developer/facts.yaml").read_text(encoding="utf-8"))
+    facts["borrows"] = {"borrower.change": "widget.change"}
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+
+    errors = sm.facts_check(root)
+    assert any(
+        "widget: borrower.change may write knowledge/widgets.yaml, and the table does not name it" in error
+        for error in errors
+    ), errors
+
+    facts["facts"][0]["also"] = {"borrower.change": "copy"}
+    (root / "system/developer/facts.yaml").write_text(yaml.safe_dump(facts), encoding="utf-8")
+    assert sm.facts_check(root) == []
+
+    # A receipt using the borrowed authority is accepted when owned; an unowned
+    # path is caught even when the operation's own scope is allowed by borrow.
+    (root / "operations/transactions/transaction-0002.yaml").write_text(
+        "capability: borrower.change\nwrites:\n- path: knowledge/widgets.yaml\n", encoding="utf-8",
+    )
+    assert sm.facts_check(root) == []
+    (root / "operations/transactions/transaction-0003.yaml").write_text(
+        "capability: borrower.change\nwrites:\n- path: knowledge/elsewhere.yaml\n", encoding="utf-8",
+    )
+    errors = sm.facts_check(root)
+    assert any("no fact row owns it" in error and "knowledge/elsewhere.yaml" in error for error in errors), errors
+    assert any("its list does not allow it" in error and "knowledge/elsewhere.yaml" in error for error in errors), errors
+
+
 def test_fact_lookup_finds_the_same_row_by_name_and_file_path():
     by_name = sm.facts_tell(ROOT, "topic")
     by_path = sm.facts_tell(ROOT, "knowledge/concepts.yaml")

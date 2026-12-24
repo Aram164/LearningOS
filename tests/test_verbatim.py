@@ -92,7 +92,7 @@ def test_text_quote_preserves_one_based_inclusive_lines():
     assert quote.page is None and quote.window is None
 
 
-def test_a_quote_is_found_by_its_letters_and_digits():
+def test_a_quote_is_found_with_pdf_tolerance_but_operators_stay_significant():
     from learning_os.domain.relations import quote_on_page
 
     page = "Der Beweis h\u00a8angt daran, daß die Funktion diffe-\nrenzierbar ist: \ufb01nite Summe, f(x) = 2x + 1."
@@ -100,3 +100,31 @@ def test_a_quote_is_found_by_its_letters_and_digits():
         assert quote_on_page(quote, page), quote
     for quote in ("Beweis hinkt daran", "", " … ", "2x + 2"):
         assert not quote_on_page(quote, page), quote
+
+    # German extraction artifacts: loose diaeresis, ligatures, soft and line-end hyphens, NFD.
+    page_more = (
+        "f\u00a8ur jedes x ist die Folge vollst\u00e4ndig; Wahr\u00adscheinlichkeit, "
+        "Vollst\u00e4ndig-\nkeit, Bolzano-\nWeierstra\u00df, Gr\u00f6\u00dfe, \ufb01nite."
+    )
+    for quote in (
+        "für jedes x", "Wahrscheinlichkeit", "Vollständigkeit", "Bolzano-Weierstraß",
+        "GRÖSSE", "finite", "Vollständig-keit",
+    ):
+        if quote == "Vollständig-keit":
+            assert not quote_on_page(quote, "Vollständigkeit")
+        else:
+            assert quote_on_page(quote, page_more), quote
+    assert quote_on_page("GRÖSSE", unicodedata.normalize("NFD", "Größe"))
+
+    # A changed operator or removed separator must never match.
+    for quote, observed in (
+        ("x + y", "x − y"),
+        ("x = 0", "x ≠ 0"),
+        ("x < y", "x > y"),
+        ("a / b", "ab"),
+        ("x2", "x²"),
+        ("R", "ℝ"),
+        ("x-y", "x+y"),
+        ("Vollständig-keit", "Vollständigkeit"),
+    ):
+        assert not quote_on_page(quote, observed), (quote, observed)

@@ -133,6 +133,76 @@ def test_note_create_with_head_renders_the_form(mini_repo):
     assert "- **Leaves out:** the full proof." in text
     assert "## Sources" in text
     assert "A small change passes along every path." in text
+    # An unknown handle stays plain display text and never claims verification.
+    assert "- **Checked:** not checked by the program" in text
+    assert "obsidian://learningos-material" not in text
+    assert "0123456789ab:4" in text
+    assert "material_analysis" not in text
+
+
+def test_head_links_use_the_ui_resolver_shape_and_refuse_unknown_or_ambiguous_handles(
+    mini_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.app.handlers import notes as notes_handler
+
+    sha = "89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf"
+    calls: list[str] = []
+
+    def resolve(root: Path, prefix: str):
+        calls.append(prefix)
+        if prefix == "89749245bc80":
+            return sha, "source-murphy/pml1.pdf", 20
+        return None
+
+    monkeypatch.setattr(
+        "learning_os.store.materials.search_index.resolve_doc_prefix", resolve,
+    )
+    rendered = notes_handler._render_head_body(
+        {"title": "Why paths add", "created": "2026-12-24"},
+        {
+            "shows": "why paths add.", "needs": "the chain rule.",
+            "leaves_out": "the proof.", "pages": ["89749245bc80:4-5", "ffffffffffff:1"],
+            "also_used": ["89749245bc80:21"],
+        },
+        "Body.",
+        mini_repo,
+    )
+    assert (
+        "[pdf pp. 4–5](obsidian://learningos-material"
+        f"?sha256={sha}&page=4)"
+    ) in rendered
+    # Out-of-range page and unknown prefix stay plain, never misleading links.
+    assert "[pdf p. 21]" not in rendered
+    assert "89749245bc80:21" in rendered
+    assert "ffffffffffff:1" in rendered
+    assert "- **Checked:** not checked by the program" in rendered
+    assert calls == ["89749245bc80", "ffffffffffff", "89749245bc80"]
+
+
+def test_note_create_head_refuses_a_claimed_check_field(mini_repo):
+    path = "knowledge/notes/mathematics/note-head-checked.md"
+    body_file = mini_repo / "body-head-checked.md"
+    body_file.write_text("Body.\n", encoding="utf-8")
+    record = {
+        "id": "note-head-checked",
+        "title": "Why paths add",
+        "path": path,
+        "head": {
+            "shows": "why paths add.", "needs": "the chain rule.",
+            "leaves_out": "the proof.", "pages": ["0123456789ab:4"],
+            "also_used": [], "checked": "pages exist and have text",
+        },
+    }
+    result = approved_v2_cli(
+        mini_repo, "note-create", "--note", json.dumps(record),
+        "--body-file", str(body_file),
+        "--body-file-sha256", file_sha256(body_file),
+        artifact_ids=["note-head-checked"], idempotency_key="note-head-checked",
+    )
+    assert result.returncode != 0
+    assert "checked" in result.stdout + result.stderr
+    assert "Additional properties are not allowed" in result.stdout + result.stderr
+    assert not (mini_repo / path).exists()
 
 
 @pytest.mark.full_repo
