@@ -1,0 +1,46 @@
+schema_version: 2
+id: transaction-20261224-235921-001
+type: transaction-receipt
+status: committed
+capability: module.materials.compact
+committed_at: '2026-12-24T23:59:21+01:00'
+snapshot_before: sha256:c6780eeb9e5e9224b0bd9169f5188cfca64dd0831633671d9f40e0b6cb9e7d13
+snapshot_after: sha256:67eac7abfc90aba177310863e79210726b0dc36157ef31cbf6ead75b5b178797
+expected_revisions:
+  module-job-rust-engineering: 2
+  study-map-job-rust-engineering-fluency: 2
+  unit-job-rust-engineering-fluency: 2
+artifact_revisions:
+  module-job-rust-engineering:
+    before: 2
+    after: 3
+  study-map-job-rust-engineering-fluency:
+    before: 2
+    after: 3
+  unit-job-rust-engineering-fluency:
+    before: 2
+    after: 3
+writes:
+- path: curriculum/modules/module-job-rust-engineering/units/unit-job-rust-engineering-fluency/study-map.yaml
+  sha256_before: 695fa1cce316af76fdd9f21bf92651bf0fbe65455ac6b3b08cbce93d374e5f22
+  sha256_after: 08b91c580f0c68373c087ed3c5d7982bd70c23f18785446ef439159bf8a6e635
+  created: false
+metadata:
+  data_roots_sha256: sha256:c5d87d08367ed6aeed0b96c38f7c66498a4dd7bc71b495eb3e11ac937a2fec7d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.materials.compact
+    declared_writes:
+    - curriculum/modules/*/source-map.yaml
+    - curriculum/modules/*/units/*/study-map.yaml
+request:
+  channel: operator
+  request_id: request-step2-places-module-job-rust-engineering-44136fa355b3-57bdd3d0
+  idempotency_key: step2-places-module-job-rust-engineering-44136fa355b3
+  intent_sha256: sha256:d9a27315274d7e675961a054ad8b9364546f298f1c3a6d72e33b4ca88c05c1e5
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:d9a27315274d7e675961a054ad8b9364546f298f1c3a6d72e33b4ca88c05c1e5

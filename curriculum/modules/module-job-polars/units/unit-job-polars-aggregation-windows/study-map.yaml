@@ -72,14 +72,17 @@ stages:
         the row narrows the route to this stage''s purpose. This relation review asserts no new source
         observation or learner achievement.'
       fingerprint: sha256:098f6d4e3f900b60ee65be1be41895621cb8714f47dcf2152643cb560f50e8a1
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-aggregation-windows-0fd1f5375a
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-07-01-required-core-python-polars-the-defini
-    locator: Ch 13 pp. 369-386
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: Polars-first explanation and worked examples for this stage.
     angle_detail: Use Ch. 13 to build the native Polars model for GroupBy aggregation, counting, and de-duplication;
       the book is an early-release edition, so confirm callable names and defaults against Polars 2.0.
     route_id: route-g8-polars-aggregation-windows-0fd1f5375a
@@ -135,14 +138,17 @@ stages:
     scope_triage: helpful-now
     angle: One row for each thing that surprised you in this stage.
     angle_detail: Your own words and the smallest example. This replaces the harness deposit.
-  - kind: read
-    label: 03.08-Aggregation-and-Grouping.ipynb
+  - material_ref:
+      route_id: route-g8-polars-aggregation-windows-2934ca2234
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-07-02-local-material-03-08-aggregation-and-g
-    source_id: source-pydata-handbook
     locator: Pandas grouping notebook
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.08-Aggregation-and-Grouping.ipynb
     scope_triage: reference-only
-    angle: Historical pandas examples to turn into an explicit compatibility contract.
     angle_detail: Use Pandas grouping notebook to identify pandas behavior relevant to GroupBy aggregation,
       counting, and de-duplication. The notebook predates pandas 3.0.2, so it generates test questions
       rather than serving as semantic authority.
@@ -257,14 +263,17 @@ stages:
     angle_detail: Read Polars windows and pandas window/transform for Windows and per-group transformations
       and encode the promised behavior in pandas 3.0.2 fixtures; unspecified behavior remains evidence,
       not a universal contract.
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-aggregation-windows-e642f30767
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-08-01-required-core-python-polars-the-defini
-    locator: Ch 13 §Window Functions in Selection Context pp. 390-391 and §Rolling Aggregations pp. 396-399
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: Polars-first explanation and worked examples for this stage.
     angle_detail: Use Chs. 9, 13 to build the native Polars model for Windows and per-group transformations;
       the book is an early-release edition, so confirm callable names and defaults against Polars 2.0.
     route_id: route-g8-polars-aggregation-windows-e642f30767
@@ -327,14 +336,17 @@ stages:
     scope_triage: helpful-now
     angle: One row for each thing that surprised you in this stage.
     angle_detail: Your own words and the smallest example. This replaces the harness deposit.
-  - kind: read
-    label: 03.08-Aggregation-and-Grouping.ipynb
+  - material_ref:
+      route_id: route-g8-polars-aggregation-windows-7e969207db
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-08-02-local-material-03-08-aggregation-and-g
-    source_id: source-pydata-handbook
     locator: Pandas aggregation baseline
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.08-Aggregation-and-Grouping.ipynb
     scope_triage: reference-only
-    angle: Historical pandas examples to turn into an explicit compatibility contract.
     angle_detail: Use Pandas aggregation baseline to identify pandas behavior relevant to Windows and
       per-group transformations. The notebook predates pandas 3.0.2, so it generates test questions rather
       than serving as semantic authority.
@@ -401,17 +413,20 @@ stages:
       implementation.
     scope_triage: required-now
     vault_path: knowledge/notes/data-systems/stratum/dataframe-ops/note-stratum-op-aggregateop.md
-  - id: resource-polars-aggregation-guide
+  - material_ref:
+      route_id: route-g8-polars-aggregation-windows-29c5729797
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-aggregation-guide
     kind: read
-    label: Polars aggregation guide
     locator: Basic aggregations; conditionals; filtering; nested grouping; sorting; parallelization
-    angle: Shows native expression-based grouped aggregation patterns.
     angle_detail: Prefer expressions over Python iteration and predict whether each expression produces
       scalars or lists per group. The live page may describe a newer release, so execute each claim against
       Polars 1.36.0 or pandas 3.0.2 before treating it as backend policy.
     scope_triage: required-now
-    url: https://docs.pola.rs/user-guide/expressions/aggregation/
-    source_id: source-polars-docs
     route_id: route-g8-polars-aggregation-windows-29c5729797
   - id: resource-aggregation-support-matrix
     kind: practise

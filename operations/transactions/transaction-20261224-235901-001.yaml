@@ -1,0 +1,238 @@
+schema_version: 2
+id: transaction-20261224-235901-001
+type: transaction-receipt
+status: committed
+capability: module.materials.compact
+committed_at: '2026-12-24T23:59:01+01:00'
+snapshot_before: sha256:c9e4d55bb9752005627c0bf0a06c879019747522e5c23f71c42ed2190d517913
+snapshot_after: sha256:c6780eeb9e5e9224b0bd9169f5188cfca64dd0831633671d9f40e0b6cb9e7d13
+expected_revisions:
+  module-job-python-engineering: 4
+  study-map-job-python-classes-inheritance: 1
+  study-map-job-python-dataclasses-properties: 1
+  study-map-job-python-decorators-registration: 1
+  study-map-job-python-engineering-fluency: 5
+  study-map-job-python-errors-logging: 1
+  study-map-job-python-everyday-data: 1
+  study-map-job-python-functions-scope: 1
+  study-map-job-python-interfaces-dispatch: 1
+  study-map-job-python-iterators-with: 1
+  study-map-job-python-modules-imports: 1
+  study-map-job-python-names-mutation: 1
+  study-map-job-python-newer-python: 1
+  study-map-job-python-read-stratum: 1
+  study-map-job-python-special-methods: 1
+  study-map-job-python-testing: 1
+  study-map-job-python-tooling: 1
+  study-map-job-python-type-hints: 1
+  unit-job-python-classes-inheritance: 2
+  unit-job-python-dataclasses-properties: 2
+  unit-job-python-decorators-registration: 2
+  unit-job-python-engineering-fluency: 6
+  unit-job-python-errors-logging: 2
+  unit-job-python-everyday-data: 2
+  unit-job-python-functions-scope: 2
+  unit-job-python-interfaces-dispatch: 2
+  unit-job-python-iterators-with: 2
+  unit-job-python-modules-imports: 2
+  unit-job-python-names-mutation: 2
+  unit-job-python-newer-python: 2
+  unit-job-python-read-stratum: 2
+  unit-job-python-special-methods: 2
+  unit-job-python-testing: 2
+  unit-job-python-tooling: 2
+  unit-job-python-type-hints: 2
+artifact_revisions:
+  module-job-python-engineering:
+    before: 4
+    after: 5
+  study-map-job-python-classes-inheritance:
+    before: 1
+    after: 2
+  study-map-job-python-dataclasses-properties:
+    before: 1
+    after: 2
+  study-map-job-python-decorators-registration:
+    before: 1
+    after: 2
+  study-map-job-python-engineering-fluency:
+    before: 5
+    after: 6
+  study-map-job-python-errors-logging:
+    before: 1
+    after: 2
+  study-map-job-python-everyday-data:
+    before: 1
+    after: 2
+  study-map-job-python-functions-scope:
+    before: 1
+    after: 2
+  study-map-job-python-interfaces-dispatch:
+    before: 1
+    after: 2
+  study-map-job-python-iterators-with:
+    before: 1
+    after: 2
+  study-map-job-python-modules-imports:
+    before: 1
+    after: 2
+  study-map-job-python-names-mutation:
+    before: 1
+    after: 2
+  study-map-job-python-newer-python:
+    before: 1
+    after: 2
+  study-map-job-python-read-stratum:
+    before: 1
+    after: 2
+  study-map-job-python-special-methods:
+    before: 1
+    after: 2
+  study-map-job-python-testing:
+    before: 1
+    after: 2
+  study-map-job-python-tooling:
+    before: 1
+    after: 2
+  study-map-job-python-type-hints:
+    before: 1
+    after: 2
+  unit-job-python-classes-inheritance:
+    before: 2
+    after: 3
+  unit-job-python-dataclasses-properties:
+    before: 2
+    after: 3
+  unit-job-python-decorators-registration:
+    before: 2
+    after: 3
+  unit-job-python-engineering-fluency:
+    before: 6
+    after: 7
+  unit-job-python-errors-logging:
+    before: 2
+    after: 3
+  unit-job-python-everyday-data:
+    before: 2
+    after: 3
+  unit-job-python-functions-scope:
+    before: 2
+    after: 3
+  unit-job-python-interfaces-dispatch:
+    before: 2
+    after: 3
+  unit-job-python-iterators-with:
+    before: 2
+    after: 3
+  unit-job-python-modules-imports:
+    before: 2
+    after: 3
+  unit-job-python-names-mutation:
+    before: 2
+    after: 3
+  unit-job-python-newer-python:
+    before: 2
+    after: 3
+  unit-job-python-read-stratum:
+    before: 2
+    after: 3
+  unit-job-python-special-methods:
+    before: 2
+    after: 3
+  unit-job-python-testing:
+    before: 2
+    after: 3
+  unit-job-python-tooling:
+    before: 2
+    after: 3
+  unit-job-python-type-hints:
+    before: 2
+    after: 3
+writes:
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-classes-inheritance/study-map.yaml
+  sha256_before: 60a933411d4e3c83f5bab22a316e3a64b1857b41aa141eb251673ca949462a36
+  sha256_after: 55193cd16a47652fdc4c42e33c8dec2efbad9e653b6e2b86c7e2bbd9b2efa129
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-dataclasses-properties/study-map.yaml
+  sha256_before: ae027707a82c6048255d51304f45fc4f821f528001794977c7b1da10198872a3
+  sha256_after: 9f458cc69c4657ea200819e9a37b7e9be5f912c6e7f7b9cfdbced9ac24f22550
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-decorators-registration/study-map.yaml
+  sha256_before: 5368c45c7e702cd231f02dff26d347c0f59958bd3c2e6637cb02bb9a2b07ea83
+  sha256_after: ad089cb37eb7dd34bdfe02e5db98133bd3487465c036a4fb84fa3fa8c1e68efd
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-engineering-fluency/study-map.yaml
+  sha256_before: 575e190ddcad4099a015a81716a983cec9047aba1414d1ef0147a64c2a46ae62
+  sha256_after: b49f871eb7ab7ee23dba20fdc5cbe377b45a99343ac64bf5b8ffe05218bb15a9
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-errors-logging/study-map.yaml
+  sha256_before: 026baf3f18da3d0fa319da81731b0d8ce1101f94761f7f9690549ac61d9ac299
+  sha256_after: 4947e777f4f3dbb22c0e9f36f2c0e3301a52424fc58510b77342099332017f1f
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-everyday-data/study-map.yaml
+  sha256_before: f76a2fa657da5d6cbe9654fd50112e19efd074edad914fc8d3ba0ba4c7a865d4
+  sha256_after: 47dbfa175460777002e9aea9b03836851a93c4500c13236f90df318b75fb5436
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-functions-scope/study-map.yaml
+  sha256_before: 973049392cedadf4326cb5dc814117b18c97daa5be1151af2660c551e28c0e89
+  sha256_after: 59e3430c22eb9e67c98d6e7610b424bdf021589f465fa99c5cd7284e6efbf015
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-interfaces-dispatch/study-map.yaml
+  sha256_before: b7aff4e9ac2ff2dce2baf7205c6d586812109aa79d37c9ec65939ab947a3a684
+  sha256_after: ae535227e7f568d86c5fb487c7accc5509b5a0f3205d065a4172fbac348f8d9d
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-iterators-with/study-map.yaml
+  sha256_before: 346e2d7dab10991794f636cc4ef515a749c091f1e7f76461be9a4f196a5a43d0
+  sha256_after: 3c2c6e869b44f03b50d45bd49e403862c43024eb79cdb99fdeb9b6853ccdb800
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-modules-imports/study-map.yaml
+  sha256_before: 5237b726fce9534208e33f28313d2704f5c6fd3a60dd5f8ec18cd94369cfd4dc
+  sha256_after: 0f649ef837398b390bdf071cfce8608e2dcad25089b63bacc48ebb47dbd20ebe
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-names-mutation/study-map.yaml
+  sha256_before: f30cecab0d4f1f163c582c7334e200b93c295306f56ea7e1188176c8013f445a
+  sha256_after: 45ecb487b624641b7dcbbc389b804c82b2e6b4a076d07038040e156946016f3d
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-newer-python/study-map.yaml
+  sha256_before: 5295c783cdf188a32875254c7a5b253db90702a6d6ea542a4679baf0c2148a78
+  sha256_after: aa4a1294987b6c3e38eac0e1ba26581c18b0da905e7d6b4fe4457d4475825a9c
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-read-stratum/study-map.yaml
+  sha256_before: 6c0fe276aca4d6793a2ed8a7590a509a60b6d9b7276956130c0b503462528a9a
+  sha256_after: 99004b880921ad02fbebd1e66ec764e29c452fade2b05ef328e189579ccea035
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-special-methods/study-map.yaml
+  sha256_before: dbcaebc70bfc4c49f32a08940f5346cffaafb2b0b0bede0185fc83b96211008c
+  sha256_after: b0178d0a946025c03ad553cae8114e75f0de5e9c78ca8bf1b2166f73827de281
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-testing/study-map.yaml
+  sha256_before: b55236deb7e398f9a21f7a464ca3e9e56730e69cbec9f761786d570a9e34ca63
+  sha256_after: ed7b4ac1d16d62212f0bec44c0ba1a8a25722238388980b6a302dcff756383eb
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-tooling/study-map.yaml
+  sha256_before: 8fb1e3bc890485dd6c1103bd74dc222b0b68e271ef1e435f85b14ff91d5d570c
+  sha256_after: 617b94c9e68a0dc0ac6e9c3b6fe55cbf032e69f587cb3cad16b905d0144b6dda
+  created: false
+- path: curriculum/modules/module-job-python-engineering/units/unit-job-python-type-hints/study-map.yaml
+  sha256_before: bfa49af6dd547a6b00cdb846672ac58ff129d9c492d02d0dbe6dd76d3439e0e4
+  sha256_after: 154821c65372866062d6472348b83ccc585894578c9d0cec00a3f3948c342a63
+  created: false
+metadata:
+  data_roots_sha256: sha256:166b0254ad1222733ec8182b86a37ac8765f7e0844119f26295778fc649e06f0
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.materials.compact
+    declared_writes:
+    - curriculum/modules/*/source-map.yaml
+    - curriculum/modules/*/units/*/study-map.yaml
+request:
+  channel: operator
+  request_id: request-step2-places-module-job-python-engineering-44136fa355b3-695d4e31
+  idempotency_key: step2-places-module-job-python-engineering-44136fa355b3
+  intent_sha256: sha256:fb265621871d39564c9729c31345fb591463444ab84809c87f28b726ac4c7341
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:fb265621871d39564c9729c31345fb591463444ab84809c87f28b726ac4c7341

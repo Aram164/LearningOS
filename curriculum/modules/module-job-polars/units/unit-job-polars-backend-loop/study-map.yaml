@@ -230,17 +230,20 @@ stages:
   - concept-dispatch
   scope_triage: deferred
   resources:
-  - id: resource-polars-parametric-testing
+  - material_ref:
+      route_id: route-g8-polars-backend-loop-5afce1282e
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-parametric-testing
     kind: read
-    label: Polars parametric testing
     locator: Strategies for columns, dataframes, dtypes, lists, profiles, and examples
-    angle: Generates adversarial Polars inputs for regression discovery.
     angle_detail: Treat this API as unstable and pin it with the backend version; shrink failures into
       permanent hand-written regression cases. The live page may describe a newer release, so execute
       each claim against Polars 1.36.0 or pandas 3.0.2 before treating it as backend policy.
     scope_triage: required-now
-    url: https://docs.pola.rs/api/python/stable/reference/testing.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-backend-loop-5afce1282e
   - id: resource-depth-testing
     kind: read

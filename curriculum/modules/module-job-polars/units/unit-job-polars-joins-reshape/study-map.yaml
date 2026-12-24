@@ -65,16 +65,17 @@ stages:
       keys, where Polars'' ComputeError states only that validation failed. If your layer translates the
       exception, that difference in diagnostic quality is something you can choose to preserve — and it
       is worth preserving.'
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-9f990b1815
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-09-01-required-core-python-polars-the-defini
-    locator: Ch 14 §Join Strategies pp. 404-408, §Joining on Multiple Columns pp. 409-410, §Validation
-      pp. 410-411
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The book's join chapter, and its three pages on validation are the only prose treatment you
-      have of that argument.
     angle_detail: 'pp. 404-408 enumerates the strategies including semi and anti, which is the part worth
       reading closely — the book presents them as first-class rather than as exotic. pp. 410-411 on validation
       is short and directly usable. Early-release edition: the `coalesce` and `nulls_equal` parameters
@@ -155,11 +156,14 @@ stages:
       corresponds to a divergence on the sheet. `coalesce` in particular defaults to a value that makes
       the full join''s key column incomplete, which is defensible and dangerous at once, so read its entry
       before Task B3 rather than after.'
-  - kind: practise
-    label: Polars Cookbook companion notebooks - written against Polars 1.x
-    url: https://github.com/PacktPublishing/Polars-Cookbook
-    angle: The one local-book alternative that targets 1.x rather than an early-release edition, and it
-      is runnable.
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-dc13c6d8c3
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: practise
     angle_detail: 'Yuki Kakegawa''s Polars Cookbook (Packt), foreword by Marco Gorelli, a Polars core
       contributor. The book is ''over 60 practical recipes ... using Python Polars 1.x'' — so unlike the
       Definitive Guide PDF in this module, which is an early-release edition, its API surface is written
@@ -173,17 +177,18 @@ stages:
     scope_triage: reference-only
     id: resource-polars-s7-cookbook-repo
     locator: Chapter folders in the repository, joins chapter notebook
-    source_id: source-polars-cookbook-code
     route_id: route-g8-polars-joins-reshape-dc13c6d8c3
-  - kind: read
-    label: 03.07-Merge-and-Join.ipynb
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-8e0dad1175
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-09-02-local-material-03-07-merge-and-join-ip
-    source_id: source-pydata-handbook
     locator: '§''Specification of the Merge Key'' and §''Overlapping Column Names: the suffixes keyword'''
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.07-Merge-and-Join.ipynb
     scope_triage: reference-only
-    angle: pandas' own framing of merge as a relational-algebra operation, plus the suffix behaviour this
-      stage compares.
     angle_detail: 'Read the two named sections only. The suffixes discussion is the pandas half of Task
       B2 and is worth having in the author''s words, because the both-sides-suffixed behaviour looks arbitrary
       until you see it presented as symmetric-by-design. Pre-3.0 notebook: use it for the model, not for
@@ -229,26 +234,30 @@ stages:
   - concept-projection-family
   scope_triage: required-now
   resources:
-  - id: resource-polars-s7c-upgrade-2
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-955590f09a
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    id: resource-polars-s7c-upgrade-2
     kind: read
-    label: Polars 2.0 upgrade guide
     locator: docs.pola.rs/releases/upgrade/2/ - entries on melt, horizontal concat and the default engine
-    url: https://docs.pola.rs/releases/upgrade/2/
-    angle: This stage's API moved in 2.0, so older examples need translating.
     angle_detail: Read only the named entries. You will meet the old forms in the book and in older tutorials.
     scope_triage: required-now
-    source_id: source-polars-docs
     route_id: route-g8-polars-joins-reshape-955590f09a
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-adeb12fa09
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-11-01-required-core-python-polars-the-defini
-    locator: Ch 14 §Vertical and Horizontal Concatenation pp. 421-431; Ch 15 §Pivot pp. 437-442 and §Unpivot
-      pp. 443-445
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The book enumerates the concat modes in one place, which is the only way to learn them as a
-      set.
     angle_detail: 'pp. 421-431 walks vertical, horizontal, diagonal, align, relaxed, stacking, appending
       and extending — eight named operations where pandas has one function and two axis values. Read it
       as a vocabulary list. IMPORTANT currency caveat: this is the chapter most affected by the 2.0 changes,
@@ -361,26 +370,32 @@ stages:
     angle_detail: '`join=''inner''` on a concat is pandas expressing what Polars would express by choosing
       a different `how`. Map the two surfaces onto each other once, in writing; they cover the same ground
       with different primitives, and a per-call translation without that map produces inconsistent choices.'
-  - kind: read
-    label: 03.06-Concat-And-Append.ipynb
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-53576139ef
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-11-02-local-material-03-06-concat-and-append
-    source_id: source-pydata-handbook
     locator: §'Duplicate indices' and §'Concatenation with joins'
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.06-Concat-And-Append.ipynb
     scope_triage: reference-only
-    angle: pandas' concat as an index operation, which is what makes its permissive default coherent.
     angle_detail: 'The duplicate-index section explains why pandas'' concat produces what it produces:
       it is aligning labels, not stacking buffers. That framing makes the divergence predictable rather
       than arbitrary — and it is also why Polars, with no labels, had to make a different choice.'
     route_id: route-g8-polars-joins-reshape-53576139ef
-  - kind: read
-    label: 03.09-Pivot-Tables.ipynb
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-838512b3d0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-11-03-local-material-03-09-pivot-tables-ipyn
-    source_id: source-pydata-handbook
     locator: §'Pivot Table Syntax' and the aggfunc discussion
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.09-Pivot-Tables.ipynb
     scope_triage: reference-only
-    angle: The pivot/pivot_table split that Polars collapses into one function plus an argument.
     angle_detail: 'Read the aggfunc section specifically: it is the pandas concept that maps onto Polars''
       `aggregate_function`, and understanding that pandas has two functions where Polars has one argument
       is the whole of the translation. Pre-3.0 notebook; the concept is stable, the defaults are not.'
@@ -497,28 +512,33 @@ stages:
       Each needs a Part C decision. `indicator` is the interesting one: it is expressible as a `when/then`
       chain over the null-ness of the joined columns after a coalesced full join, so ''unsupported'' is
       a choice rather than a necessity — the checker builds it to show that.'
-  - kind: read
-    label: Required core — python-polars-the-definitive-guide.pdf
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-4b184a7a0e
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-10-01-required-core-python-polars-the-defini
-    locator: Ch 14 §Validation pp. 410-411 and §Inexact Joining pp. 412-420
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: Re-read for the two sections a compatibility layer has to decide about, not for the strategies
-      again.
     angle_detail: You read the strategies in Stage 1. What this stage needs is the validation contract
       and the inexact-join surface — the latter because `join_asof` and `join_where` are the two boundaries
       where 'translate the pandas call' stops being possible and the layer has to say so. pp. 417-420's
       marketing-attribution use case is a good worked example of why an asof join is not a convenience.
     route_id: route-g8-polars-joins-reshape-4b184a7a0e
-  - kind: read
-    label: Local material — 03.07-Merge-and-Join.ipynb
+  - material_ref:
+      route_id: route-g8-polars-joins-reshape-99a3a0baaf
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-10-02-local-material-03-07-merge-and-join-ip
-    source_id: source-pydata-handbook
     locator: '§''Example: US States Data'' - a realistic multi-key merge with mismatched keys'
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.07-Merge-and-Join.ipynb
     scope_triage: reference-only
-    angle: One worked example with real messiness, useful as a parity corpus rather than as instruction.
     angle_detail: The states example has differing key names, missing matches and a genuine need for validation,
       so it converts cleanly into three or four of the sixteen parity cases. Take the data and the shape
       of the problem; do not take its pandas idioms, which predate 3.0.

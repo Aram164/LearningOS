@@ -25,25 +25,34 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-0-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 0 guide — Names, identity & mutation: claim under test, prerequisites, ranked reading,
       drills, done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-0-names-and-identity.md
     route_id: route-python-depth-0-1
-    locator: stage-0-names-and-identity.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-0-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 0 self-test notebook — 20 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-0-names-and-identity.ipynb
     route_id: route-python-depth-0-2
-    locator: stage-0-names-and-identity.ipynb
-  - kind: reference
+  - material_ref:
+      route_id: route-python-depth-0-3
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: reference
     label: Ladder README — entry point, order, and the two shorter paths.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/README.md
     route_id: route-python-depth-0-3
-    locator: README.md
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-0-names-and-identity/notes.md
   attachments: []
   source_feedback: []
@@ -62,19 +71,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-1-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 1 guide — Functions as first-class objects: claim under test, prerequisites, ranked
       reading, drills, done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-1-functions-as-objects.md
     route_id: route-python-depth-1-1
-    locator: stage-1-functions-as-objects.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-1-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 1 self-test notebook — 19 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-1-functions-as-objects.ipynb
     route_id: route-python-depth-1-2
-    locator: stage-1-functions-as-objects.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-1-functions-as-objects/notes.md
   attachments: []
   source_feedback: []
@@ -92,19 +107,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-2-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 2 guide — Scope & closures: claim under test, prerequisites, ranked reading, drills,
       done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-2-scope-and-closures.md
     route_id: route-python-depth-2-1
-    locator: stage-2-scope-and-closures.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-2-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 2 self-test notebook — 19 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-2-scope-and-closures.ipynb
     route_id: route-python-depth-2-2
-    locator: stage-2-scope-and-closures.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-2-scope-and-closures/notes.md
   attachments: []
   source_feedback: []
@@ -122,19 +143,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-3-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 3 guide — Decorators: claim under test, prerequisites, ranked reading, drills, done-when,
       traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-3-decorators.md
     route_id: route-python-depth-3-1
-    locator: stage-3-decorators.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-3-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 3 self-test notebook — 20 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-3-decorators.ipynb
     route_id: route-python-depth-3-2
-    locator: stage-3-decorators.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-3-decorators/notes.md
   attachments: []
   source_feedback: []
@@ -153,19 +180,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-4-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 4 guide — Classes as objects: claim under test, prerequisites, ranked reading, drills,
       done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-4-classes-as-objects.md
     route_id: route-python-depth-4-1
-    locator: stage-4-classes-as-objects.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-4-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 4 self-test notebook — 20 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-4-classes-as-objects.ipynb
     route_id: route-python-depth-4-2
-    locator: stage-4-classes-as-objects.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-4-classes-as-objects/notes.md
   attachments: []
   source_feedback: []
@@ -184,19 +217,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-5-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 5 guide — Imports & registration: claim under test, prerequisites, ranked reading, drills,
       done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-5-imports-and-registration.md
     route_id: route-python-depth-5-1
-    locator: stage-5-imports-and-registration.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-5-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 5 self-test notebook — 17 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-5-imports-and-registration.ipynb
     route_id: route-python-depth-5-2
-    locator: stage-5-imports-and-registration.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-5-imports-and-registration/notes.md
   attachments: []
   source_feedback: []
@@ -215,19 +254,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-6-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 6 guide — The data model & dunders: claim under test, prerequisites, ranked reading,
       drills, done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-6-data-model-and-dunders.md
     route_id: route-python-depth-6-1
-    locator: stage-6-data-model-and-dunders.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-6-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 6 self-test notebook — 18 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-6-data-model-and-dunders.ipynb
     route_id: route-python-depth-6-2
-    locator: stage-6-data-model-and-dunders.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-6-data-model-and-dunders/notes.md
   attachments: []
   source_feedback: []
@@ -246,19 +291,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-7-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 7 guide — Generators & iterators: claim under test, prerequisites, ranked reading, drills,
       done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-7-generators-and-iterators.md
     route_id: route-python-depth-7-1
-    locator: stage-7-generators-and-iterators.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-7-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 7 self-test notebook — 15 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-7-generators-and-iterators.ipynb
     route_id: route-python-depth-7-2
-    locator: stage-7-generators-and-iterators.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-7-generators-and-iterators/notes.md
   attachments: []
   source_feedback: []
@@ -277,19 +328,25 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: read
+  - material_ref:
+      route_id: route-python-depth-8-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: read
     label: 'Stage 8 guide — Interfaces & dispatch: claim under test, prerequisites, ranked reading, drills,
       done-when, traps checklist.'
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-8-interfaces-and-dispatch.md
     route_id: route-python-depth-8-1
-    locator: stage-8-interfaces-and-dispatch.md
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-8-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Stage 8 self-test notebook — 14 predict-then-run questions with folded solutions.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/stage-8-interfaces-and-dispatch.ipynb
     route_id: route-python-depth-8-2
-    locator: stage-8-interfaces-and-dispatch.ipynb
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-8-interfaces-and-dispatch/notes.md
   attachments: []
   source_feedback: []
@@ -307,18 +364,24 @@ stages:
   - concept-python
   scope_triage: required-now
   resources:
-  - kind: practise
+  - material_ref:
+      route_id: route-python-depth-9-1
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: practise
     label: Capstone notebook — the ladder's terminal self-test.
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/capstone.ipynb
     route_id: route-python-depth-9-1
-    locator: capstone.ipynb
-  - kind: reference
+  - material_ref:
+      route_id: route-python-depth-9-2
+      inherit:
+      - source_id
+      - vault_path
+      - locator
+    kind: reference
     label: SHELF.md — cross-cutting topics no stage owns (testing, debugging, performance, style).
-    source_id: source-python-depth-drills
-    vault_path: material://source-python-depth-drills/SHELF.md
     route_id: route-python-depth-9-2
-    locator: SHELF.md
   working_note: curriculum/modules/module-skill-python/units/unit-python-depth-drills/stages/stage-python-depth-capstone/notes.md
   attachments: []
   source_feedback: []

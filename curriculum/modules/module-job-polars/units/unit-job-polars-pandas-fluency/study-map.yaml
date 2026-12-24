@@ -58,28 +58,34 @@ stages:
         Polars'': the row narrows the route to this stage''s purpose. This relation review asserts no
         new source observation or learner achievement.'
       fingerprint: sha256:ff415444a21008920696d2a1e8c398a37ac3506073b061099cf8e14fa6010a88
-  - id: resource-polars-01-polars-first
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-1e18312a14
+      inherit:
+      - label
+      - angle
+      - vault_path
+      - source_id
+    id: resource-polars-01-polars-first
     kind: practise
-    label: Polars-first drill set - five drills, no pandas anywhere
     locator: attachments/u1-polars-first-p2.md - Drills 1-5; Drill 4 is the one to take away
-    angle: Polars on its own terms, with no pandas in the file.
     angle_detail: Five drills on building frames, reading a schema, the namespaces and treating an expression
       as a value. Do them before any comparison.
     scope_triage: required-now
-    vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/stages/stage-polars-01-two-data-models-and-the-eight-divergence-axes/attachments/u1-polars-first-p2.md
-    source_id: source-polars-authored-first-steps-exercises
     route_id: route-g8-polars-pandas-fluency-1e18312a14
-  - id: resource-polars-01-polars-first-check
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-0c5af4d442
+      inherit:
+      - label
+      - angle
+      - vault_path
+      - source_id
+    id: resource-polars-01-polars-first-check
     kind: practise
-    label: Polars-first drill self-check - 25 assertions
     locator: attachments/u1-polars-first-check-p2.py
-    angle: Pins the namespace shapes and the chunk behaviour, both of which are version-sensitive.
     angle_detail: It asserts the exact membership of the `struct` and `meta` namespaces and that concatenation
       produces two chunks while `rechunk` produces one. Those are the two facts in the drill set most
       likely to move between releases, which makes them the two worth having a test for.
     scope_triage: required-now
-    vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/stages/stage-polars-01-two-data-models-and-the-eight-divergence-axes/attachments/u1-polars-first-check-p2.py
-    source_id: source-polars-authored-first-steps-exercises
     route_id: route-g8-polars-pandas-fluency-0c5af4d442
   - kind: reference
     label: Book authors' crash-course notebook
@@ -91,13 +97,15 @@ stages:
     angle: A guided, runnable tour by the book's authors, if the user guide felt too quick.
     angle_detail: Pinned to Polars 1.33, and one horizontal concat call has changed in 2.0. Its PyData
       Global 2025 talk (posted 2026-01-09) is on the Posit site.
-  - kind: practise
-    label: Book companion repository - runnable notebooks and the book's own datasets
-    locator: github.com/jeroenjanssens/python-polars-the-definitive-guide - ch01.ipynb through ch18.ipynb,
-      plus data/
-    url: https://github.com/jeroenjanssens/python-polars-the-definitive-guide
-    angle: 'Turns the local PDF spine into executable material: the same examples, as notebooks, with
-      the datasets.'
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-66ee137aa0
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: practise
     angle_detail: The PDF you own is read-only and an early-release edition; this is its official companion,
       MIT-licensed, with one notebook per chapter and the `data/` directory the book's examples assume.
       Two uses. First, run a chapter's notebook against Polars 2.0 and record every cell that has drifted
@@ -106,7 +114,6 @@ stages:
       work on, so exercises stop being three-row toys. Pin its environment to Stratum's versions rather
       than its own pyproject, or the drift you measure is the repo's, not the book's.
     scope_triage: helpful-now
-    source_id: source-polars-definitive-guide-code
     id: resource-polars-01-book-repo
     route_id: route-g8-polars-pandas-fluency-66ee137aa0
   working_note: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/stages/stage-polars-first-steps/notes.md
@@ -132,19 +139,21 @@ stages:
   - concept-logical-ir
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Polars user guide - Coming from pandas
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-509fe03f76
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-polars-01-02-required-core-docs-pola-rs-pandas
-    locator: Whole page, and specifically the sections on index, 'no multi-indexes', and column assignment
-    url: https://docs.pola.rs/user-guide/migration/pandas/
     scope_triage: required-now
-    angle: The maintainers' own account of which pandas habits do not transfer — shorter and blunter than
-      the book.
     angle_detail: Read it after the book chapter, as a checklist against your Task 4 derivation rather
       than as a first exposure. It is written to persuade a migrating user, so it names the differences
       it considers improvements and is silent about the ones that are merely different — the silences
       are where your own axes have to do the work.
-    source_id: source-polars-docs
     route_id: route-g8-polars-pandas-fluency-509fe03f76
   - material_ref:
       route_id: route-polars-docs-upgrade2
@@ -220,15 +229,17 @@ stages:
     angle_detail: One row per surprise, in your own words. It is the thing to reread before writing Polars
       for Stratum.
     scope_triage: required-now
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-32115ff656
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-01-01-required-core-python-polars-the-defini
-    locator: Ch 3 'Moving from Pandas to Polars' §Concepts to Unlearn pp. 83-92 and §Syntax to Forget
-      pp. 93-98
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The only source here written specifically for someone who already thinks in pandas.
     angle_detail: '§Concepts to Unlearn takes the index, axes, slicing, eagerness and ''relaxedness''
       one at a time — the five assumptions that generate most of the eight axes. §Syntax to Forget pp.
       94-98 is a side-by-side operation table, which is the fastest way to build the Task 5 list. Its
@@ -317,28 +328,33 @@ stages:
     angle_detail: 'Its value for this stage is the enumerated type list: it tells you that `UInt32` on
       a counter is a deliberate index type rather than an accident, which is a question Task 1 raises.
       It says nothing about the pandas side.'
-  - kind: read
-    label: 03.01-Introducing-Pandas-Objects.ipynb
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-151dbc2284
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-01-03-local-material-03-01-introducing-panda
-    source_id: source-pydata-handbook
     locator: §'The Pandas Index Object' (notebook 03.01)
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.01-Introducing-Pandas-Objects.ipynb
     scope_triage: reference-only
-    angle: A pandas-native explanation of the index as a first-class object, which is the premise Polars
-      drops.
     angle_detail: 'Useful for one thing: seeing the index treated as an aligned, set-like object rather
       than as row numbers, because that is what makes Task 3 surprising. Demoted to reference-only — the
       notebook predates pandas 3.0 (its string columns are `object`, yours are `str`), so it generates
       questions for the oracle and never answers them.'
     route_id: route-g8-polars-pandas-fluency-151dbc2284
-  - kind: read
-    label: Pandas_cheatsheet.pdf
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-62096ddd78
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-01-04-local-material-pandas-cheatsheet-pdf
-    source_id: source-python-cheatsheets
     locator: Both pages; the reshaping and 'combine data sets' panels
-    vault_path: material://source-python-cheatsheets/Pandas_cheatsheet.pdf
     scope_triage: reference-only
-    angle: Operation-name recall only — the fastest way to remember what a pandas call is called.
     angle_detail: Dated 2017. Use it to *find* the name of an operation you half-remember for the Task
       5 table, then verify every signature against pandas 3.0.2 before writing it down. It cannot establish
       current semantics and several of its defaults have since changed.
@@ -472,34 +488,39 @@ stages:
       index to compare — so deciding what to do with them *is* the normalization policy for Task 3. Build
       one comparison profile per operation; a single blanket profile is how case 8 and the sort-order
       divergence both disappear.'
-  - kind: read
-    label: Required core — pytest parametrization
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-30c7c2c926
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-polars-02-03-required-core-pytest-parametrize
-    locator: §'Parametrizing fixtures and test functions' and §'Basic pytest.mark.parametrize'
-    url: https://docs.pytest.org/en/stable/how-to/parametrize.html
     scope_triage: required-now
-    angle: How the twelve cases become twelve reported failures instead of one aborted run.
     angle_detail: 'The mechanical point that matters here: with `parametrize`, a case that raises is one
       red test and the other eleven still report. Write the case table as data and let the decorator expand
       it — the harness grows by one row per session for nine more sessions, so the cost of a hand-written
       test per case compounds. `pytest.param(..., id=...)` is what gives a divergence its stable name
       for the deposit protocol.'
-    source_id: source-pytest-docs
     route_id: route-g8-polars-pandas-fluency-30c7c2c926
-  - id: resource-polars-02-book-testing
+  - material_ref:
+      route_id: route-g8-polars-pandas-fluency-a0dbd443f3
+      inherit:
+      - label
+      - locator
+      - angle
+      - source_id
+      - vault_path
+    id: resource-polars-02-book-testing
     kind: read
-    label: Polars internals - comparing DataFrames and Series
-    locator: Ch 18 §Tests in Polars → 'Comparing DataFrames and Series' pp. 559-561, then §Common Anti-patterns
-      pp. 562-564
-    angle: The book's only treatment of equality testing, and it is on exactly this stage's subject.
     angle_detail: 'The migration routed Chs. 1/3/4 to Stage 1 and left this stage with no book route at
       all, which was a gap: pp. 559-561 walk through the assert helpers and the tolerance arguments from
       the library authors'' side. Read the anti-patterns section straight after — ''Using Python Code
       in your Polars Queries'' is the failure mode your harness will tempt you into when a case is awkward
       to express as an expression.'
     scope_triage: helpful-now
-    source_id: source-polars-definitive-guide
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     route_id: route-g8-polars-pandas-fluency-a0dbd443f3
   - kind: practise
     label: Closing axis pass - classify this session's divergences and deposit one case each

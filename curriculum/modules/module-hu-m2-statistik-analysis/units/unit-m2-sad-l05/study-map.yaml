@@ -27,16 +27,19 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 4-6,26
     angle: Classifies whether order, repeated types and selection size change the outcome being counted.
     angle_detail: Read physical pp. 4–6 and 26. Fixed multiplicities of indistinguishable objects are
       different from independently drawing with replacement.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -131,8 +134,13 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 7-12
     angle: Divides away arrangements of indistinguishable objects, then applies the multinomial count
       to dealing Skat.
@@ -140,8 +148,6 @@ stages:
       types: the denominator removes permutations within each indistinguishable group.'
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -193,16 +199,19 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 14-18
     angle: Contrasts three ranked race places with ordered draws that may repeat.
     angle_detail: Read physical pp. 14–18. A variation is an ordered tuple, even where p. 17 says “subsets”;
       distinguish the falling factorial from n^k.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -276,8 +285,13 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 20-22
     angle: Derives unordered selections by dividing ordered selections by the k! orders of each chosen
       set.
@@ -285,8 +299,6 @@ stages:
       has exactly k! orderings.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -380,16 +392,19 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 23-25
     angle: Encodes repeated candy types as objects separated into labelled bins.
     angle_detail: Read physical pp. 23–25. Page 25 gives the stars-and-bars bijection. Counting multisets
       does not make them equiprobable under independent draws; compare Blitzstein pp. 36–37.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -443,16 +458,19 @@ stages:
   - concept-probability
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 28-31
     angle: Uses a no-collision complement and a ratio of combinations for sampling without replacement.
     angle_detail: Read physical pp. 28–31. Page 29 mixes five/six draws and uses six instead of 43 nonwinning
       balls. For six draws and exactly five matches use C(6,5)C(43,1)/C(49,6), consistently with p. 30.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -545,8 +563,13 @@ stages:
   - concept-combinatorics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L05 combinatorics deck
+  - material_ref:
+      route_id: route-5b6e78353200f05843a1f9a0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/05_combinatorics.pdf, PDF pp. 33-34
     angle: Collects binomial identities and an asymptotic estimate of factorial growth.
     angle_detail: Read physical pp. 33–34. Use Blitzstein for double-counting proofs and Grinstead–Snell
@@ -554,8 +577,6 @@ stages:
       is not an equality at finite n.
     scope_triage: required-now
     route_id: route-5b6e78353200f05843a1f9a0
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/05_combinatorics.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization

@@ -28,15 +28,17 @@ stages:
   - concept-projection-family
   scope_triage: required-now
   resources:
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-6d9c8789da
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-03-01-required-core-python-polars-the-defini
-    locator: Ch 11 §Filtering Rows pp. 308-312 and §Related Row Operations pp. 319-324; Ch 10 §Selecting
-      Columns pp. 281-283
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The Polars-native account of row and column selection, with no pandas comparison in sight.
     angle_detail: 'Read Ch 11 pp. 308-312 first and deliberately without translating: it presents filtering
       as one of three things you can do with a predicate expression, which is the framing Part A of the
       sheet asks you to adopt. pp. 319-324 covers the row operations that are not filters — the ones you
@@ -108,28 +110,33 @@ stages:
     angle_detail: 'Read after Session 2''s selector stage, as reinforcement rather than first exposure.
       The reason it stays on this stage is Part A #9 and #10: reordering and standardizing columns without
       naming them is the same capability, and it is what makes a projection survive a schema change.'
-  - kind: read
-    label: 03.02-Data-Indexing-and-Selection.ipynb
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-d7fbd76d5e
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-03-02-local-material-03-02-data-indexing-and
-    source_id: source-pydata-handbook
     locator: §'Data Selection in DataFrame' - the loc/iloc/ix discussion
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.02-Data-Indexing-and-Selection.ipynb
     scope_triage: reference-only
-    angle: The clearest available statement of what pandas indexing means, which is what makes the mask
-      case make sense.
     angle_detail: 'Read it only for the label-versus-position distinction, and read it as history: `ix`
       is gone and the notebook predates pandas 3.0. Its value is that it explains *why* pandas has three
       indexers, which is the context for Part B''s mask exercise — a boolean Series is not a boolean list,
       and the notebook is where that becomes intelligible rather than surprising.'
     route_id: route-g8-polars-selection-backend-d7fbd76d5e
-  - kind: read
-    label: Pandas_cheatsheet.pdf
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-dc143a1803
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-03-03-local-material-pandas-cheatsheet-pdf
-    source_id: source-python-cheatsheets
     locator: The 'subset observations' and 'subset variables' panels
-    vault_path: material://source-python-cheatsheets/Pandas_cheatsheet.pdf
     scope_triage: reference-only
-    angle: Name recall for the pandas half of Part B only.
     angle_detail: 2017 sheet. Use it to remember what a pandas selection is called, never to establish
       what it does. Every signature it shows must be re-checked against 3.0.2 before it enters a table.
     route_id: route-g8-polars-selection-backend-dc143a1803
@@ -142,12 +149,15 @@ stages:
       the working material it promised now lives in this stage's exercise sheet.
     scope_triage: deferred
     vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/stages/stage-polars-04-selection-and-projection-index-logic-versus-expr/notes.md
-  - kind: read
-    label: Polars lazy optimizations - the complete pass list
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-9f259a5f91
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: read
     locator: docs.pola.rs/user-guide/lazy/optimizations/ - all eight named passes
-    url: https://docs.pola.rs/user-guide/lazy/optimizations/
-    angle: The authoritative list of what the optimizer does; the sheet's plan-reading task names only
-      the three you can see.
     angle_detail: 'Eight passes: predicate pushdown, projection pushdown, slice pushdown, common subplan
       elimination, simplify expressions, join ordering, type coercion, cardinality estimation. Three of
       them are visible in a small `explain()`; the other five are the reason a plan you did not write
@@ -156,14 +166,16 @@ stages:
       a habit question rather than a syntax one.'
     scope_triage: deferred
     id: resource-polars-03-optimizations
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-9f259a5f91
-  - kind: read
-    label: A bird's eye view of Polars - planning, optimizing, execution
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-e57a10f45a
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: read
     locator: pola.rs/posts/polars_birds_eye_view - the Query / Query Optimization / Query Execution sections
-    url: https://pola.rs/posts/polars_birds_eye_view
-    angle: The maintainers' own account of the pipeline from LogicalPlan through PhysicalPlan to compute
-      kernels.
     angle_detail: 'Names the internal structures — LogicalPlan (what you intend), Expr nodes inside it,
       PhysicalPlan (how it will be done), and the compute kernels — which is the vocabulary that makes
       `explain()` output readable rather than decorative. Two limits worth knowing: it is a January 2024
@@ -172,7 +184,6 @@ stages:
       closest published analogue to Stratum''s own logical/physical split, which makes it useful twice.'
     scope_triage: deferred
     id: resource-polars-03-birds-eye-view
-    source_id: source-polars-birds-eye-view
     route_id: route-g8-polars-selection-backend-e57a10f45a
   attachments:
   - path: curriculum/modules/module-job-polars/units/unit-job-polars-selection-backend/stages/stage-polars-04-selection-and-projection-index-logic-versus-expr/attachments/s3a-exercises.md
@@ -240,54 +251,65 @@ stages:
       be tested at all.'
     scope_triage: required-now
     vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-selection-backend/stages/stage-polars-selection-head-tail-sample/attachments/s3b-check-p2.py
-  - id: resource-polars-sample
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-786e10aec1
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-sample
     kind: read
-    label: Polars DataFrame.sample
     locator: n, fraction, with_replacement, shuffle, seed - and the default value of shuffle
-    angle: One default on this page decides whether a translated shuffle still shuffles.
     angle_detail: '`shuffle=False` is the default. Read it against the pandas page and the divergence
       is visible before you run anything — which is the exercise: the sheet asks you to predict case 2
       first, and the two reference pages together are enough to get it right.'
     scope_triage: reference-only
-    url: https://docs.pola.rs/api/python/stable/reference/dataframe/api/polars.DataFrame.sample.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-786e10aec1
-  - id: resource-pandas-sample
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-3eb95efeb5
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-pandas-sample
     kind: read
-    label: pandas DataFrame.sample
     locator: n, frac, replace, weights, random_state, axis, ignore_index - and the frac>1 error text
-    angle: The larger of the two sampling surfaces; two of its parameters have no Polars counterpart at
-      all.
     angle_detail: 'Note what the page promises about ordering: pandas'' sample returns rows in random
       order, which is why `sample(frac=1)` is the idiomatic pandas shuffle. That promise is the thing
       Polars does not make, and the whole of the sheet''s case 2 follows from it.'
     scope_triage: reference-only
-    url: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.sample.html
-    source_id: source-pandas-docs
     route_id: route-g8-polars-selection-backend-3eb95efeb5
-  - id: resource-polars-head
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-75a3938c62
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-head
     kind: read
-    label: Polars DataFrame.head/tail
     locator: head/tail n behaviour, and the absence of a documented None case
-    angle: The Polars half of the same agreement, plus the one input where it fails differently.
     angle_detail: The signature does not describe `n=None`, and passing it produces a Python TypeError
       from inside rather than a Polars diagnostic. That matters here because a runtime operand can resolve
       to None, so the undocumented input is reachable through the very path this stage exists for.
     scope_triage: reference-only
-    url: https://docs.pola.rs/api/python/stable/reference/dataframe/api/polars.DataFrame.head.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-75a3938c62
-  - id: resource-pandas-head
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-e8725a2148
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-pandas-head
     kind: read
-    label: pandas DataFrame.head/tail
     locator: head/tail parameters and the documented meaning of a negative n
-    angle: Establishes that negative n is defined behaviour, not an accident to be avoided.
     angle_detail: Worth reading because the sheet's Part B result is an *agreement*, and Session 1's evidence
       rule says an agreement may only be called syntax-only once it has been both documented and executed.
       This supplies the documented half.
     scope_triage: reference-only
-    url: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.head.html
-    source_id: source-pandas-docs
     route_id: route-g8-polars-selection-backend-e8725a2148
   - id: resource-selection-head-tail-sample-matrix
     kind: practise
@@ -362,32 +384,37 @@ stages:
       departure from SQL that both libraries make and neither advertises.'
     scope_triage: required-now
     vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-selection-backend/stages/stage-polars-selection-duplicates/attachments/s3c-check-p2.py
-  - id: resource-polars-unique
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-34dd0e359e
+      inherit:
+      - label
+      - locator
+      - angle
+      - url
+      - source_id
+    id: resource-polars-unique
     kind: read
-    label: Polars DataFrame.unique
-    locator: subset, keep ('any'/'first'/'last'/'none'), maintain_order - and the default of maintain_order
-    angle: Four keep values against pandas' three, and a default that makes no ordering promise at all.
     angle_detail: '`keep=''any''` is the extra one: it tells the engine that any representative will do,
       which lets it skip the bookkeeping first and last require. It is the fastest and it is never a correct
       translation of pandas, which always promises first — so it belongs in your vocabulary for native
       queries and not in the mapping table.'
     scope_triage: reference-only
-    url: https://docs.pola.rs/api/python/stable/reference/dataframe/api/polars.DataFrame.unique.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-34dd0e359e
-  - id: resource-pandas-drop-duplicates
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-96e0a5a609
+      inherit:
+      - label
+      - locator
+      - angle
+      - url
+      - source_id
+    id: resource-pandas-drop-duplicates
     kind: read
-    label: pandas DataFrame.drop_duplicates
-    locator: subset, keep ('first'/'last'/False), inplace, ignore_index - and the ordering guarantee
-    angle: Establishes that pandas promises input order, which is the guarantee the Polars default does
-      not make.
     angle_detail: 'The parameter list is the easy half. The half that matters is what the page says about
       the order of the result: pandas keeps the surviving rows in their original relative order, always.
       That is a promise a translation inherits, and it is why `maintain_order=True` is not optional in
       the mapping.'
     scope_triage: reference-only
-    url: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html
-    source_id: source-pandas-docs
     route_id: route-g8-polars-selection-backend-96e0a5a609
   - id: resource-selection-duplicates-matrix
     kind: practise
@@ -430,19 +457,21 @@ stages:
   - concept-dataframe-semantics
   scope_triage: required-now
   resources:
-  - id: resource-polars-missing-data
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-6d8f59a952
+      inherit:
+      - label
+      - locator
+      - angle
+      - url
+      - source_id
+    id: resource-polars-missing-data
     kind: read
-    label: Polars user guide - Missing data
-    locator: §'Missing data' - null versus NaN, the validity bitmap, and the separate fill verbs
-    angle: The design rationale for two concepts where pandas has one - read it before the pandas contract,
-      not after.
     angle_detail: This is the page that makes `fill_null` and `fill_nan` stop looking like duplicated
       API. Missing means absent and is tracked out-of-band; NaN is a float value that arithmetic produced.
       Reading it first makes Part A's result — fill_null leaving a NaN alone — predictable rather than
       surprising, which is the difference between knowing Polars and having memorised a divergence.
     scope_triage: required-now
-    url: https://docs.pola.rs/user-guide/expressions/missing-data/
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-6d8f59a952
   - id: resource-polars-dropna-sheet
     kind: practise
@@ -470,31 +499,36 @@ stages:
       test will not tell you so; the sheet's trap note will.
     scope_triage: required-now
     vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-selection-backend/stages/stage-polars-selection-dropna/attachments/s3d-check-p2.py
-  - id: resource-polars-drop-nulls
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-6bb5ce6915
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-drop-nulls
     kind: read
-    label: Polars DataFrame.drop_nulls
     locator: subset as selector or names; null-only behaviour; the missing-column error
-    angle: Establishes what drop_nulls does NOT do, which is most of why this stage is not a one-line
-      translation.
     angle_detail: It drops nulls. It does not drop NaNs, it has no `how`, and it has no `thresh`. Each
       absence maps to a piece of work in Part C, so read the signature as a list of the things you will
       have to compose yourself.
     scope_triage: reference-only
-    url: https://docs.pola.rs/api/python/stable/reference/dataframe/api/polars.DataFrame.drop_nulls.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-selection-backend-6bb5ce6915
-  - id: resource-pandas-dropna
+  - material_ref:
+      route_id: route-g8-polars-selection-backend-36b2a51a0e
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-pandas-dropna
     kind: read
-    label: pandas DataFrame.dropna
     locator: axis, how, thresh, subset, ignore_index - and the how/thresh mutual exclusion
-    angle: The contract being reproduced, including one refusal that has no Polars analogue to inherit.
     angle_detail: pandas rejects `how` and `thresh` together as meaningless. Nothing in Polars will refuse
       the composed expression, so that refusal has to live in your argument validation — which means the
       layer has a validation stage whether or not it was designed with one. Note also that `axis=1` is
       a column operation wearing the same function's name.
     scope_triage: reference-only
-    url: https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.dropna.html
-    source_id: source-pandas-docs
     route_id: route-g8-polars-selection-backend-36b2a51a0e
   - id: resource-selection-dropna-implementation
     kind: practise

@@ -1,0 +1,70 @@
+schema_version: 2
+id: transaction-20261224-235941-001
+type: transaction-receipt
+status: committed
+capability: module.materials.compact
+committed_at: '2026-12-24T23:59:41+01:00'
+snapshot_before: sha256:67eac7abfc90aba177310863e79210726b0dc36157ef31cbf6ead75b5b178797
+snapshot_after: sha256:338e594a80eda96c002ebaf91790d8acfe64f38e5bd448da59d765a42b01d3cc
+expected_revisions:
+  module-skill-python: 1
+  study-map-python-depth-drills: 1
+  study-map-python-intermediate-roadmap: 2
+  study-map-python-oop-scope: 1
+  unit-python-depth-drills: 2
+  unit-python-intermediate-roadmap: 3
+  unit-python-oop-scope: 2
+artifact_revisions:
+  module-skill-python:
+    before: 1
+    after: 2
+  study-map-python-depth-drills:
+    before: 1
+    after: 2
+  study-map-python-intermediate-roadmap:
+    before: 2
+    after: 3
+  study-map-python-oop-scope:
+    before: 1
+    after: 2
+  unit-python-depth-drills:
+    before: 2
+    after: 3
+  unit-python-intermediate-roadmap:
+    before: 3
+    after: 4
+  unit-python-oop-scope:
+    before: 2
+    after: 3
+writes:
+- path: curriculum/modules/module-skill-python/units/unit-python-depth-drills/study-map.yaml
+  sha256_before: b3ee9e14548a9e74b51545db126867a4ac99b13e304529e0817658d280e08c81
+  sha256_after: a19798eae3777b5b262b104a79bf6db9513c3fc2ab1fb26b87d3fead44295983
+  created: false
+- path: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/study-map.yaml
+  sha256_before: 24dea194bf873d1f6585a175f02203c15fb4c5354b25a88f27d8fae1162256a3
+  sha256_after: ce2940b57613e3ad9221c1efee4929d1fc30d688cd762b26e9ff08701ced0d2d
+  created: false
+- path: curriculum/modules/module-skill-python/units/unit-python-oop-scope/study-map.yaml
+  sha256_before: b4c53055e1dd0b40657aa8c6b1f64f6b3e7d46d5b6c1122a1a2cc04464b5e72d
+  sha256_after: 241fbc18b08e25c81edba119d4f094152a31bf9530dd4c76b35b9793a4bd08e7
+  created: false
+metadata:
+  data_roots_sha256: sha256:057fc186f9c26b5a1a84a106c539bf79e431aa2dc30d18aac54c44f4de2cb7de
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.materials.compact
+    declared_writes:
+    - curriculum/modules/*/source-map.yaml
+    - curriculum/modules/*/units/*/study-map.yaml
+request:
+  channel: operator
+  request_id: request-step2-places-module-skill-python-44136fa355b3-be8ece04
+  idempotency_key: step2-places-module-skill-python-44136fa355b3
+  intent_sha256: sha256:d87f884852ca4bd92c4f93e65deca2946a2f2f3262a0700c158a1febd69267dd
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:d87f884852ca4bd92c4f93e65deca2946a2f2f3262a0700c158a1febd69267dd

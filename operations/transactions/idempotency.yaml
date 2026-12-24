@@ -7281,6 +7281,155 @@ entries:
       note-statistical-inference-experimental-reliability: 4
     snapshot_before: sha256:632144e479812690ae5f3ec95f03c6deddff84b8b7368684fb6c0c4f55bd1b9c
     snapshot_after: sha256:0a86f54659da5875325bb054d4b5fb6d31e2b36b6d5f47d149e7c3c9a9064bbc
+  step2-places-module-hu-m2-statistik-analysis-44136fa355b3:
+    request_id: request-step2-places-module-hu-m2-statistik-analysis-44136fa355b3-aca4f2e9
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:7c2b8a38e3b225ec1b766296bd58a6801041232757db9ae85c3c24166f12c2d9
+    transaction_id: transaction-20261224-235742-001
+    receipt_path: operations/transactions/transaction-20261224-235742-001.yaml
+    revisions:
+      module-hu-m2-statistik-analysis: 63
+      study-map-m2-sad-l05: 8
+      study-map-m2-sad-l06: 10
+      study-map-m2-sad-l08: 15
+      unit-m2-sad-l05: 19
+      unit-m2-sad-l06: 26
+      unit-m2-sad-l08: 26
+    snapshot_before: sha256:9e3e73dfc3d507eb624c5322c29cfcd916ad793287b345c26052b09d076c7bf9
+    snapshot_after: sha256:eb49ac50245108e5c206795f9f249266b9148b604997f522935a36636ebf4dc2
+  step2-places-module-job-engineering-tools-44136fa355b3:
+    request_id: request-step2-places-module-job-engineering-tools-44136fa355b3-157feae8
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:47a785da04a627c5d5559455e1e78493595f8b59f1b39eb7b91dbac32b3e1b64
+    transaction_id: transaction-20261224-235801-001
+    receipt_path: operations/transactions/transaction-20261224-235801-001.yaml
+    revisions:
+      module-job-engineering-tools: 3
+      study-map-job-engineering-tools-fluency: 4
+      unit-job-engineering-tools-fluency: 4
+    snapshot_before: sha256:eb49ac50245108e5c206795f9f249266b9148b604997f522935a36636ebf4dc2
+    snapshot_after: sha256:569ae10103dd9908e1bedeb29efcb04209fd46f3c45475af9d0c68d0d6fb656d
+  step2-places-module-job-git-44136fa355b3:
+    request_id: request-step2-places-module-job-git-44136fa355b3-bad3b4b4
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:4a84571d5f35548f5b92f73fab3c7a60f28752e9703e9b8d82b5f37773d4581e
+    transaction_id: transaction-20261224-235821-001
+    receipt_path: operations/transactions/transaction-20261224-235821-001.yaml
+    revisions:
+      module-job-git: 3
+      study-map-job-git-fluency: 4
+      unit-job-git-fluency: 5
+    snapshot_before: sha256:569ae10103dd9908e1bedeb29efcb04209fd46f3c45475af9d0c68d0d6fb656d
+    snapshot_after: sha256:7d64fd007e36ca49652c320be38df48e3f7d28fb18e5d357864eff675bea1999
+  step2-places-module-job-polars-44136fa355b3:
+    request_id: request-step2-places-module-job-polars-44136fa355b3-950644ea
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:1edd938f346fb42e1f91688e88fa75e69edbb8ec9bd99a6e75345786227e81d8
+    transaction_id: transaction-20261224-235841-001
+    receipt_path: operations/transactions/transaction-20261224-235841-001.yaml
+    revisions:
+      module-job-polars: 6
+      study-map-job-polars-aggregation-windows: 3
+      study-map-job-polars-backend-loop: 5
+      study-map-job-polars-capstone-transition: 3
+      study-map-job-polars-expressions: 27
+      study-map-job-polars-joins-reshape: 14
+      study-map-job-polars-lazy-udf-interop: 12
+      study-map-job-polars-order-text-time: 3
+      study-map-job-polars-pandas-fluency: 19
+      study-map-job-polars-schema-missing-types: 16
+      study-map-job-polars-selection-backend: 21
+      unit-job-polars-aggregation-windows: 5
+      unit-job-polars-backend-loop: 7
+      unit-job-polars-capstone-transition: 5
+      unit-job-polars-expressions: 29
+      unit-job-polars-joins-reshape: 16
+      unit-job-polars-lazy-udf-interop: 14
+      unit-job-polars-order-text-time: 5
+      unit-job-polars-pandas-fluency: 22
+      unit-job-polars-schema-missing-types: 18
+      unit-job-polars-selection-backend: 23
+    snapshot_before: sha256:7d64fd007e36ca49652c320be38df48e3f7d28fb18e5d357864eff675bea1999
+    snapshot_after: sha256:c9e4d55bb9752005627c0bf0a06c879019747522e5c23f71c42ed2190d517913
+  step2-places-module-job-python-engineering-44136fa355b3:
+    request_id: request-step2-places-module-job-python-engineering-44136fa355b3-695d4e31
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:fb265621871d39564c9729c31345fb591463444ab84809c87f28b726ac4c7341
+    transaction_id: transaction-20261224-235901-001
+    receipt_path: operations/transactions/transaction-20261224-235901-001.yaml
+    revisions:
+      module-job-python-engineering: 5
+      study-map-job-python-classes-inheritance: 2
+      study-map-job-python-dataclasses-properties: 2
+      study-map-job-python-decorators-registration: 2
+      study-map-job-python-engineering-fluency: 6
+      study-map-job-python-errors-logging: 2
+      study-map-job-python-everyday-data: 2
+      study-map-job-python-functions-scope: 2
+      study-map-job-python-interfaces-dispatch: 2
+      study-map-job-python-iterators-with: 2
+      study-map-job-python-modules-imports: 2
+      study-map-job-python-names-mutation: 2
+      study-map-job-python-newer-python: 2
+      study-map-job-python-read-stratum: 2
+      study-map-job-python-special-methods: 2
+      study-map-job-python-testing: 2
+      study-map-job-python-tooling: 2
+      study-map-job-python-type-hints: 2
+      unit-job-python-classes-inheritance: 3
+      unit-job-python-dataclasses-properties: 3
+      unit-job-python-decorators-registration: 3
+      unit-job-python-engineering-fluency: 7
+      unit-job-python-errors-logging: 3
+      unit-job-python-everyday-data: 3
+      unit-job-python-functions-scope: 3
+      unit-job-python-interfaces-dispatch: 3
+      unit-job-python-iterators-with: 3
+      unit-job-python-modules-imports: 3
+      unit-job-python-names-mutation: 3
+      unit-job-python-newer-python: 3
+      unit-job-python-read-stratum: 3
+      unit-job-python-special-methods: 3
+      unit-job-python-testing: 3
+      unit-job-python-tooling: 3
+      unit-job-python-type-hints: 3
+    snapshot_before: sha256:c9e4d55bb9752005627c0bf0a06c879019747522e5c23f71c42ed2190d517913
+    snapshot_after: sha256:c6780eeb9e5e9224b0bd9169f5188cfca64dd0831633671d9f40e0b6cb9e7d13
+  step2-places-module-job-rust-engineering-44136fa355b3:
+    request_id: request-step2-places-module-job-rust-engineering-44136fa355b3-57bdd3d0
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:d9a27315274d7e675961a054ad8b9364546f298f1c3a6d72e33b4ca88c05c1e5
+    transaction_id: transaction-20261224-235921-001
+    receipt_path: operations/transactions/transaction-20261224-235921-001.yaml
+    revisions:
+      module-job-rust-engineering: 3
+      study-map-job-rust-engineering-fluency: 3
+      unit-job-rust-engineering-fluency: 3
+    snapshot_before: sha256:c6780eeb9e5e9224b0bd9169f5188cfca64dd0831633671d9f40e0b6cb9e7d13
+    snapshot_after: sha256:67eac7abfc90aba177310863e79210726b0dc36157ef31cbf6ead75b5b178797
+  step2-places-module-skill-python-44136fa355b3:
+    request_id: request-step2-places-module-skill-python-44136fa355b3-be8ece04
+    capability: module.materials.compact
+    channel: operator
+    intent_sha256: sha256:d87f884852ca4bd92c4f93e65deca2946a2f2f3262a0700c158a1febd69267dd
+    transaction_id: transaction-20261224-235941-001
+    receipt_path: operations/transactions/transaction-20261224-235941-001.yaml
+    revisions:
+      module-skill-python: 2
+      study-map-python-depth-drills: 2
+      study-map-python-intermediate-roadmap: 3
+      study-map-python-oop-scope: 2
+      unit-python-depth-drills: 3
+      unit-python-intermediate-roadmap: 4
+      unit-python-oop-scope: 3
+    snapshot_before: sha256:67eac7abfc90aba177310863e79210726b0dc36157ef31cbf6ead75b5b178797
+    snapshot_after: sha256:338e594a80eda96c002ebaf91790d8acfe64f38e5bd448da59d765a42b01d3cc
   step2-topics-01-133002cf2aa0:
     request_id: request-step2-topics-01-133002cf2aa0-265cb3ec
     capability: concept.topics.revise

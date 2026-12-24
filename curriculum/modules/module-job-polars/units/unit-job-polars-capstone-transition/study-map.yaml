@@ -121,29 +121,35 @@ stages:
   - concept-dispatch
   scope_triage: deferred
   resources:
-  - id: resource-polars-testing-capstone
+  - material_ref:
+      route_id: route-g8-polars-capstone-transition-f4cc532998
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-testing-capstone
     kind: read
-    label: Polars testing reference
     locator: Frame/series asserts plus parametric strategies and profiles
-    angle: Provides the capstone's native assertions and generated inputs.
     angle_detail: Pin strategy behavior and retain shrunk counterexamples as ordinary fixtures. The live
       page may describe a newer release, so execute each claim against Polars 1.36.0 or pandas 3.0.2 before
       treating it as backend policy.
     scope_triage: required-now
-    url: https://docs.pola.rs/api/python/stable/reference/testing.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-capstone-transition-f4cc532998
-  - id: resource-pandas-testing-capstone
+  - material_ref:
+      route_id: route-g8-polars-capstone-transition-96df9fa680
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-pandas-testing-capstone
     kind: read
-    label: pandas testing reference
     locator: assert_frame_equal comparison controls
-    angle: Makes the oracle comparison policy reviewable.
     angle_detail: Use operation-specific profiles instead of silently dropping index, dtype, or order
       differences. The live page may describe a newer release, so execute each claim against Polars 1.36.0
       or pandas 3.0.2 before treating it as backend policy.
     scope_triage: required-now
-    url: https://pandas.pydata.org/docs/reference/api/pandas.testing.assert_frame_equal.html
-    source_id: source-pandas-docs
     route_id: route-g8-polars-capstone-transition-96df9fa680
   - id: resource-capstone-stress-report
     kind: practise
@@ -176,17 +182,20 @@ stages:
   - concept-dispatch
   scope_triage: deferred
   resources:
-  - id: resource-polars-upgrade-2
+  - material_ref:
+      route_id: route-g8-polars-capstone-transition-03adf69a07
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-upgrade-2
     kind: read
-    label: Polars 2.0 upgrade guide
     locator: Streaming default; ordering; concat strictness; explode; casting/coercion; selectors
-    angle: Isolates future semantic changes from today's locked backend target.
     angle_detail: Read only after the 1.36 capstone passes; use the guide to choose delta probes, not
       as authority for current Stratum behavior. The live page may describe a newer release, so execute
       each claim against Polars 1.36.0 or pandas 3.0.2 before treating it as backend policy.
     scope_triage: deferred
-    url: https://docs.pola.rs/releases/upgrade/2/
-    source_id: source-polars-docs
     route_id: route-g8-polars-capstone-transition-03adf69a07
   - id: resource-pandas-3-release
     kind: reference

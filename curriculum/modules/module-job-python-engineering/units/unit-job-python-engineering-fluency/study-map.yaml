@@ -31,102 +31,112 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: practise
-    label: Cold diagnostic stage-0-names-and-identity.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-cd0dc4f9ed
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-01-notebook-stage0namesandidentity
-    source_id: source-python-depth-drills
-    locator: '''stage-0-names-and-identity.ipynb'', every weighted question, closed book, no guide and
-      no AI'
-    vault_path: material://source-python-depth-drills/stage-0-names-and-identity.ipynb
-    angle: Scores names, identity, aliasing, and the hash contract before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-cd0dc4f9ed
-  - kind: practise
-    label: Cold diagnostic stage-1-functions-as-objects.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-3c5abf3d9b
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-02-notebook-stage1functionsasobjects
-    source_id: source-python-depth-drills
-    locator: '''stage-1-functions-as-objects.ipynb'', every weighted question, closed book, no guide and
-      no AI'
-    vault_path: material://source-python-depth-drills/stage-1-functions-as-objects.ipynb
-    angle: Scores functions as objects, closures over call timing before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-3c5abf3d9b
-  - kind: practise
-    label: Cold diagnostic stage-2-scope-and-closures.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-4e61b43056
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-03-notebook-stage2scopeandclosures
-    source_id: source-python-depth-drills
-    locator: '''stage-2-scope-and-closures.ipynb'', every weighted question, closed book, no guide and
-      no AI'
-    vault_path: material://source-python-depth-drills/stage-2-scope-and-closures.ipynb
-    angle: Scores scope, captured state, rebinding versus mutation before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-4e61b43056
-  - kind: practise
-    label: Cold diagnostic stage-3-decorators.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-d61fa3e7ed
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-04-notebook-stage3decorators
-    source_id: source-python-depth-drills
-    locator: '''stage-3-decorators.ipynb'', every weighted question, closed book, no guide and no AI'
-    vault_path: material://source-python-depth-drills/stage-3-decorators.ipynb
-    angle: Scores decorators, import-time execution, registration before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-d61fa3e7ed
-  - kind: practise
-    label: Cold diagnostic stage-4-classes-as-objects.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-12951a4479
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-05-notebook-stage4classesasobjects
-    source_id: source-python-depth-drills
-    locator: '''stage-4-classes-as-objects.ipynb'', every weighted question, closed book, no guide and
-      no AI'
-    vault_path: material://source-python-depth-drills/stage-4-classes-as-objects.ipynb
-    angle: Scores attribute lookup, MRO, cooperative super before any reading, so Phase 1 repairs misses
-      instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-12951a4479
-  - kind: practise
-    label: Cold diagnostic stage-5-imports-and-registration.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-7039cc519d
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-06-notebook-stage5importsandregistrati
-    source_id: source-python-depth-drills
-    locator: '''stage-5-imports-and-registration.ipynb'', every weighted question, closed book, no guide
-      and no AI'
-    vault_path: material://source-python-depth-drills/stage-5-imports-and-registration.ipynb
-    angle: Scores imports, circular dependencies, plugin discovery before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-7039cc519d
-  - kind: practise
-    label: Cold diagnostic stage-6-data-model-and-dunders.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-c5cf8c3aab
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-07-notebook-stage6datamodelanddunders
-    source_id: source-python-depth-drills
-    locator: '''stage-6-data-model-and-dunders.ipynb'', every weighted question, closed book, no guide
-      and no AI'
-    vault_path: material://source-python-depth-drills/stage-6-data-model-and-dunders.ipynb
-    angle: Scores dunders, slots, equality, hashing before any reading, so Phase 1 repairs misses instead
-      of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-c5cf8c3aab
-  - kind: practise
-    label: Cold diagnostic stage-7-generators-and-iterators.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-6189c31a33
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-08-notebook-stage7generatorsanditerato
-    source_id: source-python-depth-drills
-    locator: '''stage-7-generators-and-iterators.ipynb'', every weighted question, closed book, no guide
-      and no AI'
-    vault_path: material://source-python-depth-drills/stage-7-generators-and-iterators.ipynb
-    angle: Scores iterators, generators, mutation while walking before any reading, so Phase 1 repairs
-      misses instead of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-6189c31a33
-  - kind: practise
-    label: Cold diagnostic stage-8-interfaces-and-dispatch.ipynb
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-f76798e55e
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: practise
     id: resource-python-d0-09-notebook-stage8interfacesanddispatc
-    source_id: source-python-depth-drills
-    locator: '''stage-8-interfaces-and-dispatch.ipynb'', every weighted question, closed book, no guide
-      and no AI'
-    vault_path: material://source-python-depth-drills/stage-8-interfaces-and-dispatch.ipynb
-    angle: Scores protocols, typing, dispatch design before any reading, so Phase 1 repairs misses instead
-      of re-teaching what is already fluent.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-f76798e55e
   - kind: practise
@@ -238,34 +248,42 @@ stages:
     vault_path: material://source-python-depth-drills/stage-8-interfaces-and-dispatch.md
     angle: 'Pull-based: this guide is opened by a recorded miss, never read as a scheduled assignment.'
     scope_triage: deferred
-  - kind: read
-    label: Fluent Python, opened at the chapter a miss names
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-3058362e43
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-python-p1-10-fluent-python-on-miss
-    source_id: source-fluent-python
     locator: Open only the chapter that a recorded Phase 0 miss identifies, never the book in sequence
-    vault_path: material://source-fluent-python/fluent-python.pdf
-    angle: Replaces four scheduled readings per mechanism with one chapter bought by a specific failure.
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-3058362e43
-  - kind: read
-    label: Effective Python, opened at the item a miss names
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-7aae78cfb6
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-python-p1-11-effective-python-on-miss
-    source_id: source-slatkin-effective-python
     locator: Open only the mapped item that a recorded Phase 0 miss identifies
-    vault_path: material://source-slatkin-effective-python/effective-python.pdf
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-7aae78cfb6
-    angle: Use Effective Python, opened at the item a miss names for Phase 1 - repair only the mechanisms
-      that failed.
-  - kind: read
-    label: Cross-cutting shelf index
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-b324488ea7
+      inherit:
+      - label
+      - source_id
+      - locator
+      - vault_path
+      - angle
+    kind: read
     id: resource-python-p1-12-shelf-index
-    source_id: source-python-depth-drills
-    locator: '''SHELF.md'', used to find which chapter a miss maps to'
-    vault_path: material://source-python-depth-drills/SHELF.md
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-b324488ea7
-    angle: Use Cross-cutting shelf index for Phase 1 - repair only the mechanisms that failed.
   - kind: practise
     label: Rebuild remove_node from blank
     id: resource-python-p1-13-rebuild-remove-node
@@ -333,45 +351,53 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: 'stratum: A System Infrastructure for Massive Agent-Centric ML Workloads'
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-35527c5780
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p2-01-stratum-paper-architecture
-    locator: Sections 3 to 4.3, Our Vision through Runtime Optimizations, pdf pp. 3-5
-    url: https://arxiv.org/abs/2603.03589
-    angle: The only document that states the system's intent in the authors' own words; everything else
-      in the repository is a consequence of it.
     scope_triage: deferred
-    source_id: source-stratum-paper
     route_id: route-g8-python-engineering-fluency-35527c5780
-  - kind: read
-    label: stratum paper, the authors' own open problems
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-36dd9add3e
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p2-02-stratum-paper-open-directions
-    locator: Section 5 Challenges and Key Directions, pdf pp. 5-6
-    url: https://arxiv.org/abs/2603.03589
-    angle: A published list of what is unsolved, which is where a contribution can be intentional rather
-      than decorative.
     scope_triage: deferred
-    source_id: source-stratum-paper
     route_id: route-g8-python-engineering-fluency-36dd9add3e
-  - kind: read
-    label: 'Spark SQL: Relational Data Processing in Spark'
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-568eb91c60
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p2-03-catalyst
     locator: Section 4 Catalyst Optimizer, 4.1 Trees through 4.4 Extension Points, pdf pp. 5-8
-    url: https://people.csail.mit.edu/matei/papers/2015/sigmod_spark_sql.pdf
-    angle: The compact canonical account of trees, rules, logical optimization, and physical planning
-      that Stratum's optimizer package assumes you already have.
     scope_triage: deferred
-    source_id: source-spark-sql-paper
     route_id: route-g8-python-engineering-fluency-568eb91c60
-  - kind: read
-    label: skrub DataOps reference
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-3c42442584
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p2-04-skrub-dataops
-    locator: '''DataOps'' and ''The skb accessor exposes all DataOps methods and attributes'''
-    url: https://skrub-data.org/stable/reference/data_ops.html
-    angle: Separates the abstraction Stratum inherits from skrub, which is not yours to change, from the
-      parts Stratum actually owns.
     scope_triage: deferred
-    source_id: source-skrub
     route_id: route-g8-python-engineering-fluency-3c42442584
   - kind: reference
     label: Stratum's own stated intent in the sibling checkout
@@ -433,35 +459,43 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: Python graphlib topological sorter
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-f398b6cf7e
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-p3-01-graphlib
     locator: TopologicalSorter, static and incremental use, and CycleError
-    url: https://docs.python.org/3/library/graphlib.html
     scope_triage: deferred
-    source_id: source-python-docs
     route_id: route-g8-python-engineering-fluency-f398b6cf7e
-    angle: Use Python graphlib topological sorter for Phase 3 - one rewriter, its tests, and honest measurement.
-  - kind: read
-    label: Open-source reading lab, NetworkX DAG algorithms
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-6e79a54e45
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p3-02-networkx-dag
     locator: topological_generations and is_directed_acyclic_graph, then the matching tests
-    url: https://github.com/networkx/networkx/blob/main/networkx/algorithms/dag.py
-    angle: A mature implementation of the exact operations you just built, useful for comparing ordering
-      guarantees and mutation assumptions rather than style.
     scope_triage: deferred
-    source_id: source-networkx-code
     route_id: route-g8-python-engineering-fluency-6e79a54e45
-  - kind: read
-    label: Open-source reading lab, Hypothesis
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-2a23aafaf0
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-p3-03-hypothesis
     locator: One small strategy or shrinking behaviour, starting from a test and tracing only the implementation
       it exercises
-    url: https://github.com/HypothesisWorks/hypothesis
     scope_triage: deferred
-    source_id: source-hypothesis-code
     route_id: route-g8-python-engineering-fluency-2a23aafaf0
-    angle: Use Open-source reading lab, Hypothesis for Phase 3 - one rewriter, its tests, and honest measurement.
   - kind: practise
     label: Build the DAG utility and its invariant checker from blank
     id: resource-python-p3-04-dag-utility
@@ -533,27 +567,31 @@ stages:
     angle: The receiving project's actual conventions, which decide whether a good change arrives in a
       reviewable shape.
     scope_triage: deferred
-  - kind: read
-    label: Open-source reading lab, pytest contribution workflow
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-88d35a8323
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-p4-02-pytest-contributing
     locator: The current contributing guide, then one small merged pull request read as issue, patch,
       tests, discussion, final change
-    url: https://github.com/pytest-dev/pytest/blob/main/CONTRIBUTING.rst
     scope_triage: deferred
-    source_id: source-pytest-code
     route_id: route-g8-python-engineering-fluency-88d35a8323
-    angle: Use Open-source reading lab, pytest contribution workflow for Phase 4 - the recurring contribution
-      loop.
-  - kind: read
-    label: Open-source reading lab, pluggy as a compact mature library
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-a0a07a6827
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: read
     id: resource-python-p4-03-pluggy
     locator: One small recent behaviour change traced through changelog, implementation, compatibility
       handling, and tests
-    url: https://github.com/pytest-dev/pluggy
-    angle: Small enough to hold in your head, old enough that every change had to justify itself against
-      compatibility.
     scope_triage: deferred
-    source_id: source-pluggy-code
     route_id: route-g8-python-engineering-fluency-a0a07a6827
   - kind: practise
     label: Write the review before asking an agent
@@ -604,31 +642,36 @@ stages:
     locator: Roadmap Step 25 and Python packaging tutorial
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     scope_triage: deferred
-  - kind: read
-    label: Required core — packaging.python.org — packaging projects
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-223479e704
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-14-02-required-core-packaging-python-org-pac
     locator: Roadmap Step 25 and Python packaging tutorial
-    url: https://packaging.python.org/en/latest/tutorials/packaging-projects/
     scope_triage: deferred
-    source_id: source-python-packaging-guide
     route_id: route-g8-python-engineering-fluency-223479e704
-    angle: Use Required core — packaging.python.org — packaging projects for Packaging, environments,
-      maturin, and the Python to Rust boundary.
   - kind: reference
     label: Local material — note-programming-toolbox-bootcamp.md
     id: resource-python-14-03-local-material-note-programming-toolbo
     locator: Toolbox environment section and Effective Python packaging items
     vault_path: knowledge/notes/programming/note-programming-toolbox-bootcamp.md
     scope_triage: deferred
-  - kind: read
-    label: Local material — effective-python.pdf
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-cd2f07ff4c
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-python-14-04-local-material-effective-python-pdf
-    source_id: source-slatkin-effective-python
     locator: Toolbox environment section and Effective Python packaging items
-    vault_path: material://source-slatkin-effective-python/effective-python.pdf
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-cd2f07ff4c
-    angle: Explains isolated Python environments and package organization.
   - kind: reference
     label: Official reference — packaging.python.org — pyproject toml
     id: resource-python-14-05-official-reference-packaging-python-or
@@ -688,18 +731,20 @@ stages:
     id: resource-python-14-14-explain-exactly-when-maturin-develop-a
     locator: Exercise 5
     scope_triage: deferred
-  - kind: read
-    label: Open-source reading lab — Pydantic's Python/Rust boundary
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-04ac045940
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-14-15-open-source-pydantic-boundary
     locator: Trace one validation request from a Python public API into pydantic-core and back to a Python
       error/result. Record ownership, conversion, exception, packaging, and test boundaries without reading
       the whole validator.
-    url: https://github.com/pydantic/pydantic
     scope_triage: deferred
-    source_id: source-pydantic-code
     route_id: route-g8-python-engineering-fluency-04ac045940
-    angle: Use Open-source reading lab — Pydantic's Python/Rust boundary for Packaging, environments,
-      maturin, and the Python to Rust boundary.
   - kind: practise
     label: Engineering drill — review the built artifact as a consumer
     id: resource-python-14-16-installed-artifact-review
@@ -734,27 +779,31 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: Architecture Patterns with Python — domain modelling and service boundaries
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-73c337e527
+      inherit:
+      - label
+      - source_id
+      - url
+      - angle
+    kind: read
     id: resource-python-15-01-architecture-patterns
-    source_id: source-cosmicpython-architecture-patterns
     locator: Use the preface plus one relevant early chapter to separate domain intent from infrastructure.
-    url: https://www.cosmicpython.com/book/preface.html
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-73c337e527
-    angle: Use Architecture Patterns with Python — domain modelling and service boundaries for Requirements,
-      decomposition, and design records.
-  - kind: read
-    label: Open-source reading lab — Architecture Patterns with Python examples
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-47f2597404
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-15-02-open-source-cosmic-python
     locator: Trace one use case from an acceptance-facing example through a service/domain boundary into
       tests. Record what the code makes easy or hard to change.
-    url: https://github.com/cosmicpython/book
     scope_triage: deferred
-    source_id: source-cosmicpython-architecture-patterns
     route_id: route-g8-python-engineering-fluency-47f2597404
-    angle: Use Open-source reading lab — Architecture Patterns with Python examples for Requirements,
-      decomposition, and design records.
   - kind: practise
     label: No-AI product slice — turn one personal idea into a tested contract
     id: resource-python-15-03-spec-first-vertical-slice
@@ -794,25 +843,30 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: Open-source reading lab — HTTPX public API
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-b845977bac
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-16-01-open-source-httpx-api
-    locator: Trace one simple Client request from the public method in httpx/_client.py into transport
-      behavior and tests. Note sync/async symmetry, context ownership, errors, and what remains private.
-    url: https://github.com/encode/httpx
     scope_triage: deferred
-    source_id: source-httpx-code
     route_id: route-g8-python-engineering-fluency-b845977bac
-    angle: Use Open-source reading lab — HTTPX public API for Readable APIs, boundaries, and refactoring.
-  - kind: read
-    label: Effective Python — interfaces, composition, and maintainability
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-66195427dd
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-python-16-02-effective-python
-    source_id: source-slatkin-effective-python
     locator: Use the locally mapped items on functions, classes, interfaces, and collaboration.
-    vault_path: material://source-slatkin-effective-python/effective-python.pdf
     scope_triage: deferred
     route_id: route-g8-python-engineering-fluency-66195427dd
-    angle: Shows class composition, function-based interfaces, and stable package APIs.
   - kind: practise
     label: Refactoring lab — characterize, simplify, and preserve behavior
     id: resource-python-16-03-characterization-refactor
@@ -852,34 +906,38 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: Python asyncio — tasks, cancellation, timeouts, and synchronization
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-86a0a5771e
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-17-01-asyncio-docs
     locator: Focus on task lifecycle, TaskGroup, cancellation, timeouts, queues, and running blocking
       work.
-    url: https://docs.python.org/3/library/asyncio.html
     scope_triage: deferred
-    source_id: source-python-docs
     route_id: route-g8-python-engineering-fluency-86a0a5771e
-    angle: Use Python asyncio — tasks, cancellation, timeouts, and synchronization for Concurrency, async,
-      cancellation, and resource lifetimes.
   - kind: reference
     label: Python concurrent.futures
     id: resource-python-17-02-concurrent-futures
     locator: ThreadPoolExecutor, ProcessPoolExecutor, futures, shutdown, and deadlock warnings.
     url: https://docs.python.org/3/library/concurrent.futures.html
     scope_triage: deferred
-  - kind: read
-    label: Open-source reading lab — HTTPX sync/async clients
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-85aad813e3
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-17-03-open-source-httpx-sync-async
     locator: Compare Client and AsyncClient on one narrow request path. Trace context-manager cleanup,
       transports, timeouts, and tests; do not infer that async is faster for CPU work.
-    url: https://github.com/encode/httpx
     scope_triage: deferred
-    source_id: source-httpx-code
     route_id: route-g8-python-engineering-fluency-85aad813e3
-    angle: Use Open-source reading lab — HTTPX sync/async clients for Concurrency, async, cancellation,
-      and resource lifetimes.
   - kind: practise
     label: Build a bounded, cancellable work pipeline
     id: resource-python-17-04-bounded-concurrency-lab
@@ -913,34 +971,43 @@ stages:
   - concept-python
   scope_triage: deferred
   resources:
-  - kind: read
-    label: Python exceptions and exception chaining
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-95718861d9
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-18-01-exceptions-docs
     locator: Raising, handling, cleanup, user-defined exceptions, and explicit chaining.
-    url: https://docs.python.org/3/tutorial/errors.html
     scope_triage: deferred
-    source_id: source-python-docs
     route_id: route-g8-python-engineering-fluency-95718861d9
-    angle: Use Python exceptions and exception chaining for Errors, observability, and operational debugging.
-  - kind: read
-    label: Python logging cookbook
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-b36b035c44
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-18-02-logging-docs
     locator: Context, configuration, handlers, concurrency, and library/application responsibilities.
-    url: https://docs.python.org/3/howto/logging-cookbook.html
     scope_triage: deferred
-    source_id: source-python-docs
     route_id: route-g8-python-engineering-fluency-b36b035c44
-    angle: Use Python logging cookbook for Errors, observability, and operational debugging.
-  - kind: read
-    label: Open-source reading lab — structlog
+  - material_ref:
+      route_id: route-g8-python-engineering-fluency-c7f4932b18
+      inherit:
+      - label
+      - url
+      - source_id
+      - angle
+    kind: read
     id: resource-python-18-03-open-source-structlog
     locator: Trace one event dictionary through processors into a renderer and corresponding tests. Identify
       pure transformations, context binding, exception handling, and performance choices.
-    url: https://github.com/hynek/structlog
     scope_triage: deferred
-    source_id: source-structlog-code
     route_id: route-g8-python-engineering-fluency-c7f4932b18
-    angle: Use Open-source reading lab — structlog for Errors, observability, and operational debugging.
   - kind: practise
     label: Operational lab — inject five failures and diagnose from evidence
     id: resource-python-18-04-failure-injection

@@ -1,0 +1,154 @@
+schema_version: 2
+id: transaction-20261224-235841-001
+type: transaction-receipt
+status: committed
+capability: module.materials.compact
+committed_at: '2026-12-24T23:58:41+01:00'
+snapshot_before: sha256:7d64fd007e36ca49652c320be38df48e3f7d28fb18e5d357864eff675bea1999
+snapshot_after: sha256:c9e4d55bb9752005627c0bf0a06c879019747522e5c23f71c42ed2190d517913
+expected_revisions:
+  module-job-polars: 5
+  study-map-job-polars-aggregation-windows: 2
+  study-map-job-polars-backend-loop: 4
+  study-map-job-polars-capstone-transition: 2
+  study-map-job-polars-expressions: 26
+  study-map-job-polars-joins-reshape: 13
+  study-map-job-polars-lazy-udf-interop: 11
+  study-map-job-polars-order-text-time: 2
+  study-map-job-polars-pandas-fluency: 18
+  study-map-job-polars-schema-missing-types: 15
+  study-map-job-polars-selection-backend: 20
+  unit-job-polars-aggregation-windows: 4
+  unit-job-polars-backend-loop: 6
+  unit-job-polars-capstone-transition: 4
+  unit-job-polars-expressions: 28
+  unit-job-polars-joins-reshape: 15
+  unit-job-polars-lazy-udf-interop: 13
+  unit-job-polars-order-text-time: 4
+  unit-job-polars-pandas-fluency: 21
+  unit-job-polars-schema-missing-types: 17
+  unit-job-polars-selection-backend: 22
+artifact_revisions:
+  module-job-polars:
+    before: 5
+    after: 6
+  study-map-job-polars-aggregation-windows:
+    before: 2
+    after: 3
+  study-map-job-polars-backend-loop:
+    before: 4
+    after: 5
+  study-map-job-polars-capstone-transition:
+    before: 2
+    after: 3
+  study-map-job-polars-expressions:
+    before: 26
+    after: 27
+  study-map-job-polars-joins-reshape:
+    before: 13
+    after: 14
+  study-map-job-polars-lazy-udf-interop:
+    before: 11
+    after: 12
+  study-map-job-polars-order-text-time:
+    before: 2
+    after: 3
+  study-map-job-polars-pandas-fluency:
+    before: 18
+    after: 19
+  study-map-job-polars-schema-missing-types:
+    before: 15
+    after: 16
+  study-map-job-polars-selection-backend:
+    before: 20
+    after: 21
+  unit-job-polars-aggregation-windows:
+    before: 4
+    after: 5
+  unit-job-polars-backend-loop:
+    before: 6
+    after: 7
+  unit-job-polars-capstone-transition:
+    before: 4
+    after: 5
+  unit-job-polars-expressions:
+    before: 28
+    after: 29
+  unit-job-polars-joins-reshape:
+    before: 15
+    after: 16
+  unit-job-polars-lazy-udf-interop:
+    before: 13
+    after: 14
+  unit-job-polars-order-text-time:
+    before: 4
+    after: 5
+  unit-job-polars-pandas-fluency:
+    before: 21
+    after: 22
+  unit-job-polars-schema-missing-types:
+    before: 17
+    after: 18
+  unit-job-polars-selection-backend:
+    before: 22
+    after: 23
+writes:
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-aggregation-windows/study-map.yaml
+  sha256_before: 5be5e32120fc633f141073c1d3ded1a2cb8fd6bef13d20e81a6ea8ec39111957
+  sha256_after: 501198a15df233efcac51da3bf9cf8038752d374da77dc28e90f0d795e85496f
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-backend-loop/study-map.yaml
+  sha256_before: 5fd63aedd44e66bf259114acedda9b6e17bc64b0006dd73f799cb2eca742cdc3
+  sha256_after: 7956ab69e2b0bec9d6cd941e63dcce9372e98ade4161c1876750a00236027ed8
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-capstone-transition/study-map.yaml
+  sha256_before: ea7062861daa3c067967d1afab484707e615070eff41c624d40d8a561754153f
+  sha256_after: 91dcbf4a7014af97e61fb5321ccfea6d4ae419df999cd04bdff3a759efcd6618
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-expressions/study-map.yaml
+  sha256_before: 438e6df8a2ae3342f2c1c544bc446eaa3b5bc64c524d1128b764ebded58e778a
+  sha256_after: 3e1ef7036d1ee967e702f8cded72d8cbbc288761ad0ad3fa1f9a45c34e8a9608
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-joins-reshape/study-map.yaml
+  sha256_before: 66d26aba7d21774306b3a1b41617c0c3cdf80527070fab807d0ff3aa3283d6cd
+  sha256_after: 58780040df66ca97cf410295c86897279b9bdd69a8b503323f92b09d8ce69faa
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-lazy-udf-interop/study-map.yaml
+  sha256_before: 15fdb7d7cfdee9ef2de7d7a3b50cca578f7a2d4aa635cfdc7883fd9b3eee1a56
+  sha256_after: dda71499f391d5b06716d8cdc782f3c4ad1f00cca6639bfddefa19945c046fdd
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-order-text-time/study-map.yaml
+  sha256_before: 78763be324ebe21be7dfb95c516950c0ea27a125d17fd76bca549ed14019729f
+  sha256_after: 442492abc4d38d1eddc9f55b96a0a7237dbb785de87cd2ad9039ed3847d79bd0
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/study-map.yaml
+  sha256_before: dc04130597dd22440141361505223cb0d1361a627d2b8ed4deb529a025586677
+  sha256_after: 1fdddd20d88e5e2d4994b7d087b2a574c33e397f67ac8f603343fd4b8a2fa397
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-schema-missing-types/study-map.yaml
+  sha256_before: 4dabe9afff927616fa1ee69148b6ee0564b802022d2e1e3f0a6cda88d3135702
+  sha256_after: 7ca9037b372d8facec8889697ffc1c84fad398d871265c099c0b836a62d9a7df
+  created: false
+- path: curriculum/modules/module-job-polars/units/unit-job-polars-selection-backend/study-map.yaml
+  sha256_before: f0c807f156f2dab96fb451c36bab3b9a25369e5dbab00cbd88ed1f16789f1593
+  sha256_after: d49cd2013004b1dc10090a81cd393af4f77b74c755909dd99fe4abb1c1167077
+  created: false
+metadata:
+  data_roots_sha256: sha256:fad82fa8a5b6c78385841e2406511bd5da0c57406017590a5f3b38f62a1830cc
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.materials.compact
+    declared_writes:
+    - curriculum/modules/*/source-map.yaml
+    - curriculum/modules/*/units/*/study-map.yaml
+request:
+  channel: operator
+  request_id: request-step2-places-module-job-polars-44136fa355b3-950644ea
+  idempotency_key: step2-places-module-job-polars-44136fa355b3
+  intent_sha256: sha256:1edd938f346fb42e1f91688e88fa75e69edbb8ec9bd99a6e75345786227e81d8
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1edd938f346fb42e1f91688e88fa75e69edbb8ec9bd99a6e75345786227e81d8

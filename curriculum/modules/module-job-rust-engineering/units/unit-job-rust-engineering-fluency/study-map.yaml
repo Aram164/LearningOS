@@ -34,23 +34,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s01-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-01-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 1 — Getting Started; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s01-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s01-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-01-03-rustlings-exercises
-    locator: 'intro exercises; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you used to
-      reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s01-r03
   - kind: practise
     label: Build a tiny library and CLI from blank
@@ -84,23 +89,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s02-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-02-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: 'Chapters 2–3: Programming a Guessing Game and Common Programming Concepts; The-Rust-Programming-Language_print.html'
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s02-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s02-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-02-03-rustlings-exercises
-    locator: 'variables, functions, if, primitive_types; "GitHub - rust-lang/rustlings: :crab: Small exercises
-      to get you used to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s02-r03
   - kind: practise
     label: Implement a typed text-statistics CLI
@@ -133,23 +143,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s03-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-03-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 4.1 — What Is Ownership?; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s03-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s03-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-03-03-rustlings-exercises
-    locator: 'move_semantics; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you used to
-      reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s03-r03
   - kind: practise
     label: Build an owned buffer pipeline
@@ -184,23 +199,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s04-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-04-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 4.2–4.3 — References, Borrowing, and Slices; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s04-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s04-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-04-03-rustlings-exercises
-    locator: 'borrowing and strings; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you
-      used to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s04-r03
   - kind: practise
     label: Design and repair a slice-based tokenizer
@@ -233,23 +253,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s05-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-05-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: '"Chapters 5–6 — Structs, Enums, and Pattern Matching"; The-Rust-Programming-Language_print.html'
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s05-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s05-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-05-03-rustlings-exercises
-    locator: 'structs, enums, options; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you
-      used to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s05-r03
   - kind: practise
     label: Model a fallible transformation pipeline
@@ -284,23 +309,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s06-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-06-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapters 8–9 — Collections and Error Handling; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s06-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s06-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-06-03-rustlings-exercises
-    locator: 'vecs, hashmaps, strings, error_handling; "GitHub - rust-lang/rustlings: :crab: Small exercises
-      to get you used to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s06-r03
   - kind: practise
     label: Build a validated sparse-row accumulator
@@ -335,23 +365,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s07-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-07-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 10.1–10.2 — Generics and Traits; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s07-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s07-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-07-03-rustlings-exercises
-    locator: 'generics and traits; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you used
-      to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s07-r03
   - kind: practise
     label: Implement and review a generic processing kernel
@@ -386,23 +421,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s08-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-08-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 10.3 — Validating References with Lifetimes; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s08-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s08-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-08-03-rustlings-exercises
-    locator: 'lifetimes; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you used to reading
-      and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s08-r03
   - kind: practise
     label: Build a borrowed view over validated sparse data
@@ -436,22 +476,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s09-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-09-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 7 and Chapter 14.1–14.3 — Packages, Crates, Modules, and Workspaces; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s09-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: reference
-    label: Cargo reference — manifest format
+  - material_ref:
+      route_id: route-job-rust-s09-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-09-03-cargo-reference-manifest-format
-    locator: Package, target, feature, and dependency tables; "The Manifest Format - The Cargo Book"
-    url: https://doc.rust-lang.org/cargo/reference/manifest.html
     scope_triage: reference-only
-    source_id: source-cargo-reference
     route_id: route-job-rust-s09-r03
   - kind: practise
     label: Refactor one crate into explicit modules
@@ -484,23 +530,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s10-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-10-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: 'Chapter 13 — Functional Language Features: Iterators and Closures; The-Rust-Programming-Language_print.html'
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s10-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: practise
-    label: Rustlings exercises
+  - material_ref:
+      route_id: route-job-rust-s10-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: practise
     id: resource-rust-10-03-rustlings-exercises
-    locator: 'iterators and closures; "GitHub - rust-lang/rustlings: :crab: Small exercises to get you
-      used to reading and writing Rust code! · GitHub"'
-    url: https://github.com/rust-lang/rustlings
     scope_triage: required-now
-    source_id: source-rustlings
     route_id: route-job-rust-s10-r03
   - kind: practise
     label: Implement a lazy token-to-feature pipeline
@@ -535,22 +586,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s11-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-11-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 15 — Smart Pointers; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s11-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: reference
-    label: Rust standard library — pointer module
+  - material_ref:
+      route_id: route-job-rust-s11-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-11-03-rust-standard-library-pointer-module
-    locator: Pointer types and safety contracts; "std::ptr - Rust"
-    url: https://doc.rust-lang.org/std/ptr/
     scope_triage: reference-only
-    source_id: source-rust-std-documentation
     route_id: route-job-rust-s11-r03
   - kind: practise
     label: Build three ownership variants of a small graph
@@ -584,22 +641,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s12-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-12-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 11 and Chapter 14.2 — Tests and Documentation; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s12-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: reference
-    label: Rust API Guidelines
+  - material_ref:
+      route_id: route-job-rust-s12-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-12-03-rust-api-guidelines
-    locator: Checklist for idiomatic, interoperable public APIs; "About - Rust API Guidelines"
-    url: https://rust-lang.github.io/api-guidelines/
     scope_triage: helpful-now
-    source_id: source-rust-api-guidelines
     route_id: route-job-rust-s12-r03
   - kind: practise
     label: Harden the earlier kernel crate
@@ -632,22 +695,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s13-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-13-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 16 — Fearless Concurrency; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s13-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: reference
-    label: Rayon documentation
+  - material_ref:
+      route_id: route-job-rust-s13-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-13-03-rayon-documentation
-    locator: Parallel iterators and thread-pool contracts; "rayon - Rust"
-    url: https://docs.rs/rayon/latest/rayon/
     scope_triage: required-now
-    source_id: source-rayon-documentation
     route_id: route-job-rust-s13-r03
   - kind: practise
     label: Parallelize a measured batch transform
@@ -682,23 +751,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s14-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-14-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Chapter 17 — Async and Await; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s14-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: reference
-    label: Tokio tutorial
+  - material_ref:
+      route_id: route-job-rust-s14-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-14-03-tokio-tutorial
-    locator: Tasks, I/O, spawning, shared state, and channels; "Tutorial | Tokio - An asynchronous Rust
-      runtime"
-    url: https://tokio.rs/tokio/tutorial
     scope_triage: helpful-now
-    source_id: source-tokio-tutorial
     route_id: route-job-rust-s14-r03
   - kind: practise
     label: Build a cancellable async fetch-and-transform lab
@@ -732,29 +806,38 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: reference
-    label: thiserror documentation
+  - material_ref:
+      route_id: route-job-rust-s15-r02
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-15-02-thiserror-documentation
-    locator: Typed library errors; "thiserror - Rust"
-    url: https://docs.rs/thiserror/latest/thiserror/
     scope_triage: required-now
-    source_id: source-thiserror-documentation
     route_id: route-job-rust-s15-r02
-  - kind: reference
-    label: anyhow documentation
+  - material_ref:
+      route_id: route-job-rust-s15-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-15-03-anyhow-documentation
-    locator: Application-level context and propagation; "anyhow - Rust"
-    url: https://docs.rs/anyhow/latest/anyhow/
     scope_triage: required-now
-    source_id: source-anyhow-documentation
     route_id: route-job-rust-s15-r03
-  - kind: reference
-    label: Serde documentation
+  - material_ref:
+      route_id: route-job-rust-s15-r04
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-15-04-serde-documentation
-    locator: Serialization data model and derives; "Overview · Serde"
-    url: https://serde.rs/
     scope_triage: required-now
-    source_id: source-serde-documentation
     route_id: route-job-rust-s15-r04
   - kind: practise
     label: Build a versioned configuration and error boundary
@@ -790,22 +873,27 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: PyO3 user guide
+  - material_ref:
+      route_id: route-job-rust-s16-r02
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: read
     id: resource-rust-16-02-pyo3-user-guide
-    locator: Python modules, functions, types, errors, GIL, and free-threading notes; "Introduction -
-      PyO3 user guide"
-    url: https://pyo3.rs/
     scope_triage: required-now
-    source_id: source-pyo3-guide
     route_id: route-job-rust-s16-r02
-  - kind: read
-    label: maturin guide
+  - material_ref:
+      route_id: route-job-rust-s16-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: read
     id: resource-rust-16-03-maturin-guide
-    locator: Project layout, build, develop, and wheel workflow; "Introduction - Maturin User Guide"
-    url: https://www.maturin.rs/
     scope_triage: required-now
-    source_id: source-maturin-guide
     route_id: route-job-rust-s16-r03
   - kind: practise
     label: Create a toy Python-to-Rust extension
@@ -840,21 +928,27 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: reference
-    label: Rust ndarray documentation
+  - material_ref:
+      route_id: route-job-rust-s17-r02
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-17-02-rust-ndarray-documentation
-    locator: Owned arrays, views, shapes, strides, and parallel features; "ndarray - Rust"
-    url: https://docs.rs/ndarray/latest/ndarray/
     scope_triage: required-now
-    source_id: source-ndarray-documentation
     route_id: route-job-rust-s17-r02
-  - kind: reference
-    label: rust-numpy documentation
+  - material_ref:
+      route_id: route-job-rust-s17-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-17-03-rust-numpy-documentation
-    locator: PyO3 bindings for NumPy arrays and ownership rules; "numpy - Rust"
-    url: https://docs.rs/numpy/latest/numpy/
     scope_triage: required-now
-    source_id: source-rust-numpy-documentation
     route_id: route-job-rust-s17-r03
   - kind: practise
     label: Implement and benchmark a checked CSR kernel
@@ -893,23 +987,28 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: read
-    label: The Rust Programming Language
+  - material_ref:
+      route_id: route-job-rust-s18-r02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - url
+      - vault_path
+    kind: read
     id: resource-rust-18-02-the-rust-programming-language
-    source_id: source-rust-book
-    locator: Revisit the chapters connected to recorded misses; The-Rust-Programming-Language_print.html
-    url: https://doc.rust-lang.org/book/
     scope_triage: required-now
     route_id: route-job-rust-s18-r02
-    vault_path: material://source-rust-book/The-Rust-Programming-Language_print.html
-  - kind: read
-    label: PyO3 examples repository
+  - material_ref:
+      route_id: route-job-rust-s18-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: read
     id: resource-rust-18-03-pyo3-examples-repository
-    locator: Small reference integrations; read only after the baseline works; "pyo3/examples at main
-      · PyO3/pyo3 · GitHub"
-    url: https://github.com/PyO3/pyo3/tree/main/examples
     scope_triage: helpful-now
-    source_id: source-pyo3-guide
     route_id: route-job-rust-s18-r03
   - kind: practise
     label: Build the complete independent extension capstone
@@ -944,21 +1043,27 @@ stages:
     locator: The matching phase and step in the canonical Rust roadmap
     vault_path: knowledge/notes/programming/note-rust-learning-plan.md
     scope_triage: required-now
-  - kind: reference
-    label: The Rustonomicon
+  - material_ref:
+      route_id: route-job-rust-s19-r02
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-19-02-the-rustonomicon
-    locator: Unsafe Rust contracts and undefined behavior; "Introduction - The Rustonomicon"
-    url: https://doc.rust-lang.org/nomicon/
     scope_triage: deferred
-    source_id: source-rustonomicon
     route_id: route-job-rust-s19-r02
-  - kind: reference
-    label: The Rust Reference — macros
+  - material_ref:
+      route_id: route-job-rust-s19-r03
+      inherit:
+      - label
+      - locator
+      - url
+      - source_id
+    kind: reference
     id: resource-rust-19-03-the-rust-reference-macros
-    locator: Declarative and procedural macro semantics; "Macros - The Rust Reference"
-    url: https://doc.rust-lang.org/reference/macros.html
     scope_triage: deferred
-    source_id: source-rust-reference
     route_id: route-job-rust-s19-r03
   - kind: practise
     label: Run one need-driven advanced spike

@@ -28,16 +28,17 @@ stages:
   - concept-dataframe-semantics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-schema-missing-types-ccb6b1760c
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-02-01-required-core-python-polars-the-defini
-    locator: Ch 4 §Data Types pp. 105-109 and §Data Type Conversion pp. 117-120; Ch 6 §Parsing Missing
-      Values Correctly pp. 149-151
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: 'The book''s own treatment of the two questions this stage asks: what types exist, and what
-      the reader does with text.'
     angle_detail: 'pp. 149-151 is the section to read closely — it is the book''s account of exactly the
       ''NA'' divergence in Part B, from the Polars side, and it explains why the library declines to keep
       a default list of missing strings. pp. 117-120 on conversion is the bridge into the next stage.
@@ -133,14 +134,17 @@ stages:
     angle_detail: 'Worth reading now even though nothing in this stage needs it: it shows a scan over
       many files being narrowed by a predicate before any file is read, which is the clearest single demonstration
       of what the lazy API is for. Session 8 returns to it with the streaming engine.'
-  - kind: read
-    label: 03.01-Introducing-Pandas-Objects.ipynb
+  - material_ref:
+      route_id: route-g8-polars-schema-missing-types-4411a2239b
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-02-02-local-material-03-01-introducing-panda
-    source_id: source-pydata-handbook
     locator: §'Data Indexing and Selection' dtype notes only
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.01-Introducing-Pandas-Objects.ipynb
     scope_triage: reference-only
-    angle: pandas dtype vocabulary for the Part B table; not an authority on 3.0 behaviour.
     angle_detail: 'Pre-3.0 notebook: its string columns are `object` where yours are `str`, and its missing-value
       discussion predates the nullable dtypes. Use it to recognise names, then verify in 3.0.2.'
     route_id: route-g8-polars-schema-missing-types-4411a2239b
@@ -193,14 +197,17 @@ stages:
       That is a deliberate position — a value that does not fit is treated as missing — and it is the
       reason Polars'' answer is never pandas'' 44. Whether Stratum adopts it is the policy decision in
       Part C.'
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-schema-missing-types-89fa691527
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-07-01-required-core-polars-guide-dtypes
-    locator: Ch 4 §Data Types pp. 105-109 and §Data Type Conversion pp. 117-120
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The type lattice as the book presents it, which is what the supertype rule is computed over.
     angle_detail: Read pp. 105-109 for the enumerated types, then predict the Task A1 table from the lattice
       before running it. The Int64/UInt64 row is the one the lattice explains and intuition does not —
       you can see from the type list that there is nothing above them to widen into.
@@ -353,14 +360,17 @@ stages:
         and the missing-value model'': the row narrows the route to this stage''s purpose. This relation
         review asserts no new source observation or learner achievement.'
       fingerprint: sha256:1cc03887f2548f124213757555e728cde308c2048c055441f057f93a8b946639
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-schema-missing-types-622630a60e
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-05-01-required-core-python-polars-the-defini
-    locator: Ch 4 §Missing Values pp. 112-116; Ch 8 §Operations for Missing or Infinite Values pp. 219-221
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: 'The book''s two passes at missing data: the representation, then the operations over it.'
     angle_detail: pp. 112-116 is the model — validity bitmap, null versus NaN, why they are orthogonal.
       pp. 219-221 is the verb list, and reading them together is what makes `fill_null` and `fill_nan`
       stop looking like duplicated API. Read before Part A, not after.
@@ -430,15 +440,17 @@ stages:
       does Kleene logic, so ''pandas has two-valued logic'' is false as a general claim. It is true of
       the NumPy-backed default path, which is what a captured frame usually is. Record which path you
       are targeting.'
-  - kind: read
-    label: 03.04-Missing-Values.ipynb
+  - material_ref:
+      route_id: route-g8-polars-schema-missing-types-fe34f782fa
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-05-02-local-material-03-04-missing-values-ip
-    source_id: source-pydata-handbook
     locator: §'Trade-Offs in Missing Data Conventions' and §'Missing Data in Pandas'
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.04-Missing-Values.ipynb
     scope_triage: reference-only
-    angle: The clearest explanation of WHY pandas uses NaN as a sentinel, which is the decision Polars
-      declined.
     angle_detail: 'Worth reading once for the trade-off discussion: sentinel versus mask, and what each
       costs. It is pre-3.0 so its account of pandas'' options is dated, but the trade-off it describes
       is exactly the fork the two libraries took, and understanding the fork is what makes the divergences

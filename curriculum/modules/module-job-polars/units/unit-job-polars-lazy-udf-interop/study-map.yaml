@@ -125,15 +125,17 @@ stages:
       columns, process in chunks, use efficient dtypes — is a manual version of a pass from the optimizations
       page. That framing is more useful than the advice itself, and it is the honest form of the lazy-versus-eager
       argument.'
-  - kind: read
-    label: 03.12-Performance-Eval-and-Query.ipynb
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-09400a5e74
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-12-02-local-material-03-12-performance-eval
-    source_id: source-pydata-handbook
     locator: §'pandas.eval() Function' and §'DataFrame.query() Method' - and the discussion of temporaries
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.12-Performance-Eval-and-Query.ipynb
     scope_triage: reference-only
-    angle: pandas' own account of why compound expressions allocate, which is the problem a planner solves
-      differently.
     angle_detail: 'Read for the temporaries argument: it explains that `df.a + df.b + df.c` builds intermediates,
       and that `eval` avoids some of them. That is a real optimization and a *different kind* from a query
       plan — it cannot reorder, prune columns or defer. Task B2 asks you to state that distinction, and
@@ -152,48 +154,54 @@ stages:
       not tell you and the sheet does: which passes are easy to make visible in a small query, and that
       the runtime flag surface (QueryOptFlags) is finer-grained than this list — there are separate flags
       for common subexpression and common subplan elimination where the page names one.'
-  - id: resource-polars-s8a-birdseye
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-f473bc1348
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    id: resource-polars-s8a-birdseye
     kind: read
-    label: A bird's eye view of Polars - planning, optimizing, execution
     locator: pola.rs/posts/polars_birds_eye_view - the Query / Query Optimization / Query Execution sections
-    url: https://pola.rs/posts/polars_birds_eye_view
-    angle: Names the internal structures - LogicalPlan, Expr, PhysicalPlan, compute kernels - that make
-      explain() output readable.
     angle_detail: 'The vocabulary is the payload: once you know that the plan is a LogicalPlan describing
       intent and that a PhysicalPlan is chosen from it, the two `explain()` outputs stop being decorative.
       Two limits: it is a January 2024 post so specific algorithm choices may have moved, and it explicitly
       declines to cover the execution model in depth. It is also the closest published analogue to Stratum''s
       own logical/physical split, which makes it useful for Part C''s diagram as well as for reading plans.'
     scope_triage: deferred
-    source_id: source-polars-birds-eye-view
     route_id: route-g8-polars-lazy-udf-interop-f473bc1348
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-9d29fb72ba
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-12-01-required-core-python-polars-the-defini
-    locator: Ch 18 §Query Optimization pp. 545-550, §Checking Your Expressions pp. 551-555, §Profiling
-      Polars pp. 556-558
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: deferred
-    source_id: source-polars-definitive-guide
-    angle: The book's internals chapter, and these eleven pages are the closest thing to a written explanation
-      of this stage.
     angle_detail: 'pp. 545-550 covers the optimizer from the inside, pp. 551-555 the meta namespace for
       inspecting expressions, and pp. 556-558 profiling. Read the profiling pages before Task A3 so you
       know what the returned frame means. Early-release caveat matters here more than usual: the optimizer
       is the fastest-moving part of the library, so treat the pass list in the book as indicative and
       the routed optimizations page as authoritative.'
     route_id: route-g8-polars-lazy-udf-interop-9d29fb72ba
-  - id: resource-polars-s8a-expr-talk
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-08e3ff3f3d
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    id: resource-polars-s8a-expr-talk
     kind: watch
-    label: Ritchie Vink - 'Polars and a peek into the expression engine' (PyData Amsterdam 2023)
     locator: pola.rs/posts/talk-pydata-amsterdam-2023 - full talk
-    url: https://pola.rs/posts/talk-pydata-amsterdam-2023
-    angle: The author explaining why the expression design makes these optimizations possible at all.
     angle_detail: 'Watch after Task A1, not before. Having seen CSE hoist a subtree in your own plan,
       the talk''s argument about expressions being data rather than calls lands as an explanation rather
       than a claim. 2023 talk: treat any specific API shown as historical and the reasoning as current.'
     scope_triage: deferred
-    source_id: source-polars-expression-engine-talk
     route_id: route-g8-polars-lazy-udf-interop-08e3ff3f3d
   - id: resource-polars-15-lazy-plans-and-optimizer-literacy-migrated-guide
     kind: reference
@@ -243,15 +251,17 @@ stages:
       is the one that matters: the engine cannot see inside them. Read that as the optimizer argument
       rather than the speed argument — Task A4 measures it — because the speed argument alone would suggest
       a fast UDF is fine, and the optimizer argument says otherwise.'
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-425cadf453
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-13-01-required-core-python-polars-the-defini
-    locator: Ch 17 §Applying a Function to Elements pp. 504-506, to Series pp. 507-508, to Groups pp.
-      508-510, to an Expression pp. 511-512
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The book organises UDFs by granularity, which is exactly the rung ladder this stage builds.
     angle_detail: Four sections, four granularities, in the order the sheet uses them. Read pp. 508-510
       on group application carefully and then ask whether the example needs a UDF at all — most grouped
       applies are `over()` windows, which is Task B1 case 5. Early-release edition; confirm the callable
@@ -320,15 +330,17 @@ stages:
       elementwise) while Polars' is by *what is passed in* (column, batch, element, row). Because the
       two taxonomies cut the space differently, a per-method translation table is the wrong shape — classify
       by operation, which is Part C.
-  - kind: read
-    label: 03.12-Performance-Eval-and-Query.ipynb
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-88f71f28ed
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-13-02-local-material-03-12-performance-eval
-    source_id: source-pydata-handbook
     locator: §'When to Use These Functions' - the frame-size discussion
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.12-Performance-Eval-and-Query.ipynb
     scope_triage: reference-only
-    angle: pandas' own guidance on when its optimizations stop being worth it, which is a template for
-      your ledger.
     angle_detail: 'The useful part is the framing: the answer is a frame size, not a rule. Your elimination
       ledger should reach the same shape — below some size, the UDF is fine and the rewrite is not worth
       the risk of changing semantics. Pre-3.0 numbers; take the method, not the thresholds.'
@@ -433,28 +445,32 @@ stages:
       representation that survives a Polars round trip intact. Read this before deciding what your backend
       boundary should emit — the default is faster to type and loses information, and that trade should
       be made deliberately.'
-  - kind: read
-    label: Required core — python-polars-the-definitive-guide.pdf
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-a8563963b8
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-14-01-required-core-python-polars-the-defini
-    locator: Ch 18 §Arrow pp. 539-541, §The String Data Type in Memory pp. 543-544, §ChunkedArrays in
-      Series pp. 544-545
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: The book's account of the physical layout, which is what makes conversion cost predictable
-      per column.
     angle_detail: 'Six pages, and they answer the stage''s central question directly: what is actually
       in memory, and what does a conversion have to build. pp. 543-544 on the string layout explains why
       Polars uses large_string, and pp. 544-545 on ChunkedArrays is the mechanism behind the chunk-survival
       result in Task A2.'
     route_id: route-g8-polars-lazy-udf-interop-a8563963b8
-  - id: resource-polars-s8c-cookbook-interop
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-834d0cbbca
+      inherit:
+      - label
+      - locator
+      - url
+      - angle
+      - source_id
+    id: resource-polars-s8c-cookbook-interop
     kind: practise
-    label: Polars Cookbook Ch 10 - Interoperability With Other Python Libraries (runnable notebook)
-    locator: github.com/PacktPublishing/Polars-Cookbook - Chapter10/ch10.ipynb, with data/
-    url: https://github.com/PacktPublishing/Polars-Cookbook
-    angle: A current 1.x treatment of exactly this stage's subject, runnable, from a book written after
-      the API settled.
     angle_detail: Yuki Kakegawa's Polars Cookbook (Packt), foreword by Marco Gorelli of the Polars core
       team, targets Polars 1.x — so unlike this module's Definitive Guide PDF, which is an early-release
       edition, its interop chapter is contemporary with your pinned 1.36.0. The repository is MIT-licensed
@@ -464,7 +480,6 @@ stages:
       published contents; the recipe-level detail is not, so check the notebook on first open rather than
       trusting a mapping.
     scope_triage: helpful-now
-    source_id: source-polars-cookbook-code
     route_id: route-g8-polars-lazy-udf-interop-834d0cbbca
   - kind: practise
     label: Find three conversion sites in the read-only Stratum checkout
@@ -485,15 +500,17 @@ stages:
     angle: The mapping table between the two type systems.
     angle_detail: Reference rather than reading. Its use here is checking your Task A1 answers, particularly
       the nested types, where the Polars name and the Arrow name diverge most.
-  - kind: read
-    label: Local material — 03.01-Introducing-Pandas-Objects.ipynb
+  - material_ref:
+      route_id: route-g8-polars-lazy-udf-interop-c765de6afc
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-14-02-local-material-03-01-introducing-panda
-    source_id: source-pydata-handbook
     locator: §'Pandas Objects' - the NumPy-array-plus-index model
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.01-Introducing-Pandas-Objects.ipynb
     scope_triage: reference-only
-    angle: The representation the default to_pandas() has to construct, which is why it is the slowest
-      of the four.
     angle_detail: 'Useful for one sentence: a pandas frame is NumPy arrays plus an index, so converting
       Arrow buffers into it is genuine construction rather than a handover. That is the explanation Task
       A3 asks for. Pre-3.0 notebook, and pandas 3.0''s Arrow-backed options change the picture — which

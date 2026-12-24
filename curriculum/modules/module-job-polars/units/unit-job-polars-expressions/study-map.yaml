@@ -169,16 +169,18 @@ stages:
       it is a *promise*, so a translator may rely on it rather than on observed behaviour. Note what it
       does not promise: nothing about an entry that overwrites a name, which is Task 1 case 5 and the
       case that produces a silent wrong answer.'
-  - kind: read
-    label: 03.03-Operations-in-Pandas.ipynb
+  - material_ref:
+      route_id: route-g8-polars-expressions-8d8f59fb62
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-04-02-local-material-03-03-operations-in-pan
-    source_id: source-pydata-handbook
     locator: §'Index alignment in DataFrame' and §'Operations between DataFrame and Series' (notebook
       03.03)
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.03-Operations-in-Pandas.ipynb
     scope_triage: reference-only
-    angle: Shows pandas doing alignment inside ordinary arithmetic - the behaviour Polars has no analogue
-      for.
     angle_detail: 'Read the two named sections only, and read them as a source of differences sheet cases
       rather than as instruction: every alignment example there is a Session 1 Task 3 case with different
       numbers. Pre-3.0 notebook, so its dtypes and its `object` string columns describe a different library
@@ -205,18 +207,21 @@ stages:
       stage exercise sheet, which is where new work should go.
     scope_triage: deferred
     vault_path: curriculum/modules/module-job-polars/units/unit-job-polars-pandas-fluency/stages/stage-polars-05-expressions-and-column-creation/notes.md
-  - kind: watch
-    label: Ritchie Vink - 'Polars and a peek into the expression engine' (PyData Amsterdam 2023)
+  - material_ref:
+      route_id: route-g8-polars-expressions-f3258b5d09
+      inherit:
+      - label
+      - url
+      - angle
+      - source_id
+    kind: watch
     locator: pola.rs/posts/talk-pydata-amsterdam-2023 - full talk
-    url: https://pola.rs/posts/talk-pydata-amsterdam-2023
-    angle: The library's author explaining why expressions are the design, from the inside.
     angle_detail: Watch it after the Polars-first drills, not before. The drills give you the experience
       of expressions being values you can store, reuse and build programmatically; the talk explains what
       that buys the engine — which is the direction that makes the idea stick. It is a 2023 talk, so treat
       any specific API shown as historical and the reasoning as current.
     scope_triage: deferred
     id: resource-polars-05-expr-engine-talk
-    source_id: source-polars-expression-engine-talk
     route_id: route-g8-polars-expressions-f3258b5d09
   attachments:
   - path: curriculum/modules/module-job-polars/units/unit-job-polars-expressions/stages/stage-polars-05-expressions-and-column-creation/attachments/s2a-exercises.md
@@ -257,18 +262,20 @@ stages:
   - concept-projection-family
   scope_triage: required-now
   resources:
-  - id: resource-polars-expression-expansion
+  - material_ref:
+      route_id: route-g8-polars-expressions-11fd2ab1a3
+      inherit:
+      - label
+      - locator
+      - angle
+      - url
+      - source_id
+    id: resource-polars-expression-expansion
     kind: read
-    label: Polars expression expansion
-    locator: §'Selectors' and §'Debugging selectors' - specifically the operator-ambiguity warning
-    angle: The only source that states the operator overloading explicitly, and it is the stage's central
-      hazard.
     angle_detail: 'Read the debugging section first, not last: it introduces `cs.expand_selector` as the
       way to see what a selector resolves to, which is the tool every task here uses. The ambiguity note
       is short and easy to skim past — the sheet turns it into an executed result so it cannot be skimmed.'
     scope_triage: required-now
-    url: https://docs.pola.rs/user-guide/expressions/expression-expansion/
-    source_id: source-polars-docs
     route_id: route-g8-polars-expressions-11fd2ab1a3
   - material_ref:
       route_id: route-polars-definitive-guide-s02
@@ -372,19 +379,21 @@ stages:
   - concept-dataframe-semantics
   scope_triage: required-now
   resources:
-  - id: resource-polars-folds
+  - material_ref:
+      route_id: route-g8-polars-expressions-f588f5d50d
+      inherit:
+      - label
+      - locator
+      - angle
+      - url
+      - source_id
+    id: resource-polars-folds
     kind: read
-    label: Polars folds
-    locator: §'Basic example', §'Conditional fold', and the accumulator/initial-value discussion
-    angle: Explains the accumulator, which is where the fold's output dtype comes from - the stage's quietest
-      trap.
     angle_detail: 'The page shows folds working and does not dwell on the seed''s type. Read it holding
       one question: over two Int64 columns, what dtype does `pl.fold(0, ...)` produce? The answer is not
       Int64, and a translation that seeds with a bare literal silently narrows every horizontal sum it
       emits.'
     scope_triage: required-now
-    url: https://docs.pola.rs/user-guide/expressions/folds/
-    source_id: source-polars-docs
     route_id: route-g8-polars-expressions-f588f5d50d
   - material_ref:
       route_id: route-polars-definitive-guide-s02
@@ -445,17 +454,20 @@ stages:
       different row counts for `how='any'`. Decide which semantics `dropna` has at the boundary and record
       it; `how='all'` agrees either way and will hide the choice.
     scope_triage: required-now
-  - id: resource-polars-when
+  - material_ref:
+      route_id: route-g8-polars-expressions-cc6119fe4c
+      inherit:
+      - label
+      - angle
+      - url
+      - source_id
+    id: resource-polars-when
     kind: read
-    label: polars.when
     locator: Branch validity, expression inputs, literals, and chained when/then/otherwise
-    angle: The API reference for the conditional, read for what it does not say about branch typing.
     angle_detail: It documents the chaining and the literal handling. The two behaviours you need — that
       an unselected branch is still evaluated for validity, and that branches of different types are unified
       to a supertype rather than rejected — are visible only by execution, which is Task 5.
     scope_triage: reference-only
-    url: https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.when.html
-    source_id: source-polars-docs
     route_id: route-g8-polars-expressions-cc6119fe4c
   working_note: curriculum/modules/module-job-polars/units/unit-job-polars-expressions/stages/stage-polars-expr-horizontal-conditional/notes.md
   attachments:

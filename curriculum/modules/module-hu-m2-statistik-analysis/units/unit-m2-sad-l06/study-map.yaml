@@ -27,8 +27,13 @@ stages:
   - concept-random-variable
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 5-8,18-19
     angle: Separates an outcome from the numerical function applied to it.
     angle_detail: Read physical PDF pages 5-8,18-19. The three-dice example maps 216 ordered outcomes
@@ -36,8 +41,6 @@ stages:
       not an undefined probability. A CDF is defined for every real x, including values outside the support.
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -78,8 +81,13 @@ stages:
   - concept-random-variable
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 9-23
     angle: Relates PMF jumps and density integrals through the same CDF.
     angle_detail: Read physical PDF pages 9-23. Use F(x)=P(X≤x), including equality for discrete variables.
@@ -91,8 +99,6 @@ stages:
       need not be continuous for point probabilities to vanish.
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -157,8 +163,13 @@ stages:
   - concept-random-variable
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 28-31,38
     angle: Computes moments of a function directly from the original distribution.
     angle_detail: Read physical PDF pages 28-31,38. Page 28 states the LOTUS formula (unnamed on the slide).
@@ -169,8 +180,6 @@ stages:
       use Blatt 3 Aufgabe 1(c).
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -236,8 +245,13 @@ stages:
   - concept-expected-value
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 24,26-32
     angle: Proves linearity by summing the joint probabilities, without assuming independence.
     angle_detail: Read physical PDF pages 24,26-32. Page 24 defines independence (factorization); p. 32's
@@ -247,8 +261,6 @@ stages:
       stage.
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -314,8 +326,13 @@ stages:
   - concept-variance
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 34-42
     angle: Derives the second-moment identity and squared affine scaling.
     angle_detail: Read physical PDF pages 34-42. Pages 36 and 39 derive Var(X)=E[X²]-E[X]² and Var(aX+b)=a²Var(X).
@@ -325,8 +342,6 @@ stages:
       normalizes correctly. Covariance and the general sum rule are supplied by Blitzstein and MIT below.
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -395,8 +410,13 @@ stages:
   - concept-variance
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 52-56
     angle: Treats the average as a new random variable and exposes IID as a modeling assumption.
     angle_detail: Read physical PDF pages 52-56. The repeated ten-dice experiment distinguishes each Xi
@@ -405,8 +425,6 @@ stages:
       332–333 make those steps explicit.
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization
@@ -459,8 +477,13 @@ stages:
   - concept-law-of-large-numbers
   scope_triage: required-now
   resources:
-  - kind: read
-    label: Current L06 random-variables deck
+  - material_ref:
+      route_id: route-a2e6fc0559d93d22efbe732a
+      inherit:
+      - label
+      - source_id
+      - vault_path
+    kind: read
     locator: lecture-slides/06_random_variables.pdf, PDF pp. 44-50,57-60
     angle: Derives a finite-variance probability bound and then convergence in probability.
     angle_detail: 'Read physical PDF pages 44-50,57-60. Use c>0 and finite variance: P(|X-μ|≥c)≤min(1,σ²/c²).
@@ -470,8 +493,6 @@ stages:
       Glivenko–Cantelli theorem.'
     scope_triage: required-now
     route_id: route-a2e6fc0559d93d22efbe732a
-    source_id: source-sad-ss26-lectures
-    vault_path: material://source-sad-ss26-lectures/lecture-slides/06_random_variables.pdf
     angle_review:
       kind: refinement
       reviewed_by: Codex under Aram cleanup authorization

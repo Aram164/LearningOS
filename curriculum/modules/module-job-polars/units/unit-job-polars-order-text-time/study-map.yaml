@@ -27,14 +27,17 @@ stages:
   - concept-dataframe-semantics
   scope_triage: required-now
   resources:
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-order-text-time-9f9915862e
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-08-01-required-core-polars-guide-sorting
-    locator: Ch 11 §Sorting Rows pp. 313-319
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: Polars-first explanation and worked examples for this stage.
     angle_detail: Use Sorting, top-k, and the order guarantees of grouped operations to build the native
       Polars model for Ordering, sorting, and determinism; the book is an early-release edition, so confirm
       callable names and defaults against Polars 2.0.
@@ -252,14 +255,17 @@ stages:
     angle_detail: 'The comments are the lesson: find misses to -1 against null, and weekday starts at
       0 against 1. Read-only: never edit, add or run anything that writes inside Stratum.'
     scope_triage: required-now
-  - kind: read
-    label: 'Python Polars: The Definitive Guide'
+  - material_ref:
+      route_id: route-g8-polars-order-text-time-57cbdf6c5f
+      inherit:
+      - label
+      - locator
+      - vault_path
+      - source_id
+      - angle
+    kind: read
     id: resource-polars-06-01-required-core-python-polars-the-defini
-    locator: Ch 12 §String pp. 328-336 and §Temporal pp. 343-352
-    vault_path: material://source-polars-definitive-guide/python-polars-the-definitive-guide.pdf
     scope_triage: required-now
-    source_id: source-polars-definitive-guide
-    angle: Polars-first explanation and worked examples for this stage.
     angle_detail: Use Ch. 12 to build the native Polars model for Strings, datetimes, and namespace translation;
       the book is an early-release edition, so confirm callable names and defaults against Polars 2.0.
     route_id: route-g8-polars-order-text-time-57cbdf6c5f
@@ -323,26 +329,32 @@ stages:
     scope_triage: helpful-now
     angle: One row for each thing that surprised you in this stage.
     angle_detail: Your own words and the smallest example. This replaces the harness deposit.
-  - kind: read
-    label: 03.10-Working-With-Strings.ipynb
+  - material_ref:
+      route_id: route-g8-polars-order-text-time-dc1c637e52
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-06-02-local-material-03-10-working-with-stri
-    source_id: source-pydata-handbook
     locator: Pandas strings and time notebooks
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.10-Working-With-Strings.ipynb
     scope_triage: reference-only
-    angle: Historical pandas examples to turn into an explicit compatibility contract.
     angle_detail: Use Pandas strings and time notebooks to identify pandas behavior relevant to Strings,
       datetimes, and namespace translation. The notebook predates pandas 3.0.2, so it generates test questions
       rather than serving as semantic authority.
     route_id: route-g8-polars-order-text-time-dc1c637e52
-  - kind: read
-    label: 03.11-Working-with-Time-Series.ipynb
+  - material_ref:
+      route_id: route-g8-polars-order-text-time-e37edaf3c0
+      inherit:
+      - label
+      - source_id
+      - vault_path
+      - angle
+    kind: read
     id: resource-polars-06-03-local-material-03-11-working-with-time
-    source_id: source-pydata-handbook
     locator: Pandas strings and time notebooks
-    vault_path: material://source-pydata-handbook/PythonDataScienceHandbook/notebooks/03.11-Working-with-Time-Series.ipynb
     scope_triage: reference-only
-    angle: Historical pandas examples to turn into an explicit compatibility contract.
     angle_detail: Use Pandas strings and time notebooks to identify pandas behavior relevant to Strings,
       datetimes, and namespace translation. The notebook predates pandas 3.0.2, so it generates test questions
       rather than serving as semantic authority.

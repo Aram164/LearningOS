@@ -29,44 +29,42 @@ stages:
     locator: '## Step 1 — Baseline: syntax & core mechanics'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-01-01
-  - kind: read
-    label: 'Book: Automate the Boring Stuff — dip back in for any syntax hole.'
+  - material_ref:
+      route_id: route-python-roadmap-01-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-01-02
-    source_id: source-automate-boring-stuff
     route_id: route-python-roadmap-01-02
-    locator: '"Automate the Boring Stuff — Python basics, flow control and functions"; Sweigart_Automate-the-Boring-Stuff.pdf,
-      PDF pp. 37-106'
-    angle: 'Automate the Boring Stuff — Python basics, flow control and functions — contributes the assigned
-      explanation for Step 1 — Baseline: syntax & core mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Book: Automate the Boring Stuff
-      — dip back in for any syntax hole. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-    vault_path: material://source-automate-boring-stuff/Sweigart_Automate-the-Boring-Stuff.pdf
-  - kind: reference
-    label: 'Reference: Official Python Tutorial ch. 3–5 — skim; small revelations hide here.'
-    url: https://docs.python.org/3/tutorial/
+  - material_ref:
+      route_id: route-python-roadmap-01-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-01-03
-    source_id: source-python-docs
     route_id: route-python-roadmap-01-03
-    locator: '"The Python Tutorial — Python 3.15.2 documentation"'
-    angle: 'The Python Tutorial — Python 3.15.2 documentation — contributes the assigned explanation for
-      Step 1 — Baseline: syntax & core mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Reference: Official Python Tutorial
-      ch. 3–5 — skim; small revelations hide here. Other sources supply the remainder of the stage; no
-      new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Bridge: Beyond the Basic Stuff with Python (Sweigart, free online) — ch. 4 (common Python
-      gotchas) is a 30-min pass worth doing once.'
-    url: https://inventwithpython.com/beyond/
+  - material_ref:
+      route_id: route-python-roadmap-01-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-01-04
-    source_id: source-beyond-basic-stuff-python
     route_id: route-python-roadmap-01-04
-    locator: '"Beyond the Basic Stuff with Python - Invent with Python"; Chapter 4 — Common Python Gotchas'
-    angle: 'Beyond the Basic Stuff with Python - Invent with Python — contributes the assigned explanation
-      for Step 1 — Baseline: syntax & core mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Bridge: Beyond the Basic Stuff with
-      Python (Sweigart, free online) — ch. 4 (common Python gotchas) is a 30-min pass worth doing once.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   working_note: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/stages/stage-python-step-01-baseline-syntax-and-core-mechanics/notes.md
   attachments: []
   source_feedback: []
@@ -90,72 +88,66 @@ stages:
     locator: '## Step 2 — Names, objects, references, mutability'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-02-01
-  - kind: read
-    label: 'Core: FP Ch 6 — PY.02 ✅. Re-read §"Identity, Equality, Aliases" + §"Function Parameters as
-      References."'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-02-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-02-02
     route_id: route-python-roadmap-02-02
-    locator: '"Chapter 6. Object References, Mutability, and Recycling"; fluent-python.pdf, PDF pp. 231-260'
-    angle: Chapter 6. Object References, Mutability, and Recycling — contributes the assigned explanation
-      for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 6 — PY.02 ✅. Re-read
-      §"Identity, Equality, Aliases" + §"Function Parameters as References." Other sources supply the
-      remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Core: Ned Batchelder — Facts and myths about Python names and values ⭐ (~40 min), or the PyCon
-      talk.'
-    source_id: source-batchelder-names
-    url: https://nedbatchelder.com/text/names.html
+  - material_ref:
+      route_id: route-python-roadmap-02-03
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-02-03
     route_id: route-python-roadmap-02-03
-    locator: '"Facts and myths about Python names and values | Ned Batchelder"'
-    angle: Facts and myths about Python names and values | Ned Batchelder — contributes the assigned explanation
-      for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Core: Ned Batchelder — Facts and
-      myths about Python names and values ⭐ (~40 min), or the PyCon talk. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Tool: Python Tutor — visualize every snippet you don''t trust.'
-    source_id: source-python-tutor
-    url: https://pythontutor.com
+  - material_ref:
+      route_id: route-python-roadmap-02-04
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-02-04
     route_id: route-python-roadmap-02-04
-    locator: '"Python Tutor - Python Online Compiler with Visual Debugger"'
-    angle: Python Tutor - Python Online Compiler with Visual Debugger — contributes the assigned explanation
-      for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Tool: Python Tutor — visualize every
-      snippet you don''t trust. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-  - kind: reference
-    label: 'Reference: `is` vs `==`, `copy.copy` vs `copy.deepcopy` (copy module docs).'
-    url: https://docs.python.org/3/library/copy.html
+  - material_ref:
+      route_id: route-python-roadmap-02-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-02-05
-    source_id: source-python-docs
     route_id: route-python-roadmap-02-05
-    locator: '"copy — Shallow and deep copy operations — Python 3.15.2 documentation"'
-    angle: copy — Shallow and deep copy operations — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Reference: `is` vs `==`, `copy.copy`
-      vs `copy.deepcopy` (copy module docs). Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Going deeper: `sys.getrefcount(obj)` — see CPython''s reference count live; `id(obj)` — the
-      memory address, which is what `is` compares. weakref module — references that don''t prevent garbage
-      collection; important for cache / buffer pool patterns like Stratum''s `BufferPool`.'
-    url: https://docs.python.org/3/library/weakref.html
+  - material_ref:
+      route_id: route-python-roadmap-02-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-02-06
-    source_id: source-python-docs
     route_id: route-python-roadmap-02-06
-    locator: '"weakref — Weak references — Python 3.15.2 documentation"'
-    angle: weakref — Weak references — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `sys.getrefcount(obj)`
-      — see CPython''s reference count live; `id(obj)` — the memory address, which is what `is` compares.
-      weakref module — references that don''t prevent garbage collection; important for cache / buffer
-      pool patterns like Stratum''s `BufferPool`. Other sources supply the remainder of the stage; no
-      new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Stratum anchor: `BufferPool.live_variable_map` holds `(size, data)` tuples keyed by `Op` objects.
       The `pin`/`unpin`/`remove` pattern is a manual reference-counting cache. Understanding object identity
@@ -188,31 +180,30 @@ stages:
     locator: '## Step 3 — Scope, namespaces, functions as objects'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-03-01
-  - kind: read
-    label: 'Core: Real Python — LEGB Rule — §LEGB + §functions.'
-    source_id: source-realpython-legb
-    url: https://realpython.com/python-scope-legb-rule/
+  - material_ref:
+      route_id: route-python-roadmap-03-02
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-03-02
     route_id: route-python-roadmap-03-02
-    locator: '"Python Scope and the LEGB Rule: Resolving Names in Your Code – Real Python"'
-    angle: 'Python Scope and the LEGB Rule: Resolving Names in Your Code – Real Python — contributes the
-      assigned explanation for Step 3 — Scope, namespaces, functions as objects.'
-    angle_detail: 'Retains the original assigned resource and action. Core: Real Python — LEGB Rule —
-      §LEGB + §functions. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: read
-    label: 'Core: FP Ch 7 (Functions as First-Class Objects) — PY.05 ⬜. Functions are objects with attributes;
-      `def` executes at runtime, not at parse time.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-03-03
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-03-03
     route_id: route-python-roadmap-03-03
-    locator: '"Chapter 7. Functions as First-Class Objects"; fluent-python.pdf, PDF pp. 261-282'
-    angle: Chapter 7. Functions as First-Class Objects — contributes the assigned explanation for Step
-      3 — Scope, namespaces, functions as objects.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 7 (Functions as First-Class
-      Objects) — PY.05 ⬜. Functions are objects with attributes; `def` executes at runtime, not at parse
-      time. Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
   - kind: reference
     label: 'Key fact: scope is decided at compile time per function — any assignment anywhere in a function
       body makes that name local for the entire function, even lines above the assignment.'
@@ -221,18 +212,18 @@ stages:
     label: 'Going deeper: `inspect.currentframe()`, `locals()`, `globals()` — expose the current scope
       as a live dict. Used in Stratum''s logging and debugging.'
     id: resource-python-roadmap-03-05
-  - kind: watch
-    label: 'Video: any Hettinger talk — watch how he passes functions as values without ceremony.'
+  - material_ref:
+      route_id: route-python-roadmap-03-06
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - url
+    kind: watch
     id: resource-python-roadmap-03-06
-    source_id: source-hettinger-idiomatic-python
     route_id: route-python-roadmap-03-06
-    locator: '"Transforming Code into Beautiful, Idiomatic Python" — function values and key functions'
-    angle: Transforming Code into Beautiful, Idiomatic Python - YouTube — contributes the assigned explanation
-      for Step 3 — Scope, namespaces, functions as objects.
-    angle_detail: 'Retains the original assigned resource and action. Video: any Hettinger talk — watch
-      how he passes functions as values without ceremony. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-    url: https://www.youtube.com/watch?v=OSGv2VnC0go
   - kind: reference
     label: 'Drills: Repair Plan Session 1 D3/D4; then write `make_counter()` returning a closure — first
       without `nonlocal` (watch it fail), then with.'
@@ -261,71 +252,66 @@ stages:
     locator: '## Step 4 — The data model & dunder methods'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-04-01
-  - kind: read
-    label: 'Core: FP Ch 1 (Data Model) — PY.01 ✅; FP Ch 11 (A Pythonic Object) — PY.07 ✅. Re-read Ch 11
-      §`__repr__`/`__str__`, §hashable objects, §`__format__`.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-04-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-04-02
     route_id: route-python-roadmap-04-02
-    locator: '"Chapter 1. The Python Data Model / Chapter 11. A Pythonic Object / Chapter 11. A Pythonic
-      Object"; fluent-python.pdf, PDF pp. 33-50, pp. 393-426, pp. 393-426'
-    angle: Chapter 1. The Python Data Model / Chapter 11. A Pythonic Object / Chapter 11. A Pythonic Object
-      — contributes the assigned explanation for Step 4 — The data model & dunder methods.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 1 (Data Model) — PY.01
-      ✅; FP Ch 11 (A Pythonic Object) — PY.07 ✅. Re-read Ch 11 §`__repr__`/`__str__`, §hashable objects,
-      §`__format__`. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: reference
-    label: 'Going further: FP Ch 16 (Operator Overloading) — when you need `+`/`==` on your own classes.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-04-03
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: reference
     id: resource-python-roadmap-04-03
     route_id: route-python-roadmap-04-03
-    locator: '"Chapter 16. Operator Overloading"; fluent-python.pdf, PDF pp. 591-622'
-    angle: Chapter 16. Operator Overloading — contributes the assigned explanation for Step 4 — The data
-      model & dunder methods.
-    angle_detail: 'Retains the original assigned resource and action. Going further: FP Ch 16 (Operator
-      Overloading) — when you need `+`/`==` on your own classes. Other sources supply the remainder of
-      the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: reference
-    label: 'Reference: Data model chapter of the language reference — the authoritative dunder list; bookmark,
-      don''t read linearly.'
-    url: https://docs.python.org/3/reference/datamodel.html
+  - material_ref:
+      route_id: route-python-roadmap-04-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-04-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-04-04
-    locator: '"3. Data model — Python 3.15.2 documentation"'
-    angle: 3. Data model — Python 3.15.2 documentation — contributes the assigned explanation for Step
-      4 — The data model & dunder methods.
-    angle_detail: 'Retains the original assigned resource and action. Reference: Data model chapter of
-      the language reference — the authoritative dunder list; bookmark, don''t read linearly. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: watch
-    label: 'Video: James Powell — "So you want to be a Python expert?" — first 25 min is the best live
-      demo of the data model''s logic.'
-    source_id: source-powell-python-expert
-    url: https://www.youtube.com/watch?v=cKPlPJyQrt4
+  - material_ref:
+      route_id: route-python-roadmap-04-05
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: watch
     id: resource-python-roadmap-04-05
     route_id: route-python-roadmap-04-05
-    locator: '"James Powell: So you want to be a Python expert? | PyData Seattle 2017 - YouTube"'
-    angle: 'James Powell: So you want to be a Python expert? | PyData Seattle 2017 - YouTube — contributes
-      the assigned explanation for Step 4 — The data model & dunder methods.'
-    angle_detail: 'Retains the original assigned resource and action. Video: James Powell — "So you want
-      to be a Python expert?" — first 25 min is the best live demo of the data model''s logic. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: practise
-    label: 'Code: FP example-code-2e `01-data-model/` (FrenchDeck, Vector) — retype FrenchDeck from memory.'
-    source_id: source-fluent-python-example-code
+  - material_ref:
+      route_id: route-python-roadmap-04-06
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - url
+    kind: practise
     id: resource-python-roadmap-04-06
     route_id: route-python-roadmap-04-06
-    locator: '"Fluent Python example-code-2e", 01-data-model/'
-    angle: 'GitHub - fluentpython/example-code-2e: Example code for Fluent Python, 2nd edition (O''Reilly
-      2022) · GitHub — contributes the assigned practice for Step 4 — The data model & dunder methods.'
-    angle_detail: 'Retains the original assigned resource and action. Code: FP example-code-2e `01-data-model/`
-      (FrenchDeck, Vector) — retype FrenchDeck from memory. Other sources supply the remainder of the
-      stage; no new quality or mastery judgment is asserted.'
-    url: https://github.com/fluentpython/example-code-2e
   - kind: reference
     label: 'Stratum anchor: `Op.__repr__`, `Op.__str__` in `_ops.py` are your live examples of well-crafted
       dunders on a class hierarchy; `PlaceHolder.__repr__` is the minimal case.'
@@ -352,70 +338,66 @@ stages:
     locator: '## Step 5 — Built-in containers & comprehensions'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-05-01
-  - kind: read
-    label: 'Core: FP Ch 2 (Sequences) — PY.03 ⬜ — slicing, unpacking, `sort` vs `sorted`, when lists are
-      wrong.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-05-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-05-02
     route_id: route-python-roadmap-05-02
-    locator: '"Chapter 2. An Array of Sequences"; fluent-python.pdf, PDF pp. 51-106'
-    angle: Chapter 2. An Array of Sequences — contributes the assigned explanation for Step 5 — Built-in
-      containers & comprehensions.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 2 (Sequences) — PY.03
-      ⬜ — slicing, unpacking, `sort` vs `sorted`, when lists are wrong. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Core: FP Ch 3 (Dicts and Sets) — PY.04 ⬜ — hashing, dict views, `setdefault`/`defaultdict`,
-      set algebra, dict ordering (insertion-order since 3.7).'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-05-03
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-05-03
     route_id: route-python-roadmap-05-03
-    locator: '"Chapter 3. Dictionaries and Sets"; fluent-python.pdf, PDF pp. 107-146'
-    angle: Chapter 3. Dictionaries and Sets — contributes the assigned explanation for Step 5 — Built-in
-      containers & comprehensions.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 3 (Dicts and Sets) —
-      PY.04 ⬜ — hashing, dict views, `setdefault`/`defaultdict`, set algebra, dict ordering (insertion-order
-      since 3.7). Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — List Comprehensions — incl. when not to use them.'
-    url: https://realpython.com/list-comprehension-python/
+  - material_ref:
+      route_id: route-python-roadmap-05-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-05-04
-    source_id: source-realpython-list-comprehension-python
     route_id: route-python-roadmap-05-04
-    locator: '"Python List Comprehension: Tutorial With Examples – Real Python"'
-    angle: 'Python List Comprehension: Tutorial With Examples – Real Python — contributes the assigned
-      explanation for Step 5 — Built-in containers & comprehensions.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — List Comprehensions
-      — incl. when not to use them. Other sources supply the remainder of the stage; no new quality or
-      mastery judgment is asserted.'
-  - kind: reference
-    label: 'Reference: Sorting HOWTO — `key=` functions; the idiom that replaces C++ comparators.'
-    url: https://docs.python.org/3/howto/sorting.html
+  - material_ref:
+      route_id: route-python-roadmap-05-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-05-05
-    source_id: source-python-docs
     route_id: route-python-roadmap-05-05
-    locator: '"Sorting Techniques — Python 3.15.2 documentation"'
-    angle: Sorting Techniques — Python 3.15.2 documentation — contributes the assigned explanation for
-      Step 5 — Built-in containers & comprehensions.
-    angle_detail: 'Retains the original assigned resource and action. Reference: Sorting HOWTO — `key=`
-      functions; the idiom that replaces C++ comparators. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: practise
-    label: 'Code: example-code-2e `02-array-seq/`, `03-dict-set/`; rewrite three of your own mlprov/job
-      loops as comprehensions.'
+  - material_ref:
+      route_id: route-python-roadmap-05-06
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: practise
     id: resource-python-roadmap-05-06
-    source_id: source-fluent-python-example-code
-    url: https://github.com/fluentpython/example-code-2e
-    locator: '"Fluent Python example-code-2e", 02-array-seq/ and 03-dict-set/'
     route_id: route-python-roadmap-05-06
-    angle: 'GitHub - fluentpython/example-code-2e: Example code for Fluent Python, 2nd edition (O''Reilly
-      2022) · GitHub — contributes the assigned practice for Step 5 — Built-in containers & comprehensions.'
-    angle_detail: 'Retains the original assigned resource and action. Code: example-code-2e `02-array-seq/`,
-      `03-dict-set/`; rewrite three of your own mlprov/job loops as comprehensions. Other sources supply
-      the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Stratum anchor: `indegree = {n: len(children.get(n, [])) for n in nodes}` in `_optimize.py`
       is the pattern — dict comprehension over a node set, `.get()` with default to avoid KeyError.'
@@ -442,33 +424,30 @@ stages:
     locator: '## Step 6 — Strings, bytes, and formatting'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-06-01
-  - kind: read
-    label: 'Core: FP Ch 4 (Unicode Text vs Bytes) — §"Character Issues" + §"Basic Encoders/Decoders" +
-      §"Handling Text Files" (the "Unicode sandwich"); skim the rest.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-06-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-06-02
     route_id: route-python-roadmap-06-02
-    locator: '"Chapter 4. Unicode Text Versus Bytes"; fluent-python.pdf, PDF pp. 147-192'
-    angle: Chapter 4. Unicode Text Versus Bytes — contributes the assigned explanation for Step 6 — Strings,
-      bytes, and formatting.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 4 (Unicode Text vs Bytes)
-      — §"Character Issues" + §"Basic Encoders/Decoders" + §"Handling Text Files" (the "Unicode sandwich");
-      skim the rest. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — f-strings / string formatting — format-spec mini-language (`f"{x:.3f}"`,
-      `{x!r}`).'
-    url: https://realpython.com/python-string-formatting/
+  - material_ref:
+      route_id: route-python-roadmap-06-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-06-03
-    source_id: source-realpython-python-string-formatting
     route_id: route-python-roadmap-06-03
-    locator: '"Python String Formatting: Available Tools and Their Features – Real Python"'
-    angle: 'Python String Formatting: Available Tools and Their Features – Real Python — contributes the
-      assigned explanation for Step 6 — Strings, bytes, and formatting.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — f-strings
-      / string formatting — format-spec mini-language (`f"{x:.3f}"`, `{x!r}`). Other sources supply the
-      remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Key model: `str` = text (Unicode code points); `bytes` = raw data. Encode on the way out,
       decode on the way in, never mix.'
@@ -495,74 +474,66 @@ stages:
     locator: '## Step 7 — Classes I: mechanics'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-07-01
-  - kind: read
-    label: 'Core: Official tutorial ch. 9 (Classes) §9.1–9.4 — classes are namespaces; attribute lookup
-      is dict lookup.'
-    source_id: source-python-docs-classes-mro
-    url: https://docs.python.org/3/tutorial/classes.html
+  - material_ref:
+      route_id: route-python-roadmap-07-02
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-07-02
     route_id: route-python-roadmap-07-02
-    locator: '"9. Classes — Python 3.15.2 documentation"'
-    angle: '9. Classes — Python 3.15.2 documentation — contributes the assigned explanation for Step 7
-      — Classes I: mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Core: Official tutorial ch. 9 (Classes)
-      §9.1–9.4 — classes are namespaces; attribute lookup is dict lookup. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: watch
-    label: 'Video + code: Corey Schafer OOP playlist #1–3, code at CoreyMSchafer/code_snippets.'
-    source_id: source-corey-schafer-oop
-    url: https://www.youtube.com/playlist?list=PL-osiE80TeTsqhIuOqKhwlXsIBIdSeYtc
+  - material_ref:
+      route_id: route-python-roadmap-07-03
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: watch
     id: resource-python-roadmap-07-03
     route_id: route-python-roadmap-07-03
-    locator: '"Python OOP Tutorials - Working with Classes - YouTube"'
-    angle: 'Python OOP Tutorials - Working with Classes - YouTube — contributes the assigned explanation
-      for Step 7 — Classes I: mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Video + code: Corey Schafer OOP
-      playlist #1–3, code at CoreyMSchafer/code_snippets. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Article: Real Python — Instance, Class, and Static Methods Demystified.'
-    url: https://realpython.com/instance-class-and-static-methods-demystified/
+  - material_ref:
+      route_id: route-python-roadmap-07-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-07-04
-    source_id: source-realpython-instance-class-and-static-methods-demystified
     route_id: route-python-roadmap-07-04
-    locator: '"Python''s Instance, Class, and Static Methods Demystified – Real Python"'
-    angle: 'Python''s Instance, Class, and Static Methods Demystified – Real Python — contributes the
-      assigned explanation for Step 7 — Classes I: mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Instance,
-      Class, and Static Methods Demystified. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Going deeper: `__slots__` — replaces `__dict__` with a fixed layout of named slots; eliminates
-      per-instance dict overhead; important for classes created in hot loops (like Op nodes in Stratum''s
-      large DAGs). Python data model — `__slots__`. Also see Step 27.'
-    url: https://docs.python.org/3/reference/datamodel.html#object.__slots__
+  - material_ref:
+      route_id: route-python-roadmap-07-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-07-05
-    source_id: source-python-docs
     route_id: route-python-roadmap-07-05
-    locator: '"3. Data model — Python 3.15.2 documentation" #object.__slots__'
-    angle: '3. Data model — Python 3.15.2 documentation — contributes the assigned explanation for Step
-      7 — Classes I: mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `__slots__` — replaces
-      `__dict__` with a fixed layout of named slots; eliminates per-instance dict overhead; important
-      for classes created in hot loops (like Op nodes in Stratum''s large DAGs). Python data model — `__slots__`.
-      Also see Step 27. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: reference
-    label: '`__init_subclass__` — a hook called on the base class every time a subclass is defined; used
-      in frameworks to auto-register subclasses. Docs. Stratum''s `Op` hierarchy could use this; understanding
-      it helps you read framework code.'
-    url: https://docs.python.org/3/reference/datamodel.html#object.__init_subclass__
+  - material_ref:
+      route_id: route-python-roadmap-07-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-07-06
-    source_id: source-python-docs
     route_id: route-python-roadmap-07-06
-    locator: '"3. Data model — Python 3.15.2 documentation" #object.__init_subclass__'
-    angle: '3. Data model — Python 3.15.2 documentation — contributes the assigned explanation for Step
-      7 — Classes I: mechanics.'
-    angle_detail: Retains the original assigned resource and action. `__init_subclass__` — a hook called
-      on the base class every time a subclass is defined; used in frameworks to auto-register subclasses.
-      Docs. Stratum's `Op` hierarchy could use this; understanding it helps you read framework code. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.
   - kind: reference
     label: 'Key reframe: `obj.method(x)` ≡ `Class.method(obj, x)`. `self` is an ordinary first argument.'
     id: resource-python-roadmap-07-07
@@ -593,69 +564,66 @@ stages:
     locator: '## Step 8 — Classes II: inheritance, super(), MRO, mixins'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-08-01
-  - kind: read
-    label: 'Core: Hettinger — Python''s super() considered super! ⭐ — THE mental model: super() = next
-      in MRO.'
-    source_id: source-hettinger-super
-    url: https://rhettinger.wordpress.com/2011/05/26/super-considered-super/
+  - material_ref:
+      route_id: route-python-roadmap-08-02
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-08-02
     route_id: route-python-roadmap-08-02
-    locator: '"Python’s super() considered super! – Deep Thoughts by Raymond Hettinger"'
-    angle: 'Python’s super() considered super! – Deep Thoughts by Raymond Hettinger — contributes the
-      assigned explanation for Step 8 — Classes II: inheritance, super(), MRO, mixins.'
-    angle_detail: 'Retains the original assigned resource and action. Core: Hettinger — Python''s super()
-      considered super! ⭐ — THE mental model: super() = next in MRO. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Core: FP Ch 14 (Inheritance) — PY.08 ✅. Re-read §"Multiple Inheritance and MRO" + §"Mixin
-      Classes" + §"Subclassing Built-In Types Is Tricky."'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-08-03
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-08-03
     route_id: route-python-roadmap-08-03
-    locator: '"Chapter 14. Inheritance: For Better or for Worse"; fluent-python.pdf, PDF pp. 517-548'
-    angle: 'Chapter 14. Inheritance: For Better or for Worse — contributes the assigned explanation for
-      Step 8 — Classes II: inheritance, super(), MRO, mixins.'
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 14 (Inheritance) — PY.08
-      ✅. Re-read §"Multiple Inheritance and MRO" + §"Mixin Classes" + §"Subclassing Built-In Types Is
-      Tricky." Other sources supply the remainder of the stage; no new quality or mastery judgment is
-      asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — Supercharge Your Classes With super().'
-    url: https://realpython.com/python-super/
+  - material_ref:
+      route_id: route-python-roadmap-08-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-08-04
-    source_id: source-realpython-python-super
     route_id: route-python-roadmap-08-04
-    locator: '"Supercharge Your Classes With Python super() – Real Python"'
-    angle: 'Supercharge Your Classes With Python super() – Real Python — contributes the assigned explanation
-      for Step 8 — Classes II: inheritance, super(), MRO, mixins.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Supercharge
-      Your Classes With super(). Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-  - kind: reference
-    label: 'Reference: Official MRO write-up — C3 linearization; read after Hettinger.'
-    url: https://docs.python.org/3/howto/mro.html
+  - material_ref:
+      route_id: route-python-roadmap-08-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-08-05
-    source_id: source-python-docs-classes-mro
     route_id: route-python-roadmap-08-05
-    locator: '"The Python 2.3 Method Resolution Order — Python 3.15.2 documentation"'
-    angle: 'The Python 2.3 Method Resolution Order — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 8 — Classes II: inheritance, super(), MRO, mixins.'
-    angle_detail: 'Retains the original assigned resource and action. Reference: Official MRO write-up
-      — C3 linearization; read after Hettinger. Other sources supply the remainder of the stage; no new
-      quality or mastery judgment is asserted.'
-  - kind: practise
-    label: 'Practical: numpy subclassing guide + pandas subclassing guide — your mlprov reality.'
-    source_id: source-numpy-subclassing-docs
-    url: https://numpy.org/doc/stable/user/basics.subclassing.html
+  - material_ref:
+      route_id: route-python-roadmap-08-06
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: practise
     id: resource-python-roadmap-08-06
     route_id: route-python-roadmap-08-06
-    locator: '"Subclassing ndarray — NumPy v2.5 Manual"'
-    angle: 'Subclassing ndarray — NumPy v2.5 Manual — contributes the assigned practice for Step 8 — Classes
-      II: inheritance, super(), MRO, mixins.'
-    angle_detail: 'Retains the original assigned resource and action. Practical: numpy subclassing guide
-      + pandas subclassing guide — your mlprov reality. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
   - kind: reference
     label: '`__init_subclass__`: (see Step 7) — used in abstract base classes where you want to enforce
       constraints on every concrete subclass at class-definition time, not at instantiation.'
@@ -691,30 +659,30 @@ stages:
     locator: '## Step 9 — Data class builders'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-09-01
-  - kind: read
-    label: 'Core: FP Ch 5 (Data Class Builders) — PY.09 ✅. Re-read §"Main Features" comparison table.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-09-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-09-02
     route_id: route-python-roadmap-09-02
-    locator: '"Chapter 5. Data Class Builders"; fluent-python.pdf, PDF pp. 193-230'
-    angle: Chapter 5. Data Class Builders — contributes the assigned explanation for Step 9 — Data class
-      builders.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 5 (Data Class Builders)
-      — PY.09 ✅. Re-read §"Main Features" comparison table. Other sources supply the remainder of the
-      stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — Data Classes — `field(default_factory=...)`, `frozen=True`, `__post_init__`.'
-    url: https://realpython.com/python-data-classes/
+  - material_ref:
+      route_id: route-python-roadmap-09-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-09-03
-    source_id: source-realpython-python-data-classes
     route_id: route-python-roadmap-09-03
-    locator: '"Data Classes in Python (Guide) – Real Python"'
-    angle: Data Classes in Python (Guide) – Real Python — contributes the assigned explanation for Step
-      9 — Data class builders.
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Data Classes
-      — `field(default_factory=...)`, `frozen=True`, `__post_init__`. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Going deeper: `@dataclass(slots=True)` (3.10+) — auto-generates `__slots__`; eliminates `__dict__`
       per instance. Use when you have many short-lived instances.'
@@ -746,59 +714,54 @@ stages:
     locator: '## Step 10 — Duck typing, ABCs, protocols'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-10-01
-  - kind: read
-    label: 'Core: FP Ch 13 (Interfaces, Protocols, ABCs) — PY.11 ⬜ — the four interface mechanisms: duck
-      typing, goose typing (ABCs), static protocols, static duck typing.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-10-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-10-02
     route_id: route-python-roadmap-10-02
-    locator: '"Chapter 13. Interfaces, Protocols, and ABCs"; fluent-python.pdf, PDF pp. 461-516'
-    angle: Chapter 13. Interfaces, Protocols, and ABCs — contributes the assigned explanation for Step
-      10 — Duck typing, ABCs, protocols.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 13 (Interfaces, Protocols,
-      ABCs) — PY.11 ⬜ — the four interface mechanisms: duck typing, goose typing (ABCs), static protocols,
-      static duck typing. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: reference
-    label: 'Reference: collections.abc table — which dunders give you which "free" methods.'
-    url: https://docs.python.org/3/library/collections.abc.html
+  - material_ref:
+      route_id: route-python-roadmap-10-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-10-03
-    source_id: source-python-docs
     route_id: route-python-roadmap-10-03
-    locator: '"collections.abc — Abstract Base Classes for Containers — Python 3.15.2 documentation"'
-    angle: collections.abc — Abstract Base Classes for Containers — Python 3.15.2 documentation — contributes
-      the assigned explanation for Step 10 — Duck typing, ABCs, protocols.
-    angle_detail: 'Retains the original assigned resource and action. Reference: collections.abc table
-      — which dunders give you which "free" methods. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Going deeper: `@runtime_checkable` on a `Protocol` — lets you use `isinstance(x, MyProtocol)`
-      at runtime (normally protocols are static-only). `TypeVar` + `Generic` for parameterized protocols.
-      Docs.'
-    url: https://docs.python.org/3/library/typing.html#typing.Protocol
+  - material_ref:
+      route_id: route-python-roadmap-10-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-10-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-10-04
-    locator: '"typing — Support for type hints — Python 3.15.2 documentation" #typing.Protocol'
-    angle: typing — Support for type hints — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 10 — Duck typing, ABCs, protocols.
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `@runtime_checkable`
-      on a `Protocol` — lets you use `isinstance(x, MyProtocol)` at runtime (normally protocols are static-only).
-      `TypeVar` + `Generic` for parameterized protocols. Docs. Other sources supply the remainder of the
-      stage; no new quality or mastery judgment is asserted.'
-  - kind: practise
-    label: 'Code: example-code-2e `13-protocol-abc/`.'
+  - material_ref:
+      route_id: route-python-roadmap-10-05
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: practise
     id: resource-python-roadmap-10-05
-    source_id: source-fluent-python-example-code
-    url: https://github.com/fluentpython/example-code-2e
-    locator: '"Fluent Python example-code-2e", 13-protocl-abc/ (verified upstream directory; original
-      label retained)'
     route_id: route-python-roadmap-10-05
-    angle: 'GitHub - fluentpython/example-code-2e: Example code for Fluent Python, 2nd edition (O''Reilly
-      2022) · GitHub — contributes the assigned practice for Step 10 — Duck typing, ABCs, protocols.'
-    angle_detail: 'Retains the original assigned resource and action. Code: example-code-2e `13-protocol-abc/`.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Stratum anchor: Stratum''s `Op.process()` is an abstract method pattern without ABCs (raises
       `NotImplementedError`). The sklearn fit/predict contract is pure duck typing — anything with `.fit/.predict`
@@ -829,62 +792,57 @@ stages:
   - kind: reference
     label: 'Prerequisite: Steps 3 and 2.'
     id: resource-python-roadmap-11-02
-  - kind: read
-    label: 'Core: FP Ch 9 (Decorators and Closures) — PY.10 ⬜ — registration decorators, `functools.wraps`,
-      `lru_cache`, `singledispatch`.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-11-03
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-11-03
     route_id: route-python-roadmap-11-03
-    locator: '"Chapter 9. Decorators and Closures"; fluent-python.pdf, PDF pp. 333-370'
-    angle: Chapter 9. Decorators and Closures — contributes the assigned explanation for Step 11 — Closures
-      & decorators.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 9 (Decorators and Closures)
-      — PY.10 ⬜ — registration decorators, `functools.wraps`, `lru_cache`, `singledispatch`. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — Primer on Python Decorators ⭐ — do this FIRST, then FP Ch 9.'
-    url: https://realpython.com/primer-on-python-decorators/
+  - material_ref:
+      route_id: route-python-roadmap-11-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-11-04
-    source_id: source-realpython-primer-on-python-decorators
     route_id: route-python-roadmap-11-04
-    locator: '"Primer on Python Decorators – Real Python"'
-    angle: Primer on Python Decorators – Real Python — contributes the assigned explanation for Step 11
-      — Closures & decorators.
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Primer on
-      Python Decorators ⭐ — do this FIRST, then FP Ch 9. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: watch
-    label: 'Video: Corey Schafer — Decorators.'
-    url: https://www.youtube.com/watch?v=FsAPt_9Bf3U
+  - material_ref:
+      route_id: route-python-roadmap-11-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: watch
     id: resource-python-roadmap-11-05
-    source_id: source-corey-schafer-decorators
     route_id: route-python-roadmap-11-05
-    locator: '"Python Tutorial: Decorators - Dynamically Alter The Functionality Of Your Functions - YouTube"'
-    angle: 'Python Tutorial: Decorators - Dynamically Alter The Functionality Of Your Functions - YouTube
-      — contributes the assigned explanation for Step 11 — Closures & decorators.'
-    angle_detail: 'Retains the original assigned resource and action. Video: Corey Schafer — Decorators.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Mental model: `@dec` is just `f = dec(f)`. Nothing else.'
     id: resource-python-roadmap-11-06
-  - kind: reference
-    label: 'Going deeper: `functools.singledispatch` — dispatch table by first argument type; used extensively
-      in optimizer/rewrite passes like Stratum''s `extract_dataframe_op`. Docs. `functools.cache` (3.9+,
-      alias for `lru_cache(maxsize=None)`) — zero-arg version, fastest.'
-    url: https://docs.python.org/3/library/functools.html#functools.singledispatch
+  - material_ref:
+      route_id: route-python-roadmap-11-07
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-11-07
-    source_id: source-python-docs
     route_id: route-python-roadmap-11-07
-    locator: '"functools — Higher-order functions and operations on callable objects — Python 3.15.2 documentation"
-      #functools.singledispatch'
-    angle: functools — Higher-order functions and operations on callable objects — Python 3.15.2 documentation
-      — contributes the assigned explanation for Step 11 — Closures & decorators.
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `functools.singledispatch`
-      — dispatch table by first argument type; used extensively in optimizer/rewrite passes like Stratum''s
-      `extract_dataframe_op`. Docs. `functools.cache` (3.9+, alias for `lru_cache(maxsize=None)`) — zero-arg
-      version, fastest. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
   - kind: practise
     label: 'Drills: from memory: `@timer`, `@logged`, then `@retry(n=3)` (decorator factory). Verify `__name__`
       survives via `@wraps`.'
@@ -911,72 +869,66 @@ stages:
     locator: '## Step 12 — Iterators, generators, lazy pipelines'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-12-01
-  - kind: read
-    label: 'Core: FP Ch 17 (Iterators, Generators, Classic Coroutines) — PY.06 ⬜ — read the generators
-      section first; the coroutines section is Step 24.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-12-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-12-02
     route_id: route-python-roadmap-12-02
-    locator: '"Chapter 17. Iterators, Generators,  and Classic Coroutines"; fluent-python.pdf, PDF pp.
-      623-686'
-    angle: Chapter 17. Iterators, Generators,  and Classic Coroutines — contributes the assigned explanation
-      for Step 12 — Iterators, generators, lazy pipelines.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 17 (Iterators, Generators,
-      Classic Coroutines) — PY.06 ⬜ — read the generators section first; the coroutines section is Step
-      24. Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Trey Hunner — The Iterator Protocol: How for Loops Work.'
-    source_id: source-hunner-iterator-protocol
-    url: https://treyhunner.com/2016/12/python-iterator-protocol-how-for-loops-work/
+  - material_ref:
+      route_id: route-python-roadmap-12-03
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-12-03
     route_id: route-python-roadmap-12-03
-    locator: '"The Iterator Protocol: How ''For Loops'' Work in Python"'
-    angle: 'The Iterator Protocol: How "For Loops" Work in Python — contributes the assigned explanation
-      for Step 12 — Iterators, generators, lazy pipelines.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Trey Hunner — The Iterator
-      Protocol: How for Loops Work. Other sources supply the remainder of the stage; no new quality or
-      mastery judgment is asserted.'
-  - kind: read
-    label: 'Classic: David Beazley — Generator Tricks for Systems Programmers ⭐ — generator pipelines
-      over logs; career-grade for data engineering.'
-    source_id: source-beazley-generator-tricks
-    url: https://web.archive.org/web/2024/https://github.com/dabeaz/generators
+  - material_ref:
+      route_id: route-python-roadmap-12-04
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-12-04
     route_id: route-python-roadmap-12-04
-    locator: '"GitHub - dabeaz/generators: Generator Tricks for Systems Programmers (Tutorial)"'
-    angle: 'GitHub - dabeaz/generators: Generator Tricks for Systems Programmers (Tutorial) — contributes
-      the assigned explanation for Step 12 — Iterators, generators, lazy pipelines.'
-    angle_detail: 'Retains the original assigned resource and action. Classic: David Beazley — Generator
-      Tricks for Systems Programmers ⭐ — generator pipelines over logs; career-grade for data engineering.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Article: Real Python — Introduction to Generators.'
-    url: https://realpython.com/introduction-to-python-generators/
+  - material_ref:
+      route_id: route-python-roadmap-12-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-12-05
-    source_id: source-realpython-introduction-to-python-generators
     route_id: route-python-roadmap-12-05
-    locator: '"How to Use Generators and yield in Python – Real Python"'
-    angle: How to Use Generators and yield in Python – Real Python — contributes the assigned explanation
-      for Step 12 — Iterators, generators, lazy pipelines.
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Introduction
-      to Generators. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: reference
-    label: '`yield from`: delegates to a sub-iterator; essential in recursive generator traversals (like
-      Stratum''s DAG walkers). `yield from inner` is shorthand for `for x in inner: yield x` but also
-      proxies `.send()` and `.throw()`. PEP 380.'
-    url: https://peps.python.org/pep-0380/
+  - material_ref:
+      route_id: route-python-roadmap-12-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-12-06
-    source_id: source-pep-380
     route_id: route-python-roadmap-12-06
-    locator: '"PEP 380 – Syntax for Delegating to a Subgenerator | peps.python.org"'
-    angle: PEP 380 – Syntax for Delegating to a Subgenerator | peps.python.org — contributes the assigned
-      explanation for Step 12 — Iterators, generators, lazy pipelines.
-    angle_detail: 'Retains the original assigned resource and action. `yield from`: delegates to a sub-iterator;
-      essential in recursive generator traversals (like Stratum''s DAG walkers). `yield from inner` is
-      shorthand for `for x in inner: yield x` but also proxies `.send()` and `.throw()`. PEP 380. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Hierarchy: iterable (has `__iter__`) ⊃ iterator (also has `__next__`, exhausts) ⊃ generator
       (iterator written with `yield`).'
@@ -1013,43 +965,42 @@ stages:
     locator: '## Step 13 — Context managers, with / else / match'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-13-01
-  - kind: read
-    label: 'Core: FP Ch 18 (with, match, else) — PY.14 ⬜.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-13-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-13-02
     route_id: route-python-roadmap-13-02
-    locator: '"Chapter 18. with, match, and else Blocks"; fluent-python.pdf, PDF pp. 687-724'
-    angle: Chapter 18. with, match, and else Blocks — contributes the assigned explanation for Step 13
-      — Context managers, with / else / match.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 18 (with, match, else)
-      — PY.14 ⬜. Other sources supply the remainder of the stage; no new quality or mastery judgment is
-      asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — Context Managers and the with Statement.'
-    url: https://realpython.com/python-with-statement/
+  - material_ref:
+      route_id: route-python-roadmap-13-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-13-03
-    source_id: source-realpython-python-with-statement
     route_id: route-python-roadmap-13-03
-    locator: '"Python''s with Statement: Manage External Resources Safely – Real Python"'
-    angle: 'Python''s with Statement: Manage External Resources Safely – Real Python — contributes the
-      assigned explanation for Step 13 — Context managers, with / else / match.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Context Managers
-      and the with Statement. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-  - kind: reference
-    label: 'Two ways to write one: class with `__enter__`/`__exit__`, or `@contextlib.contextmanager`
-      + one `yield` (contextlib docs).'
-    url: https://docs.python.org/3/library/contextlib.html
+  - material_ref:
+      route_id: route-python-roadmap-13-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-13-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-13-04
-    locator: '"contextlib — Utilities for with-statement contexts — Python 3.15.2 documentation"'
-    angle: contextlib — Utilities for with-statement contexts — Python 3.15.2 documentation — contributes
-      the assigned explanation for Step 13 — Context managers, with / else / match.
-    angle_detail: 'Retains the original assigned resource and action. Two ways to write one: class with
-      `__enter__`/`__exit__`, or `@contextlib.contextmanager` + one `yield` (contextlib docs). Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Stratum anchor: `DummyConfigManager` in `_ops.py` is a minimal do-nothing context manager
       — shows the interface in its simplest form. `estimator_parallel_config()` returns either a real
@@ -1080,58 +1031,58 @@ stages:
     locator: '## Step 14 — Exceptions & error handling'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-14-01
-  - kind: read
-    label: 'Core: Official tutorial ch. 8 — `else`, `finally`, exception chaining (`raise X from Y`).'
-    url: https://docs.python.org/3/tutorial/errors.html
+  - material_ref:
+      route_id: route-python-roadmap-14-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-14-02
-    source_id: source-python-docs
     route_id: route-python-roadmap-14-02
-    locator: '"8. Errors and Exceptions — Python 3.15.2 documentation"'
-    angle: 8. Errors and Exceptions — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 14 — Exceptions & error handling.
-    angle_detail: 'Retains the original assigned resource and action. Core: Official tutorial ch. 8 —
-      `else`, `finally`, exception chaining (`raise X from Y`). Other sources supply the remainder of
-      the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Article: Real Python — Python Exceptions.'
-    url: https://realpython.com/python-exceptions/
+  - material_ref:
+      route_id: route-python-roadmap-14-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-14-03
-    source_id: source-realpython-python-exceptions
     route_id: route-python-roadmap-14-03
-    locator: '"Python Exceptions: An Introduction – Real Python"'
-    angle: 'Python Exceptions: An Introduction – Real Python — contributes the assigned explanation for
-      Step 14 — Exceptions & error handling.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Python Exceptions.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Reference: Built-in exception hierarchy — catch the most specific class.'
-    url: https://docs.python.org/3/library/exceptions.html#exception-hierarchy
+  - material_ref:
+      route_id: route-python-roadmap-14-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-14-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-14-04
-    locator: '"Built-in Exceptions — Python 3.15.2 documentation" #exception-hierarchy'
-    angle: Built-in Exceptions — Python 3.15.2 documentation — contributes the assigned explanation for
-      Step 14 — Exceptions & error handling.
-    angle_detail: 'Retains the original assigned resource and action. Reference: Built-in exception hierarchy
-      — catch the most specific class. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
   - kind: reference
     label: 'Going deeper: `ExceptionGroup` (3.11+) and `except` — handle multiple concurrent exceptions
       (asyncio context). `traceback` module — format and log exceptions programmatically.'
     id: resource-python-roadmap-14-05
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-10-02
+      inherit:
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: reference
     label: 'Idiom: EAFP ("easier to ask forgiveness") — `try: d[k] except KeyError:` over `if k in d:`.'
-    source_id: source-fluent-python
     id: resource-python-roadmap-14-06
     route_id: route-python-roadmap-10-02
-    locator: '"Chapter 13. Interfaces, Protocols, and ABCs"; fluent-python.pdf, PDF pp. 461-516'
-    angle: Chapter 13. Interfaces, Protocols, and ABCs — contributes the assigned explanation for Step
-      10 — Duck typing, ABCs, protocols.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 13 (Interfaces, Protocols,
-      ABCs) — PY.11 ⬜ — the four interface mechanisms: duck typing, goose typing (ABCs), static protocols,
-      static duck typing. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
   - kind: reference
     label: 'Stratum anchor: `Scheduler.process_op()` wraps every op execution in `try/except Exception
       as e: raise RuntimeError(...)` — the pattern of catching broad exceptions and re-raising with more
@@ -1163,43 +1114,42 @@ stages:
     locator: '## Step 15 — Type hints'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-15-01
-  - kind: read
-    label: 'Core: FP Ch 8 (Type Hints in Functions) — PY.12 ⬜; FP Ch 15 (more types) — PY.13 ⬜.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-15-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-15-02
     route_id: route-python-roadmap-15-02
-    locator: '"Chapter 8. Type Hints in Functions / Chapter 15. More About Type Hints"; fluent-python.pdf,
-      PDF pp. 283-332, pp. 549-590'
-    angle: Chapter 8. Type Hints in Functions / Chapter 15. More About Type Hints — contributes the assigned
-      explanation for Step 15 — Type hints.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 8 (Type Hints in Functions)
-      — PY.12 ⬜; FP Ch 15 (more types) — PY.13 ⬜. Other sources supply the remainder of the stage; no
-      new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Article: Real Python — Python Type Checking — practical mypy setup.'
-    url: https://realpython.com/python-type-checking/
+  - material_ref:
+      route_id: route-python-roadmap-15-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-15-03
-    source_id: source-realpython-python-type-checking
     route_id: route-python-roadmap-15-03
-    locator: '"Python Type Checking (Guide) – Real Python"'
-    angle: Python Type Checking (Guide) – Real Python — contributes the assigned explanation for Step
-      15 — Type hints.
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Python Type
-      Checking — practical mypy setup. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Reference: mypy cheat sheet ⭐ — fastest on-ramp; start here.'
-    url: https://mypy.readthedocs.io/en/stable/cheat_sheet_py3.html
+  - material_ref:
+      route_id: route-python-roadmap-15-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-15-04
-    source_id: source-mypy-docs
     route_id: route-python-roadmap-15-04
-    locator: '"Type hints cheat sheet - mypy 2.4.1 documentation"'
-    angle: Type hints cheat sheet - mypy 2.4.1 documentation — contributes the assigned explanation for
-      Step 15 — Type hints.
-    angle_detail: 'Retains the original assigned resource and action. Reference: mypy cheat sheet ⭐ —
-      fastest on-ramp; start here. Other sources supply the remainder of the stage; no new quality or
-      mastery judgment is asserted.'
   - kind: reference
     label: 'Going deeper:'
     id: resource-python-roadmap-15-05
@@ -1233,31 +1183,30 @@ stages:
     locator: '## Step 16 — Modules, imports, packages, environments'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-16-01
-  - kind: read
-    label: 'Core: Real Python — Python Modules and Packages.'
-    url: https://realpython.com/python-modules-packages/
+  - material_ref:
+      route_id: route-python-roadmap-16-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-16-02
-    source_id: source-realpython-python-modules-packages
     route_id: route-python-roadmap-16-02
-    locator: '"Python Modules and Packages – An Introduction – Real Python"'
-    angle: Python Modules and Packages – An Introduction – Real Python — contributes the assigned explanation
-      for Step 16 — Modules, imports, packages, environments.
-    angle_detail: 'Retains the original assigned resource and action. Core: Real Python — Python Modules
-      and Packages. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: read
-    label: 'Deeper: Real Python — Python import: Advanced Techniques — §basics + §circular imports + §the
-      import system.'
-    url: https://realpython.com/python-import/
+  - material_ref:
+      route_id: route-python-roadmap-16-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-16-03
-    source_id: source-realpython-python-import
     route_id: route-python-roadmap-16-03
-    locator: '"Python import: Advanced Techniques and Tips – Real Python"'
-    angle: 'Python import: Advanced Techniques and Tips – Real Python — contributes the assigned explanation
-      for Step 16 — Modules, imports, packages, environments.'
-    angle_detail: 'Retains the original assigned resource and action. Deeper: Real Python — Python import:
-      Advanced Techniques — §basics + §circular imports + §the import system. Other sources supply the
-      remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Key model: a module executes once on first import and is cached in `sys.modules`; subsequent
       imports return the cached object. `sys.path` determines where Python looks; it depends on how you
@@ -1299,106 +1248,102 @@ stages:
     locator: '## Step 17 — Standard library power tools'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-17-01
-  - kind: reference
-    label: 'collections: docs — `Counter`, `defaultdict`, `deque`, `namedtuple`, `UserDict` (the Step-8
-      subclassing fix), `ChainMap`.'
-    url: https://docs.python.org/3/library/collections.html
+  - material_ref:
+      route_id: route-python-roadmap-17-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-02
-    source_id: source-python-docs
     route_id: route-python-roadmap-17-02
-    locator: '"collections — Container datatypes — Python 3.15.2 documentation"'
-    angle: collections — Container datatypes — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 17 — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. collections: docs — `Counter`, `defaultdict`,
-      `deque`, `namedtuple`, `UserDict` (the Step-8 subclassing fix), `ChainMap`. Other sources supply
-      the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'itertools: Real Python guide + docs recipes — the recipes are goldmine idiomatic code.'
-    url: https://realpython.com/python-itertools/
+  - material_ref:
+      route_id: route-python-roadmap-17-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-03
-    source_id: source-realpython-python-itertools
     route_id: route-python-roadmap-17-03
-    locator: '"Python itertools By Example – Real Python"'
-    angle: Python itertools By Example – Real Python — contributes the assigned explanation for Step 17
-      — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. itertools: Real Python guide + docs
-      recipes — the recipes are goldmine idiomatic code. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'functools: docs — `lru_cache`/`cache`, `partial`, `reduce`, `cached_property`, `singledispatch`.'
-    url: https://docs.python.org/3/library/functools.html
+  - material_ref:
+      route_id: route-python-roadmap-17-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-17-04
-    locator: '"functools — Higher-order functions and operations on callable objects — Python 3.15.2 documentation"'
-    angle: functools — Higher-order functions and operations on callable objects — Python 3.15.2 documentation
-      — contributes the assigned explanation for Step 17 — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. functools: docs — `lru_cache`/`cache`,
-      `partial`, `reduce`, `cached_property`, `singledispatch`. Other sources supply the remainder of
-      the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'pathlib: Real Python — pathlib — replace every `os.path` + string concat habit.'
-    url: https://realpython.com/python-pathlib/
+  - material_ref:
+      route_id: route-python-roadmap-17-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-05
-    source_id: source-realpython-python-pathlib
     route_id: route-python-roadmap-17-05
-    locator: '"Python''s pathlib Module: Taming the File System – Real Python"'
-    angle: 'Python''s pathlib Module: Taming the File System – Real Python — contributes the assigned
-      explanation for Step 17 — Standard library power tools.'
-    angle_detail: 'Retains the original assigned resource and action. pathlib: Real Python — pathlib —
-      replace every `os.path` + string concat habit. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'abc: docs — `ABC`, `abstractmethod`, `ABCMeta` — the formal way to define abstract interfaces
-      (vs. just `raise NotImplementedError`).'
-    url: https://docs.python.org/3/library/abc.html
+  - material_ref:
+      route_id: route-python-roadmap-17-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-06
-    source_id: source-python-docs
     route_id: route-python-roadmap-17-06
-    locator: '"abc — Abstract Base Classes — Python 3.15.2 documentation"'
-    angle: abc — Abstract Base Classes — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 17 — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. abc: docs — `ABC`, `abstractmethod`,
-      `ABCMeta` — the formal way to define abstract interfaces (vs. just `raise NotImplementedError`).
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'inspect: docs — `getmembers`, `signature`, `isclass`, `isfunction`, `currentframe` — introspects
-      live objects; essential for Step 22.'
-    url: https://docs.python.org/3/library/inspect.html
+  - material_ref:
+      route_id: route-python-roadmap-17-07
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-07
-    source_id: source-python-docs
     route_id: route-python-roadmap-17-07
-    locator: '"inspect — Inspect live objects — Python 3.15.2 documentation"'
-    angle: inspect — Inspect live objects — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 17 — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. inspect: docs — `getmembers`, `signature`,
-      `isclass`, `isfunction`, `currentframe` — introspects live objects; essential for Step 22. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'logging: Real Python — logging — Stratum uses `logging` everywhere (`logger = logging.getLogger(__name__)`);
-      know how to configure it.'
-    url: https://realpython.com/python-logging/
+  - material_ref:
+      route_id: route-python-roadmap-17-08
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-08
-    source_id: source-realpython-python-logging
     route_id: route-python-roadmap-17-08
-    locator: '"Logging in Python – Real Python"'
-    angle: Logging in Python – Real Python — contributes the assigned explanation for Step 17 — Standard
-      library power tools.
-    angle_detail: 'Retains the original assigned resource and action. logging: Real Python — logging —
-      Stratum uses `logging` everywhere (`logger = logging.getLogger(__name__)`); know how to configure
-      it. Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Browsing resource: PyMOTW-3 — one worked article per stdlib module.'
-    url: https://pymotw.com/3/
+  - material_ref:
+      route_id: route-python-roadmap-17-09
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-17-09
-    source_id: source-pymotw-python-module-of-the-week
     route_id: route-python-roadmap-17-09
-    locator: '"Python 3 Module of the Week — PyMOTW 3"'
-    angle: Python 3 Module of the Week — PyMOTW 3 — contributes the assigned explanation for Step 17 —
-      Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. Browsing resource: PyMOTW-3 — one
-      worked article per stdlib module. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
   working_note: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/stages/stage-python-step-17-standard-library-power-tools/notes.md
   attachments: []
   source_feedback: []
@@ -1420,43 +1365,42 @@ stages:
     locator: '## Step 18 — Pythonic style & idioms'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-18-01
-  - kind: watch
-    label: 'Video: Hettinger — Transforming Code into Beautiful, Idiomatic Python ⭐ (~50 min) — the single
-      highest-value hour in this file.'
-    url: https://www.youtube.com/watch?v=OSGv2VnC0go
+  - material_ref:
+      route_id: route-python-roadmap-18-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: watch
     id: resource-python-roadmap-18-02
-    source_id: source-hettinger-idiomatic-python
     route_id: route-python-roadmap-18-02
-    locator: '"Transforming Code into Beautiful, Idiomatic Python - YouTube"'
-    angle: Transforming Code into Beautiful, Idiomatic Python - YouTube — contributes the assigned explanation
-      for Step 18 — Pythonic style & idioms.
-    angle_detail: 'Retains the original assigned resource and action. Video: Hettinger — Transforming
-      Code into Beautiful, Idiomatic Python ⭐ (~50 min) — the single highest-value hour in this file.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Reference: PEP 8 — skim once; let `ruff` enforce it.'
-    url: https://peps.python.org/pep-0008/
+  - material_ref:
+      route_id: route-python-roadmap-18-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-18-03
-    source_id: source-pep-008
     route_id: route-python-roadmap-18-03
-    locator: '"PEP 8 – Style Guide for Python Code | peps.python.org"'
-    angle: PEP 8 – Style Guide for Python Code | peps.python.org — contributes the assigned explanation
-      for Step 18 — Pythonic style & idioms.
-    angle_detail: 'Retains the original assigned resource and action. Reference: PEP 8 — skim once; let
-      `ruff` enforce it. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: reference
-    label: 'Patterns: python-patterns.guide (Brandon Rhodes) — read "Composition Over Inheritance" first.'
-    source_id: source-rhodes-python-patterns
-    url: https://python-patterns.guide/
+  - material_ref:
+      route_id: route-python-roadmap-18-04
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-18-04
     route_id: route-python-roadmap-18-04
-    locator: '"Python Design Patterns"'
-    angle: Python Design Patterns — contributes the assigned explanation for Step 18 — Pythonic style
-      & idioms.
-    angle_detail: 'Retains the original assigned resource and action. Patterns: python-patterns.guide
-      (Brandon Rhodes) — read "Composition Over Inheritance" first. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Idiom checklist: unpacking over indexing; `enumerate`/`zip` over index loops; comprehensions;
       `key=` functions; EAFP; context managers for resources; flat over nested.'
@@ -1483,113 +1427,102 @@ stages:
     locator: '## Step 19 — Concurrency & the GIL'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-19-01
-  - kind: read
-    label: 'Orientation: Real Python — Speed Up Your Python Program With Concurrency — the threading vs
-      multiprocessing vs asyncio decision map.'
-    url: https://realpython.com/python-concurrency/
+  - material_ref:
+      route_id: route-python-roadmap-19-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-19-02
-    source_id: source-realpython-python-concurrency
     route_id: route-python-roadmap-19-02
-    locator: '"Speed Up Your Python Program With Concurrency – Real Python"'
-    angle: Speed Up Your Python Program With Concurrency – Real Python — contributes the assigned explanation
-      for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. Orientation: Real Python — Speed
-      Up Your Python Program With Concurrency — the threading vs multiprocessing vs asyncio decision map.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'The GIL: Real Python — What Is the GIL? + Beazley — Understanding the GIL (slides).'
-    url: https://realpython.com/python-gil/
+  - material_ref:
+      route_id: route-python-roadmap-19-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-19-03
-    source_id: source-realpython-python-gil
     route_id: route-python-roadmap-19-03
-    locator: '"What Is the Python Global Interpreter Lock (GIL)? – Real Python"'
-    angle: What Is the Python Global Interpreter Lock (GIL)? – Real Python — contributes the assigned
-      explanation for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. The GIL: Real Python — What Is the
-      GIL? + Beazley — Understanding the GIL (slides). Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Threading primitives: `threading.RLock` (reentrant lock — the same thread can acquire it multiple
-      times without deadlock), `threading.Lock`, `threading.Event`. Official docs. Used in Stratum''s
-      `_patching.py` (`_LOCK = threading.RLock()`) to make the monkey-patching idempotent across threads.'
-    url: https://docs.python.org/3/library/threading.html
+  - material_ref:
+      route_id: route-python-roadmap-19-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-19-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-19-04
-    locator: '"threading — Thread-based parallelism — Python 3.15.2 documentation"'
-    angle: threading — Thread-based parallelism — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. Threading primitives: `threading.RLock`
-      (reentrant lock — the same thread can acquire it multiple times without deadlock), `threading.Lock`,
-      `threading.Event`. Official docs. Used in Stratum''s `_patching.py` (`_LOCK = threading.RLock()`)
-      to make the monkey-patching idempotent across threads. Other sources supply the remainder of the
-      stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: '`concurrent.futures`: Real Python — concurrent.futures — `ThreadPoolExecutor` for I/O-bound,
-      `ProcessPoolExecutor` for CPU-bound; cleaner API than raw `threading`/`multiprocessing`.'
-    url: https://realpython.com/python-concurrency/#using-concurrentfutures
+  - material_ref:
+      route_id: route-python-roadmap-19-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-19-05
-    source_id: source-realpython-python-concurrency
     route_id: route-python-roadmap-19-05
-    locator: '"Speed Up Your Python Program With Concurrency – Real Python" #using-concurrentfutures'
-    angle: Speed Up Your Python Program With Concurrency – Real Python — contributes the assigned explanation
-      for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. `concurrent.futures`: Real Python
-      — concurrent.futures — `ThreadPoolExecutor` for I/O-bound, `ProcessPoolExecutor` for CPU-bound;
-      cleaner API than raw `threading`/`multiprocessing`. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: watch
-    label: 'Video: Beazley — Python Concurrency From the Ground Up: LIVE! ⭐ — builds a concurrent server
-      from scratch on stage.'
-    url: https://www.youtube.com/watch?v=MCs5OvhV9S4
+  - material_ref:
+      route_id: route-python-roadmap-19-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: watch
     id: resource-python-roadmap-19-06
-    source_id: source-beazley-python-concurrency-live
     route_id: route-python-roadmap-19-06
-    locator: '"David Beazley - Python Concurrency From the Ground Up: LIVE! - PyCon 2015 - YouTube"'
-    angle: 'David Beazley - Python Concurrency From the Ground Up: LIVE! - PyCon 2015 - YouTube — contributes
-      the assigned explanation for Step 19 — Concurrency & the GIL.'
-    angle_detail: 'Retains the original assigned resource and action. Video: Beazley — Python Concurrency
-      From the Ground Up: LIVE! ⭐ — builds a concurrent server from scratch on stage. Other sources supply
-      the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'asyncio basics: Real Python — Async IO in Python — `async def`, `await`, `asyncio.run()`.
-      Know the model; don''t need to write it for Stratum work.'
-    url: https://realpython.com/async-io-python/
+  - material_ref:
+      route_id: route-python-roadmap-19-07
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-19-07
-    source_id: source-realpython-async-io-python
     route_id: route-python-roadmap-19-07
-    locator: '"Python''s asyncio: A Hands-On Walkthrough – Real Python"'
-    angle: 'Python''s asyncio: A Hands-On Walkthrough – Real Python — contributes the assigned explanation
-      for Step 19 — Concurrency & the GIL.'
-    angle_detail: 'Retains the original assigned resource and action. asyncio basics: Real Python — Async
-      IO in Python — `async def`, `await`, `asyncio.run()`. Know the model; don''t need to write it for
-      Stratum work. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: read
-    label: 'Book: FP Ch 19–21 — read only if needed after the above.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-19-08
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-19-08
     route_id: route-python-roadmap-19-08
-    locator: '"Chapter 19. Concurrency Models in Python / Chapter 20. Concurrent Executors / Chapter 21.
-      Asynchronous Programming"; fluent-python.pdf, PDF pp. 725-772, pp. 773-804, pp. 805-864'
-    angle: Chapter 19. Concurrency Models in Python / Chapter 20. Concurrent Executors / Chapter 21. Asynchronous
-      Programming — contributes the assigned explanation for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. Book: FP Ch 19–21 — read only if
-      needed after the above. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: reference
-    label: 'Job tie-in: Brandon Rohrer''s Making Python Faster series.'
-    url: https://brandonrohrer.com/code_optimization.html
+  - material_ref:
+      route_id: route-python-roadmap-19-09
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-19-09
-    source_id: source-rohrer-e2eml
     route_id: route-python-roadmap-19-09
-    locator: '"Brandon Rohrer — End-to-End Machine Learning blog/courses"'
-    angle: Brandon Rohrer — End-to-End Machine Learning blog/courses — contributes the assigned explanation
-      for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. Job tie-in: Brandon Rohrer''s Making
-      Python Faster series. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
   working_note: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/stages/stage-python-step-19-concurrency-and-the-gil/notes.md
   attachments: []
   source_feedback: []
@@ -1620,72 +1553,66 @@ stages:
     label: 'Bytecode module: `opcode` — the full list of bytecode instructions. `compile(source, "<string>",
       "exec")` returns a `code` object; inspect its `co_consts`, `co_varnames`, `co_code`.'
     id: resource-python-roadmap-20-03
-  - kind: read
-    label: 'Core: Allison Kaptur — A Python Interpreter Written in Python ⭐ (~1.5h) — Byterun: working
-      bytecode VM in 500 lines; frames, value stack, why scope IS the frame structure.'
-    source_id: source-kaptur-byterun
-    url: https://aosabook.org/en/500L/a-python-interpreter-written-in-python.html
+  - material_ref:
+      route_id: route-python-roadmap-20-04
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-20-04
     route_id: route-python-roadmap-20-04
-    locator: '"500 Lines or LessA Python Interpreter Written in Python"'
-    angle: 500 Lines or LessA Python Interpreter Written in Python — contributes the assigned explanation
-      for Step 20 — Interpreter internals.
-    angle_detail: 'Retains the original assigned resource and action. Core: Allison Kaptur — A Python
-      Interpreter Written in Python ⭐ (~1.5h) — Byterun: working bytecode VM in 500 lines; frames, value
-      stack, why scope IS the frame structure. Other sources supply the remainder of the stage; no new
-      quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Foundations alternative: Composing Programs ch. 1.6 & 3 (Berkeley CS61A) — environments/frames
-      diagrams done formally.'
-    url: https://www.composingprograms.com/
+  - material_ref:
+      route_id: route-python-roadmap-20-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-20-05
-    source_id: source-composing-programs
     route_id: route-python-roadmap-20-05
-    locator: '"Composing Programs"; Chapter 1.6 and Chapter 3'
-    angle: Composing Programs — contributes the assigned explanation for Step 20 — Interpreter internals.
-    angle_detail: 'Retains the original assigned resource and action. Foundations alternative: Composing
-      Programs ch. 1.6 & 3 (Berkeley CS61A) — environments/frames diagrams done formally. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Deep: Philip Guo — CPython internals lectures — cherry-pick L1 (overview), L3 (frames/scope),
-      L8 (classes). Old (Py 2.7) but architecture stands.'
-    source_id: source-guo-cpython-internals
-    url: https://www.youtube.com/playlist?list=PLzV58Zm8FuBL6OAv1Yu6AwXZrnsFbbR0S
+  - material_ref:
+      route_id: route-python-roadmap-20-06
+      inherit:
+      - label
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-20-06
     route_id: route-python-roadmap-20-06
-    locator: '"CPython internals: A ten-hour codewalk through the Python interpreter source code - YouTube"'
-    angle: 'CPython internals: A ten-hour codewalk through the Python interpreter source code - YouTube
-      — contributes the assigned explanation for Step 20 — Interpreter internals.'
-    angle_detail: 'Retains the original assigned resource and action. Deep: Philip Guo — CPython internals
-      lectures — cherry-pick L1 (overview), L3 (frames/scope), L8 (classes). Old (Py 2.7) but architecture
-      stands. Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Modern alternative: CPython internals book (Real Python, paid) or the free devguide.python.org
-      — the official contributor guide explains the C source layout.'
-    url: https://realpython.com/products/cpython-internals-book/
+  - material_ref:
+      route_id: route-python-roadmap-20-07
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-20-07
-    source_id: source-realpython-products-cpython-internals-book
     route_id: route-python-roadmap-20-07
-    locator: '"CPython Internals Book – Real Python"'
-    angle: CPython Internals Book – Real Python — contributes the assigned explanation for Step 20 — Interpreter
-      internals.
-    angle_detail: 'Retains the original assigned resource and action. Modern alternative: CPython internals
-      book (Real Python, paid) or the free devguide.python.org — the official contributor guide explains
-      the C source layout. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-  - kind: reference
-    label: '`eval()`/`exec()`: Real Python — eval and exec — run Python code from strings; understand
-      why this is powerful and dangerous.'
-    url: https://realpython.com/python-eval-function/
+  - material_ref:
+      route_id: route-python-roadmap-20-08
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-20-08
-    source_id: source-realpython-python-eval-function
     route_id: route-python-roadmap-20-08
-    locator: '"Python eval(): Evaluate Expressions Dynamically – Real Python"'
-    angle: 'Python eval(): Evaluate Expressions Dynamically – Real Python — contributes the assigned explanation
-      for Step 20 — Interpreter internals.'
-    angle_detail: 'Retains the original assigned resource and action. `eval()`/`exec()`: Real Python —
-      eval and exec — run Python code from strings; understand why this is powerful and dangerous. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   working_note: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/stages/stage-python-step-20-interpreter-internals/notes.md
   attachments: []
   source_feedback: []
@@ -1709,87 +1636,72 @@ stages:
     locator: '## Step 21 — Attribute magic: properties, descriptors, metaclasses, module `__getattr__`'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-21-01
-  - kind: read
-    label: 'Properties: FP Ch 22 (Dynamic Attributes and Properties) — `@property` is the 95%-case; turns
-      `get_x()` habits into plain attribute access. `@property` + `@x.setter` + `@x.deleter` trio.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-21-02
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-21-02
     route_id: route-python-roadmap-21-02
-    locator: '"Chapter 22. Dynamic Attributes and Properties"; fluent-python.pdf, PDF pp. 865-908'
-    angle: 'Chapter 22. Dynamic Attributes and Properties — contributes the assigned explanation for Step
-      21 — Attribute magic: properties, descriptors, metaclasses, module `__getattr__`.'
-    angle_detail: 'Retains the original assigned resource and action. Properties: FP Ch 22 (Dynamic Attributes
-      and Properties) — `@property` is the 95%-case; turns `get_x()` habits into plain attribute access.
-      `@property` + `@x.setter` + `@x.deleter` trio. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: read
-    label: 'Descriptors: Official Descriptor HOWTO (Hettinger) ⭐ — explains how `@property`, `@classmethod`,
-      methods themselves ALL work underneath via the descriptor protocol (`__get__`, `__set__`, `__delete__`).
-      Real Python — descriptors as a gentler alternative.'
-    url: https://docs.python.org/3/howto/descriptor.html
+  - material_ref:
+      route_id: route-python-roadmap-21-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-21-03
-    source_id: source-python-docs
     route_id: route-python-roadmap-21-03
-    locator: '"Descriptor Guide — Python 3.15.2 documentation"'
-    angle: 'Descriptor Guide — Python 3.15.2 documentation — contributes the assigned explanation for
-      Step 21 — Attribute magic: properties, descriptors, metaclasses, module `__getattr__`.'
-    angle_detail: 'Retains the original assigned resource and action. Descriptors: Official Descriptor
-      HOWTO (Hettinger) ⭐ — explains how `@property`, `@classmethod`, methods themselves ALL work underneath
-      via the descriptor protocol (`__get__`, `__set__`, `__delete__`). Real Python — descriptors as a
-      gentler alternative. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-21-02
+      inherit:
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: reference
     label: '`__getattr__` vs `__getattribute__`: `__getattr__` is called only when normal lookup fails
       (fallback); `__getattribute__` intercepts every attribute access. FP Ch 22 §"Using a Property for
       Attribute Validation." Use `__getattr__` for lazy attributes and proxy objects.'
-    source_id: source-fluent-python
     id: resource-python-roadmap-21-04
     route_id: route-python-roadmap-21-02
-    locator: '"Chapter 22. Dynamic Attributes and Properties"; fluent-python.pdf, PDF pp. 865-908'
-    angle: 'Chapter 22. Dynamic Attributes and Properties — contributes the assigned explanation for Step
-      21 — Attribute magic: properties, descriptors, metaclasses, module `__getattr__`.'
-    angle_detail: 'Retains the original assigned resource and action. Properties: FP Ch 22 (Dynamic Attributes
-      and Properties) — `@property` is the 95%-case; turns `get_x()` habits into plain attribute access.
-      `@property` + `@x.setter` + `@x.deleter` trio. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
-  - kind: reference
-    label: 'Module-level `__getattr__` (PEP 562): defining `def __getattr__(name):` at module level (not
-      inside a class) intercepts attribute access on the module object itself — `stratum._rust_backend`
-      uses this exact pattern to lazily read config flags: `USE_RUST = __getattr__("USE_RUST")`. PEP 562.
-      Key…'
-    url: https://peps.python.org/pep-0562/
+  - material_ref:
+      route_id: route-python-roadmap-21-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-21-05
-    source_id: source-pep-562
     route_id: route-python-roadmap-21-05
-    locator: '"PEP 562 – Module __getattr__ and __dir__ | peps.python.org"'
-    angle: 'PEP 562 – Module __getattr__ and __dir__ | peps.python.org — contributes the assigned explanation
-      for Step 21 — Attribute magic: properties, descriptors, metaclasses, module `__getattr__`.'
-    angle_detail: 'Retains the original assigned resource and action. Module-level `__getattr__` (PEP
-      562): defining `def __getattr__(name):` at module level (not inside a class) intercepts attribute
-      access on the module object itself — `stratum._rust_backend` uses this exact pattern to lazily read
-      config flags: `USE_RUST = __getattr__("USE_RUST")`. PEP 562. Key… Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: '`__class_getitem__`: makes `MyClass[int]` work (generic syntax). Needed if you''re writing
       parameterizable containers.'
     id: resource-python-roadmap-21-06
-  - kind: read
-    label: 'Metaclasses: FP Ch 24 — skim only. FP''s own advice: "if you''re not sure you need them, you
-      don''t." The one pattern worth knowing: `type(obj)` is its metaclass; `type` itself is a metaclass;
-      classes are instances of `type`.'
-    source_id: source-fluent-python
+  - material_ref:
+      route_id: route-python-roadmap-21-07
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-21-07
     route_id: route-python-roadmap-21-07
-    locator: '"Chapter 24. Class Metaprogramming"; fluent-python.pdf, PDF pp. 937-992'
-    angle: 'Chapter 24. Class Metaprogramming — contributes the assigned explanation for Step 21 — Attribute
-      magic: properties, descriptors, metaclasses, module `__getattr__`.'
-    angle_detail: 'Retains the original assigned resource and action. Metaclasses: FP Ch 24 — skim only.
-      FP''s own advice: "if you''re not sure you need them, you don''t." The one pattern worth knowing:
-      `type(obj)` is its metaclass; `type` itself is a metaclass; classes are instances of `type`. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
   working_note: curriculum/modules/module-skill-python/units/unit-python-intermediate-roadmap/stages/stage-python-step-21-attribute-magic-properties-descriptors-metaclasses-module-getattr/notes.md
   attachments: []
   source_feedback: []
@@ -1813,54 +1725,49 @@ stages:
     locator: '## Step 22 — Runtime introspection & reflection'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-22-01
-  - kind: read
-    label: 'Core: Real Python — Python''s `isinstance` and `issubclass` — when to use it, when duck typing
-      is better.'
-    url: https://realpython.com/python-isinstance/
+  - material_ref:
+      route_id: route-python-roadmap-22-02
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-22-02
-    source_id: source-realpython-python-isinstance
     route_id: route-python-roadmap-22-02
-    locator: '"isinstance() | Python’s Built-in Functions – Real Python"'
-    angle: isinstance() | Python’s Built-in Functions – Real Python — contributes the assigned explanation
-      for Step 22 — Runtime introspection & reflection.
-    angle_detail: 'Retains the original assigned resource and action. Core: Real Python — Python''s `isinstance`
-      and `issubclass` — when to use it, when duck typing is better. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Core: Official docs — Built-in functions: `getattr`, `setattr`, `hasattr`, `delattr` — the
-      reflection quad. `getattr(obj, name, default)` is the safe form; `setattr(mod, name, value)` patches
-      attributes on anything, including modules (Step 23).'
-    url: https://docs.python.org/3/library/functions.html
+  - material_ref:
+      route_id: route-python-roadmap-22-03
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-22-03
-    source_id: source-python-docs
     route_id: route-python-roadmap-22-03
-    locator: '"Built-in functions — Python 3.15.2 documentation"'
-    angle: Built-in functions — Python 3.15.2 documentation — contributes the assigned explanation for
-      Step 22 — Runtime introspection & reflection.
-    angle_detail: 'Retains the original assigned resource and action. Core: Official docs — Built-in functions:
-      `getattr`, `setattr`, `hasattr`, `delattr` — the reflection quad. `getattr(obj, name, default)`
-      is the safe form; `setattr(mod, name, value)` patches attributes on anything, including modules
-      (Step 23). Other sources supply the remainder of the stage; no new quality or mastery judgment is
-      asserted.'
   - kind: reference
     label: '`type()` and `vars()`: `type(obj)` returns the class; `vars(obj)` returns the `__dict__`.
       `type(obj).__name__`, `type(obj).__module__` tell you the class string — used in `estm_supports_polars()`
       in Stratum (`estimator.__class__.__module__.startswith("sklearn.")`).'
     id: resource-python-roadmap-22-04
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-17-07
+      inherit:
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     label: '`inspect` module: Python docs — `inspect` — `inspect.signature(f)`, `inspect.getmembers(obj)`,
       `inspect.isclass`, `inspect.isfunction`, `inspect.getmro(cls)` (same as `cls.__mro__`). Used for
       framework code, plugins, and any "I need to know what this object has" scenario.'
-    url: https://docs.python.org/3/library/inspect.html
     id: resource-python-roadmap-22-05
-    source_id: source-python-docs
     route_id: route-python-roadmap-17-07
-    locator: '"inspect — Inspect live objects — Python 3.15.2 documentation"'
-    angle: inspect — Inspect live objects — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 17 — Standard library power tools.
-    angle_detail: 'Retains the original assigned resource and action. inspect: docs — `getmembers`, `signature`,
-      `isclass`, `isfunction`, `currentframe` — introspects live objects; essential for Step 22. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: '`__class__.__name__` idiom: the pattern `self.__class__.__name__` in `Op.__str__` — works
       correctly in subclasses (returns the subclass name, not `Op`).'
@@ -1898,19 +1805,19 @@ stages:
     locator: '## Step 23 — Import machinery & monkey-patching'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-23-01
-  - kind: read
+  - material_ref:
+      route_id: route-python-roadmap-16-03
+      inherit:
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     label: 'Core — the import system: Real Python — Python import: Advanced Techniques — §"The Python
       import system," §"`sys.modules`," §"Reloading modules."'
-    url: https://realpython.com/python-import/
     id: resource-python-roadmap-23-02
-    source_id: source-realpython-python-import
     route_id: route-python-roadmap-16-03
-    locator: '"Python import: Advanced Techniques and Tips – Real Python"'
-    angle: 'Python import: Advanced Techniques and Tips – Real Python — contributes the assigned explanation
-      for Step 16 — Modules, imports, packages, environments.'
-    angle_detail: 'Retains the original assigned resource and action. Deeper: Real Python — Python import:
-      Advanced Techniques — §basics + §circular imports + §the import system. Other sources supply the
-      remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: '`sys.modules`: a plain dict mapping module names to module objects. First `import foo` executes
       `foo.py` and stores the result in `sys.modules["foo"]`. Every subsequent `import foo` just returns
@@ -1927,34 +1834,30 @@ stages:
       Any code in that module that uses `ClassName` after the patch sees the new class. Code that already
       did `from module import ClassName` and stored a local binding is NOT affected — order matters.'
     id: resource-python-roadmap-23-05
-  - kind: read
-    label: 'Reference: Python docs — `unittest.mock.patch` — the context manager does exactly this; understanding
-      it demystifies Stratum''s manual version.'
-    url: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.patch
+  - material_ref:
+      route_id: route-python-roadmap-23-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-23-06
-    source_id: source-python-docs
     route_id: route-python-roadmap-23-06
-    locator: '"unittest.mock — mock object library — Python 3.15.2 documentation" #unittest.mock.patch'
-    angle: unittest.mock — mock object library — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 23 — Import machinery & monkey-patching.
-    angle_detail: 'Retains the original assigned resource and action. Reference: Python docs — `unittest.mock.patch`
-      — the context manager does exactly this; understanding it demystifies Stratum''s manual version.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Idempotence pattern: Stratum uses `_PATCH_SENTINEL_NAME = "_STRATUM_PATCHED"` + `threading.RLock`
-      to ensure patching runs exactly once even across threads. Classic sentinel + lock pattern. threading.RLock
-      docs.'
-    url: https://docs.python.org/3/library/threading.html#threading.RLock
+  - material_ref:
+      route_id: route-python-roadmap-23-07
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-23-07
-    source_id: source-python-docs
     route_id: route-python-roadmap-23-07
-    locator: '"threading — Thread-based parallelism — Python 3.15.2 documentation" #threading.RLock'
-    angle: threading — Thread-based parallelism — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 23 — Import machinery & monkey-patching.
-    angle_detail: 'Retains the original assigned resource and action. Idempotence pattern: Stratum uses
-      `_PATCH_SENTINEL_NAME = "_STRATUM_PATCHED"` + `threading.RLock` to ensure patching runs exactly
-      once even across threads. Classic sentinel + lock pattern. threading.RLock docs. Other sources supply
-      the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: '`from __future__ import annotations` interaction: patching at import time must happen before
       any module that uses the patched names is imported. `_patching.py` imports and patches during its
@@ -1994,47 +1897,46 @@ stages:
     locator: '## Step 24 — Generator coroutines: `send()`, `throw()`, `StopIteration.value`'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-24-01
-  - kind: read
+  - material_ref:
+      route_id: route-python-roadmap-12-02
+      inherit:
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     label: 'Core: FP Ch 17 — the coroutines section (after the generators section). Specifically: §"Using
       a Generator as a Coroutine," §"`send()`, `throw()`, `close()`."'
-    source_id: source-fluent-python
     id: resource-python-roadmap-24-02
     route_id: route-python-roadmap-12-02
-    locator: '"Chapter 17. Iterators, Generators,  and Classic Coroutines"; fluent-python.pdf, PDF pp.
-      623-686'
-    angle: Chapter 17. Iterators, Generators,  and Classic Coroutines — contributes the assigned explanation
-      for Step 12 — Iterators, generators, lazy pipelines.
-    angle_detail: 'Retains the original assigned resource and action. Core: FP Ch 17 (Iterators, Generators,
-      Classic Coroutines) — PY.06 ⬜ — read the generators section first; the coroutines section is Step
-      24. Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-    vault_path: material://source-fluent-python/fluent-python.pdf
   - kind: reference
     label: 'The protocol in full:'
     id: resource-python-roadmap-24-03
-  - kind: read
-    label: 'Article: Real Python — Generators and Coroutines — §"Advanced Generator Methods."'
-    url: https://realpython.com/introduction-to-python-generators/#using-advanced-generator-methods
+  - material_ref:
+      route_id: route-python-roadmap-24-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-24-04
-    source_id: source-realpython-introduction-to-python-generators
     route_id: route-python-roadmap-24-04
-    locator: '"How to Use Generators and yield in Python – Real Python" #using-advanced-generator-methods'
-    angle: 'How to Use Generators and yield in Python – Real Python — contributes the assigned explanation
-      for Step 24 — Generator coroutines: `send()`, `throw()`, `StopIteration.value`.'
-    angle_detail: 'Retains the original assigned resource and action. Article: Real Python — Generators
-      and Coroutines — §"Advanced Generator Methods." Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'PEP 342: PEP 342 — Coroutines via Enhanced Generators — the spec; readable.'
-    url: https://peps.python.org/pep-0342/
+  - material_ref:
+      route_id: route-python-roadmap-24-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-24-05
-    source_id: source-pep-342
     route_id: route-python-roadmap-24-05
-    locator: '"PEP 342 – Coroutines via Enhanced Generators | peps.python.org"'
-    angle: 'PEP 342 – Coroutines via Enhanced Generators | peps.python.org — contributes the assigned
-      explanation for Step 24 — Generator coroutines: `send()`, `throw()`, `StopIteration.value`.'
-    angle_detail: 'Retains the original assigned resource and action. PEP 342: PEP 342 — Coroutines via
-      Enhanced Generators — the spec; readable. Other sources supply the remainder of the stage; no new
-      quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Stratum anchor: `ImplOp.process()` uses the full protocol — `gen = self.skrub_impl.eval(mode=mode,
       environment=environment)`, then `while True: last_yield = gen.send(last_yield)`, catching `StopIteration
@@ -2078,34 +1980,30 @@ stages:
       = True except: HAVE_RUST = False` — the standard "optional compiled extension" pattern in Stratum.
       The `HAVE_RUST` flag gates all Rust feature usage.'
     id: resource-python-roadmap-25-03
-  - kind: reference
-    label: 'How Python loads compiled extensions · Reference: Python C extension docs — the C version;
-      read §1 (structure of an extension) to understand what PyO3 generates automatically.'
-    url: https://docs.python.org/3/extending/extending.html
+  - material_ref:
+      route_id: route-python-roadmap-25-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-04
-    source_id: source-python-docs
     route_id: route-python-roadmap-25-04
-    locator: '"Using the C API: Assorted topics — Python 3.15.2 documentation"'
-    angle: 'Using the C API: Assorted topics — Python 3.15.2 documentation — contributes the assigned
-      explanation for Step 25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. How Python loads compiled extensions
-      · Reference: Python C extension docs — the C version; read §1 (structure of an extension) to understand
-      what PyO3 generates automatically. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-  - kind: read
-    label: 'PyO3 — the Rust↔Python bridge · Core: PyO3 user guide ⭐ — start with "Getting started" + "Python
-      classes" + "Calling Python from Rust." This is the primary resource; it''s well-written.'
-    url: https://pyo3.rs/latest/
+  - material_ref:
+      route_id: route-python-roadmap-25-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-25-05
-    source_id: source-pyo3-guide
     route_id: route-python-roadmap-25-05
-    locator: '"Introduction - PyO3 user guide"'
-    angle: 'Introduction - PyO3 user guide — contributes the assigned explanation for Step 25 — Python
-      ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. PyO3 — the Rust↔Python bridge ·
-      Core: PyO3 user guide ⭐ — start with "Getting started" + "Python classes" + "Calling Python from
-      Rust." This is the primary resource; it''s well-written. Other sources supply the remainder of the
-      stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'PyO3 — the Rust↔Python bridge · What it does: `#[pyfunction]`, `#[pyclass]`, `#[pymethods]`
       — Rust macros that generate the C API glue. `#[pymodule]` — the entry point Python calls on `import`.'
@@ -2115,20 +2013,18 @@ stages:
       tokens — you must hold a GIL token to call Python APIs from Rust. `py.allow_threads(|| { ... })`
       releases the GIL during pure Rust work (e.g., compute-heavy operations).'
     id: resource-python-roadmap-25-07
-  - kind: read
-    label: 'maturin — the build tool · Core: maturin docs — `maturin develop` builds and installs the
-      extension in-place (like `pip install -e .`). `maturin build` produces a wheel.'
-    url: https://www.maturin.rs/
+  - material_ref:
+      route_id: route-python-roadmap-25-08
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-25-08
-    source_id: source-maturin-guide
     route_id: route-python-roadmap-25-08
-    locator: '"Introduction - Maturin User Guide"'
-    angle: 'Introduction - Maturin User Guide — contributes the assigned explanation for Step 25 — Python
-      ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. maturin — the build tool · Core:
-      maturin docs — `maturin develop` builds and installs the extension in-place (like `pip install -e
-      .`). `maturin build` produces a wheel. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
   - kind: reference
     label: 'maturin — the build tool · Project layout: `Cargo.toml` + `src/lib.rs` (Rust) + `pyproject.toml`
       (Python). The `[lib] crate-type = ["cdylib"]` line tells Rust to compile as a C-compatible dynamic
@@ -2140,91 +2036,78 @@ stages:
       None)` — `getattr` with `None` default gracefully handles missing functions (version skew between
       Rust and…'
     id: resource-python-roadmap-25-10
-  - kind: practise
-    label: 'maturin — the build tool · Practical: Real Python — Build a Python C Extension Module — C
-      version; read for mental model, then prefer PyO3 in practice.'
-    url: https://realpython.com/build-python-c-extension-module/
+  - material_ref:
+      route_id: route-python-roadmap-25-11
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: practise
     id: resource-python-roadmap-25-11
-    source_id: source-realpython-build-python-c-extension-module
     route_id: route-python-roadmap-25-11
-    locator: '"Building a Python C Extension Module – Real Python"'
-    angle: 'Building a Python C Extension Module – Real Python — contributes the assigned practice for
-      Step 25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. maturin — the build tool · Practical:
-      Real Python — Build a Python C Extension Module — C version; read for mental model, then prefer
-      PyO3 in practice. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: reference
-    label: 'Data marshaling · NumPy ↔ Rust: PyO3 + `numpy` crate — zero-copy array sharing via buffer
-      protocol. pyo3-numpy docs. The `csr_to_dense` and TF-IDF functions in Stratum all work on sparse
-      matrices, converted via this bridge.'
-    url: https://docs.rs/numpy/latest/numpy/
+  - material_ref:
+      route_id: route-python-roadmap-25-12
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-12
-    source_id: source-rust-numpy-documentation
     route_id: route-python-roadmap-25-12
-    locator: '"numpy - Rust"'
-    angle: 'numpy - Rust — contributes the assigned explanation for Step 25 — Python ↔ Rust/C FFI: PyO3,
-      maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. Data marshaling · NumPy ↔ Rust:
-      PyO3 + `numpy` crate — zero-copy array sharing via buffer protocol. pyo3-numpy docs. The `csr_to_dense`
-      and TF-IDF functions in Stratum all work on sparse matrices, converted via this bridge. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Data marshaling · Buffer protocol: Python buffer protocol — the general mechanism for zero-copy
-      memory sharing between Python objects and native code. `memoryview` is the Python-level interface.'
-    url: https://docs.python.org/3/c-api/buffer.html
+  - material_ref:
+      route_id: route-python-roadmap-25-13
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-13
-    source_id: source-python-docs
     route_id: route-python-roadmap-25-13
-    locator: '"Buffer Protocol — Python 3.15.2 documentation"'
-    angle: 'Buffer Protocol — Python 3.15.2 documentation — contributes the assigned explanation for Step
-      25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. Data marshaling · Buffer protocol:
-      Python buffer protocol — the general mechanism for zero-copy memory sharing between Python objects
-      and native code. `memoryview` is the Python-level interface. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Data marshaling · `ctypes`: Official docs + Real Python — ctypes — call existing shared libraries
-      without writing any C/Rust. Useful for quick prototypes; not used in Stratum (they use PyO3 instead).'
-    url: https://docs.python.org/3/library/ctypes.html
+  - material_ref:
+      route_id: route-python-roadmap-25-14
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-14
-    source_id: source-python-docs
     route_id: route-python-roadmap-25-14
-    locator: '"ctypes — A foreign function library for Python — Python 3.15.2 documentation"'
-    angle: 'ctypes — A foreign function library for Python — Python 3.15.2 documentation — contributes
-      the assigned explanation for Step 25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. Data marshaling · `ctypes`: Official
-      docs + Real Python — ctypes — call existing shared libraries without writing any C/Rust. Useful
-      for quick prototypes; not used in Stratum (they use PyO3 instead). Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Data marshaling · Overview of alternatives: Real Python — Python Bindings Overview — ctypes,
-      CFFI, PyO3, Cython, pybind11 — comparison of all approaches; read once to orient.'
-    url: https://realpython.com/python-bindings-overview/
+  - material_ref:
+      route_id: route-python-roadmap-25-15
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-15
-    source_id: source-realpython-python-bindings-overview
     route_id: route-python-roadmap-25-15
-    locator: '"Python Bindings: Calling C or C++ From Python – Real Python"'
-    angle: 'Python Bindings: Calling C or C++ From Python – Real Python — contributes the assigned explanation
-      for Step 25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. Data marshaling · Overview of alternatives:
-      Real Python — Python Bindings Overview — ctypes, CFFI, PyO3, Cython, pybind11 — comparison of all
-      approaches; read once to orient. Other sources supply the remainder of the stage; no new quality
-      or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Data marshaling · Cython: Cython docs — "Python with types" that compiles to C. Used in NumPy,
-      sklearn. Know it exists; PyO3 is preferred for new Rust-based work.'
-    url: https://cython.readthedocs.io/en/latest/
+  - material_ref:
+      route_id: route-python-roadmap-25-16
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-25-16
-    source_id: source-cython-docs
     route_id: route-python-roadmap-25-16
-    locator: '"Welcome to Cython’s Documentation — Cython 3.4.0a0 documentation"'
-    angle: 'Welcome to Cython’s Documentation — Cython 3.4.0a0 documentation — contributes the assigned
-      explanation for Step 25 — Python ↔ Rust/C FFI: PyO3, maturin, C extensions.'
-    angle_detail: 'Retains the original assigned resource and action. Data marshaling · Cython: Cython
-      docs — "Python with types" that compiles to C. Used in NumPy, sklearn. Know it exists; PyO3 is preferred
-      for new Rust-based work. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
   - kind: reference
     label: Practical workflow · `cargo new --lib mykernel` → add `pyo3` to `Cargo.toml` → write `#[pyfunction]`
       + `#[pymodule]`
@@ -2279,33 +2162,30 @@ stages:
       in `_optimize.py`''s `topological_traverse`. DFS-based in `_linearization.py`''s `linearize_dag`.
       Know both.'
     id: resource-python-roadmap-26-03
-  - kind: read
-    label: 'Core graph representation · Article: Python.org — Implementing Graphs — adjacency lists and
-      graph traversal in Python.'
-    url: https://www.python.org/doc/essays/graphs/
+  - material_ref:
+      route_id: route-python-roadmap-26-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-26-04
-    source_id: source-python-implementing-graphs
     route_id: route-python-roadmap-26-04
-    locator: '"Python Patterns - Implementing Graphs | Python.org"'
-    angle: Python Patterns - Implementing Graphs | Python.org — contributes the assigned explanation for
-      Step 26 — DAG / IR patterns in Python.
-    angle_detail: 'Retains the original assigned resource and action. Core graph representation · Article:
-      Python.org — Implementing Graphs — adjacency lists and graph traversal in Python. Other sources
-      supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Core graph representation · Book: CLRS §22 (Graph algorithms, already in your Algo2 plan)
-      — the formal version; the Stratum code is direct applied CLRS.'
+  - material_ref:
+      route_id: route-python-roadmap-26-05
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - vault_path
+    kind: read
     id: resource-python-roadmap-26-05
-    source_id: source-clrs
     route_id: route-python-roadmap-26-05
-    locator: '"CLRS, Kapitel 22 — Elementare Graphenalgorithmen"; clrs-de.pdf, PDF pp. 619-651'
-    angle: CLRS, Kapitel 22 — Elementare Graphenalgorithmen — contributes the assigned explanation for
-      Step 26 — DAG / IR patterns in Python.
-    angle_detail: 'Retains the original assigned resource and action. Core graph representation · Book:
-      CLRS §22 (Graph algorithms, already in your Algo2 plan) — the formal version; the Stratum code is
-      direct applied CLRS. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
-    vault_path: material://source-clrs/clrs-de.pdf
   - kind: reference
     label: 'Node replacement (rewrite rules) · Pattern: find a node matching a pattern → create a new
       node → rewire inputs/outputs of neighbors. `replace_op_in_outputs(op, replacement)` and `op.replace_input(old,
@@ -2322,19 +2202,19 @@ stages:
       subclass polymorphism (each type overrides a method — e.g. `ColumnExpr.to_pandas`/`to_polars`, open
       to…'
     id: resource-python-roadmap-26-08
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-18-04
+      inherit:
+      - source_id
+      - url
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     label: 'Node replacement (rewrite rules) · Reference: python-patterns.guide — Visitor — Brandon Rhodes''
       treatment; read after Step 21.'
-    source_id: source-rhodes-python-patterns
-    url: https://python-patterns.guide/
     id: resource-python-roadmap-26-09
     route_id: route-python-roadmap-18-04
-    locator: '"Python Design Patterns"'
-    angle: Python Design Patterns — contributes the assigned explanation for Step 18 — Pythonic style
-      & idioms.
-    angle_detail: 'Retains the original assigned resource and action. Patterns: python-patterns.guide
-      (Brandon Rhodes) — read "Composition Over Inheritance" first. Other sources supply the remainder
-      of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'CSE (Common Subexpression Elimination) · Concept: if two subtrees are identical (same op type
       + same inputs), compute once, reuse the result. Stratum''s `_cse.py` implements this.'
@@ -2344,19 +2224,18 @@ stages:
       a hash based on its type + the hashes of its inputs; equal hashes → candidate for merging. Requires
       `__hash__` and `__eq__` on node types (or an external hash table keyed on structural equality).'
     id: resource-python-roadmap-26-11
-  - kind: read
-    label: 'CSE (Common Subexpression Elimination) · Article: Wikipedia — Common subexpression elimination
-      — concept overview; then read `_cse.py`.'
-    url: https://en.wikipedia.org/wiki/Common_subexpression_elimination
+  - material_ref:
+      route_id: route-python-roadmap-26-12
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-26-12
-    source_id: source-en-wikipedia-org-wiki-common-subexpression-elimination
     route_id: route-python-roadmap-26-12
-    locator: '"Common subexpression elimination - Wikipedia"'
-    angle: Common subexpression elimination - Wikipedia — contributes the assigned explanation for Step
-      26 — DAG / IR patterns in Python.
-    angle_detail: 'Retains the original assigned resource and action. CSE (Common Subexpression Elimination)
-      · Article: Wikipedia — Common subexpression elimination — concept overview; then read `_cse.py`.
-      Other sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: Linearization / scheduling · Topological order = valid execution order. Post-order DFS on a
       DAG = reverse topological order (output last).
@@ -2376,53 +2255,42 @@ stages:
       lists, in-place rewriting). This is simpler but requires careful bookkeeping. Alternative: immutable
       IR where rewrites return new nodes (functional style, easier to debug). Know the trade-off.'
     id: resource-python-roadmap-26-16
-  - kind: read
-    label: 'Resources · Book: Crafting Interpreters (Nystrom, free online) — the best accessible intro
-      to IR design, AST walking, and optimization passes. Not Python-specific but your C++ background
-      makes Part II very readable.'
-    url: https://craftinginterpreters.com/index.html
+  - material_ref:
+      route_id: route-python-roadmap-26-17
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     id: resource-python-roadmap-26-17
-    source_id: source-crafting-interpreters
     route_id: route-python-roadmap-26-17
-    locator: '"Crafting Interpreters"'
-    angle: Crafting Interpreters — contributes the assigned explanation for Step 26 — DAG / IR patterns
-      in Python.
-    angle_detail: 'Retains the original assigned resource and action. Resources · Book: Crafting Interpreters
-      (Nystrom, free online) — the best accessible intro to IR design, AST walking, and optimization passes.
-      Not Python-specific but your C++ background makes Part II very readable. Other sources supply the
-      remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: read
-    label: 'Resources · Book: Engineering a Compiler (Cooper & Torczon, 3rd ed.) — the textbook for compiler
-      middle-end (IR, optimization, register allocation). Graduate-level; dip in when you hit a specific
-      Stratum concept.'
+  - material_ref:
+      route_id: route-python-roadmap-26-18
+      inherit:
+      - label
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+      - url
+    kind: read
     id: resource-python-roadmap-26-18
-    source_id: source-engineering-a-compiler
     route_id: route-python-roadmap-26-18
-    locator: '"Engineering a Compiler", 3rd ed., chapters 4 and 8–10 (publisher contents; full text not
-      locally registered)'
-    angle: Engineering a Compiler - 3rd Edition | Elsevier Shop — contributes the assigned explanation
-      for Step 26 — DAG / IR patterns in Python.
-    angle_detail: 'Retains the original assigned resource and action. Resources · Book: Engineering a
-      Compiler (Cooper & Torczon, 3rd ed.) — the textbook for compiler middle-end (IR, optimization, register
-      allocation). Graduate-level; dip in when you hit a specific Stratum concept. Other sources supply
-      the remainder of the stage; no new quality or mastery judgment is asserted.'
-    url: https://shop.elsevier.com/books/engineering-a-compiler/cooper/978-0-12-815412-0
-  - kind: reference
-    label: 'Resources · Python AST as a worked example: `import ast; tree = ast.parse("x + 1"); ast.dump(tree)`
-      — Python''s own IR for source code. `ast.NodeVisitor` and `ast.NodeTransformer` are the visitor
-      and rewriter patterns in stdlib form. Green Tree Snakes — the missing Python AST docs.'
-    url: https://greentreesnakes.readthedocs.io/
+  - material_ref:
+      route_id: route-python-roadmap-26-19
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-26-19
-    source_id: source-green-tree-snakes
     route_id: route-python-roadmap-26-19
-    locator: '"Green Tree Snakes - the missing Python AST docs — Green Tree Snakes 1.0 documentation"'
-    angle: Green Tree Snakes - the missing Python AST docs — Green Tree Snakes 1.0 documentation — contributes
-      the assigned explanation for Step 26 — DAG / IR patterns in Python.
-    angle_detail: 'Retains the original assigned resource and action. Resources · Python AST as a worked
-      example: `import ast; tree = ast.parse("x + 1"); ast.dump(tree)` — Python''s own IR for source code.
-      `ast.NodeVisitor` and `ast.NodeTransformer` are the visitor and rewriter patterns in stdlib form.
-      Green Tree Snakes — the missing Python AST docs. Other sources supply the remainder of the stage;
-      no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Resources · Stratum anchor: read `_optimize.py` top-to-bottom as a complete compiler middle-end
       pipeline: parse (skrub → Op IR), optimize (CSE, rewrites, choice unrolling), legalize (algebraic
@@ -2461,53 +2329,47 @@ stages:
     locator: '## Step 27 — `__slots__`, `weakref`, memory layout'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-27-01
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-07-05
+      inherit:
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     label: '`__slots__`: Python data model — `__slots__` — replaces per-instance `__dict__` with a fixed
       layout of named slots and can significantly reduce memory. Trade-off: no dynamic attributes unless
       `__dict__` is included. Use when you create millions of small instances (e.g…'
-    url: https://docs.python.org/3/reference/datamodel.html#object.__slots__
     id: resource-python-roadmap-27-02
-    source_id: source-python-docs
     route_id: route-python-roadmap-07-05
-    locator: '"3. Data model — Python 3.15.2 documentation" #object.__slots__'
-    angle: '3. Data model — Python 3.15.2 documentation — contributes the assigned explanation for Step
-      7 — Classes I: mechanics.'
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `__slots__` — replaces
-      `__dict__` with a fixed layout of named slots; eliminates per-instance dict overhead; important
-      for classes created in hot loops (like Op nodes in Stratum''s large DAGs). Python data model — `__slots__`.
-      Also see Step 27. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
-  - kind: reference
+  - material_ref:
+      route_id: route-python-roadmap-02-06
+      inherit:
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     label: '`weakref`: Official docs — a reference that doesn''t prevent garbage collection. `weakref.ref(obj)`
       returns a callable that returns `obj` or `None` if collected. `weakref.WeakValueDictionary` — a
       dict that drops entries when values are garbage-collected; perfect for caches (like a buffer pool
       that…'
-    url: https://docs.python.org/3/library/weakref.html
     id: resource-python-roadmap-27-03
-    source_id: source-python-docs
     route_id: route-python-roadmap-02-06
-    locator: '"weakref — Weak references — Python 3.15.2 documentation"'
-    angle: weakref — Weak references — Python 3.15.2 documentation — contributes the assigned explanation
-      for Step 2 — Names, objects, references, mutability.
-    angle_detail: 'Retains the original assigned resource and action. Going deeper: `sys.getrefcount(obj)`
-      — see CPython''s reference count live; `id(obj)` — the memory address, which is what `is` compares.
-      weakref module — references that don''t prevent garbage collection; important for cache / buffer
-      pool patterns like Stratum''s `BufferPool`. Other sources supply the remainder of the stage; no
-      new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Memory profiling: `tracemalloc` (stdlib) + memray (Bloomberg''s profiler, highly recommended)
-      — identify which objects are using the most memory.'
-    url: https://github.com/bloomberg/memray
+  - material_ref:
+      route_id: route-python-roadmap-27-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-27-04
-    source_id: source-github-com-bloomberg-memray
     route_id: route-python-roadmap-27-04
-    locator: '"GitHub - bloomberg/memray: Memray is a memory profiler for Python · GitHub"'
-    angle: 'GitHub - bloomberg/memray: Memray is a memory profiler for Python · GitHub — contributes the
-      assigned explanation for Step 27 — `__slots__`, `weakref`, memory layout.'
-    angle_detail: 'Retains the original assigned resource and action. Memory profiling: `tracemalloc`
-      (stdlib) + memray (Bloomberg''s profiler, highly recommended) — identify which objects are using
-      the most memory. Other sources supply the remainder of the stage; no new quality or mastery judgment
-      is asserted.'
   - kind: reference
     label: '`sys.getsizeof(obj)`: returns shallow size of one object (doesn''t recurse into attributes).
       Stratum''s `_object_size.py` wraps this. For true deep size: `pympler` library or `objgraph`.'
@@ -2536,64 +2398,61 @@ stages:
     locator: '## Step 28 — CPU & timing profiling ("making Python faster")'
     vault_path: knowledge/notes/programming/note-python-intermediate-roadmap.md
     id: resource-python-roadmap-28-01
-  - kind: read
+  - material_ref:
+      route_id: route-python-roadmap-19-09
+      inherit:
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: read
     label: 'Owned series: Brandon Rohrer — Making Python Faster ⭐ (`PY` `JK`), plus multiprocessing and
       threading — practical and measurement-first; the multiprocessing/threading pieces back Stratum''s
       `runtime/_scheduler.py`.'
-    url: https://brandonrohrer.com/code_optimization.html
     id: resource-python-roadmap-28-02
-    source_id: source-rohrer-e2eml
     route_id: route-python-roadmap-19-09
-    locator: '"Brandon Rohrer — End-to-End Machine Learning blog/courses"'
-    angle: Brandon Rohrer — End-to-End Machine Learning blog/courses — contributes the assigned explanation
-      for Step 19 — Concurrency & the GIL.
-    angle_detail: 'Retains the original assigned resource and action. Job tie-in: Brandon Rohrer''s Making
-      Python Faster series. Other sources supply the remainder of the stage; no new quality or mastery
-      judgment is asserted.'
   - kind: reference
     label: 'Wall-clock first: `time.perf_counter()` and `timeit` for micro-benchmarks. Stratum already
       wraps this — `start_time()`/`log_time()` in `utils/_utils.py` time each pass; read them, then add
       your own around a rewrite.'
     id: resource-python-roadmap-28-03
-  - kind: reference
-    label: 'Function-level: `cProfile` + `pstats` (stdlib) — where time goes by function; sort by cumulative
-      time. Visualize with snakeviz.'
-    url: https://jiffyclub.github.io/snakeviz/
+  - material_ref:
+      route_id: route-python-roadmap-28-04
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-28-04
-    source_id: source-jiffyclub-github-io-snakeviz
     route_id: route-python-roadmap-28-04
-    locator: '"SnakeViz"'
-    angle: SnakeViz — contributes the assigned explanation for Step 28 — CPU & timing profiling ("making
-      Python faster").
-    angle_detail: 'Retains the original assigned resource and action. Function-level: `cProfile` + `pstats`
-      (stdlib) — where time goes by function; sort by cumulative time. Visualize with snakeviz. Other
-      sources supply the remainder of the stage; no new quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Line-level: `line_profiler` (`@profile`) — the hot line inside the hot function.'
-    url: https://github.com/pyutils/line_profiler
+  - material_ref:
+      route_id: route-python-roadmap-28-05
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-28-05
-    source_id: source-github-com-pyutils-line-profiler
     route_id: route-python-roadmap-28-05
-    locator: '"GitHub - pyutils/line_profiler: Line-by-line profiling for Python · GitHub"'
-    angle: 'GitHub - pyutils/line_profiler: Line-by-line profiling for Python · GitHub — contributes the
-      assigned explanation for Step 28 — CPU & timing profiling ("making Python faster").'
-    angle_detail: 'Retains the original assigned resource and action. Line-level: `line_profiler` (`@profile`)
-      — the hot line inside the hot function. Other sources supply the remainder of the stage; no new
-      quality or mastery judgment is asserted.'
-  - kind: reference
-    label: 'Sampling (no code changes): `py-spy` — attach to a running process, get a flamegraph; `scalene`
-      — CPU + memory, separates Python from native time (useful once the Rust backend is in the loop).'
-    url: https://github.com/benfred/py-spy
+  - material_ref:
+      route_id: route-python-roadmap-28-06
+      inherit:
+      - label
+      - url
+      - source_id
+      - locator
+      - angle
+      - angle_detail
+    kind: reference
     id: resource-python-roadmap-28-06
-    source_id: source-github-com-benfred-py-spy
     route_id: route-python-roadmap-28-06
-    locator: '"GitHub - benfred/py-spy: Sampling profiler for Python programs · GitHub"'
-    angle: 'GitHub - benfred/py-spy: Sampling profiler for Python programs · GitHub — contributes the
-      assigned explanation for Step 28 — CPU & timing profiling ("making Python faster").'
-    angle_detail: 'Retains the original assigned resource and action. Sampling (no code changes): `py-spy`
-      — attach to a running process, get a flamegraph; `scalene` — CPU + memory, separates Python from
-      native time (useful once the Rust backend is in the loop). Other sources supply the remainder of
-      the stage; no new quality or mastery judgment is asserted.'
   - kind: reference
     label: 'Complexity first: reason about the big-O of a pass over N ops before profiling — an O(N²)
       rewrite over a large DAG is an algorithm bug (Step 26), not a micro-optimization.'

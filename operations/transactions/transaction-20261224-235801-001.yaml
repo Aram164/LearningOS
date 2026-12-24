@@ -1,0 +1,46 @@
+schema_version: 2
+id: transaction-20261224-235801-001
+type: transaction-receipt
+status: committed
+capability: module.materials.compact
+committed_at: '2026-12-24T23:58:01+01:00'
+snapshot_before: sha256:eb49ac50245108e5c206795f9f249266b9148b604997f522935a36636ebf4dc2
+snapshot_after: sha256:569ae10103dd9908e1bedeb29efcb04209fd46f3c45475af9d0c68d0d6fb656d
+expected_revisions:
+  module-job-engineering-tools: 2
+  study-map-job-engineering-tools-fluency: 3
+  unit-job-engineering-tools-fluency: 3
+artifact_revisions:
+  module-job-engineering-tools:
+    before: 2
+    after: 3
+  study-map-job-engineering-tools-fluency:
+    before: 3
+    after: 4
+  unit-job-engineering-tools-fluency:
+    before: 3
+    after: 4
+writes:
+- path: curriculum/modules/module-job-engineering-tools/units/unit-job-engineering-tools-fluency/study-map.yaml
+  sha256_before: 200308c9a8e4eaa07d8e571974a45d99912c6e093d34efbf99079d399f002a93
+  sha256_after: 8030413501ff126d409181f80409d3332294cf321147cb048bb26f876b39b316
+  created: false
+metadata:
+  data_roots_sha256: sha256:1c9d15bbb6cde563a8ba4b7cdb309583941ffcd5a3be90f61c3dc3d94009dd8e
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: module.materials.compact
+    declared_writes:
+    - curriculum/modules/*/source-map.yaml
+    - curriculum/modules/*/units/*/study-map.yaml
+request:
+  channel: operator
+  request_id: request-step2-places-module-job-engineering-tools-44136fa355b3-157feae8
+  idempotency_key: step2-places-module-job-engineering-tools-44136fa355b3
+  intent_sha256: sha256:47a785da04a627c5d5559455e1e78493595f8b59f1b39eb7b91dbac32b3e1b64
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:47a785da04a627c5d5559455e1e78493595f8b59f1b39eb7b91dbac32b3e1b64
