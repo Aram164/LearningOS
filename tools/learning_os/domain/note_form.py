@@ -111,10 +111,13 @@ def render(head: Mapping[str, object], body: str, foot: Mapping[str, object]) ->
         lines.append(
             "- **Also used:** " + ("; ".join(also_items) if also_items else "nothing else")
         )
-        lines.append(
-            f"- **Checked:** the pages exist and have text, {day(date)}, file version {sha[:12]}"
-            + (f', words "{words}"' if words else "")
-        )
+        checked = _text(foot.get("checked_text"))
+        if not checked:
+            checked = (
+                f"the pages exist and have text, {day(date)}, file version {sha[:12]}"
+                + (f', words "{words}"' if words else "")
+            )
+        lines.append(f"- **Checked:** {checked}")
     history = _text(foot.get("history"))
     if history:
         lines.append(f"- **History:** {history}")

@@ -123,6 +123,15 @@ def test_retract_requires_reason_and_keeps_history(mini_repo):
     assert data["relations"] == [retracted]
 
 
+def test_veto_without_reason_writes_default_reason(mini_repo):
+    result = change(mini_repo, [{"action": "replace", "old": OLD,
+                                 "new": {**OLD, "status": "vetoed"}}], "veto-noreason")
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = yaml.safe_load((mini_repo / "knowledge/concept-relations.yaml").read_text())
+    assert data["relations"] == [{**OLD, "status": "vetoed",
+                                  "status_reason": "rejected by Aram"}]
+
+
 def test_evidence_state_precedence():
     from learning_os.domain.relations import enriched_relation, evidence_state
     assert evidence_state({}) == "missing"

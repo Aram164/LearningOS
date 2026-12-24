@@ -55,6 +55,7 @@ from learning_os.store.materials.search_index import (
     open_index,
     resolve_doc_prefix,
 )
+from learning_os.store.practice import verified_binding, verified_page
 from learning_os.store.transactions import parse_expected_revisions
 
 STUDY_DELEGATION = "system/contracts/delegations/study-agent.yaml"
@@ -152,6 +153,7 @@ class Resolved(TypedDict, total=False):
     end: int
     also_texts: list[str]
     page_num: int
+    admission_binding: dict[str, object]
 
 
 class RelationRegistry(TypedDict):
@@ -1142,6 +1144,22 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 "Open the page and copy them exactly, at most 12 words.",
                 i, total, "study.save.quote-not-on-page",
             )
+        admission_binding: dict[str, object] = {
+            "source_id": info["owner"],
+            "material_relpath": info["material_relpath"],
+            "file_sha256": info["sha"],
+            "page": page_num,
+            "quote": item["quote"],
+        }
+        problem = verified_binding(repo, admission_binding)
+        if problem is not None:
+            label = _source_label(repo, info["owner"], info["material_path"])
+            raise _item_refusal(
+                f"these words are not on pdf p. {page_num} of {label}. "
+                "Open the page and copy them exactly, at most 12 words.",
+                i, total, "study.save.quote-not-on-page",
+            )
+        resolved["admission_binding"] = admission_binding
 
     # 5. thrown out before
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
@@ -1195,6 +1213,35 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             source_label = _source_label(repo, info["owner"], info["material_path"])
             page_texts = _all_page_texts(root, info["sha"], info["content"])
             words = note_form.page_words(page_texts, resolved["start"]) if resolved["start"] in page_texts else ""
+            verified_all = bool(info["owner"])
+            if verified_all:
+                for page_number in resolved["pages"]:
+                    page_value, page_problem = verified_page(repo, {
+                        "source_id": info["owner"],
+                        "material_relpath": info["material_relpath"],
+                        "file_sha256": info["sha"],
+                        "page": page_number,
+                    })
+                    if page_problem is not None or page_value is None or not _readable(page_value):
+                        verified_all = False
+                        break
+            footer: dict[str, object] = {
+                "source": source_label,
+                "file": Path(info["material_relpath"]).name,
+                "pages": resolved["pages"],
+                "sha": info["sha"],
+                "also": resolved["also_texts"],
+                "words": words,
+            }
+            if not verified_all:
+                first_text = _page_text(root, info["sha"], info["content"], resolved["start"])
+                if info["owner"] and not _readable(first_text):
+                    footer["checked_text"] = (
+                        f"the page exists, its text cannot be read, {note_form.day(today)}, "
+                        f"file version {info['sha'][:12]}"
+                    )
+                else:
+                    footer["checked_text"] = "not checked by the program"
             body_text = note_form.render(
                 {
                     "title": item["title"],
@@ -1205,14 +1252,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     "date": today,
                 },
                 item["text"],
-                {
-                    "source": source_label,
-                    "file": Path(info["material_relpath"]).name,
-                    "pages": resolved["pages"],
-                    "sha": info["sha"],
-                    "also": resolved["also_texts"],
-                    "words": words,
-                },
+                footer,
             )
             body_bytes = body_text.encode("utf-8")
             binding: dict[str, object] = {
@@ -1309,6 +1349,21 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             name = f"{from_id}.{item['kind']}.{to_id}"
             if kind == "connection":
                 info = resolved["page_info"]
+                evidence_binding = {
+                    "source_id": info["owner"],
+                    "material_relpath": info["material_relpath"],
+                    "file_sha256": info["sha"],
+                    "page": resolved["page_num"],
+                    "quote": item["quote"],
+                }
+                problem = verified_binding(repo, evidence_binding)
+                if problem is not None:
+                    label = _source_label(repo, info["owner"], info["material_path"])
+                    raise _item_refusal(
+                        f"these words are not on pdf p. {resolved['page_num']} of {label}. "
+                        "Open the page and copy them exactly, at most 12 words.",
+                        None, 1, "study.save.quote-not-on-page",
+                    )
                 row: dict[str, object] = {
                     "from": from_id,
                     "type": item["kind"],
@@ -1316,13 +1371,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     "context": item["reason"],
                     "source": info["owner"],
                     "origin": "pilot",
-                    "evidence": [{
-                        "source_id": info["owner"],
-                        "material_relpath": info["material_relpath"],
-                        "file_sha256": info["sha"],
-                        "page": resolved["page_num"],
-                        "quote": item["quote"],
-                    }],
+                    "evidence": [evidence_binding],
                 }
             else:
                 row = {

@@ -584,6 +584,14 @@ def concept_relations_change(ctx: OpContext, req: dict) -> Result:
                 "expected exact add, replace, or remove operation",
                 site="concept.relations.change.inexact-operation",
             )
+        operation = copy.deepcopy(operation)
+        candidate_new = operation.get("new")
+        if (isinstance(candidate_new, dict)
+                and candidate_new.get("status") == "vetoed"
+                and ("status_reason" not in candidate_new
+                     or (isinstance(candidate_new.get("status_reason"), str)
+                         and not candidate_new["status_reason"].strip()))):
+            operation["new"] = {**candidate_new, "status_reason": "rejected by Aram"}
         for key in ("old", "new"):
             if key in operation:
                 try:
@@ -596,7 +604,7 @@ def concept_relations_change(ctx: OpContext, req: dict) -> Result:
         if "new" in operation:
             _check_evidence(operation["new"])
             new_row = operation["new"]
-            if new_row.get("status") in ("retracted", "vetoed"):
+            if new_row.get("status") == "retracted":
                 reason = str(new_row.get("status_reason", ""))
                 if not reason.strip() or len(reason.strip()) > 400:
                     raise WriteRefused(

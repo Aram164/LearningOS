@@ -171,6 +171,43 @@ PAGE3 = (
 )
 
 
+def _write_diaeresis_pdf(path: Path) -> None:
+    """A one-page PDF whose extractor text carries a spacing diaeresis ``f¨ur``."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+    ]
+    stream = (
+        b"BT /F1 24 Tf 100 700 Td "
+        b"(f\\250ur jedes x gesichert und viele weitere Worte auf dieser Seite) Tj ET"
+    )
+    objects.append(
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream
+        + b"\nendstream"
+    )
+    objects.append(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+        b"/Encoding /WinAnsiEncoding >>"
+    )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets[1:]:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF".encode()
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(out))
+
+
 def _study_repo(mini_repo: Path, *, permission: str = "active") -> tuple[Path, str, str]:
     concepts_path = mini_repo / "knowledge/concepts.yaml"
     data = yaml.safe_load(concepts_path.read_text(encoding="utf-8"))
@@ -365,6 +402,25 @@ def test_study_save_refusals_word_for_word(mini_repo: Path, tmp_path: Path) -> N
         'who wrote this exercise? Say "aram", "agent", "official" or "other". Unknown counts as "other".')
 
 
+def test_study_save_quote_not_on_page_refuses_explanation_in_same_save(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    before = sorted((root / "knowledge/notes/mathematics").glob("note-*.md"))
+    payload = {"items": [
+        _explanation_item(prefix, title="Must not survive"),
+        {
+            "type": "connection", "from": "Variance", "kind": "motivates",
+            "to": "Expected value", "reason": "x", "page": f"{prefix}:2",
+            "quote": "zebra quokka narwhal axolotl capybara",
+        },
+    ]}
+    code, out, err = _seal_and_submit(root, payload, "bad-quote-mixed", tmp_path=tmp_path)
+    assert code != 0, out + err
+    assert "Not saved, item 2: these words are not on pdf p. 2 of Demo Book." in err
+    assert sorted((root / "knowledge/notes/mathematics").glob("note-*.md")) == before
+
+
 def test_study_save_pages_of_two_files_refused(mini_repo: Path, tmp_path: Path) -> None:
     root, _sha, prefix = _study_repo(mini_repo)
     second = root.parent / "materials/source-demo-book/lecture-02.pdf"
@@ -400,6 +456,35 @@ def test_study_save_rejected_relation_blocks_pair_every_direction_and_kind(mini_
         }]}
         _refused(root, payload, f"rejected-{kind}", tmp_path,
                  "Aram threw this out on ")
+
+
+def test_study_save_accepts_quote_with_pdf_diaeresis_artifact(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    root, _old_sha, _old_prefix = _study_repo(mini_repo)
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    _write_diaeresis_pdf(pdf)
+    raw = pdf.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    prefix = sha[:12]
+    manifest = {
+        "schema_version": 1,
+        "captured": "2026-10-01",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {
+            "source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha}
+        },
+    }
+    (root / "records/materials-manifest.yaml").write_text(
+        render_manifest(manifest), encoding="utf-8",
+    )
+    item = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "a quote with an umlaut",
+        "page": f"{prefix}:1", "quote": "für jedes x gesichert",
+    }
+    code, out, err = _seal_and_submit(root, {"items": [item]}, "diaeresis-quote", tmp_path=tmp_path)
+    assert code == 0, out + err
 
 
 def test_study_save_older_error_stops_and_names_file(mini_repo: Path, tmp_path: Path) -> None:
@@ -465,6 +550,19 @@ def test_study_save_explanation_form_and_anchor(mini_repo: Path, tmp_path: Path)
     assert f'file version {sha[:12]}' in body
     frozen = raw.encode("utf-8")[-int(binding["frozen_input_bytes"]):]
     assert hashlib.sha256(frozen).hexdigest() == binding["frozen_input_sha256"]
+
+
+def test_study_save_scanned_page_does_not_claim_text(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    item = _explanation_item(prefix, title="Scanned slide", pages=[f"{prefix}:4"])
+    code, out, err = _seal_and_submit(
+        root, {"items": [item]}, "scanned-page", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    note_id = json.loads(out)["result"]["notes"][0]["id"]
+    body = (root / "knowledge/notes/mathematics" / f"{note_id}.md").read_text(encoding="utf-8")
+    assert "the page exists, its text cannot be read" in body
+    assert "the pages exist and have text" not in body
 
 
 def test_study_save_guess_is_aram_without_page(mini_repo: Path, tmp_path: Path) -> None:
