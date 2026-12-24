@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231550-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:15:50+01:00'
+snapshot_before: sha256:df605a21ddff4616811a504759400901f0042718226488f720c71b53c9fb35f5
+snapshot_after: sha256:b47da7ec25fa260c6257e10c2fe0293279ff9339892b288146971eefb8875fe2
+expected_revisions:
+  note-aml-l06-gradient-descent: 0
+artifact_revisions:
+  note-aml-l06-gradient-descent:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l06-gradient-descent.md
+  sha256_before: cdb1f529b1f35420607fe6a220770eb99367ef038048de60a07f0a213c1be239
+  sha256_after: 27623dcb9f5d4f803a98e763fb1fa971f6725c5b5cfc7066d3146947c143d782
+  created: false
+metadata:
+  data_roots_sha256: sha256:708881d41c6eac969312203a4dcc92403cc93f9f3ed0ee21432c38332b8dfaeb
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l06-gradient-descent-27623dcb9f5d-a4ec35a9
+  idempotency_key: step2-note-aml-l06-gradient-descent-27623dcb9f5d
+  intent_sha256: sha256:a0fe2b1aeb4b7e4a05956a6a4c92c23555e16aaaa46165ad3e76fd4bf474a448
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:a0fe2b1aeb4b7e4a05956a6a4c92c23555e16aaaa46165ad3e76fd4bf474a448

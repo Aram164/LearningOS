@@ -27,10 +27,10 @@ All practice for L07 in one place. Everything here has **solutions** to self-che
 
 | File | What it is | Where |
 |------|-----------|-------|
-| `AML_L07_Ultimate_Reference.md` | Full topic reference (TOC + self-test) | this folder |
-| `AML_L07_Mock_Exam.md` | 100-pt mock exam (perceptron trace, kernel checks, RBF, multi-class), verified key | this folder |
+| [AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md) | Full topic reference (TOC + self-test) | this folder |
+| [AML L07 — Mock Exam (Perceptron, Kernel Trick, Multi-Class)](note-aml-l07-mock-exam.md) | 100-pt mock exam (perceptron trace, kernel checks, RBF, multi-class), verified key | this folder |
 | `AML_L07_Mini_Plan.md` | Sequenced study path (videos + readings) | this folder |
-| `AML_BonusSheet04_Solution.md` | Worked key to **Bonusblatt 4** (Aufg. 1–2 = L07; Aufg. 3–4 = L08 preview) | this folder |
+| [AML Bonusblatt 04 — Worked Solutions (L07 perceptron / L08 preview)](note-aml-bonusblatt04-solutions.md) | Worked key to **Bonusblatt 4** (Aufg. 1–2 = L07; Aufg. 3–4 = L08 preview) | this folder |
 
 ## 2. Source sheets to solve (in the repo)
 
@@ -38,7 +38,7 @@ All practice for L07 in one place. Everything here has **solutions** to self-che
   - **Aufgabe 1 (Perceptron)** — XOR-labelled data: convergence? best achievable error? + a full **algorithm trace** with `sign(0)=1` and the boundary plot. *The main L07 drill.*
   - **Aufgabe 2 (Lineare Trennbarkeit)** — 1-D non-separable data → mapping `Φ(x) = (x, x²)` → separable; give w. *Slides 44–45 as an exercise.*
   - Aufgaben 3–4 (single-neuron gates, MLP design) — **L08 scope**; fine as preview.
-  - ✓ all solved in `AML_BonusSheet04_Solution.md`.
+  - ✓ all solved in [AML Bonusblatt 04 — Worked Solutions (L07 perceptron / L08 preview)](note-aml-bonusblatt04-solutions.md).
 - **Tutorial deck** `…/Exercise slides/Übung 07.pdf` — perceptron worked example + Besprechung (the "more in the tutorials" of slide 62). Work through the perceptron example before peeking at its resolution.
 
 ## 3. External practice — solution-checked, matched to L07
@@ -62,10 +62,10 @@ All practice for L07 in one place. Everything here has **solutions** to self-che
 1. **By-hand trace** — Bonusblatt 4 Aufgabe 1(d) table (`sign(0)=1`!) → final `w = (0, −1, 0)`.
 2. **Bonusblatt 4 Aufgabe 2** (Φ-mapping) + gate tables (Aufgabe 3 as L08 preview).
 3. **Kernel drills** — `(x·z)²` vs `φ(x)·φ(z)` by hand; one RBF value table for σ² ∈ {0.5, 1, 3}.
-4. **`AML_L07_Mock_Exam.md`** (75 min, timed) → self-grade.
+4. **[AML L07 — Mock Exam (Perceptron, Kernel Trick, Multi-Class)](note-aml-l07-mock-exam.md)** (75 min, timed) → self-grade.
 5. **CS4780 HW2** (perceptron) + 6.034 quiz sections; HW7 kernel parts if time.
 
-Anything you miss → reread the cited § in `AML_L07_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md).
 
 ---
 

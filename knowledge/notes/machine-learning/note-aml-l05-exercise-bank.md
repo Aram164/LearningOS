@@ -26,9 +26,9 @@ All practice for L05 in one place: the sigmoid, decision boundaries, the cross-e
 
 | File | What it is |
 |------|-----------|
-| `AML_L05_Ultimate_Reference.md` | Full topic reference (TOC + self-test) — the recall source |
-| `AML_L05_Mock_Exam.md` | 100-pt mock exam (sigmoid, cross-entropy, gradient, boundary), verified key |
-| `AML_BonusSheet03_Solution.md` | Worked solution to **Bonusblatt 3** — Aufgabe 2 (classifier comparison) + Aufgabe 3 (decision-boundary geometry) are the L05 parts |
+| [AML Lecture 05 — Ultimate Reference: Logistic Regression](note-aml-l05-logistic-regression.md) | Full topic reference (TOC + self-test) — the recall source |
+| [AML Lecture 05 — Mock Exam (Logistic Regression)](note-aml-l05-mock-exam.md) | 100-pt mock exam (sigmoid, cross-entropy, gradient, boundary), verified key |
+| [AML — Bonusaufgabe zu Übungsblatt 3 — Worked Solution](note-aml-bonusblatt03-solutions.md) | Worked solution to **Bonusblatt 3** — Aufgabe 2 (classifier comparison) + Aufgabe 3 (decision-boundary geometry) are the L05 parts |
 | `AML_L05_Mini_Plan.md` | Sequenced study path (videos + readings) |
 
 ## 2. Source sheets to solve (in the repo)
@@ -59,11 +59,11 @@ ISLP §4.8 (Ch 4) exercises; solutions on **botlnec**.
 
 1. **Übungsblatt 3 Tasks 1–5** (sigmoid → hypothesis → cost + gradient → gradient descent → learning rate) — the core build.
 2. **ISLP 4.6** (compute P + boundary) + **4.1** (odds algebra) → botlnec.
-3. **`AML_L05_Mock_Exam.md`** (75 min, timed) → self-grade.
+3. **[AML Lecture 05 — Mock Exam (Logistic Regression)](note-aml-l05-mock-exam.md)** (75 min, timed) → self-grade.
 4. **CS4780 2018Fall HW4 Problem 3** (derive the logistic gradient) + **Caltech LFD HW5** → check solutions.
 5. **Übungsblatt 3 Tasks 7–10** (regularized LR on microchip + sentiment analysis) + **Bonusblatt 3** Aufgabe 2–3.
 
-Anything you miss → reread the cited § in `AML_L05_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML Lecture 05 — Ultimate Reference: Logistic Regression](note-aml-l05-logistic-regression.md).
 
 ---
 

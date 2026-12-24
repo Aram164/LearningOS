@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231604-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:16:04+01:00'
+snapshot_before: sha256:b47da7ec25fa260c6257e10c2fe0293279ff9339892b288146971eefb8875fe2
+snapshot_after: sha256:8b7ed92244fce1c6bcc41a131c81dcb007fb34d36c05fbaa29f3b8440194d6ff
+expected_revisions:
+  note-aml-l06-mock-exam: 0
+artifact_revisions:
+  note-aml-l06-mock-exam:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l06-mock-exam.md
+  sha256_before: 963b55998f26f3cea43ca3561d47a8b0ec9e2eec95a7f6ccbceb1ac7db74930f
+  sha256_after: 61c6c65c28248bb00deb59afd8250fea31cf1c3e10069f547b71e1864cecc129
+  created: false
+metadata:
+  data_roots_sha256: sha256:dc316bfe127da9c0dba546a56473a62300140b4876eb72f5cded46b9da2e6beb
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l06-mock-exam-61c6c65c2824-828c0178
+  idempotency_key: step2-note-aml-l06-mock-exam-61c6c65c2824
+  intent_sha256: sha256:c765939cd9d5c01145ad33434269012dbc78a5dcf51834fbaed1aed1e14a9037
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:c765939cd9d5c01145ad33434269012dbc78a5dcf51834fbaed1aed1e14a9037

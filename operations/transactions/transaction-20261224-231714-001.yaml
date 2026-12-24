@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231714-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:17:14+01:00'
+snapshot_before: sha256:3a2a24bffde6257cdb46ea25dfbab43ccbefbde71d4effd28ae03feea8f96a7b
+snapshot_after: sha256:d20b40b1076524aa028a067305bd0826cef4eeb3b12c4f329ddd69d321ccf8c2
+expected_revisions:
+  note-regression-sad-aml-islp-bridge: 0
+artifact_revisions:
+  note-regression-sad-aml-islp-bridge:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/cross-domain/note-regression-sad-aml-islp-bridge.md
+  sha256_before: f799f57ae2be5ff42584748ad15b94e1ebba113691fc8199d74870397bd307dd
+  sha256_after: 75098beb495902d27423c154ea367b77540d26d4315bff89da053add9b243013
+  created: false
+metadata:
+  data_roots_sha256: sha256:b429411db92ce4e3ce81196b81ba9656ebde1e27be2f6cb872ca0b2ae86d5bc8
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-regression-sad-aml-islp-bridge-75098beb4959-626680ff
+  idempotency_key: step2-note-regression-sad-aml-islp-bridge-75098beb4959
+  intent_sha256: sha256:828984dcced12fa844da37c532ba829b0002bc11707d4e3d9ddb2c7dc52464dd
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:828984dcced12fa844da37c532ba829b0002bc11707d4e3d9ddb2c7dc52464dd

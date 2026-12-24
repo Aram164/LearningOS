@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231344-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:13:44+01:00'
+snapshot_before: sha256:4e667db4523eb8c7b5721b144e2b4d3420f472d4535f9f689ae97a12e2054c26
+snapshot_after: sha256:04696f4c257ccaa6981ecf2b303b0f244d7370d09bee204598ff185ff8efcd27
+expected_revisions:
+  note-aml-l03-linear-regression: 0
+artifact_revisions:
+  note-aml-l03-linear-regression:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l03-linear-regression.md
+  sha256_before: ef6fb89e56ec28360018afc48f1752a5e17920c92a5d2991fa5cb7b992ef23dd
+  sha256_after: 575536e9da932018b6a8b488c2b5633424cafadad04f16707476d900ec4fc266
+  created: false
+metadata:
+  data_roots_sha256: sha256:233c05d5b99b16f47702f48a5364f2ea8b85e0693f7bfc4b3abbbb029fa9248b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l03-linear-regression-575536e9da93-33b98837
+  idempotency_key: step2-note-aml-l03-linear-regression-575536e9da93
+  intent_sha256: sha256:02b1ab2c8b29fa1dd4e092c22cdd49d9f5ee81b8c4a46b3062e675800d09cedb
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:02b1ab2c8b29fa1dd4e092c22cdd49d9f5ee81b8c4a46b3062e675800d09cedb

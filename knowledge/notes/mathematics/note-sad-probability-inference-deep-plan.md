@@ -22,7 +22,7 @@ contexts: [workspace-m2-exam-prep]
 # SaD 6–10 — Probability & Inference Synthesis (Legacy Reference)
 
 *The biggest, most exam-heavy block of SaD, done once and done properly.*
-*Created KW 23 (Jun 2026) | Companion to `Regression_SaD-AML-ISLP_Bridge` and `AML_L02_Ultimate_Reference`*
+*Created KW 23 (Jun 2026) | Companion to `Regression_SaD-AML-ISLP_Bridge` and [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](../machine-learning/note-aml-l02-knn-bias-variance.md)*
 *Main source: **Fahrmeir et al., Statistik – Der Weg zur Datenanalyse** (9. Auflage, `Plans/Math/sad/SaD/Books/Statistik.pdf`). Primary writing source: SaD lecture notes 06–10. Supplemented with vetted videos (EN + DE).*
 
 > **KW-27 update (Jul 4):** exam final — **ONE combined M2 Klausur (SaD+Analysis), Mo 27.07 12–15h**; these five sessions ARE clusters N3+N4 of the merged prep track. **Drill layer expanded since this plan was written** (all local now): **Fahrmeir Arbeitsbuch** (solved twin, Ch 5–7/9/10–11 per session) · **Dekking** ~300 exercises w/ answers · **FAU Klausur ⭐** (`SaD/Klausuren-extern/` — N3/N4 tasks in German exam format; use in Session 4–5 + Block N) · UE walkthrough keys as collected (Open Loop #5). Source selector: `../../SaD_Source-Crosswalk_L01-L15.md`. Each session below: add 20–30 min from Arbeitsbuch/Dekking; the wire to Analysis (AN.A consistency, AN.G density↔CDF, AN.D log-laws in MLE) is now grade-critical — same Klausur.
@@ -229,7 +229,7 @@ p-value = P(result this extreme | H₀);  reject if p < α
 
 **Exam targets (UE6):** set up H₀/H₁; compute a z- or t-statistic; compare to the critical value and state the conclusion in words; explain Type I vs II with an example; interpret a p-value correctly; run a χ² independence test from a contingency table.
 
-**Connections:** Same statistic + quantile as the CI in 09 (duality). Type I/II errors map onto the **false positive / false negative** table from your `AML_L02` note (precision/recall) — *literally the same 2×2 confusion matrix*, viewed inferentially. Comparing two models' accuracy is, underneath, a hypothesis test.
+**Connections:** Same statistic + quantile as the CI in 09 (duality). Type I/II errors map onto the **false positive / false negative** table from your [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](../machine-learning/note-aml-l02-knn-bias-variance.md) note (precision/recall) — *literally the same 2×2 confusion matrix*, viewed inferentially. Comparing two models' accuracy is, underneath, a hypothesis test.
 
 🎥 [Hypothesis Testing — StatQuest](https://www.youtube.com/watch?v=hGoTUyBnbxg) · [Null Hypothesis — StatQuest](https://www.youtube.com/watch?v=0oc49DyA3hU) · [p-values: what they are & how to interpret them — StatQuest](https://www.youtube.com/watch?v=vemZtEM63GY) · [How to calculate p-values — StatQuest](https://www.youtube.com/watch?v=JQc3yx0-Q9E) · [One or Two Tailed p-values — StatQuest](https://www.youtube.com/watch?v=bsZGt-caXO4) · 🇩🇪 [Hypothesentest — numiqo (ehem. DATAtab)](https://numiqo.de/tutorial/hypothesentest)
 

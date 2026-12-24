@@ -26,9 +26,9 @@ All practice for L03 in one place: the closed-form line fit, the MSE loss, dot p
 
 | File | What it is |
 |------|-----------|
-| `AML_L03_Ultimate_Reference.md` | Full topic reference (TOC + self-test) — the recall source |
-| `AML_L03_Mock_Exam.md` | 100-pt mock exam, all parts, verified answer key |
-| `AML_BonusSheet02_Solution.md` | Worked solution to **Bonusblatt 2** Aufgabe 1 (MSE/MAE) + Aufgabe 2 (multivariate regression) |
+| [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md) | Full topic reference (TOC + self-test) — the recall source |
+| [AML Lecture 03 — Mock Exam (Linear Regression, one predictor + Linear Algebra + Vectorization)](note-aml-l03-mock-exam.md) | 100-pt mock exam, all parts, verified answer key |
+| [AML — Bonusaufgabe zu Übungsblatt 2 — Worked Solution](note-aml-bonusblatt02-solutions.md) | Worked solution to **Bonusblatt 2** Aufgabe 1 (MSE/MAE) + Aufgabe 2 (multivariate regression) |
 | `AML_L03_Mini_Plan.md` | Sequenced study path (videos + readings) |
 
 ## 2. Source sheets to solve (in the repo)
@@ -77,10 +77,10 @@ ISLP §3.7 exercises; community solutions on **botlnec**. Read the prompt in the
 
 1. **Bonusblatt 1 Aufgabe 1** (vectorization/shapes) + **Bonusblatt 2 Aufgabe 1–2** → check keys.
 2. **ISLP 3.6 + 3.5** (the two derivations) → botlnec.
-3. **`AML_L03_Mock_Exam.md`** (75 min, timed) → self-grade.
+3. **[AML Lecture 03 — Mock Exam (Linear Regression, one predictor + Linear Algebra + Vectorization)](note-aml-l03-mock-exam.md)** (75 min, timed) → self-grade.
 4. **CS4780 2018Spring HW6 Problem 2** *or* **Caltech LFD HW2** → check solution.
 
-Anything you miss → reread the cited § in `AML_L03_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md).
 
 ---
 

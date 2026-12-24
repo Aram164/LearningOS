@@ -26,10 +26,10 @@ All practice for L06 in one place: the GD update, the learning rate, convexity, 
 
 | File | What it is | Where |
 |------|-----------|-------|
-| `AML_L06_Ultimate_Reference.md` | Full topic reference (TOC + self-test) | this folder |
-| `AML_L06_Mock_Exam.md` | 100-pt mock exam (iterations, learning rate, GD steps), verified key | this folder |
+| [AML Lecture 06 — Ultimate Reference: Gradient Descent](note-aml-l06-gradient-descent.md) | Full topic reference (TOC + self-test) | this folder |
+| [AML Lecture 06 — Mock Exam (Gradient Descent)](note-aml-l06-mock-exam.md) | 100-pt mock exam (iterations, learning rate, GD steps), verified key | this folder |
 | `AML_L06_Mini_Plan.md` | Sequenced study path (videos + readings) | this folder |
-| `AML_BonusSheet03_Solution.md` | Worked solution to **Bonusblatt 3** — **Aufgabe 1 (Gradientenabstieg)** is the L06 part | `../lect05 logistic regression/` |
+| [AML — Bonusaufgabe zu Übungsblatt 3 — Worked Solution](note-aml-bonusblatt03-solutions.md) | Worked solution to **Bonusblatt 3** — **Aufgabe 1 (Gradientenabstieg)** is the L06 part | `../lect05 logistic regression/` |
 
 ## 2. Source sheets to solve (in the repo)
 
@@ -57,11 +57,11 @@ All practice for L06 in one place: the GD update, the learning rate, convexity, 
 
 1. **By-hand `L(w)=(w−3)²`** iteration table; vary `α` (0.25 → 0.5 → 1) and watch convergence/oscillation.
 2. **Bonusblatt 3 Aufgabe 1** (GD vs SGD, normalization, learning rate) → solution key.
-3. **`AML_L06_Mock_Exam.md`** (75 min, timed) → self-grade.
+3. **[AML Lecture 06 — Mock Exam (Gradient Descent)](note-aml-l06-mock-exam.md)** (75 min, timed) → self-grade.
 4. **Übungsblatt 3 Tasks 4–5** (code GD + learning-rate sensitivity).
 5. **Caltech LFD HW5** (SGD experiment) + **CS4780 2018Spring HW6 P1** + **Géron Ch 4** exercises.
 
-Anything you miss → reread the cited § in `AML_L06_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML Lecture 06 — Ultimate Reference: Gradient Descent](note-aml-l06-gradient-descent.md).
 
 ---
 

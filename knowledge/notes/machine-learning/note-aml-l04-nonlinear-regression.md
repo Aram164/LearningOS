@@ -16,7 +16,7 @@ contexts: [workspace-aml-exam-prep]
 
 # AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)
 
-*Covers AML VL04 (67 slides): multivariate regression + the normal equation, non-linear/polynomial regression via basis expansion, overfitting & the bias–variance picture, and regularization (Ridge, Lasso, the L1/L2 geometry). Builds directly on `../lect03 linear regression/AML_L03_Ultimate_Reference.md` (notation, dot products, design matrix, vectorized loss). Companion: `AML_L02_Ultimate_Reference.md` (bias–variance, cross-validation). Deep bridge: `Plans/ML/foundations/reference/Regression_SaD-AML-ISLP_Bridge.md`.*
+*Covers AML VL04 (67 slides): multivariate regression + the normal equation, non-linear/polynomial regression via basis expansion, overfitting & the bias–variance picture, and regularization (Ridge, Lasso, the L1/L2 geometry). Builds directly on `../lect03 linear regression/AML_L03_Ultimate_Reference.md` (notation, dot products, design matrix, vectorized loss). Companion: [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) (bias–variance, cross-validation). Deep bridge: `Plans/ML/foundations/reference/Regression_SaD-AML-ISLP_Bridge.md`.*
 
 ---
 
@@ -195,7 +195,7 @@ Adding **any** feature can only **decrease (or equal)** the *training* MSE: if a
 
 ## 10. The bias–variance picture <a name="10-bias-variance"></a>
 
-**[Source: VL04 + cross-ref `AML_L02_Ultimate_Reference.md` §8]**
+**[Source: VL04 + cross-ref [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) §8]**
 
 ```
    underfit / high bias     good generalization      overfit / high variance
@@ -216,7 +216,7 @@ Adding **any** feature can only **decrease (or equal)** the *training* MSE: if a
      +----------------- model complexity / polynomial degree
 ```
 
-The **degree is a hyperparameter**, chosen by **cross-validation** (train on `r−1` folds, validate on the held-out fold, average, pick the smallest validation error — see `AML_L02_Ultimate_Reference.md` §9). Problem: too many degrees/feature-subsets to check exhaustively → we want a knob that *continuously* controls complexity → **regularization.**
+The **degree is a hyperparameter**, chosen by **cross-validation** (train on `r−1` folds, validate on the held-out fold, average, pick the smallest validation error — see [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) §9). Problem: too many degrees/feature-subsets to check exhaustively → we want a knob that *continuously* controls complexity → **regularization.**
 
 ---
 
@@ -345,4 +345,4 @@ The constraint-region shape interpolates with `p`: **`p=1` diamond (Lasso)** →
 
 ---
 
-*Source: AML VL04 (Schäfer, HU SoSe 2026) + Übung 04 (Übungsblatt 2, due 2026-06-09). SaD 03 cross-links (Akbik). Builds on `AML_L03_Ultimate_Reference.md`; companion to `AML_L02_Ultimate_Reference.md`. Maps to Foundations Blocks E + H.*
+*Source: AML VL04 (Schäfer, HU SoSe 2026) + Übung 04 (Übungsblatt 2, due 2026-06-09). SaD 03 cross-links (Akbik). Builds on [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md); companion to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md). Maps to Foundations Blocks E + H.*

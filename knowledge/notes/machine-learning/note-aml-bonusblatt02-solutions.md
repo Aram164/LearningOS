@@ -16,7 +16,7 @@ contexts: [workspace-aml-exam-prep]
 
 # AML — Bonusaufgabe zu Übungsblatt 2 — Worked Solution
 
-> **Unofficial.** No Moodle correction; official solutions are discussed in the tutorials (ab 09.06.26). Self-check key — all numbers computer-verified. Covers **L03** (linear + multivariate regression) and **L04** (classification, basis transform). Cross-ref: `AML_L03_Ultimate_Reference.md` + `../lect04 non-linear regression/AML_L04_Ultimate_Reference.md`.
+> **Unofficial.** No Moodle correction; official solutions are discussed in the tutorials (ab 09.06.26). Self-check key — all numbers computer-verified. Covers **L03** (linear + multivariate regression) and **L04** (classification, basis transform). Cross-ref: [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md) + `../lect04 non-linear regression/AML_L04_Ultimate_Reference.md`.
 
 ---
 

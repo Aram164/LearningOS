@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231632-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:16:32+01:00'
+snapshot_before: sha256:63e3942e22db7ca3b807cfe2739e4b287449e975ad20caceaac99370c1417958
+snapshot_after: sha256:37b54448e5c77888f3eafaecbd1e168170a6751ca7e2e3190cbf8685d9a49a64
+expected_revisions:
+  note-aml-l07-linear-classifiers: 0
+artifact_revisions:
+  note-aml-l07-linear-classifiers:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l07-linear-classifiers.md
+  sha256_before: 51293c5cf406102c423d0c8176436c7595e13f08300cb8616fe6b50cb4936d91
+  sha256_after: 2e2a14e782d0405d0ebdbaa43995ef46240660d5694be5c3c0e8b5917951c9b8
+  created: false
+metadata:
+  data_roots_sha256: sha256:914451839da1beb0eedae2fbc29ff7e5812d97344fefc24f8a0e340dceb09622
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l07-linear-classifiers-2e2a14e782d0-c0603510
+  idempotency_key: step2-note-aml-l07-linear-classifiers-2e2a14e782d0
+  intent_sha256: sha256:e02a84644bbaefadca008411c2f028c925ea5df85e0e4098289e0c29e98e35cf
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:e02a84644bbaefadca008411c2f028c925ea5df85e0e4098289e0c29e98e35cf

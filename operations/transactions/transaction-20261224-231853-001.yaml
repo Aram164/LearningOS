@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231853-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:18:53+01:00'
+snapshot_before: sha256:5f6cad369b5075281391a8be9df7a3614076ef38eaac4f738a05f6dc28dc38f5
+snapshot_after: sha256:7c4d21c8f4d4be5bf35ab8463c90903525c359933439384c61a36b136b80ea5d
+expected_revisions:
+  note-sad-source-crosswalk: 0
+artifact_revisions:
+  note-sad-source-crosswalk:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/mathematics/note-sad-source-crosswalk.md
+  sha256_before: 4a40f77f86e769a90bafb024585f66182f25ecadb64c714601ff5dac104c2d1e
+  sha256_after: 1eb81c30ce1d11b3d4afd44fa93a2dfaf1ed575e8b4262cf4cf05756108f2816
+  created: false
+metadata:
+  data_roots_sha256: sha256:b59d37d7150840c1c3066d6346d230a51d206e81667f4fba75dcf0e74c4867f6
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-sad-source-crosswalk-1eb81c30ce1d-af3dcaac
+  idempotency_key: step2-note-sad-source-crosswalk-1eb81c30ce1d
+  intent_sha256: sha256:0124609311cf9bc8ac1deddf7fa10c3c428680e4c8c48a77b7bf69c00cbb9691
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:0124609311cf9bc8ac1deddf7fa10c3c428680e4c8c48a77b7bf69c00cbb9691

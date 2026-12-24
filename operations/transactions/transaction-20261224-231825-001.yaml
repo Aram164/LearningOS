@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231825-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:18:25+01:00'
+snapshot_before: sha256:77fbd7ad36a0773f6fbe38f97dbdebbe5560eafe1ff2df8be0e4a99284553d25
+snapshot_after: sha256:f8a3287f0464ed6e44311f60a70bb6fe3aefca03b4f0eef3694ee29577d4b67c
+expected_revisions:
+  note-sad-l05-exercise-bank: 1
+artifact_revisions:
+  note-sad-l05-exercise-bank:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/mathematics/note-sad-l05-exercise-bank.md
+  sha256_before: 24e6232d06a074c02c54fa83a0eec7604b4febf51d9e254bd58271789e36f487
+  sha256_after: b7b997091e656b8eb1b20f292927695520eaf465df49757534388acfd7ad5a97
+  created: false
+metadata:
+  data_roots_sha256: sha256:dcf133ca99bbc877795c8bf75c8a7b0d162d06e1fd95f02b879901ec7131838f
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-sad-l05-exercise-bank-b7b997091e65-ca3283c3
+  idempotency_key: step2-note-sad-l05-exercise-bank-b7b997091e65
+  intent_sha256: sha256:44b45fbc916085342e404c9df75ff053e3741cdd824f45cee8ee9aafd7d57710
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:44b45fbc916085342e404c9df75ff053e3741cdd824f45cee8ee9aafd7d57710

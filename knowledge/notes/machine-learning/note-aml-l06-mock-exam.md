@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 06 — Mock Exam (Gradient Descent)
 
 **Topic:** the GD algorithm & update rule, the gradient (linear = logistic), convexity, the learning rate, feature scaling, cost vs the normal equation, and batch / stochastic / mini-batch GD.
-**Companion:** `AML_L06_Ultimate_Reference.md` (section refs in the answer key).
+**Companion:** [AML Lecture 06 — Ultimate Reference: Gradient Descent](note-aml-l06-gradient-descent.md) (section refs in the answer key).
 **Suggested time:** 75 minutes, closed-book. Solve everything before opening the key, then self-grade.
 
 > Scoring: Part A = 20 (2 each), Part B = 40, Part C = 15 (3 each), Part D = 25. Total 100.
@@ -100,7 +100,7 @@ Same `X`, but `𝐲 = (0, 1)` and `𝐰 = (0,0)` so every `h = σ(0) = 0.5`. Use
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L06_Ultimate_Reference.md`.
+> Section references (§) point to [AML Lecture 06 — Ultimate Reference: Gradient Descent](note-aml-l06-gradient-descent.md).
 
 ## Part A
 
@@ -164,4 +164,4 @@ Same `X`, but `𝐲 = (0, 1)` and `𝐰 = (0,0)` so every `h = σ(0) = 0.5`. Use
 
 ---
 
-*Self-grade, then reread the cited § in `AML_L06_Ultimate_Reference.md` for any miss. All numerical answers are computer-verified.*
+*Self-grade, then reread the cited § in [AML Lecture 06 — Ultimate Reference: Gradient Descent](note-aml-l06-gradient-descent.md) for any miss. All numerical answers are computer-verified.*

@@ -295,4 +295,4 @@ Plain GD oscillates in elliptical valleys. Modern optimizers fix this:
 
 ---
 
-*Source: AML VL06 (Schäfer, HU SoSe 2026) + Übung 06 (GD tutorial). Builds on `AML_L03/L05_Ultimate_Reference.md`. Companion to `AML_L02_Ultimate_Reference.md`. Maps to Foundations Block (optimization, used across E/H/I/L).*
+*Source: AML VL06 (Schäfer, HU SoSe 2026) + Übung 06 (GD tutorial). Builds on `AML_L03/L05_Ultimate_Reference.md`. Companion to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md). Maps to Foundations Block (optimization, used across E/H/I/L).*

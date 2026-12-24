@@ -290,7 +290,7 @@ The graded notebook (10 tasks, 3 datasets):
 - **Microchip (regularized):** Task 7 regularized cost + gradient · Task 8 effect of `λ` (degree-6 poly features → ellipsoid boundary; large `λ` → simpler).
 - **Sentiment Analysis:** Task 9 fit `SGDClassifier` (bag-of-words; train err < 3%, test < 20%) · Task 10 words with largest weight (great/love vs worst/disappointment).
 
-✓ Verified solution to the **bonus sheet** (Bonusblatt 3): `AML_BonusSheet03_Solution.md` (this folder).
+✓ Verified solution to the **bonus sheet** (Bonusblatt 3): [AML — Bonusaufgabe zu Übungsblatt 3 — Worked Solution](note-aml-bonusblatt03-solutions.md) (this folder).
 
 ---
 
@@ -319,4 +319,4 @@ The graded notebook (10 tasks, 3 datasets):
 
 ---
 
-*Source: AML VL05 (Schäfer, HU SoSe 2026) + Übung 06 (3. Übungsblatt). Builds on `AML_L03/L04_Ultimate_Reference.md`; the optimizer is in the L06 reference. Companion to `AML_L02_Ultimate_Reference.md`. Maps to Foundations Block I.*
+*Source: AML VL05 (Schäfer, HU SoSe 2026) + Übung 06 (3. Übungsblatt). Builds on `AML_L03/L04_Ultimate_Reference.md`; the optimizer is in the L06 reference. Companion to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md). Maps to Foundations Block I.*

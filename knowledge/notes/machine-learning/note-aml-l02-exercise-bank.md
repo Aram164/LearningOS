@@ -26,9 +26,9 @@ How to use: work the **local** sheets first (they match the HU exam style and no
 
 | File | What it is | Status |
 |------|-----------|--------|
-| `AML_L02_Ultimate_Reference.md` | Full topic reference — read/recall source | — |
-| `AML_L02_Mock_Exam.md` | 100-pt mock exam, all sections, verified answer key | self-grade |
-| `AML_BonusSheet01_Solution.md` | Worked + verified solution to Bonusblatt 1 (Vektorisierung + k-NN regression) | done |
+| [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) | Full topic reference — read/recall source | — |
+| [AML Lecture 02 — Mock Exam](note-aml-l02-mock-exam.md) | 100-pt mock exam, all sections, verified answer key | self-grade |
+| [AML — Bonusaufgabe zu Übungsblatt 1 — Worked Solution](note-aml-bonusblatt01-solutions.md) | Worked + verified solution to Bonusblatt 1 (Vektorisierung + k-NN regression) | done |
 
 **Source sheets to actually solve (in the repo, not yet self-graded):**
 
@@ -100,13 +100,13 @@ I opened the PDFs and pinned down which quizzes carry the k-NN problem (it's alw
 
 ## 3. Suggested sequence
 
-1. **Bonusblatt 1** (closed-book) → check against `AML_BonusSheet01_Solution.md`.
+1. **Bonusblatt 1** (closed-book) → check against [AML — Bonusaufgabe zu Übungsblatt 1 — Worked Solution](note-aml-bonusblatt01-solutions.md).
 2. **ISLP 2.7** (k-NN by hand) + **2.1–2.4** (bias–variance reasoning) → check on botlnec.
-3. **`AML_L02_Mock_Exam.md`** (timed, 75 min) → self-grade with its key.
+3. **[AML Lecture 02 — Mock Exam](note-aml-l02-mock-exam.md)** (timed, 75 min) → self-grade with its key.
 4. **MIT 6.034** — one quiz's nearest-neighbor problem as a fresh timed drill.
 5. Thin spots only: **ISLP Ch 5** (CV) + the Cornell bias–variance note.
 
-Anything you miss → reread the cited § in `AML_L02_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md).
 
 ---
 

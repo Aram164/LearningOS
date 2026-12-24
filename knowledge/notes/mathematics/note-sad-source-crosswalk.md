@@ -25,7 +25,7 @@ contexts: [workspace-m2-exam-prep]
 > canonically as evaluations on the source records; the per-lecture selector is
 > rendered by the source index (rebuild with `python tools/generate.py`).
 > **Stage-2 update (2026-07-17):** the KW-29 difficulty ladder
-> (`SaD_Book-Difficulty-Map_L01-L15.md`) is now decomposed too — the four
+> ([SaD L01–L15 — Source Crosswalk (narrative & sequencing rationale)](note-sad-source-crosswalk.md)) is now decomposed too — the four
 > probability-ladder books (Pitman 🟡, Ross 🔴, Tijms 🟢, Schaum's 🧮) are source
 > records with their difficulty roles; `The Principles of Probability.pdf` is
 > off-topic (math logic) and stays excluded. Ladder rule: the 5 probability

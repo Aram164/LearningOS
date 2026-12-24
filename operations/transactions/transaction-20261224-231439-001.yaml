@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231439-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:14:39+01:00'
+snapshot_before: sha256:62fa4c1dc74bb88d3cd83a50c7f9b6edb60d0d65a31d1e7d6502e58775583d6a
+snapshot_after: sha256:db089c18a69088ad18bc260eda7a60ad211b1833660dcf3e36203c5f40bd0cb9
+expected_revisions:
+  note-aml-l04-nonlinear-regression: 0
+artifact_revisions:
+  note-aml-l04-nonlinear-regression:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l04-nonlinear-regression.md
+  sha256_before: ba25de4896f8fac9f3485e03cf09518233c9055d3b59301173756ba2b72c36ee
+  sha256_after: 83ef18656193f34f41258b7a703d6f0e070b76e3fed9dc69dafd8641419ffd52
+  created: false
+metadata:
+  data_roots_sha256: sha256:a90d6a5397cf1d23126ffaa62f680f051a2d951320997a916638d79fe37f18c5
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l04-nonlinear-regression-83ef18656193-51d84d3a
+  idempotency_key: step2-note-aml-l04-nonlinear-regression-83ef18656193
+  intent_sha256: sha256:598aa297c6745b88c7fa3c5beca83b068109e2fb3f8de2a7b9473820009cb6fa
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:598aa297c6745b88c7fa3c5beca83b068109e2fb3f8de2a7b9473820009cb6fa

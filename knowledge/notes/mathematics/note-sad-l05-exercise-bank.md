@@ -16,7 +16,7 @@ contexts: [workspace-m2-exam-prep]
 
 # SaD Lecture 05 — Exercise Bank (Combinatorics)
 
-Practice for L05: picking the right counting case, applying each of the six formulas, Laplace probability via counting, and the hypergeometric distribution. Self-grading keys throughout. Gaps → `SaD_L05_Ultimate_Reference.md` (same folder).
+Practice for L05: picking the right counting case, applying each of the six formulas, Laplace probability via counting, and the hypergeometric distribution. Self-grading keys throughout. Gaps → [SaD Lecture 05 — Ultimate Reference: Classical Combinatorics](note-sad-l05-combinatorics.md) (same folder).
 
 > 3-file unit — **no Mock Exam** (per build request). Feeds Klausur cluster **N2 (probability & counting)**. The exam skill here is **recognizing which of the six cases applies**, then plugging in — practice classification as much as arithmetic.
 
@@ -26,7 +26,7 @@ Practice for L05: picking the right counting case, applying each of the six form
 
 | File / path | What it is | Use |
 |---|---|---|
-| `SaD_L05_Ultimate_Reference.md` | Full topic reference + the decision grid | read / recall source |
+| [SaD Lecture 05 — Ultimate Reference: Classical Combinatorics](note-sad-l05-combinatorics.md) | Full topic reference + the decision grid | read / recall source |
 | `SaD/SaD-2025/UE3.pdf` + `Exercise-slides/Übung-3.pdf` | SaD sheet 3 (counting half) | ⭐ solve first — course notation |
 | **Blitzstein & Hwang Ch 1** (`SaD/Books/Introduction to Probability…`) | the clearest counting treatment, story proofs + strategic-practice problems | ⭐ depth + volume |
 | `SaD/Books/Modern_intro_…Dekking05.pdf` — Ch 2 | combinatorial-probability exercises, answers in back | volume |
@@ -104,7 +104,7 @@ Practice for L05: picking the right counting case, applying each of the six form
 4. **C10** (birthday connection back to L04).
 5. **FAU counting items** timed → then Blitzstein Ch 1 strategic practice for volume.
 
-Anything you miss → reread the cited § (esp. the §2 decision grid) in `SaD_L05_Ultimate_Reference.md`.
+Anything you miss → reread the cited § (esp. the §2 decision grid) in [SaD Lecture 05 — Ultimate Reference: Classical Combinatorics](note-sad-l05-combinatorics.md).
 
 ---
 

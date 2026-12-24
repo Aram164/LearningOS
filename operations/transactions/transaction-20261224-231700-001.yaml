@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231700-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:17:00+01:00'
+snapshot_before: sha256:da95448dcb4b5f7006ff323596d8451e465317e583f6ff3229111b7fa441a48c
+snapshot_after: sha256:3a2a24bffde6257cdb46ea25dfbab43ccbefbde71d4effd28ae03feea8f96a7b
+expected_revisions:
+  note-python-intermediate-roadmap: 1
+artifact_revisions:
+  note-python-intermediate-roadmap:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/programming/note-python-intermediate-roadmap.md
+  sha256_before: 83c982e8988733155553820b514cb5380f3ef3825b9cd5d3607fb18308628927
+  sha256_after: 793025bfda5b00231590e350037e55fc799d6bc3874dc62a73b230623bb1e1db
+  created: false
+metadata:
+  data_roots_sha256: sha256:93a565b355d0ee48cde4aa4d621718c6f44685e8c8fa8fbf3f909b991e985b6f
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-python-intermediate-roadmap-793025bfda5b-cbdccfef
+  idempotency_key: step2-note-python-intermediate-roadmap-793025bfda5b
+  intent_sha256: sha256:110f812e9097190f36342d65c950c81009b6a12f67749c2014e88a5099145743
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:110f812e9097190f36342d65c950c81009b6a12f67749c2014e88a5099145743

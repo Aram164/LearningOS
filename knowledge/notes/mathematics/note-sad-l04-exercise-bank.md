@@ -16,7 +16,7 @@ contexts: [workspace-m2-exam-prep]
 
 # SaD Lecture 04 — Exercise Bank (Probability & Naïve Bayes)
 
-Practice for L04: axioms & set-probability, Laplace counting, conditional probability, independence, Bayes, and Naïve Bayes by hand (including the zero-frequency/smoothing trap). Self-grading keys throughout. Gaps → `SaD_L04_Ultimate_Reference.md` (same folder).
+Practice for L04: axioms & set-probability, Laplace counting, conditional probability, independence, Bayes, and Naïve Bayes by hand (including the zero-frequency/smoothing trap). Self-grading keys throughout. Gaps → [SaD Lecture 04 — Ultimate Reference: Probability Theory & the Naïve Bayes Classifier](note-sad-l04-probability-bayes.md) (same folder).
 
 > 3-file unit — **no Mock Exam** (per build request). Feeds Klausur cluster **N2 (probability & counting)**. This is a heavy exam topic — **4-Feldertafel + Bayes** and **Naïve Bayes by hand** are near-certain exam tasks.
 
@@ -26,7 +26,7 @@ Practice for L04: axioms & set-probability, Laplace counting, conditional probab
 
 | File / path | What it is | Use |
 |---|---|---|
-| `SaD_L04_Ultimate_Reference.md` | Full topic reference (slide-cited) | read / recall source |
+| [SaD Lecture 04 — Ultimate Reference: Probability Theory & the Naïve Bayes Classifier](note-sad-l04-probability-bayes.md) | Full topic reference (slide-cited) | read / recall source |
 | `SaD/SaD-2025/UE3.pdf` + `Exercise-slides/Übung-3.pdf` | SaD sheet 3 (probability half) | ⭐ solve first — course notation |
 | **Blitzstein & Hwang Ch 1–2** (`SaD/Books/Introduction to Probability…`) | the best conditioning/Bayes intuition in print (story proofs) + strategic-practice problems | ⭐ depth + volume |
 | `SaD/Books/Modern_intro_…Dekking05.pdf` — Ch 3 | ~conditional-probability/Bayes exercises, answers in back | volume |
@@ -102,7 +102,7 @@ Practice for L04: axioms & set-probability, Laplace counting, conditional probab
 5. **B8–B9** (text NB + complement counting).
 6. Master Wiring §2-C self-test (timed) → then Blitzstein strategic practice for volume.
 
-Anything you miss → reread the cited § in `SaD_L04_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [SaD Lecture 04 — Ultimate Reference: Probability Theory & the Naïve Bayes Classifier](note-sad-l04-probability-bayes.md).
 
 ---
 

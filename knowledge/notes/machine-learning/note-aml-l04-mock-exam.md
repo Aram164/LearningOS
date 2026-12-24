@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 04 — Mock Exam (Non-linear Regression: Multivariate, Normal Equation, Polynomial, Regularization)
 
 **Topic:** multivariate regression + the normal equation, singular `XᵀX`, polynomial/computed features, overfitting & bias–variance, Ridge & Lasso.
-**Companion:** `AML_L04_Ultimate_Reference.md` (section refs in the answer key).
+**Companion:** [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md) (section refs in the answer key).
 **Suggested time:** 75 minutes, closed-book. Solve everything before opening the key, then self-grade.
 
 > Scoring: Part A = 20 (2 each), Part B = 40, Part C = 15 (3 each), Part D = 25. Total 100.
@@ -99,7 +99,7 @@ Feature map `φ(x) = (1, x, x²)`.
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L04_Ultimate_Reference.md`.
+> Section references (§) point to [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md).
 
 ## Part A
 
@@ -163,4 +163,4 @@ The penalty is a constraint region; the solution is where the elliptical MSE con
 
 ---
 
-*Self-grade, then reread the cited § in `AML_L04_Ultimate_Reference.md` for any miss. All numerical answers are computer-verified.*
+*Self-grade, then reread the cited § in [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md) for any miss. All numerical answers are computer-verified.*

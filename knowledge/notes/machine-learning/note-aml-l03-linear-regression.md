@@ -16,7 +16,7 @@ contexts: [workspace-aml-exam-prep]
 
 # AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization
 
-*Covers AML VL03 (75 slides): the regression problem, the MSE loss, the closed-form solution for one predictor, the linear-algebra refresher (dot product, transpose, matrix products, inverse), and vectorization (bias trick, design matrix). Companion sheets: `AML_L02_Ultimate_Reference.md`, `../lect04 non-linear regression/AML_L04_Ultimate_Reference.md`. Deep cross-module bridge: `Plans/ML/foundations/reference/Regression_SaD-AML-ISLP_Bridge.md`.*
+*Covers AML VL03 (75 slides): the regression problem, the MSE loss, the closed-form solution for one predictor, the linear-algebra refresher (dot product, transpose, matrix products, inverse), and vectorization (bias trick, design matrix). Companion sheets: [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md), `../lect04 non-linear regression/AML_L04_Ultimate_Reference.md`. Deep cross-module bridge: `Plans/ML/foundations/reference/Regression_SaD-AML-ISLP_Bridge.md`.*
 
 ---
 
@@ -228,7 +228,7 @@ So `w₁ = cov(x,y)/var(x)`. Three notations, one number:
 
 $$\underbrace{k = r_{xy}\tfrac{s_y}{s_x}}_{\text{SaD}} \;=\; \underbrace{\beta_1}_{\text{ISLP}} \;=\; \underbrace{w_1}_{\text{AML}}, \qquad \underbrace{d = \bar y - k\bar x}_{\text{SaD}} = w_0.$$
 
-**Why squared error at all?** SaD 08 proves it: assume `y = f(x) + ε` with Gaussian noise `ε ~ N(0,σ²)`; maximizing the likelihood is equivalent to minimizing `Σεᵢ²` = MSE. AML just *uses* MSE — the MLE justification is the deep reason. (Full treatment: `Regression_SaD-AML-ISLP_Bridge.md`.)
+**Why squared error at all?** SaD 08 proves it: assume `y = f(x) + ε` with Gaussian noise `ε ~ N(0,σ²)`; maximizing the likelihood is equivalent to minimizing `Σεᵢ²` = MSE. AML just *uses* MSE — the MLE justification is the deep reason. (Full treatment: [Regression — The SaD × AML × ISLP Bridge](../cross-domain/note-regression-sad-aml-islp-bridge.md).)
 
 ---
 
@@ -375,4 +375,4 @@ In code: `np.mean`, `@`, and `np.linalg.norm` — **no Python loops.**
 
 ---
 
-*Source: AML VL03 (Schäfer, HU SoSe 2026) + Übung 03. SaD 03/08 cross-links (Akbik/Leser). Companion to `AML_L02_Ultimate_Reference.md` and `AML_L04_Ultimate_Reference.md`. Maps to Foundations Block E.*
+*Source: AML VL03 (Schäfer, HU SoSe 2026) + Übung 03. SaD 03/08 cross-links (Akbik/Leser). Companion to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) and [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md). Maps to Foundations Block E.*

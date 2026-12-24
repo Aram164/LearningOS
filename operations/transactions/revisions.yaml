@@ -87,7 +87,25 @@ revisions:
   note-algo2-shortest-paths-exercise-bank: 1
   note-algo2-splay-trees-exercise-bank: 1
   note-algo2-stable-matching-exercise-bank: 1
-  note-aml-l02-exercise-bank: 1
+  note-aml-bonusblatt02-solutions: 1
+  note-aml-bonusblatt04-solutions: 1
+  note-aml-l02-exercise-bank: 2
+  note-aml-l02-mock-exam: 1
+  note-aml-l03-exercise-bank: 1
+  note-aml-l03-linear-regression: 1
+  note-aml-l03-mock-exam: 1
+  note-aml-l04-exercise-bank: 1
+  note-aml-l04-mock-exam: 1
+  note-aml-l04-nonlinear-regression: 1
+  note-aml-l05-exercise-bank: 1
+  note-aml-l05-logistic-regression: 1
+  note-aml-l05-mock-exam: 1
+  note-aml-l06-exercise-bank: 1
+  note-aml-l06-gradient-descent: 1
+  note-aml-l06-mock-exam: 1
+  note-aml-l07-exercise-bank: 1
+  note-aml-l07-linear-classifiers: 1
+  note-aml-l07-mock-exam: 1
   note-aml-l08-exercise-bank: 1
   note-aml-l09-exercise-bank: 1
   note-aml-l10-exercise-bank: 1
@@ -117,13 +135,14 @@ revisions:
   note-pandas-groupby-signatures: 1
   note-pandas-polars-aggregation-contentions: 3
   note-probabilistic-learning-map-kl-predictive-uncertainty: 2
-  note-python-intermediate-roadmap: 1
-  note-sad-l01-exercise-bank: 1
-  note-sad-l02-exercise-bank: 1
-  note-sad-l03-exercise-bank: 1
-  note-sad-l04-exercise-bank: 1
+  note-python-intermediate-roadmap: 2
+  note-regression-sad-aml-islp-bridge: 1
+  note-sad-l01-exercise-bank: 2
+  note-sad-l02-exercise-bank: 2
+  note-sad-l03-exercise-bank: 2
+  note-sad-l04-exercise-bank: 2
   note-sad-l05-counting-probability-pp028-030: 1
-  note-sad-l05-exercise-bank: 1
+  note-sad-l05-exercise-bank: 2
   note-sad-l07-2025-geometric-pp038-044: 1
   note-sad-l07-blitzstein-geom-convention-pp174-178: 1
   note-sad-l07-distribution-boundary-pp013-014: 1
@@ -136,6 +155,8 @@ revisions:
   note-sad-l10-fahrmeir-bonferroni-pp445-446: 1
   note-sad-l10-islp-fwer-fdr-pp571-581: 1
   note-sad-l10-testing-discipline-pp056-065: 1
+  note-sad-probability-inference-deep-plan: 1
+  note-sad-source-crosswalk: 1
   note-sad-ue7-historical-exam-prompts-pp077-084: 1
   note-skrub-dataop-dag: 1
   note-skrub-evaluation-engine: 1

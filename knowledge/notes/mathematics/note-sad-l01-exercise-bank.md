@@ -16,7 +16,7 @@ contexts: [workspace-m2-exam-prep]
 
 # SaD Lecture 01 — Exercise Bank (Descriptive Stats · Confusion Matrix · Bayes)
 
-All practice for L01 in one place: descriptive measures (mean/median/mode, robustness), the confusion matrix (precision/recall/specificity/sensitivity), and Bayes-by-hand. Every item has a solution to self-grade against. Reference for any gap: `SaD_L01_Ultimate_Reference.md` (same folder).
+All practice for L01 in one place: descriptive measures (mean/median/mode, robustness), the confusion matrix (precision/recall/specificity/sensitivity), and Bayes-by-hand. Every item has a solution to self-grade against. Reference for any gap: [SaD Lecture 01 — Ultimate Reference: Describing Data, the Confusion Matrix & Bayes](note-sad-l01-introduction.md) (same folder).
 
 *Per user's build request this unit has **no Mock Exam** — the timed self-test rows below stand in for it. Focus L01 practice on Klausur clusters **N1** (descriptive) and **N2** (probability/Bayes).*
 
@@ -26,7 +26,7 @@ All practice for L01 in one place: descriptive measures (mean/median/mode, robus
 
 | File / path | What it is | Use |
 |---|---|---|
-| `SaD_L01_Ultimate_Reference.md` | Full topic reference (slide-cited) | read / recall source |
+| [SaD Lecture 01 — Ultimate Reference: Describing Data, the Confusion Matrix & Bayes](note-sad-l01-introduction.md) | Full topic reference (slide-cited) | read / recall source |
 | `SaD/SaD-2025/UE1.pdf` + `Exercise-slides/Blatt1.pdf` | The **SaD exercise sheet 1** (descriptive stats) | ⭐ solve first — matches course notation exactly |
 | `SaD/Books/Arbeitsbuch Statistik.pdf` — **Ch 2** | Fahrmeir *Arbeitsbuch*: worked descriptive problems **with solutions** | volume drill for mean/median/mode/quantiles |
 | `SaD/Books/Modern_intro_probability_statistics_Dekking05.pdf` | Dekking — ~300 exercises, short answers in the back | conditional-probability / Bayes drills (Ch 3) |
@@ -103,7 +103,7 @@ Köln, Regensburg-Löh, HS-Harz, Leuphana — each has descriptive and/or Bayes 
 4. **D6 + FAU 4-Feldertafel/Bayes item** (both-ways Bayes) → self-grade with FAU Lösung.
 5. Thin spots only: Arbeitsbuch Ch 2 (descriptive volume) or Dekking Ch 3 (Bayes volume).
 
-Anything you miss → reread the cited § in `SaD_L01_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [SaD Lecture 01 — Ultimate Reference: Describing Data, the Confusion Matrix & Bayes](note-sad-l01-introduction.md).
 
 ---
 

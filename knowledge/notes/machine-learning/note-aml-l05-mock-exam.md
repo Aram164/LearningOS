@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 05 — Mock Exam (Logistic Regression)
 
 **Topic:** classification, the decision boundary, the sigmoid, the logistic hypothesis as a probability, the cross-entropy loss (from MLE), the gradient, convexity & regularization.
-**Companion:** `AML_L05_Ultimate_Reference.md` (section refs in the answer key).
+**Companion:** [AML Lecture 05 — Ultimate Reference: Logistic Regression](note-aml-l05-logistic-regression.md) (section refs in the answer key).
 **Suggested time:** 75 minutes, closed-book. Solve everything before opening the key, then self-grade.
 
 > Scoring: Part A = 20 (2 each), Part B = 40, Part C = 15 (3 each), Part D = 25. Total 100.
@@ -102,7 +102,7 @@ Two examples `𝐱⁽¹⁾ = (1, 2, 1)` with `y⁽¹⁾ = 1`, and `𝐱⁽²⁾ 
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L05_Ultimate_Reference.md`.
+> Section references (§) point to [AML Lecture 05 — Ultimate Reference: Logistic Regression](note-aml-l05-logistic-regression.md).
 
 ## Part A
 
@@ -171,4 +171,4 @@ Two examples `𝐱⁽¹⁾ = (1, 2, 1)` with `y⁽¹⁾ = 1`, and `𝐱⁽²⁾ 
 
 ---
 
-*Self-grade, then reread the cited § in `AML_L05_Ultimate_Reference.md` for any miss. All numerical answers are computer-verified.*
+*Self-grade, then reread the cited § in [AML Lecture 05 — Ultimate Reference: Logistic Regression](note-aml-l05-logistic-regression.md) for any miss. All numerical answers are computer-verified.*

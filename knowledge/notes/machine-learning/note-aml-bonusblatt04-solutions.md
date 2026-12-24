@@ -142,4 +142,4 @@ Check: h = (0,0,0) → z = 0.5 ≥ 0 → **y = 1** ✓; any hᵢ = 1 → z ≤ �
 
 ---
 
-*Cross-refs: Reference §§6–11 (`AML_L07_Ultimate_Reference.md`); Aufgaben 3–4 forward-link to the L08 unit (forward pass, gates → XOR by stacking).*
+*Cross-refs: Reference §§6–11 ([AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md)); Aufgaben 3–4 forward-link to the L08 unit (forward pass, gates → XOR by stacking).*

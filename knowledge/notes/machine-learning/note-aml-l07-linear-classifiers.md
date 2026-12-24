@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 
 # AML Lecture 07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class
 
-*Built KW 27 from `…/SoSe 2026/lecture slides/VL 07-linear-classifiers.pdf` (94 slides, slide numbers cited per section). Companion docs: `AML_L07_Mini_Plan.md`, `AML_L07_Exercise_Bank.md`, `AML_L07_Mock_Exam.md` (this folder). Book layer: crosswalk L07 section (`../AML_Book-Concept-Crosswalk_L02-L10.md`).*
+*Built KW 27 from `…/SoSe 2026/lecture slides/VL 07-linear-classifiers.pdf` (94 slides, slide numbers cited per section). Companion docs: `AML_L07_Mini_Plan.md`, [AML L07 — Exercise Bank (Perceptron, Kernel Trick, Multi-Class)](note-aml-l07-exercise-bank.md), [AML L07 — Mock Exam (Perceptron, Kernel Trick, Multi-Class)](note-aml-l07-mock-exam.md) (this folder). Book layer: crosswalk L07 section (`../AML_Book-Concept-Crosswalk_L02-L10.md`).*
 
 > ⚠️ **Scope note (slide-verified):** this lecture has **NO SVM and no maximum margin** — do not study ISLP §9.1–9.2 for it. The chain is: perceptron → separability limits (XOR) → computed features → **kernel trick** → RBF → multi-class. See Master Wiring §4.1.
 

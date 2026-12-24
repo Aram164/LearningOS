@@ -16,7 +16,7 @@ contexts: [workspace-m2-exam-prep]
 
 # SaD Lecture 03 — Exercise Bank (Correlation & Regression)
 
-Practice for L03: covariance/Pearson by hand, simple least-squares line, the MLR normal equation, one gradient-descent step, feature scaling, and correlation≠causation. Self-grading keys throughout. Gaps → `SaD_L03_Ultimate_Reference.md` (same folder).
+Practice for L03: covariance/Pearson by hand, simple least-squares line, the MLR normal equation, one gradient-descent step, feature scaling, and correlation≠causation. Self-grading keys throughout. Gaps → [SaD Lecture 03 — Ultimate Reference: Correlation & Regression](note-sad-l03-correlation-regression.md) (same folder).
 
 > **📎 The primary practice for this topic is the Bridge's dual-purpose self-test** — `Plans/ML/foundations/reference/Regression_SaD-AML-ISLP_Bridge.md` §5 — which is built to prove you're ready for *both* the SaD and AML exams. Do the drills below for SaD-exam by-hand fluency, then the Bridge self-test for depth. 3-file unit — **no Mock Exam**. Feeds Klausur clusters **N1 (correlation)** and **N5 (regression/ML methods)**.
 
@@ -26,7 +26,7 @@ Practice for L03: covariance/Pearson by hand, simple least-squares line, the MLR
 
 | File / path | What it is | Use |
 |---|---|---|
-| `SaD_L03_Ultimate_Reference.md` | Full topic reference (slide-cited) | read / recall source |
+| [SaD Lecture 03 — Ultimate Reference: Correlation & Regression](note-sad-l03-correlation-regression.md) | Full topic reference (slide-cited) | read / recall source |
 | **`…/reference/Regression_SaD-AML-ISLP_Bridge.md`** | ⭐ the authoritative regression study doc (tiers, self-test §5, video library §7) | depth + cross-exam readiness |
 | `SaD/SaD-2025/UE2.pdf` + `Exercise-slides/blatt-02.pdf` | SaD exercise sheet 2 (correlation/regression) | ⭐ solve first — course notation |
 | `SaD/Books/Arbeitsbuch Statistik.pdf` — **Ch 3** | Fahrmeir *Arbeitsbuch*: covariance/correlation/regression drills **with solutions** | volume |
@@ -101,7 +101,7 @@ Use this shared dataset for R1–R3: **x = (1, 2, 3, 4, 5), y = (2, 4, 5, 4, 5)*
 4. **R7–R8** (causation + scatterplot reading) — fast, conceptual.
 5. **Bridge §5 self-test** (timed) → then FAU / Arbeitsbuch Ch 3 for volume.
 
-Anything you miss → reread the cited § in `SaD_L03_Ultimate_Reference.md`, or the matching Bridge tier for depth.
+Anything you miss → reread the cited § in [SaD Lecture 03 — Ultimate Reference: Correlation & Regression](note-sad-l03-correlation-regression.md), or the matching Bridge tier for depth.
 
 ---
 

@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 02 — Mock Exam
 
 **Topic:** k-NN, distances, feature engineering & scaling, evaluation metrics, bias–variance, cross-validation, hyperparameter tuning
-**Source of truth:** `AML_L02_Ultimate_Reference.md` (section refs given in the answer key)
+**Source of truth:** [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md) (section refs given in the answer key)
 **Suggested time:** 75 minutes, closed-book
 **How to use:** Answer everything on blank paper *before* opening the answer key. Then self-grade and revisit any section you missed.
 
@@ -121,7 +121,7 @@ Compute, for the Disease class: (a) accuracy, (b) precision, (c) recall, (d) F�
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L02_Ultimate_Reference.md`.
+> Section references (§) point to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md).
 
 ## Part A
 
@@ -202,4 +202,4 @@ Compute, for the Disease class: (a) accuracy, (b) precision, (c) recall, (d) F�
 
 ---
 
-*Self-grade, then for any miss, reread the cited section in `AML_L02_Ultimate_Reference.md`. Once this feels easy, move on to bonus sheets `zusatz-blatt02–04` and the real `Übung 02`.*
+*Self-grade, then for any miss, reread the cited section in [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](note-aml-l02-knn-bias-variance.md). Once this feels easy, move on to bonus sheets `zusatz-blatt02–04` and the real `Übung 02`.*

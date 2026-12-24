@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 03 — Mock Exam (Linear Regression, one predictor + Linear Algebra + Vectorization)
 
 **Topic:** regression problem, MSE loss, the closed-form solution, dot products / matrix algebra, the bias trick & vectorization.
-**Companion:** `AML_L03_Ultimate_Reference.md` (section refs given in the answer key).
+**Companion:** [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md) (section refs given in the answer key).
 **Suggested time:** 75 minutes, closed-book. Answer everything on paper *before* opening the answer key, then self-grade.
 
 > Scoring: Part A = 20 (2 each), Part B = 40, Part C = 15 (3 each), Part D = 25. Total 100.
@@ -100,7 +100,7 @@ For `X ∈ ℝ^{m×(n+1)}`, `𝐰 ∈ ℝⁿ⁺¹`, `𝐲 ∈ ℝᵐ`, give the 
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L03_Ultimate_Reference.md`.
+> Section references (§) point to [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md).
 
 ## Part A
 
@@ -172,4 +172,4 @@ Set both to **0** and solve the two equations simultaneously.
 
 ---
 
-*Self-grade, then for any miss reread the cited § in `AML_L03_Ultimate_Reference.md`. Numerical answers are computer-verified.*
+*Self-grade, then for any miss reread the cited § in [AML Lecture 03 — Ultimate Reference: Linear Regression (one predictor), Linear Algebra & Vectorization](note-aml-l03-linear-regression.md). Numerical answers are computer-verified.*

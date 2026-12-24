@@ -16,7 +16,7 @@ contexts: [workspace-m2-exam-prep]
 
 # SaD Lecture 02 — Exercise Bank (Basic Concepts)
 
-Practice for L02: scale-type classification, frequencies/histograms, location (mean/median/mode/quantiles/boxplot), dispersion (range/MAD/variance/SD, both divisors), Simpson's paradox, and sampling-bias reasoning. Every drill has a self-grading key. Gaps → `SaD_L02_Ultimate_Reference.md` (same folder).
+Practice for L02: scale-type classification, frequencies/histograms, location (mean/median/mode/quantiles/boxplot), dispersion (range/MAD/variance/SD, both divisors), Simpson's paradox, and sampling-bias reasoning. Every drill has a self-grading key. Gaps → [SaD L02 — Ultimate Reference: Basic Concepts (Populations, Scales, Location & Dispersion)](note-sad-l02-descriptive-basics.md) (same folder).
 
 *3-file unit — **no Mock Exam** (per build request). The timed items in §3 stand in for it. L02 feeds Klausur cluster **N1 (descriptive)**.*
 
@@ -26,7 +26,7 @@ Practice for L02: scale-type classification, frequencies/histograms, location (m
 
 | File / path | What it is | Use |
 |---|---|---|
-| `SaD_L02_Ultimate_Reference.md` | Full topic reference (slide-cited) | read / recall source |
+| [SaD L02 — Ultimate Reference: Basic Concepts (Populations, Scales, Location & Dispersion)](note-sad-l02-descriptive-basics.md) | Full topic reference (slide-cited) | read / recall source |
 | `SaD/SaD-2025/UE1.pdf`, `UE2.pdf` + `Exercise-slides/` (`Blatt1`, `blatt-02`) | SaD exercise sheets 1–2 (descriptive + scale types) | ⭐ solve first — course notation |
 | `SaD/Books/Arbeitsbuch Statistik.pdf` — **Ch 2** | Fahrmeir *Arbeitsbuch*: descriptive drills **with solutions** | ⭐ volume for mean/median/quantile/variance |
 | `SaD/Klausuren-extern/FAU-…_mit-Loesungen.pdf` | Two solved German Klausuren | descriptive items (median/quartiles/Spannweite/skewness) in exam format |
@@ -99,7 +99,7 @@ Solutions in the collapsibles — attempt first.
 4. **FAU descriptive block** timed → self-grade.
 5. Thin spots → Arbeitsbuch Ch 2 for volume.
 
-Anything you miss → reread the cited § in `SaD_L02_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [SaD L02 — Ultimate Reference: Basic Concepts (Populations, Scales, Location & Dispersion)](note-sad-l02-descriptive-basics.md).
 
 ---
 

@@ -17,7 +17,7 @@ contexts: [workspace-aml-exam-prep]
 # AML Lecture 07 — Mock Exam (Perceptron, Kernel Trick, Multi-Class)
 
 **Topic:** linear classifiers & separability, the perceptron (loss, update, convergence, dual form), computed features & XOR, the kernel trick (polynomial, RBF, landmarks), One-vs-Rest & the multiclass perceptron.
-**Companion:** `AML_L07_Ultimate_Reference.md` (section refs in the answer key).
+**Companion:** [AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md) (section refs in the answer key).
 **Suggested time:** 75 minutes, closed-book. Solve everything before opening the key, then self-grade.
 
 > Scoring: Part A = 20 (2 each), Part B = 40, Part C = 15 (3 each), Part D = 25. Total 100.
@@ -105,7 +105,7 @@ Landmarks `l⁽¹⁾ = (0,0)`, `l⁽²⁾ = (4,0)`; RBF with `σ² = 2`; weights
 
 # ANSWER KEY
 
-> Section references (§) point to `AML_L07_Ultimate_Reference.md`.
+> Section references (§) point to [AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md).
 
 ## Part A
 
@@ -172,4 +172,4 @@ Landmarks `l⁽¹⁾ = (0,0)`, `l⁽²⁾ = (4,0)`; RBF with `σ² = 2`; weights
 
 ---
 
-*Self-grade, then reread the cited § in `AML_L07_Ultimate_Reference.md` for any miss. All numerical answers are computer-verified (NumPy).*
+*Self-grade, then reread the cited § in [AML L07 — Ultimate Reference: Linear Classifiers, Perceptron, Kernel Trick, Multi-Class](note-aml-l07-linear-classifiers.md) for any miss. All numerical answers are computer-verified (NumPy).*

@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231247-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:12:47+01:00'
+snapshot_before: sha256:8355ae4740b2730820518a2ae82699d78fad30386cd5fda965d36dbecfddd75b
+snapshot_after: sha256:253416a91a4e8d16c18714cc37529714c28331590f34bd6a941213e4df5ea020
+expected_revisions:
+  note-aml-bonusblatt04-solutions: 0
+artifact_revisions:
+  note-aml-bonusblatt04-solutions:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-bonusblatt04-solutions.md
+  sha256_before: 0ec93ebc8f525c44de6ae7d812c8ab9939c19aba72fb33511bc8de821b8a0691
+  sha256_after: 40012de9ee2a9f8912052d46a79d4a4d6f7914c0cd35fc5b03258a3191304c2e
+  created: false
+metadata:
+  data_roots_sha256: sha256:de668de50c641bc01127e613d1c59a617ebaf929405338f602cc9cd894e0e5b5
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-bonusblatt04-solutions-40012de9ee2a-92475794
+  idempotency_key: step2-note-aml-bonusblatt04-solutions-40012de9ee2a
+  intent_sha256: sha256:ad4a180537a51c2f013c5e8efd8f2a2a96326a91d253b09610002e95815a4a62
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:ad4a180537a51c2f013c5e8efd8f2a2a96326a91d253b09610002e95815a4a62

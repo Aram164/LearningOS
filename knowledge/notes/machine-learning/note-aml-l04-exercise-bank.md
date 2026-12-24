@@ -26,8 +26,8 @@ All practice for L04 in one place: the normal equation, singular `XᵀX`, polyno
 
 | File | What it is |
 |------|-----------|
-| `AML_L04_Ultimate_Reference.md` | Full topic reference (TOC + self-test) — the recall source |
-| `AML_L04_Mock_Exam.md` | 100-pt mock exam (normal equation + ridge by hand), verified key |
+| [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md) | Full topic reference (TOC + self-test) — the recall source |
+| [AML Lecture 04 — Mock Exam (Non-linear Regression: Multivariate, Normal Equation, Polynomial, Regularization)](note-aml-l04-mock-exam.md) | 100-pt mock exam (normal equation + ridge by hand), verified key |
 | `AML_L04_Mini_Plan.md` | Sequenced study path (videos + readings, in lecture order) |
 | `../lect03 linear regression/AML_BonusSheet02_Solution.md` | Worked solution to **Bonusblatt 2** — Aufgabe 3 (classification, basis transform) is the L04 part |
 
@@ -78,13 +78,13 @@ ISLP §6.6 (Ch 6) exercises; solutions on **botlnec**. Read the prompt in the bo
 
 ## 5. Suggested sequence
 
-1. **`AML_L04_Mock_Exam.md`** (normal equation + ridge shrinkage by hand, 75 min) → self-grade.
+1. **[AML Lecture 04 — Mock Exam (Non-linear Regression: Multivariate, Normal Equation, Polynomial, Regularization)](note-aml-l04-mock-exam.md)** (normal equation + ridge shrinkage by hand, 75 min) → self-grade.
 2. **ISLP 6.4 + 6.2** (regularization reasoning) → botlnec.
 3. **CS4780 2018Spring HW6** (P1 GD, P2 linear regression, P3 weighted ridge) + **2018Fall HW6 P1** (ridge) → solutions. *Or* **Caltech LFD HW4 + HW6**.
 4. **Géron Ch 4 exercises** (polynomial + Ridge/Lasso) → Appendix A; run the **sklearn overfitting demo**.
 5. **Bonusblatt 2 Aufgabe 3** (basis transform) → solution key.
 
-Anything you miss → reread the cited § in `AML_L04_Ultimate_Reference.md`.
+Anything you miss → reread the cited § in [AML Lecture 04 — Ultimate Reference: Non-Linear Regression (Multivariate, Polynomial, Regularization)](note-aml-l04-nonlinear-regression.md).
 
 ---
 

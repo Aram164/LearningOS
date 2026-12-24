@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231839-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:18:39+01:00'
+snapshot_before: sha256:f8a3287f0464ed6e44311f60a70bb6fe3aefca03b4f0eef3694ee29577d4b67c
+snapshot_after: sha256:5f6cad369b5075281391a8be9df7a3614076ef38eaac4f738a05f6dc28dc38f5
+expected_revisions:
+  note-sad-probability-inference-deep-plan: 0
+artifact_revisions:
+  note-sad-probability-inference-deep-plan:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/mathematics/note-sad-probability-inference-deep-plan.md
+  sha256_before: a418c598ab7a66b0d148db51204e5bccda483df91d8dea8b08e71aa87b43b396
+  sha256_after: d11c1af168742b657feeed88533ba53869a8733cac80f92790b3b7b56b0d812b
+  created: false
+metadata:
+  data_roots_sha256: sha256:3f917409f8baef8b6effbb6e7f1982e04412f0ed72ec7ab791fdef142edbba5a
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-sad-probability-inference-deep-plan-d11c1af16874-4b1a8a8f
+  idempotency_key: step2-note-sad-probability-inference-deep-plan-d11c1af16874
+  intent_sha256: sha256:41b11349b626678cd433f21218c181dd73ca2083df504421cd5d837f2c7a1d44
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:41b11349b626678cd433f21218c181dd73ca2083df504421cd5d837f2c7a1d44

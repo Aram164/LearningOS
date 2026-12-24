@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231618-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:16:18+01:00'
+snapshot_before: sha256:8b7ed92244fce1c6bcc41a131c81dcb007fb34d36c05fbaa29f3b8440194d6ff
+snapshot_after: sha256:63e3942e22db7ca3b807cfe2739e4b287449e975ad20caceaac99370c1417958
+expected_revisions:
+  note-aml-l07-exercise-bank: 0
+artifact_revisions:
+  note-aml-l07-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l07-exercise-bank.md
+  sha256_before: 7143273019f522de3b4b177c76cc3ff9a9891e043aaf19e621e4f98e051ec350
+  sha256_after: a50658e202dc6eb399361fb7b338fd6b43374bf5652cc86b6b69c7e3366ba387
+  created: false
+metadata:
+  data_roots_sha256: sha256:0397dd5288a078a82d269fef43578fa41c58513b8bfdf4c5dcb48fcd2a7f71e3
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l07-exercise-bank-a50658e202dc-514433f5
+  idempotency_key: step2-note-aml-l07-exercise-bank-a50658e202dc
+  intent_sha256: sha256:de42e34cc9a01b35c8562f71d4ba2a5d864baa564c9d21ff589a9e731849fc36
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:de42e34cc9a01b35c8562f71d4ba2a5d864baa564c9d21ff589a9e731849fc36

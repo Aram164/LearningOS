@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231507-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:15:07+01:00'
+snapshot_before: sha256:38fd47aae70c1c4de9cfde8e385ebd9db6d8af7094c7bbb861055997d507b726
+snapshot_after: sha256:0b179ac2b343f23ddafa3e18e44f26cf806c70051401eed7c14516fe0fb9fed7
+expected_revisions:
+  note-aml-l05-logistic-regression: 0
+artifact_revisions:
+  note-aml-l05-logistic-regression:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l05-logistic-regression.md
+  sha256_before: 522365b75515fd1236b568fb7be5bb437d3c3a0cc2d650ff9e65072b38d3814d
+  sha256_after: cd88aa439e39b9567d2b3800dbf0144c6a715630417a2b442f37e3fae8700c76
+  created: false
+metadata:
+  data_roots_sha256: sha256:9913751a0b66a44decf4eb245149b7013c427c9b004256717068550c907ea074
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l05-logistic-regression-cd88aa439e39-e0d0a7e3
+  idempotency_key: step2-note-aml-l05-logistic-regression-cd88aa439e39
+  intent_sha256: sha256:81673b939e4c877ef53afca3cb188422fd51ee66d71df59887f19beeb49fa79b
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:81673b939e4c877ef53afca3cb188422fd51ee66d71df59887f19beeb49fa79b

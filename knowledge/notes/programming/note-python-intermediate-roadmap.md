@@ -30,7 +30,7 @@ sources: [source-fluent-python]
 >
 > **Skeleton:** Fluent Python 2nd ed. (local: `Plans/Programming/python/Python/`). All FP chapter code: [fluentpython/example-code-2e](https://github.com/fluentpython/example-code-2e) — clone once, retype don't paste.
 >
-> **Related docs:** `Plans/Programming/python/Python-OOP-Scope-Repair-Plan.md` (drill sessions for Steps 2, 7, 8), `LEARNING-RESOURCES.md` §8, `Programming-Toolbox-Bootcamp.md` (shell/git/pytest/Docker).
+> **Related docs:** `Plans/Programming/python/Python-OOP-Scope-Repair-Plan.md` (drill sessions for Steps 2, 7, 8), `LEARNING-RESOURCES.md` §8, [Programming Toolbox Bootcamp — shell, Git, venv, VS Code, pytest, Docker (KW 17–18)](note-programming-toolbox-bootcamp.md) (shell/git/pytest/Docker).
 >
 > **Stratum-specific steps:** Steps 22–27 are derived from reading the Stratum repo directly (optimizer IR, buffer pool, monkey-patching, Rust backend). These are not intermediate-level — they're what you need for that job.
 >

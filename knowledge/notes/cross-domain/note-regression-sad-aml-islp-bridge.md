@@ -23,7 +23,7 @@ contexts: [workspace-m2-exam-prep]
 # Regression — The SaD × AML × ISLP Bridge
 
 *A connected study plan for the single topic that links both modules: **regression**.*
-*Created KW 23 (Jun 2026) | Companion to `AML_L02_Ultimate_Reference`*
+*Created KW 23 (Jun 2026) | Companion to [AML Lecture 02 — Ultimate Reference: k-NN, Bias-Variance, and Model Evaluation](../machine-learning/note-aml-l02-knn-bias-variance.md)*
 *Goal: understand what AML L03/L04 are **applying**, pass the SaD exam, and build masters/BIFOLD-grade depth — all from one topic studied once, properly.*
 
 ---
