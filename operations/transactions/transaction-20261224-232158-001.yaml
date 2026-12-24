@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232158-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:21:58+01:00'
+snapshot_before: sha256:326a9e87b2ca7d60a9465d86ed995e8178583c4834dc631f4d8b98b144951870
+snapshot_after: sha256:dde6a7fc7a1b6eee6dbdaf55957e39c5e525e2a8afdf6c8755d118c981a0e653
+expected_revisions:
+  note-aml-l11-mock-exam: 0
+artifact_revisions:
+  note-aml-l11-mock-exam:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l11-mock-exam.md
+  sha256_before: c3f6c6818562a10bba80d884386ed83bd05758c9cc7ba0a415cb9b4fbb2d6da9
+  sha256_after: ba68b118093fd2329ed4d76114971d86958b45e53b5dcbd8738adfd1d5e4b52a
+  created: false
+metadata:
+  data_roots_sha256: sha256:26a141f3b1e56e23d26d088ccbe4149ada29887a857168321e9f600ec8081a4d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l11-mock-exam-ba68b118093f-874ae996
+  idempotency_key: step2-note-aml-l11-mock-exam-ba68b118093f
+  intent_sha256: sha256:e925ad2eff0a080f25c0b2aff7528c91e51d48608acb5597b6c56a7f63970327
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:e925ad2eff0a080f25c0b2aff7528c91e51d48608acb5597b6c56a7f63970327

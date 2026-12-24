@@ -12,12 +12,12 @@ sources: [source-aml-ss26-lectures, source-cs231n-notes, source-cs4780-homeworks
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from `VL 10-cnn.pdf`.
-> Companions: `note-aml-l10-cnn` (reference), `note-aml-l10-mock-exam`.
-> `authorship: operator-drafted` — solutions operator-computed, **unverified by Aram**.
-> Where a solution disagrees with the deck, the deck wins.
-
 # AML Lecture 10 — Exercise Bank (Convolutional Neural Networks)
+
+- **Shows:** Practice convolution arithmetic, shapes, channels, pooling, parameter counting and CNN design with worked solutions.
+- **Needs:** the AML L10 reference and L08 forward-pass basics.
+- **Leaves out:** training algorithms and implementation details; solutions unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Reading-scope rule:** convolution arithmetic, filters and edge detection,
 padding, stride and output shapes, multi-channel and multi-filter convolution,
@@ -302,3 +302,10 @@ with a 5×5×3 filter. How many dimensions is the dot product?
 
 > **Evidence note.** Record what you actually solved on `unit-aml-l10` — an
 > exercise bank with no recorded attempts is a plan, not evidence (CLAUDE.md §7).
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 10-cnn.pdf, [pdf pp. 1–70](obsidian://learningos-material?sha256=a083c737e55b1827dd91f8eee82d1c80dfcb85f953a99ae467da1018fe236f37&page=1)
+- **Also used:** CS231n notes; CS4780 homeworks; EECS 498; Géron, Hands-On ML
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis; solutions unverified by Aram.

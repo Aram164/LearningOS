@@ -40,6 +40,11 @@ contexts:
 
 # Exploring and Optimizing MLE Agents for Medical Use Cases
 
+- **Shows:** A thesis exposé preparation guide for optimizing MLE agents on medical tasks, including candidate benchmarks and a first exploration plan.
+- **Needs:** the MLE-agent literature, basic medical AI validation notions and access to the listed datasets.
+- **Leaves out:** executed experiments or a finalized thesis question; all task choices remain proposals.
+- **Made by:** the agent, 23 Oct 2026, from the pages named at the end.
+
 Preparation guide for the Bachelor thesis exposé, saved from the research discussion on **23 October 2026**. AIDE is the confirmed starting agent. This is an operator-drafted research proposal and reading guide; the research question, task selection, and optimization remain candidates for refinement. Experiment execution has not started.
 
 The existing [landscape survey](../../../work/active/workspace-thesis-mle-medical/outputs/thesis-landscape-and-plan.md) and [original supervisor brief](../../../work/active/workspace-thesis-mle-medical/inputs/original-thesis-brief.md) remain background evidence. This dated guide adds a narrower preparation path and current source links. Work allocation follows [coordination](../../../work/COORDINATION.md).
@@ -192,3 +197,10 @@ For candidate tasks, stock RANZCR grades nine of the documented eleven targets a
 Separate validation search from final selection. AIRA’s oracle analysis, R&D-Agent’s sample-debug ablation, MLE-STAR’s leakage check and the Simple Agents fixed-tool results motivate controlled hypotheses with different scopes. Use [statistical reliability](../mathematics/note-statistical-inference-experimental-reliability.md) for paired design, [probabilistic learning](note-probabilistic-learning-map-kl-predictive-uncertainty.md) for calibration, and [matrix calculus](note-matrix-calculus-autodiff-gradient-propagation.md) and [gradient-descent conditioning](../mathematics/note-convexity-conditioning-gradient-descent.md) when inspecting training-code interventions.
 
 AIDE is the confirmed starting point. The exact tasks, benchmark scope, LLM and API budget, GPU and time budget, intervention, and final research question are open.
+
+## Sources
+
+- **Pages:** AIDE paper, aide-2502.13138.pdf, [pdf pp. 1–11](obsidian://learningos-material?sha256=5fc52573eab9c8cb568b0c5aab6ee75752d198504babf8278ad23fe3d542cb41&page=1)
+- **Also used:** MLE-bench; ReX-MLE; TRIPOD+AI; PROBAST+AI; MedMNIST; PTB-XL; MIMIC-IV; candidate benchmark and solution papers
+- **Checked:** the pages exist
+- **History:** Build note: prepared 23 Oct 2026 from the research discussion; no experiment has started.

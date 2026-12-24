@@ -22,6 +22,11 @@ contexts:
 
 # Candidate selection regret and the winner's curse
 
+- **Shows:** Why validation scores inflate under candidate selection, how winner's curse and regret differ, and what an audit protocol must hold fixed.
+- **Needs:** basic probability, expectation and the MLE-agent validation setting.
+- **Leaves out:** a survey of agent architectures or a new estimator; derivations stay tied to the cited papers.
+- **Made by:** the agent, 10 Dec 2026, from the pages named at the end.
+
 **Scope.** This note settles one measurement question: when an agent's internal validation score rises
 while its held-out score does not, which quantity is inflated, by how much, and what must be held
 fixed to tell the difference between a better pool and a better choice. It carries the derivations it
@@ -244,3 +249,9 @@ curve with no change in the agent; (3) are these effects worth one AUROC point o
 (6) how much does heavy-tailed \(\tau\) raise regret above the Gaussian value.
 
 ---
+
+## Sources
+
+- **Pages:** AIRA paper, aira-2507.02554.pdf, [pdf pp. 8–17](obsidian://learningos-material?sha256=0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad&page=8)
+- **Also used:** MLE-STAR; MLGym; R&D-Agent
+- **Checked:** the pages exist

@@ -5939,6 +5939,61 @@ entries:
       note-aml-l08-exercise-bank: 1
     snapshot_before: sha256:7aa3b704a912682eee1c495ea8b4fd89f8fca0f9c7d59e9d9a9086e3fbb44b71
     snapshot_after: sha256:7aea93225478d5a21c22e0b670d9b2ab00b3b83d427528bc86fefd5e77519873
+  step2-note-aml-l08-exercise-bank-8482129d2e53:
+    request_id: request-step2-note-aml-l08-exercise-bank-8482129d2e53-dd696449
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:7e83631972a59d65d582bf1ae467607a689ac3559ba20f85a0fe5bcbd02d635e
+    transaction_id: transaction-20261224-231934-001
+    receipt_path: operations/transactions/transaction-20261224-231934-001.yaml
+    revisions:
+      note-aml-l08-exercise-bank: 2
+    snapshot_before: sha256:7c4d21c8f4d4be5bf35ab8463c90903525c359933439384c61a36b136b80ea5d
+    snapshot_after: sha256:202fddf0f0cde62b6e9adc8e56832c9798046d57727883ed39aa4c64ead9fb23
+  step2-note-aml-l08-feedforward-networks-23cbe47d9905:
+    request_id: request-step2-note-aml-l08-feedforward-networks-23cbe47d9905-97d51c6b
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:e307b6b257ebfa2ac0a68648f1bec6222cb0028aa0df28a4e6b36fbbe643d02e
+    transaction_id: transaction-20261224-231951-001
+    receipt_path: operations/transactions/transaction-20261224-231951-001.yaml
+    revisions:
+      note-aml-l08-feedforward-networks: 1
+    snapshot_before: sha256:202fddf0f0cde62b6e9adc8e56832c9798046d57727883ed39aa4c64ead9fb23
+    snapshot_after: sha256:b4b96509920fd6695584a3b8c78150af387d9afb28620dd7832b2388001772d5
+  step2-note-aml-l08-mock-exam-1fbf475aa9c3:
+    request_id: request-step2-note-aml-l08-mock-exam-1fbf475aa9c3-968a521a
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:b31a08d36e7624b64aebcfbc313cd1d687fe1bcddd2c763217aa8e08d8e3f552
+    transaction_id: transaction-20261224-232007-001
+    receipt_path: operations/transactions/transaction-20261224-232007-001.yaml
+    revisions:
+      note-aml-l08-mock-exam: 1
+    snapshot_before: sha256:b4b96509920fd6695584a3b8c78150af387d9afb28620dd7832b2388001772d5
+    snapshot_after: sha256:bfbb9fb2c02400f4b779bf5076acf781db17f2b94546da7d72b70fd6cc7779ad
+  step2-note-aml-l09-backpropagation-c5d3b1e88c12:
+    request_id: request-step2-note-aml-l09-backpropagation-c5d3b1e88c12-d73d6602
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:ab22b2cec1a69a93aed25b842a563ccf9fc4b83b38379fd416aa4897a005cb66
+    transaction_id: transaction-20261224-232022-001
+    receipt_path: operations/transactions/transaction-20261224-232022-001.yaml
+    revisions:
+      note-aml-l09-backpropagation: 1
+    snapshot_before: sha256:bfbb9fb2c02400f4b779bf5076acf781db17f2b94546da7d72b70fd6cc7779ad
+    snapshot_after: sha256:4967025d33b624f7fa6d51753f245445a4e5ac1156c8c992bf48eff65796a9e9
+  step2-note-aml-l09-exercise-bank-27e7011accf4:
+    request_id: request-step2-note-aml-l09-exercise-bank-27e7011accf4-95085957
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:88695055a3910d7cdd0041d226a971e89972588cbd2f740d0895cbd2bb0991db
+    transaction_id: transaction-20261224-232036-001
+    receipt_path: operations/transactions/transaction-20261224-232036-001.yaml
+    revisions:
+      note-aml-l09-exercise-bank: 2
+    snapshot_before: sha256:4967025d33b624f7fa6d51753f245445a4e5ac1156c8c992bf48eff65796a9e9
+    snapshot_after: sha256:75fa5bc9f100323611793ec0ed5600c6ee2bd331bce222892cfcd3b19ab1c12a
   step2-note-aml-l09-exercise-bank-3c11e90a1bdf:
     request_id: request-step2-note-aml-l09-exercise-bank-3c11e90a1bdf-db176b85
     capability: note.revise
@@ -5950,6 +6005,28 @@ entries:
       note-aml-l09-exercise-bank: 1
     snapshot_before: sha256:7aea93225478d5a21c22e0b670d9b2ab00b3b83d427528bc86fefd5e77519873
     snapshot_after: sha256:e047c2d8bcdeb83d321e95d76f903b5c9541eb240ffb9d314a780b6459b088f6
+  step2-note-aml-l09-mock-exam-85096ee3644d:
+    request_id: request-step2-note-aml-l09-mock-exam-85096ee3644d-e75566da
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:06c47f2f84e59cec77390d48bdf46e10d56a525b59b0523f2f5c1363c8e19015
+    transaction_id: transaction-20261224-232050-001
+    receipt_path: operations/transactions/transaction-20261224-232050-001.yaml
+    revisions:
+      note-aml-l09-mock-exam: 1
+    snapshot_before: sha256:75fa5bc9f100323611793ec0ed5600c6ee2bd331bce222892cfcd3b19ab1c12a
+    snapshot_after: sha256:e6801512359c13935d53718fd4271d125453aeda015db5a4e90869c985e74e85
+  step2-note-aml-l10-cnn-d84390b53123:
+    request_id: request-step2-note-aml-l10-cnn-d84390b53123-4ca67ca0
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:789887ef90b153abee1c3bf6759f9c89fb6fec476490a8db87a213efe3ee16a4
+    transaction_id: transaction-20261224-232103-001
+    receipt_path: operations/transactions/transaction-20261224-232103-001.yaml
+    revisions:
+      note-aml-l10-cnn: 1
+    snapshot_before: sha256:e6801512359c13935d53718fd4271d125453aeda015db5a4e90869c985e74e85
+    snapshot_after: sha256:7beadad4aa8679d5cad5cc01319281785cae7e87630d23a1e49b9daa344035bd
   step2-note-aml-l10-exercise-bank-852d8bdaa6d7:
     request_id: request-step2-note-aml-l10-exercise-bank-852d8bdaa6d7-ab6a7350
     capability: note.revise
@@ -5961,6 +6038,39 @@ entries:
       note-aml-l10-exercise-bank: 1
     snapshot_before: sha256:e047c2d8bcdeb83d321e95d76f903b5c9541eb240ffb9d314a780b6459b088f6
     snapshot_after: sha256:c73b133d77f2c3e3830b2d76ed3a69a79be38c3e6ff580f5c2ff08a586e006ad
+  step2-note-aml-l10-exercise-bank-ec6f11e2e9e0:
+    request_id: request-step2-note-aml-l10-exercise-bank-ec6f11e2e9e0-faad26a1
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:e9d753936524c46a9220bb87fbbab8cdb51951afb279c3a53db3970162906780
+    transaction_id: transaction-20261224-232117-001
+    receipt_path: operations/transactions/transaction-20261224-232117-001.yaml
+    revisions:
+      note-aml-l10-exercise-bank: 2
+    snapshot_before: sha256:7beadad4aa8679d5cad5cc01319281785cae7e87630d23a1e49b9daa344035bd
+    snapshot_after: sha256:d35ede3c83e37357503caca8da34df56e37802181ffa3383fb92108d05c2cde5
+  step2-note-aml-l10-mock-exam-c96afcd334d6:
+    request_id: request-step2-note-aml-l10-mock-exam-c96afcd334d6-543faddf
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:c7794b4cc9797cc4d9e5bbb57e71faa1e6c795cbabd263819780f3343a611078
+    transaction_id: transaction-20261224-232131-001
+    receipt_path: operations/transactions/transaction-20261224-232131-001.yaml
+    revisions:
+      note-aml-l10-mock-exam: 1
+    snapshot_before: sha256:d35ede3c83e37357503caca8da34df56e37802181ffa3383fb92108d05c2cde5
+    snapshot_after: sha256:38d4fd308e57212760af1cbc604720bb381fb008d2b9c85525ecde4701804860
+  step2-note-aml-l11-exercise-bank-5bdc97174af9:
+    request_id: request-step2-note-aml-l11-exercise-bank-5bdc97174af9-33f9e7cd
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:0bd96a52fd4cd73cd7e87c45fc05c593730285adcef28b65b41a6eea07028fe9
+    transaction_id: transaction-20261224-232144-001
+    receipt_path: operations/transactions/transaction-20261224-232144-001.yaml
+    revisions:
+      note-aml-l11-exercise-bank: 2
+    snapshot_before: sha256:38d4fd308e57212760af1cbc604720bb381fb008d2b9c85525ecde4701804860
+    snapshot_after: sha256:326a9e87b2ca7d60a9465d86ed995e8178583c4834dc631f4d8b98b144951870
   step2-note-aml-l11-exercise-bank-f31359d42f7e:
     request_id: request-step2-note-aml-l11-exercise-bank-f31359d42f7e-6bda6755
     capability: note.revise
@@ -5972,6 +6082,61 @@ entries:
       note-aml-l11-exercise-bank: 1
     snapshot_before: sha256:c73b133d77f2c3e3830b2d76ed3a69a79be38c3e6ff580f5c2ff08a586e006ad
     snapshot_after: sha256:a24108fb7587b50b0f8c0d52b48c0f6b179ac0d6be4d88ce4bbba688591022ae
+  step2-note-aml-l11-mock-exam-ba68b118093f:
+    request_id: request-step2-note-aml-l11-mock-exam-ba68b118093f-874ae996
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:e925ad2eff0a080f25c0b2aff7528c91e51d48608acb5597b6c56a7f63970327
+    transaction_id: transaction-20261224-232158-001
+    receipt_path: operations/transactions/transaction-20261224-232158-001.yaml
+    revisions:
+      note-aml-l11-mock-exam: 1
+    snapshot_before: sha256:326a9e87b2ca7d60a9465d86ed995e8178583c4834dc631f4d8b98b144951870
+    snapshot_after: sha256:dde6a7fc7a1b6eee6dbdaf55957e39c5e525e2a8afdf6c8755d118c981a0e653
+  step2-note-aml-l11-transformers-088512f25774:
+    request_id: request-step2-note-aml-l11-transformers-088512f25774-b4acda02
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:65a2a2316249e4171bfb6d4b7c8d60a8d285839ed495ee91ef1ac9b16eb70b6d
+    transaction_id: transaction-20261224-232212-001
+    receipt_path: operations/transactions/transaction-20261224-232212-001.yaml
+    revisions:
+      note-aml-l11-transformers: 1
+    snapshot_before: sha256:dde6a7fc7a1b6eee6dbdaf55957e39c5e525e2a8afdf6c8755d118c981a0e653
+    snapshot_after: sha256:8c1c8dde3d5000a1de6dbb613380e48a2ba25f46518857744bc64c6f842aaeb8
+  step2-note-autonomous-mle-agent-architectures-2a4a3b42d594:
+    request_id: request-step2-note-autonomous-mle-agent-architectures-2a4a3b42d594-cfbd1a52
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:f88299c0dcae784c3b8b12046cdc73d20cebbe967a5bc90a3c4c0a7f32d28713
+    transaction_id: transaction-20261224-232225-001
+    receipt_path: operations/transactions/transaction-20261224-232225-001.yaml
+    revisions:
+      note-autonomous-mle-agent-architectures: 3
+    snapshot_before: sha256:8c1c8dde3d5000a1de6dbb613380e48a2ba25f46518857744bc64c6f842aaeb8
+    snapshot_after: sha256:09e03cdc6e17158d10799426b5e7c35e5ed7ae334abc9fdaf525f557887b4055
+  step2-note-bachelor-thesis-medical-mle-exploration-b42b0df512a0:
+    request_id: request-step2-note-bachelor-thesis-medical-mle-exploration-b42b0df512a0-5a51dbd6
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:d7c66daafd7377b466661b16ad7264080eea5c8c35658759e15f42bacd3623c2
+    transaction_id: transaction-20261224-232239-001
+    receipt_path: operations/transactions/transaction-20261224-232239-001.yaml
+    revisions:
+      note-bachelor-thesis-medical-mle-exploration: 3
+    snapshot_before: sha256:09e03cdc6e17158d10799426b5e7c35e5ed7ae334abc9fdaf525f557887b4055
+    snapshot_after: sha256:817c92938e8816d0488c3e6d304e7f41794847a3f39ccfed0c4ed054cc3e74cc
+  step2-note-bs-os-basics-exercise-bank-281d6d3c7671:
+    request_id: request-step2-note-bs-os-basics-exercise-bank-281d6d3c7671-f65b64fc
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:66257bcb4ae9c21081a9c68c4711b6a9fab7771945a8805db57bd842f46809a2
+    transaction_id: transaction-20261224-232253-001
+    receipt_path: operations/transactions/transaction-20261224-232253-001.yaml
+    revisions:
+      note-bs-os-basics-exercise-bank: 3
+    snapshot_before: sha256:817c92938e8816d0488c3e6d304e7f41794847a3f39ccfed0c4ed054cc3e74cc
+    snapshot_after: sha256:1e3d94b69ab155eed0d73ba1fe99f29bac1f7c41cbf459f57fbecb6d9990aa7c
   step2-note-bs-os-basics-exercise-bank-3283bdf41d7b:
     request_id: request-step2-note-bs-os-basics-exercise-bank-3283bdf41d7b-61a6e1eb
     capability: note.revise
@@ -5994,6 +6159,94 @@ entries:
       note-bs-os-basics-self-test: 2
     snapshot_before: sha256:7c5c76674b5adcbcf796d3aa035e6ff691b52b8dfe673b488e094cd5f72c3f07
     snapshot_after: sha256:5c2bb48ebfdd9c754a9597a34416653d54f4164ced4f16c385515000734af094
+  step2-note-bs-os-basics-self-test-d016d9caeacc:
+    request_id: request-step2-note-bs-os-basics-self-test-d016d9caeacc-dfd43ff8
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:6098311adf0fbd82e36fcb950dae5342c33f621360fc8db1e05bbab421c406f3
+    transaction_id: transaction-20261224-232308-001
+    receipt_path: operations/transactions/transaction-20261224-232308-001.yaml
+    revisions:
+      note-bs-os-basics-self-test: 3
+    snapshot_before: sha256:1e3d94b69ab155eed0d73ba1fe99f29bac1f7c41cbf459f57fbecb6d9990aa7c
+    snapshot_after: sha256:22070620c498985d59f8fe259e17e6fad32da1cb38e34123a1aa790e00373bcc
+  step2-note-candidate-selection-regret-and-winners-curse-430eec31cf83:
+    request_id: request-step2-note-candidate-selection-regret-and-winners-curse-430eec31cf83-0675f9d3
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:434656904f416f84f353dc3f8c86a3548c5ad9959e19ded277a1f42590196d8e
+    transaction_id: transaction-20261224-232321-001
+    receipt_path: operations/transactions/transaction-20261224-232321-001.yaml
+    revisions:
+      note-candidate-selection-regret-and-winners-curse: 2
+    snapshot_before: sha256:22070620c498985d59f8fe259e17e6fad32da1cb38e34123a1aa790e00373bcc
+    snapshot_after: sha256:4fff6034e56ce5372082898e9ef9397c86ec813e71d3b9c598f93c7174837d14
+  step2-note-convexity-conditioning-gradient-descent-5dfb3c13314d:
+    request_id: request-step2-note-convexity-conditioning-gradient-descent-5dfb3c13314d-bd74c0a3
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:0bdefdb3e3e487c4cc364f6c9a0132e06ea0591aca66825c0e140aff353b0842
+    transaction_id: transaction-20261224-232335-001
+    receipt_path: operations/transactions/transaction-20261224-232335-001.yaml
+    revisions:
+      note-convexity-conditioning-gradient-descent: 3
+    snapshot_before: sha256:4fff6034e56ce5372082898e9ef9397c86ec813e71d3b9c598f93c7174837d14
+    snapshot_after: sha256:404938f2a1a3e31ff5b8bf12545a97e99550090d08c4b369819001177ec8f386
+  step2-note-distributed-data-ml-pipeline-infrastructure-ffebb2180555:
+    request_id: request-step2-note-distributed-data-ml-pipeline-infrastructure-ffebb2180555-129e817d
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:a6c61f2839f37a448732388528ce283ff5524f6ba5aa5a204fca1767ef5651df
+    transaction_id: transaction-20261224-232349-001
+    receipt_path: operations/transactions/transaction-20261224-232349-001.yaml
+    revisions:
+      note-distributed-data-ml-pipeline-infrastructure: 4
+    snapshot_before: sha256:404938f2a1a3e31ff5b8bf12545a97e99550090d08c4b369819001177ec8f386
+    snapshot_after: sha256:2b6a166185f7a940412bdd3a1755846565efb66a2bd120dd61123ec71f2b072e
+  step2-note-hu-analysis-theorem-proof-spine-345efe852658:
+    request_id: request-step2-note-hu-analysis-theorem-proof-spine-345efe852658-90dcca62
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:55db097f48399da5809f8b9f95e528eda2b4c8bc75ace8712ce7684a75b78aed
+    transaction_id: transaction-20261224-232402-001
+    receipt_path: operations/transactions/transaction-20261224-232402-001.yaml
+    revisions:
+      note-hu-analysis-theorem-proof-spine: 2
+    snapshot_before: sha256:2b6a166185f7a940412bdd3a1755846565efb66a2bd120dd61123ec71f2b072e
+    snapshot_after: sha256:a9332e0105791dd370ea429500c8a0a854ab54244c9d108ce4d67df36d7348c7
+  step2-note-large-scale-ml-systems-mechanisms-calculations-3b79b33f6c0c:
+    request_id: request-step2-note-large-scale-ml-systems-mechanisms-calculations-3b79b33f6c0c-48e0fea8
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:673ea52c7da5fe59d3123fcc6013f2ccdbaddbb6ca15843e2be29c69ec648f69
+    transaction_id: transaction-20261224-232416-001
+    receipt_path: operations/transactions/transaction-20261224-232416-001.yaml
+    revisions:
+      note-large-scale-ml-systems-mechanisms-calculations: 4
+    snapshot_before: sha256:a9332e0105791dd370ea429500c8a0a854ab54244c9d108ce4d67df36d7348c7
+    snapshot_after: sha256:cba28c2829e80a99781c78125f8099e52bbe97f0b7c4d1b8581ed273e139064f
+  step2-note-linear-algebra-geometry-svd-pca-079b7324a33b:
+    request_id: request-step2-note-linear-algebra-geometry-svd-pca-079b7324a33b-5b237a18
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:0bf29eb447589ae0db04c737ccead0ff2cd1042527d8182188cd77fdef2d522c
+    transaction_id: transaction-20261224-232430-001
+    receipt_path: operations/transactions/transaction-20261224-232430-001.yaml
+    revisions:
+      note-linear-algebra-geometry-svd-pca: 3
+    snapshot_before: sha256:cba28c2829e80a99781c78125f8099e52bbe97f0b7c4d1b8581ed273e139064f
+    snapshot_after: sha256:df99db3c3c0b60803a51797a8f9c7992e0f37368c6aa2d8f917fb1bba0866e16
+  step2-note-math-foundations-consolidation-exercise-bank-195bde9b4ce4:
+    request_id: request-step2-note-math-foundations-consolidation-exercise-bank-195bde9b4ce4-78a1dec2
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:3893105eef2f335953edff935faf581578a2b3daa8de74b783c7068ec877503a
+    transaction_id: transaction-20261224-232444-001
+    receipt_path: operations/transactions/transaction-20261224-232444-001.yaml
+    revisions:
+      note-math-foundations-consolidation-exercise-bank: 4
+    snapshot_before: sha256:df99db3c3c0b60803a51797a8f9c7992e0f37368c6aa2d8f917fb1bba0866e16
+    snapshot_after: sha256:5492233c69fa00927862c99b600af4f202be1eafb589509ac7924e680f76cfb4
   step2-note-math-foundations-consolidation-exercise-bank-806dd9b46bf1:
     request_id: request-step2-note-math-foundations-consolidation-exercise-bank-806dd9b46bf1-5d269ea1
     capability: note.revise
@@ -6005,6 +6258,39 @@ entries:
       note-math-foundations-consolidation-exercise-bank: 3
     snapshot_before: sha256:a24108fb7587b50b0f8c0d52b48c0f6b179ac0d6be4d88ce4bbba688591022ae
     snapshot_after: sha256:336d48e855aa5b4c05b550dcdafbddab7ddbd01152c1cf6aa6c384532e0ca701
+  step2-note-matrix-calculus-autodiff-gradient-propagation-5d24befc188a:
+    request_id: request-step2-note-matrix-calculus-autodiff-gradient-propagation-5d24befc188a-1c78bb98
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:7af2eacddfa0f8c47e28116b156ead44f67a262beb8406d2766d79c4e973ff90
+    transaction_id: transaction-20261224-232459-001
+    receipt_path: operations/transactions/transaction-20261224-232459-001.yaml
+    revisions:
+      note-matrix-calculus-autodiff-gradient-propagation: 3
+    snapshot_before: sha256:5492233c69fa00927862c99b600af4f202be1eafb589509ac7924e680f76cfb4
+    snapshot_after: sha256:fef4c90f51a74259bd3db001c87e7135264daed1e909c3455d98250feb26e7c9
+  step2-note-medical-ai-validation-and-agent-experiment-design-8374a1b49fe2:
+    request_id: request-step2-note-medical-ai-validation-and-agent-experiment-design-8374a1b49fe2-2bd1736b
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:67b9af83daa67b5290dcd5991a00d7693dcbf802fcd638ab766fad96eed958ab
+    transaction_id: transaction-20261224-232513-001
+    receipt_path: operations/transactions/transaction-20261224-232513-001.yaml
+    revisions:
+      note-medical-ai-validation-and-agent-experiment-design: 2
+    snapshot_before: sha256:fef4c90f51a74259bd3db001c87e7135264daed1e909c3455d98250feb26e7c9
+    snapshot_after: sha256:a91b5553fe6608550fca0ff637064690ff0457ef60533d053e04c14c8bce79ea
+  step2-note-medical-mle-benchmarks-tasks-and-failure-modes-8545b4e97037:
+    request_id: request-step2-note-medical-mle-benchmarks-tasks-and-failure-modes-8545b4e97037-63885f88
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:1c7781b0fff6266dd6925ee309c5c3703433cb63969d4e0b557f4c27c7c2dc62
+    transaction_id: transaction-20261224-232527-001
+    receipt_path: operations/transactions/transaction-20261224-232527-001.yaml
+    revisions:
+      note-medical-mle-benchmarks-tasks-and-failure-modes: 2
+    snapshot_before: sha256:a91b5553fe6608550fca0ff637064690ff0457ef60533d053e04c14c8bce79ea
+    snapshot_after: sha256:a9698d83a63cf8ffee07e7483ecfa8a8106989a80aa423c26f3685464a384af0
   step2-note-medical-mle-thesis-preparation-exercise-bank-1aea386f5bdc:
     request_id: request-step2-note-medical-mle-thesis-preparation-exercise-bank-1aea386f5bdc-117c0899
     capability: note.revise
@@ -6016,6 +6302,39 @@ entries:
       note-medical-mle-thesis-preparation-exercise-bank: 2
     snapshot_before: sha256:336d48e855aa5b4c05b550dcdafbddab7ddbd01152c1cf6aa6c384532e0ca701
     snapshot_after: sha256:7e467767d536aeed2fac66afabc2e847e7db608f1ae9ff844475a83421ba5bfe
+  step2-note-medical-mle-thesis-preparation-exercise-bank-a145551b6e9d:
+    request_id: request-step2-note-medical-mle-thesis-preparation-exercise-bank-a145551b6e9d-adc97cd7
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:94389cadaa93c4e72d1bbcb84c4c3a32551ece86e6af64462ab489c22b538cb7
+    transaction_id: transaction-20261224-232541-001
+    receipt_path: operations/transactions/transaction-20261224-232541-001.yaml
+    revisions:
+      note-medical-mle-thesis-preparation-exercise-bank: 3
+    snapshot_before: sha256:a9698d83a63cf8ffee07e7483ecfa8a8106989a80aa423c26f3685464a384af0
+    snapshot_after: sha256:823e3ae9a4e5f80a2806aaee27bc9ac173e4350e76eb7f2979aeb5650db7fac8
+  step2-note-ml-engineering-experiment-evaluation-playbook-5f29f6f75d7a:
+    request_id: request-step2-note-ml-engineering-experiment-evaluation-playbook-5f29f6f75d7a-94be3ce2
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:1fd1944f892cf6f64fc5091cbcb199c42e4030f6656c7b3995ea1d426156d4e5
+    transaction_id: transaction-20261224-232556-001
+    receipt_path: operations/transactions/transaction-20261224-232556-001.yaml
+    revisions:
+      note-ml-engineering-experiment-evaluation-playbook: 5
+    snapshot_before: sha256:823e3ae9a4e5f80a2806aaee27bc9ac173e4350e76eb7f2979aeb5650db7fac8
+    snapshot_after: sha256:ebcfa2d006e0b1fcc213d53a20d8548557f6a7d8f7be3b4af271ad149a18ff17
+  step2-note-probabilistic-learning-map-kl-predictive-uncertainty-386a4a50db3e:
+    request_id: request-step2-note-probabilistic-learning-map-kl-predictive-uncertainty-386a4a50db3e-fdaa0d74
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:9fdb1a48194124ce0320bc09903a9a41783ab200265e5a7a8ab8b753441b27f6
+    transaction_id: transaction-20261224-232609-001
+    receipt_path: operations/transactions/transaction-20261224-232609-001.yaml
+    revisions:
+      note-probabilistic-learning-map-kl-predictive-uncertainty: 3
+    snapshot_before: sha256:ebcfa2d006e0b1fcc213d53a20d8548557f6a7d8f7be3b4af271ad149a18ff17
+    snapshot_after: sha256:632144e479812690ae5f3ec95f03c6deddff84b8b7368684fb6c0c4f55bd1b9c
   step2-note-python-intermediate-roadmap-793025bfda5b:
     request_id: request-step2-note-python-intermediate-roadmap-793025bfda5b-cbdccfef
     capability: note.revise
@@ -6170,6 +6489,17 @@ entries:
       note-sad-source-crosswalk: 1
     snapshot_before: sha256:5f6cad369b5075281391a8be9df7a3614076ef38eaac4f738a05f6dc28dc38f5
     snapshot_after: sha256:7c4d21c8f4d4be5bf35ab8463c90903525c359933439384c61a36b136b80ea5d
+  step2-note-statistical-inference-experimental-reliability-feb33d7b2e62:
+    request_id: request-step2-note-statistical-inference-experimental-reliability-feb33d7b2e62-b5ea4639
+    capability: note.revise
+    channel: operator
+    intent_sha256: sha256:85e9b3ea38fa16dafca3043d8436f078a80302e5012c4bc54ff19465e81a9ff3
+    transaction_id: transaction-20261224-232624-001
+    receipt_path: operations/transactions/transaction-20261224-232624-001.yaml
+    revisions:
+      note-statistical-inference-experimental-reliability: 4
+    snapshot_before: sha256:632144e479812690ae5f3ec95f03c6deddff84b8b7368684fb6c0c4f55bd1b9c
+    snapshot_after: sha256:0a86f54659da5875325bb054d4b5fb6d31e2b36b6d5f47d149e7c3c9a9064bbc
   step6-catalog-populate-20260923:
     request_id: request-step6-catalog-populate-20260923
     capability: masters-planning.catalog.update

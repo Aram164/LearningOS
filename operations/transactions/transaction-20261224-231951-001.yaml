@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231951-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:19:51+01:00'
+snapshot_before: sha256:202fddf0f0cde62b6e9adc8e56832c9798046d57727883ed39aa4c64ead9fb23
+snapshot_after: sha256:b4b96509920fd6695584a3b8c78150af387d9afb28620dd7832b2388001772d5
+expected_revisions:
+  note-aml-l08-feedforward-networks: 0
+artifact_revisions:
+  note-aml-l08-feedforward-networks:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l08-feedforward-networks.md
+  sha256_before: 41ec9234e2c4adc51080e6ecdf1ba43eca5c3887fc2b8f37157dbbcc9aec3674
+  sha256_after: 23cbe47d990505c484a57b39bd64804d930c3098fbdadedfe86de17997380906
+  created: false
+metadata:
+  data_roots_sha256: sha256:f968ace56a518251467cd6bc39664a0aca8762b66c6e74a8c87404c9998b76b2
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l08-feedforward-networks-23cbe47d9905-97d51c6b
+  idempotency_key: step2-note-aml-l08-feedforward-networks-23cbe47d9905
+  intent_sha256: sha256:e307b6b257ebfa2ac0a68648f1bec6222cb0028aa0df28a4e6b36fbbe643d02e
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:e307b6b257ebfa2ac0a68648f1bec6222cb0028aa0df28a4e6b36fbbe643d02e

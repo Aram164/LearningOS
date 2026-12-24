@@ -44,6 +44,11 @@ contexts:
 
 # Mathematical Foundations — Consolidation Exercise Bank
 
+- **Shows:** Fifteen active-scope exercises across analysis, linear algebra, calculus, probabilistic ML and statistical inference with worked solutions.
+- **Needs:** the mathematical foundations topics and their source pages.
+- **Leaves out:** candidate six on LP duality and exercises outside the active scope; solutions are operator-drafted.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical practice asset** (`note-math-foundations-consolidation-exercise-bank`, `role: exercise-bank`, `authorship: operator-drafted`, `semantic_review: unreviewed`).  
 > **Scope & exclusions:** Curates all **15 active-scope** exercises across Campaign II (`sources`: `source-analysis-skript`, `source-abbott-understanding-analysis`, `source-mml`, `source-murphy-pml1`, `source-dekking-mips`, `source-blitzstein-hwang`). Candidate #6 (`Korte–Vygen` LP dual certificate, PDF pp. 76–77) is intentionally excluded per the ICOP drop. None of these items is marked completed by Aram.
 
@@ -172,3 +177,10 @@ contexts:
 > 1. **(a) Paired advantage (`Ex. 23.5` vs `Ex. 26.5`):** In `Ex. 23.5`, inner and outer skaters race together under randomized lanes, inducing positive $\operatorname{Cov}(X,Y)$ across pair conditions. By $\operatorname{Var}(X-Y) = \operatorname{Var}(X)+\operatorname{Var}(Y)-2\operatorname{Cov}(X,Y)$, taking within-race differences $D_i \sim \mathcal{N}(\delta,\sigma^2)$ removes race-to-race variability (`Ex. 26.5` instead runs a sign test $\mathrm{Bin}(23,p)$ on `15/23` wins).
 > 2. **(b) Unequal-variance $S_p^2$ bias (`§28.3`, `Ex. 28.6`):** When $\sigma_X^2 \ne \sigma_Y^2$ and $n \ne m$, $\mathbb{E}[S_p^2(\frac{1}{n}+\frac{1}{m})] \ne \frac{\sigma_X^2}{n} + \frac{\sigma_Y^2}{m}$, whereas $S_d^2 = \frac{S_X^2}{n} + \frac{S_Y^2}{m}$ remains unbiased for $\operatorname{Var}(\bar{X}_n-\bar{Y}_m)$ (with $T_p = T_d$ algebraically when $n=m$).
 > 3. **(c) Dekking's $T_d$ calibration & skewness caution:** Dekking (`PDF p. 421`) explicitly notes $T_d$ does **not** follow a $t$-distribution even for normal data, omits Welch–Satterthwaite degrees of freedom, and instead simulates the null distribution via nonpooled bootstrap $t_d^*$. Note also from `Table 23.3` (`p. 357`) that heavy skewness (`Par(2.1)`) drops 95% CLT coverage to `0.849` even at $n=100$, so inspect skewness/outliers before trusting asymptotic normal/symmetric intervals.
+
+## Sources
+
+- **Pages:** Mathematics for Machine Learning, mml-book.pdf, [pdf pp. 109–164](obsidian://learningos-material?sha256=3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc&page=109)
+- **Also used:** Analysis Skript; Abbott; Murphy pml1; Dekking; Blitzstein–Hwang
+- **Checked:** the pages exist
+- **History:** Canonical practice asset prepared by the agent; no learner verification recorded.

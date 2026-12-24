@@ -42,6 +42,11 @@ contexts:
 
 # Clinical Validation Standards, Experimental Methodology, and Medical MLE Failure Taxonomy
 
+- **Shows:** Clinical validation standards, controllable experiment design and a failure taxonomy for medical MLE agents.
+- **Needs:** basic clinical prediction study design and ML evaluation metrics.
+- **Leaves out:** clinical guideline text reproduction and a full benchmark implementation; the note is a working taxonomy.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 ## Three evidence levels
 
 1. **Agent process.** Capture valid submission rate, crashes, timeouts, trial and token counts, time to first valid or best candidate, compute use, validation trajectories and failure causes. Index traces by task, version, run seed and configuration.
@@ -71,3 +76,9 @@ TRIPOD+AI is reporting guidance. In the staged XML, 12d addresses heterogeneity 
 | Resource and provenance mismatch | Paper vs code step and time caps; changes in model, feedback, or evaluator visibility | Capture effective settings, rerun matched baselines and report failures, cost and uncertainty |
 
 For the statistics behind paired contrasts and bootstrap intervals, see [Statistical Inference and Experimental Reliability](../mathematics/note-statistical-inference-experimental-reliability.md). For predictive probabilities and proper scoring rules, see [Probabilistic Learning](note-probabilistic-learning-map-kl-predictive-uncertainty.md). [The experiment playbook](note-ml-engineering-experiment-evaluation-playbook.md) supplies the broader workflow.
+
+## Sources
+
+- **Pages:** AIRA paper, aira-2507.02554.pdf, [pdf pp. 1–17](obsidian://learningos-material?sha256=0b3cba7c7f4b8ac09bbc5814f958df61cc3b62b5cac53efd3908f2dd03ed0cad&page=1)
+- **Also used:** TRIPOD+AI; PROBAST+AI; CLAIM 2024; MLE-bench; MLE-STAR; R&D-Agent; ReX-MLE; MLGym
+- **Checked:** the pages exist

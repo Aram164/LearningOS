@@ -12,15 +12,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator directly from the current
-> 2026 deck `lecture-slides/VL 08-feedforward-neural-network.pdf` (81 pages),
-> page-anchored throughout. Companions: `note-aml-l08-exercise-bank`,
-> `note-aml-l08-mock-exam`. `authorship: operator-drafted` (schema has no "operator-drafted" value — see the workspace note) — **this is not yet Aram's
-> synthesis.** Nothing here has been reasoned through by him; the note becomes
-> `authorship: mixed` when he works it and adds his own reasoning. Treat every
-> claim as slide-traceable but unverified-by-learner.
-
 # AML Lecture 08 — Ultimate Reference: Feedforward Neural Networks
+
+- **Shows:** The forward pass of a feedforward network, why hidden nonlinearities compose XOR, output layers for multi-label and softmax tasks, and classification metrics.
+- **Needs:** the AML L07 perceptron and regression material; basic matrix and probability notation.
+- **Leaves out:** backpropagation and weight updates, deferred to L09; the deck stops at the forward pass and metrics.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 *Built from `VL 08-feedforward-neural-network.pdf`, 81 pages, page numbers cited
 per section. Prior-year variant for cross-checking:
@@ -510,3 +507,10 @@ If you can do these eight things cold, L08 is covered:
   reading it enough? It is the kind of slide that is either free marks or absent.
 - The prior-year L08 deck has not been diffed against the 2026 one. Worth 20
   minutes if you want certainty that no topic moved in or out.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 08-feedforward-neural-network.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=fea68b151a32e7dd66fc3eb475350bba520b68c9a488807b36e10e3b8e4c2ef9&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis or learner-verified.

@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232022-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:20:22+01:00'
+snapshot_before: sha256:bfbb9fb2c02400f4b779bf5076acf781db17f2b94546da7d72b70fd6cc7779ad
+snapshot_after: sha256:4967025d33b624f7fa6d51753f245445a4e5ac1156c8c992bf48eff65796a9e9
+expected_revisions:
+  note-aml-l09-backpropagation: 0
+artifact_revisions:
+  note-aml-l09-backpropagation:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l09-backpropagation.md
+  sha256_before: fffa215f94682fa7129471838a78f24a840f0e040abf0e224dc87fab5d3adceb
+  sha256_after: c5d3b1e88c129d2c26bffcd0feadb40499c566816d96d91a7c40a54b64beab52
+  created: false
+metadata:
+  data_roots_sha256: sha256:7a572cc05feb48ead0f4a610ec05033d507276578b9ccdf19829322266c0ed78
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l09-backpropagation-c5d3b1e88c12-d73d6602
+  idempotency_key: step2-note-aml-l09-backpropagation-c5d3b1e88c12
+  intent_sha256: sha256:ab22b2cec1a69a93aed25b842a563ccf9fc4b83b38379fd416aa4897a005cb66
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:ab22b2cec1a69a93aed25b842a563ccf9fc4b83b38379fd416aa4897a005cb66

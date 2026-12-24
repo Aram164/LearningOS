@@ -14,12 +14,12 @@ sources: [source-aml-ss26-lectures, source-jurafsky-slp3, source-d2l, source-eec
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from `VL 11-transformers.pdf`.
-> Companions: `note-aml-l11-transformers` (reference), `note-aml-l11-mock-exam`.
-> `authorship: operator-drafted` — solutions operator-computed, **unverified by Aram**.
-> Where a solution disagrees with the deck, the deck wins.
-
 # AML Lecture 11 — Exercise Bank (Transformers)
+
+- **Shows:** Practice tokenization, embeddings, attention, multi-head attention, positional encoding, language modelling and the transformer block.
+- **Needs:** the AML L11 reference and the L10 sequence-model notation.
+- **Leaves out:** full transformer implementation and fine-tuning; solutions unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Reading-scope rule:** language modelling and next-token prediction,
 tokenization and vocabulary, static vs contextual embeddings, the embedding
@@ -307,3 +307,10 @@ LM head**. If external material introduces encoder–decoder cross-attention,
 masked-LM/BERT pretraining, rotary or sinusoidal position encodings, KV-caching,
 or RNN comparison beyond one sentence, it has left the lecture — read it for
 interest, not for the exam.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 11-transformers.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=1eb5d3dacd8eb3e2832a1ed5b2b90397f0031256062c367f37449d8b8934e7af&page=1)
+- **Also used:** Jurafsky SLP3; D2L; EECS 498
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis; solutions unverified by Aram.

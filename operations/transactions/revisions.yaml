@@ -106,35 +106,43 @@ revisions:
   note-aml-l07-exercise-bank: 1
   note-aml-l07-linear-classifiers: 1
   note-aml-l07-mock-exam: 1
-  note-aml-l08-exercise-bank: 1
-  note-aml-l09-exercise-bank: 1
-  note-aml-l10-exercise-bank: 1
-  note-aml-l11-exercise-bank: 1
+  note-aml-l08-exercise-bank: 2
+  note-aml-l08-feedforward-networks: 1
+  note-aml-l08-mock-exam: 1
+  note-aml-l09-backpropagation: 1
+  note-aml-l09-exercise-bank: 2
+  note-aml-l09-mock-exam: 1
+  note-aml-l10-cnn: 1
+  note-aml-l10-exercise-bank: 2
+  note-aml-l10-mock-exam: 1
+  note-aml-l11-exercise-bank: 2
+  note-aml-l11-mock-exam: 1
+  note-aml-l11-transformers: 1
   note-aml-sad-master-wiring: 1
   note-an-source-crosswalk: 1
-  note-autonomous-mle-agent-architectures: 2
-  note-bachelor-thesis-medical-mle-exploration: 2
-  note-bs-os-basics-exercise-bank: 2
+  note-autonomous-mle-agent-architectures: 3
+  note-bachelor-thesis-medical-mle-exploration: 3
+  note-bs-os-basics-exercise-bank: 3
   note-bs-os-basics-reference: 1
-  note-bs-os-basics-self-test: 2
-  note-candidate-selection-regret-and-winners-curse: 1
-  note-convexity-conditioning-gradient-descent: 2
-  note-distributed-data-ml-pipeline-infrastructure: 3
-  note-hu-analysis-theorem-proof-spine: 1
+  note-bs-os-basics-self-test: 3
+  note-candidate-selection-regret-and-winners-curse: 2
+  note-convexity-conditioning-gradient-descent: 3
+  note-distributed-data-ml-pipeline-infrastructure: 4
+  note-hu-analysis-theorem-proof-spine: 2
   note-icop-l01-exercise-bank: 1
   note-icop-l01-mock-exam: 1
   note-icop-l01-reference: 1
-  note-large-scale-ml-systems-mechanisms-calculations: 3
-  note-linear-algebra-geometry-svd-pca: 2
-  note-math-foundations-consolidation-exercise-bank: 3
-  note-matrix-calculus-autodiff-gradient-propagation: 2
-  note-medical-ai-validation-and-agent-experiment-design: 1
-  note-medical-mle-benchmarks-tasks-and-failure-modes: 1
-  note-medical-mle-thesis-preparation-exercise-bank: 2
-  note-ml-engineering-experiment-evaluation-playbook: 4
+  note-large-scale-ml-systems-mechanisms-calculations: 4
+  note-linear-algebra-geometry-svd-pca: 3
+  note-math-foundations-consolidation-exercise-bank: 4
+  note-matrix-calculus-autodiff-gradient-propagation: 3
+  note-medical-ai-validation-and-agent-experiment-design: 2
+  note-medical-mle-benchmarks-tasks-and-failure-modes: 2
+  note-medical-mle-thesis-preparation-exercise-bank: 3
+  note-ml-engineering-experiment-evaluation-playbook: 5
   note-pandas-groupby-signatures: 1
   note-pandas-polars-aggregation-contentions: 3
-  note-probabilistic-learning-map-kl-predictive-uncertainty: 2
+  note-probabilistic-learning-map-kl-predictive-uncertainty: 3
   note-python-intermediate-roadmap: 2
   note-regression-sad-aml-islp-bridge: 1
   note-sad-l01-exercise-bank: 2
@@ -160,7 +168,7 @@ revisions:
   note-sad-ue7-historical-exam-prompts-pp077-084: 1
   note-skrub-dataop-dag: 1
   note-skrub-evaluation-engine: 1
-  note-statistical-inference-experimental-reliability: 3
+  note-statistical-inference-experimental-reliability: 4
   note-stratum-extract-dataframe-op: 1
   note-stratum-op-aggregateop: 1
   note-stratum-op-applyudfop: 1

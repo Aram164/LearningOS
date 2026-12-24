@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232103-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:21:03+01:00'
+snapshot_before: sha256:e6801512359c13935d53718fd4271d125453aeda015db5a4e90869c985e74e85
+snapshot_after: sha256:7beadad4aa8679d5cad5cc01319281785cae7e87630d23a1e49b9daa344035bd
+expected_revisions:
+  note-aml-l10-cnn: 0
+artifact_revisions:
+  note-aml-l10-cnn:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l10-cnn.md
+  sha256_before: 7ce0ee939bda43c56c3739040804b8aab2e46fe8c98b9a94389da5730f82c6d9
+  sha256_after: d84390b5312399690be8b08833aad07cd09b95190e25b823016d59dd24ceed02
+  created: false
+metadata:
+  data_roots_sha256: sha256:94d5819772532bf8fe537aca62874d5281bc7cd1dbd27011d58092e21ffa6c7a
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l10-cnn-d84390b53123-4ca67ca0
+  idempotency_key: step2-note-aml-l10-cnn-d84390b53123
+  intent_sha256: sha256:789887ef90b153abee1c3bf6759f9c89fb6fec476490a8db87a213efe3ee16a4
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:789887ef90b153abee1c3bf6759f9c89fb6fec476490a8db87a213efe3ee16a4

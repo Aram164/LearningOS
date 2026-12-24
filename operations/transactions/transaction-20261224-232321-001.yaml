@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232321-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:23:21+01:00'
+snapshot_before: sha256:22070620c498985d59f8fe259e17e6fad32da1cb38e34123a1aa790e00373bcc
+snapshot_after: sha256:4fff6034e56ce5372082898e9ef9397c86ec813e71d3b9c598f93c7174837d14
+expected_revisions:
+  note-candidate-selection-regret-and-winners-curse: 1
+artifact_revisions:
+  note-candidate-selection-regret-and-winners-curse:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-candidate-selection-regret-and-winners-curse.md
+  sha256_before: 9d09d0bd0dd78818581dcf26561a0bc73ec506b5e336235196352cdf01fd034b
+  sha256_after: 430eec31cf839a30d835d32744a6ba5fc5cc059498a6e6a3ca9e034a1ddd8dc9
+  created: false
+metadata:
+  data_roots_sha256: sha256:2a6732248a6fe89bbf8db291c244f324bbd8ad3715baf3810eecb502511fbc15
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-candidate-selection-regret-and-winners-curse-430eec31cf83-0675f9d3
+  idempotency_key: step2-note-candidate-selection-regret-and-winners-curse-430eec31cf83
+  intent_sha256: sha256:434656904f416f84f353dc3f8c86a3548c5ad9959e19ded277a1f42590196d8e
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:434656904f416f84f353dc3f8c86a3548c5ad9959e19ded277a1f42590196d8e

@@ -12,13 +12,12 @@ sources: [source-aml-ss26-lectures, source-cs4780-homeworks, source-mit-6036,
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from
-> `VL 09-neural-networks.pdf`. Companions: `note-aml-l09-backpropagation`
-> (reference), `note-aml-l09-mock-exam`. `authorship: operator-drafted` — solutions are
-> operator-computed and **unverified by Aram**. Where a solution disagrees with
-> the deck, the deck wins.
-
 # AML Lecture 09 — Exercise Bank (Backpropagation, Training, Vanishing Gradients)
+
+- **Shows:** Practice computation graphs, local derivatives, the backward pass, SGD, autograd, regularization and vanishing or exploding gradients.
+- **Needs:** the AML L09 reference and forward-pass basics from L08.
+- **Leaves out:** architectures beyond feedforward examples; solutions are operator-computed and unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 All L09 practice in one place, with solutions to self-check against.
 
@@ -318,3 +317,10 @@ change it makes to the gradient.
 
 > **Evidence note.** Record what you actually solved on `unit-aml-l09` — an
 > exercise bank with no recorded attempts is a plan, not evidence (CLAUDE.md §7).
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 09-neural-networks.pdf, [pdf pp. 1–74](obsidian://learningos-material?sha256=95473d635afd11d8ba1b2155b13d73c558f712845dba3b9df549fabd741a1947&page=1)
+- **Also used:** CS4780 homeworks; MIT 6.036; CS231n notes; Karpathy micrograd; PyTorch tutorials
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis; solutions unverified by Aram.

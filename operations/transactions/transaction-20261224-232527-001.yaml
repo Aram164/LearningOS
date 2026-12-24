@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232527-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:25:27+01:00'
+snapshot_before: sha256:a91b5553fe6608550fca0ff637064690ff0457ef60533d053e04c14c8bce79ea
+snapshot_after: sha256:a9698d83a63cf8ffee07e7483ecfa8a8106989a80aa423c26f3685464a384af0
+expected_revisions:
+  note-medical-mle-benchmarks-tasks-and-failure-modes: 1
+artifact_revisions:
+  note-medical-mle-benchmarks-tasks-and-failure-modes:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-medical-mle-benchmarks-tasks-and-failure-modes.md
+  sha256_before: cea050219a1b4c90ab02f0fdcb07aced78dae6a0c93a54922593887d498a492b
+  sha256_after: 8545b4e9703727e7059d4ee377429109edfa619be337e8c540dcfc35f79a55f1
+  created: false
+metadata:
+  data_roots_sha256: sha256:30d5e12ba5e8ee94126c3cac0a428c14c7d3e43a547f43a39e2438b4e1c49004
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-medical-mle-benchmarks-tasks-and-failure-modes-8545b4e97037-63885f88
+  idempotency_key: step2-note-medical-mle-benchmarks-tasks-and-failure-modes-8545b4e97037
+  intent_sha256: sha256:1c7781b0fff6266dd6925ee309c5c3703433cb63969d4e0b557f4c27c7c2dc62
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1c7781b0fff6266dd6925ee309c5c3703433cb63969d4e0b557f4c27c7c2dc62

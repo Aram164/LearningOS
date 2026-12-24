@@ -14,13 +14,12 @@ sources: [source-aml-ss26-lectures, source-jurafsky-slp3]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator directly from the current
-> 2026 deck `lecture-slides/VL 11-transformers.pdf` (81 pages), page-anchored
-> throughout. Companions: `note-aml-l11-exercise-bank`, `note-aml-l11-mock-exam`.
-> `authorship: operator-drafted` — **not yet Aram's synthesis**; becomes `mixed` when he
-> works it. Slide-traceable but unverified-by-learner.
-
 # AML Lecture 11 — Ultimate Reference: Transformers
+
+- **Shows:** Language modelling, tokenization, static versus contextual embeddings, simplified and real attention, multi-head attention, positional encoding and complexity.
+- **Needs:** the AML L10 sequence motivation, basic softmax and matrix multiplication.
+- **Leaves out:** large-scale pretraining, fine-tuning and engineering implementation details.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 *Built from `VL 11-transformers.pdf`, 81 pages.*
 
@@ -549,3 +548,10 @@ Recorded here because this Übung is the only place the lecturer states them.
 **One lecture, one Thema, one unit note — the mapping is exact.** The repository
 now has a reference note, exercise bank and mock exam for L02–L11, i.e. Themen
 2–11. Thema 1 (Introduction) has no unit and needs none.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 11-transformers.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=1eb5d3dacd8eb3e2832a1ed5b2b90397f0031256062c367f37449d8b8934e7af&page=1)
+- **Also used:** Jurafsky SLP3
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis or learner-verified.

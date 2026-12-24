@@ -11,12 +11,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from `VL 10-cnn.pdf`.
-> Companion: `note-aml-l10-cnn` (section refs in the key). `authorship: operator-drafted`
-> — key operator-computed, **unverified by Aram**. Difficulty at or above the real
-> exam by design.
-
 # AML Lecture 10 — Mock Exam (Convolutional Neural Networks)
+
+- **Shows:** A full mock exam on AML L10 convolutional neural networks with an operator-computed answer key.
+- **Needs:** the AML L10 reference and exercise bank.
+- **Leaves out:** backpropagation derivations; key unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Topic:** convolution arithmetic, filters and edge detection, padding, stride and
 shapes, multi-channel and multi-filter convolution, pooling, parameter counting,
@@ -323,3 +323,10 @@ as a second solution, without developing it.
 
 > **Log the result.** Record the score and misses as evidence on `unit-aml-l10`,
 > and let them drive which of L10's 19 routed sources you pick next.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 10-cnn.pdf, [pdf pp. 1–70](obsidian://learningos-material?sha256=a083c737e55b1827dd91f8eee82d1c80dfcb85f953a99ae467da1018fe236f37&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted from the 2026 deck; key operator-computed and not yet verified by Aram.

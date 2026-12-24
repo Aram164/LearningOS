@@ -36,6 +36,11 @@ contexts:
 
 # Medical MLE Agents — Curated Thesis Preparation Exercise Bank
 
+- **Shows:** Six thesis-preparation exercises on medical MLE agent evidence, benchmarks, validation and experimental design, each with a worked solution.
+- **Needs:** the medical MLE synthesis notes and basic experimental methodology.
+- **Leaves out:** new experimental results or a ready thesis proposal; solutions are operator-drafted.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 Reader exercises T1–T6, operator-drafted. Each has a worked solution. No learner verification has been recorded.
 
 **T1.** A draft thesis table compares published MLE-bench Lite medal rates for AIDE o1-preview (34.3%), AIRA-Greedy o3 (47.73%), and MLE-STAR Gemini 2.5 Pro (63.6%). The author attributes the difference to MLE-STAR's block-ablation policy. Identify four confounds and give the closest controlled contrast available in MLE-STAR Table 1.
@@ -78,3 +83,10 @@ Reader exercises T1–T6, operator-drafted. Each has a worked solution. No learn
 > R&D-Agent's retrieval experiment declined from 35.1% to 32.0% overall and from 68.2% to 54.6% on Lite. DS-Agent observed degradation when retrieving more cases in its ablation. The fixed-tool Simple Agents protocol saw higher point estimates with the menu removed, but this was an optimistic best-of selection and the Polaris difference was only 0.001. Those results justify varying the scope of guidance; they do not establish that guidance always hurts. Control access to historical solutions so retrieval does not silently change the task.
 >
 > For Polaris, halving AutoML iterations shifted validation from 0.733 to 0.718 and test from 0.877 to 0.910. That motivates tracking whether heavier per-node tuning overuses a validation split and reduces exploration within a fixed budget. Compare one change at a time. Use matched compute, identical task contracts and splits, a fixed selection rule and paired seeds. Track invalid runs, time and test performance; keep any inner tuning inside development.
+
+## Sources
+
+- **Pages:** MLE-bench paper, mle-bench-2410.07095.pdf, [pdf pp. 3–7](obsidian://learningos-material?sha256=1dab9a33edeab25ea359c4d6857d03512ccd47ed5782631031cfe8dcbebe7988&page=3)
+- **Also used:** AIRA; ReX-MLE; MLE-STAR; R&D-Agent; TRIPOD+AI; PROBAST+AI; winning-solution papers
+- **Checked:** the pages exist
+- **History:** Build note: reader exercises T1–T6 prepared by the operator; no learner verification recorded.

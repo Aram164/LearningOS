@@ -24,6 +24,11 @@ contexts:
 
 # Linear Algebra, Geometry, SVD, and PCA
 
+- **Shows:** Orthogonal and affine projections, constructive SVD via Gram matrices, low-rank approximation and PCA variance and reconstruction optimality.
+- **Needs:** linear algebra: matrices, eigenvalue decomposition, orthogonality and rank.
+- **Leaves out:** numerical algorithms for computing SVD or PCA and applications beyond the cited MML pages.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-linear-algebra-geometry-svd-pca`, `role: synthesis`, contexts `[workspace-m2-exam-prep, workspace-aml-exam-prep]`).  
 > **Primary source:** `source-mml` (`mml-book.pdf`, physical `PDF = printed + 6`: pp. 96–97, 124–138, 333–338). Cross-links `note-regression-sad-aml-islp-bridge` (normal equation, rank deficiency, and pseudoinverse $X^+$) and `note-large-scale-ml-systems-mechanisms-calculations` (low-rank weight compression).
 
@@ -102,3 +107,10 @@ Let centered data samples $x_1,\dots,x_N \in \mathbb{R}^D$ have covariance $S = 
    - **Tied eigenvalues & subspace nonuniqueness:** If $\lambda_M = \lambda_{M+1}$, any $M$-dimensional choice inside the eigenspace at the cutoff attains the same objective, so the principal subspace is nonunique.
    - **SVD vs. EVD link:** Stacking centered rows into $X \in \mathbb{R}^{N\times D}$ gives $S = \frac{1}{N}X^\top X$: right-singular vectors of $X$ are eigenvectors of $S$, and $\lambda_i = \sigma_i(X)^2 / N$.
 3. **Unsupervised limitation (`MNIST 0 vs. 1`, PDF p. 338):** PCA chooses high-variance directions without observing labels $y$; low-variance directions discarded by truncation can carry decisive class-separating signal. Always validate dimensionality reduction against the downstream predictive objective.
+
+## Sources
+
+- **Pages:** Mathematics for Machine Learning, mml-book.pdf, [pdf pp. 96–97, 124–138, 333–338](obsidian://learningos-material?sha256=3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc&page=96)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from MML; not yet Aram's synthesis.

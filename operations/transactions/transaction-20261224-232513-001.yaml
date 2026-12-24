@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232513-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:25:13+01:00'
+snapshot_before: sha256:fef4c90f51a74259bd3db001c87e7135264daed1e909c3455d98250feb26e7c9
+snapshot_after: sha256:a91b5553fe6608550fca0ff637064690ff0457ef60533d053e04c14c8bce79ea
+expected_revisions:
+  note-medical-ai-validation-and-agent-experiment-design: 1
+artifact_revisions:
+  note-medical-ai-validation-and-agent-experiment-design:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/machine-learning/note-medical-ai-validation-and-agent-experiment-design.md
+  sha256_before: 07ccb89917c29525ebbeb8603b86b02b867904bdba11f552ca6ab8f38472a38d
+  sha256_after: 8374a1b49fe2812ea0da30c448f3458aea1e1c6d37916d9067775c558b551d46
+  created: false
+metadata:
+  data_roots_sha256: sha256:ac1998effff74d99a65358925bed34e00c15a30b2af85bd42f88e9571417f45c
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-medical-ai-validation-and-agent-experiment-design-8374a1b49fe2-2bd1736b
+  idempotency_key: step2-note-medical-ai-validation-and-agent-experiment-design-8374a1b49fe2
+  intent_sha256: sha256:67b9af83daa67b5290dcd5991a00d7693dcbf802fcd638ab766fad96eed958ab
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:67b9af83daa67b5290dcd5991a00d7693dcbf802fcd638ab766fad96eed958ab

@@ -12,13 +12,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator directly from the current
-> 2026 deck `lecture-slides/VL 09-neural-networks.pdf` (74 pages), page-anchored
-> throughout. Companions: `note-aml-l09-exercise-bank`, `note-aml-l09-mock-exam`.
-> `authorship: operator-drafted` — **not yet Aram's synthesis**; becomes `mixed` when he
-> works it. Slide-traceable but unverified-by-learner.
-
 # AML Lecture 09 — Ultimate Reference: Backpropagation
+
+- **Shows:** Backpropagation on computation graphs, local derivatives, the four backpropagation rules, SGD, autograd and gradient pathologies.
+- **Needs:** the AML L08 forward pass, the chain rule and basic matrix and vector differentiation.
+- **Leaves out:** second-order optimization; detailed CNN or transformer architecture beyond the taught examples.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 *Built from `VL 09-neural-networks.pdf`, 74 pages (titled "Training Feedforward
 Neural Networks"). Prior-year variant:
@@ -432,3 +431,10 @@ Eight things to do cold:
   — treat all three as high-probability exam questions.
 - The p11 typo (`σ(1.749)`) is recorded, not corrected. If the exam reproduces the
   slide verbatim, the intended value is still 0.940.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 09-neural-networks.pdf, [pdf pp. 1–74](obsidian://learningos-material?sha256=95473d635afd11d8ba1b2155b13d73c558f712845dba3b9df549fabd741a1947&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis or learner-verified.

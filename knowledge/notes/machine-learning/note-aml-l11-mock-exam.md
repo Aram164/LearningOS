@@ -14,12 +14,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from `VL 11-transformers.pdf`.
-> Companion: `note-aml-l11-transformers` (§ refs in the key). `authorship: operator-drafted`
-> — key operator-computed, **unverified by Aram**. Difficulty at or above the real
-> exam by design.
-
 # AML Lecture 11 — Mock Exam (Transformers)
+
+- **Shows:** A full mock exam on AML L11 transformers, attention, language modelling and positional encoding, with an answer key.
+- **Needs:** the AML L11 reference and exercise bank.
+- **Leaves out:** implementation code beyond the hand calculations; key unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Topic:** language modelling and next-token prediction, tokenization, static vs
 contextual embeddings, the embedding matrix, simplified and real attention,
@@ -282,3 +282,10 @@ one, forcing a pass per token. **(1)** *(§11)*
 
 > **After this mock:** whatever you had to look up is what belongs on the A4
 > sheet. Write the sheet *from your errors*, not from the slides.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 11-transformers.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=1eb5d3dacd8eb3e2832a1ed5b2b90397f0031256062c367f37449d8b8934e7af&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted from the 2026 deck; key operator-computed and not yet verified by Aram.

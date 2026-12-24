@@ -28,6 +28,11 @@ contexts:
 
 # Convexity, Conditioning, and Gradient Descent
 
+- **Shows:** Optimality tests, convexity versus strong convexity, step-size stability, condition-number scaling and ridge regularization in gradient descent.
+- **Needs:** multivariate calculus, eigenvalues and the gradient descent update.
+- **Leaves out:** stochastic convergence proofs and deep-network training details.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-convexity-conditioning-gradient-descent`, `role: synthesis`, workspace `workspace-aml-exam-prep`).  
 > **Primary sources:** `source-mml` (`mml-book.pdf`, `PDF = printed + 6`: pp. 235–236, 242–243), `source-murphy-pml1` (`pml1.pdf`, `PDF = printed + 30`: pp. 306–316, 322–323), and `source-aml-ss26-lectures`. Cross-links `note-aml-l06-gradient-descent` and `note-large-scale-ml-systems-mechanisms-calculations`.
 
@@ -102,3 +107,10 @@ Let $\sigma_1^2 \ge \dots \ge \sigma_D^2 \ge 0$ be the eigenvalues of $X^\top X$
    \eta < \frac{2}{\sigma_{\max}^2(X) + \lambda} < \frac{2}{\sigma_{\max}^2(X)}.
    $$
    Regularization makes the valley rounder in *relative* curvature ($\kappa$), **not** shallower in its steepest direction—so larger $\lambda$ **shrinks (tightens)** the stable fixed learning-rate window. *(Concrete check: eigenvalues $0.5$ and $10$ with $\lambda = 2.0$ reduce $\kappa$ from $10/0.5 = 20.00$ to $12/2.5 = 4.80$, while lowering $\eta_{\max}$ from $2/10 = 0.200$ to $2/12 \approx 0.167$.)*
+
+## Sources
+
+- **Pages:** Mathematics for Machine Learning, mml-book.pdf, [pdf pp. 235–243](obsidian://learningos-material?sha256=3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc&page=235)
+- **Also used:** Probabilistic Machine Learning, pml1.pdf, pdf pp. 306–323; AML lecture slides
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from MML, Murphy and the AML slides; not yet Aram's synthesis.

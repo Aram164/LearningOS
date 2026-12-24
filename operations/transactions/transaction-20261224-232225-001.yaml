@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232225-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:22:25+01:00'
+snapshot_before: sha256:8c1c8dde3d5000a1de6dbb613380e48a2ba25f46518857744bc64c6f842aaeb8
+snapshot_after: sha256:09e03cdc6e17158d10799426b5e7c35e5ed7ae334abc9fdaf525f557887b4055
+expected_revisions:
+  note-autonomous-mle-agent-architectures: 2
+artifact_revisions:
+  note-autonomous-mle-agent-architectures:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/machine-learning/note-autonomous-mle-agent-architectures.md
+  sha256_before: b49965294b5d67403d28782de10e9a9922f3dead1c18b218a1614db3ef5bbe10
+  sha256_after: 2a4a3b42d5943b76d2885eb391a52d1312695922e62ab5720142bffb263221e1
+  created: false
+metadata:
+  data_roots_sha256: sha256:d3f78c5e00dbd438cc4c1316cfa86afa14af9a678a6171298ff919a876c740ef
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-autonomous-mle-agent-architectures-2a4a3b42d594-cfbd1a52
+  idempotency_key: step2-note-autonomous-mle-agent-architectures-2a4a3b42d594
+  intent_sha256: sha256:f88299c0dcae784c3b8b12046cdc73d20cebbe967a5bc90a3c4c0a7f32d28713
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:f88299c0dcae784c3b8b12046cdc73d20cebbe967a5bc90a3c4c0a7f32d28713

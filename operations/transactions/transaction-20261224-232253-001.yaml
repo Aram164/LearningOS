@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232253-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:22:53+01:00'
+snapshot_before: sha256:817c92938e8816d0488c3e6d304e7f41794847a3f39ccfed0c4ed054cc3e74cc
+snapshot_after: sha256:1e3d94b69ab155eed0d73ba1fe99f29bac1f7c41cbf459f57fbecb6d9990aa7c
+expected_revisions:
+  note-bs-os-basics-exercise-bank: 2
+artifact_revisions:
+  note-bs-os-basics-exercise-bank:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/systems/note-bs-os-basics-exercise-bank.md
+  sha256_before: 3283bdf41d7be8eef8d669ea390e47afbcdd43926343c50dc085b53515bd3dc8
+  sha256_after: 281d6d3c76718df87d3194ebe8bb71ba8ff7860383c061646205960d84a920e3
+  created: false
+metadata:
+  data_roots_sha256: sha256:fd4db6d24cf06ccff5f0d7a95a97c20d468f1192c1ac026bf4a8e139b00edb76
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-bs-os-basics-exercise-bank-281d6d3c7671-f65b64fc
+  idempotency_key: step2-note-bs-os-basics-exercise-bank-281d6d3c7671
+  intent_sha256: sha256:66257bcb4ae9c21081a9c68c4711b6a9fab7771945a8805db57bd842f46809a2
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:66257bcb4ae9c21081a9c68c4711b6a9fab7771945a8805db57bd842f46809a2

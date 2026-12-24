@@ -54,6 +54,11 @@ contexts:
 
 # ML Engineering Experiment and Evaluation Playbook
 
+- **Shows:** Leakage-free dataset construction, class imbalance, offline and online evaluation, calibration, slice analysis and distribution-shift diagnosis for ML engineering.
+- **Needs:** basic ML experimentation, probability and the statistical foundations cited in the note.
+- **Leaves out:** a specific product incident review or full code implementation; it stays an operational reference.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis candidate** (`note-ml-engineering-experiment-evaluation-playbook`, target path `knowledge/notes/machine-learning/note-ml-engineering-experiment-evaluation-playbook.md`, `role: synthesis`, workspace `workspace-thesis-mle-medical`).  
 > **Primary sources:** `source-huyen-dmls` (Ch. 4, 5, 6, 8, 9), `source-kleppmann-ddia` (`pdf pp. 498–499`), `source-mlsysbook-vol2` (`pdf pp. 210, 765`), and existing LearningOS statistical foundations (`note-sad-probability-inference-deep-plan`, `note-sad-l10-testing-discipline-pp056-065`, `note-sad-l10-islp-fwer-fdr-pp571-581`, `note-sad-l10-2025-bonferroni-pp043-045`).
 
@@ -257,3 +262,10 @@ TRIPOD+AI 12d/12e/27a address heterogeneity, reporting performance measures with
 AIRA’s Val/Test oracle diagnoses loss from final candidate selection after validation-guided search. Reserve this type of analysis for separate development traces. Pair actual baseline and intervention runs on task, split and seed and bootstrap paired differences across seeds within task. AIRA prefers 10–20 seeds under its own Lite variance. Use [the statistical synthesis](../mathematics/note-statistical-inference-experimental-reliability.md) to choose precision for the stated contrast, and [the probabilistic synthesis](note-probabilistic-learning-map-kl-predictive-uncertainty.md) for calibrated probabilities and scoring rules.
 
 See [the AIDE adapter comparison](note-autonomous-mle-agent-architectures.md), [task-level audit](note-medical-mle-benchmarks-tasks-and-failure-modes.md) and [clinical experiment protocol](note-medical-ai-validation-and-agent-experiment-design.md) for provenance, worked examples and failure categories.
+
+## Sources
+
+- **Pages:** Designing Machine Learning Systems, designing-ml-systems.pdf, [pdf pp. 85–207](obsidian://learningos-material?sha256=e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70&page=85)
+- **Also used:** DDIA, pdf pp. 498–499; MLSysBook Vol 2, pdf pp. 210, 765; SaD slides; ISLP; statistical notes; TRIPOD+AI; PROBAST+AI; CLAIM; AIRA
+- **Checked:** the pages exist
+- **History:** Canonical synthesis candidate prepared by the agent from Huyen, DDIA, MLSysBook and the cited statistical notes; not yet Aram's synthesis.

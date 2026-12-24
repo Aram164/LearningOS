@@ -26,6 +26,11 @@ contexts:
 
 # HU Analysis — Theorem and Proof Dependency Spine
 
+- **Shows:** The HU Analysis theorem and proof dependency spine: completeness, sequences and series, continuity, compactness, differentiation and integration.
+- **Needs:** school-level analysis notation and willingness to follow definitions and proofs.
+- **Leaves out:** worked exercise solutions beyond the cited practice sheets; Abbott-first and HU sequences are kept distinct.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-hu-analysis-theorem-proof-spine`, `role: synthesis`, workspace `workspace-m2-exam-prep`).  
 > **Primary sources:** `source-analysis-skript` (`unser skript.pdf` Stand 04.02.2025, physical `PDF = printed + 10`; `kleine_beweise.pdf`; `ana_inf_serie06.pdf`; `Pd3szO-ana_inf_serie08.pdf`; `ana_inf_serieWV.pdf`) paired with `source-abbott-understanding-analysis` (`abbott.pdf`, chapter-varying offsets: Ch. 1 `+13`, Ch. 2 `+12`, Ch. 5 `+11`, Ch. 6 `+10`, Ch. 7 `+9`). Cross-links `note-an-source-crosswalk` and `note-math-foundations-consolidation-exercise-bank`.
 
@@ -121,3 +126,10 @@ This synthesis builds the Humboldt-Universität zu Berlin Mathematik 2 (`Analysi
 | **FTC Evaluation `Part (i)`** | **`Satz 7.15` stated for continuous $f$ on $[a,b]$:** uses continuity $\delta$-bounds to differentiate the area function $F'(x)=f(x)$, then applies constant-difference `Korollar 6.14` to get $\int_a^b f = \Psi(b)-\Psi(a)$ | **`Thm. 7.5.1(i)` stronger generality:** holds for **any Riemann-integrable $f$ on $[a,b]$** having an antiderivative $F'=f$ everywhere (proved directly by MVT on each subinterval $[x_{k-1},x_k]$, sandwiching $F(b)-F(a)$ between $L(f,P)$ and $U(f,P)$ without requiring $f$ continuous) |
 | **FTC Area Derivative `Part (ii)`** | $F(x)=\int_a^x f(t)\,dt$ satisfies $F'=f$ for continuous $f$ | **`Thm. 7.5.1(ii)`:** for any bounded integrable $g$, $G(x)=\int_a^x g$ is Lipschitz/uniformly continuous everywhere, and $G'(c)=g(c)$ at every point $c$ where $g$ is continuous (fails differentiability at jump discontinuities, `Ex. 7.5.11`) |
 | Integration rules | `Satz 7.20` (Integration by parts via product rule + FTC for $C^1$), `Satz 7.22` (Substitution), `Satz 7.19` (integral-sum bounds) | `Ex. 7.5.6` ($C^1$ integration by parts), `Ex. 7.5.10` (substitution) |
+
+## Sources
+
+- **Pages:** HU Analysis Skript, unser skript.pdf, [pdf pp. 25–188](obsidian://learningos-material?sha256=628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939&page=25)
+- **Also used:** Abbott, Understanding Analysis, abbott.pdf; kleine_beweise.pdf and exercise sheets
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from the HU Analysis Skript and Abbott; not yet Aram's synthesis.

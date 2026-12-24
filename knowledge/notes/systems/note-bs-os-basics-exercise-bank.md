@@ -15,6 +15,11 @@ contexts:
 
 # Übungsbank: Betriebssystemstruktur und Schutz
 
+- **Shows:** Die Grundmechanismen von Betriebssystemstruktur und Schutz aus 02_structure.pdf, geübt in acht Aufgaben mit Lösungen und typischen Verwechslungen.
+- **Needs:** keine frühere Betriebssystemvorlesung; Grundbegriffe der Programmausführung helfen.
+- **Leaves out:** heutige Linux-Details und historische Beispiele als aktuelle Anleitung; keine Originalklausuraufgaben.
+- **Made by:** the agent, 23 Oct 2026, from the pages named at the end.
+
 **Quelle und Grenze:** eigene Aufgaben zum von Aram ausgewählten Foliensatz `02_structure.pdf` (HU Berlin, Mai 2006, 46 PDF-Seiten). Die Fälle prüfen dessen Grundmechanismen; historische Betriebssystembeispiele sind entsprechend datiert. Es sind keine Originalklausuraufgaben und keine Feststellung von Beherrschung. Bearbeite zuerst ohne Lösung, und begründe jede Einordnung in zwei bis vier Sätzen. Seitenangaben erlauben die gezielte Nacharbeit.
 
 ## Aufgaben
@@ -74,3 +79,10 @@ Drei Systeme werden beschrieben: **A:** ordentlich in Quelldateien gegliedert; a
 
 > [!success]- Solution
 > A monolithisch: direkte Aufrufe/Leistung, aber geringe Fehlerisolation im Kernel. B geschichtet: Abstraktion/Zuständigkeitstrennung, aber mögliche Ineffizienz und Starrheit. C Mikrokernel: Dienste leichter isolier- und entwickelbar, aber viele Grenzübergänge. Für das vierte System reicht die formale Schnittstelle nicht: Die auf Seite 44 verwendete akademische Definition fordert getrennte Adressräume der Komponenten und Treiber. Dies ist die Begründung der dortigen NT-Einschränkung. [PDF S. 37–44]
+
+## Sources
+
+- **Pages:** HU Berlin Betriebssysteme-Foliensatz, 02_structure.pdf, [pdf pp. 1–46](obsidian://learningos-material?sha256=b82d9c9e6652bffcef034e405f740615a5134011457fd1fef7fc1a93dfdbd9bf&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: für Arams Betriebssystem-Lauf aus dem HU-Foliensatz 2006 erstellt.

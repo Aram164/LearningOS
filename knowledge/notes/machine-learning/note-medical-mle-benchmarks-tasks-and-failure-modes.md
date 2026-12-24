@@ -33,6 +33,11 @@ contexts:
 
 # Medical MLE Benchmarks, Clinical Task Mechanics, and Human-Winner Engineering
 
+- **Shows:** How medical MLE benchmarks measure agents, how their clinical tasks are constructed, and what winning human solutions reveal about reduced-scope setups.
+- **Needs:** the MLE-agent benchmark basics and medical-imaging task evaluation.
+- **Leaves out:** a new benchmark or evaluation run; these remain comparisons of published tasks and solutions.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 ## Choose a benchmark by what it measures
 
 MLE-bench repackages Kaggle tasks with agent-visible training data and a withheld grader. It screens 75 scored competitions and adds seven development tasks (paper PDF p. 3). Lite contains the 22 low-complexity tasks. Reconstruction from the original public training data can change the evaluation population relative to Kaggle. The pinned medal grading uses team counts 1–99, 100–249, 250–999 and ≥1000 and rounds scores to five decimals (`mlebench/grade_helpers.py:54,86–117`). A medal is a thresholded historical comparison. No medal tells you the threshold was not crossed. Task-native scores tell you how close the method came.
@@ -60,3 +65,9 @@ The bound SIIM-ISIC winner paper (arXiv:2010.05351) motivates checking patient-a
 MedMNIST v2 and MedMNIST+ offer standardized small-image experiments, useful for evaluating setup reliability with modest compute. PTB-XL is an ECG reference with documented patient-respecting `strat_fold`; state its version (paper cohort 21,837 records from 18,885 patients; v1.0.3 21,799 from 18,869) and report per-label outcomes when averages hide rare-label performance. The source does not establish a universal macro-AUROC requirement. PTB-XL, MIMIC-IV and the APTOS winning page remain access-limited in this campaign. MIMIC-IV is credentialed and represents a different EHR data regime.
 
 Simple Agents (PDF pp. 4, 6–7) optimizes pre- and post-processing around fixed Polaris, Cellpose and MedSAM tools. It reports the best test result among top validation-ranked functions pooled across 20 seeds of 60 trials, with no uncertainty for that result. Adding expert functions increased Polaris F1 from 0.867 to 0.929 and reduced the MedSAM aggregate from 0.971 to 0.888. Removing the 98-function menu increased the reported point estimates on all three tasks, by only 0.001 for Polaris. These specific comparisons are evidence about adapting fixed tools. A complete pipeline-building agent faces additional data, training, debugging and selection problems.
+
+## Sources
+
+- **Pages:** MLE-bench paper, mle-bench-2410.07095.pdf, [pdf pp. 3–7](obsidian://learningos-material?sha256=1dab9a33edeab25ea359c4d6857d03512ccd47ed5782631031cfe8dcbebe7988&page=3)
+- **Also used:** ReX-MLE; BioML-bench; MLE-bench repository; MedMNIST; PTB-XL; MIMIC-IV; winning-solution writeups
+- **Checked:** the pages exist

@@ -34,6 +34,11 @@ sources:
 
 # Distributed Data and ML Pipeline Infrastructure
 
+- **Shows:** Storage layouts, replication consistency, partitioning and batch versus streaming dataflow as infrastructure choices for ML pipelines.
+- **Needs:** basic database, distributed-systems and data-pipeline concepts.
+- **Leaves out:** full implementation recipes for specific engines; the note focuses on mechanisms and trade-offs.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis candidate** (`note-distributed-data-ml-pipeline-infrastructure`, target path `knowledge/notes/data-systems/note-distributed-data-ml-pipeline-infrastructure.md`, `role: synthesis`).  
 > **Primary sources:** `source-kleppmann-ddia` (Ch. 3, 5, 6, 9, 10, 11), `source-huyen-dmls` (Ch. 3, 6, 7), `source-mlsysbook-vol2` (Ch. 4, 5). Bridges transactional/analytical data systems (`note-algo2-b-trees`, `note-skrub-dataop-dag`, `note-skrub-evaluation-engine`, `source-buneman-why-where`, `source-mlinspect-debugging`) directly to ML training, streaming feature pipelines, and online serving.
 
@@ -175,3 +180,10 @@ Bridging `Huyen p. 191`, `Vol 2 p. 210`, `DDIA pp. 445, 498`, `note-skrub-dataop
 Pipeline replay bugs and unversioned feature joins degrade statistical inference downstream (`note-statistical-inference-experimental-reliability`):
 - **Duplicate/correlated telemetry (`Blitzstein pp. 484–486`):** Retry-induced duplicate records ($X_i = Z$) violate IID assumptions and collapse naive sample standard errors ($S_n \to 0$ when identical copies dominate), complementing offset-tagged idempotence (`DDIA p. 500`) as a correctness requirement for ML telemetry logs.
 - **Skewed operational latency/cost metrics (`Dekking Table 23.3`, p. 357):** Heavy-tailed distributions (`Par(2.1)`) cause nominal 95% large-sample CLT confidence intervals to under-cover (`0.849` at $n=100$), linking directly to observability quantile/skew auditing in `note-ml-engineering-experiment-evaluation-playbook` §9.
+
+## Sources
+
+- **Pages:** Designing Data-Intensive Applications, DDIA, [pdf pp. 104–120](obsidian://learningos-material?sha256=3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394&page=104)
+- **Also used:** Designing Machine Learning Systems, designing-ml-systems.pdf, pdf pp. 85–102; MLSysBook Vol 2, pdf pp. 184–202
+- **Checked:** the pages exist
+- **History:** Canonical synthesis candidate prepared by the agent from DDIA, Huyen and MLSysBook; not yet Aram's synthesis.

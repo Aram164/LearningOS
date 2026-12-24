@@ -36,6 +36,11 @@ contexts:
 
 # Statistical Inference and Experimental Reliability
 
+- **Shows:** Concentration bounds, Bayesian odds, paired-difference variance, Student t assumptions, skewness limits, power and comparison protocols for experimental reliability.
+- **Needs:** probability, confidence intervals, hypothesis tests and basic experimental design.
+- **Leaves out:** full proofs of every bound and study-specific power calculations beyond the cited pages.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-statistical-inference-experimental-reliability`, `role: synthesis`, contexts `[workspace-m2-exam-prep, workspace-thesis-mle-medical]`).  
 > **Primary sources:** `source-dekking-mips` (`dekking.pdf`, offsets: Ch. 23 `+3`, Ch. 26 `+2`, Ch. 28 `0`: pp. 345–360, 393–397, 416–428), `source-blitzstein-hwang` (`blitzstein.pdf`, pp. 70–75, 84–85, 345–346, 450–451, 483–489), `source-huyen-dmls`, and `source-sad-ss26-lectures`. Extends `note-ml-engineering-experiment-evaluation-playbook` and complements `note-sad-probability-inference-deep-plan`.
 
@@ -126,3 +131,10 @@ formula `N/(1+(N−1)c)` does **not** apply to maxima, where equicorrelation `c`
 `a_N` by `√(1−c)` (`1.773` rather than `2.508` at `N=100, c=0.5`); and positive optimism does not
 imply positive regret, since `τ=0` gives optimism `a_N σ` with regret exactly zero. Full argument and
 its assumptions: `note-candidate-selection-regret-and-winners-curse`.
+
+## Sources
+
+- **Pages:** A Modern Introduction to Probability and Statistics, dekking.pdf, [pdf pp. 345–428](obsidian://learningos-material?sha256=b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8&page=345)
+- **Also used:** Introduction to Probability, blitzstein.pdf, pdf pp. 70–75, 84–85, 345–346, 450–451, 483–489; Huyen DMLS; SaD slides
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from Dekking, Blitzstein–Hwang, Huyen and SaD slides; not yet Aram's synthesis.

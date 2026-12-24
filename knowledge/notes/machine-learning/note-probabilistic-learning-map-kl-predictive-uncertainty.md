@@ -32,6 +32,11 @@ contexts:
 
 # Probabilistic Learning, MAP, Information Theory, and Predictive Uncertainty
 
+- **Shows:** Gaussian MAP as ridge regularization, Bayesian predictive variance, logistic log-loss convexity and KL, cross-entropy and mutual information identities.
+- **Needs:** Gaussian distributions, maximum likelihood, linear regression and basic information theory.
+- **Leaves out:** approximate inference for deep models; the note keeps exact Gaussian and convexity statements.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-probabilistic-learning-map-kl-predictive-uncertainty`, `role: synthesis`, contexts `[workspace-aml-exam-prep, workspace-thesis-mle-medical]`).  
 > **Primary sources:** `source-mml` (`mml-book.pdf`, `PDF = printed + 6`: pp. 300–301, 306–317) and `source-murphy-pml1` (`pml1.pdf`, `PDF = printed + 30`: pp. 242–249, 373–374). Cross-links `note-regression-sad-aml-islp-bridge` and `note-aml-l05-logistic-regression`.
 
@@ -113,3 +118,10 @@ $$
   1. *Forward vs. reverse KL (`pp. 247–248`):* Fitting a constrained unimodal $q$ by minimizing $D_{\mathrm{KL}}(p\|q)$ avoids zeroing $q$ where $p>0$ (mode-covering / mean-seeking), whereas minimizing $D_{\mathrm{KL}}(q\|p)$ forces $q=0$ wherever $p\approx 0$ (mode-seeking).
   2. *Entropy $\neq$ variance (`pp. 242–243`):* Differential entropy on $\mathrm{Unif}(0, 1/8)$ is $-3$ bits; spreading two narrow Gaussian modes from $\pm 1$ to $\pm 10$ sharply raises total variance while leaving mixture entropy nearly unchanged.
   3. *Mutual information & splits (`p. 249`):* Measuring divergence from joint independence gives $I(Y;X) = D_{\mathrm{KL}}(p_{X,Y} \parallel p_X p_Y) = H(Y) - H(Y\mid X)$ (`0.19` bits gain reducing `1` bit to `0.81` bits in Murphy's binary split example), with chain rule $I(Y; X, Z) = I(Y; Z) + I(Y; X \mid Z)$.
+
+## Sources
+
+- **Pages:** Mathematics for Machine Learning, mml-book.pdf, [pdf pp. 300–317](obsidian://learningos-material?sha256=3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc&page=300)
+- **Also used:** Probabilistic Machine Learning, pml1.pdf, pdf pp. 242–249, 373–374
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from MML and Murphy; not yet Aram's synthesis.

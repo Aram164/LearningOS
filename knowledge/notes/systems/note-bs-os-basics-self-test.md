@@ -15,6 +15,11 @@ contexts:
 
 # Selbsttest: Betriebssystemgrundlagen und Struktur
 
+- **Shows:** Ein 35-minütiger Selbsttest zu Betriebssystemgrundlagen und Struktur mit fünf Transferfällen, Punktelösungen und gezielter Nacharbeit.
+- **Needs:** die Übungsbank zu 02_structure.pdf oder die Kenntnis der Folienmechanismen.
+- **Leaves out:** eine echte Klausur oder ein Nachweis von Prüfungsreife; keine aktuellen Prüfungsaufgaben.
+- **Made by:** the agent, 23 Oct 2026, from the pages named at the end.
+
 **Dauer:** 35 Minuten. **Umfang:** 30 Punkte, fünf eigene Transferfälle. Bearbeite die Aufgaben ohne Folien und öffne die Lösungen erst nach der Zeit. Erlaubt sind Papier und ein einfacher Taschenrechner. Notiere zu jeder Antwort die Begründung; bloße Schlagwörter erhalten nur die dafür ausgewiesenen Punkte.
 
 **Geltungsbereich:** ausschließlich `02_structure.pdf` (HU Berlin, Mai 2006, 46 PDF-Seiten), von Aram als älteres Studienmaterial ausgewählt. Die Aufgaben sind neu formuliert und keine Originalprüfung. Ohne aktuelle Prüfungsaufgaben, offiziellen Prüfungsumfang und Zeitvergleich ist dieser Test **kein nachgewiesenes Äquivalent einer echten Klausur**. Ein Ergebnis beschreibt nur die Bearbeitung dieses Tests und erklärt weder Beherrschung noch Prüfungsreife.
@@ -102,3 +107,10 @@ Notiere Punkte **pro Fall** und markiere jeden unsicheren Teil: Begriff verwechs
 - Fall 5: Laufzeitgrenzen und NT-Einschränkung auf PDF S. 37–44 prüfen.
 
 Die Punktzahl kann später als konkrete Bearbeitungsevidenz festgehalten werden. Hier wird kein Ergebnis vorweggenommen und kein Lernstatus verändert.
+
+## Sources
+
+- **Pages:** HU Berlin Betriebssysteme-Foliensatz, 02_structure.pdf, [pdf pp. 1–46](obsidian://learningos-material?sha256=b82d9c9e6652bffcef034e405f740615a5134011457fd1fef7fc1a93dfdbd9bf&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: als Übungsselbsttest aus dem HU-Foliensatz 2006 erstellt; kein Äquivalent einer echten Klausur.

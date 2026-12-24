@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232416-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:24:16+01:00'
+snapshot_before: sha256:a9332e0105791dd370ea429500c8a0a854ab54244c9d108ce4d67df36d7348c7
+snapshot_after: sha256:cba28c2829e80a99781c78125f8099e52bbe97f0b7c4d1b8581ed273e139064f
+expected_revisions:
+  note-large-scale-ml-systems-mechanisms-calculations: 3
+artifact_revisions:
+  note-large-scale-ml-systems-mechanisms-calculations:
+    before: 3
+    after: 4
+writes:
+- path: knowledge/notes/systems/note-large-scale-ml-systems-mechanisms-calculations.md
+  sha256_before: d18d4c98b98e86161ff94e80bc4e6ff98d1e0954675b948d74988f9debbcaa64
+  sha256_after: 3b79b33f6c0cb8552b75435b2c3a4c5de92232474ae1d42e6b91100d1afda2d4
+  created: false
+metadata:
+  data_roots_sha256: sha256:9c14b33fb3421b2c30a758748462ef069e903f055d3630b740442abee7d2c182
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-large-scale-ml-systems-mechanisms-calculations-3b79b33f6c0c-48e0fea8
+  idempotency_key: step2-note-large-scale-ml-systems-mechanisms-calculations-3b79b33f6c0c
+  intent_sha256: sha256:673ea52c7da5fe59d3123fcc6013f2ccdbaddbb6ca15843e2be29c69ec648f69
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:673ea52c7da5fe59d3123fcc6013f2ccdbaddbb6ca15843e2be29c69ec648f69

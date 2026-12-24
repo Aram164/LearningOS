@@ -12,13 +12,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from the current 2026 deck
-> `VL 08-feedforward-neural-network.pdf`. Companion:
-> `note-aml-l08-feedforward-networks` (section refs in the answer key).
-> `authorship: operator-drafted` (schema has no "operator-drafted" value — see the workspace note) — the key is operator-computed and **unverified by
-> Aram**. Difficulty is set at or above the real exam by design.
-
 # AML Lecture 08 — Mock Exam (Feedforward Networks, Output Layers, Metrics)
+
+- **Shows:** A full mock exam on AML L08 feedforward networks, output layers and classification metrics, with an operator-computed answer key.
+- **Needs:** the AML L08 reference and exercise bank.
+- **Leaves out:** backpropagation; the answer key is operator-computed and unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Topic:** XOR and gate composition, the MLP and forward propagation, activation
 choice and expressiveness, output layers (regression / binary / multi-label /
@@ -337,3 +336,10 @@ average should replace looking at B's own row.
 > `unit-aml-l08` — a mock sat and unrecorded leaves no trail (CLAUDE.md §7), and
 > the misses are what should drive the next source choice from the L08 material
 > menu (22 routed sources).
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 08-feedforward-neural-network.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=fea68b151a32e7dd66fc3eb475350bba520b68c9a488807b36e10e3b8e4c2ef9&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted from the 2026 deck; key operator-computed and not yet verified by Aram.

@@ -30,6 +30,11 @@ contexts:
 
 # Matrix Calculus, Autodiff, and Gradient Propagation
 
+- **Shows:** Numerator-layout matrix calculus, forward and reverse automatic differentiation, Hessians and gradient propagation pathologies through residual and regularized networks.
+- **Needs:** vector calculus, Jacobians and the L09 backpropagation mechanics.
+- **Leaves out:** implementation of autodiff frameworks beyond the cited forward and reverse rules.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis** (`note-matrix-calculus-autodiff-gradient-propagation`, `role: synthesis`, workspace `workspace-aml-exam-prep`).  
 > **Primary sources:** `source-mml` (`mml-book.pdf`, `PDF = printed + 6`: pp. 158–174), `source-murphy-pml1` (`pml1.pdf`, `PDF = printed + 30`: pp. 301–302, 468–488), and `source-aml-ss26-lectures`. Cross-links `note-aml-l09-backpropagation` and `note-large-scale-ml-systems-mechanisms-calculations`.
 
@@ -103,3 +108,10 @@ Automatic differentiation computes exact derivatives to machine precision (disti
    - **L2 penalty vs. decoupled weight decay:** Minimizing $L(w) + \frac{\lambda}{2}\|w\|_2^2$ under plain SGD yields $(1 - \eta\lambda)w - \eta\nabla L(w)$; under adaptive preconditioners (Adam/RMSProp), dividing the $\lambda w$ gradient term by adaptive second-moment estimates breaks exact multiplicative weight decay unless decoupled (`AdamW`).
    - **Dropout (`pp. 485–488`):** Weight scaling matches pre-activation expectations exactly at test time, whereas Monte Carlo mask averaging over predictions differs after nonlinearities.
    - **Data-parallel gradient averaging (`p. 484`):** Across two shards of sizes $n_1, n_2$ with local mean gradients $g_1, g_2$, the global empirical mean gradient is $\frac{n_1 g_1 + n_2 g_2}{n_1 + n_2}$—unweighted $\frac{1}{2}(g_1+g_2)$ disagrees whenever $n_1 \ne n_2$ (assuming identical parameters and batch-independent per-example losses).
+
+## Sources
+
+- **Pages:** Mathematics for Machine Learning, mml-book.pdf, [pdf pp. 158–174](obsidian://learningos-material?sha256=3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc&page=158)
+- **Also used:** Probabilistic Machine Learning, pml1.pdf, pdf pp. 301–302, 468–488; AML lecture slides
+- **Checked:** the pages exist
+- **History:** Canonical synthesis prepared by the agent from MML, Murphy and the AML slides; not yet Aram's synthesis.

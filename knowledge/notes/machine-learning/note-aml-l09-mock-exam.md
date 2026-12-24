@@ -11,12 +11,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from
-> `VL 09-neural-networks.pdf`. Companion: `note-aml-l09-backpropagation`
-> (section refs in the key). `authorship: operator-drafted` — key is operator-computed and
-> **unverified by Aram**. Difficulty at or above the real exam by design.
-
 # AML Lecture 09 — Mock Exam (Backpropagation, Training, Vanishing Gradients)
+
+- **Shows:** A full mock exam on AML L09 backpropagation, training, autograd and vanishing or exploding gradients, with an answer key.
+- **Needs:** the AML L09 reference and exercise bank.
+- **Leaves out:** backpropagation beyond the taught feedforward setting; key unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 **Topic:** computation graphs, chain rule and local derivatives, the backward
 pass, the four backprop rules, SGD, autograd, hyper-parameters, regularization,
@@ -311,3 +311,10 @@ symmetric, since `λ = 0.5` vanishes just as badly.
 > **Log the result.** Record the score and the specific misses as evidence on
 > `unit-aml-l09`, and let the misses drive which of L09's 24 routed sources you
 > pick next.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 09-neural-networks.pdf, [pdf pp. 1–74](obsidian://learningos-material?sha256=95473d635afd11d8ba1b2155b13d73c558f712845dba3b9df549fabd741a1947&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted from the 2026 deck; key operator-computed and not yet verified by Aram.

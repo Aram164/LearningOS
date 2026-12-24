@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232239-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:22:39+01:00'
+snapshot_before: sha256:09e03cdc6e17158d10799426b5e7c35e5ed7ae334abc9fdaf525f557887b4055
+snapshot_after: sha256:817c92938e8816d0488c3e6d304e7f41794847a3f39ccfed0c4ed054cc3e74cc
+expected_revisions:
+  note-bachelor-thesis-medical-mle-exploration: 2
+artifact_revisions:
+  note-bachelor-thesis-medical-mle-exploration:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/machine-learning/note-bachelor-thesis-medical-mle-exploration.md
+  sha256_before: 42200b653efc4890671ea8370d6a08755af7cda43111bd1a0102b632219eaeba
+  sha256_after: b42b0df512a079263c67ae8bf781b2b4ce63540da6c6ae47b218433bbb708732
+  created: false
+metadata:
+  data_roots_sha256: sha256:c3c01fc2934a9bebea5b2a74001fc7f1b74b49f8d3852a02f0616ee1a45b7b0d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-bachelor-thesis-medical-mle-exploration-b42b0df512a0-5a51dbd6
+  idempotency_key: step2-note-bachelor-thesis-medical-mle-exploration-b42b0df512a0
+  intent_sha256: sha256:d7c66daafd7377b466661b16ad7264080eea5c8c35658759e15f42bacd3623c2
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:d7c66daafd7377b466661b16ad7264080eea5c8c35658759e15f42bacd3623c2

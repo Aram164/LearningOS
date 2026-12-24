@@ -13,13 +13,12 @@ sources: [source-aml-ss26-lectures, source-cs4780-homeworks, source-mit-6036,
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator from the current 2026 deck
-> `VL 08-feedforward-neural-network.pdf`. Companions:
-> `note-aml-l08-feedforward-networks` (reference), `note-aml-l08-mock-exam`.
-> `authorship: operator-drafted` (schema has no "operator-drafted" value — see the workspace note) — solutions below are operator-computed and
-> **unverified by Aram**. Where a solution disagrees with the deck, the deck wins.
-
 # AML Lecture 08 — Exercise Bank (Feedforward Networks, Output Layers, Metrics)
+
+- **Shows:** Practice gate composition, forward propagation, activation choice, output layers and classification metrics for AML L08 with worked solutions.
+- **Needs:** the AML L08 reference and lecture material up to output layers and metrics.
+- **Leaves out:** backpropagation and weight updates, deferred to L09; solutions are operator-computed and unverified by Aram.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 All L08 practice in one place, with solutions to self-check against.
 
@@ -368,3 +367,10 @@ derivations until L09.
 > **Evidence note.** When you work these, record what you actually solved on the
 > unit — an exercise bank with no recorded attempts is a plan, not evidence
 > (CLAUDE.md §7).
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 08-feedforward-neural-network.pdf, [pdf pp. 1–81](obsidian://learningos-material?sha256=fea68b151a32e7dd66fc3eb475350bba520b68c9a488807b36e10e3b8e4c2ef9&page=1)
+- **Also used:** CS4780 homeworks; MIT 6.036; CS231n notes; Géron, Hands-On ML
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis; solutions unverified by Aram.

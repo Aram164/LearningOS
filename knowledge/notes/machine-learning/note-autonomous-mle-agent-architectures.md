@@ -44,6 +44,11 @@ contexts:
 
 # Autonomous MLE Agent Architectures, AIDE Mechanics, and Scaffold Comparisons
 
+- **Shows:** How MLE agents, scaffolds and benchmarks work, with AIDE mechanics and a comparison of AIRA, MLE-STAR, R&D-Agent and related systems.
+- **Needs:** basic machine-learning pipelines, validation metrics and the cited MLE-agent papers.
+- **Leaves out:** a full reproduction of the scaffolds or benchmark implementations; results stay as reported.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 ## Start here
 
 A machine learning engineering agent writes and runs programs that solve an ML task. Give it data, an input and output contract, a scoring rule, and a budget. A single candidate can load training images, create a split, fit a classifier, compute validation AUROC, and write a prediction file. The **LLM** proposes and revises code. The **scaffold** decides what to try next, runs the code, captures results, manages memory, and selects the file to submit. The **benchmark** prepares the task and scores the chosen submission on held-out data.
@@ -101,3 +106,9 @@ regret that shows selection is not always the bottleneck; its p. 8 ablations (de
 35.1 → 24.0, planning 26.7, exploration 25.3, reasoning 26.7, memory 32.0, retrieval 32.0) are
 generation effects that happen to be measured against the same selection pipeline. Derivation of the
 bias term: `note-candidate-selection-regret-and-winners-curse` §3.
+
+## Sources
+
+- **Pages:** AIDE paper, aide-2502.13138.pdf, [pdf pp. 1–11](obsidian://learningos-material?sha256=5fc52573eab9c8cb568b0c5aab6ee75752d198504babf8278ad23fe3d542cb41&page=1)
+- **Also used:** MLE-bench; AIRA; MLE-STAR; R&D-Agent; PiML/PiEvolve; MLGym; other cited papers
+- **Checked:** the pages exist

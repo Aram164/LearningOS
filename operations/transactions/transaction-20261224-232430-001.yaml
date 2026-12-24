@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232430-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:24:30+01:00'
+snapshot_before: sha256:cba28c2829e80a99781c78125f8099e52bbe97f0b7c4d1b8581ed273e139064f
+snapshot_after: sha256:df99db3c3c0b60803a51797a8f9c7992e0f37368c6aa2d8f917fb1bba0866e16
+expected_revisions:
+  note-linear-algebra-geometry-svd-pca: 2
+artifact_revisions:
+  note-linear-algebra-geometry-svd-pca:
+    before: 2
+    after: 3
+writes:
+- path: knowledge/notes/mathematics/note-linear-algebra-geometry-svd-pca.md
+  sha256_before: e5f5859a98e62b570ebef97eff2e56001af8400af2e65e1e25cee35eaae96f92
+  sha256_after: 079b7324a33b9914a2b04b21139847a80859ec30fb2caa4d171d5041821b9d5e
+  created: false
+metadata:
+  data_roots_sha256: sha256:9cb0c1f010fc1bb9826e180e621bdfb73cfcd135d407f5570e9bb91549b8e48d
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-linear-algebra-geometry-svd-pca-079b7324a33b-5b237a18
+  idempotency_key: step2-note-linear-algebra-geometry-svd-pca-079b7324a33b
+  intent_sha256: sha256:0bf29eb447589ae0db04c737ccead0ff2cd1042527d8182188cd77fdef2d522c
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:0bf29eb447589ae0db04c737ccead0ff2cd1042527d8182188cd77fdef2d522c

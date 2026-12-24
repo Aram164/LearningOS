@@ -11,13 +11,12 @@ sources: [source-aml-ss26-lectures]
 contexts: [workspace-aml-exam-prep]
 ---
 
-> **Build note (2026-08-15).** Drafted by the operator directly from the current
-> 2026 deck `lecture-slides/VL 10-cnn.pdf` (70 pages), page-anchored throughout.
-> Companions: `note-aml-l10-exercise-bank`, `note-aml-l10-mock-exam`.
-> `authorship: operator-drafted` — **not yet Aram's synthesis**; becomes `mixed` when he
-> works it. Slide-traceable but unverified-by-learner.
-
 # AML Lecture 10 — Ultimate Reference: Convolutional Neural Networks
+
+- **Shows:** Convolution arithmetic, filters, padding, stride, multi-channel layers, pooling, parameter counting and the classic CNN pipeline.
+- **Needs:** the AML L08 forward pass and basic linear algebra.
+- **Leaves out:** backpropagation implementation details and transformer architectures.
+- **Made by:** the agent, 15 Aug 2026, from the pages named at the end.
 
 *Built from `VL 10-cnn.pdf`, 70 pages. Prior-year variant:
 `older-lecture-slides/10-cnn_e88d2bb6a525f5e7dc6e15044f252d21.pdf`.*
@@ -373,3 +372,10 @@ Eight things to do cold:
   exam items.
 - p56 is a movie/animation slide with no extractable content. Worth a glance in
   the original PDF in case it carries a worked example.
+
+## Sources
+
+- **Pages:** AML SS26 lecture slides, VL 10-cnn.pdf, [pdf pp. 1–70](obsidian://learningos-material?sha256=a083c737e55b1827dd91f8eee82d1c80dfcb85f953a99ae467da1018fe236f37&page=1)
+- **Also used:** nothing else
+- **Checked:** the pages exist
+- **History:** Build note: drafted by the operator from the 2026 deck; not yet Aram's synthesis or learner-verified.

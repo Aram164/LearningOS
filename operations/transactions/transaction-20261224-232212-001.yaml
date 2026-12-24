@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-232212-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:22:12+01:00'
+snapshot_before: sha256:dde6a7fc7a1b6eee6dbdaf55957e39c5e525e2a8afdf6c8755d118c981a0e653
+snapshot_after: sha256:8c1c8dde3d5000a1de6dbb613380e48a2ba25f46518857744bc64c6f842aaeb8
+expected_revisions:
+  note-aml-l11-transformers: 0
+artifact_revisions:
+  note-aml-l11-transformers:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/machine-learning/note-aml-l11-transformers.md
+  sha256_before: 143f502f7b97f40d6334e01e58dec621c4deaf85ec772198020de133b4e889fc
+  sha256_after: 088512f257743d7748438414ee5a38528d1ef1f07a07591444cc1e16aded4e25
+  created: false
+metadata:
+  data_roots_sha256: sha256:9f20979b66c6ea80fa4a72bdbb09c3c798cb9f11c4a77a624b242e2a5ae4a106
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-aml-l11-transformers-088512f25774-b4acda02
+  idempotency_key: step2-note-aml-l11-transformers-088512f25774
+  intent_sha256: sha256:65a2a2316249e4171bfb6d4b7c8d60a8d285839ed495ee91ef1ac9b16eb70b6d
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:65a2a2316249e4171bfb6d4b7c8d60a8d285839ed495ee91ef1ac9b16eb70b6d

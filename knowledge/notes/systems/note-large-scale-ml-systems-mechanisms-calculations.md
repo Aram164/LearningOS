@@ -37,6 +37,11 @@ sources:
 
 # Large-Scale ML Systems: Mechanisms and Calculations
 
+- **Shows:** Mechanisms and calculations for large-scale ML systems: data throughput, sharding, parallelism, checkpointing and memory bottlenecks.
+- **Needs:** basic ML training, memory hierarchy and distributed-systems ideas.
+- **Leaves out:** vendor-specific deployment recipes; calculations rely on the cited book figures and assumptions.
+- **Made by:** the agent, 6 Dec 2026, from the pages named at the end.
+
 > **Canonical synthesis candidate** (`note-large-scale-ml-systems-mechanisms-calculations`, target path `knowledge/notes/systems/note-large-scale-ml-systems-mechanisms-calculations.md`, `role: synthesis`).  
 > **Primary sources:** `source-mlsysbook-vol2` (Ch. 3, 4, 5, 6, 9, 10), `source-huyen-dmls` (Ch. 7 compression `pdf pp. 237, 240–242`), `source-mml` (`pdf pp. 124–125, 166–167, 235–236`), `source-murphy-pml1` (`pdf pp. 322–323, 373–374, 468–469`). Companion to overview crosswalk `note-amls-source-crosswalk`.
 
@@ -233,3 +238,10 @@ LLM inference spans two opposite computational regimes (`Def 10.4`, `p. 564`):
 - **Low-rank factorization & perturbation (`§6`):** `note-linear-algebra-geometry-svd-pca` derives Eckart–Young rank-$k$ optimality (`MML Thm. 4.25`), the `diag(2, -1)` symmetric-PSD caveat (`MML p. 133`), and the single-layer perturbation bound $\|(W - \hat{W}_k)x\|_2 \le \sigma_{k+1}\|x\|_2$.
 - **Autodiff `B/W` split, nilpotent Jacobians, & shard averaging (`§3`):** `note-matrix-calculus-autodiff-gradient-propagation` formalizes numerator-layout JVP ($n \le m$) vs. VJP ($n \gg m$) complexity (`Murphy Algs. 13.1–13.2`), reverse-mode tape memory, weighted gradient averaging $\frac{n_1 g_1 + n_2 g_2}{n_1 + n_2}$ (`Murphy p. 484`), and the Reader nilpotent counterexample ($\rho(J_1)=\rho(J_2)=0$, $J_1J_2 = \operatorname{diag}(4,0)$).
 - **Conditioning, Hessian curvature, & ridge step-size limits (`§2`, `§6`):** `note-convexity-conditioning-gradient-descent` connects GPTQ second-order Hessian curvature and large-batch step stability to $\kappa = \lambda_{\max}/\lambda_{\min}$, Murphy `Eq. (8.20)` stability $\eta < 2/\lambda_{\max}(A)$, and the ridge eigenvalue shift $\sigma_i^2 + \lambda$ (improving $\kappa$ while tightening $\eta_{\max}$).
+
+## Sources
+
+- **Pages:** MLSysBook Vol 2, MLSysBook-Vol2-AtScale-2026.pdf, [pdf pp. 184–287](obsidian://learningos-material?sha256=7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf&page=184)
+- **Also used:** Huyen DMLS, designing-ml-systems.pdf, pdf pp. 237–242; MML, mml-book.pdf, pdf pp. 124–167; Murphy pml1.pdf, pdf pp. 322–469
+- **Checked:** the pages exist
+- **History:** Canonical synthesis candidate prepared by the agent from MLSysBook, Huyen, MML and Murphy; not yet Aram's synthesis.
