@@ -142,35 +142,23 @@ def _inspect_json(root: Path, obj_id: str) -> dict[str, object]:
 
 
 def test_brief_r0_routing_and_budget(tmp_path: Path) -> None:
-    """U4.1 + N-03: brief documents R0 launcher, fixes Review routing, and stays under 4096 bytes."""
+    """Unified start text routes plan edits to Review and fits within 5,200 bytes."""
     rendered = render_brief(
         tmp_path / ("very-long-vault-segment/" * 4) / "LearningOS" / "repository",
         {
             "scope": "Scope from note (unit-demo-l01) with long context " + ("x" * 200),
-            "web": "Web search is OFF. State the limitation if a question needs the web.",
+            "web": "Web search is OFF: say so if a question needs it.",
             "preflight": "",
         },
     )
-    assert len(rendered.encode("utf-8")) <= 4096
-    assert "tools/study_launch.py --runtime codex --profile study" in rendered
-    assert "For plan edits, direct Aram to Review." not in rendered
-    assert "Plan edits: Review. Other record changes not listed above:" in rendered
-    for cap in (
-        "module.attempt.record",
-        "module.status.update",
-        "module.sitting.update",
-        "program.semester.update",
-        "workspace.next-action.update",
-    ):
-        assert cap in rendered
+    assert len(rendered.encode("utf-8")) <= obsidian_chat.BRIEF_MAX_BYTES
+    assert "Plan changes go to Review in the app." in rendered
+    assert "obsidian_chat_proposals/NAME.schema.json" in rendered
+    assert "Scope from note" not in rendered  # scope/preflight stay with the message, never cut the start text
 
 
 def test_brief_renders_maximal_scope_under_long_install_path() -> None:
-    """N-04: the rendered brief, not the template, stays under 4,096 bytes at the longest inputs.
-
-    The supported bound is a 240-byte `los` path (the live vault's is 79 bytes; pytest temp paths
-    are about 180), with every scope input at its `_brief_inputs` cap and non-ASCII text.
-    """
+    """The unified Codex start text stays under 5,200 bytes even with a 240-byte los path."""
     root = Path("/" + "d" * 203) / "LearningOS" / "repository"
     assert len(str(root / ".venv/bin/los").encode()) == 240
     scope = Scope(
@@ -181,25 +169,26 @@ def test_brief_renders_maximal_scope_under_long_install_path() -> None:
     )
     active = "curriculum/" + "Übungsblätter-" * 40 + ".md"
     for web in (False, True):
-        rendered = render_brief(root, obsidian_chat._brief_inputs(scope, active, web, "P" * 400))
-        assert len(rendered.encode("utf-8")) <= 4096
-        assert rendered.count(str(root / ".venv/bin/los")) == 1  # RECE: one alias, not one path per route
-        commands = set(re.findall(r"`los ([a-z-]+)", rendered))
-        assert commands == {"material-search", "research-context", "research-inspect", "material-span",
-                            "inspect", "bootstrap", "note-read"}
-        assert "tools/study_launch.py --runtime codex --profile study" in rendered
+        inputs = obsidian_chat._brief_inputs(scope, active, web, "P" * 400)
+        rendered = render_brief(root, inputs)
+        assert len(rendered.encode("utf-8")) <= obsidian_chat.BRIEF_MAX_BYTES
+        assert rendered.count(str(root / ".venv/bin/los")) == 1
+        for cmd in (
+            "practice-context", "material-search", "inspect", "resume", "search",
+            "note-read", "material-span", "research-context", "research-inspect", "capabilities",
+        ):
+            assert cmd in rendered
         assert "--mode hybrid" in rendered
-        assert "`capabilities --compact --json`" in rendered  # C-03: not the 97 KB catalog
-        assert "Aram types `/status`" in rendered  # U5: diagnostics stay out of the chat
-        assert "Plan edits: Review. Other record changes not listed above:" in rendered
-        for cap in sorted(obsidian_chat_proposals.ALLOWLIST):
-            assert f"`{cap}`" in rendered
-    # A typical live-length install path keeps the projection preflight at an ordinary scope.
+        assert "`capabilities --compact`" in rendered
+        assert "he types /status" in rendered
+        assert "Plan changes go to Review in the app." in rendered
     live = Path("/Users/someone/Desktop/semestercontext/LearningOS/repository")
     ordinary = Scope(kind="unit", source="note", module_id="module-demo", unit_id="unit-demo-l01")
-    kept = render_brief(live, obsidian_chat._brief_inputs(
-        ordinary, "curriculum/modules/module-demo/units/unit-demo-l01/a.md", False, "PREFLIGHT" * 26))
-    assert "PREFLIGHT" in kept
+    inputs = obsidian_chat._brief_inputs(
+        ordinary, "curriculum/modules/module-demo/units/unit-demo-l01/a.md", False, "PREFLIGHT" * 26,
+    )
+    assert "PREFLIGHT" in inputs["preflight"]
+    assert len(render_brief(live, inputs).encode("utf-8")) <= obsidian_chat.BRIEF_MAX_BYTES
 
 
 def test_scope_line_starts_from_the_scoped_record_not_bootstrap() -> None:
@@ -215,13 +204,41 @@ def test_scope_line_starts_from_the_scoped_record_not_bootstrap() -> None:
 
 
 def test_answer_schema_and_inline_schemas_cover_the_allowlist() -> None:
-    """Every allowed proposal kind can be emitted by the model and has an inline payload schema."""
+    """Every allowed proposal kind can be emitted, has field descriptions, and validates its examples."""
+    from learning_os.store.contracts.json_schema import load_standalone_validator
+
     adapters = Path(obsidian_chat_proposals.__file__).parent
     answer = json.loads((adapters / "obsidian_chat_answer.schema.json").read_text(encoding="utf-8"))
     enum = answer["properties"]["proposal"]["anyOf"][1]["properties"]["capability"]["enum"]
     assert sorted(enum) == sorted(obsidian_chat_proposals.ALLOWLIST)
+    assert "unit.note.append" in enum and "stage.note.write" not in enum
     for cap in obsidian_chat_proposals.ALLOWLIST:
         assert (adapters / "obsidian_chat_proposals" / f"{cap}.schema.json").is_file(), cap
+
+    def _check_prop_descriptions(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            props = node.get("properties")
+            if isinstance(props, dict):
+                for key, sub in props.items():
+                    assert isinstance(sub, dict) and isinstance(sub.get("description"), str) and sub["description"].strip(), (
+                        f"{path}.{key} missing non-empty description"
+                    )
+                    _check_prop_descriptions(sub, f"{path}.{key}")
+            for key, sub in node.items():
+                if key not in ("properties", "allOf"):
+                    _check_prop_descriptions(sub, f"{path}/{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _check_prop_descriptions(item, f"{path}[{idx}]")
+
+    for schema_path in sorted((adapters / "obsidian_chat_proposals").glob("*.schema.json")):
+        schema_data = json.loads(schema_path.read_text(encoding="utf-8"))
+        _check_prop_descriptions(schema_data, schema_path.name)
+        examples = schema_data.get("examples")
+        assert isinstance(examples, list) and len(examples) >= 1, schema_path.name
+        validator = load_standalone_validator(schema_path)
+        for ex in examples:
+            validator.validate(ex)
 
 
 @pytest.mark.parametrize(

@@ -8,13 +8,40 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page_start", "page_end", "exact_quote"],
           "properties": {
-            "source_id": {"type": "string", "minLength": 1},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "text-quote"},
-            "page_start": {"type": "integer", "minimum": 1},
-            "page_end": {"type": "integer", "minimum": 1},
-            "exact_quote": {"type": "string", "minLength": 1}
+            "source_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Registered source id backing this quote (non-empty string, e.g. source-...)."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the PDF bytes inspected."
+            },
+            "evidence_type": {
+              "const": "text-quote",
+              "description": "Discriminator fixed to 'text-quote' for verbatim passage anchors."
+            },
+            "page_start": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based starting physical PDF page containing exact_quote (>= 1)."
+            },
+            "page_end": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based ending physical PDF page containing exact_quote (>= page_start)."
+            },
+            "exact_quote": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Verbatim substring quoted from the inspected PDF pages (non-empty)."
+            }
           }
         },
         {
@@ -22,15 +49,48 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page", "metric", "value_text"],
           "properties": {
-            "source_id": {"type": "string", "minLength": 1},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "numerical-observation"},
-            "page": {"type": "integer", "minimum": 1},
-            "metric": {"type": "string", "minLength": 1},
-            "value_text": {"type": "string", "minLength": 1},
-            "unit": {"type": ["string", "null"]},
-            "condition": {"type": ["string", "null"]}
+            "source_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Registered source id backing this numerical observation."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the PDF bytes inspected."
+            },
+            "evidence_type": {
+              "const": "numerical-observation",
+              "description": "Discriminator fixed to 'numerical-observation' for quantitative metric anchors."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based physical PDF page where the metric value appears (>= 1)."
+            },
+            "metric": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of the reported numerical metric (non-empty)."
+            },
+            "value_text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Exact reported metric value string from the page (non-empty)."
+            },
+            "unit": {
+              "type": ["string", "null"],
+              "description": "Optional unit string or null if dimensionless."
+            },
+            "condition": {
+              "type": ["string", "null"],
+              "description": "Optional experimental condition qualifying the measurement, or null."
+            }
           }
         },
         {
@@ -38,19 +98,65 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page", "row_key", "column_key", "value_text"],
           "properties": {
-            "source_id": {"type": "string", "minLength": 1},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "table-observation"},
-            "page": {"type": "integer", "minimum": 1},
-            "table_label": {"type": ["string", "null"]},
-            "caption": {"type": ["string", "null"]},
-            "row_key": {"type": "string", "minLength": 1},
-            "column_key": {"type": "string", "minLength": 1},
-            "value_text": {"type": "string", "minLength": 1},
-            "unit": {"type": ["string", "null"]},
-            "dataset": {"type": ["string", "null"]},
-            "condition": {"type": ["string", "null"]}
+            "source_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Registered source id backing this table cell observation."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the PDF bytes inspected."
+            },
+            "evidence_type": {
+              "const": "table-observation",
+              "description": "Discriminator fixed to 'table-observation' for structured table cell anchors."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based physical PDF page containing the table (>= 1)."
+            },
+            "table_label": {
+              "type": ["string", "null"],
+              "description": "Optional table identifier (e.g. 'Table 2'), or null."
+            },
+            "caption": {
+              "type": ["string", "null"],
+              "description": "Optional table caption text, or null."
+            },
+            "row_key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Row header identifying the table cell (non-empty)."
+            },
+            "column_key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Column header identifying the table cell (non-empty)."
+            },
+            "value_text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Exact cell text on the PDF page (non-empty)."
+            },
+            "unit": {
+              "type": ["string", "null"],
+              "description": "Optional cell value unit, or null."
+            },
+            "dataset": {
+              "type": ["string", "null"],
+              "description": "Optional dataset name for this table cell, or null."
+            },
+            "condition": {
+              "type": ["string", "null"],
+              "description": "Optional condition qualifying the table entry, or null."
+            }
           }
         }
       ]
@@ -60,25 +166,75 @@
       "additionalProperties": false,
       "required": ["statement", "evidence"],
       "properties": {
-        "workspace_id": {"type": "string", "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-        "statement": {"type": "string", "minLength": 1, "maxLength": 2000},
-        "evidence": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/anchor"}},
-        "limitations": {"type": "string", "maxLength": 1200},
-        "concepts": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 1}},
-        "supersedes": {"type": ["string", "null"], "pattern": "^obs-[0-9a-f]{24}$"},
+        "workspace_id": {
+          "type": "string",
+          "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Target workspace id (pattern ^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$); omit or match the scoped active workspace."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Concise private R1 observation statement (1 to 2,000 characters)."
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {"$ref": "#/definitions/anchor"},
+          "description": "1 to 8 grounded evidence anchors (text-quote, numerical-observation, or table-observation) verified against inspected pages."
+        },
+        "limitations": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Optional explicit limitations, scope boundaries, or caveats (at most 1,200 characters)."
+        },
+        "concepts": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Optional list of up to 16 related concept ids."
+        },
+        "supersedes": {
+          "type": ["string", "null"],
+          "pattern": "^obs-[0-9a-f]{24}$",
+          "description": "Optional obs-<24hex> id superseded by this observation, or null."
+        },
         "conditions": {
           "type": "object",
           "additionalProperties": false,
+          "description": "Optional structured experimental or theoretical conditions.",
           "properties": {
-            "dataset": {"type": "string", "maxLength": 240},
-            "split": {"type": "string", "maxLength": 160},
-            "model": {"type": "string", "maxLength": 160},
-            "budget": {"type": "string", "maxLength": 160},
-            "notes": {"type": "string", "maxLength": 600},
+            "dataset": {
+              "type": "string",
+              "maxLength": 240,
+              "description": "Optional benchmark or dataset name (at most 240 characters)."
+            },
+            "split": {
+              "type": "string",
+              "maxLength": 160,
+              "description": "Optional data split name (at most 160 characters)."
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 160,
+              "description": "Optional model identifier (at most 160 characters)."
+            },
+            "budget": {
+              "type": "string",
+              "maxLength": 160,
+              "description": "Optional compute, sample, or iteration budget (at most 160 characters)."
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 600,
+              "description": "Optional short condition notes (at most 600 characters)."
+            },
             "assumptions": {
               "type": "array",
               "maxItems": 16,
-              "items": {"type": "string", "minLength": 1, "maxLength": 300}
+              "items": {"type": "string", "minLength": 1, "maxLength": 300},
+              "description": "Optional list of up to 16 explicit assumptions (1 to 300 characters each)."
             }
           }
         }
@@ -91,9 +247,36 @@
       "additionalProperties": false,
       "required": ["items"],
       "properties": {
-        "items": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/definitions/item"}}
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {"$ref": "#/definitions/item"},
+          "description": "Batch of 1 to 10 private R1 observation objects to capture."
+        }
       }
     },
     {"$ref": "#/definitions/item"}
+  ],
+  "examples": [
+    {
+      "items": [
+        {
+          "workspace_id": "workspace-thesis-demo",
+          "statement": "Regularization reduces validation variance under bounded sample budget.",
+          "evidence": [
+            {
+              "source_id": "source-demo-2026",
+              "material_relpath": "demo/paper.pdf",
+              "evidence_type": "text-quote",
+              "page_start": 4,
+              "page_end": 4,
+              "exact_quote": "Regularization reduces validation variance."
+            }
+          ],
+          "concepts": ["concept-demo"]
+        }
+      ]
+    }
   ]
 }

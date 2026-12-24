@@ -4,7 +4,23 @@
   "additionalProperties": false,
   "required": ["workspace_id", "next_action"],
   "properties": {
-    "workspace_id": {"type": "string", "pattern": "^workspace-[a-z0-9-]+$"},
-    "next_action": {"type": "string", "minLength": 1, "maxLength": 8000, "pattern": "\\S"}
-  }
+    "workspace_id": {
+      "type": "string",
+      "pattern": "^workspace-[a-z0-9-]+$",
+      "description": "Workspace id whose Next Action section is updated (pattern ^workspace-[a-z0-9-]+$; must match the open or named workspace)."
+    },
+    "next_action": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Updated concrete Next Action Markdown text (1 to 8,000 characters, non-blank)."
+    }
+  },
+  "examples": [
+    {
+      "workspace_id": "workspace-thesis-demo",
+      "next_action": "Verify the variance reduction proof on PDF page 12."
+    }
+  ]
 }

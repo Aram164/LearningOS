@@ -86,8 +86,11 @@ _OPERATION_ACTIVITY = {
     "inspect": "reading LearningOS records",
     "material-search": "searching the library",
     "material-span": "reading PDF pages",
+    "practice-context": "reading exercises",
     "research-context": "searching the library",
     "research-inspect": "reading research records",
+    "resume": "reading LearningOS records",
+    "search": "searching notes",
     "note-read": "reading notes",
     "proposal-schema": "checking LearningOS capabilities",
 }

@@ -4,11 +4,44 @@
   "additionalProperties": false,
   "required": ["unit", "stage", "activity", "result"],
   "properties": {
-    "unit": {"type": "string", "pattern": "^unit-[a-z0-9-]+$"},
-    "stage": {"type": "string", "pattern": "^stage-[a-z0-9-]+$"},
-    "activity": {"type": "string", "minLength": 1, "maxLength": 500},
-    "result": {"enum": ["correct", "incorrect", "partial", "abandoned"]},
-    "assistance": {"type": "string", "maxLength": 500},
-    "note": {"type": "string", "maxLength": 2000}
-  }
+    "unit": {
+      "type": "string",
+      "pattern": "^unit-[a-z0-9-]+$",
+      "description": "Unit id holding the stage (pattern ^unit-[a-z0-9-]+$; must match the open or named unit)."
+    },
+    "stage": {
+      "type": "string",
+      "pattern": "^stage-[a-z0-9-]+$",
+      "description": "Stage id inside the unit's current study map (pattern ^stage-[a-z0-9-]+$; must match the open or named stage)."
+    },
+    "activity": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "Name of the exercise, quiz step, or attempt being logged (1 to 500 characters)."
+    },
+    "result": {
+      "enum": ["correct", "incorrect", "partial", "abandoned"],
+      "description": "Outcome stated by Aram: must be one of correct, incorrect, partial, or abandoned."
+    },
+    "assistance": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Optional note on hints or help used during the attempt (at most 500 characters)."
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Optional brief observation about the attempt (at most 2,000 characters)."
+    }
+  },
+  "examples": [
+    {
+      "unit": "unit-demo-l01",
+      "stage": "stage-demo",
+      "activity": "Exercise 1a",
+      "result": "correct",
+      "note": "Solved independently."
+    }
+  ]
 }

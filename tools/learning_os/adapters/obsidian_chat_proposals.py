@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as _dt
-import difflib
 import hashlib
 import hmac
 import json
@@ -98,7 +97,7 @@ from learning_os.store.private_journal import canonical_json_bytes
 ALLOWLIST = frozenset({
     "stage.progress.update",
     "learner.stage-result.append",
-    "stage.note.write",
+    "unit.note.append",
     "research.capture",
     "note.create",
     "module.attempt.record",
@@ -118,7 +117,7 @@ _PROGRAM_ID_RE = re.compile(r"(?<![a-zA-Z0-9-])program-[a-z0-9-]+(?![a-zA-Z0-9-]
 _PUBLISH_CAPABILITIES = frozenset({"note.create"})
 _NOTES_PREFIX = Path("knowledge/notes")
 _SCHEMAS = Path(__file__).with_suffix("")
-_HINTS = {"stage-progress": "stage.progress.update", "stage-note": "stage.note.write",
+_HINTS = {"stage-progress": "stage.progress.update", "unit-note": "unit.note.append",
           "stage-result": "learner.stage-result.append"}
 _PROPOSAL_ID = re.compile(r"prop-[a-f0-9]{8}-[1-9][0-9]*-[a-f0-9]{8}")
 _APPROVALS = frozenset({"yes", "ja", "approve", "apply"})
@@ -553,14 +552,45 @@ def validate_proposal(root: Path, proposed: object, scope: Scope, raw_input: str
 
     if scope.ambiguities:
         raise ChatRefusal("Resolve the ambiguous study scope first.")
+    explicit = named_ids(raw_input)
+    hint = parse_capability_hint(raw_input)
+    if capability == "unit.note.append":
+        unit_id = str(payload["unit_id"])
+        raw_stages = payload.get("stage_id") or ()
+        stage_ids = [str(item) for item in raw_stages]
+        if unit_id != scope.unit_id and unit_id not in explicit:
+            raise ChatRefusal("Name the unit in your message or open a note inside it.")
+        if scope.unit_id is not None and unit_id != scope.unit_id:
+            raise ChatRefusal("The proposal targets a different unit than the resolved study scope.")
+        if scope.stage_id is not None and any(sid != scope.stage_id and sid not in explicit for sid in stage_ids):
+            raise ChatRefusal("The proposal targets a different stage than the resolved study scope.")
+        if hint and (
+            _HINTS.get(hint.action) != capability
+            or hint.unit != unit_id
+            or (hint.stage is not None and hint.stage not in stage_ids)
+        ):
+            raise ChatRefusal("The proposal does not match your marker.")
+        repo = load_repo(root)
+        unit = repo.units.get(unit_id)
+        current = repo.study_maps.get(unit.data.get("current_study_map") or "") if unit else None
+        if unit is None or current is None or current.unit_id != unit_id or current.module_id != unit.module_id:
+            raise ChatRefusal("The unit lacks an active study map.")
+        known_stages = {row.get("id") for row in current.data.get("stages", [])}
+        if any(sid not in known_stages for sid in stage_ids):
+            raise ChatRefusal("The stage is missing from the unit's current study map.")
+        if scope.module_id is not None and unit.module_id != scope.module_id:
+            raise ChatRefusal("The proposal targets a unit outside the resolved module scope.")
+        if hint and hint.module != unit.module_id:
+            raise ChatRefusal("The proposal does not match your marker.")
+        validated_stage = stage_ids[0] if len(stage_ids) == 1 else None
+        return ValidatedProposal(capability, payload, _sha(_json_bytes(payload)), unit_id, validated_stage)
+
     is_result = capability == "learner.stage-result.append"
     unit_id = str(payload["unit" if is_result else "unit_id"])
     stage_id = str(payload["stage" if is_result else "stage_id"])
-    explicit = named_ids(raw_input)
     if (unit_id != scope.unit_id and unit_id not in explicit
             or stage_id != scope.stage_id and stage_id not in explicit):
         raise ChatRefusal("Name the unit and stage in your message or open the stage's working note.")
-    hint = parse_capability_hint(raw_input)
     if hint and (_HINTS.get(hint.action) != capability or hint.unit != unit_id
                  or (hint.stage is not None and hint.stage != stage_id)):
         raise ChatRefusal("The proposal does not match your marker.")
@@ -1042,14 +1072,15 @@ def render_preview(
         return _render_note_create_preview(root, proposal, provider, result_payload, result_writes, record)
     if capability in _ACADEMIC_RECORD_CAPABILITIES:
         return _render_academic_preview(root, proposal, validated, result_writes, record)
-    assert validated.unit_id is not None and validated.stage_id is not None
+    assert validated.unit_id is not None
     repo = load_repo(root)
     unit = repo.units[validated.unit_id]
     study_map = repo.study_maps[unit.data["current_study_map"]]
-    stage = next(row for row in study_map.data["stages"] if row["id"] == validated.stage_id)
-    stage_title = f"Stage: {stage.get('title', validated.stage_id)} ({validated.stage_id})"
     unit_title = f"Unit: {unit.data.get('title', unit.id)} ({unit.id})"
     if capability == "stage.progress.update":
+        assert validated.stage_id is not None
+        stage = next(row for row in study_map.data["stages"] if row["id"] == validated.stage_id)
+        stage_title = f"Stage: {stage.get('title', validated.stage_id)} ({validated.stage_id})"
         after = result_payload
         before_progress = stage.get("progress") or {}
         progress = after.get("progress")
@@ -1065,6 +1096,9 @@ def render_preview(
         lines.extend(f"{label:<18}{before or '(none)'} → {after_value or '(none)'}"
                      for label, before, after_value in fields)
     elif capability == "learner.stage-result.append":
+        assert validated.stage_id is not None
+        stage = next(row for row in study_map.data["stages"] if row["id"] == validated.stage_id)
+        stage_title = f"Stage: {stage.get('title', validated.stage_id)} ({validated.stage_id})"
         count = sum(row.get("unit") == unit.id and row.get("stage") == validated.stage_id
                     for row in read_stage_results(repo))
         lines = ["Record a result", unit_title, stage_title]
@@ -1072,7 +1106,9 @@ def render_preview(
                      ("workspace", "activity", "result", "assistance", "note") if key in proposal.payload)
         lines.append(f"Results already recorded for this stage: {count}")
     else:
-        working_note, _ = write_target(root, str(stage.get("working_note", "")))
+        assert capability == "unit.note.append"
+        working_note_rel = str(result_payload.get("working_note") or "")
+        working_note, _ = write_target(root, working_note_rel)
         exists = working_note.is_file()
         old = working_note.read_text(encoding="utf-8") if exists else ""
         new = result_writes.get(working_note)
@@ -1080,18 +1116,9 @@ def render_preview(
             raise ChatRefusal("The checked note body was unavailable.")
         label = working_note.relative_to(root).as_posix()
         if not exists:
-            lines = [f"Create stage note {label}", *new.splitlines()]
-        elif proposal.payload.get("replace"):
-            diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), n=2, lineterm=""))
-            lines = [f"Replace stage note {label}", *diff]
-            rendered_lines = "\n".join(lines).splitlines()
-            if len(diff) > 60 or len(rendered_lines) > 78:
-                raise ChatRefusal(
-                    "The replacement diff is too large to inspect completely in chat. "
-                    "Use the Review workflow instead."
-                )
+            lines = [f"Create unit note {label}", *new.splitlines()]
         else:
-            lines = [f"Append to stage note {label}", *old.splitlines()[-3:]]
+            lines = [f"Append to unit note {label}", *old.splitlines()[-3:]]
             lines.extend("+ " + line for line in new[len(old):].splitlines())
     body = "\n".join(lines).splitlines()
     writes = record.get("writes")

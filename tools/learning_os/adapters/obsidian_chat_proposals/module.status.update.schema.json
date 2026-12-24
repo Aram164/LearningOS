@@ -4,7 +4,11 @@
   "additionalProperties": false,
   "required": ["module_id", "status"],
   "properties": {
-    "module_id": {"type": "string", "pattern": "^module-[a-z0-9-]+$"},
+    "module_id": {
+      "type": "string",
+      "pattern": "^module-[a-z0-9-]+$",
+      "description": "Module id to update (pattern ^module-[a-z0-9-]+$; must match the open or named module)."
+    },
     "status": {
       "enum": [
         "planned",
@@ -15,7 +19,14 @@
         "completed",
         "dropped",
         "archived"
-      ]
+      ],
+      "description": "New lifecycle status: one of planned, enrolled, active, paused, awaiting-grade, completed, dropped, or archived."
     }
-  }
+  },
+  "examples": [
+    {
+      "module_id": "module-demo",
+      "status": "active"
+    }
+  ]
 }

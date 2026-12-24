@@ -436,9 +436,7 @@ def test_the_default_citation_sentence_is_unchanged():
     inputs = {"scope": "s", "web": "w", "preflight": "p"}
     brief = render_brief(root, inputs)
     assert "{cite}" not in brief
-    assert ("gaps. Cite inspected excerpts as `[short title, p. N](open_url)` with the span's "
-            "link; for a multi-page span, you may adjust `page=N` to the exact cited physical "
-            "page inside `pages`. Quote briefly when wording matters.") in brief
+    assert CITE_LINKS in brief
     assert render_brief(root, inputs | {"cite": CITE_LINKS}) == brief
     assert CITE_ALIASES in render_brief(root, inputs | {"cite": CITE_ALIASES})
 
@@ -449,7 +447,7 @@ def test_alias_guidance_fits_or_falls_back_to_full_links():
     fits = dict(inputs)
     assert advertise_aliases(Path("/" + "d" * 203) / "LearningOS" / "repository", fits)
     assert fits["cite"] == CITE_ALIASES
-    assert len(render_brief(Path("/" + "d" * 203) / "LearningOS" / "repository", fits).encode()) <= 4096
+    assert len(render_brief(Path("/" + "d" * 203) / "LearningOS" / "repository", fits).encode()) <= obsidian_chat.BRIEF_MAX_BYTES
     depth = next(n for n in range(200, 4000, 8)
                  if not advertise_aliases(Path("/" + "d" * n) / "LearningOS" / "repository",
                                           dict(inputs)))
@@ -460,7 +458,7 @@ def test_alias_guidance_fits_or_falls_back_to_full_links():
     except obsidian_chat.ChatRefusal:
         pytest.skip("this path is too long for any brief")
     assert not advertise_aliases(root, fallback) and "cite" not in fallback
-    assert CITE_LINKS in brief and len(brief.encode()) <= 4096
+    assert CITE_LINKS in brief and len(brief.encode()) <= obsidian_chat.BRIEF_MAX_BYTES
 
 
 @pytest.mark.parametrize(("provider", "managed", "research", "version", "expected"), [

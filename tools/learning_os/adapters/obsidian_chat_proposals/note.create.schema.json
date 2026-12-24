@@ -8,13 +8,40 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page_start", "page_end", "exact_quote"],
           "properties": {
-            "source_id": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "text-quote"},
-            "page_start": {"type": "integer", "minimum": 1},
-            "page_end": {"type": "integer", "minimum": 1},
-            "exact_quote": {"type": "string", "minLength": 1}
+            "source_id": {
+              "type": "string",
+              "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "description": "Registered source id (pattern ^source-[a-z0-9]+(?:-[a-z0-9]+)*$)."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the inspected PDF bytes."
+            },
+            "evidence_type": {
+              "const": "text-quote",
+              "description": "Discriminator fixed to 'text-quote' for verbatim passage anchors."
+            },
+            "page_start": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based starting physical PDF page containing exact_quote (>= 1)."
+            },
+            "page_end": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based ending physical PDF page containing exact_quote (>= page_start)."
+            },
+            "exact_quote": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Verbatim quote from the inspected PDF pages (non-empty)."
+            }
           }
         },
         {
@@ -22,15 +49,48 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page", "metric", "value_text"],
           "properties": {
-            "source_id": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "numerical-observation"},
-            "page": {"type": "integer", "minimum": 1},
-            "metric": {"type": "string", "minLength": 1},
-            "value_text": {"type": "string", "minLength": 1},
-            "unit": {"type": ["string", "null"]},
-            "condition": {"type": ["string", "null"]}
+            "source_id": {
+              "type": "string",
+              "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "description": "Registered source id (pattern ^source-[a-z0-9]+(?:-[a-z0-9]+)*$)."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the inspected PDF bytes."
+            },
+            "evidence_type": {
+              "const": "numerical-observation",
+              "description": "Discriminator fixed to 'numerical-observation'."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based physical PDF page reporting the metric (>= 1)."
+            },
+            "metric": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of the numerical metric (non-empty)."
+            },
+            "value_text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Exact reported metric value text (non-empty)."
+            },
+            "unit": {
+              "type": ["string", "null"],
+              "description": "Optional metric unit string, or null."
+            },
+            "condition": {
+              "type": ["string", "null"],
+              "description": "Optional condition qualifying the metric value, or null."
+            }
           }
         },
         {
@@ -38,19 +98,65 @@
           "additionalProperties": false,
           "required": ["source_id", "material_relpath", "evidence_type", "page", "row_key", "column_key", "value_text"],
           "properties": {
-            "source_id": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-            "material_relpath": {"type": "string", "minLength": 1},
-            "expected_material_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "evidence_type": {"const": "table-observation"},
-            "page": {"type": "integer", "minimum": 1},
-            "table_label": {"type": ["string", "null"]},
-            "caption": {"type": ["string", "null"]},
-            "row_key": {"type": "string", "minLength": 1},
-            "column_key": {"type": "string", "minLength": 1},
-            "value_text": {"type": "string", "minLength": 1},
-            "unit": {"type": ["string", "null"]},
-            "dataset": {"type": ["string", "null"]},
-            "condition": {"type": ["string", "null"]}
+            "source_id": {
+              "type": "string",
+              "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "description": "Registered source id (pattern ^source-[a-z0-9]+(?:-[a-z0-9]+)*$)."
+            },
+            "material_relpath": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Materials-root-relative path of the PDF inspected this turn."
+            },
+            "expected_material_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Optional 64-hex SHA-256 digest of the inspected PDF bytes."
+            },
+            "evidence_type": {
+              "const": "table-observation",
+              "description": "Discriminator fixed to 'table-observation'."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "1-based physical PDF page containing the table (>= 1)."
+            },
+            "table_label": {
+              "type": ["string", "null"],
+              "description": "Optional table label (e.g. 'Table 1'), or null."
+            },
+            "caption": {
+              "type": ["string", "null"],
+              "description": "Optional table caption text, or null."
+            },
+            "row_key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Row key identifying the cell (non-empty)."
+            },
+            "column_key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Column key identifying the cell (non-empty)."
+            },
+            "value_text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Exact cell text on the page (non-empty)."
+            },
+            "unit": {
+              "type": ["string", "null"],
+              "description": "Optional value unit, or null."
+            },
+            "dataset": {
+              "type": ["string", "null"],
+              "description": "Optional dataset name for this table entry, or null."
+            },
+            "condition": {
+              "type": ["string", "null"],
+              "description": "Optional condition qualifying the table entry, or null."
+            }
           }
         }
       ]
@@ -60,38 +166,99 @@
       "additionalProperties": false,
       "required": ["claim_id", "statement", "evidence"],
       "properties": {
-        "claim_id": {"type": "string", "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-        "statement": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "claim_id": {
+          "type": "string",
+          "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Claim slug id (pattern ^claim-[a-z0-9]+(?:-[a-z0-9]+)*$)."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Self-contained claim statement (1 to 2,000 characters)."
+        },
         "conditions": {
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
+          "description": "Optional non-empty object of qualifying conditions for the claim.",
           "properties": {
-            "dataset": {"type": "string", "minLength": 1, "maxLength": 400},
-            "split": {"type": "string", "minLength": 1, "maxLength": 400},
-            "model": {"type": "string", "minLength": 1, "maxLength": 400},
-            "budget": {"type": "string", "minLength": 1, "maxLength": 400},
-            "notes": {"type": "string", "minLength": 1, "maxLength": 400},
+            "dataset": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional dataset name (1 to 400 characters)."
+            },
+            "split": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional dataset split name (1 to 400 characters)."
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional model identifier (1 to 400 characters)."
+            },
+            "budget": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional resource or iteration budget (1 to 400 characters)."
+            },
+            "notes": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional condition notes (1 to 400 characters)."
+            },
             "assumptions": {
               "type": "array",
               "minItems": 1,
               "maxItems": 16,
-              "items": {"type": "string", "minLength": 1, "maxLength": 400}
+              "items": {"type": "string", "minLength": 1, "maxLength": 400},
+              "description": "Optional list of 1 to 16 assumptions (1 to 400 characters each)."
             }
           }
         },
-        "limitations": {"type": "string", "minLength": 1, "maxLength": 1200},
+        "limitations": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200,
+          "description": "Optional explicit limitations or caveats (1 to 1,200 characters)."
+        },
         "supersedes_claim": {
           "type": "object",
           "additionalProperties": false,
           "required": ["note_id", "claim_id"],
+          "description": "Optional reference to an existing note claim superseded by this claim.",
           "properties": {
-            "note_id": {"type": "string", "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-            "claim_id": {"type": "string", "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-            "reason": {"type": "string", "minLength": 1, "maxLength": 400}
+            "note_id": {
+              "type": "string",
+              "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "description": "Id of the existing note owning the superseded claim."
+            },
+            "claim_id": {
+              "type": "string",
+              "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "description": "Id of the superseded claim."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Optional brief explanation of why the claim is superseded (1 to 400 characters)."
+            }
           }
         },
-        "evidence": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/definitions/anchor"}}
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {"$ref": "#/definitions/anchor"},
+          "description": "1 to 16 evidence anchors supporting the claim."
+        }
       }
     },
     "claim_ref": {
@@ -99,10 +266,19 @@
       "additionalProperties": false,
       "required": ["note_id", "claim_id", "relation"],
       "properties": {
-        "note_id": {"type": "string", "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-        "claim_id": {"type": "string", "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "note_id": {
+          "type": "string",
+          "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Target note id containing the referenced claim."
+        },
+        "claim_id": {
+          "type": "string",
+          "pattern": "^claim-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Target claim id within that note."
+        },
         "relation": {
-          "enum": ["cites", "synthesizes", "supports", "contradicts", "refines", "supersedes"]
+          "enum": ["cites", "synthesizes", "supports", "contradicts", "refines", "supersedes"],
+          "description": "Typed link relation: cites, synthesizes, supports, contradicts, refines, or supersedes."
         }
       }
     }
@@ -111,25 +287,89 @@
   "additionalProperties": false,
   "required": ["note", "body"],
   "properties": {
-    "body": {"type": "string", "minLength": 1, "maxLength": 49152},
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 49152,
+      "description": "Complete Markdown body of the canonical public note (1 to 49,152 characters); propose only when Aram explicitly asks to publish."
+    },
     "note": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "path"],
+      "description": "Canonical note frontmatter metadata.",
       "properties": {
-        "id": {"type": "string", "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-        "title": {"type": "string", "minLength": 1, "maxLength": 300},
-        "path": {"type": "string", "pattern": "^knowledge/notes/.+\\.md$"},
-        "role": {
-          "enum": ["synthesis", "derivation", "exercise-bank", "mock-exam", "implementation", "crosswalk"]
+        "id": {
+          "type": "string",
+          "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Canonical note slug id (pattern ^note-[a-z0-9]+(?:-[a-z0-9]+)*$)."
         },
-        "concepts": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$"}},
-        "sources": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"}},
-        "contexts": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$"}},
-        "supersedes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"}},
-        "claims": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"$ref": "#/definitions/claim"}},
-        "claim_refs": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/definitions/claim_ref"}}
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Note title (1 to 300 characters)."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^knowledge/notes/.+\\.md$",
+          "description": "Target path matching ^knowledge/notes/.+\\.md$."
+        },
+        "role": {
+          "enum": ["synthesis", "derivation", "exercise-bank", "mock-exam", "implementation", "crosswalk"],
+          "description": "Optional note role: synthesis, derivation, exercise-bank, mock-exam, implementation, or crosswalk."
+        },
+        "concepts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+          "description": "Optional list of unique concept-... ids covered by the note."
+        },
+        "sources": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^source-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+          "description": "Optional list of unique source-... ids cited by the note."
+        },
+        "contexts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^workspace-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+          "description": "Optional list of unique workspace-... ids linking this note."
+        },
+        "supersedes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^note-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+          "description": "Optional list of unique older note-... ids superseded by this note."
+        },
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {"$ref": "#/definitions/claim"},
+          "description": "Optional list of 1 to 32 structured claims with verified evidence anchors."
+        },
+        "claim_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/definitions/claim_ref"},
+          "description": "Optional list of 1 to 64 typed references to existing claims."
+        }
       }
     }
-  }
+  },
+  "examples": [
+    {
+      "note": {
+        "id": "note-demo-summary",
+        "title": "Demo synthesis note",
+        "path": "knowledge/notes/note-demo-summary.md",
+        "role": "synthesis",
+        "concepts": ["concept-demo"]
+      },
+      "body": "# Demo synthesis note\n\nConcise verified summary.\n"
+    }
+  ]
 }

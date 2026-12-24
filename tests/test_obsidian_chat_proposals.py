@@ -89,13 +89,14 @@ def test_capability_outside_allowlist_refused_before_core(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize(("capability", "payload"), [
     ("unit.plan.revise", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x"}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x", "file": "fixture.txt"}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x", "body_file": "fixture.txt"}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "@fixture.txt"}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "a" * 20001}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x", "pad": " " * 65500}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": "stage-other", "text": "x"}),
-    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x", "unknown": "value"}),
+    ("stage.note.write", {"unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "x"}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "x", "file": "fixture.txt"}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "x", "body_file": "fixture.txt"}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "@fixture.txt"}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "a" * 20001}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "x", "pad": " " * 65500}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "stage_id": ["stage-other"], "text": "x"}),
+    ("unit.note.append", {"unit_id": SCOPE.unit_id, "text": "x", "unknown": "value"}),
     ("learner.stage-result.append", {
         "unit": SCOPE.unit_id, "stage": SCOPE.stage_id,
         "activity": "Exercise 1", "result": "correct", "supersedes": "stage-result-1",
@@ -127,8 +128,8 @@ def test_note_write_seals_only_controller_bytes(mini_repo, tmp_path, monkeypatch
     state.mkdir(mode=0o700)
     request = _request(root, "Save this note")
     chat = replace(ChatMap.new(request), turns=1)
-    validated = validate_proposal(root, _proposed("stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "Inline controller explanation.",
+    validated = validate_proposal(root, _proposed("unit.note.append", {
+        "unit_id": SCOPE.unit_id, "stage_id": [SCOPE.stage_id], "text": "Inline controller explanation.",
     }), SCOPE, request.user_message)
 
     recorded_core_calls = []
@@ -210,43 +211,29 @@ def test_preview_meaning_level_before_after(mini_repo, tmp_path):
     assert "Results already recorded for this stage: 2" in prev_res
     assert "Core check: passed" in prev_res
 
-    # 3. Note create
-    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
-    note_path.unlink()
-    v_create = validate_proposal(root, _proposed("stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "Fresh created note\nLine two",
+    # 3. Unit note create
+    unit_note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/notes.md"
+    if unit_note_path.exists():
+        unit_note_path.unlink()
+    v_create = validate_proposal(root, _proposed("unit.note.append", {
+        "unit_id": SCOPE.unit_id, "title": "Initial study note",
+        "stage_id": [SCOPE.stage_id], "text": "Fresh created note\nLine two",
     }), SCOPE, request.user_message)
     _, prev_create = check_and_seal(root, state, request, chat, v_create)
-    assert "Create stage note" in prev_create
+    assert "Create unit note" in prev_create
     assert "Fresh created note" in prev_create
     assert "Core check: passed" in prev_create
 
-    # 4. Note append
-    note_path.write_text("First line\nSecond line\n", encoding="utf-8")
-    v_append = validate_proposal(root, _proposed("stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "Appended insight",
+    # 4. Unit note append
+    unit_note_path.write_text("First line\nSecond line\n", encoding="utf-8")
+    v_append = validate_proposal(root, _proposed("unit.note.append", {
+        "unit_id": SCOPE.unit_id, "title": "Further intuition",
+        "text": "Appended insight",
     }), SCOPE, request.user_message)
     _, prev_append = check_and_seal(root, state, request, chat, v_append)
-    assert "Append to stage note" in prev_append
+    assert "Append to unit note" in prev_append
     assert "+ Appended insight" in prev_append
     assert "Core check: passed" in prev_append
-
-    # 5. Note replace of 100-line note changing line 50
-    lines_100 = [f"Line {i}" for i in range(1, 101)]
-    note_path.write_text("\n".join(lines_100) + "\n", encoding="utf-8")
-    updated_100 = list(lines_100)
-    updated_100[49] = "Line 50 updated"
-    v_replace = validate_proposal(root, _proposed("stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
-        "text": "\n".join(updated_100), "replace": True,
-    }), SCOPE, request.user_message)
-    _, prev_replace = check_and_seal(root, state, request, chat, v_replace)
-    assert "Replace stage note" in prev_replace
-    assert "-Line 50" in prev_replace
-    assert "+Line 50 updated" in prev_replace
-    diff_lines = [ln for ln in prev_replace.splitlines() if ln.startswith(("+", "-", "@", " "))]
-    assert len(diff_lines) <= 60
-    assert "Core check: passed" in prev_replace
 
 
 def test_model_text_has_no_controller_frame():
@@ -344,27 +331,21 @@ def test_validate_proposal_refuses_ambiguous_or_conflicting_scopes(mini_repo):
         }), same_unit_other_stage, "unit-demo-l01 stage-demo")
 
 
-def test_truncated_destructive_note_replace_refuses_approval(mini_repo, tmp_path, capsys):
-    """PA-02: large destructive note replacements whose diff truncates cannot receive a code."""
+def test_stage_note_write_is_rejected_and_oversize_unit_note_refuses(mini_repo, tmp_path, capsys):
+    """stage.note.write is retired from chat proposals and unit.note.append rejects >20 KB text."""
     from learning_os.adapters.obsidian_chat_core import ChatRefusal
 
     add_curriculum(mini_repo)
     root = mini_repo.resolve()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
-    note_path.write_text("\n".join(f"Old line {i}" for i in range(1, 81)) + "\n", encoding="utf-8")
-    new_text = "\n".join(f"New line {i}" for i in range(1, 81))
-
-    state = tmp_path / "chat-state"
-    state.mkdir(mode=0o700)
-    request = _request(root, "Replace the entire study note")
-    chat = replace(ChatMap.new(request), turns=1)
-    validated = validate_proposal(root, _proposed("stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": new_text, "replace": True,
-    }), SCOPE, request.user_message)
-
-    with pytest.raises(ChatRefusal, match="Review"):
-        check_and_seal(root, state, request, chat, validated)
+    with pytest.raises(ChatRefusal, match="outside the chat's supported capabilities"):
+        validate_proposal(root, _proposed("stage.note.write", {
+            "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id, "text": "Replacement", "replace": True,
+        }), SCOPE, "Replace the study note")
+    with pytest.raises(ChatRefusal, match="invalid text"):
+        validate_proposal(root, _proposed("unit.note.append", {
+            "unit_id": SCOPE.unit_id, "text": "x" * 20001,
+        }), SCOPE, "Append a long study note")
     out = capsys.readouterr().out
     assert "LearningOS checked change" not in out
     assert not re.search(r"yes [A-Z2-9]{4}", out)
@@ -530,17 +511,13 @@ def test_non_codex_provider_boundary_drives_controller(mini_repo, tmp_path, monk
         "unit": SCOPE.unit_id, "stage": SCOPE.stage_id,
         "activity": "Exercise 4", "result": "correct",
     }),
-    ("note-create", "stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
+    ("note-create", "unit.note.append", {
+        "unit_id": SCOPE.unit_id, "stage_id": [SCOPE.stage_id],
         "text": "Created note body",
     }),
-    ("note-append", "stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
+    ("note-append", "unit.note.append", {
+        "unit_id": SCOPE.unit_id, "title": "Session note",
         "text": "Appended note body",
-    }),
-    ("note-replace", "stage.note.write", {
-        "unit_id": SCOPE.unit_id, "stage_id": SCOPE.stage_id,
-        "text": "Replaced note body", "replace": True,
     }),
 ])
 def test_preview_writes_match_check_proposal_writes(mini_repo, tmp_path, case_name, capability, payload):
@@ -550,10 +527,10 @@ def test_preview_writes_match_check_proposal_writes(mini_repo, tmp_path, case_na
     add_curriculum(mini_repo)
     _make_modern_study_map(mini_repo)
     root = mini_repo.resolve()
-    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
-    if case_name == "note-create":
+    note_path = root / "curriculum/modules/module-demo/units/unit-demo-l01/notes.md"
+    if case_name == "note-create" and note_path.exists():
         note_path.unlink()
-    elif case_name in {"note-append", "note-replace"}:
+    elif case_name == "note-append":
         note_path.write_text("Initial line\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     state = tmp_path / "chat-state"

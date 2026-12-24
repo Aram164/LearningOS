@@ -500,7 +500,8 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     digest = "sha256:" + "1" * 64
     material = "course/book.pdf"
 
-    def fake_run(argv: list[str]) -> str:
+    def fake_run(argv: list[str], *, expect_json: bool = True) -> str:
+        del expect_json
         invocations.append(argv)
         if argv[0] == "material-search":
             return json.dumps({
@@ -534,28 +535,43 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     with pytest.raises(ReadRefusal, match="valid LearningOS record id"):
         endpoint.read({"operation": "inspect", "argument": "--flag"})
 
-    # All 8 typed operations work cleanly with bounded flags.
-    endpoint.read({"operation": "bootstrap"})
+    # All 11 typed operations work cleanly with bounded flags.
+    assert endpoint.read({"operation": "bootstrap"}) == json.dumps({"ok": True})
     assert invocations[-1] == ["bootstrap", "--brief", "--json"]
 
+    endpoint.read({"operation": "resume"})
+    assert invocations[-1] == ["resume", "--text"]
+
     endpoint.read({"operation": "inspect"})
-    assert invocations[-1] == ["inspect", "--json", "--", "stage-demo"]
-    endpoint.read({"operation": "inspect", "argument": "concept-eigenvalue"})
-    assert invocations[-1] == ["inspect", "--json", "--", "concept-eigenvalue"]
+    assert invocations[-1] == ["inspect", "--text", "--lecture", "unit-demo", "--", "stage-demo"]
+    endpoint.read({"operation": "inspect", "argument": "AML 9"})
+    assert invocations[-1] == ["inspect", "--text", "--lecture", "unit-demo", "--", "AML 9"]
+
+    endpoint.read({"operation": "practice-context", "argument": "Backpropagation"})
+    assert invocations[-1] == ["practice-context", "--text", "--lecture", "unit-demo", "--", "Backpropagation"]
+
+    endpoint.read({"operation": "search", "argument": "gradient"})
+    assert invocations[-1] == ["search", "--json", "--type", "note", "--content", "--limit", "10", "--", "gradient"]
 
     endpoint.read({"operation": "note-read", "argument": "note-demo-1", "offset": 12000})
     assert invocations[-1] == ["note-read", "--json", "--limit", "12000", "--offset", "12000", "--", "note-demo-1"]
 
-    endpoint.read({"operation": "material-search", "argument": "--user-supplied-query"})
-    assert invocations[-1][-4:] == ["--unit", "unit-demo", "--", "--user-supplied-query"]
+    endpoint.read({"operation": "material-search", "argument": "--user-supplied-query", "also": "Kettenregel"})
+    assert invocations[-1] == [
+        "material-search", "--text", "--compact", "--limit", "5", "--mode", "lexical",
+        "--unit", "unit-demo", "--lecture", "unit-demo", "--also", "Kettenregel", "--", "--user-supplied-query",
+    ]
 
-    # Default pages from search hit, and custom bounded pages + layout on verified material.
-    endpoint.read({"operation": "material-span", "argument": material})
-    assert invocations[-1][-3:] == [f"--material={material}", "--pages=pdf p. 1", f"--file-sha256={digest}"]
-    endpoint.read({"operation": "material-span", "argument": material, "pages": "pdf pp. 2-3", "layout": True})
-    assert invocations[-1][-4:] == [f"--material={material}", "--pages=pdf pp. 2-3", f"--file-sha256={digest}", "--layout"]
-    with pytest.raises(ReadRefusal, match="pages must match"):
-        endpoint.read({"operation": "material-span", "argument": material, "pages": "--evil"})
+    endpoint.read({"operation": "material-span", "argument": "dd5a0e82dbcd:229"})
+    assert invocations[-1] == ["material-span", "--text", "dd5a0e82dbcd:229"]
+    endpoint.read({"operation": "material-span", "argument": "route-demo-1", "pages": "pdf pp. 2-3"})
+    assert invocations[-1] == ["material-span", "--text", "route-demo-1", "--pages", "pdf pp. 2-3"]
+    with pytest.raises(ReadRefusal, match="pages only"):
+        endpoint.read({"operation": "material-span", "argument": "dd5a0e82dbcd:229", "pages": "pdf p. 1"})
+    with pytest.raises(ReadRefusal, match="Unknown chat proposal"):
+        endpoint.read({"operation": "proposal-schema", "argument": "stage.note.write"})
+    schema_ep = ReadEndpoint(Path(gemini.__file__).parents[3], "module-demo", "unit-demo", "")
+    assert '"unit_id"' in schema_ep.read({"operation": "proposal-schema", "argument": "unit.note.append"})
 
     # research-context uses --qualified --page-guide --budget-chars 8000 and harvests passage digests.
     endpoint.read({"operation": "research-context", "argument": "evidence", "mode": "hybrid", "include": "passages,observations"})
@@ -648,8 +664,17 @@ def test_worker_strict_json_utf8_harvesting_and_isolated_startup(
     for payload_bytes in malformed_child_payloads:
         payload_file.write_bytes(payload_bytes)
         with pytest.raises(ReadRefusal, match="invalid output"):
-            ep.read({"operation": "material-search", "argument": "query"})
-        assert ep.digests == {} and ep.lookups == {}
+            ep.read({"operation": "search", "argument": "query"})
+    assert ep.digests == {} and ep.lookups == {}
+
+    # Readable text operations accept plain UTF-8 output without demanding JSON.
+    plain_ep = ReadEndpoint(fake_root, "module-demo", "unit-demo", "workspace-demo", has_research=True)
+    monkeypatch.setattr(plain_ep, "_invoke", lambda args, *, expect_json=True: f"{'json' if expect_json else 'text'}: {args[0]}")
+    assert plain_ep.read({"operation": "inspect", "argument": "Kettenregel"}) == "text: inspect"
+    assert plain_ep.read({"operation": "material-search", "argument": "q", "also": "p"}) == "text: material-search"
+    assert plain_ep.read({"operation": "practice-context", "argument": "Topic"}) == "text: practice-context"
+    assert plain_ep.read({"operation": "resume"}) == "text: resume"
+    assert plain_ep.read({"operation": "material-span", "argument": "dd5a0e82dbcd:12"}) == "text: material-span"
 
     # Also check strict harvesting on research-context when _invoke returns non-finite / duplicate JSON.
     rc_ep = ReadEndpoint(fake_root, "module-demo", "unit-demo", "workspace-demo", has_research=True)

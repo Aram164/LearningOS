@@ -32,10 +32,9 @@ include = ["learning_os*"]
 
 [tool.setuptools.package-data]
 "learning_os.adapters" = [
+  "obsidian_chat_start.md",
   "obsidian_chat_claude_system.md",
-  "obsidian_chat_brief.md",
-  "obsidian_chat_routes.md",
-  "obsidian_chat_navigation.md",
+  "obsidian_chat_gemini_system.md",
   "obsidian_chat_answer.schema.json",
   "obsidian_chat_proposals/*.schema.json",
 ]
@@ -113,6 +112,7 @@ files = [
   "tools/learning_os/adapters/study_broker.py",
   "tools/learning_os/adapters/keeper_ingress.py",
   "tools/learning_os/adapters/obsidian_chat.py",
+  "tools/learning_os/adapters/obsidian_chat_start.py",
   "tools/learning_os/adapters/obsidian_chat_core.py",
   "tools/learning_os/adapters/obsidian_chat_proposals.py",
   "tools/learning_os/adapters/obsidian_chat_provider.py",

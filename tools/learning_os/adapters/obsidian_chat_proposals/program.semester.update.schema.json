@@ -4,16 +4,45 @@
   "additionalProperties": false,
   "required": ["program_id", "semester"],
   "properties": {
-    "program_id": {"type": "string", "pattern": "^program-[a-z0-9-]+$"},
+    "program_id": {
+      "type": "string",
+      "pattern": "^program-[a-z0-9-]+$",
+      "description": "Program id whose current semester changes (pattern ^program-[a-z0-9-]+$; must be named by Aram or open in scope)."
+    },
     "semester": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "order"],
+      "description": "Target semester record to activate or create.",
       "properties": {
-        "id": {"type": "string", "pattern": "^semester-[a-z0-9]+(?:-[a-z0-9]+)*$"},
-        "title": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
-        "order": {"type": "integer", "minimum": 0}
+        "id": {
+          "type": "string",
+          "pattern": "^semester-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Slug semester id (pattern ^semester-[a-z0-9]+(?:-[a-z0-9]+)*$)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S",
+          "description": "Human-readable semester title (1 to 120 characters, non-blank)."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Non-negative chronological integer index of the semester in the program."
+        }
       }
     }
-  }
+  },
+  "examples": [
+    {
+      "program_id": "program-bsc",
+      "semester": {
+        "id": "semester-2026-ws",
+        "title": "Winter 2026/27",
+        "order": 5
+      }
+    }
+  ]
 }

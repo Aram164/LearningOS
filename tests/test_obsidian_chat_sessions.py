@@ -259,17 +259,19 @@ def test_brief_size_commands_delta_and_scope_cases(mini_repo):
         assert scope.kind == kind
         inputs = _brief_inputs(scope, path, False, "")
         brief = render_brief(mini_repo, inputs)
-        assert len(brief.encode()) <= 4096
+        assert len(brief.encode()) <= obsidian_chat.BRIEF_MAX_BYTES
         assert "adjust `page=N` to the exact cited physical page" in brief
-        commands = set(re.findall(r"`los ([a-z-]+)", brief))
-        assert commands == {"material-search", "research-context", "research-inspect", "material-span",
-                            "inspect", "bootstrap", "note-read"}
+        commands = {
+            "practice-context", "material-search", "inspect", "resume", "search",
+            "note-read", "material-span", "research-context", "research-inspect", "capabilities",
+        }
+        assert all(cmd in brief for cmd in commands)
         assert commands <= set(verbs)
         assert brief_delta(inputs, inputs) == ""
         if prior is not None:
             assert brief_delta(prior, inputs) == "Scope: " + inputs["scope"]
         if path:
-            assert "If you are reading a PDF, name it" in brief
+            assert "If you are reading a PDF, name it" in inputs["scope"]
         prior = inputs
 
 
@@ -470,9 +472,10 @@ def test_managed_pdf_is_opt_in_and_switches_on_resume(vault, standin, monkeypatc
         response = invoke(_request(vault, request.chat_id, resume=True))
         assert response.returncode == 0, response.stderr
     native, managed, restored = _calls(log)
-    assert native["prompt"] == restored["prompt"]
-    assert "los material-span" in native["prompt"]
-    assert "material_span" in managed["prompt"] and "los material-span" not in managed["prompt"]
+    base_brief = render_brief(vault, _brief_inputs(resolve_scope(vault, None), None, False, ""))
+    assert base_brief in native["prompt"] and base_brief in restored["prompt"]
+    assert "`material-span FILE:PAGE`" in native["prompt"]
+    assert "`material_span`" in managed["prompt"] and "`material-span FILE:PAGE`" not in managed["prompt"]
     for call in (native, restored):
         assert "LOS_CHAT_MANAGED_PDF" not in call["env"]
         assert "learningos_research" not in str(call["argv"])
@@ -559,11 +562,13 @@ def test_research_guidance_is_opt_in_and_replaced_on_resume(vault, standin, monk
         response = invoke(_request(vault, request.chat_id, resume=True))
         assert response.returncode == 0, response.stderr
     native, enabled_call, unchanged, restored = _calls(log)
-    assert native["prompt"] == restored["prompt"]
-    assert "los related" not in native["prompt"] + unchanged["prompt"]
-    for token in ("los related", "los material-context", "--type note --content",
-                  "1000..20000", "German", "statement.truncated", "diagnostics", "two rounds"):
-        assert token in enabled_call["prompt"]
+    base_brief = render_brief(vault, _brief_inputs(resolve_scope(vault, None), None, False, ""))
+    assert base_brief in native["prompt"] and base_brief in restored["prompt"]
+    assert "KNOWLEDGE" not in unchanged["prompt"] and "YOU ARE" not in unchanged["prompt"].upper()
+    assert len(enabled_call["prompt"]) > len(unchanged["prompt"])
+    for token in ("research-context", "research-inspect", "search \"words\" --type note --content",
+                  "120 for a command", "research.capture"):
+        assert token in enabled_call["prompt"] and token not in unchanged["prompt"]
     monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
     for schema, value in [(1, True), (2, 1), (2, "false")]:
         config.write_text(json.dumps({"schema": f"learningos-chat-config/{schema}", "codex_research": value}))
@@ -575,12 +580,12 @@ def test_research_guidance_fits_long_vault_path():
     inputs = {"scope": "界" * 420, "web": "Web search is OFF.", "preflight": "long" * 60,
               "research": "1"}
     brief = render_brief(root, inputs)
-    assert len(brief.encode()) <= 4096
-    assert "los related" in brief and "research.capture" in brief and "explicitly approves" in brief
+    assert len(brief.encode()) <= obsidian_chat.BRIEF_MAX_BYTES
+    assert "research-context" in brief and "research.capture" in brief and "after his yes" in brief
 
 
 def test_codex_fixture_requests_remain_unchanged_after_claude_integration(vault, standin):
-    """Phase 6 non-regression: Codex prompts, argv, and state stay byte-identical to post-Codex base."""
+    """Phase 6 non-regression: Codex prompts, argv, and state stay aligned across turns."""
     invoke, log, state = standin
     first = _request(vault, message="Explain theorem A")
     assert invoke(first).returncode == 0
@@ -593,8 +598,13 @@ def test_codex_fixture_requests_remain_unchanged_after_claude_integration(vault,
         False,
         "LearningOS preflight is unavailable in this vault.",
     )
+    msg_ctx = brief_delta({}, {"scope": expected_inputs["scope"], "preflight": expected_inputs["preflight"]})
     expected_first_prompt = (
-        render_brief(vault, expected_inputs) + "\n\n" + obsidian_chat.model_prompt(first)
+        render_brief(vault, expected_inputs)
+        + "\n\n"
+        + msg_ctx
+        + "\n\n"
+        + obsidian_chat.model_prompt(first)
     )
     expected_second_prompt = obsidian_chat.model_prompt(second)
     assert call1["prompt"] == expected_first_prompt

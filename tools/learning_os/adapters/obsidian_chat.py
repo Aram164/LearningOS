@@ -163,6 +163,13 @@ from learning_os.adapters.obsidian_chat_research import (
     resolve_workspace_scope,
     sweep_stale_research_views,
 )
+from learning_os.adapters.obsidian_chat_start import (
+    WEB_OFF_TEXT,
+    WEB_ON_TEXT,
+)
+from learning_os.adapters.obsidian_chat_start import (
+    filled as render_start_text,
+)
 from learning_os.adapters.process_group import (
     OutputLimitExceeded,
     communicate_bounded,
@@ -579,12 +586,12 @@ def _brief_inputs(
     ambiguity = " ".join(scope.ambiguities)[:380]
     return {
         "scope": " ".join(part for part in (f"{evidence} ({scope.source})", ids, ambiguity) if part),
-        "web": ("Web search is ON. Mark web findings as outside the library." if web
-                else "Web search is OFF. State the limitation if a question needs the web."),
+        "web": WEB_ON_TEXT if web else WEB_OFF_TEXT,
         "preflight": preflight[:240],
     }
 
 
+BRIEF_MAX_BYTES = 5200
 #: The brief's default citation sentence, unchanged from before citation checks.
 CITE_LINKS = (
     "Cite inspected excerpts as `[short title, p. N](open_url)` with the span's link; "
@@ -602,22 +609,15 @@ CITE_ALIASES = (
 
 
 def render_brief(root: Path, inputs: dict[str, str]) -> str:
-    template = Path(__file__).with_name("obsidian_chat_brief.md").read_text(encoding="utf-8")
-    inputs = {
-        "pdf": '`los material-span` on route or materials file with `--extract --pages "pdf p. N" --compact` (plain first; `--layout` only for structure, print one representation unless comparing).',
-        "cite": CITE_LINKS,
-    } | inputs
-    routes = "obsidian_chat_navigation.md" if inputs.get("research") else "obsidian_chat_routes.md"
-    inputs["routes"] = Path(__file__).with_name(routes).read_text(encoding="utf-8").format(pdf=inputs["pdf"])
     los = shlex.quote(str(root / ".venv/bin/los"))
-    brief = template.format(los=los, **inputs)
-    if len(brief.encode()) > 4096:
-        # Bound the fallback in UTF-8 bytes even for CJK filenames. Keep all fixed instructions.
-        fixed = template.format(los=los, **(inputs | {"preflight": "", "scope": ""}))
-        room = max(0, 4096 - len(fixed.encode()))
-        scope = inputs["scope"][:400].encode()[:room].decode(errors="ignore")
-        brief = template.format(los=los, **(inputs | {"preflight": "", "scope": scope}))
-    if len(brief.encode()) > 4096:
+    target = "codex" if inputs.get("pdf") else "codex, full links"
+    brief = render_start_text(
+        target,
+        los=los,
+        web_text=inputs.get("web") or WEB_OFF_TEXT,
+        cite=inputs.get("cite") or CITE_LINKS,
+    )
+    if len(brief.encode("utf-8")) > BRIEF_MAX_BYTES:
         raise ChatRefusal("The operational brief is too large for this vault path.")
     return brief
 
@@ -628,7 +628,7 @@ def brief_delta(previous: dict[str, str], current: dict[str, str]) -> str:
 
 
 def advertise_aliases(root: Path, inputs: dict[str, str]) -> bool:
-    """Put the alias sentence into the brief when it fits the 4,096-byte limit.
+    """Put the alias sentence into the brief when it fits the ``BRIEF_MAX_BYTES`` limit.
 
     Otherwise ``inputs`` keep the full-link sentence and the caller verifies full
     links only.
@@ -1973,13 +1973,22 @@ def handle_chat(
                     )
                 else:
                     brief_inputs = inputs
-                    # Switching the route or the citation form must also replace the directions on a
-                    # resumed thread.
+                    # Switching the PDF tool, research mode, or citation form resends the start text.
                     if chat.last_brief_inputs is None or any(
                         chat.last_brief_inputs.get(key) != inputs.get(key)
                         for key in ("pdf", "research", "cite")
                     ):
-                        context = render_brief(root, inputs)
+                        parts = [render_brief(root, inputs)]
+                        prev_ctx = chat.last_brief_inputs or {}
+                        msg_inputs = {
+                            key: inputs[key]
+                            for key in ("scope", "preflight")
+                            if inputs.get(key) or prev_ctx.get(key)
+                        }
+                        msg_context = brief_delta(prev_ctx, msg_inputs)
+                        if msg_context:
+                            parts.append(msg_context)
+                        context = "\n\n".join(parts)
                     else:
                         context = brief_delta(chat.last_brief_inputs, inputs)
                     prompt = (

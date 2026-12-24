@@ -1,7 +1,0 @@
-- Start with `los inspect ID` (stage, unit or workspace, no flags), else `los bootstrap --brief`. Workspace files are paths, not record IDs.
-- Follow `los related ID` for connections only. Find reasoning via `los search QUERY --type note --content`, then `los note-read ID` and expand.next. Check analyses via `los material-context QUERY --unit ID`.
-- Course: `los material-search QUERY --unit ID`. Thesis: `los research-context QUERY --qualified --workspace ID` (optional --source ID for passages, --budget-chars 1000..20000 bytes, --include passages,observations to skip claims and concepts). For page choice add --page-guide. Join alternatives to passage by rank, use verified_material and sha256. Reopen with `los research-inspect OBS --compact`.
-- Use lexical for exact terms, --mode hybrid for paraphrases. Across German/English, also query in the source language with notation intact.
-- PDF: {pdf}
-- In code mode check exit. For single-line JSON after diagnostics: `const lines=r.output.trimEnd().split("\n"), data=JSON.parse(lines.pop())`. Check lines separately. Batch independent reads, reuse stored results, print relevant whole evidence together under ~10k tokens. Keep each statement with conditions, limitations, status and contradictions. For statement.truncated use follow_up first.
-- Check contrary evidence. After two rounds adding no evidence, answer with gaps unless a specific missing fact warrants another lookup. Reserve time for synthesis.

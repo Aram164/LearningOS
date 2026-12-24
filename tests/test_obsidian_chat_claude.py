@@ -602,30 +602,48 @@ def test_u7f01_normalizes_os_symlink_paths_and_refuses_user_symlink_state(
 
 
 def test_study_prompt_covers_the_brief_and_proposal_contract(tmp_path: Path) -> None:
+    """Generated Claude and Gemini prompts match the unified start source and fit budget."""
     import re
+    import subprocess
+
+    from learning_os.adapters import obsidian_chat, obsidian_chat_start
 
     adapters = Path(obsidian_chat_provider_claude.__file__).parent
     argv = _argv(tmp_path, study_prompt=True)
     file = Path(argv[argv.index("--system-prompt-file") + 1])
     assert file == adapters / "obsidian_chat_claude_system.md"
-    prompt = file.read_text()
-    assert len(prompt.encode()) <= 6144
-    assert "los note-read ID --limit 12000" in prompt and "expand.next" in prompt
-    assert "Do not use cat, sed or head on knowledge/ or work/" in prompt
-    assert "For workspaces use `los inspect ID`" in prompt
+    prompt = file.read_text(encoding="utf-8")
+    assert prompt == obsidian_chat_start.filled("claude") + "\n"
+    assert (adapters / "obsidian_chat_gemini_system.md").read_text(encoding="utf-8") == (
+        obsidian_chat_start.filled("gemini") + "\n"
+    )
+    assert len(prompt.encode("utf-8")) <= obsidian_chat.BRIEF_MAX_BYTES
     assert "--system-prompt-file" not in _argv(tmp_path)  # legacy controller still sends its brief
     assert str(tmp_path) not in prompt and "codex" not in prompt.lower()
-    assert "600 seconds" in prompt and "30,000 characters" in prompt
-    routes = adapters / "obsidian_chat_routes.md"
-    reference = (routes if routes.exists() else adapters / "obsidian_chat_brief.md").read_text()
-    commands = set(re.findall(r"`los ([a-z][a-z-]+)", reference)) | {"material-span", "capabilities"}
-    assert commands <= set(re.findall(r"`los ([a-z][a-z-]+)", prompt))
-    schema = json.loads((adapters / "obsidian_chat_answer.schema.json").read_text())
-    proposal = schema["properties"]["proposal"]["anyOf"][1]
-    for capability in proposal["properties"]["capability"]["enum"]:
-        assert capability in prompt
-    for field in proposal["required"]:
-        assert field in prompt
+    assert "600 seconds" in prompt and "120 for a command" in prompt
+    assert "proposal" in prompt and "obsidian_chat_proposals/NAME.schema.json" in prompt
+    assert "Plan changes go to Review in the app." in prompt
+    assert "unit.note.append" in json.dumps(
+        json.loads((adapters / "obsidian_chat_answer.schema.json").read_text(encoding="utf-8"))
+    )
+    assert "stage.note.write" not in prompt
+
+    result = subprocess.run(
+        [sys.executable, "-B", str(adapters.parents[2] / "tools/los.py"), "capabilities", "--compact", "--json"],
+        capture_output=True, text=True, check=True,
+    )
+    verbs = set(json.loads(result.stdout)["verbs"])
+    named = {
+        "practice-context", "material-search", "inspect", "resume", "search",
+        "note-read", "material-span", "research-context", "research-inspect", "capabilities",
+    }
+    assert named <= verbs
+    for cmd in named:
+        assert cmd in prompt
+    for who in obsidian_chat_start.FILL:
+        rendered = obsidian_chat_start.filled(who)
+        assert len(rendered.encode("utf-8")) <= obsidian_chat.BRIEF_MAX_BYTES, who
+        assert not re.search(r"\{[a-z_]+\}", rendered)
 
 
 @pytest.mark.parametrize("changes", [
@@ -873,10 +891,9 @@ def test_claude_distribution_contains_its_chat_resources() -> None:
     patterns = project["tool"]["setuptools"]["package-data"]["learning_os.adapters"]
     files = {path for pattern in patterns for path in adapters.glob(pattern)}
     expected = {
+        adapters / "obsidian_chat_start.md",
         adapters / "obsidian_chat_claude_system.md",
-        adapters / "obsidian_chat_brief.md",
-        adapters / "obsidian_chat_routes.md",
-        adapters / "obsidian_chat_navigation.md",
+        adapters / "obsidian_chat_gemini_system.md",
         adapters / "obsidian_chat_answer.schema.json",
         *(adapters / "obsidian_chat_proposals").glob("*.schema.json"),
     }

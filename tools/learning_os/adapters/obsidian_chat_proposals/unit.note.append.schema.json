@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["unit_id", "text"],
+  "properties": {
+    "unit_id": {
+      "type": "string",
+      "pattern": "^unit-[a-z0-9-]+$",
+      "description": "Unit id whose working note gains the section (pattern ^unit-[a-z0-9-]+$; must match the open or named unit)."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000,
+      "pattern": "\\S",
+      "description": "Markdown body for the appended note section (1 to 20,000 characters, at least one non-whitespace character; inline text only)."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S",
+      "description": "Optional heading for the appended section (1 to 200 characters, non-blank; defaults to 'Learning session note' when omitted)."
+    },
+    "stage_id": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^stage-[a-z0-9-]+$"},
+      "description": "Optional list of unique stage-... ids from this unit's current study map that the note relates to (array of strings)."
+    }
+  },
+  "examples": [
+    {
+      "unit_id": "unit-demo-l01",
+      "title": "Chain rule intuition",
+      "stage_id": ["stage-demo"],
+      "text": "Linearize each composite map and multiply the resulting Jacobians along the chain."
+    }
+  ]
+}

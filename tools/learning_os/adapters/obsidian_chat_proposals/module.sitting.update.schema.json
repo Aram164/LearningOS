@@ -4,8 +4,27 @@
   "additionalProperties": false,
   "required": ["module_id", "termin", "withdrawal_deadline"],
   "properties": {
-    "module_id": {"type": "string", "pattern": "^module-[a-z0-9-]+$"},
-    "termin": {"type": "integer", "enum": [1, 2, 3]},
-    "withdrawal_deadline": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
-  }
+    "module_id": {
+      "type": "string",
+      "pattern": "^module-[a-z0-9-]+$",
+      "description": "Module id whose exam sitting deadline is updated (pattern ^module-[a-z0-9-]+$)."
+    },
+    "termin": {
+      "type": "integer",
+      "enum": [1, 2, 3],
+      "description": "Exam sitting Termin number: integer 1, 2, or 3."
+    },
+    "withdrawal_deadline": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Official withdrawal deadline date in YYYY-MM-DD format."
+    }
+  },
+  "examples": [
+    {
+      "module_id": "module-demo",
+      "termin": 1,
+      "withdrawal_deadline": "2026-02-10"
+    }
+  ]
 }

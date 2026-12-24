@@ -27,8 +27,10 @@ except ModuleNotFoundError:
 TOOL_NAME = "los_read"
 DESCRIPTION = (
     "Read scoped LearningOS academic evidence. Operations: bootstrap (session overview), "
-    "inspect (current scope or canonical record id), material-search (lexical/hybrid search), "
-    "material-span (extract verified PDF pages from a material returned this turn), "
+    "inspect (current scope, record id, or topic/lecture name), practice-context (topic or lecture exercises), "
+    "material-search (lexical/hybrid search with optional second-language also query), "
+    "material-span (extract PDF pages from a FILE:PAGE handle, route id, or verified material), "
+    "resume (saved resume pointer and status), search (search durable notes), "
     "research-context (qualified scoped research & passages with page guide), "
     "research-inspect (compact observation by obs-... id), note-read (bounded canonical note/seed), "
     "and proposal-schema (allowed write capability schema)."
@@ -38,8 +40,11 @@ OPERATIONS = (
     "inspect",
     "material-search",
     "material-span",
+    "practice-context",
     "research-context",
     "research-inspect",
+    "resume",
+    "search",
     "note-read",
     "proposal-schema",
 )
@@ -48,6 +53,7 @@ INPUT_SCHEMA: dict[str, object] = {
     "properties": {
         "operation": {"type": "string", "enum": list(OPERATIONS)},
         "argument": {"type": "string", "maxLength": 500},
+        "also": {"type": "string", "maxLength": 500},
         "mode": {"type": "string", "enum": ["lexical", "hybrid"]},
         "pages": {"type": "string", "maxLength": 64},
         "layout": {"type": "boolean"},
@@ -57,7 +63,7 @@ INPUT_SCHEMA: dict[str, object] = {
     "required": ["operation"],
     "additionalProperties": False,
 }
-_ALLOWED_ARG_KEYS = frozenset({"operation", "argument", "mode", "pages", "layout", "include", "offset"})
+_ALLOWED_ARG_KEYS = frozenset({"operation", "argument", "also", "mode", "pages", "layout", "include", "offset"})
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
 _MAX_REPLY = 65_536
@@ -73,7 +79,7 @@ _RESEARCH_BUDGET_CHARS = 8_000
 _ALLOWED_PROPOSALS = frozenset({
     "stage.progress.update",
     "learner.stage-result.append",
-    "stage.note.write",
+    "unit.note.append",
     "research.capture",
     "note.create",
     "module.attempt.record",
@@ -82,10 +88,8 @@ _ALLOWED_PROPOSALS = frozenset({
     "program.semester.update",
     "workspace.next-action.update",
 })
-_INSPECT_ID_RE = re.compile(
-    r"^(?:module|unit|stage|workspace|note|concept|seed|ex|exercise|source|program|project|collection|detour)"
-    r"-[a-z0-9][a-z0-9-]{0,120}$"
-)
+_SPAN_HANDLE_RE = re.compile(r"^[0-9a-f]{12}:[1-9][0-9]*(?:-[1-9][0-9]*)?$")
+_ROUTE_ID_RE = re.compile(r"^route-[a-z0-9][a-z0-9-]{0,120}$")
 _NOTE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _OBS_ID_RE = re.compile(r"^obs-[a-f0-9]{24}$")
 _PAGES_RE = re.compile(r"^pdf pp?\. \d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)*$")
@@ -229,7 +233,7 @@ class ReadEndpoint:
                 if isinstance(row, dict) and row.get("navigation") == "verified-path":
                     self._record_material(row.get("verified_material"), row.get("sha256"), row.get("span_pages"))
 
-    def _invoke(self, args: list[str]) -> str:
+    def _invoke(self, args: list[str], *, expect_json: bool = True) -> str:
         if self._cleanup_uncertain:
             raise UncertainCleanupError("Previous read cleanup could not be verified.")
         cmd = [sys.executable, "-B", str(self.root / "tools/los.py"), "--root", str(self.root), *args]
@@ -310,7 +314,8 @@ class ReadEndpoint:
             raise ReadRefusal("The scoped LearningOS read was refused.")
         try:
             text = stdout_bytes.decode("utf-8")
-            loads_strict(text)
+            if expect_json:
+                loads_strict(text)
         except (ValueError, RecursionError) as exc:
             raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
         return text
@@ -320,6 +325,7 @@ class ReadEndpoint:
             raise ReadRefusal("Expected operation with only declared optional parameters.")
         operation = arguments.get("operation")
         argument = arguments.get("argument", "")
+        also = arguments.get("also")
         mode = arguments.get("mode", "lexical")
         pages = arguments.get("pages")
         layout = arguments.get("layout", False)
@@ -330,6 +336,10 @@ class ReadEndpoint:
             raise ReadRefusal("Unknown read operation or retrieval mode.")
         if not isinstance(argument, str) or len(argument) > 500 or "\0" in argument:
             raise ReadRefusal("Expected a text argument of at most 500 characters.")
+        if also is not None and (not isinstance(also, str) or len(also) > 500 or "\0" in also):
+            raise ReadRefusal("Expected an also query of at most 500 characters.")
+        if operation != "material-search" and also is not None:
+            raise ReadRefusal(f"{operation} does not accept also.")
         if type(layout) is not bool:
             raise ReadRefusal("layout must be a boolean.")
         if type(offset) is not int or offset < 0 or offset > 500_000:
@@ -345,18 +355,53 @@ class ReadEndpoint:
                 raise ReadRefusal("bootstrap takes no arguments.")
             return self._invoke(["bootstrap", "--brief", "--json"])
 
+        if operation == "resume":
+            if argument or pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("resume takes no arguments.")
+            return self._invoke(["resume", "--text"], expect_json=False)
+
         if operation == "inspect":
             if pages is not None or layout or include is not None or offset != 0:
-                raise ReadRefusal("inspect accepts only an optional canonical record id.")
+                raise ReadRefusal("inspect accepts only an optional record id or topic/lecture name.")
             if argument:
-                if not _INSPECT_ID_RE.fullmatch(argument):
-                    raise ReadRefusal("Expected a valid LearningOS record id for inspect.")
-                target = argument
+                clean = argument.strip()
+                if not clean or clean.startswith("-"):
+                    raise ReadRefusal("Expected a valid LearningOS record id or name for inspect.")
+                target = clean
             else:
                 target = self.stage or self.unit or self.workspace or self.module
                 if not target:
                     raise ReadRefusal("No curriculum or workspace scope is active; use bootstrap or pass a record id.")
-            return self._invoke(["inspect", "--json", "--", target])
+            cmd = ["inspect", "--text"]
+            if self.unit:
+                cmd.extend(("--lecture", self.unit))
+            cmd.extend(("--", target))
+            return self._invoke(cmd, expect_json=False)
+
+        if operation == "practice-context":
+            if pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("practice-context accepts only a topic, lecture, or exercise note id.")
+            clean = argument.strip()
+            if clean:
+                if clean.startswith("-"):
+                    raise ReadRefusal("Expected a valid topic or record id for practice-context.")
+                target = clean
+            elif self.unit:
+                target = self.unit
+            else:
+                raise ReadRefusal("Specify a topic or open a lecture for practice-context.")
+            cmd = ["practice-context", "--text"]
+            if self.unit:
+                cmd.extend(("--lecture", self.unit))
+            cmd.extend(("--", target))
+            return self._invoke(cmd, expect_json=False)
+
+        if operation == "search":
+            if pages is not None or layout or include is not None or offset != 0:
+                raise ReadRefusal("search accepts only a query argument.")
+            return self._invoke(
+                ["search", "--json", "--type", "note", "--content", "--limit", "10", "--", argument.strip()]
+            )
 
         if operation == "proposal-schema":
             if argument not in _ALLOWED_PROPOSALS or pages is not None or layout or include is not None or offset != 0:
@@ -382,9 +427,25 @@ class ReadEndpoint:
         if operation == "material-span":
             if include is not None or offset != 0:
                 raise ReadRefusal("material-span does not accept include or offset.")
+            if _SPAN_HANDLE_RE.fullmatch(argument):
+                if pages is not None:
+                    raise ReadRefusal("Specify pages only with a verified material path or route id.")
+                cmd = ["material-span", "--text", argument]
+                if layout:
+                    cmd.append("--layout")
+                return self._invoke(cmd, expect_json=False)
+            if _ROUTE_ID_RE.fullmatch(argument):
+                cmd = ["material-span", "--text", argument]
+                if pages is not None:
+                    cmd.extend(("--pages", pages.strip()))
+                if layout:
+                    cmd.append("--layout")
+                return self._invoke(cmd, expect_json=False)
             digest = self.digests.get(argument)
             if digest is None:
-                raise ReadRefusal("Use a verified material path returned by this turn's material-search or research-context.")
+                raise ReadRefusal(
+                    "Use a FILE:PAGE handle, a route id, or a verified material path returned this turn."
+                )
             if pages is not None:
                 selected_pages = pages.strip()
             else:
@@ -442,13 +503,14 @@ class ReadEndpoint:
             raise ReadRefusal("material-search does not accept include.")
         if self.module and not self.unit:
             query_args.extend(("--module", self.module))
-        response = self._invoke(["material-search", "--compact", "--limit", "5", *query_args, "--", argument])
-        try:
-            payload = _loads_strict_utf8(response.encode("utf-8"))
-        except (ValueError, RecursionError) as exc:
-            raise ReadRefusal("The scoped LearningOS read returned invalid output.") from exc
-        self._harvest_material_refs(payload)
-        return response
+        also_clean = also.strip() if isinstance(also, str) and also.strip() else None
+        cmd = ["material-search", "--text", "--compact", "--limit", "5", *query_args]
+        if self.unit:
+            cmd.extend(("--lecture", self.unit))
+        if also_clean is not None:
+            cmd.extend(("--also", also_clean))
+        cmd.extend(("--", argument))
+        return self._invoke(cmd, expect_json=False)
 
     def dispatch(self, method: object, params: object) -> dict[str, object]:
         if method == "initialize":

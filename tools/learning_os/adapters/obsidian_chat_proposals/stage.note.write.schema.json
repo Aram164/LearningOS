@@ -4,9 +4,33 @@
   "additionalProperties": false,
   "required": ["unit_id", "stage_id", "text"],
   "properties": {
-    "unit_id": {"type": "string", "pattern": "^unit-[a-z0-9-]+$"},
-    "stage_id": {"type": "string", "pattern": "^stage-[a-z0-9-]+$"},
-    "text": {"type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S"},
-    "replace": {"type": "boolean"}
-  }
+    "unit_id": {
+      "type": "string",
+      "pattern": "^unit-[a-z0-9-]+$",
+      "description": "Unit id holding the stage (pattern ^unit-[a-z0-9-]+$)."
+    },
+    "stage_id": {
+      "type": "string",
+      "pattern": "^stage-[a-z0-9-]+$",
+      "description": "Stage id whose working note is created or updated (pattern ^stage-[a-z0-9-]+$)."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000,
+      "pattern": "\\S",
+      "description": "Note body text (1 to 20,000 characters, non-blank; inline text only)."
+    },
+    "replace": {
+      "type": "boolean",
+      "description": "Optional boolean; false appends, true replaces the working note content."
+    }
+  },
+  "examples": [
+    {
+      "unit_id": "unit-demo-l01",
+      "stage_id": "stage-demo",
+      "text": "Summary of the chain rule step."
+    }
+  ]
 }

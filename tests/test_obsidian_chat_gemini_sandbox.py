@@ -338,7 +338,7 @@ def test_real_agy_seatbelt_read_and_cross_scratch_resume(
     declared = set(reqs1[0]["tools_declared"])  # type: ignore[arg-type]
     assert declared == {"finish", "call_mcp_tool", "list_resources", "read_resource", "manage_task"}
     sys_text = str(reqs1[0]["system_text"])
-    assert "You help Aram study and research a thesis in LearningOS." in sys_text
+    assert "You are Aram's co-teacher, planner, navigator and bookkeeper." in sys_text
     assert "Antigravity" not in sys_text
     all_req_dump = json.dumps(reqs1)
     assert "KIT_REPO_AGENTS_CANARY_8811" not in all_req_dump

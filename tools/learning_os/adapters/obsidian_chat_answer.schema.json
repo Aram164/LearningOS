@@ -15,7 +15,7 @@
             "capability": {
               "type": "string",
               "enum": [
-                "stage.progress.update", "learner.stage-result.append", "stage.note.write",
+                "stage.progress.update", "learner.stage-result.append", "unit.note.append",
                 "research.capture", "note.create",
                 "module.attempt.record", "module.status.update", "module.sitting.update",
                 "program.semester.update", "workspace.next-action.update"

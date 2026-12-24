@@ -259,9 +259,9 @@ def test_yes_after_lapsed_rejected_superseded(mini_repo, tmp_path, monkeypatch, 
                 (0, json.dumps({
                     "answer_markdown": "Newer proposal.",
                     "proposal": {
-                        "capability": "stage.note.write",
+                        "capability": "unit.note.append",
                         "payload_json": json.dumps({
-                            "unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "Replacement note",
+                            "unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "Replacement note",
                         }),
                         "rationale": "Write note instead.",
                     },
