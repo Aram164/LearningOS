@@ -345,3 +345,101 @@ def test_a_terminal_stage_pointer_still_resolves_exactly(repo: Path):
     payload = json.loads(result.stdout)
     assert payload["via"] == "resume pointer"
     assert payload["content"]["stage"]["stage_id"] == "stage-demo"
+
+
+def test_resume_text_with_and_without_pointer_and_exam_dates(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """Package 1.6: resume --text and status mark past vs upcoming registered sittings."""
+    oct_obs = tmp_path / "obs-oct.json"
+    oct_obs.write_text('{"now": "2026-10-01T09:00:00+02:00"}\n', encoding="utf-8")
+    dec_obs = tmp_path / "obs-dec.json"
+    dec_obs.write_text('{"now": "2026-12-23T09:00:00+01:00"}\n', encoding="utf-8")
+
+    # 1. With saved pointer, October: M2/Demo sitting is ahead; pointer says "saved by you".
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(oct_obs))
+    res_oct = run_los(repo, "resume", "--text")
+    assert res_oct.returncode == 0, res_oct.stderr
+    assert "Where you were: Expected value · unit-demo-l01" in res_oct.stdout
+    assert "Step saved by you: Derive expected value (step 1 of 1)." in res_oct.stdout
+    assert "It says which record changed last" not in res_oct.stdout
+    assert "Last questions: none kept." in res_oct.stdout
+    assert "Exams ahead: Demo Module, 9 Oct 2026." in res_oct.stdout
+    assert "Past, no result recorded" not in res_oct.stdout
+    assert "Next: `inspect unit-demo-l01 --text`" in res_oct.stdout
+
+    st_oct = run_los(repo, "status")
+    assert st_oct.returncode == 0, st_oct.stderr
+    assert "exam: 2026-10-09 — Demo Module (Termin 2)\n" in st_oct.stdout
+    assert "past, no result recorded" not in st_oct.stdout
+
+    # 2. December: sitting of 9 Oct is past, no result recorded.
+    monkeypatch.setenv("LOS_OBSERVATIONS", str(dec_obs))
+    res_dec = run_los(repo, "resume", "--text")
+    assert res_dec.returncode == 0, res_dec.stderr
+    assert "Exams ahead: none recorded. Past, no result recorded: Demo Module, 9 Oct 2026." in res_dec.stdout
+
+    st_dec = run_los(repo, "status")
+    assert st_dec.returncode == 0, st_dec.stderr
+    assert "exam: 2026-10-09 — Demo Module (Termin 2), past, no result recorded" in st_dec.stdout
+
+    # 3. Without a saved pointer and without history: nothing recorded.
+    (repo / POINTER).unlink()
+    res_empty = run_los(repo, "resume", "--text")
+    assert res_empty.returncode == 0, res_empty.stderr
+    assert "Where you were: nothing recorded." in res_empty.stdout
+    assert 'Next: `inspect "NAME" --text`' in res_empty.stdout
+
+    # 4. Without a saved pointer, with a historical observation: "Step touched last".
+    _runtime_target(repo)
+    observed = run_los(
+        repo, "observe", "req-demo-l01-demo", "--activity", "exercise", "--result", "partial",
+    )
+    assert observed.returncode == 0, observed.stderr
+    res_hist = run_los(repo, "resume", "--text")
+    assert res_hist.returncode == 0, res_hist.stderr
+    assert "Where you were: Expected value · unit-demo-l01" in res_hist.stdout
+    assert (
+        "Step touched last: Derive expected value (step 1 of 1). "
+        "It says which record changed last, not what he studied."
+    ) in res_hist.stdout
+
+
+@pytest.mark.full_repo
+def test_resume_text_matches_prototype_on_real_repo(tmp_path: Path):
+    """Exact byte parity between `LOS_REPLY=text los resume` and `replies.py . resume`."""
+    import os
+    import subprocess
+    import sys
+
+    repo_root = Path(__file__).resolve().parent.parent
+    proto = next(
+        (
+            p / "outputs" / "2026-12-23-learningos-final-plan" / "prototype" / "replies.py"
+            for p in repo_root.parents
+            if (p / "outputs" / "2026-12-23-learningos-final-plan" / "prototype" / "replies.py").is_file()
+        ),
+        None,
+    )
+    if proto is None:
+        pytest.skip("prototype script outside repository tree")
+    obs = tmp_path / "obs.json"
+    obs.write_text('{"now": "2026-12-23T09:00:00+01:00"}\n', encoding="utf-8")
+    env = dict(os.environ, LOS_OBSERVATIONS=str(obs))
+    expected_proc = subprocess.run(
+        [sys.executable, "-B", str(proto), str(repo_root), "resume"],
+        capture_output=True, text=True, check=True, cwd=repo_root, env=env,
+    )
+    expected = expected_proc.stdout.rsplit("\n\n-- ", 1)[0].strip()
+    got_proc = subprocess.run(
+        [str(repo_root / ".venv/bin/los"), "resume"],
+        capture_output=True, text=True, check=True, cwd=repo_root,
+        env=env | {"LOS_REPLY": "text"},
+    )
+    assert got_proc.stdout.strip() == expected
+    explicit_proc = subprocess.run(
+        [str(repo_root / ".venv/bin/los"), "resume", "--text"],
+        capture_output=True, text=True, check=True, cwd=repo_root, env=env,
+    )
+    assert "Next: `inspect " in explicit_proc.stdout
+    assert " --text`" in explicit_proc.stdout

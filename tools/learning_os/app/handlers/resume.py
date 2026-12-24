@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result
 from learning_os.app.registry import OperationEffects, register
+from learning_os.app.study_replies import resume_text, text_reply_payload
 from learning_os.derive.learning_runtime import (
     RuntimeInputError,
     collect_requirements,
@@ -22,7 +23,12 @@ from learning_os.derive.learning_runtime import (
 )
 from learning_os.derive.projection.common import excerpt as _excerpt
 from learning_os.derive.projection.common import first_para as _first_para
-from learning_os.derive.projection.modules_view import academic_deadlines as _academic_deadlines
+from learning_os.derive.projection.modules_view import (
+    academic_deadlines as _academic_deadlines,
+)
+from learning_os.derive.projection.modules_view import (
+    exam_spine as _exam_spine,
+)
 from learning_os.derive.projection.resume_dossier import ResumeDossierError, build_resume_dossier
 from learning_os.derive.semantics.claim_status import claims_summary, observe_claims_with_audits
 from learning_os.derive.semantics.dossiers import (
@@ -851,11 +857,75 @@ def _human_resume(payload, view) -> str:
     return rendered
 
 
-@register("resume.read", kind="tool", human=_human_resume, effects=OperationEffects.READ)
+def _resume_text_view(
+    repo,
+    *,
+    unit_id: str | None,
+    stage_id: str | None,
+    study_map_id: str | None,
+    how: str,
+    today_iso: str,
+    reply: object,
+    snapshot_id: object,
+    questions: tuple[str, ...] = (),
+) -> dict[str, object]:
+    unit_title: str | None = None
+    step_num: int | None = None
+    step_total = 0
+    step_title: str | None = None
+    if unit_id is not None and unit_id in repo.units:
+        unit = repo.units[unit_id]
+        unit_title = str((unit.data or {}).get("title") or unit_id)
+        study_map = repo.study_maps.get(study_map_id) if study_map_id else None
+        if study_map is None:
+            cur_map_id = (unit.data or {}).get("current_study_map")
+            if isinstance(cur_map_id, str):
+                study_map = repo.study_maps.get(cur_map_id)
+        if study_map is None:
+            study_map = next(
+                (sm for sm in repo.study_maps.values() if sm.unit_id == unit_id),
+                None,
+            )
+        stages = (
+            [s for s in ((study_map.data or {}).get("stages") or []) if isinstance(s, dict)]
+            if study_map is not None
+            else []
+        )
+        step_total = len(stages)
+        for idx, stage in enumerate(stages, 1):
+            if stage.get("id") == stage_id:
+                step_num = idx
+                step_title = str(stage.get("title") or "")
+                break
+    exams = [
+        {
+            "date": date_str,
+            "module_id": mid,
+            "title": str(module.get("title") or mid),
+        }
+        for date_str, mid, module, _att in _exam_spine(repo)
+    ]
+    return {
+        "snapshot_id": snapshot_id,
+        "reply": reply,
+        "today": today_iso,
+        "unit_id": unit_id,
+        "unit_title": unit_title,
+        "how": how,
+        "step_num": step_num,
+        "step_total": step_total,
+        "step_title": step_title,
+        "questions": list(questions),
+        "exams": exams,
+    }
+
+
+@register("resume.read", kind="tool", human=_human_resume, text=resume_text, effects=OperationEffects.READ)
 def resume(ctx: OpContext, req: dict) -> Result:
     """Compile and print the return-to-study screen. Read-only."""
     root = ctx.root
     repo = ctx.repo()
+    is_text = not req.get("study") and req.get("reply") in ("text", "chat") and not req.get("json")
     study_option = None
     if req.get("study"):
         resolved, study_option = _study_option(repo, unit_id=req.get("unit"))
@@ -880,12 +950,45 @@ def resume(ctx: OpContext, req: dict) -> Result:
         resolved = _resolve_stage(repo)
     if resolved[0] is None:
         if isinstance(resolved[1], dict):
+            text_view = None
+            if is_text:
+                recovery = resolved[1].get("recovery") or {}
+                historical = (
+                    recovery.get("historical")
+                    if isinstance(recovery, dict)
+                    else None
+                )
+                hist = historical if isinstance(historical, dict) else {}
+                text_view = _resume_text_view(
+                    repo,
+                    unit_id=hist.get("unit_id"),
+                    stage_id=hist.get("stage_id"),
+                    study_map_id=hist.get("study_map_id"),
+                    how="touched last",
+                    today_iso=observed_today().isoformat(),
+                    reply=req.get("reply"),
+                    snapshot_id=_snapshot(root),
+                )
             # Recovery with selectable choices: the menu is the answer, and
             # it must reach JSON clients in the payload — the human view is
             # presentation-only, so options living there alone would make
             # --json blind to the very choices the screen shows.
             return Result(resolved[1],
-                          human_view={"screen": "recovery-menu"})
+                          human_view={"screen": "recovery-menu"},
+                          text_view=text_view)
+        if is_text:
+            snap = _snapshot(root)
+            text_view = _resume_text_view(
+                repo,
+                unit_id=None,
+                stage_id=None,
+                study_map_id=None,
+                how="touched last",
+                today_iso=observed_today().isoformat(),
+                reply=req.get("reply"),
+                snapshot_id=snap,
+            )
+            return Result(text_reply_payload(snap), text_view=text_view)
         raise WriteRefused(
             resolved[1],
             site=f"{ctx.operation}.no-resumable-stage",
@@ -1001,4 +1104,16 @@ def resume(ctx: OpContext, req: dict) -> Result:
         "stage_progress": stage_progress,
         "untargeted_section": untargeted_section,
     }
-    return Result(output,  human_view=view)
+    text_view = None
+    if is_text:
+        text_view = _resume_text_view(
+            repo,
+            unit_id=unit_id,
+            stage_id=stage_id,
+            study_map_id=study_map_id,
+            how="saved by you" if via == "resume pointer" else "touched last",
+            today_iso=view["today_iso"],
+            reply=req.get("reply"),
+            snapshot_id=_snapshot(root),
+        )
+    return Result(output,  human_view=view, text_view=text_view)

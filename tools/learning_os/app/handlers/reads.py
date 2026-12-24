@@ -43,6 +43,7 @@ from learning_os.derive.semantics.source_use import use_evidence as _use_evidenc
 from learning_os.domain.curriculum.lifecycle import UNIT_STATUSES
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
 from learning_os.domain.suggest import expansion, not_found, with_suggestions
+from learning_os.store import observations
 from learning_os.store.contracts.capability_catalog import load_capability_catalog
 from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
 from learning_os.store.contracts.task_scope import entry_read_verbs, task_reading
@@ -391,12 +392,13 @@ def program_list(ctx: OpContext, req: dict) -> Result:
     return Result(manifest.get("programs", []))
 
 
-def _human_status(payload: dict) -> str:
+def _human_status(payload: dict, view: dict | None = None) -> str:
     """The exact status screen: counts, exam spine, validation, home page."""
     c = payload["counts"]
     adoption = payload["adoption"]
     spine = payload["exam_spine"]
     validation = payload["validation"]
+    today = view.get("today") if isinstance(view, dict) else None
     lines = [
         f"Learning OS v3 · learning_os v{payload['learning_os']} · {payload['root']}",
         f"  notes {c['notes']} · concepts {c['concepts']} · "
@@ -414,7 +416,12 @@ def _human_status(payload: dict) -> str:
     ]
     if spine:
         for e in spine:
-            lines.append(f"  exam: {e['date']} — {e['title']} (Termin {e['termin']})")
+            past = (
+                ", past, no result recorded"
+                if isinstance(today, str) and str(e["date"]) < today
+                else ""
+            )
+            lines.append(f"  exam: {e['date']} — {e['title']} (Termin {e['termin']}){past}")
     else:
         lines.append("  exam: no registered attempt in any module's module.yaml")
     if validation == {"skipped": True}:
@@ -524,6 +531,7 @@ def status(ctx: OpContext, req: dict) -> Result:
             "errors": errors, "warnings": warnings, "ok": errors == 0},
     }
     return Result(payload,
+                  human_view={"today": observations.today().isoformat()},
                   diagnostic_failed=bool(errors))
 
 

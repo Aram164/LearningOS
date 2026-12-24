@@ -6,6 +6,7 @@ access, no clock reads, and no input mutation, verified by ``app/render.py``.
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -583,3 +584,82 @@ def material_span_text(view: dict[str, object]) -> str:
             "and say nothing more about its content.",
         ]
     )
+
+
+SHORT_MODULE_NAMES: dict[str, str] = {
+    "module-hu-aml": "AML",
+    "module-hu-m2-statistik-analysis": "M2",
+}
+_MONTH_ABBR: tuple[str, ...] = (
+    "",
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def _format_day(iso_date: str) -> str:
+    parsed = _dt.date.fromisoformat(iso_date)
+    return f"{parsed.day} {_MONTH_ABBR[parsed.month]} {parsed.year}"
+
+
+def resume_text(view: dict[str, object]) -> str:
+    """Text renderer registered on ``resume.read`` (`resume --text`)."""
+    unit_id = view.get("unit_id")
+    unit_title = view.get("unit_title")
+    if isinstance(unit_id, str) and unit_id and isinstance(unit_title, str):
+        lines = [f"Where you were: {unit_title} · {unit_id}"]
+        step_num = view.get("step_num")
+        step_total = _as_int(view.get("step_total"))
+        step_title = view.get("step_title")
+        how = str(view.get("how") or "touched last")
+        if isinstance(step_num, int) and step_num > 0 and isinstance(step_title, str):
+            note = (
+                ""
+                if how == "saved by you"
+                else " It says which record changed last, not what he studied."
+            )
+            lines.append(f"Step {how}: {step_title} (step {step_num} of {step_total}).{note}")
+    else:
+        lines = ["Where you were: nothing recorded."]
+
+    questions = _str_list(view.get("questions"))
+    lines.append("Last questions: " + ("none kept." if not questions else ""))
+    lines.extend(f"  {q}" for q in questions)
+
+    today_iso = str(view.get("today") or "")
+    ahead: list[str] = []
+    past_open: list[str] = []
+    for exam in _mapping_list(view.get("exams")):
+        date_str = str(exam.get("date") or "")
+        mid = str(exam.get("module_id") or "")
+        if not date_str:
+            continue
+        short_label = SHORT_MODULE_NAMES.get(mid, cut(exam.get("title") or mid, 40))
+        entry = f"{short_label}, {_format_day(date_str)}"
+        if date_str >= today_iso:
+            ahead.append(entry)
+        else:
+            past_open.append(entry)
+    ahead_str = "; ".join(sorted(ahead)) if ahead else "none recorded"
+    past_str = (
+        f" Past, no result recorded: {'; '.join(sorted(past_open))}." if past_open else ""
+    )
+    lines.append(f"Exams ahead: {ahead_str}.{past_str}")
+
+    next_target = (
+        f"inspect {unit_id}" if isinstance(unit_id, str) and unit_id else 'inspect "NAME"'
+    )
+    lines.append(
+        f"Next: `{format_command(next_target, view)}` · all open plans: `bootstrap --compact`"
+    )
+    return "\n".join(lines)
