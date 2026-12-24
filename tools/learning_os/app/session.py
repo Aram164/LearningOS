@@ -1033,3 +1033,75 @@ def repair_replayed_session_ownership(root: Path,
         raise _ReplayRecoveryError(
             f"cannot repair replayed session ownership: {exc}"
         ) from exc
+
+
+def commit_kept_paths(root: Path, paths: list[str], run_id: str) -> str | None:
+    """Commit exactly the kept paths on ``main`` as ``kept: RUN [skip ci]``.
+
+    Decision 15 of Step 3: after a study receipt the chat controller commits
+    the files the receipt names, the receipt and the register files beside it
+    on the live folder's main, leaving any other prepared change alone.  It
+    returns ``None`` on success (or when the paths are already clean) and a
+    short reason string when it did not commit; the controller logs that one
+    line and the next save commits the pending files too.
+    """
+    cleaned: list[str] = []
+    for raw in paths:
+        value = str(raw)
+        if not value or value.startswith("/") or ".." in Path(value).parts:
+            return f"refused unsafe commit path {raw!r}"
+        if value not in cleaned:
+            cleaned.append(value)
+    if not cleaned:
+        return None
+    read_env = clean_git_env(extra={"GIT_OPTIONAL_LOCKS": "0"})
+    try:
+        branch = subprocess.run(
+            ["git", "branch", "--show-current"],
+            cwd=root, capture_output=True, text=True, timeout=30, env=read_env,
+        )
+        if branch.returncode != 0 or branch.stdout.strip() != "main":
+            named = branch.stdout.strip() or "detached or unreadable"
+            return f"not on main ({named})"
+        gitdir_proc = subprocess.run(
+            ["git", "rev-parse", "--git-dir"],
+            cwd=root, capture_output=True, text=True, timeout=30, env=read_env,
+        )
+        if gitdir_proc.returncode != 0:
+            return "cannot find the git directory"
+        gitdir = Path(gitdir_proc.stdout.strip())
+        if not gitdir.is_absolute():
+            gitdir = (root / gitdir).resolve()
+        for marker in (
+            "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+            "rebase-merge", "rebase-apply",
+        ):
+            if (gitdir / marker).exists():
+                return f"{marker} is open"
+        status = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "--", *cleaned],
+            cwd=root, capture_output=True, timeout=30, env=read_env,
+        )
+        if status.returncode != 0:
+            detail = (status.stderr or status.stdout).decode("utf-8", "replace").strip()
+            return f"git status exited {status.returncode}: {detail or 'no output'}"
+        if not status.stdout:
+            return None
+        added = subprocess.run(
+            ["git", "add", "--", *cleaned],
+            cwd=root, capture_output=True, text=True, timeout=60, env=read_env,
+        )
+        if added.returncode != 0:
+            detail = (added.stderr or added.stdout).strip()
+            return f"git add exited {added.returncode}: {detail or 'no output'}"
+        commit = subprocess.run(
+            ["git", "commit", "--only", "-m", f"kept: {run_id} [skip ci]", "--", *cleaned],
+            cwd=root, capture_output=True, text=True, timeout=180,
+            env=clean_git_env(),
+        )
+        if commit.returncode != 0:
+            detail = (commit.stderr or commit.stdout).strip()
+            return f"git commit exited {commit.returncode}: {detail or 'no output'}"
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"git commit could not run: {exc}"

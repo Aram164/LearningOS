@@ -57,7 +57,10 @@ Claude must present the proposed change before applying:
 - changing an existing note's role;
 - adding a concept relation inferred from prose, except through the Atlas
   keeper route (ADR-024 amendment): confined Keeper broker, active delegation,
-  a verified quote, never over a row Aram pinned or authored;
+  a verified quote, never over a row Aram pinned or authored; or through the
+  study agent's `study.save` connection under an active study-agent permission
+  (ADR-031): verified page evidence and loose kinds only, never over a row Aram
+  pinned, authored or rejected;
 - adding or materially changing a contextual source evaluation;
 - merging duplicate concept identities;
 - renaming a concept ID;
@@ -80,6 +83,9 @@ Claude must not perform these without explicit approval:
 - changing architectural invariants, schemas, or entity types;
 - deleting original handwritten material;
 - declaring user mastery or understanding;
+- saving explanations, exercises and connections by the study chat agent while
+  `system/contracts/delegations/study-agent.yaml` is active (ADR-031); taking
+  back and rejection follow Aram's own words;
 - discarding migration content as obsolete;
 - rewriting Git history;
 - replacing originals before migration validation passes.

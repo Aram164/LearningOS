@@ -106,6 +106,7 @@ from learning_os.adapters.obsidian_chat_evidence import (
     TurnEvidence,
 )
 from learning_os.adapters.obsidian_chat_proposals import (
+    announce_recovered_study,
     cleanup_proposal_artifacts,
     decode_answer,
     finish_answer,
@@ -2023,9 +2024,16 @@ def handle_chat(
                 return 0
             reconciled_note = ""
             if reconciled:
+                lang = language(request.user_message)
+                other_reconciled = []
+                for item in reconciled:
+                    if item.capability in {"study.save", "study.take-back"}:
+                        announce_recovered_study(root, state_dir, item, lang)
+                    else:
+                        other_reconciled.append(item)
                 summary = "; ".join(
                     f"{item.capability} ({receipt_label(item)})"
-                    for item in reconciled if item.receipt
+                    for item in other_reconciled if item.receipt
                 )
                 if summary:
                     print(f"Applied the change you approved earlier: {summary}", flush=True)

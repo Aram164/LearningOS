@@ -664,9 +664,18 @@ def tree_diff(before: TreeState, after: TreeState) -> set[str]:
 
 def run_core(
     root: Path, tool: str, args: list[str], *, timeout: int = 60,
+    study_ingress: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     if tool not in {"los.py", "seal_envelope.py"}:
         raise ValueError("unrecognized chat controller tool")
+    if study_ingress:
+        from learning_os.adapters.study_broker import run_study_chat_tool
+
+        if tool == "seal_envelope.py":
+            return run_study_chat_tool(root, "seal", list(args), timeout=timeout)
+        if not args or args[0] != "capability":
+            raise ValueError("the study chat ingress submits through capability only")
+        return run_study_chat_tool(root, "capability", list(args), timeout=timeout)
     python = root / ".venv/bin/python"
     script = Path(__file__).resolve().parents[2] / path_segment(tool)
     cmd = [str(python) if python.is_file() else sys.executable, "-B", str(script),
@@ -691,6 +700,7 @@ def gateway_result(
     get_snapshot: Callable[[Path], TreeState] = snapshot_tree,
     get_receipts: Callable[[Path], tuple[set[str], dict[str, tuple[str | None, str]]]] = receipt_index,
     get_unreceipted: Callable[[Path, set[str], set[str]], set[str]] = unreceipted_changes,
+    study_ingress: bool = False,
 ) -> tuple[int, dict[str, object]]:
     if sandbox_markers_present(dict(os.environ)):
         raise ChatRefusal("The chat controller must run outside the model sandbox.")
@@ -698,7 +708,7 @@ def gateway_result(
     receipts_before, _ = get_receipts(root)
     result: dict[str, object] = {}
     try:
-        process = run_core(root, tool, args, timeout=timeout)
+        process = run_core(root, tool, args, timeout=timeout, study_ingress=study_ingress)
         try:
             data = loads_strict(process.stdout)
         except (ValueError, RecursionError):

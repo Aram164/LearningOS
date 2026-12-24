@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 74
-schema_fingerprint: sha256:69e3a1083402271a8b09c4e0f955ced9fc97b69cbb1d63d5b7d4e4ae41948c3f
+contract_version: 75
+schema_fingerprint: sha256:9a7fa05a2c3948a8d793d6bc68496700161e588adb45d58dc0d80b080dbce480
 record_schemas: 43
 history:
 - version: 1
@@ -532,3 +532,10 @@ history:
     valid without migration'
   migration: null
   fixture: tests/fixtures/formats/v74/
+- version: 75
+  adopted: '2026-12-24'
+  note: 'Study saving (ADR-031): receipt metadata gains optional run (id and item
+    ids with fingerprints), created_ids and updated_ids; ingest value study-chat with
+    its delegation digest; additive, existing receipts remain valid'
+  migration: null
+  fixture: tests/fixtures/formats/v75/

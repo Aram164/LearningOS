@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "learningos/study-kept-v1",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "runs",
+    "total_runs",
+    "older_count",
+    "older_before",
+    "paragraph",
+    "next"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "type": "string"
+    },
+    "total_runs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "older_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "older_before": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "paragraph": {
+      "type": "string"
+    },
+    "next": {
+      "type": "string"
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run_id",
+          "committed_at",
+          "items",
+          "stays",
+          "taken_back_on"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "committed_at": {
+            "type": "string"
+          },
+          "taken_back_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  }
+}

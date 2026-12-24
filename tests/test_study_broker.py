@@ -2255,7 +2255,7 @@ def test_strict_json_refuses_duplicate_keys_and_non_finite_numbers() -> None:
     assert issubclass(StrictJSONError, ValueError)
 
 
-@pytest.mark.parametrize("module", ["research_ingress", "keeper_ingress"])
+@pytest.mark.parametrize("module", ["research_ingress", "keeper_ingress", "study_ingress"])
 def test_ingress_refuses_duplicate_key_requests(module: str) -> None:
     """#123: broker ingress decodes its request strictly (identity, type keys)."""
     tools = Path(__file__).resolve().parents[1] / "tools"

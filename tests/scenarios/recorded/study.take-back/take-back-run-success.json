@@ -1,0 +1,366 @@
+{
+  "steps": [
+    {
+      "canonical_changed": {
+        "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd"
+      },
+      "exit": 0,
+      "idempotency_changed": {
+        "after": {
+          "entries": {
+            "KEY2": {
+              "capability": "study.save",
+              "channel": "codex",
+              "intent_sha256": "INTENT1",
+              "receipt_path": "operations/transactions/TX1.yaml",
+              "request_id": "KEY1",
+              "revisions": {
+                "note-expected-value-why-expectation-sums": 1,
+                "study-request:KEY2": 1
+              },
+              "snapshot_after": "SNAP1",
+              "snapshot_before": "<FIXTURE_SNAPSHOT>",
+              "transaction_id": "TX1"
+            }
+          },
+          "schema_version": 1,
+          "type": "transaction-idempotency-ledger"
+        },
+        "before": null
+      },
+      "operation": "study.save",
+      "outcome": "ok",
+      "receipts": [
+        {
+          "artifact_revisions": {
+            "note-expected-value-why-expectation-sums": {
+              "after": 1,
+              "before": 0
+            },
+            "study-request:KEY2": {
+              "after": 1,
+              "before": 0
+            }
+          },
+          "authority": {
+            "capability_contract_version": 2,
+            "enforced": true,
+            "grants": [
+              {
+                "capability": "study.save",
+                "declared_writes": [
+                  "knowledge/notes/**",
+                  "knowledge/concept-relations.yaml",
+                  "knowledge/concept-relations/**"
+                ]
+              }
+            ]
+          },
+          "capability": "study.save",
+          "committed_at": "2026-10-01T09:00:00+02:00",
+          "expected_revisions": {
+            "note-expected-value-why-expectation-sums": 0,
+            "study-request:KEY2": 0
+          },
+          "id": "TX1",
+          "metadata": {
+            "created_ids": [
+              "note-expected-value-why-expectation-sums"
+            ],
+            "data_roots_sha256": "sha256:bd03bc55b6b4c186b0e37b91eebb43fd5ff0222b00cb2bb08e9d0953647432bc",
+            "fingerprint_definition": 2,
+            "run": {
+              "id": "run-20261001-1a2b3c4d",
+              "items": [
+                {
+                  "id": "note-expected-value-why-expectation-sums",
+                  "sha256": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd"
+                }
+              ]
+            }
+          },
+          "request": {
+            "approval": {
+              "kind": "operator-approval",
+              "subject_sha256": "INTENT1"
+            },
+            "channel": "codex",
+            "idempotency_key": "KEY2",
+            "intent_sha256": "INTENT1",
+            "request_id": "KEY1"
+          },
+          "schema_version": 2,
+          "snapshot_after": "SNAP1",
+          "snapshot_before": "<FIXTURE_SNAPSHOT>",
+          "status": "committed",
+          "type": "transaction-receipt",
+          "writes": [
+            {
+              "created": true,
+              "path": "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md",
+              "sha256_after": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd",
+              "sha256_before": null
+            }
+          ]
+        }
+      ],
+      "revisions_changed": {
+        "after": {
+          "revisions": {
+            "note-expected-value-why-expectation-sums": 1,
+            "study-request:KEY2": 1,
+            "unit-demo-l01": 3
+          },
+          "schema_version": 1,
+          "type": "artifact-revision-ledger"
+        },
+        "before": {
+          "revisions": {
+            "unit-demo-l01": 3
+          },
+          "schema_version": 1,
+          "type": "artifact-revision-ledger"
+        }
+      },
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"study.save\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-1a2b3c4d\",\"created_ids\":[\"note-expected-value-why-expectation-sums\"],\"updated_ids\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\",\"type\":\"explanation\",\"concepts\":[\"concept-expected-value\",\"concept-variance\"],\"path\":\"knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md\"}],\"connections\":[],\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"note-expected-value-why-expectation-sums\":1,\"study-request:KEY2\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+      "stdout_json": {
+        "capability": "study.save",
+        "error": null,
+        "idempotency_key": "KEY2",
+        "ok": true,
+        "receipt_path": "operations/transactions/TX1.yaml",
+        "replayed": false,
+        "request_id": "KEY1",
+        "result": {
+          "artifact_revisions": {
+            "note-expected-value-why-expectation-sums": 1,
+            "study-request:KEY2": 1
+          },
+          "connections": [],
+          "created_ids": [
+            "note-expected-value-why-expectation-sums"
+          ],
+          "notes": [
+            {
+              "concepts": [
+                "concept-expected-value",
+                "concept-variance"
+              ],
+              "id": "note-expected-value-why-expectation-sums",
+              "path": "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md",
+              "title": "Why expectation sums",
+              "type": "explanation"
+            }
+          ],
+          "ok": true,
+          "receipt_path": "operations/transactions/TX1.yaml",
+          "replayed": false,
+          "run_id": "run-20261001-1a2b3c4d",
+          "snapshot_after": "SNAP1",
+          "transaction_id": "TX1",
+          "updated_ids": []
+        },
+        "schema_version": 2,
+        "snapshot_after": "SNAP1",
+        "transaction_id": "TX1"
+      },
+      "step": 0,
+      "transport": "gateway"
+    },
+    {
+      "canonical_changed": {
+        "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md": "f94e2f15e30ddc7038e48c24ca23468741c06e827b501a0789e11f8a0a00b2ed"
+      },
+      "exit": 0,
+      "idempotency_changed": {
+        "after": {
+          "entries": {
+            "KEY2": {
+              "capability": "study.save",
+              "channel": "codex",
+              "intent_sha256": "INTENT1",
+              "receipt_path": "operations/transactions/TX1.yaml",
+              "request_id": "KEY1",
+              "revisions": {
+                "note-expected-value-why-expectation-sums": 1,
+                "study-request:KEY2": 1
+              },
+              "snapshot_after": "SNAP1",
+              "snapshot_before": "<FIXTURE_SNAPSHOT>",
+              "transaction_id": "TX1"
+            },
+            "KEY4": {
+              "capability": "study.take-back",
+              "channel": "codex",
+              "intent_sha256": "INTENT2",
+              "receipt_path": "operations/transactions/TX2.yaml",
+              "request_id": "KEY3",
+              "revisions": {
+                "study-request:KEY4": 1
+              },
+              "snapshot_after": "SNAP2",
+              "snapshot_before": "SNAP1",
+              "transaction_id": "TX2"
+            }
+          },
+          "schema_version": 1,
+          "type": "transaction-idempotency-ledger"
+        },
+        "before": {
+          "entries": {
+            "KEY2": {
+              "capability": "study.save",
+              "channel": "codex",
+              "intent_sha256": "INTENT1",
+              "receipt_path": "operations/transactions/TX1.yaml",
+              "request_id": "KEY1",
+              "revisions": {
+                "note-expected-value-why-expectation-sums": 1,
+                "study-request:KEY2": 1
+              },
+              "snapshot_after": "SNAP1",
+              "snapshot_before": "<FIXTURE_SNAPSHOT>",
+              "transaction_id": "TX1"
+            }
+          },
+          "schema_version": 1,
+          "type": "transaction-idempotency-ledger"
+        }
+      },
+      "operation": "study.take-back",
+      "outcome": "ok",
+      "receipts": [
+        {
+          "artifact_revisions": {
+            "study-request:KEY4": {
+              "after": 1,
+              "before": 0
+            }
+          },
+          "authority": {
+            "capability_contract_version": 2,
+            "enforced": true,
+            "grants": [
+              {
+                "capability": "study.take-back",
+                "declared_writes": [
+                  "knowledge/notes/**",
+                  "knowledge/concept-relations.yaml",
+                  "knowledge/concept-relations/**"
+                ]
+              }
+            ]
+          },
+          "capability": "study.take-back",
+          "committed_at": "2026-10-01T09:00:00+02:00",
+          "expected_revisions": {
+            "study-request:KEY4": 0
+          },
+          "id": "TX2",
+          "metadata": {
+            "created_ids": [],
+            "data_roots_sha256": "sha256:5bb1cafedc8ae60be5d0ba62a4867de1c6d38212b13bab778646d9483c02c1ed",
+            "fingerprint_definition": 2,
+            "run": {
+              "id": "run-20261001-2b3c4d5e",
+              "items": [
+                {
+                  "id": "note-expected-value-why-expectation-sums",
+                  "sha256": "f94e2f15e30ddc7038e48c24ca23468741c06e827b501a0789e11f8a0a00b2ed"
+                }
+              ]
+            },
+            "updated_ids": [
+              "note-expected-value-why-expectation-sums"
+            ]
+          },
+          "request": {
+            "approval": {
+              "kind": "operator-approval",
+              "subject_sha256": "INTENT2"
+            },
+            "channel": "codex",
+            "idempotency_key": "KEY4",
+            "intent_sha256": "INTENT2",
+            "request_id": "KEY3"
+          },
+          "schema_version": 2,
+          "snapshot_after": "SNAP2",
+          "snapshot_before": "SNAP1",
+          "status": "committed",
+          "type": "transaction-receipt",
+          "writes": [
+            {
+              "created": false,
+              "path": "knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md",
+              "sha256_after": "f94e2f15e30ddc7038e48c24ca23468741c06e827b501a0789e11f8a0a00b2ed",
+              "sha256_before": "153580e8b23c1d30893d45e57e30acf69c8b2d64aeb51349e89411bab5aee0fd"
+            }
+          ]
+        }
+      ],
+      "revisions_changed": {
+        "after": {
+          "revisions": {
+            "note-expected-value-why-expectation-sums": 1,
+            "study-request:KEY2": 1,
+            "study-request:KEY4": 1,
+            "unit-demo-l01": 3
+          },
+          "schema_version": 1,
+          "type": "artifact-revision-ledger"
+        },
+        "before": {
+          "revisions": {
+            "note-expected-value-why-expectation-sums": 1,
+            "study-request:KEY2": 1,
+            "unit-demo-l01": 3
+          },
+          "schema_version": 1,
+          "type": "artifact-revision-ledger"
+        }
+      },
+      "session_ledger_changed": null,
+      "stderr": "",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY3\",\"idempotency_key\":\"KEY4\",\"capability\":\"study.take-back\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"snapshot_after\":\"SNAP2\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-2b3c4d5e\",\"action\":\"take-back\",\"changed_ids\":[\"note-expected-value-why-expectation-sums\"],\"stays\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\"}],\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"artifact_revisions\":{\"study-request:KEY4\":1},\"snapshot_after\":\"SNAP2\",\"replayed\":false},\"error\":null}\n",
+      "stdout_json": {
+        "capability": "study.take-back",
+        "error": null,
+        "idempotency_key": "KEY4",
+        "ok": true,
+        "receipt_path": "operations/transactions/TX2.yaml",
+        "replayed": false,
+        "request_id": "KEY3",
+        "result": {
+          "action": "take-back",
+          "artifact_revisions": {
+            "study-request:KEY4": 1
+          },
+          "changed_ids": [
+            "note-expected-value-why-expectation-sums"
+          ],
+          "notes": [
+            {
+              "id": "note-expected-value-why-expectation-sums",
+              "title": "Why expectation sums"
+            }
+          ],
+          "ok": true,
+          "receipt_path": "operations/transactions/TX2.yaml",
+          "replayed": false,
+          "run_id": "run-20261001-2b3c4d5e",
+          "snapshot_after": "SNAP2",
+          "stays": [],
+          "transaction_id": "TX2"
+        },
+        "schema_version": 2,
+        "snapshot_after": "SNAP2",
+        "transaction_id": "TX2"
+      },
+      "step": 1,
+      "transport": "gateway"
+    }
+  ]
+}

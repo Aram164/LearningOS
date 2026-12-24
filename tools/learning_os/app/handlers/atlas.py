@@ -584,6 +584,14 @@ def concept_relations_change(ctx: OpContext, req: dict) -> Result:
                 "expected exact add, replace, or remove operation",
                 site="concept.relations.change.inexact-operation",
             )
+        operation = copy.deepcopy(operation)
+        candidate_new = operation.get("new")
+        if (isinstance(candidate_new, dict)
+                and candidate_new.get("status") == "vetoed"
+                and ("status_reason" not in candidate_new
+                     or (isinstance(candidate_new.get("status_reason"), str)
+                         and not candidate_new["status_reason"].strip()))):
+            operation["new"] = {**candidate_new, "status_reason": "rejected by Aram"}
         for key in ("old", "new"):
             if key in operation:
                 try:
@@ -596,7 +604,7 @@ def concept_relations_change(ctx: OpContext, req: dict) -> Result:
         if "new" in operation:
             _check_evidence(operation["new"])
             new_row = operation["new"]
-            if new_row.get("status") in ("retracted", "vetoed"):
+            if new_row.get("status") == "retracted":
                 reason = str(new_row.get("status_reason", ""))
                 if not reason.strip() or len(reason.strip()) > 400:
                     raise WriteRefused(
@@ -673,6 +681,30 @@ def concept_relations_change(ctx: OpContext, req: dict) -> Result:
               for path in changed}
     # Existing validator rejects duplicates, unknown endpoints/sources and prerequisite cycles.
     expected_revisions = _expected_revisions()
+    def relation_name(row: object) -> str | None:
+        if not isinstance(row, dict):
+            return None
+        if not all(isinstance(row.get(key), str) and row.get(key)
+                   for key in ("from", "type", "to")):
+            return None
+        return f"{row['from']}.{row['type']}.{row['to']}"
+    touched = sorted({
+        name for operation in operations
+        if isinstance(operation, dict)
+        for key in ("old", "new")
+        if (name := relation_name(operation.get(key))) is not None
+    })
+    created = sorted({
+        name for operation in operations
+        if isinstance(operation, dict) and operation.get("action") == "add"
+        and (name := relation_name(operation.get("new"))) is not None
+    })
+    metadata = dict(metadata or {})
+    if created:
+        metadata["created_ids"] = created
+    if touched:
+        metadata["updated_ids"] = touched
+    metadata = metadata or None
     return Result(
         {"ok": True, "operation_count": len(operations)},
         proposal=TransactionProposal(

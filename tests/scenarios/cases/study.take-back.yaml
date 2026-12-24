@@ -1,0 +1,41 @@
+operation: study.take-back
+fixture: rich_world
+observations: {now: "2026-10-01T09:00:00+02:00", git: {head: null, head_time: null, dates: {}, timestamps: {}}}
+cases:
+  - id: take-back-run-success
+    kind: sequence
+    steps:
+      - transport: gateway
+        operation: study.save
+        channel: codex
+        request:
+          run: run-20261001-1a2b3c4d
+          items:
+            - type: explanation
+              about: Expected value
+              also: [Variance]
+              kind: intuition
+              title: Why expectation sums
+              shows: why expectation weights outcomes by probability.
+              needs: the definition of expectation.
+              leaves_out: the proof for infinite support.
+              text: A short explanation in our own words.
+              pages: ["61b4d4e33f92:1"]
+              also_used: []
+        artifact_ids: [study-request:scenario-study.save-take-back-run-success-s0, note-expected-value-why-expectation-sums]
+      - transport: gateway
+        channel: codex
+        request: {run: run-20261001-1a2b3c4d, run_id: run-20261001-2b3c4d5e}
+  - id: no-target-refused
+    kind: refusal
+    transport: gateway
+    channel: codex
+    request: {}
+    artifact_ids: []
+    expect: {site: study.take-back.bad-target}
+  - id: direct-cli-refused
+    kind: refusal
+    transport: cli
+    argv: [study-take-back]
+    expect: {site: study.take-back.bad-target}
+untriggered: []

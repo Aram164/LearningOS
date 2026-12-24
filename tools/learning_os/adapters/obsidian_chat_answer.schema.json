@@ -18,7 +18,8 @@
                 "stage.progress.update", "learner.stage-result.append", "unit.note.append",
                 "research.capture", "note.create",
                 "module.attempt.record", "module.status.update", "module.sitting.update",
-                "program.semester.update", "workspace.next-action.update"
+                "program.semester.update", "workspace.next-action.update",
+                "study.save", "study.take-back", "unit.plan.revise"
               ]
             },
             "payload_json": {"type": "string", "maxLength": 65536},

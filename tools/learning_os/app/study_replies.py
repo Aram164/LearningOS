@@ -545,6 +545,20 @@ def material_span_text(view: dict[str, object]) -> str:
     route_raw = view.get("route")
     route = route_raw if isinstance(route_raw, Mapping) else None
     prefix_lines: list[str] = []
+    replaced = view.get("replaced")
+    if isinstance(replaced, Mapping):
+        date_iso = str(replaced.get("date") or "")
+        date_text = _format_day(date_iso) if date_iso else ""
+        kind = str(replaced.get("kind") or "plain")
+        key = (
+            "file-replaced-found" if kind == "found"
+            else "file-replaced-lost" if kind == "lost"
+            else "file-replaced"
+        )
+        prefix_lines.append(render_line(
+            "en", key, date=date_text,
+            n=replaced.get("page") if replaced.get("page") is not None else "",
+        ))
     if route is not None:
         prefix_lines.extend(
             [
@@ -715,6 +729,29 @@ LINES: dict[str, dict[str, str]] = {
             "The chat add-on was updated in Obsidian and has lost its LearningOS part. "
             'Say in a work session: "Put the chat add-on back."'
         ),
+        "saved": "Saved: {title} · {topics} · {place}.",
+        "saved-link": "Saved: {A} {phrase} {B}, because {reason} ({place}).",
+        "saved-guess": "Noted as your guess: {A} and {B}.",
+        "saved-task": "Saved: exercise {title} · {topics}.",
+        "already": "Already kept: {title} ({date}).",
+        "not-saved": "Not saved: {reason}",
+        "taken-back": 'Taken back: {titles}. "Bring it back" undoes this.',
+        "thrown-out": "Thrown out: {title}. No agent keeps it again unless you ask.",
+        "ask-code": "{preview} Answer `yes {CODE}` to do it.",
+        "switched-off": (
+            "Keeping without asking is switched off. This would be saved: {preview}"
+        ),
+        "expired": (
+            "Keeping without asking ended on {date}. This would be saved: {preview}"
+        ),
+        "file-replaced": "This file was replaced on {date}; the page may have moved.",
+        "file-replaced-found": (
+            "This file was replaced on {date}; the same words now stand on pdf p. {n}."
+        ),
+        "file-replaced-lost": (
+            "This file was replaced on {date}; the words this rested on were not found in it."
+        ),
+        "restored-after-crash": "Kept from your last message: {titles}.",
     },
     "de": {
         "no-page": "In dieser Antwort steht keine Seite aus deinem Material.",
@@ -730,6 +767,23 @@ LINES: dict[str, dict[str, str]] = {
             "Die Chat-Erweiterung wurde in Obsidian aktualisiert und hat ihren LearningOS-Teil "
             "verloren. Sag in einer Arbeitssitzung: „Stell die Chat-Erweiterung wieder her.“"
         ),
+        "saved": "Gespeichert: {title} · {topics} · {place}.",
+        "saved-link": "Gespeichert: {A} {phrase} {B}, weil {reason} ({place}).",
+        "saved-guess": "Als deine Vermutung notiert: {A} und {B}.",
+        "saved-task": "Gespeichert: Aufgabe {title} · {topics}.",
+        "already": "Schon aufgehoben: {title} ({date}).",
+        "not-saved": "Nicht gespeichert: {reason}",
+        "taken-back": "Zurückgenommen: {titles}. „Hol es zurück“ macht das rückgängig.",
+        "thrown-out": "Verworfen: {title}. Kein Agent hebt es wieder auf, außer du willst es.",
+        "ask-code": "{preview} Antworte `yes {CODE}`, dann geschieht es.",
+        "switched-off": (
+            "Speichern ohne Nachfrage ist abgeschaltet. Das würde gespeichert: {preview}"
+        ),
+        "expired": "Das Speichern ohne Nachfrage ist am {date} abgelaufen. Das würde gespeichert: {preview}",
+        "file-replaced": "Diese Datei wurde am {date} ersetzt; die Seite kann sich verschoben haben.",
+        "file-replaced-found": "Diese Datei wurde am {date} ersetzt; dieselben Worte stehen jetzt auf pdf S. {n}.",
+        "file-replaced-lost": "Diese Datei wurde am {date} ersetzt; die Worte, auf denen das beruhte, stehen nicht mehr darin.",
+        "restored-after-crash": "Aus deiner letzten Nachricht aufgehoben: {titles}.",
     },
 }
 

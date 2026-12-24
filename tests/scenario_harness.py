@@ -858,10 +858,20 @@ def _is_json_object_action(action) -> bool:
     return action.type is json_object
 
 
+def _is_json_array_action(action) -> bool:
+    """Whether the action converts with the shared ``json_array`` callable."""
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+    try:
+        from learning_os.store.contracts.payloads import json_array
+    finally:
+        del sys.path[0]
+    return action.type is json_array
+
+
 def _scalar_text(action, value) -> str:
     """One value as one argv word: a JSON string only for ``json_object``."""
     if isinstance(value, (dict, list)):
-        if _is_json_object_action(action):
+        if _is_json_object_action(action) or (isinstance(value, list) and _is_json_array_action(action)):
             return json.dumps(value, sort_keys=True)
         return str(value)
     return str(value)
@@ -879,7 +889,7 @@ def _render_positional(action, value) -> list[str]:
     if isinstance(value, bool):
         return [str(value)]
     if isinstance(value, (dict, list)):
-        if _is_json_object_action(action):
+        if _is_json_object_action(action) or (isinstance(value, list) and _is_json_array_action(action)):
             return [json.dumps(value, sort_keys=True)]
         return [str(value)]
     return [str(value)]

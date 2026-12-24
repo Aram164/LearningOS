@@ -14,9 +14,12 @@ GATEWAY_SCHEMA_VERSION = 2
 INGRESS_CLI = "cli"
 INGRESS_UI = "ui-ingress"
 INGRESS_KEEPER = "keeper-broker"
+INGRESS_STUDY_CHAT = "study-chat"
 INGRESS_RESEARCH_BROKER = "research-broker"
 KEEPER_CAPABILITY = "concept.relations.change"
 KEEPER_CHANNEL = "system-task"
+STUDY_CHANNEL = "codex"
+STUDY_CAPABILITIES = frozenset({"study.save", "study.take-back"})
 GATEWAY_CHANNELS = frozenset({"ui", "codex", "operator", "system-task"})
 APPROVAL_KINDS = frozenset({
     "direct-user-gesture",
@@ -33,6 +36,8 @@ APPROVAL_KINDS = frozenset({
 REQUEST_SCOPED_ARTIFACT_PREFIXES: Mapping[str, str] = {
     "capture.create": "capture-request",
     "garden.seed.create": "garden-request",
+    "study.save": "study-request",
+    "study.take-back": "study-request",
 }
 
 def request_artifact_id(capability: str, idempotency_key: str) -> str:

@@ -907,9 +907,10 @@ PREDICATES: Mapping[str, Predicate] = {
     "RelationMayApply": _predicate(
         "RelationMayApply", relation_may_apply,
         ("relation_type", "from_id", "to_id", "inferred"),
-        "ADR-015; OPERATOR.md rule 2",
+        "ADR-015; OPERATOR.md rule 2; ADR-031",
         "Relations use the closed vocabulary over canonical ids; nothing "
-        "inferred lands without review.",
+        "inferred lands without review, except a study-chat connection under "
+        "an active study-agent permission.",
     ),
     "DossierFresh": _predicate(
         "DossierFresh", dossier_fresh,

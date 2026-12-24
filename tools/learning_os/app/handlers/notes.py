@@ -856,6 +856,10 @@ def _metadata_matches(root: Path, req, snapshot: str) -> tuple[list[dict], list[
     for rec in rows:
         if req["type"] and rec.get("type") != req["type"]:
             continue
+        if rec.get("type") == "note" and rec.get("state") == "deprecated":
+            continue
+        if rec.get("type") == "concept" and rec.get("deprecated") is True:
+            continue
         hay = "\n".join(flatten_search_values(rec)).lower()
         found = [word in hay for word in words]
         for index, hit in enumerate(found):
@@ -1159,7 +1163,13 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
         ]
         if note_failures:
             raise WriteRefused(unreadable_refusal(root, note_failures, "search"))
-        ordered = sorted(repo.notes.values(), key=lambda row: row.id)
+        ordered = sorted(
+            (
+                row for row in repo.notes.values()
+                if row.meta.get("state") != "deprecated"
+            ),
+            key=lambda row: row.id,
+        )
         actual_bytes = {}
         try:
             matches = _indexed_content_search(root, ordered, terms, raw_terms, actual_bytes=actual_bytes)

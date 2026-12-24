@@ -31,6 +31,28 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
     },
+    "runItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256"],
+      "properties": {
+        "id": {"$ref": "#/$defs/safeArtifactId"},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "items"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^run-[0-9]{8}-[0-9a-f]{8}$"},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/runItem"}
+        }
+      }
+    },
     "safeRelativeArtifactPath": {
       "type": "string",
       "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*//)[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$"
@@ -67,12 +89,28 @@
               "minimum": 1
             },
             "ingress": {
-              "description": "The gateway entry point that admitted this write (data contract 70; 2B). Written only on ui and system-task receipts: ui-ingress is the LearningOS app's own entry, keeper-broker the Atlas Keeper's broker-internal entry. Absent on operator and codex receipts and on every receipt before contract 70.",
-              "enum": ["ui-ingress", "keeper-broker"]
+              "description": "The gateway entry point that admitted this write (data contract 70; 2B; ADR-031). Written only on ui, system-task and study-chat receipts: ui-ingress is the LearningOS app's own entry, keeper-broker the Atlas Keeper's broker-internal entry, study-chat the study agent's broker-internal entry. Absent on operator and codex receipts and on every receipt before contract 70.",
+              "enum": ["ui-ingress", "keeper-broker", "study-chat"]
             },
             "delegation_sha256": {
-              "description": "SHA-256 of the exact Atlas Keeper delegation bytes admitted for this write (data contract 70; ADR-024, CL-31). Written on every system-task concept.relations.change receipt from contract 70 on; older Keeper receipts carry none and can be matched to a committed delegation by time only.",
+              "description": "SHA-256 of the exact delegation bytes admitted for this write (data contract 70; ADR-024, CL-31; ADR-031): the Atlas Keeper delegation for system-task concept.relations.change receipts, or the study-agent permission for study-chat receipts. Older Keeper receipts carry none and can be matched to a committed delegation by time only.",
               "$ref": "#/$defs/dataRootsDigest"
+            },
+            "run": {
+              "description": "The study run this receipt belongs to (ADR-031): its id and the stable item identities with their row or file fingerprints at commit time. Written by study.save and study.take-back receipts.",
+              "$ref": "#/$defs/run"
+            },
+            "created_ids": {
+              "description": "Stable identities created by this write. Written on study-chat receipts and AI delivery apply receipts.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/safeArtifactId"}
+            },
+            "updated_ids": {
+              "description": "Stable identities changed by this write. Written on study-chat receipts, concept.relations.change receipts and AI delivery apply receipts.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/safeArtifactId"}
             }
           }
         },
@@ -223,6 +261,21 @@
               "request": {
                 "properties": {
                   "channel": {"const": "system-task"},
+                  "approval": {"properties": {"kind": {"const": "operator-approval"}}}
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "capability": {"enum": ["study.save", "study.take-back"]},
+              "metadata": {
+                "required": ["ingress", "delegation_sha256"],
+                "properties": {"ingress": {"const": "study-chat"}}
+              },
+              "request": {
+                "properties": {
+                  "channel": {"const": "codex"},
                   "approval": {"properties": {"kind": {"const": "operator-approval"}}}
                 }
               }

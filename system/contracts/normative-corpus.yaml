@@ -1524,6 +1524,21 @@ documents:
       un-rebuilt.
     amends: []
 
+  - path: system/adr/ADR-031-study-agent-saving-and-taking-back-2026-12-24.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      Study saving has its own ingress (study-chat) and permission file
+      (study-agent.yaml, suspended until proven), admits only study.save and
+      study.take-back, stamps the delegation digest into study-chat receipts,
+      and records the run identity and item fingerprints in receipt metadata;
+      same-user handshake forging stays the known trusted-host limit of ADR-024.
+    amends: []
+
   - path: system/adr/ADR-032-only-requires-means-must-know-first-2026-12-24.md
     audience: both
     applies_to: []

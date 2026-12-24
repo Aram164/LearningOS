@@ -17,6 +17,7 @@ from learning_os.domain.failures import WriteRefused
 from learning_os.store import observations
 from learning_os.store.contracts.capability_catalog import CapabilityDefinition
 from learning_os.store.contracts.gateway import (
+    INGRESS_CLI,
     GatewayRequestContext,
     current_gateway_request,
     intent_sha256,
@@ -387,4 +388,5 @@ def preview_request_context(
         approval_kind=approval_kind,
         approval_subject_sha256=zero,
         expected_snapshot=expected_snapshot,
+        ingress=INGRESS_CLI,
     )

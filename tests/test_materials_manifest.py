@@ -735,3 +735,289 @@ def test_report_summary_agrees_with_the_exit_code(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code != 0
     assert "FAIL" in out
+
+
+# ------------------------------------------------------- earlier fingerprints (3.5)
+
+
+def _write_short_pdf(path: Path, texts: list[str], size: int = 9) -> None:
+    """A small-font minimal PDF whose full page lines survive pdftotext."""
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
+    kids = " ".join(f"{3 + i * 3} 0 R" for i in range(len(texts)))
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(texts)} >>".encode())
+    for index, text in enumerate(texts):
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Contents {4 + index * 3} 0 R "
+            f"/Resources << /Font << /F1 {5 + index * 3} 0 R >> >> >>".encode()
+        )
+        stream = f"BT /F1 {size} Tf 40 740 Td ({text}) Tj ET".encode()
+        objects.append(
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n"
+            + stream + b"\nendstream"
+        )
+        objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets[1:]:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF".encode()
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(out))
+
+
+def _sync_manifest(root: Path, captured: str, key: str):
+    from gateway_helpers import approved_v2_call
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    raw = pdf.read_bytes()
+    import hashlib
+
+    digest = hashlib.sha256(raw).hexdigest()
+    record = {
+        "schema_version": 1,
+        "captured": captured,
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {
+            "source-demo-book/lecture-01.pdf": {
+                "size": len(raw), "sha256": digest,
+            },
+        },
+    }
+    result = approved_v2_call(
+        root, capability="materials.manifest.sync",
+        payload={"record": record},
+        artifact_ids=["file:records/materials-manifest.yaml"],
+        idempotency_key=key,
+    )
+    return result, digest, render_manifest
+
+
+def test_manifest_sync_writes_earlier_pages_and_leaves_notes_connections_untouched(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from repo_builders import run_los
+    from test_study_save import _explanation_item, _seal_and_submit, _study_repo
+
+    root, _sha0, _prefix0 = _study_repo(mini_repo)
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    p1 = "relocate amber birch cedar delta ember fable grove hotel star"
+    p2 = "second quote conditional expectation maximum likelihood survives here"
+    p3 = "third page carries enough readable letters without any stored words"
+    _write_short_pdf(pdf, [p1, p2, p3])
+    raw = pdf.read_bytes()
+    sha1 = hashlib.sha256(raw).hexdigest()
+    from learning_os.domain.material_inventory import render_manifest
+
+    manifest = {
+        "schema_version": 1,
+        "captured": "2026-12-20",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {
+            "source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha1},
+        },
+    }
+    (root / "records/materials-manifest.yaml").write_text(
+        render_manifest(manifest), encoding="utf-8",
+    )
+    prefix = sha1[:12]
+    explanation = _explanation_item(prefix, pages=[f"{prefix}:1-3"])
+    connection = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "variance uses the mean",
+        "page": f"{prefix}:2",
+        "quote": "conditional expectation maximum likelihood",
+    }
+    code, out, err = _seal_and_submit(
+        root, {"items": [explanation, connection]}, "earlier-save",
+        capability="study.save", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    note_path = next(
+        (root / "knowledge/notes/mathematics").glob("note-expected-value-*.md")
+    )
+    before_note = note_path.read_bytes()
+    rel_path = root / "knowledge/concept-relations.yaml"
+    rel_before = rel_path.read_bytes()
+
+    # New version: old page 1 moved to page 2, old page 2 removed, only 2 pages.
+    _write_short_pdf(pdf, [
+        "fresh cover page with completely unrelated words and enough letters",
+        p1,
+    ])
+    result, sha2, _ = _sync_manifest(root, "2026-12-24", "earlier-sync-1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    stored = yaml.safe_load(
+        (root / "records/materials-manifest.yaml").read_text(encoding="utf-8")
+    )
+    entry = stored["files"]["source-demo-book/lecture-01.pdf"]
+    assert entry["sha256"] == sha2
+    assert entry["earlier"] == [{
+        "sha256": sha1, "date": "2026-12-24",
+        "pages": {"1": 2, "2": None},
+    }]
+    assert note_path.read_bytes() == before_note
+    assert rel_path.read_bytes() == rel_before
+    repo = load_repo(root)
+    from learning_os.store.practice import relation_evidence_state
+
+    conn = next(row for row in repo.relations
+                if row.get("from") == "concept-variance"
+                and row.get("type") == "motivates"
+                and row.get("to") == "concept-expected-value")
+    assert relation_evidence_state(repo, conn) == "stale"
+    # The H:N old fingerprint opens the new file at the page with the words.
+    moved = run_los(root, "material-span", f"{prefix}:1", "--text")
+    assert moved.returncode == 0, moved.stderr
+    assert "This file was replaced on 24 Dec 2026; the same words now stand on pdf p. 2." in moved.stdout
+    assert "pdf p. 2 of 2" in moved.stdout
+    lost = run_los(root, "material-span", f"{prefix}:2", "--text")
+    assert lost.returncode == 0, lost.stderr
+    assert "the words this rested on were not found in it" in lost.stdout
+    # A page without an entry opens at its old number clamped to the last page.
+    plain = run_los(root, "material-span", f"{prefix}:3", "--text")
+    assert plain.returncode == 0, plain.stderr
+    assert "This file was replaced on 24 Dec 2026; the page may have moved." in plain.stdout
+    assert "pdf p. 2 of 2" in plain.stdout
+
+    # Replaced twice: original words are looked up anew, never through page 2.
+    _write_short_pdf(pdf, [
+        "fresh cover page again with unrelated words and enough letters",
+        "another fresh middle page with different readable letters here",
+        p1,
+    ])
+    result2, sha3, _ = _sync_manifest(root, "2026-12-28", "earlier-sync-2")
+    assert result2.returncode == 0, result2.stdout + result2.stderr
+    stored2 = yaml.safe_load(
+        (root / "records/materials-manifest.yaml").read_text(encoding="utf-8")
+    )
+    entry2 = stored2["files"]["source-demo-book/lecture-01.pdf"]
+    assert entry2["sha256"] == sha3
+    assert entry2["earlier"] == [
+        {"sha256": sha1, "date": "2026-12-24", "pages": {"1": 3, "2": None}},
+        {"sha256": sha2, "date": "2026-12-28", "pages": {}},
+    ]
+    again = run_los(root, "material-span", f"{prefix}:1", "--text")
+    assert again.returncode == 0, again.stderr
+    assert "This file was replaced on 24 Dec 2026; the same words now stand on pdf p. 3." in again.stdout
+    assert "pdf p. 3 of 3" in again.stdout
+
+
+def test_invented_deck_relocation_cases(mini_repo: Path, tmp_path: Path) -> None:
+    import hashlib
+
+    from repo_builders import run_los
+    from test_study_save import _seal_and_submit, _study_repo
+
+    root, _sha, _prefix = _study_repo(mini_repo)
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    old_pages = [
+        "cover page old version has enough readable letters for the fixture",
+        "p2 quoted words on old page two edited here for the fixture",
+        "p3 quoted words on old page three removed here for the fixture",
+        "p4 quoted words on old page four picture here for the fixture",
+        "p5 duplicated quote words old five here enough letters fixture",
+        "p6 alpha quote six first here plus beta quote six second here fixture",
+        "p7 gamma quote seven first here and delta quote seven second here fixture",
+        "p8 quote words on old page eight far page here enough letters fixture",
+    ]
+    _write_short_pdf(pdf, old_pages)
+    raw = pdf.read_bytes()
+    sha1 = hashlib.sha256(raw).hexdigest()
+    prefix = sha1[:12]
+    from learning_os.domain.material_inventory import render_manifest
+
+    manifest = {
+        "schema_version": 1,
+        "captured": "2026-12-20",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {
+            "source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha1},
+        },
+    }
+    (root / "records/materials-manifest.yaml").write_text(
+        render_manifest(manifest), encoding="utf-8",
+    )
+    kinds = [
+        ("Variance", "generalizes", "Expected value"),
+        ("Variance", "derives", "Expected value"),
+        ("Variance", "contrasts-with", "Expected value"),
+        ("Variance", "motivates", "Expected value"),
+        ("Variance", "applies-in", "Expected value"),
+        ("Expected value", "generalizes", "Variance"),
+        ("Expected value", "derives", "Variance"),
+        ("Expected value", "contrasts-with", "Variance"),
+        ("Expected value", "motivates", "Variance"),
+    ]
+    quotes = [
+        (2, "quoted words on old page two"),
+        (3, "quoted words on old page three"),
+        (4, "quoted words on old page four"),
+        (5, "duplicated quote words old five"),
+        (6, "alpha quote six first"),
+        (6, "beta quote six second"),
+        (7, "gamma quote seven first"),
+        (7, "delta quote seven second"),
+        (8, "quote words on old page eight"),
+    ]
+    items = [
+        {"type": "connection", "from": origin, "kind": kind, "to": target,
+         "reason": "fixture relation reason",
+         "page": f"{prefix}:{page}", "quote": quote}
+        for (origin, kind, target), (page, quote) in zip(kinds, quotes, strict=True)
+    ]
+    for batch, key in ((items[:5], "invented-1"), (items[5:], "invented-2")):
+        code, out, err = _seal_and_submit(
+            root, {"items": batch}, key, capability="study.save",
+            tmp_path=tmp_path,
+        )
+        assert code == 0, out + err
+
+    new_pages = [
+        "new cover page for the shorter version with enough readable letters",
+        "new second page replaced edited content with enough readable letters",
+        "new third page carries beta quote six second here for the fixture",
+        "x",  # picture only: no readable text and no stored words
+        "new fifth page carries duplicated quote words old five and alpha quote six first here",
+        "new sixth page carries duplicated quote words old five gamma quote seven first and delta quote seven second here",
+    ]
+    _write_short_pdf(pdf, new_pages)
+    result, sha2, _ = _sync_manifest(root, "2026-12-24", "invented-sync")
+    assert result.returncode == 0, result.stdout + result.stderr
+    stored = yaml.safe_load(
+        (root / "records/materials-manifest.yaml").read_text(encoding="utf-8")
+    )
+    pages = stored["files"]["source-demo-book/lecture-01.pdf"]["earlier"][0]["pages"]
+    assert pages == {
+        "2": None,   # page edited away
+        "3": None,   # page removed
+        "4": None,   # picture only page
+        "7": 6,      # both quotes still on one page
+        "8": None,   # file now shorter, words gone
+    }
+    assert "5" not in pages  # words now stand on two pages
+    assert "6" not in pages  # two quotes of one page land on different pages
+
+    found = run_los(root, "material-span", f"{prefix}:7", "--text")
+    assert found.returncode == 0, found.stderr
+    assert "the same words now stand on pdf p. 6." in found.stdout
+    assert "pdf p. 6 of 6" in found.stdout
+    duplicate = run_los(root, "material-span", f"{prefix}:5", "--text")
+    assert duplicate.returncode == 0, duplicate.stderr
+    assert "the page may have moved" in duplicate.stdout
+    far = run_los(root, "material-span", f"{prefix}:8", "--text")
+    assert far.returncode == 0, far.stderr
+    assert "the words this rested on were not found in it" in far.stdout
+    assert "pdf p. 6 of 6" in far.stdout

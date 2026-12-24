@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from learning_os.store.contracts.payloads import json_object, sha256_value
+from learning_os.store.contracts.payloads import json_array, json_object, sha256_value
 
 CONVERTERS: dict[str, Callable] = {
     "str": str,
     "int": int,
     "float": float,
     "json_object": json_object,
+    "json_array": json_array,
     "sha256_value": sha256_value,
 }
