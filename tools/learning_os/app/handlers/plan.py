@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from learning_os.app._plan_gate import PLAIN_PLACES_MAX as _PLAIN_PLACES_MAX
 from learning_os.app._plan_gate import coverage_audit_problems as _coverage_audit_problems
 from learning_os.app._plan_gate import is_concept_links_only as _is_concept_links_only
 from learning_os.app._plan_gate import is_source_plan_only as _is_source_plan_only
@@ -239,6 +240,31 @@ def _save_check_report_and_compact(
     }
     return compact, None
 
+def _adds_places_only(revision: dict) -> bool:
+    """One to three new places and their evidence; the assembled package is compared again later."""
+    changes = revision.get("route_changes")
+    given = {key for key, value in revision.items() if value not in (None, [], {})}
+    return (isinstance(changes, dict) and isinstance(changes.get("add"), list)
+            and 1 <= len(changes["add"]) <= _PLAIN_PLACES_MAX
+            and not changes.get("update") and not changes.get("remove")
+            and given <= {"unit_id", "plan_contract", "route_changes", "claim_evidence"})
+
+
+def _join_registered_sources(source_map: dict, changes: dict, registered) -> None:
+    """A registered source enters the course together with its first place."""
+    sources = source_map.setdefault("sources", [])
+    joined = {row.get("source_id") for row in sources if isinstance(row, dict)}
+    for row in changes.get("add") or []:
+        source_id = row.get("source_id") if isinstance(row, dict) else None
+        if source_id in joined or source_id not in registered:
+            continue
+        joined.add(source_id)
+        ranks = [entry["priority"] for entry in sources if isinstance(entry.get("priority"), int)]
+        sources.append({"source_id": source_id, "role": "reference",
+                        "why": "Joined for its first place; the angle there says what it adds.",
+                        "priority": max(ranks, default=0) + 1, "unit_routes": []})
+
+
 def _unit_revision_contract_problems(root: Path, unit_id: str, revision: dict) -> list[str]:
     """The compact v1 contract: same audit evidence, lecture-scoped shape."""
     problems: list[str] = []
@@ -277,8 +303,10 @@ def _unit_revision_contract_problems(root: Path, unit_id: str, revision: dict) -
             problems.append(
                 f"plan_contract.plan_template_version must be {PLAN_TEMPLATE_VERSION}"
             )
-    else:
+    elif not _adds_places_only(revision):
         problems.extend(_coverage_audit_problems(root, contract))
+    elif contract.get("plan_template_version") != PLAN_TEMPLATE_VERSION:
+        problems.append(f"plan_contract.plan_template_version must be {PLAN_TEMPLATE_VERSION}")
     changes = revision.get("route_changes", {})
     if changes is None:
         changes = {}
@@ -1348,6 +1376,7 @@ def unit_plan_revise(ctx: OpContext, req: dict) -> Result:
     module_id = unit.module_id
     live_map = copy.deepcopy(repo.module_source_maps.get(module_id) or {})
     changes = revision.get("route_changes", {}) or {}
+    _join_registered_sources(live_map, changes, repo.sources)
     new_map, _route_summary, route_problems = _apply_unit_route_changes(
         live_map, module_id, req["unit_id"], changes)
     if route_problems:

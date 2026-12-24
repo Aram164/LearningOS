@@ -2358,3 +2358,147 @@ def test_concept_links_only_revision_passes_without_a_coverage_audit(mini_repo, 
     proc = _check_revision(mini_repo, tmp_path, revision, "links-and-words.yaml")
     assert proc.returncode != 0
     assert "plan_contract.coverage_audit must name the completed audit" in proc.stderr
+
+
+def test_one_to_three_new_places_need_only_their_proof(mini_repo, tmp_path):
+    """One sentence adds a video or chapter; any other change still asks for the audit."""
+    from repo_builders import _audit, _sliced_route, _sliced_unit
+
+    _sliced_unit(mini_repo, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    _audit(mini_repo)
+    from learning_os.app.validation_service import collect
+    from learning_os.store.warning_baseline import write_baseline
+
+    write_baseline(mini_repo, collect(mini_repo)[0], "one place fixture")
+    registry_path = mini_repo / "sources/sources.yaml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    registry["sources"].extend([
+        {"id": "source-demo-video", "title": "Demo video channel", "type": "video"},
+        {"id": "source-demo-new-video", "title": "Another video channel", "type": "video"},
+    ])
+    registry_path.write_text(yaml.safe_dump(registry, sort_keys=False), encoding="utf-8")
+    source_map_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+    source_map = yaml.safe_load(source_map_path.read_text(encoding="utf-8"))
+    source_map["sources"].append({
+        "source_id": "source-demo-video", "role": "reference", "why": "Videos for this lecture.",
+        "priority": 1, "unit_routes": [],
+    })
+    source_map_path.write_text(yaml.safe_dump(source_map, sort_keys=False), encoding="utf-8")
+
+    def place(number: int, **overrides) -> dict:
+        route = {
+            "id": f"route-demo-place-{number}", "unit_id": "unit-demo-l01",
+            "title": f"Try {number}", "format": "video",
+            "angle": "One full backward pass with numbers.",
+            "angle_detail": "Contribution: one backward pass with numbers. Depth: intuition, no proof.",
+            "covers": ["knowledge-demo-expectation"], "depth": "intuition",
+            "scope": "complementary", "locator": "12:30–15:10",
+            "url": f"https://example.org/v{number}",
+        }
+        route.update(overrides)
+        return route
+
+    def evidence(*numbers: int) -> list[dict]:
+        return [{
+            "claim_id": f"covers:route-demo-place-{number}",
+            "evidence": [{"kind": "external", "ref": f"https://example.org/v{number}",
+                          "note": "Opened 2026-12-24; it computes the backward pass."}],
+        } for number in numbers]
+
+    def revision(record: dict) -> dict:
+        return {
+            "unit_id": "unit-demo-l01",
+            "plan_contract": {"version": 1, "plan_template_version": 1},
+            **record,
+        }
+
+    def check(record: dict, name: str):
+        return _check_revision(mini_repo, tmp_path, revision(record), name)
+
+    # 1. One place, known channel, no coverage audit.
+    known = check({
+        "route_changes": {"add": [{"source_id": "source-demo-video", "route": place(11)}]},
+        "claim_evidence": evidence(11),
+    }, "place-known.yaml")
+    assert known.returncode == 0, known.stderr + known.stdout
+
+    # 2. One place, a registered channel the course does not have yet: it joins.
+    new_channel = check({
+        "route_changes": {"add": [{"source_id": "source-demo-new-video", "route": place(12)}]},
+        "claim_evidence": evidence(12),
+    }, "place-new-channel.yaml")
+    assert new_channel.returncode == 0, new_channel.stderr + new_channel.stdout
+    applied = _seal_one(mini_repo, capability="unit.plan.revise",
+                        payload={"unit_id": "unit-demo-l01", "record": revision({
+                            "route_changes": {"add": [
+                                {"source_id": "source-demo-new-video", "route": place(12)}]},
+                            "claim_evidence": evidence(12),
+                        })}, key="one-place-new-channel")
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    source_map = yaml.safe_load(
+        (mini_repo / "curriculum/modules/module-demo/source-map.yaml").read_text(encoding="utf-8"))
+    assert any(row["source_id"] == "source-demo-new-video"
+               and any(r.get("id") == "route-demo-place-12" for r in row.get("unit_routes") or [])
+               for row in source_map["sources"])
+
+    # 3. No proof.
+    no_proof = check({
+        "route_changes": {"add": [{"source_id": "source-demo-video", "route": place(13)}]},
+    }, "place-no-proof.yaml")
+    assert no_proof.returncode != 0
+    assert "covers:route-demo-place-13" in no_proof.stderr
+
+    # 4. Source not registered.
+    unregistered = check({
+        "route_changes": {"add": [{"source_id": "source-nobody", "route": place(14)}]},
+        "claim_evidence": evidence(14),
+    }, "place-unregistered.yaml")
+    assert unregistered.returncode != 0
+    assert "unknown source: source-nobody" in unregistered.stderr
+
+    # 5. Four places at once ask for the coverage audit.
+    four = check({
+        "route_changes": {"add": [
+            {"source_id": "source-demo-video", "route": place(number)} for number in (15, 16, 17, 18)
+        ]},
+        "claim_evidence": evidence(15, 16, 17, 18),
+    }, "place-four.yaml")
+    assert four.returncode != 0
+    assert "coverage_audit" in four.stderr
+
+    # 6. A place together with a removed place asks for the audit.
+    removed = check({
+        "route_changes": {
+            "add": [{"source_id": "source-demo-video", "route": place(19)}],
+            "remove": [{"route_id": "route-demo-book", "reason": "x"}],
+        },
+        "claim_evidence": evidence(19),
+    }, "place-and-remove.yaml")
+    assert removed.returncode != 0
+    assert "coverage_audit" in removed.stderr
+
+    # 7. A place together with another order of steps asks for the audit.
+    reordered = check({
+        "route_changes": {"add": [{"source_id": "source-demo-video", "route": place(20)}]},
+        "claim_evidence": evidence(20),
+        "stage_order": ["stage-demo"],
+    }, "place-and-order.yaml")
+    assert reordered.returncode != 0
+    assert "coverage_audit" in reordered.stderr
+
+    # 8. A place that covers no lecture point.
+    empty = check({
+        "route_changes": {"add": [
+            {"source_id": "source-demo-video", "route": place(21, covers=[])}]},
+        "claim_evidence": evidence(21),
+    }, "place-no-cover.yaml")
+    assert empty.returncode != 0
+
+    # 9. A locator that names no time and no exact place.
+    vague = check({
+        "route_changes": {"add": [
+            {"source_id": "source-demo-book",
+             "route": place(22, locator="somewhere in the middle")}]},
+        "claim_evidence": evidence(22),
+    }, "place-vague.yaml")
+    assert vague.returncode != 0

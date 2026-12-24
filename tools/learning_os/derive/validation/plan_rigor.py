@@ -258,7 +258,8 @@ _PAGE_RE = re.compile(
     r"(?:\bpp?\.\s*\d|\bS\.\s*\d|\bp\d|\bpages?\s+\d|\bslides?\s+\d"
     r"|\bfolien?\s+\d|\b§\s*\d|\bsections?\s+\d|\bchapters?\s+\d"
     r"|\bepisodes?\s+\d|\blectures?\s+\d|\bunits?\s+\d|\bAufgabe\s+\d"
-    r"|\bHW\d|\bBlatt\s*\d)",
+    r"|\bHW\d|\bBlatt\s*\d"
+    r"|\b\d{1,2}:\d{2}(?::\d{2})?\s*[-–]\s*\d{1,2}:\d{2}(?::\d{2})?\b)",
     re.IGNORECASE,
 )
 _PAGE_NUMBER_RE = re.compile(r"(?:\bpp?\.\s*\d|\bS\.\s*\d|\bp\d+\b|\bpages?\s+\d|\d+\s*(?:pages?|pp\.))",

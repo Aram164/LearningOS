@@ -686,6 +686,56 @@ def is_unit_links_only(root: Path, row: dict) -> bool:
             and is_concept_links_only(root, unit["id"], {"knowledge_map": unit.get("knowledge_map")}))
 
 
+PLAIN_PLACES_MAX = 3
+
+
+def is_added_places_only(root: Path, unit_id: str, package: dict) -> bool:
+    """True when an assembled package adds one to three places to one lecture and nothing else.
+
+    "This video also explains it" says nothing about completeness, so it must not
+    claim a coverage audit. Every added place still needs its admitted evidence.
+    Fail-closed like its two neighbours: any other difference keeps the full gate.
+    """
+    import copy as _copy
+
+    import yaml as _yaml
+
+    module_id = package.get("module_id")
+    folder = root / "curriculum/modules" / str(module_id)
+    try:
+        old_map = _yaml.safe_load((folder / "source-map.yaml").read_text(encoding="utf-8"))
+        old_unit = _yaml.safe_load((folder / "units" / unit_id / "unit.yaml").read_text(encoding="utf-8"))
+        old_study = _yaml.safe_load((folder / "units" / unit_id / "study-map.yaml").read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    row = (package.get("units") or [None])[0]
+    if not isinstance(row, dict) or row.get("unit") != old_unit or row.get("study_map") not in (None, old_study):
+        return False
+    new_map = _copy.deepcopy(package.get("source_map"))
+    if not isinstance(new_map, dict) or not isinstance(old_map, dict):
+        return False
+    old_sources = old_map.get("sources") or []
+    new_sources = new_map.get("sources") or []
+    added: list[object] = []
+    for index, source in enumerate(new_sources):
+        if not isinstance(source, dict):
+            return False
+        before = old_sources[index] if index < len(old_sources) else {"unit_routes": []}
+        kept = len(before.get("unit_routes") or [])
+        routes = source.get("unit_routes") or []
+        added.extend(routes[kept:])
+        if index < len(old_sources):
+            source["unit_routes"] = routes[:kept]
+            if not kept and "unit_routes" not in before:
+                source.pop("unit_routes")
+        elif not routes:
+            return False
+    new_map["sources"] = new_sources[:len(old_sources)]
+    return (new_map == old_map and 1 <= len(added) <= PLAIN_PLACES_MAX
+            and all(isinstance(route, dict) and route.get("unit_id") == unit_id and route.get("covers")
+                    for route in added))
+
+
 def coverage_audit_problems(root: Path, contract: dict) -> list[str]:
     """The audit-evidence rules shared by the module (v2) and unit (v1) contracts."""
     problems: list[str] = []
@@ -908,7 +958,15 @@ def module_plan_contract_problems(root: Path, package: dict) -> list[str]:
         and is_unit_links_only(root, units[0])
         and not package.get("material_syntheses")
     )
-    if source_plan_only or links_only:
+    places_only = (
+        len(units) == 1
+        and isinstance(units[0], dict)
+        and isinstance((units[0].get("unit") or {}).get("id"), str)
+        and is_added_places_only(root, units[0]["unit"]["id"], package)
+        and not package.get("material_syntheses")
+        and not package.get("module_patch")
+    )
+    if source_plan_only or links_only or places_only:
         if contract.get("plan_template_version") != PLAN_TEMPLATE_VERSION:
             problems.append(
                 f"plan_contract.plan_template_version must be {PLAN_TEMPLATE_VERSION}"
