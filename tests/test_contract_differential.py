@@ -464,9 +464,9 @@ console.log(JSON.stringify({
     assert completed.returncode == 0, completed.stderr.strip() or completed.stdout.strip()
     ui_data = json.loads(completed.stdout)
 
-    # Distinct declaration orders preserved; sets strictly equal.
-    assert PREREQUISITE_RELATIONS == ("requires", "builds-on")
-    assert tuple(ui_data["strict"]) == ("builds-on", "requires")
+    # Core and UI strict list agree; kinds union remains the same vocabulary.
+    assert PREREQUISITE_RELATIONS == ("requires",)
+    assert tuple(ui_data["strict"]) == ("requires",)
     assert set(ui_data["strict"]) == set(PREREQUISITE_RELATIONS)
 
     assert set(ui_data["strict"]).isdisjoint(set(ui_data["semantic"]))
@@ -501,8 +501,8 @@ console.log(JSON.stringify({
         "prerequisiteId": "concept-b", "dependentId": "concept-a", "status": "active",
     }
     assert edges["concept-c--builds-on--concept-b"] == {
-        "layer": "strict", "studyFrom": "concept-b", "studyTo": "concept-c",
-        "prerequisiteId": "concept-b", "dependentId": "concept-c", "status": "active",
+        "layer": "semantic", "studyFrom": "concept-c", "studyTo": "concept-b",
+        "prerequisiteId": None, "dependentId": None, "status": "active",
     }
     for sym_id, frm, to in (
         ("concept-a--contrasts-with--concept-c", "concept-a", "concept-c"),

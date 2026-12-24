@@ -353,18 +353,28 @@ def test_the_mini_repo_prerequisite_graph_is_acyclic(mini_repo):
 
 def test_a_two_node_prerequisite_cycle_is_error(mini_repo):
     _relations(mini_repo, [
-        {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"},
+        {"from": "concept-variance", "type": "requires", "to": "concept-expected-value"},
         {"from": "concept-expected-value", "type": "requires", "to": "concept-variance"},
     ])
     issues = run(mini_repo)
     assert "REL-PREREQ-CYCLE" in codes(issues, "E")
 
 
+def test_a_builds_on_cycle_is_not_a_prerequisite_error(mini_repo):
+    """`builds-on` is a valid legacy kind but no longer a strict prerequisite."""
+    _relations(mini_repo, [
+        {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"},
+        {"from": "concept-expected-value", "type": "builds-on", "to": "concept-variance"},
+    ])
+    issues = run(mini_repo)
+    assert "REL-PREREQ-CYCLE" not in codes(issues, "E")
+
+
 def test_the_reported_cycle_is_stable_across_runs(mini_repo):
     """A cycle error that names a different path each run is one nobody can act
     on, so the walk is sorted and the first cycle found is the one reported."""
     _relations(mini_repo, [
-        {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"},
+        {"from": "concept-variance", "type": "requires", "to": "concept-expected-value"},
         {"from": "concept-expected-value", "type": "requires", "to": "concept-variance"},
     ])
     messages = {

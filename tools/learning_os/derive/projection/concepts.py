@@ -215,7 +215,12 @@ def build_concept_index(repo: Repo, backlinks: dict, generated_at: str) -> str:
     return "\n".join(lines)
 
 
-PREREQ_TYPES: tuple[str, str] = PREREQUISITE_RELATIONS
+PREREQ_TYPES: tuple[str, ...] = PREREQUISITE_RELATIONS
+#: Lecture knowledge maps carry their own sequencing lines typed ``builds-on``
+#: (unit.yaml knowledge_map.nodes[].builds_on). They are a separate list from
+#: concept prerequisites so those lines keep their layout and labels after
+#: only `requires` became the strict concept prerequisite (ADR-032).
+LECTURE_MAP_TYPES: tuple[str, ...] = ("builds-on",)
 
 
 def build_dependency_report_body(repo: Repo, backlinks: dict) -> str:
@@ -242,9 +247,10 @@ def build_dependency_report_body(repo: Repo, backlinks: dict) -> str:
         return sorted(seen)
 
     lines: list[str] = []
-    lines.append("*Prerequisite semantics = `requires` + `builds-on` edges from "
-                 "the relation registry. `motivates`/`applies-in`/`contrasts-with` "
-                 "edges are context, not prerequisites, and are excluded.*")
+    lines.append("*Prerequisite semantics = `requires` edges from the relation "
+                 "registry. `builds-on` is a valid legacy kind but not a strict "
+                 "prerequisite; `motivates`/`applies-in`/`contrasts-with` edges "
+                 "are context too and are excluded.*")
     lines.append("")
 
     lines.append("## Prerequisites per concept (direct → transitive)")
@@ -331,8 +337,8 @@ def build_concept_map_body(repo: Repo) -> str:
     """Mermaid prerequisite graph without the header (shadow-cacheable)."""
     lines: list[str] = []
     lines.append("*Arrows point from prerequisite to dependent — follow the "
-                 "arrows to get a study order. Solid = `requires`, "
-                 "dotted = `builds-on`. Textual version: "
+                 "arrows to get a study order. Only `requires` is a strict "
+                 "prerequisite and is drawn solid. Textual version: "
                  "`dependency-report.md`.*")
     lines.append("")
 
@@ -353,7 +359,7 @@ def build_concept_map_body(repo: Repo) -> str:
         label = str(repo.concepts.get(cid, {}).get("label", cid)).replace('"', "'")
         lines.append(f'    {nodes[cid]}["{label}"]')
     for pre, dep, rtype in edges:
-        arrow = "-->" if rtype == "requires" else "-.->"
+        arrow = "-->" if rtype in PREREQ_TYPES else "-.->"
         lines.append(f"    {nodes[pre]} {arrow} {nodes[dep]}")
     lines.append("```")
     lines.append("")

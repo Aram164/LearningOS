@@ -48,6 +48,7 @@ ENTRYPOINTS = (
     "ingest_transcript.py",
     "legacy_exit_review.py",
     "library_reconciliation.py",
+    "link_coverage.py",
     "los.py",
     "manifest_contract.py",
     "migrations/curriculum_v2.py",

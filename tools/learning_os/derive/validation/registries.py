@@ -134,11 +134,13 @@ class ChecksRegistries:
                 seen_url.setdefault(url, sid)
 
     def _prerequisite_cycle(self):
-        """No cycle among `requires` / `builds-on` (ADR-016 decision 4).
+        """No cycle among `requires` (ADR-016 decision 4, amended by ADR-032).
 
-        Only the strict subgraph defines learning order, so only the strict
-        subgraph has to be acyclic. Semantic relations may cycle freely — two
-        concepts can motivate each other without either coming first.
+        Only the strict subgraph (`requires`) defines learning order, so only
+        it has to be acyclic. `builds-on` stays a valid legacy kind but is not
+        a strict prerequisite and may cycle; semantic relations may cycle
+        freely — two concepts can motivate each other without either coming
+        first.
 
         The report is deterministic on purpose. Concepts are walked in sorted
         order and neighbours in sorted order, and the first cycle found is the

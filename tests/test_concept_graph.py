@@ -97,7 +97,7 @@ def test_is_active_seven_state_boundary_matrix_across_consumers(mini_repo, statu
     assert walk.neighbour_ids() == (["concept-variance"] if expected_active else [])
 
     repo = load_repo(mini_repo)
-    base_rel = {"from": "concept-variance", "type": "builds-on", "to": "concept-expected-value"}
+    base_rel = {"from": "concept-variance", "type": "requires", "to": "concept-expected-value"}
     if status is not _ABSENT:
         base_rel["status"] = status
     repo.relations = [base_rel]
@@ -110,7 +110,7 @@ def test_is_active_seven_state_boundary_matrix_across_consumers(mini_repo, statu
     assert ("direct: `concept-expected-value`" in dep_body) is expected_active
 
     map_body = build_concept_map_body(repo)
-    assert ("-.->" in map_body) is expected_active
+    assert ("-->" in map_body) is expected_active
 
     depths = concept_depths(repo.relations, {"concept-variance", "concept-expected-value"})
     assert depths["concept-variance"] == (1 if expected_active else 0)

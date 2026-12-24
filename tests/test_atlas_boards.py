@@ -671,16 +671,16 @@ def test_concept_depths_on_a_500_edge_hub_and_small_cycles():
     involved = {"concept-hub", *leaves, *users}
     depths = concept_depths(rels, involved)
     assert depths == _recursive_concept_depths(rels, involved)
-    assert depths["concept-hub"] == 1 and {depths[c] for c in users} == {2}
+    assert depths["concept-hub"] == 1 and {depths[c] for c in users} == {0}
     assert {depths[c] for c in leaves} == {0}
 
     small = [
         {"from": "a", "type": "requires", "to": "a"},  # self-loop
         {"from": "b", "type": "requires", "to": "c"},  # 2-cycle
         {"from": "c", "type": "requires", "to": "b"},
-        {"from": "d", "type": "builds-on", "to": "b"},  # tail into the cycle
+        {"from": "d", "type": "builds-on", "to": "b"},  # semantic tail, not strict
     ]
-    assert concept_depths(small, {"a", "b", "c", "d"}) == {"a": 1, "b": 2, "c": 1, "d": 3}
+    assert concept_depths(small, {"a", "b", "c", "d"}) == {"a": 1, "b": 2, "c": 1, "d": 0}
     assert concept_depths(small, {"a", "b", "c", "d"}) == _recursive_concept_depths(small, {"a", "b", "c", "d"})
 
 
@@ -1122,9 +1122,9 @@ def test_atlas_boards_match_independent_canonical_semantic_oracle(mini_repo):
     mod_edges = {e["id"]: e for e in mod_canvas["edges"]}
     assert "los-rel-concept-a--requires--concept-c" not in mod_edges  # retracted excluded
 
-    # Prereq direction: fromNode is prerequisite target (`to`), toNode is dependent (`from`).
+    # Strict prerequisite direction flips endpoints; a legacy builds-on is semantic now.
     prereq_e = mod_edges["los-rel-concept-b--builds-on--concept-a"]
-    assert (prereq_e["fromNode"], prereq_e["toNode"]) == ("los-concept-concept-a", "los-concept-concept-b")
+    assert (prereq_e["fromNode"], prereq_e["toNode"]) == ("los-concept-concept-b", "los-concept-concept-a")
     # Non-prereq direction: fromNode is `from`, toNode is `to`.
     deriv_e = mod_edges["los-rel-concept-c--derives--concept-b"]
     assert (deriv_e["fromNode"], deriv_e["toNode"]) == ("los-concept-concept-c", "los-concept-concept-b")
@@ -1640,7 +1640,7 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
 
 
 def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
-    """Pin literal ('requires', 'builds-on') and directional/retracted strict semantics.
+    """Pin literal ('requires',) and directional/retracted strict semantics (ADR-032).
 
     Never imports PREREQ_TYPES or PREREQUISITE_RELATIONS for its expected set, so
     corrupting either constant breaks this oracle independently of population checks.
@@ -1654,8 +1654,8 @@ def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
         build_dependency_report_body,
     )
 
-    assert proj_pkg.PREREQ_TYPES == ("requires", "builds-on")
-    assert CONCEPTS_PREREQ_TYPES == ("requires", "builds-on")
+    assert proj_pkg.PREREQ_TYPES == ("requires",)
+    assert CONCEPTS_PREREQ_TYPES == ("requires",)
 
     repo = load_repo(mini_repo)
     repo.concepts["concept-c"] = {"id": "concept-c", "label": "Gamma"}
@@ -1690,22 +1690,22 @@ def test_prerequisite_types_literal_and_directional_retracted_oracle(mini_repo):
     # Dependency report & concept map pin strict edges only and exclude retracted strict edges.
     dep_body = build_dependency_report_body(repo, build_backlinks_semantic(repo))
     assert "- **Expected value** (`concept-expected-value`)\n  - direct: `concept-variance`" in dep_body
-    assert "- **Gamma** (`concept-c`)\n  - direct: `concept-expected-value`" in dep_body
+    assert "`concept-c`" not in dep_body
     assert "`concept-d`" not in dep_body
     assert "`concept-e`" not in dep_body
 
     map_body = build_concept_map_body(repo)
-    assert "-->" in map_body and "-.->" in map_body
+    assert "-->" in map_body and "-.->" not in map_body
     assert "Epsilon" not in map_body and "Delta" not in map_body
 
-    # Concept canvas flips endpoints for literal ('requires', 'builds-on') only and drops retracted.
+    # Concept canvas flips endpoints for strict 'requires' only and drops retracted.
     canvas = build_concept_canvas(repo, "2026-12-22T00:00:00Z")
     canvas_edges = {e["id"]: e for e in canvas["edges"]}
     assert "concept-expected-value--requires--concept-e" not in canvas_edges
     req_e = canvas_edges["concept-expected-value--requires--concept-variance"]
     assert (req_e["fromNode"], req_e["toNode"], req_e["color"]) == ("concept-variance", "concept-expected-value", "1")
     bo_e = canvas_edges["concept-c--builds-on--concept-expected-value"]
-    assert (bo_e["fromNode"], bo_e["toNode"], bo_e["color"]) == ("concept-expected-value", "concept-c", "2")
+    assert (bo_e["fromNode"], bo_e["toNode"], bo_e["color"]) == ("concept-c", "concept-expected-value", "2")
     der_e = canvas_edges["concept-d--derives--concept-expected-value"]
     assert (der_e["fromNode"], der_e["toNode"]) == ("concept-d", "concept-expected-value")
     sym_e = canvas_edges["concept-e--contrasts-with--concept-expected-value"]
