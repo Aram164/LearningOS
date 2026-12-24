@@ -16,7 +16,9 @@ domain holds semantic leaves. Follow one component page under
 `system/developer/components/` (listed below by `<component>.md` stem) instead of
 reading every package. `tools/README.md` classifies the separate executable
 tools, and `tools/learning_os/README.md` documents package facades and retained
-compatibility surfaces.
+compatibility surfaces. For the owner, doors and followers of one kind of
+stored fact run `tools/system_map.py --fact NAME_OR_FILE`; for an open change
+and what it still drags along run `tools/system_map.py --after [BASE]`.
 
 <!-- system-map:begin name=index -->
 - `ai-action-store` — Persist bounded AI request/delivery state and exact artifact bindings.

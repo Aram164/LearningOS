@@ -136,6 +136,7 @@ GROUPS: dict[str, list[str]] = {
         "test_manifest_stages.py",
         "test_manifest_routes.py",
         "test_normative_corpus.py",
+        "test_facts_table.py",
         "test_system_map.py",
         "test_flows_pin.py",
         "test_procedures.py",

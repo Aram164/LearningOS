@@ -1,0 +1,108 @@
+# Every kind of fact LearningOS stores: who owns it, which operations may change it, what follows by itself.
+# Read by tools/system_map.py, which checks this table against the operations and all receipts in every check.
+# owner   = the one file (pattern) that holds the fact
+# doors   = the operations for ordinary changes, first the one to use
+# also    = operations that touch the same file for a job of their own, with the job in one word
+# follows = what is computed from it and must never be edited
+# copies  = places that must say the same, with the test that compares them
+# form    = the schema that describes it (changing it is code work: changing-contracts.md)
+# owner may be a list: the first pattern is used today, the others are allowed splits of the same file
+# wide (at the end) = operations whose write scope is wider than the files a row names; the list may get shorter, never longer
+facts:
+- fact: topic
+  says: name, other names, meaning, areas
+  owner: [knowledge/concepts.yaml, knowledge/concepts/*.yaml]
+  doors: [concept.topics.revise, concept.create]
+  follows: [app data, search, replies, lists, maps]
+  form: system/schema/concepts.schema.json
+- fact: connection
+  says: kind, direction, reason, proof, withdrawn or rejected
+  owner: [knowledge/concept-relations.yaml, knowledge/concept-relations/*.yaml]
+  doors: [concept.relations.change]
+  follows: ["must know first", replies, maps, app data]
+  copies: ["kinds and must-know list in the app: scripts/check-gateway-parity.mjs (from 2.13)"]
+  form: system/schema/concept-relations.schema.json
+- fact: lecture-point
+  says: which points a lecture has and which topics each teaches
+  owner: curriculum/modules/*/units/*/unit.yaml
+  doors: [unit.plan.revise]
+  also: {route.patch: proof, unit.source-selection.set: selection, unit.map.import: import, module.plan.import: import, module.create: new course}
+  follows: [topics of its study step, course page, maps, coverage]
+  form: system/schema/unit.schema.json
+- fact: place
+  says: file or address, pages, what to look for there
+  owner: curriculum/modules/*/source-map.yaml
+  doors: [route.patch, unit.plan.revise]
+  also: {module.materials.compact: tidy, module.plan.import: import, module.create: new course}
+  follows: [every study step that refers to it, replies, app data]
+  form: system/schema/module-source-map.schema.json
+- fact: study-step
+  says: order, state and materials of the steps of a lecture
+  owner: curriculum/modules/*/units/*/study-map.yaml
+  doors: [stage.progress.update, unit.map.import, unit.plan.revise]
+  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof}
+  follows: ["continue", status, app data]
+  form: system/schema/study-map.schema.json
+- fact: note
+  says: an explanation, an exercise and its solution, his own notes
+  owner: knowledge/notes/*/*.md
+  doors: [note.create, note.revise]
+  also: {note.analysis.save: closes in 6.1, note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
+  follows: [short text in lists, replies, exercise reader, search]
+  form: system/schema/note.schema.json
+- fact: course
+  says: status, exams, attempts
+  owner: curriculum/modules/*/module.yaml
+  doors: [module.status.update, module.sitting.update, module.attempt.record]
+  also: {module.create: new course, module.plan.import: import, unit.plan.revise: import}
+  follows: [what counts as active, course page, home page]
+  form: system/schema/module.schema.json
+- fact: source
+  says: a book, a video, a set of slides and what it is good for
+  owner: [sources/registry/*.yaml, sources/sources.yaml]
+  doors: [source.intake.record, source.record.revise, source.topics.revise]
+  also: {module.plan.import: import, unit.plan.revise: import}
+  follows: [app data, search]
+  form: system/schema/sources.schema.json
+- {fact: programme, says: a study programme and its semesters, owner: curriculum/programs/*.yaml, doors: [program.semester.update], follows: [home page, course lists]}
+- {fact: continue, says: where he goes on, owner: curriculum/resume.yaml, doors: [stage.progress.update], follows: ["continue"]}
+- {fact: lecture-notes, says: his own notes on a lecture or a study step, owner: [curriculum/modules/*/units/*/notes.md, curriculum/modules/*/units/*/stages/*/notes.md], doors: [unit.note.append], also: {stage.note.write: closes in 6.1, unit.map.import: import, unit.plan.revise: import, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review}, follows: [lecture page]}
+- {fact: reading-summary, says: what the materials of a lecture say together, owner: curriculum/modules/*/units/*/material-synthesis.yaml, doors: [unit.material-synthesis.publish], also: {source.record.revise: proof, unit.plan.revise: import, module.plan.import: import, unit.map.import: import, module.create: new course}, follows: [lecture page]}
+- {fact: collection, says: a curated list of sources, owner: sources/collections/*.yaml, doors: [collection.entry.revise, collection.create], follows: [library]}
+- {fact: checked-solution, says: whether the solution of an exercise was checked, owner: knowledge/practice-index.yaml, doors: [practice.verification.record], follows: [replies, exercise reader]}
+- {fact: inbox, says: what came in and has no place yet, owner: work/inbox/*, doors: [capture.create, inbox.resolve], follows: [home page]}
+- {fact: study-result, says: what he did and how it went, owner: [work/active/*/stage-results.jsonl, work/active/*/observations.jsonl, work/active/*/ability-observations.jsonl], doors: [learner.stage-result.append, learner.observation.append, learner.ability-observation.append], also: {module.plan.import: import, unit.plan.revise: import, workspace.complete: closing, workspace.next-action.update: next}, follows: [status]}
+- {fact: workspace, says: a running piece of work and its next step, owner: work/active/*/CONTEXT.md, doors: [workspace.next-action.update, workspace.complete], also: {module.plan.import: import, unit.plan.revise: import}, follows: [home page]}
+- {fact: coordination, says: what waits for what, owner: work/COORDINATION.md, doors: [coordination.section.revise], follows: [home page]}
+- {fact: file-list, says: which material files exist and their fingerprints, owner: records/materials-manifest.yaml, doors: [materials.manifest.sync], follows: [page names, warnings about changed files]}
+- {fact: idea-seed, says: loose thoughts, owner: knowledge/garden/*, doors: [garden.seed.create], also: {review.apply: review}, follows: [library]}
+- {fact: ability, says: proposed abilities, owner: knowledge/ability-candidates.jsonl, doors: [ability.candidate.append], follows: [review page]}
+- {fact: masters-planning, says: plans for a master's degree, owner: [curriculum/quarantine/masters-planning/catalog.yaml, curriculum/quarantine/masters-planning/comparisons/*, curriculum/quarantine/masters-planning/promotions/*], doors: [masters-planning.catalog.update, masters-planning.comparison.publish], also: {module.plan.import: import}, follows: [planning page]}
+wide:
+  detour.create: study-map.yaml
+  detour.resolve: study-map.yaml
+  review.apply: notes, study-map.yaml
+  review.prepare: study-map.yaml
+  source.feedback.record: study-map.yaml
+  stage.attachment.add: study-map.yaml and the attached file
+  stage.progress.update: study-map.yaml, resume.yaml
+  unit.note.append: notes.md
+borrows:  # writes with the permission of another operation, on purpose
+  ai-action.delivery.apply: unit.material-synthesis.publish
+drags:  # changing the program: when one of these files changes, the others usually change too. Counted in 606 commits since 15 Sep 2026
+- {when: "system/schema/requests/*", also: [tests/architecture/surface.json, tests/architecture/surface-approvals.yaml], run: tools/generate_capability_schemas.py --check, prove: [tests/test_arch_request_schemas.py, tests/test_arch_surface.py, tests/test_cli.py]}
+- {when: system/contracts/capabilities.yaml, also: ["system/schema/capabilities/*", "tests/scenarios/recorded/**"], run: tools/generate_capability_schemas.py, prove: [tests/test_capability_catalog.py, tests/test_scenarios_effects.py]}
+- {when: "system/schema/*", also: [system/contracts/data-contract.yaml, "tests/fixtures/formats/**"], run: tools/schema_contract.py --bump --note TEXT, prove: [tests/test_format_fixtures.py]}
+- {when: system/contracts/data-contract.yaml, also: ["tests/fixtures/formats/**"], run: tools/schema_contract.py --bump --note TEXT, prove: [tests/test_format_fixtures.py]}
+- {when: system/contracts/tree-contract.yaml, also: [system/ARCHITECTURE.md], prove: [tests/test_tree_contract.py]}
+- {when: system/contracts/task-scope.yaml, also: [system/OPERATOR.md, system/contracts/normative-corpus.yaml], prove: []}
+- {when: system/contracts/backup-roots.yaml, also: ["tests/scenarios/recorded/**"], prove: [tests/test_c1e_backup_symlinked_subtree.py]}
+- {when: tests/architecture/surface.json, also: [tests/architecture/surface-approvals.yaml], prove: [tests/test_arch_surface.py]}
+- {when: "tests/scenarios/cases/*", also: ["tests/scenarios/recorded/**"], prove: [tests/test_scenarios_effects.py]}
+- {when: "new:tests/test_*.py", also: [tests/group_map.py, .github/shard-manifest.json], prove: [tests/test_workflows.py]}
+- {when: "new:tools/learning_os/**", also: ["system/developer/components/*", pyproject.toml], run: tools/system_map.py --check, prove: ["tests/test_arch_*.py"]}
+- {when: "new:tools/*.py", also: [tools/README.md, tools/code_reachability.py], prove: [tests/test_code_reachability.py]}
+- {when: Makefile, also: [system/procedures/add-or-evaluate-a-source.md], prove: [tests/test_procedures.py]}
+- {when: pyproject.toml, also: [system/procedures/add-or-evaluate-a-source.md], prove: [tests/test_procedures.py]}
+- {when: .github/workflows/validate.yml, also: [.github/workflows/release-pair.yml], prove: [tests/test_workflows.py]}
+- {when: tools/obsidian_chat_plugin.patch.js, also: [tools/obsidian_chat_plugin.py], prove: [tests/test_obsidian_chat_plugin.py]}

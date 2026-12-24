@@ -165,6 +165,7 @@
    "tests/test_source_examination.py",
    "tests/test_stage_result.py",
    "tests/test_flows_pin.py",
+   "tests/test_facts_table.py",
    "tests/test_system_map.py",
    "tests/test_trace_context.py",
    "tests/test_transaction_faults.py",

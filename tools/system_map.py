@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check or regenerate the developer map from this checkout's source.
+"""Check or regenerate the developer map and the fact ownership table from this checkout's source.
 
 This development gate reads code and documentation only. It never loads learner
 records or joins canonical validation. Static edges are imports, not call traces.
@@ -12,10 +12,13 @@ import ast
 import fnmatch
 import os
 import re
+import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
 from code_reachability import _direct_imports, _module_name
 
 from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_write_target
@@ -24,6 +27,9 @@ HEADINGS = ("Purpose", "Owned paths", "Entry points", "Depends on and used by",
             "Invariants", "Pinning tests", "Binding ADRs")
 BLOCK = re.compile(r"<!-- system-map:begin name=([\w-]+) -->\n(.*?)"
                    r"<!-- system-map:end -->", re.S)
+FACTS_RELATIVE = "system/developer/facts.yaml"
+STORED_PREFIXES = ("knowledge/", "sources/", "curriculum/", "work/", "projects/", "records/")
+WIDE_LIMIT = 8
 
 
 @dataclass
@@ -110,6 +116,320 @@ def _rewrite(base: Path, path: Path, expected: dict[str, str], *, write: bool,
             errors.append(str(exc))
             return
         target.write_text(text, encoding="utf-8")
+
+
+def _fact_owners(row: dict) -> list[str]:
+    owner = row.get("owner")
+    return [str(owner)] if isinstance(owner, str) else [str(item) for item in owner or []]
+
+
+def _fact_rx(pattern: str) -> re.Pattern[str]:
+    return re.compile("^" + re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*") + "$")
+
+
+def _fact_example(pattern: str) -> str:
+    return pattern.replace("**", "x").replace("*", "x")
+
+
+def _fact_operations(catalog: dict) -> dict[str, dict]:
+    return {
+        key: value
+        for part in ("commands", "internal_commands", "private_commands")
+        for key, value in (catalog.get(part) or {}).items()
+        if isinstance(value, dict)
+    }
+
+
+def _fact_writes(operation: str, operations: dict[str, dict]) -> list[str]:
+    raw = operations[operation].get("writes") or []
+    return [raw] if isinstance(raw, str) else [str(item) for item in raw]
+
+
+def _fact_may(operation: str, table: dict, operations: dict[str, dict]) -> list[str]:
+    allowed = _fact_writes(operation, operations)
+    borrowed = (table.get("borrows") or {}).get(operation)
+    if isinstance(borrowed, str) and borrowed in operations:
+        allowed = [*allowed, *_fact_writes(borrowed, operations)]
+    return allowed
+
+
+def _facts_table(root: Path) -> dict | None:
+    path = root / FACTS_RELATIVE
+    if not path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ValueError(f"cannot read {FACTS_RELATIVE}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{FACTS_RELATIVE}: expected a mapping")
+    return data
+
+
+def facts_check(root: Path) -> list[str]:
+    """Compare the fact table with the operations and every stored receipt."""
+    table = _facts_table(root)
+    capabilities_path = root / "system/contracts/capabilities.yaml"
+    if table is None:
+        return [f"{FACTS_RELATIVE}: missing fact table"] if capabilities_path.is_file() else []
+    if not capabilities_path.is_file():
+        return [f"{FACTS_RELATIVE}: missing system/contracts/capabilities.yaml"]
+    try:
+        catalog = yaml.safe_load(capabilities_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        return [f"cannot read system/contracts/capabilities.yaml: {exc}"]
+    if not isinstance(catalog, dict):
+        return ["system/contracts/capabilities.yaml: expected a mapping"]
+    operations = _fact_operations(catalog)
+    rows = table.get("facts")
+    drags = table.get("drags")
+    if not isinstance(rows, list) or not isinstance(drags, list):
+        return [f"{FACTS_RELATIVE}: expected facts and drags lists"]
+    wide = table.get("wide") or {}
+    borrows = table.get("borrows") or {}
+    if not isinstance(wide, dict) or not isinstance(borrows, dict):
+        return [f"{FACTS_RELATIVE}: wide and borrows must be mappings"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    needed_wide: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            errors.append(f"{FACTS_RELATIVE}: every fact row must be a mapping")
+            continue
+        fact = str(row.get("fact") or "<unnamed>")
+        owners = _fact_owners(row)
+        if not owners:
+            errors.append(f"{fact}: no owner named")
+            continue
+        doors = row.get("doors") or []
+        also = row.get("also") or {}
+        if not isinstance(doors, list) or not isinstance(also, dict):
+            errors.append(f"{fact}: doors must be a list and also a mapping")
+            continue
+        named = set(doors) | set(also)
+        file = owners[0]
+        found = {
+            operation
+            for operation in operations
+            for pattern in _fact_writes(operation, operations)
+            for owner in owners
+            if _fact_rx(pattern).match(_fact_example(owner))
+        }
+        for operation in sorted(found - named - set(wide)):
+            errors.append(f"{fact}: {operation} may write {file}, and the table does not name it")
+        for operation in sorted(named - found):
+            errors.append(f"{fact}: {operation} is named but may not write {file}")
+        needed_wide |= found - named
+        form = row.get("form")
+        if form and not (root / str(form)).is_file():
+            errors.append(f"{fact}: form {form} does not exist")
+        if file in seen:
+            errors.append(f"two kinds of fact claim {file}")
+        seen.add(file)
+    for operation in sorted(set(wide) - set(operations)):
+        errors.append(f"wide: {operation} is not an operation")
+    if len(wide) > WIDE_LIMIT:
+        errors.append(
+            f"wide: {len(wide)} operations, at most {WIDE_LIMIT}; the list may get shorter, never longer"
+        )
+    for operation in sorted((set(wide) & set(operations)) - needed_wide):
+        errors.append(f"wide: {operation} is not needed by any fact row; remove it")
+    for operation, borrowed in sorted(borrows.items()):
+        if borrowed not in operations:
+            errors.append(f"borrows: {operation} borrows from unknown operation {borrowed}")
+    for operation in sorted(operations):
+        for pattern in _fact_writes(operation, operations):
+            if pattern.startswith(STORED_PREFIXES) and not any(
+                any(
+                    _fact_rx(owner).match(_fact_example(pattern))
+                    or _fact_rx(pattern).match(_fact_example(owner))
+                    for owner in _fact_owners(row)
+                )
+                for row in rows
+                if isinstance(row, dict)
+            ):
+                errors.append(f"nobody owns {pattern}, written by {operation}")
+    did: set[tuple[str, str]] = set()
+    transactions = root / "operations/transactions"
+    if transactions.is_dir():
+        for receipt_path in sorted(transactions.glob("transaction-*")):
+            try:
+                receipt = yaml.load(
+                    receipt_path.read_text(encoding="utf-8"),
+                    Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader),
+                )
+            except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+                errors.append(f"cannot read receipt {receipt_path.name}: {exc}")
+                continue
+            if not isinstance(receipt, dict):
+                continue
+            operation = receipt.get("capability")
+            for write in receipt.get("writes") or []:
+                if (
+                    isinstance(write, dict)
+                    and operation in operations
+                    and isinstance(write.get("path"), str)
+                    and write["path"].startswith(STORED_PREFIXES)
+                ):
+                    did.add((operation, write["path"]))
+    disallowed = {
+        operation
+        for operation, path in did
+        if not any(_fact_rx(pattern).match(path) for pattern in _fact_may(operation, table, operations))
+    }
+    for operation in sorted(disallowed):
+        path = next(
+            path
+            for other, path in sorted(did)
+            if other == operation
+            and not any(_fact_rx(pattern).match(path) for pattern in _fact_may(operation, table, operations))
+        )
+        errors.append(f"receipts: {operation} wrote {path}, and its list does not allow it")
+    return errors
+
+
+def facts_summary(root: Path) -> str | None:
+    """One-line count for a clean fact-table check, matching the table program."""
+    table = _facts_table(root)
+    capabilities_path = root / "system/contracts/capabilities.yaml"
+    if table is None or not capabilities_path.is_file():
+        return None
+    try:
+        catalog = yaml.safe_load(capabilities_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(catalog, dict):
+        return None
+    rows = table.get("facts") if isinstance(table.get("facts"), list) else []
+    wide = table.get("wide") if isinstance(table.get("wide"), dict) else {}
+    errors = facts_check(root)
+    return (
+        f"facts: {len(rows)} kinds of fact, {len(_fact_operations(catalog))} operations, "
+        f"{len(errors)} differences, {len(wide)} permissions wider than their job"
+    )
+
+
+def facts_tell(root: Path, ask: str) -> str:
+    """One fact row: its owner, doors, followers, copies and programs that read it."""
+    table = _facts_table(root)
+    if table is None:
+        raise ValueError(f"{FACTS_RELATIVE}: missing fact table")
+    rows = table.get("facts") if isinstance(table.get("facts"), list) else []
+    row = next(
+        (
+            item
+            for item in rows
+            if isinstance(item, dict)
+            and (
+                item.get("fact") == ask
+                or any(_fact_rx(owner).match(ask) for owner in _fact_owners(item))
+            )
+        ),
+        None,
+    )
+    if row is None:
+        names = ", ".join(str(item.get("fact")) for item in rows if isinstance(item, dict))
+        raise ValueError(f"No such fact. There are: {names}")
+    owners = _fact_owners(row)
+    doors = [str(door) for door in row.get("doors") or []]
+    lines = [
+        f"{row['fact']} · {row['says']}",
+        f"Stored in: {owners[0]} (only there)",
+        f"Change it with: {doors[0]}" + (f"; also {', '.join(doors[1:])}" if doors[1:] else ""),
+        "Follows by itself, never edit: " + ", ".join(str(item) for item in row.get("follows") or []),
+    ]
+    for copy in row.get("copies") or []:
+        lines.append(f"Must say the same: {copy}")
+    if row.get("also"):
+        lines.append(
+            "Same file, another job: "
+            + ", ".join(f"{key} ({value})" for key, value in row["also"].items())
+        )
+    word = {
+        "topic": r"\.concepts\b",
+        "connection": r"\.relations\b",
+        "place": r"module_source_maps|unit_routes",
+        "note": r"\.notes\b",
+        "source": r"\.sources\b",
+    }.get(row.get("fact"), re.escape(Path(owners[0]).name.replace("*", "")))
+    files = subprocess.run(
+        ["grep", "-rlE", str(word), "tools/learning_os", "--include=*.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    parts = sorted({"/".join(item.split("/")[2:4]).removesuffix(".py") for item in files})
+    lines.append(
+        f"Read by {len(files)} program files in: {', '.join(parts[:14])}"
+        + (" …" if len(parts) > 14 else "")
+    )
+    if row.get("form"):
+        lines.append(f"Changing its form is code work: {row['form']}, then system/developer/changing-contracts.md")
+    return "\n".join(lines)
+
+
+def _fact_diff_named(text: str) -> dict[str, str]:
+    return {
+        line.split("\t")[-1]: line[0]
+        for line in text.splitlines()
+        if "\t" in line
+    }
+
+
+def _fact_git(root: Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise ValueError(proc.stderr.strip() or f"git {' '.join(args)} failed")
+    return proc.stdout
+
+
+def facts_after(root: Path, base: str) -> list[str]:
+    """What an open change still drags along; a reminder, never a refusal."""
+    table = _facts_table(root)
+    if table is None:
+        raise ValueError(f"{FACTS_RELATIVE}: missing fact table")
+    drags = table.get("drags")
+    if not isinstance(drags, list):
+        raise ValueError(f"{FACTS_RELATIVE}: expected a drags list")
+    files = _fact_diff_named(_fact_git(root, "diff", "--name-status", base))
+    files |= {
+        path: "A"
+        for path in _fact_git(root, "ls-files", "-o", "--exclude-standard").splitlines()
+        if path
+    }
+    lines: list[str] = []
+    reminders = 0
+    for row in drags:
+        if not isinstance(row, dict) or not isinstance(row.get("when"), str):
+            continue
+        when = row["when"]
+        pattern, is_new = when.removeprefix("new:"), when.startswith("new:")
+        rx = _fact_rx(pattern)
+        hits = [
+            path
+            for path, status in files.items()
+            if rx.match(path) and (status == "A" or not is_new)
+        ]
+        if not hits:
+            continue
+        also = [str(item) for item in row.get("also") or []]
+        gone = [item for item in also if not any(_fact_rx(item).match(path) for path in files)]
+        reminders += bool(gone)
+        lines.append(f"{hits[0]}{f' (+{len(hits) - 1})' if len(hits) > 1 else ''}")
+        lines.append(
+            "  "
+            + (
+                f"usually also, not touched yet: {', '.join(gone)}"
+                if gone
+                else "all that usually follows is there"
+            )
+        )
+        if row.get("run"):
+            lines.append(f"  make it with: {row['run']}")
+        prove = " ".join(str(item) for item in row.get("prove") or []) or "make check"
+        lines.append(f"  prove it with: {prove}")
+    lines.append(f"{len(files)} files changed, {reminders} reminders")
+    return lines
 
 
 def check(root: Path, *, write: bool = False) -> list[str]:
@@ -219,6 +539,7 @@ def check(root: Path, *, write: bool = False) -> list[str]:
                     and not any(char in relative for char in " *<>:") \
                     and not (root / relative).exists():
                 errors.append(f"{path.name}: missing named path {relative}")
+    errors.extend(facts_check(root))
     return errors
 
 
@@ -228,19 +549,42 @@ def build_parser() -> argparse.ArgumentParser:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true", help="regenerate code-derived blocks")
     mode.add_argument("--check", action="store_true", help="compare without writing (default)")
+    mode.add_argument("--fact", metavar="NAME_OR_FILE",
+                      help="print the one row of the fact table for a kind of fact or file")
+    mode.add_argument("--after", nargs="?", const="origin/main", metavar="BASE",
+                      help="print what an open change against BASE still drags along (default origin/main)")
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
+    root = args.root.resolve()
+    if args.fact is not None:
+        try:
+            print(facts_tell(root, args.fact))
+        except (OSError, ValueError, KeyError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
+    if args.after is not None:
+        try:
+            for line in facts_after(root, args.after):
+                print(line)
+        except (OSError, ValueError, KeyError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        return 0
     try:
-        errors = check(args.root.resolve(), write=args.write)
+        errors = check(root, write=args.write)
     except (OSError, ValueError, KeyError, StopIteration, SyntaxError) as exc:
         errors = [f"cannot read system map: {exc}"]
     for error in errors:
         print(error)
     if not errors:
         print("system map: ownership, references, layers and generated blocks agree")
+        summary = facts_summary(root)
+        if summary:
+            print(summary)
     return int(bool(errors))
 
 
