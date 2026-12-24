@@ -33,6 +33,7 @@ from learning_os.adapters.process_group import (
     communicate_bounded,
     terminate_process_group,
 )
+from learning_os.domain.material_inventory import manifest_handle_lookup
 from learning_os.store.contracts.json_schema import (
     ContractValidationError,
     validate_contract,
@@ -540,10 +541,17 @@ class ResearchExecutor:
             and request.file_sha256 is None
             and _PLACE_HANDLE_RE.fullmatch(request.place) is not None
         ):
-            found = resolve_doc_prefix(self.data_root, request.place.split(":", 1)[0])
+            prefix = request.place.split(":", 1)[0]
+            found = resolve_doc_prefix(self.data_root, prefix)
             if found is not None:
                 digest = found[0] if found[0].startswith("sha256:") else f"sha256:{found[0]}"
                 request = replace(request, file_sha256=digest)
+            else:
+                manifest_info = manifest_handle_lookup(self.data_root, prefix)
+                if manifest_info is not None:
+                    request = replace(
+                        request, file_sha256=f"sha256:{manifest_info['current_sha256']}",
+                    )
         return request
 
     def build_argv(self, request: MaterialSpanRequest) -> list[str]:

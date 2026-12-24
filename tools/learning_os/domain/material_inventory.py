@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from pathlib import Path
 
 import yaml
 
@@ -90,6 +91,60 @@ def earlier_problems(earlier: object) -> list[str]:
                     f"{where}.pages[{old!r}] must be a positive page number or null"
                 )
     return problems
+
+
+def manifest_handle_lookup(root: Path, prefix: str) -> dict[str, object] | None:
+    """Resolve a 12-hex file handle from the manifest, including old ``earlier`` versions.
+
+    Current fingerprints are considered before earlier ones, and file paths are
+    visited in sorted order so a duplicate digest resolves deterministically.
+    The caller still opens and verifies the bytes; this only reads the record.
+    """
+    if not isinstance(prefix, str) or not re.fullmatch(r"[0-9a-f]{12}", prefix):
+        return None
+    path = Path(root) / "records" / "materials-manifest.yaml"
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        return None
+    current: dict[str, object] | None = None
+    earlier: dict[str, object] | None = None
+    for rel in sorted(str(key) for key in files):
+        entry = files.get(rel)
+        if not isinstance(entry, dict):
+            continue
+        current_sha = entry.get("sha256")
+        if not isinstance(current_sha, str) or not _HEX_SHA256.fullmatch(current_sha):
+            continue
+        if current is None and current_sha.startswith(prefix):
+            current = {
+                "rel": rel, "current_sha256": current_sha, "earlier": False,
+                "date": None, "pages": {},
+            }
+        rows = entry.get("earlier")
+        if earlier is None and isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                old_sha = row.get("sha256")
+                if not isinstance(old_sha, str) or not old_sha.startswith(prefix):
+                    continue
+                pages = row.get("pages")
+                earlier = {
+                    "rel": rel,
+                    "current_sha256": current_sha,
+                    "old_sha256": old_sha,
+                    "earlier": True,
+                    "date": row.get("date") if isinstance(row.get("date"), str) else "",
+                    "pages": dict(pages) if isinstance(pages, dict) else {},
+                }
+                break
+    return current if current is not None else earlier
 
 
 def manifest_entry_problems(entry: object, *, allow_earlier: bool = True) -> list[str]:

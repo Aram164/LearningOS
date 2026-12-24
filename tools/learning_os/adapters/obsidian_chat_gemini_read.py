@@ -14,6 +14,7 @@ from typing import IO
 
 try:
     from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
+    from learning_os.domain.material_inventory import manifest_handle_lookup
     from learning_os.store.materials.search_index import resolve_doc_prefix
     from learning_os.store.strict_json import loads_strict
 except ModuleNotFoundError:
@@ -23,6 +24,7 @@ except ModuleNotFoundError:
     if _TOOLS_DIR not in sys.path:
         sys.path.insert(0, _TOOLS_DIR)
     from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
+    from learning_os.domain.material_inventory import manifest_handle_lookup
     from learning_os.store.materials.search_index import resolve_doc_prefix
     from learning_os.store.strict_json import loads_strict
 
@@ -451,12 +453,17 @@ class ReadEndpoint:
             if _SPAN_HANDLE_RE.fullmatch(argument):
                 if pages is not None:
                     raise ReadRefusal("Specify pages only with a verified material path or route id.")
-                found = resolve_doc_prefix(self.root, argument.split(":", 1)[0])
+                prefix = argument.split(":", 1)[0]
+                found = resolve_doc_prefix(self.root, prefix)
                 if found is None:
-                    raise ReadRefusal(
-                        "The page handle could not be verified against the current search index."
-                    )
-                digest = found[0] if found[0].startswith("sha256:") else f"sha256:{found[0]}"
+                    manifest_info = manifest_handle_lookup(self.root, prefix)
+                    if manifest_info is None:
+                        raise ReadRefusal(
+                            "The page handle could not be verified against the current search index."
+                        )
+                    digest = f"sha256:{manifest_info['current_sha256']}"
+                else:
+                    digest = found[0] if found[0].startswith("sha256:") else f"sha256:{found[0]}"
                 cmd = ["material-span", "--text", argument, "--file-sha256", digest]
                 if layout:
                     cmd.append("--layout")

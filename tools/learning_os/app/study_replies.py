@@ -545,6 +545,20 @@ def material_span_text(view: dict[str, object]) -> str:
     route_raw = view.get("route")
     route = route_raw if isinstance(route_raw, Mapping) else None
     prefix_lines: list[str] = []
+    replaced = view.get("replaced")
+    if isinstance(replaced, Mapping):
+        date_iso = str(replaced.get("date") or "")
+        date_text = _format_day(date_iso) if date_iso else ""
+        kind = str(replaced.get("kind") or "plain")
+        key = (
+            "file-replaced-found" if kind == "found"
+            else "file-replaced-lost" if kind == "lost"
+            else "file-replaced"
+        )
+        prefix_lines.append(render_line(
+            "en", key, date=date_text,
+            n=replaced.get("page") if replaced.get("page") is not None else "",
+        ))
     if route is not None:
         prefix_lines.extend(
             [

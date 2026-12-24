@@ -75,9 +75,18 @@ def test_take_back_run_withdraws_both_and_can_itself_be_taken_back(
     guess = next(r for r in rows if r.get("context") == "Guess: seems connected")
     assert guess["origin"] == "aram"
     assert "status" not in guess
-    # Ordinary readable replies omit both; both still open by ID.
+    # Ordinary readable replies and search omit both; both still open by ID.
     inspect = run_los(root, "inspect", "Expected value", "--text")
     assert "Why two paths add" not in inspect.stdout
+    assert "variance uses the mean" not in inspect.stdout
+    content_search = run_los(
+        root, "search", "Why two paths add", "--type", "note", "--content", "--json",
+    )
+    assert content_search.returncode == 0, content_search.stderr
+    assert __import__("json").loads(content_search.stdout)["total"] == 0
+    meta_search = run_los(root, "search", "Expected value", "--type", "note", "--json")
+    assert meta_search.returncode == 0, meta_search.stderr
+    assert note_id not in meta_search.stdout
     read = run_los(root, "note-read", note_id)
     assert read.returncode == 0 and "Why two paths add" in read.stdout
     # Taking back the take-back brings both back with identical note bytes.

@@ -37,7 +37,11 @@ from learning_os.derive.semantics.source_use import evidence_label as _evidence_
 from learning_os.derive.semantics.source_use import use_evidence as _use_evidence
 from learning_os.domain.curriculum.stages import stage_concepts
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
-from learning_os.domain.material_inventory import render_manifest
+from learning_os.domain.material_inventory import (
+    earlier_problems,
+    manifest_handle_lookup,
+    render_manifest,
+)
 from learning_os.domain.material_refs import (
     MATERIAL_FIELDS,
     PATCH_FIELDS,
@@ -45,6 +49,7 @@ from learning_os.domain.material_refs import (
     matching_routes,
     unit_routes,
 )
+from learning_os.domain.relations import quote_on_page
 from learning_os.domain.suggest import (
     MAX_SUGGESTIONS,
     expansion,
@@ -57,7 +62,8 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, normalize_
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.material_analysis import observe_local_material
-from learning_os.store.materials.evidence_verify import pdf_layout_renderings
+from learning_os.store.materials.evidence_verify import pdf_layout_pages, pdf_layout_renderings
+from learning_os.store.materials.pdf_text import PDFTextError, pdf_reader
 from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
     compact_search_payload,
@@ -1102,6 +1108,21 @@ def _lookup_handle_doc(root: Path, prefix: str) -> tuple[str, str, int] | None:
     return resolve_doc_prefix(root, prefix)
 
 
+def _pages_spec(pages: list[int]) -> str:
+    """Format page numbers in the explicit ``--pages`` house style."""
+    ordered = sorted(set(pages))
+    ranges: list[tuple[int, int]] = []
+    for page in ordered:
+        if ranges and page == ranges[-1][1] + 1:
+            ranges[-1] = (ranges[-1][0], page)
+        else:
+            ranges.append((page, page))
+    body = ", ".join(
+        f"{start}-{end}" if start != end else str(start) for start, end in ranges
+    )
+    return ("pdf p. " if len(ordered) == 1 else "pdf pp. ") + body
+
+
 def _find_route_owner(repo, route_id: str) -> tuple[str, str] | None:
     """Resolve a route ID across all units; return ``(unit_id, route_id)`` when unique."""
     matches: list[tuple[str, str]] = []
@@ -1150,22 +1171,88 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
             handle_m = _SPAN_HANDLE_RE.fullmatch(place_arg)
             if handle_m is not None:
                 found_doc = _lookup_handle_doc(root, handle_m.group(1))
+                manifest_info: dict[str, object] | None = None
                 if found_doc is None:
-                    raise WriteRefused(
-                        f"No file begins with {handle_m.group(1)}. The handles stand in the replies of `material-search` and `inspect`.",
-                        site=f"{ctx.operation}.material-missing",
+                    manifest_info = manifest_handle_lookup(root, handle_m.group(1))
+                    if manifest_info is None:
+                        raise WriteRefused(
+                            f"No file begins with {handle_m.group(1)}. The handles stand in the replies of `material-search` and `inspect`.",
+                            site=f"{ctx.operation}.material-missing",
+                        )
+                    rel = str(manifest_info["rel"])
+                    current_sha = str(manifest_info["current_sha256"])
+                    _physical, content = _read_material_pdf(
+                        ctx, ctx.repo().learningos_root / "materials", rel,
                     )
-                _full_sha, rel, total = found_doc
+                    observed = hashlib.sha256(content).hexdigest()
+                    if observed != current_sha:
+                        raise WriteRefused(
+                            f"the file {rel} changed since the materials record was captured "
+                            f"(recorded {current_sha[:12]}, now {observed[:12]})",
+                            site=f"{ctx.operation}.file-changed",
+                            prefixed=True,
+                            exit_code=3,
+                        )
+                    try:
+                        total = len(pdf_reader(content).pages)
+                    except PDFTextError as exc:
+                        raise WriteRefused(
+                            f"{rel} cannot be read as a PDF: {exc}",
+                            site=f"{ctx.operation}.bad-material",
+                        ) from exc
+                    full_sha = f"sha256:{current_sha}"
+                else:
+                    full_sha, rel, total = found_doc
                 a = int(handle_m.group(2))
                 b = int(handle_m.group(3) or handle_m.group(2))
-                if not 1 <= a <= b <= total or b - a > 19:
-                    range_str = f"{a}–{b}" if b != a else str(a)
-                    raise _form_refusal(
-                        ctx,
-                        f"{Path(rel).name} has {total} pages; at most 20 at once. You asked for {range_str}.",
-                    )
+                replaced: dict[str, object] | None = None
+                if manifest_info is not None and manifest_info.get("earlier") is True:
+                    if not 1 <= a <= b or b - a > 19:
+                        range_str = f"{a}–{b}" if b != a else str(a)
+                        raise _form_refusal(
+                            ctx,
+                            f"{Path(rel).name} has {total} pages; at most 20 at once. "
+                            f"You asked for {range_str}.",
+                        )
+                    raw_pages = manifest_info.get("pages")
+                    page_map = raw_pages if isinstance(raw_pages, dict) else {}
+                    requested = list(range(a, b + 1))
+                    targets: list[int] = []
+                    first_kind = "plain"
+                    first_page: int | None = None
+                    for old_page in requested:
+                        key = str(old_page)
+                        if key in page_map:
+                            mapped = page_map.get(key)
+                            if mapped is None:
+                                kind = "lost"
+                                target = min(old_page, total) if total >= 1 else old_page
+                            else:
+                                kind = "found"
+                                target = min(int(mapped), total) if total >= 1 else int(mapped)
+                        else:
+                            kind = "plain"
+                            target = min(old_page, total) if total >= 1 else old_page
+                        targets.append(target)
+                        if old_page == a:
+                            first_kind = kind
+                            first_page = target if kind == "found" else None
+                    pages_spec = _pages_spec(targets)
+                    replaced = {
+                        "date": str(manifest_info.get("date") or ""),
+                        "kind": first_kind,
+                        "page": first_page,
+                    }
+                else:
+                    if not 1 <= a <= b <= total or b - a > 19:
+                        range_str = f"{a}–{b}" if b != a else str(a)
+                        raise _form_refusal(
+                            ctx,
+                            f"{Path(rel).name} has {total} pages; at most 20 at once. You asked for {range_str}.",
+                        )
+                    pages_spec = f"pdf p. {a}" if a == b else f"pdf pp. {a}-{b}"
                 resolved_sha = (
-                    _full_sha if _full_sha.startswith("sha256:") else f"sha256:{_full_sha}"
+                    full_sha if full_sha.startswith("sha256:") else f"sha256:{full_sha}"
                 )
                 supplied = _pinned_digest(ctx, req.get("file_sha256"))
                 if supplied is not None and supplied != resolved_sha:
@@ -1177,17 +1264,20 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                     unit_id=None,
                     route_id=None,
                     material=rel,
-                    pages=f"pdf p. {a}" if a == b else f"pdf pp. {a}-{b}",
+                    pages=pages_spec,
                     extract=bool(req.get("extract") or is_text),
                     file_sha256=resolved_sha,
                 )
-                return _material_form_span(
+                result = _material_form_span(
                     ctx,
                     handle_req,
                     allow_cached_fallback=allow_cached_fallback,
                     excerpt_limit=excerpt_limit,
                     is_text=is_text,
                 )
+                if replaced is not None and is_text and isinstance(result.text_view, dict):
+                    result.text_view["replaced"] = replaced
+                return result
             snapshot_pre = _snapshot(root, req.get("expected_snapshot"))
             repo_pre = ctx.repo()
             owner = _find_route_owner(repo_pre, place_arg)
@@ -3061,6 +3151,184 @@ def _validated_manifest_record(ctx: OpContext, record: dict) -> dict:
     }
 
 
+_CHECKED_WORDS_RE = re.compile(r'^- \*\*Checked:\*\*.*?\bwords "([^"]+)"', re.M)
+_OMIT_EARLIER_PAGE = object()
+
+
+def _stored_word_sources(repo) -> dict[str, list[tuple[str, int, str]]]:
+    """Stored words that rest on material pages: (sha256, page, words) by relpath."""
+    out: dict[str, list[tuple[str, int, str]]] = {}
+    for note in sorted(repo.notes.values(), key=lambda row: row.id):
+        binding = note.meta.get("material_analysis")
+        if not isinstance(binding, dict):
+            continue
+        material = binding.get("material")
+        digest = str(binding.get("recorded_source_digest") or "").removeprefix("sha256:")
+        inspected = binding.get("inspected_range")
+        page = inspected.get("start") if isinstance(inspected, dict) else None
+        match = _CHECKED_WORDS_RE.search(note.body or "")
+        if (
+            isinstance(material, str) and _HEX_SHA256.fullmatch(digest)
+            and isinstance(page, int) and not isinstance(page, bool) and page >= 1
+            and match is not None and match.group(1).strip()
+        ):
+            out.setdefault(material, []).append(
+                (digest.lower(), page, match.group(1).strip())
+            )
+    for row in repo.relations:
+        evidence = row.get("evidence") if isinstance(row, dict) else None
+        if not isinstance(evidence, list):
+            continue
+        for binding in evidence:
+            if not isinstance(binding, dict):
+                continue
+            material = binding.get("material_relpath")
+            digest = str(binding.get("file_sha256") or "").removeprefix("sha256:")
+            page = binding.get("page")
+            quote = binding.get("quote")
+            if (
+                isinstance(material, str) and _HEX_SHA256.fullmatch(digest)
+                and isinstance(page, int) and not isinstance(page, bool) and page >= 1
+                and isinstance(quote, str) and quote.strip()
+            ):
+                out.setdefault(material, []).append(
+                    (digest.lower(), page, quote.strip())
+                )
+    return out
+
+
+def _relocated_page(words: set[str], pages: list[str]) -> object:
+    """One new page, None when none of the words is found, or OMIT for the rest."""
+    found: list[list[int]] = []
+    for word in sorted(word for word in words if word):
+        hits = [
+            index + 1
+            for index, page_text in enumerate(pages)
+            if quote_on_page(word, page_text)
+        ]
+        found.append(hits)
+    if not found:
+        return _OMIT_EARLIER_PAGE
+    if all(not hits for hits in found):
+        return None
+    if any(not hits for hits in found):
+        return _OMIT_EARLIER_PAGE
+    union = {page for hits in found for page in hits}
+    if len(union) == 1:
+        return next(iter(union))
+    return _OMIT_EARLIER_PAGE
+
+
+def _read_new_material_pages(root: Path, relative: str) -> tuple[list[str], str]:
+    materials_root = root.parent / "materials"
+    try:
+        _physical, handle = open_material_relpath(materials_root, relative)
+    except MaterialPathError as exc:
+        raise WriteRefused(
+            f"materials file {relative!r} cannot be opened for relocation: {exc.message}",
+            site="materials.manifest.sync.material-missing",
+            prefixed=True,
+            exit_code=2,
+        ) from exc
+    try:
+        chunks: list[bytes] = []
+        while chunk := os.read(handle, 1 << 20):
+            chunks.append(chunk)
+    finally:
+        os.close(handle)
+    content = b"".join(chunks)
+    digest = hashlib.sha256(content).hexdigest()
+    pages = pdf_layout_pages(content)
+    if pages is None:
+        raise WriteRefused(
+            f"materials file {relative!r} could not be read with pdftotext",
+            site="materials.manifest.sync.pdftotext",
+            prefixed=True,
+            exit_code=2,
+        )
+    return pages, digest
+
+
+def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
+    """Keep and recompute manifest ``earlier`` relocation maps (STEP-3 decision 17)."""
+    manifest_path = root / "records" / "materials-manifest.yaml"
+    old_files: dict[str, object] = {}
+    try:
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            old = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("files"), dict):
+                old_files = old["files"]
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        old_files = {}
+    sources: dict[str, list[tuple[str, int, str]]] | None = None
+    new_files: dict[str, object] = {}
+    for rel, row in normalized["files"].items():
+        new_row = dict(row)
+        old_entry = old_files.get(rel)
+        if isinstance(old_entry, dict):
+            old_earlier = old_entry.get("earlier")
+            if old_earlier is not None:
+                problems = earlier_problems(old_earlier)
+                if problems:
+                    raise WriteRefused(
+                        f"stored materials manifest entry {rel!r} has invalid earlier data: "
+                        + "; ".join(problems),
+                        site="materials.manifest.sync.bad-existing",
+                        prefixed=True,
+                        exit_code=2,
+                    )
+            old_earlier_list = (
+                [dict(cast_earlier) for cast_earlier in old_earlier]
+                if isinstance(old_earlier, list) else []
+            )
+            old_sha = old_entry.get("sha256")
+            if (
+                isinstance(old_sha, str) and _HEX_SHA256.fullmatch(old_sha)
+                and old_sha != new_row["sha256"]
+            ):
+                if sources is None:
+                    sources = _stored_word_sources(repo)
+                rows = old_earlier_list
+                if not any(row.get("sha256") == old_sha for row in rows):
+                    rows = [*rows, {
+                        "sha256": old_sha,
+                        "date": normalized["captured"],
+                        "pages": {},
+                    }]
+                new_pages: list[str] | None = None
+                for row in rows:
+                    version = str(row.get("sha256"))
+                    entries = [
+                        entry for entry in sources.get(rel, ())
+                        if entry[0] == version
+                    ]
+                    pages_map: dict[str, int | None] = {}
+                    if entries:
+                        if new_pages is None:
+                            new_pages, observed = _read_new_material_pages(root, rel)
+                            if observed != new_row["sha256"]:
+                                raise WriteRefused(
+                                    f"materials file {rel!r} on disk hashes to {observed}, "
+                                    f"not the listed {new_row['sha256']}",
+                                    site="materials.manifest.sync.file-changed",
+                                    prefixed=True,
+                                    exit_code=2,
+                                )
+                        by_page: dict[int, set[str]] = {}
+                        for _version, page, words in entries:
+                            by_page.setdefault(page, set()).add(words)
+                        for page in sorted(by_page):
+                            placed = _relocated_page(by_page[page], new_pages)
+                            if placed is not _OMIT_EARLIER_PAGE:
+                                pages_map[str(page)] = placed  # type: ignore[assignment]
+                    row["pages"] = pages_map
+                new_row["earlier"] = rows
+            elif old_earlier_list:
+                new_row["earlier"] = old_earlier_list
+        new_files[rel] = new_row
+    return {**normalized, "files": new_files}
+
+
 @register(
     "materials.manifest.sync",
     kind="command",
@@ -3072,7 +3340,8 @@ def materials_manifest_sync(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     normalized = _validated_manifest_record(ctx, _load_manifest_input(ctx, req))
     target = root / "records" / "materials-manifest.yaml"
-    rendered = render_manifest(normalized)
+    rendered_manifest = _with_earlier_fingerprints(root, ctx.repo(), normalized)
+    rendered = render_manifest(rendered_manifest)
     artifact = "file:records/materials-manifest.yaml"
 
     if req.get("check"):
