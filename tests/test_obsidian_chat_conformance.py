@@ -573,8 +573,13 @@ def test_provider_lifecycle_status_selection_resume_switch_and_reset(
     assert handle_chat(world.root, req2) == 0
     assert f"{provider_name} turn 2" in capsys.readouterr().out
     assert len(world.launches()) == 2 and world.launches()[-1]["provider"] == provider_name
-    # Open note is sent in full again (no open-note deduplication).
-    assert note_a in world.launches()[-1]["stdin"] and "Sel 2" in world.launches()[-1]["stdin"]
+    if provider_name == "codex":
+        assert "The open note is unchanged: notes/a.md" in world.launches()[-1]["stdin"]
+        assert note_a not in world.launches()[-1]["stdin"]
+    else:
+        # Open note is sent in full again for Claude and Gemini (no open-note deduplication).
+        assert note_a in world.launches()[-1]["stdin"]
+    assert "Sel 2" in world.launches()[-1]["stdin"]
 
     # 5. Active /status verifies provider, turns, and cumulative vs per-turn usage wording with zero launches.
     assert handle_chat(world.root, world.request("/status", chat_id=cid, resume=True)) == 0

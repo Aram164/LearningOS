@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from repo_builders import add_curriculum, run_los
+from repo_builders import add_curriculum, curriculum_mini, run_los
 
 from learning_os.adapters import obsidian_chat
 from learning_os.adapters.obsidian_chat import (
@@ -25,15 +25,20 @@ from learning_os.adapters.obsidian_chat import (
     ChatContext,
     ChatMap,
     ChatRequest,
+    GitStatusError,
+    Scope,
     _brief_inputs,
     brief_delta,
     chat_lock,
     render_brief,
     resolve_scope,
+    run_session_turn,
     save_map,
     write_private,
 )
+from learning_os.adapters.obsidian_chat_provider_claude import compose_claude_prompt
 from learning_os.domain.snapshot import StudyMap, Unit
+from learning_os.store.contracts.gateway import intent_sha256
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
@@ -82,10 +87,17 @@ if "exit with failure" in prompt:
     }
 
     def invoke(request, *, model_timeout=None, cancel=False, wait_for_stdout=None):
+        context_payload = {"vault_path": str(request.context.vault_path)}
+        if request.context.active_file_path is not None:
+            context_payload["active_file_path"] = request.context.active_file_path
+        if request.context.active_file_text is not None:
+            context_payload["active_file_text"] = request.context.active_file_text
+        if request.context.selection is not None:
+            context_payload["selection"] = request.context.selection
         payload = {
             "protocol": PROTOCOL, "chat_id": request.chat_id, "resume": request.resume,
             "nonce": request.nonce, "user_message": request.user_message,
-            "context": {"vault_path": str(request.context.vault_path)},
+            "context": context_payload,
             "plugin": {"version": "1.5.3", "patch": "learningos-chat-patch/1"},
         }
         code = ("import sys; from pathlib import Path; import codex_obsidian; "
@@ -614,3 +626,171 @@ def test_codex_fixture_requests_remain_unchanged_after_claude_integration(vault,
         assert "<turn_context>" not in call["prompt"]
         assert "<open_note_" not in call["prompt"]
     assert not (state / "claude").exists()
+
+
+def _commit_curriculum_repo(tmp_path: Path) -> Path:
+    root = curriculum_mini(tmp_path / "repo")
+    (root / ".gitignore").write_text(
+        "generated/*\noperations/diagnostics/\noperations/transactions/.inflight/\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(root), "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-q", "-m", "init"],
+        check=True,
+    )
+    return root
+
+
+def _capture_envelope(root: Path, key: str, title: str) -> str:
+    ctx = json.loads(run_los(root, "plan-edit-context", "unit-demo-l01", "--brief").stdout)
+    env = {
+        "schema_version": 2,
+        "request_id": f"req-{key}",
+        "idempotency_key": key,
+        "capability": "capture.create",
+        "channel": "operator",
+        "expected_snapshot": ctx["snapshot_id"],
+        "expected_revisions": {f"capture-request:{key}": 0},
+        "payload": {"title": title, "text": "Captured concurrently"},
+        "approval": {"kind": "operator-approval", "subject_sha256": ""},
+    }
+    env["approval"]["subject_sha256"] = intent_sha256(env)
+    return json.dumps(env)
+
+
+def test_run_session_turn_keeps_answer_when_receipted_transaction_commits(tmp_path: Path) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    binary = tmp_path / "concurrent-tx-standin"
+    binary.write_text(
+        f"""#!{sys.executable}
+import json, os, subprocess, sys
+payload = sys.stdin.read()
+proc = subprocess.run(
+    [sys.executable, {str(TOOLS / "los.py")!r}, "--root", {str(root)!r},
+     "capability", "capture.create", "--payload-file", "-"],
+    input=os.environ["ENVELOPE"], text=True, capture_output=True, check=True,
+)
+assert json.loads(proc.stdout)["ok"] is True
+print(json.dumps({{"type": "thread.started", "thread_id": "11111111-1111-4111-8111-111111111111"}}))
+item = {{"type": "agent_message", "text": json.dumps({{"answer_markdown": "Answer", "proposal": None}})}}
+print(json.dumps({{"type": "item.completed", "item": item}}))
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1}}}}))
+""",
+        encoding="utf-8",
+    )
+    binary.chmod(0o700)
+
+    for step, key, title in ((1, "idem-concurrent-1", "First save"), (2, "idem-concurrent-2", "Second save")):
+        stderr_path = tmp_path / f"turn-{step}.stderr.txt"
+        env = dict(os.environ) | {"ENVELOPE": _capture_envelope(root, key, title)}
+        status, answer = run_session_turn(
+            root, [str(binary)], env, "Explain", stderr_path, lambda _t: None,
+        )
+        assert status == 0
+        assert json.loads(answer)["answer_markdown"] == "Answer"
+
+
+def test_run_session_turn_still_refuses_unreceipted_data_or_mixed_changes(tmp_path: Path) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    binary = tmp_path / "dirty-standin"
+    binary.write_text(
+        f"""#!{sys.executable}
+import json, os, pathlib, subprocess, sys
+mode = sys.stdin.read().strip()
+root = pathlib.Path({str(root)!r})
+if mode in ("unreceipted-data", "mixed"):
+    (root / "work/inbox/rogue.md").write_text("rogue\\n", encoding="utf-8")
+if mode == "mixed":
+    (root / "protected.md").write_text("rogue\\n", encoding="utf-8")
+    subprocess.run(
+        [sys.executable, {str(TOOLS / "los.py")!r}, "--root", str(root),
+         "capability", "capture.create", "--payload-file", "-"],
+        input=os.environ["ENVELOPE"], text=True, capture_output=True, check=True,
+    )
+if mode == "rogue-tx":
+    (root / "operations/transactions").mkdir(parents=True, exist_ok=True)
+    (root / "operations/transactions/rogue.yaml").write_text("bogus: true\\n", encoding="utf-8")
+print(json.dumps({{"type": "thread.started", "thread_id": "11111111-1111-4111-8111-111111111111"}}))
+item = {{"type": "agent_message", "text": json.dumps({{"answer_markdown": "Answer", "proposal": None}})}}
+print(json.dumps({{"type": "item.completed", "item": item}}))
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1}}}}))
+""",
+        encoding="utf-8",
+    )
+    binary.chmod(0o700)
+
+    with pytest.raises(GitStatusError) as exc1:
+        run_session_turn(root, [str(binary)], dict(os.environ), "unreceipted-data", tmp_path / "1.err", lambda _t: None)
+    assert "work/inbox/rogue.md" in str(exc1.value)
+    (root / "work/inbox/rogue.md").unlink()
+
+    with pytest.raises(GitStatusError) as exc2:
+        run_session_turn(root, [str(binary)], dict(os.environ), "rogue-tx", tmp_path / "2.err", lambda _t: None)
+    assert "operations/transactions/rogue.yaml" in str(exc2.value)
+    (root / "operations/transactions/rogue.yaml").unlink()
+
+    env = dict(os.environ) | {"ENVELOPE": _capture_envelope(root, "idem-mixed-1", "Valid concurrent")}
+    with pytest.raises(GitStatusError) as exc3:
+        run_session_turn(root, [str(binary)], env, "mixed", tmp_path / "3.err", lambda _t: None)
+    message = str(exc3.value)
+    assert "protected.md" in message
+    assert "work/inbox/rogue.md" in message
+    assert "idempotency.yaml" not in message
+    assert "valid-concurrent" not in message
+
+
+def test_codex_sends_open_note_once_resends_on_change_or_ten_turns_while_claude_resends(vault, standin) -> None:
+    invoke, log, state = standin
+    note_a = ("Backpropagation updates weights via the chain rule.\n" * 600)
+    note_b = ("Gradient descent steps opposite to the gradient.\n" * 600)
+    assert len(note_a.encode("utf-8")) > 30_000
+    cid = str(uuid4())
+
+    def send(message: str, *, resume: bool, path: str, text: str, selection: str | None = None):
+        req = ChatRequest(
+            cid, resume, "n" * 43, message,
+            ChatContext(vault, path, text, selection, None),
+        )
+        assert invoke(req).returncode == 0
+        return req
+
+    r1 = send("First question", resume=False, path="notes/aml-l09.md", text=note_a)
+    send("Second question", resume=True, path="notes/aml-l09.md", text=note_a, selection="chain rule")
+    send("Third question", resume=True, path="notes/aml-l09.md", text=note_a)
+    send("After edit", resume=True, path="notes/aml-l09.md", text=note_b)
+    send("After switch", resume=True, path="notes/aml-l10.md", text=note_b)
+    for idx in range(6, 15):
+        send(f"Follow-up {idx}", resume=True, path="notes/aml-l10.md", text=note_b)
+    send("Turn 15 resend", resume=True, path="notes/aml-l10.md", text=note_b)
+
+    calls = _calls(log)
+    assert len(calls) == 15
+    assert "Backpropagation updates weights" in calls[0]["prompt"]
+    for idx in (1, 2):
+        assert "The open note is unchanged: notes/aml-l09.md" in calls[idx]["prompt"]
+        assert "Backpropagation updates weights" not in calls[idx]["prompt"]
+    assert "Selection from the open note:\nchain rule" in calls[1]["prompt"]
+    assert "Gradient descent steps" in calls[3]["prompt"]
+    assert "notes/aml-l10.md" in calls[4]["prompt"]
+    assert "Gradient descent steps" in calls[4]["prompt"]
+    for idx in range(5, 14):
+        assert "The open note is unchanged: notes/aml-l10.md" in calls[idx]["prompt"]
+        assert "Gradient descent steps" not in calls[idx]["prompt"]
+    assert "Gradient descent steps" in calls[14]["prompt"]
+    assert "The open note is unchanged" not in calls[14]["prompt"]
+
+    saved = _map(state, r1)
+    assert saved["shown"]["note"][1] == "15"
+
+    claude_inputs = _brief_inputs(Scope(), "notes/aml-l10.md", False, "") | {
+        "research_memory": "",
+        "semantic_retrieval": "",
+    }
+    claude_prompt = compose_claude_prompt(
+        ChatRequest(cid, True, "n" * 43, "Claude resend", ChatContext(vault, "notes/aml-l10.md", note_b, None, None)),
+        claude_inputs,
+    )
+    assert "Gradient descent steps" in claude_prompt
+    assert "The open note is unchanged" not in claude_prompt
