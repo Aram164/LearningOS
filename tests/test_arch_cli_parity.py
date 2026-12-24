@@ -61,7 +61,7 @@ def _without_stage6_choice(actual: dict) -> dict:
                          "ui-capability", "concept-create", "concept-topics-revise",
                          "source-topics-revise", "research-capture",
                          "research-search", "research-context", "research-inspect",
-                         "research-recover", "claim-check", "claim-review-record"):
+                         "research-recover", "claim-check", "claim-review-record", "study-save"):
                 actual["error"][key] = (
                     actual["error"][key]
                     .replace(f",{verb}", "")
@@ -572,7 +572,7 @@ def test_generated_parser_matches_baseline_structure():
                   "ui-capability", "concept-create", "concept-topics-revise",
                   "source-topics-revise", "research-capture",
                   "research-search", "research-context", "research-inspect",
-                  "research-recover", "claim-check", "claim-review-record"):
+                  "research-recover", "claim-check", "claim-review-record", "study-save"):
         assert added in live["subparsers"]
         live["order"].remove(added)
         live["subparsers"].pop(added)

@@ -36,6 +36,7 @@ APPROVAL_KINDS = frozenset({
 REQUEST_SCOPED_ARTIFACT_PREFIXES: Mapping[str, str] = {
     "capture.create": "capture-request",
     "garden.seed.create": "garden-request",
+    "study.save": "study-request",
 }
 
 def request_artifact_id(capability: str, idempotency_key: str) -> str:

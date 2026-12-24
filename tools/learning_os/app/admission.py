@@ -5,9 +5,11 @@ from __future__ import annotations
 from learning_os.store.contracts.gateway import (
     INGRESS_CLI,
     INGRESS_KEEPER,
+    INGRESS_STUDY_CHAT,
     INGRESS_UI,
     KEEPER_CAPABILITY,
     KEEPER_CHANNEL,
+    STUDY_CAPABILITIES,
 )
 
 #: Capabilities admitted to ``direct-user-gesture`` approval from any channel.
@@ -223,6 +225,19 @@ def ingress_refusal(
     broker-internal ingress admits `system-task`, and neither admits anything
     else. Refusals name what to use instead, never a channel flag.
     """
+    if ingress == INGRESS_STUDY_CHAT:
+        if channel != "codex":
+            return ("the study chat's ingress admits only study-chat requests; "
+                    "operator writes go through `los.py capability`")
+        if capability not in STUDY_CAPABILITIES:
+            return "the study chat may write only study.save and study.take-back"
+        if approval_kind != "operator-approval":
+            return "study chat requests require operator approval"
+        return None
+    if capability in STUDY_CAPABILITIES and ingress != INGRESS_STUDY_CHAT:
+        if not (ingress == INGRESS_CLI and approval_kind == "operator-approval"):
+            return (f"{capability} is only open to the study chat. In a work session "
+                    "use note.create or concept.relations.change.")
     if ingress == INGRESS_UI:
         if channel == "ui":
             return None

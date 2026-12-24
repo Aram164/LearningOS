@@ -74,6 +74,17 @@ NESTED_SCHEMAS: dict[tuple[str, str], dict] = {
 }
 
 
+def json_array(value: str) -> list:
+    """Argparse converter for an argument that IS a JSON array."""
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"expected a JSON array: {exc}") from exc
+    if not isinstance(parsed, list):
+        raise argparse.ArgumentTypeError("expected a JSON array")
+    return parsed
+
+
 def json_object(value: str) -> dict:
     """argparse converter for an argument that IS a structured record.
 
@@ -110,6 +121,8 @@ def sha256_value(value: str) -> str:
 def _scalar_json_type(action: argparse.Action) -> dict:
     if action.type is json_object:
         return {"type": "object"}
+    if action.type is json_array:
+        return {"type": "array"}
     if action.type is sha256_value:
         return {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
     if action.type is int:

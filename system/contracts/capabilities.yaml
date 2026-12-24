@@ -958,6 +958,21 @@ commands:
     - note body is never modified
     - evidence is append-only
     - existing entries are never rewritten or removed
+  study.save:
+    handler: study_save
+    cli_command: study-save
+    kind: command
+    writes:
+    - knowledge/notes/**
+    - knowledge/concept-relations.yaml
+    - knowledge/concept-relations/**
+    invariants:
+    - only the study-chat door or a normal approval may call it
+    - 1 to 8 items; one wrong item, and nothing is kept
+    - every explanation and connection rests on checked pages of the named material; quotes compare by letters and digits
+    - explanations are synthesis notes in the FILING 2.1 form; exercises are exercise-bank notes in the FILING 2.2 form; connections cite one verified quote
+    - public exercises need origin aram or agent; official, other or unknown origins refuse until step 4
+    - one transaction and one receipt carrying the run id, item fingerprints and created ids
   note.create:
     handler: note_create
     cli_command: note-create

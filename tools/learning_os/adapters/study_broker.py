@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from learning_os.adapters import cli_parser, keeper_ingress, research_ingress
+from learning_os.adapters import cli_parser, keeper_ingress, research_ingress, study_ingress
 from learning_os.adapters.process_group import (
     OutputLimitExceeded,
     communicate_bounded,
@@ -431,6 +431,44 @@ def _parse_json_dict(raw_json: str, *, label: str) -> dict[str, object]:
     return {str(k): v for k, v in parsed.items()}
 
 
+def run_study_chat_tool(
+    root: Path,
+    tool: str,
+    argv: list[str],
+    stdin_text: str | None = None,
+    *,
+    timeout: int = 120,
+) -> subprocess.CompletedProcess[str]:
+    """Run one study-chat ingress tool as the chat controller's parent side.
+
+    Mirrors ``_run_keeper``'s handshake, but is callable by the unsandboxed
+    chat controller (outside a broker launch profile). The child is started
+    with ``python -I -m learning_os.adapters.study_ingress`` and carries the
+    one-time handshake digest in ``LOS_STUDY_INGRESS_SHA256``; the root is
+    passed explicitly so the tool acts on the caller's repository.
+    """
+    python = Path(root) / ".venv" / "bin" / "python"
+    executable = str(python) if python.is_file() else sys.executable
+    token, digest = study_ingress.new_handshake()
+    env = {
+        "HOME": os.environ.get("HOME", ""),
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "LANG": "en_US.UTF-8",
+        "TMPDIR": tempfile.gettempdir(),
+        "USER": os.environ.get("USER", ""),
+        "LOGNAME": os.environ.get("LOGNAME", os.environ.get("USER", "")),
+        study_ingress.HANDSHAKE_ENV: digest,
+    }
+    request = study_ingress.request_text(
+        token, tool, ["--root", str(root), *argv], stdin_text,
+    )
+    cmd = [executable, "-I", "-m", study_ingress.MODULE]
+    code, out, err = _run_subprocess_bounded(
+        cmd, Path(root), env, request, timeout_s=float(timeout),
+    )
+    return subprocess.CompletedProcess(cmd, code, out, err)
+
+
 class StudyBroker:
     """Authorizing host gateway mediating study requests over LOS_GATE_SOCK."""
 
@@ -568,6 +606,7 @@ class StudyBroker:
         # Only per-call ingress helpers set handshake env vars.
         env.pop(keeper_ingress.HANDSHAKE_ENV, None)
         env.pop(research_ingress.HANDSHAKE_ENV, None)
+        env.pop(study_ingress.HANDSHAKE_ENV, None)
         for obs_key in [k for k in env if k.startswith("LOS_OBSERVATIONS")]:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id

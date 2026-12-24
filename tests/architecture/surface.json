@@ -391,6 +391,16 @@
      "curriculum/resume.yaml"
     ]
    },
+   "study.save": {
+    "admission": null,
+    "cli_command": "study-save",
+    "handler": "study_save",
+    "writes": [
+     "knowledge/notes/**",
+     "knowledge/concept-relations.yaml",
+     "knowledge/concept-relations/**"
+    ]
+   },
    "unit.map.import": {
     "admission": "direct-user-gesture",
     "cli_command": "unit-map-import",
@@ -10453,6 +10463,87 @@
     "type": null
    }
   ],
+  "study-save": [
+   {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "expected_revision",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-revision"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "items",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--items"
+    ],
+    "required": true,
+    "type": "json_array"
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "run",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--run"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "study-sequence": [
    {
     "action": "store",
@@ -11841,6 +11932,7 @@
   "stage.note.write.schema.json": "83f18cb5fb35af4a4674021a33f343d013b0252f00deaad8874415ae9beeb0fc",
   "stage.progress.update.schema.json": "50f7d840666f6c5db501fe23c239bf7ce20d7883e0b9d2888bbb44b954c61c2f",
   "status.read.schema.json": "3583d0fb76db5a39f2c7818a9844eb5b8ac1471ad409788db38fb4e6590d3ff2",
+  "study.save.schema.json": "bbd250c05599752a0df102c2a5d2353e3cbd215fb38b691d970699f54871df04",
   "study.sequence.schema.json": "0b704bc9aff10f2f2d2453208d96f780bd62d7eeeca157675140cc5566443a05",
   "unit.list.schema.json": "28ed9af83321e0b9e995e9964b7bafeb83dd173fd54dac9b6cbfee6268745478",
   "unit.map.import.preview.schema.json": "a5283542913d5b117697e453614bae20403c456c4bcac051238ad5a359b039b1",

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capabilities/study.save.schema.json",
+  "title": "payload for capability study.save",
+  "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "1 to 8 study items (explanations, exercises, connections, guesses) kept together in one transaction"
+    },
+    "run": {
+      "type": "string",
+      "description": "run identity made by the chat program per message (run-YYYYMMDD-xxxxxxxx); Core makes one for a terminal save and an agent never sets it"
+    }
+  }
+}

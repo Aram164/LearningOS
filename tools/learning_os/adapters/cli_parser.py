@@ -115,6 +115,7 @@ _SUBCOMMAND_ORDER = (
     "note-evidence",
     "runtime-session",
     "study-sequence",
+    "study-save",
     "observation-append",
     "stage-result",
     "ability-observation-append",
