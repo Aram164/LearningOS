@@ -36,14 +36,23 @@ def test_manual_edit_remove_add_and_replay(mini_repo):
 def test_invalid_batch_rolls_back_and_exact_old_is_required(mini_repo):
     path = mini_repo / "knowledge/concept-relations.yaml"
     before = path.read_bytes()
-    for index, row in enumerate((OLD, {"from": OLD["to"], "type": "requires", "to": OLD["from"]},
-                                 {**OLD, "to": "concept-missing"}, {**OLD, "source": "note-missing"})):
+    for index, row in enumerate((OLD, {**OLD, "to": "concept-missing"},
+                                 {**OLD, "source": "note-missing"})):
         result = change(mini_repo, [{"action": "add", "new": row}], f"invalid-{index}")
         assert result.returncode != 0, result.stdout
         assert path.read_bytes() == before
     result = change(mini_repo, [{"action": "remove", "old": {**OLD, "context": "not the original"}}], "wrong-old")
     assert result.returncode != 0
     assert path.read_bytes() == before
+
+
+def test_requires_beside_builds_on_is_not_a_prerequisite_cycle(mini_repo):
+    """ADR-032: builds-on is semantic; only two requires edges can close a strict cycle."""
+    reverse = {"from": OLD["to"], "type": "requires", "to": OLD["from"]}
+    result = change(mini_repo, [{"action": "add", "new": reverse}], "reverse-requires")
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = yaml.safe_load((mini_repo / "knowledge/concept-relations.yaml").read_text())
+    assert data["relations"] == [OLD, reverse]
 
 
 def test_question_survives_relation_removal_and_can_reopen(mini_repo):
