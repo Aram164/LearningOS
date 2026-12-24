@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import textwrap
+import time
 from pathlib import Path
 
 import group_map
@@ -82,6 +83,20 @@ def _verified_codex_version(request, monkeypatch):
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return REPO_ROOT
+
+
+@pytest.fixture(autouse=True)
+def _time_zone_put_back():
+    """A test that pins the time zone puts it back.
+
+    Linux keeps the zone of the last ``tzset()``. With a pin left behind, every
+    later test read another date than its child processes, for the hour in which
+    Berlin is already a day ahead of the CI machine.
+    """
+    before = time.tzname
+    yield
+    assert time.tzname == before, (
+        "this test left the process in another time zone: call time.tzset() after TZ is restored")
 
 
 @pytest.fixture(scope="session", autouse=True)

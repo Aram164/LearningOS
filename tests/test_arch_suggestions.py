@@ -34,11 +34,14 @@ FIX = "Raise NotFound(kind, value, candidates) (PLAN D3)."
 
 
 @pytest.fixture(autouse=True)
-def _berlin_time(monkeypatch):
+def _berlin_time():
     """Pin TZ=Europe/Berlin in-process, restoring afterwards (SPEC §0)."""
     import time
 
-    monkeypatch.setenv("TZ", "Europe/Berlin")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Europe/Berlin")
+        time.tzset()
+        yield
     time.tzset()
 
 

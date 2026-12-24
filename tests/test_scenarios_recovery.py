@@ -44,10 +44,11 @@ STAGE_ARTIFACTS = ["unit-demo-l01", "study-map-demo-l01"]
 
 
 @pytest.fixture(autouse=True)
-def _berlin_clock(monkeypatch):
-    monkeypatch.setenv("TZ", "Europe/Berlin")
-    time.tzset()
-    yield
+def _berlin_clock():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Europe/Berlin")
+        time.tzset()
+        yield
     time.tzset()
 
 
