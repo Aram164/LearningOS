@@ -322,7 +322,7 @@ def test_long_message_with_quotes_and_backticks_arrives_unchanged_and_lookup_bou
     assert claude_prompt.index("## Looked up for you") < claude_prompt.index("## Aram's message")
 
 
-def test_three_providers_run_inspect_with_text_and_open_lecture(
+def test_codex_and_claude_run_inspect_with_text_and_open_lecture(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
     rich_fixture(mini_repo)
@@ -396,7 +396,20 @@ def test_three_providers_run_inspect_with_text_and_open_lecture(
     assert "Expected value (Erwartungswert) · concept-expected-value" in claude_inspect.stdout
     assert "Expected value (open now):" in claude_inspect.stdout
 
-    # 3. Gemini: configure_turn injects LOS_REPLY=text and LOS_OPEN_LECTURE into env -i worker_args.
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Gemini endpoint uses Darwin Seatbelt")
+def test_gemini_runs_inspect_with_text_and_open_lecture(
+    mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """Third of the three providers; it needs the Mac sandbox, so the hosted Mac job runs it."""
+    rich_fixture(mini_repo)
+    root = _init_git(mini_repo)
+    open_view = {"type": "learningos-unit", "unit": "unit-demo-l01", "stage": None, "concept": None}
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(exist_ok=True)
+
+    # Gemini: configure_turn injects LOS_REPLY=text and LOS_OPEN_LECTURE into env -i worker_args.
     monkeypatch.setattr(gemini, "_account_home", lambda: fake_home)
     monkeypatch.setattr(GEMINI_PROVIDER, "discover_binary", lambda: "/fake/agy")
     monkeypatch.setattr(GEMINI_PROVIDER, "build_env", lambda _b: {"HOME": str(fake_home), "PATH": os.environ["PATH"]})

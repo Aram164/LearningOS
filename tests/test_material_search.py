@@ -59,6 +59,10 @@ from learning_os.store.materials.search_index import (  # noqa: E402
 )
 
 needs_pdftotext = pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+# The real books lie beside the repository on Aram's Mac and are never uploaded.
+needs_books = pytest.mark.skipif(
+    not (REPO_ROOT.parent / "materials").is_dir(), reason="the real books are not on this machine",
+)
 
 RESPONSE_SCHEMA = json.loads(
     (REPO_ROOT / "system" / "schema" / "material-search.schema.json").read_text(encoding="utf-8")
@@ -2529,6 +2533,7 @@ def test_two_language_readable_search_pagination_and_rebuilt_index_refusal(
 
 
 @pytest.mark.full_repo
+@needs_books
 def test_real_repo_two_language_search_and_own_slides() -> None:
     import re as _re
 

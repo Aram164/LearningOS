@@ -1327,25 +1327,6 @@ def open_index(repo_root: Path, index_path: Path | None = None) -> IndexReader:
     return reader
 
 
-def resolve_doc_prefix(repo_root: Path, prefix: str) -> tuple[str, str, int] | None:
-    """Resolve a 12-hex-char SHA-256 handle prefix from the search index docs."""
-    try:
-        reader = open_index(repo_root)
-    except GenerationError:
-        return None
-    try:
-        matches = [
-            (sha, doc.material, doc.pages_total)
-            for sha, doc in reader.docs.items()
-            if sha.startswith(prefix)
-        ]
-    finally:
-        reader.close()
-    if len(matches) != 1:
-        return None
-    return matches[0]
-
-
 def check_index_integrity(
     repo_root: Path, index_path: Path | None = None
 ) -> tuple[str, Path, dict[str, str]]:

@@ -71,7 +71,7 @@ def _stub_gemini_api(plan: list[dict[str, object]]) -> Iterator[tuple[int, list[
             step = steps.popleft() if steps else {
                 "type": "call",
                 "name": "finish",
-                "args": {"answer_markdown": "kit fallback", "proposal": None},
+                "args": {"answer_markdown": "kit fallback", "proposal": None, "around": None},
             }
             if pause := step.get("pause"):
                 time.sleep(float(str(pause)))
@@ -272,7 +272,7 @@ def test_real_agy_forbidden_tools_rejected_and_fail_closed(
         {"type": "call", "name": "schedule", "args": {"DurationSeconds": 1, "Prompt": "ping"}},
         {"type": "call", "name": "run_workflow", "args": {"Description": "w", "Script": "print(1)"}},
         {"type": "call", "name": "call_mcp_tool", "args": {"ServerName": "chrome-devtools", "ToolName": "list_pages", "Arguments": {}}},
-        {"type": "call", "name": "finish", "args": {"answer_markdown": "should not be accepted", "proposal": None}},
+        {"type": "call", "name": "finish", "args": {"answer_markdown": "should not be accepted", "proposal": None, "around": None}},
     ]
     rc, ans, outcome, _usage, _seen, reqs = _run_real_agy(
         root=root, view=view, scope=scope,
@@ -322,7 +322,8 @@ def test_real_agy_seatbelt_read_and_cross_scratch_resume(
             "ToolName": "los_read",
             "Arguments": {"operation": "inspect"},
         }},
-        {"type": "call", "name": "finish", "args": {"answer_markdown": "Scoped unit verified.", "proposal": None}},
+        # `around` is required by the answer form since step 1.9 and may be null.
+        {"type": "call", "name": "finish", "args": {"answer_markdown": "Scoped unit verified.", "proposal": None, "around": None}},
     ]
     rc1, ans1, outcome1, usage1, seen1, reqs1 = _run_real_agy(
         root=root, view=view, scope=scope,
@@ -330,7 +331,7 @@ def test_real_agy_seatbelt_read_and_cross_scratch_resume(
         plan=plan1,
     )
     assert rc1 == 0 and outcome1 == TURN_COMPLETED
-    assert json.loads(ans1) == {"answer_markdown": "Scoped unit verified.", "proposal": None}
+    assert json.loads(ans1) == {"answer_markdown": "Scoped unit verified.", "proposal": None, "around": None}
     assert len(seen1) == 1 and gemini.is_valid_gemini_session_id(seen1[0])
     conv_id = seen1[0]
     assert usage1 is not None and usage1["input_tokens"] > 0 and usage1["output_tokens"] > 0
@@ -365,7 +366,7 @@ def test_real_agy_seatbelt_read_and_cross_scratch_resume(
             "ToolName": "los_read",
             "Arguments": {"operation": "bootstrap"},
         }},
-        {"type": "call", "name": "finish", "args": {"answer_markdown": "Turn 2 resumed.", "proposal": None}},
+        {"type": "call", "name": "finish", "args": {"answer_markdown": "Turn 2 resumed.", "proposal": None, "around": None}},
     ]
     rc2, ans2, outcome2, usage2, seen2, reqs2 = _run_real_agy(
         root=root, view=view, scope=scope,
@@ -375,7 +376,7 @@ def test_real_agy_seatbelt_read_and_cross_scratch_resume(
     )
     assert rc2 == 0 and outcome2 == TURN_COMPLETED
     assert seen2 == [conv_id]
-    assert json.loads(ans2) == {"answer_markdown": "Turn 2 resumed.", "proposal": None}
+    assert json.loads(ans2) == {"answer_markdown": "Turn 2 resumed.", "proposal": None, "around": None}
     assert set(reqs2[0]["tools_declared"]) == {"finish", "call_mcp_tool", "list_resources", "read_resource", "manage_task"}  # type: ignore[arg-type]
     assert "KIT_TURN1_MARKER_5512" in json.dumps(reqs2[0]["contents"])
     assert usage2 is not None and usage2["total_tokens"] > usage1["total_tokens"]
@@ -419,7 +420,7 @@ def test_real_agy_error_modes_and_missing_conversation(
     rc_to, ans_to, out_to, _u, _s, _r = _run_real_agy(
         root=root, view=view, scope=scope,
         prompt_text="Slow turn",
-        plan=[{"type": "call", "name": "finish", "args": {"answer_markdown": "too slow", "proposal": None}, "pause": 5}],
+        plan=[{"type": "call", "name": "finish", "args": {"answer_markdown": "too slow", "proposal": None, "around": None}, "pause": 5}],
         deadline_seconds=1.5,
     )
     assert rc_to == 124 and ans_to == "" and out_to is None

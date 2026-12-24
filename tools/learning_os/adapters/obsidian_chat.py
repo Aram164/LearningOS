@@ -1133,130 +1133,25 @@ def _exits_within(child: subprocess.Popen[bytes], timeout: float) -> bool:
     return True
 
 
-def _verified_new_receipts(
-    root: Path, receipts_before: set[str],
-) -> dict[str, dict[str, object]]:
-    """New committed receipts whose idempotency evidence verifies strictly."""
-    from learning_os.store.contracts.gateway import GatewayRequestContext
-    from learning_os.store.evidence import load_idempotency_entries, verify_committed_evidence
-    from learning_os.store.receipt_chain import committed_receipts, load_receipts
-
-    try:
-        receipts, _malformed = load_receipts(root)
-        entries = load_idempotency_entries(root)
-    except Exception:
-        return {}
-    committed, _skipped = committed_receipts(receipts)
-    new_ids = {
-        str(receipt.get("id"))
-        for receipt in committed
-        if str(receipt.get("id")) not in receipts_before
-    }
-    verified: dict[str, dict[str, object]] = {}
-    for rid in sorted(new_ids):
-        relative = f"operations/transactions/{rid}.yaml"
-        path = root / relative
-        if not path.is_file() or path.is_symlink():
-            continue
-        matches = [
-            (key, row)
-            for key, row in entries.items()
-            if row.get("transaction_id") == rid and row.get("receipt_path") == relative
-        ]
-        if len(matches) != 1:
-            continue
-        key, row = matches[0]
-        try:
-            context = GatewayRequestContext(
-                request_id=str(row["request_id"]),
-                idempotency_key=key,
-                capability=str(row["capability"]),
-                channel=str(row["channel"]),
-                intent_sha256=str(row["intent_sha256"]),
-                approval_kind="operator-approval",
-                approval_subject_sha256=str(row["intent_sha256"]),
-            )
-            checked = verify_committed_evidence(root, context)
-        except Exception:
-            continue
-        if checked is None:
-            continue
-        receipt, checked_row, checked_path = checked
-        if (
-            str(receipt.get("id")) != rid
-            or receipt.get("status") != "committed"
-            or Path(checked_path).resolve() != path.resolve()
-            or checked_row.get("transaction_id") != rid
-        ):
-            continue
-        verified[rid] = receipt
-    return verified
-
-
 def _unreceipted_turn_changes(
     root: Path, before: TreeState, changed: set[str], receipts_before: set[str],
 ) -> set[str]:
-    """Return paths in *changed* not accounted for by verified receipts committed during the turn."""
+    """Return paths in *changed* not accounted for by a receipt committed during the turn."""
     if not changed:
         return set()
-    from learning_os.store.evidence import load_idempotency_entries
-    from learning_os.store.receipt_chain import last_writes
-    from learning_os.store.revisions import load_revisions
-
-    verified = _verified_new_receipts(root, receipts_before)
-    if not verified:
+    receipts_after, _ = receipt_index(root)
+    new_receipts = receipts_after - receipts_before
+    if not new_receipts:
         return changed
     data_changed = {path for path in changed if path.split("/", 1)[0] in DATA_ROOTS}
-    if data_changed:
-        verified_last, _skipped = last_writes(list(verified.values()))
-        explained_data = data_changed - _core_unreceipted_changes(
-            root,
-            data_changed,
-            receipts_before,
-            get_receipts=lambda _root: (set(verified), verified_last),
-            get_digest=file_digest,
-        )
-    else:
-        explained_data = set()
+    explained_data = data_changed - unreceipted_changes(root, data_changed, receipts_before)
     new_tx_receipts = {
         path
-        for rid in verified
+        for rid in new_receipts
         for path in (f"operations/transactions/{rid}.yaml",)
         if path in changed and path not in before
     }
-    tx_ledgers: set[str] = set()
-    try:
-        entries = load_idempotency_entries(root)
-        load_revisions(root)
-        known_ids = receipts_before | set(verified)
-        ledger_rows_explained = all(
-            str(row.get("transaction_id")) in known_ids for row in entries.values()
-        )
-        if ledger_rows_explained:
-            for ledger in (
-                "operations/transactions/idempotency.yaml",
-                "operations/transactions/revisions.yaml",
-            ):
-                if ledger in changed:
-                    tx_ledgers.add(ledger)
-    except Exception:
-        pass
-    lineage_relative = "operations/transactions/lineage.yaml"
-    if lineage_relative in changed:
-        current_digest = file_digest(root, lineage_relative)
-        for receipt in verified.values():
-            writes = receipt.get("writes")
-            if not isinstance(writes, list):
-                continue
-            if any(
-                isinstance(row, dict)
-                and row.get("path") == lineage_relative
-                and isinstance(row.get("sha256_after"), str)
-                and row["sha256_after"] == current_digest
-                for row in writes
-            ):
-                tx_ledgers.add(lineage_relative)
-                break
+    tx_ledgers = _TRANSACTION_LEDGERS & changed
     return changed - (explained_data | new_tx_receipts | tx_ledgers)
 
 

@@ -29,7 +29,8 @@ from learning_os.adapters.obsidian_chat_core import Scope, process_sandbox_statu
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = REPO / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
 TOKEN = "sk-ant-oat01-KIT-DUMMY-TOKEN-0000"
-ANSWER = {"answer_markdown": "kit done", "proposal": None}
+#: The answer form as the installed build checks it: `around` is required (step 1.9) and may be null.
+ANSWER = {"answer_markdown": "kit done", "proposal": None, "around": None}
 #: #125: walks the ancestors of the probing shell and reads each one's start-up arguments and
 #: environment the way ``ps eww`` does (``sysctl(KERN_PROCARGS2)``). The needle is the kit's dummy
 #: token, built at run time, so the probe's own command line never matches it.

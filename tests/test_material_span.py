@@ -27,6 +27,12 @@ SPAN_FLAGS = [
     pytest.param(("--compact",), id="compact"),
 ]
 
+# The real books lie beside the repository on Aram's Mac and are never uploaded.
+needs_books = pytest.mark.skipif(
+    not (Path(__file__).resolve().parent.parent.parent / "materials").is_dir(),
+    reason="the real books are not on this machine",
+)
+
 
 def _route(root: Path) -> str:
     repo = load_repo(root)
@@ -1970,6 +1976,7 @@ def test_readable_span_handles_routes_umlauts_thin_pages_and_pypdf_logger(
 
 
 @pytest.mark.full_repo
+@needs_books
 def test_real_repo_readable_material_span_handles_and_refusals() -> None:
     from conftest import REPO_ROOT
 

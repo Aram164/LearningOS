@@ -256,6 +256,8 @@ def test_hosted_gates_run_macos_seatbelt_without_skips():
         # The research-profile launch is certified only where it runs unskipped.
         assert "tests/test_research_memory.py::test_r1_w18_launcher_research_profile_no_reading_debt_and_seatbelt_e2e" in runs, workflow.name
         assert "tests/test_obsidian_chat_gemini.py::test_read_profile_effects" in runs, workflow.name
+        # Step 1.7: the Gemini worker's own environment is proven only where its sandbox runs.
+        assert "tests/test_obsidian_chat_lookup.py::test_gemini_runs_inspect_with_text_and_open_lecture" in runs, workflow.name
         assert "bash .github/provider-clis/install-agy.sh" in runs, workflow.name
         assert "tests/test_obsidian_chat_gemini_sandbox.py" in runs, workflow.name
         assert "--junitxml=../seatbelt-out/seatbelt.xml" in runs, workflow.name

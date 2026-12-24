@@ -66,11 +66,11 @@ def _str_list(raw: object) -> list[str]:
 
 def pages(loc: str | None) -> int:
     """Span length heuristic in pages for place ordering."""
-    text = loc or ""
-    rng = _PAGE_RANGE_RE.search(text)
+    locator = loc or ""
+    rng = _PAGE_RANGE_RE.search(locator)
     if rng:
         return int(rng.group(2)) - int(rng.group(1)) + 1
-    nums = _PAGE_NUM_RE.findall(text)
+    nums = _PAGE_NUM_RE.findall(locator)
     return 1 if nums else 999
 
 

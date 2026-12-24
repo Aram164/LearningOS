@@ -457,12 +457,12 @@ def _lecture_table(
 
 
 def named_lecture(
-    message: str,
+    words: str,
     units: Mapping[str, Mapping[str, object]],
     open_unit: str | None = None,
 ) -> str | None:
-    """Return the one lecture named in ``message``, or ``None`` if zero or several."""
-    found = {uid for uid in units if re.search(rf"(?<![\w-]){re.escape(uid)}(?![\w-])", message)}
+    """Return the one lecture named in ``words``, or ``None`` if zero or several."""
+    found = {uid for uid in units if re.search(rf"(?<![\w-]){re.escape(uid)}(?![\w-])", words)}
     lectures, asked = _lecture_table(units)
     if asked is not None:
         here = next((c for (c, _), u in lectures.items() if u == open_unit), None)
@@ -471,7 +471,7 @@ def named_lecture(
             if here in ("analysis", "icop")
             else ("vorlesung", "lecture", "vl")
         )
-        for match in asked.finditer(message):
+        for match in asked.finditer(words):
             raw_word = match.group("word") or "-"
             course = match.group("course") or (
                 here if raw_word.lower().startswith(own_words) else None
