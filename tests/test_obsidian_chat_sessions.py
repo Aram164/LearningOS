@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+import yaml
 from repo_builders import add_curriculum, curriculum_mini, run_los
 
 from learning_os.adapters import obsidian_chat
@@ -739,6 +740,107 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1}}}}))
     assert "work/inbox/rogue.md" in message
     assert "idempotency.yaml" not in message
     assert "valid-concurrent" not in message
+
+
+def _commit_capture(root: Path, key: str, title: str) -> dict[str, object]:
+    proc = subprocess.run(
+        [sys.executable, "-B", str(TOOLS / "los.py"), "--root", str(root),
+         "capability", "capture.create", "--payload-file", "-"],
+        input=_capture_envelope(root, key, title),
+        text=True, capture_output=True, check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def _unreceipted_after(root: Path, before: dict[str, str | None], receipts_before: set[str]) -> set[str]:
+    from learning_os.adapters.obsidian_chat_core import snapshot_tree, tree_diff
+
+    changed = tree_diff(before, snapshot_tree(root))
+    return obsidian_chat._unreceipted_turn_changes(root, before, changed, receipts_before)
+
+
+def _begin_turn(root: Path) -> tuple[dict[str, str | None], set[str]]:
+    from learning_os.adapters.obsidian_chat_core import snapshot_tree
+
+    return snapshot_tree(root), obsidian_chat.receipt_index(root)[0]
+
+
+def test_unreceipted_turn_changes_excuses_one_and_multiple_real_commits(tmp_path: Path) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    _commit_capture(root, "idem-batch-1", "First save")
+    assert _unreceipted_after(root, before, receipts_before) == set()
+
+    before, receipts_before = _begin_turn(root)
+    _commit_capture(root, "idem-batch-2", "Second save")
+    _commit_capture(root, "idem-batch-3", "Third save")
+    assert _unreceipted_after(root, before, receipts_before) == set()
+
+
+@pytest.mark.parametrize("status", ["pending", "prepared"])
+def test_unreceipted_turn_changes_refuses_uncommitted_receipt_and_ledgers(
+    tmp_path: Path, status: str,
+) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    result = _commit_capture(root, f"idem-{status}-1", "Interrupted")
+    rid = str(result["transaction_id"])
+    receipt_path = root / "operations/transactions" / f"{rid}.yaml"
+    receipt = yaml.safe_load(receipt_path.read_text(encoding="utf-8"))
+    receipt["status"] = status
+    receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
+    missing = _unreceipted_after(root, before, receipts_before)
+    assert f"operations/transactions/{rid}.yaml" in missing
+    assert "operations/transactions/idempotency.yaml" in missing
+    assert "operations/transactions/revisions.yaml" in missing
+    assert any(path.startswith("work/inbox/") for path in missing)
+
+
+def test_unreceipted_turn_changes_refuses_tampered_writes_and_missing_idempotency_row(
+    tmp_path: Path,
+) -> None:
+    for case in ("tampered-sha", "missing-row"):
+        root = _commit_curriculum_repo(tmp_path / case)
+        before, receipts_before = _begin_turn(root)
+        result = _commit_capture(root, f"idem-{case}", "Tamper target")
+        rid = str(result["transaction_id"])
+        receipt_path = root / "operations/transactions" / f"{rid}.yaml"
+        if case == "tampered-sha":
+            receipt = yaml.safe_load(receipt_path.read_text(encoding="utf-8"))
+            receipt["writes"][0]["sha256_after"] = "0" * 64
+            receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
+        else:
+            ledger = root / "operations/transactions/idempotency.yaml"
+            data = yaml.safe_load(ledger.read_text(encoding="utf-8"))
+            data["entries"] = {}
+            ledger.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        missing = _unreceipted_after(root, before, receipts_before)
+        assert f"operations/transactions/{rid}.yaml" in missing, case
+        assert "operations/transactions/idempotency.yaml" in missing, case
+        assert "operations/transactions/revisions.yaml" in missing, case
+        assert any(path.startswith("work/inbox/") for path in missing), case
+
+
+def test_unreceipted_turn_changes_refuses_malformed_receipt_file(tmp_path: Path) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    _commit_capture(root, "idem-malformed-1", "Valid save")
+    bad = root / "operations/transactions/rogue.yaml"
+    bad.write_text("bogus: true\n", encoding="utf-8")
+    missing = _unreceipted_after(root, before, receipts_before)
+    assert "operations/transactions/rogue.yaml" in missing
+
+
+def test_unreceipted_turn_changes_excuses_lineage_only_when_a_receipt_explains_it(
+    tmp_path: Path,
+) -> None:
+    root = _commit_curriculum_repo(tmp_path)
+    before, receipts_before = _begin_turn(root)
+    _commit_capture(root, "idem-lineage-1", "Valid save")
+    lineage = root / "operations/transactions/lineage.yaml"
+    lineage.write_text("schema_version: 1\ntype: transaction-lineage-ledger\nrows: forged\n", encoding="utf-8")
+    missing = _unreceipted_after(root, before, receipts_before)
+    assert missing == {"operations/transactions/lineage.yaml"}
 
 
 def test_codex_sends_open_note_once_resends_on_change_or_ten_turns_while_claude_resends(vault, standin) -> None:

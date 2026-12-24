@@ -18,7 +18,7 @@ Read evidence references and compare the declared content bindings.
 <!-- system-map:begin name=edges -->
 Depends on: `ai-action-store`, `contracts`, `domain`, `loading`, `transactions`.
 
-Used by: `ai-delivery`, `diagnostics`, `operation-pipeline`, `transactions`, `validation`.
+Used by: `ai-delivery`, `cli-adapter`, `diagnostics`, `operation-pipeline`, `transactions`, `validation`.
 <!-- system-map:end -->
 
 ## Invariants

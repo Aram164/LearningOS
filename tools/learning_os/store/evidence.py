@@ -630,6 +630,72 @@ def verify_idempotency_ledger_rows(
     return failures, unverified
 
 
+def verify_new_committed_evidence(
+    root: Path,
+    receipts_before: set[str],
+    *,
+    authority_root: Path | None = None,
+) -> dict[str, dict]:
+    """Verify receipts committed during one turn against their idempotency rows strictly.
+
+    Returns ``{receipt_id: receipt}`` for new committed receipts whose ledger row,
+    receipt, request binding and live revision floor all verify. Anything missing,
+    malformed, pending or inconsistent is simply left out.
+    """
+    from learning_os.store.receipt_chain import committed_receipts, load_receipts
+
+    try:
+        receipts, _malformed = load_receipts(root)
+        entries = load_idempotency_entries(root)
+    except Exception:
+        return {}
+    committed, _skipped = committed_receipts(receipts)
+    new_ids = sorted({
+        str(receipt.get("id"))
+        for receipt in committed
+        if str(receipt.get("id")) not in receipts_before
+    })
+    verified: dict[str, dict] = {}
+    for rid in new_ids:
+        relative = f"operations/transactions/{rid}.yaml"
+        path = root / relative
+        if not path.is_file() or path.is_symlink():
+            continue
+        matches = [
+            (key, row)
+            for key, row in entries.items()
+            if row.get("transaction_id") == rid and row.get("receipt_path") == relative
+        ]
+        if len(matches) != 1:
+            continue
+        key, row = matches[0]
+        try:
+            context = GatewayRequestContext(
+                request_id=str(row["request_id"]),
+                idempotency_key=key,
+                capability=str(row["capability"]),
+                channel=str(row["channel"]),
+                intent_sha256=str(row["intent_sha256"]),
+                approval_kind="operator-approval",
+                approval_subject_sha256=str(row["intent_sha256"]),
+            )
+            checked = verify_committed_evidence(root, context, authority_root=authority_root)
+        except Exception:
+            continue
+        if checked is None:
+            continue
+        receipt, checked_row, checked_path = checked
+        if (
+            str(receipt.get("id")) != rid
+            or receipt.get("status") != "committed"
+            or Path(checked_path).resolve() != path.resolve()
+            or checked_row.get("transaction_id") != rid
+        ):
+            continue
+        verified[rid] = receipt
+    return verified
+
+
 def replay_for_request(
     root: Path,
     request: GatewayRequestContext,

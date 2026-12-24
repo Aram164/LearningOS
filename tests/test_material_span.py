@@ -1974,6 +1974,13 @@ def test_readable_span_handles_routes_umlauts_thin_pages_and_pypdf_logger(
     )
     assert pure.returncode == 0, pure.stderr
 
+    # 9. A handle binds the digest the index recorded: swapping the file bytes under
+    # the same handle refuses (exit 3) instead of reading a different file silently.
+    write_minimal_pdf(pdf_path, [long_p1, "Replaced page two prose. " * 40])
+    swapped = run_los(mini_repo, "material-span", f"{prefix}:2", "--text")
+    assert swapped.returncode == 3
+    assert "changed since the reference" in swapped.stderr
+
 
 @pytest.mark.full_repo
 @needs_books

@@ -14,6 +14,7 @@ from typing import IO
 
 try:
     from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
+    from learning_os.store.materials.search_index import resolve_doc_prefix
     from learning_os.store.strict_json import loads_strict
 except ModuleNotFoundError:
     # Under `python -B -I` without an editable install, resolve only this worker's own
@@ -22,6 +23,7 @@ except ModuleNotFoundError:
     if _TOOLS_DIR not in sys.path:
         sys.path.insert(0, _TOOLS_DIR)
     from learning_os.adapters.process_group import OutputLimitExceeded, communicate_bounded
+    from learning_os.store.materials.search_index import resolve_doc_prefix
     from learning_os.store.strict_json import loads_strict
 
 TOOL_NAME = "los_read"
@@ -59,11 +61,15 @@ INPUT_SCHEMA: dict[str, object] = {
         "layout": {"type": "boolean"},
         "include": {"type": "string", "maxLength": 64},
         "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
+        "expected_observations": {"type": "string", "maxLength": 64},
     },
     "required": ["operation"],
     "additionalProperties": False,
 }
-_ALLOWED_ARG_KEYS = frozenset({"operation", "argument", "also", "mode", "pages", "layout", "include", "offset"})
+_ALLOWED_ARG_KEYS = frozenset({
+    "operation", "argument", "also", "mode", "pages", "layout", "include", "offset",
+    "expected_observations",
+})
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
 _MAX_REPLY = 65_536
@@ -331,9 +337,21 @@ class ReadEndpoint:
         layout = arguments.get("layout", False)
         include = arguments.get("include")
         offset = arguments.get("offset", 0)
+        expected_observations = arguments.get("expected_observations")
 
         if operation not in OPERATIONS or mode not in ("lexical", "hybrid"):
             raise ReadRefusal("Unknown read operation or retrieval mode.")
+        if expected_observations is not None and (
+            not isinstance(expected_observations, str)
+            or not expected_observations
+            or len(expected_observations) > 64
+            or "\0" in expected_observations
+        ):
+            raise ReadRefusal(
+                "expected_observations must be the observations_sha256 value from the previous response."
+            )
+        if operation != "material-search" and expected_observations is not None:
+            raise ReadRefusal(f"{operation} does not accept expected_observations.")
         if not isinstance(argument, str) or len(argument) > 500 or "\0" in argument:
             raise ReadRefusal("Expected a text argument of at most 500 characters.")
         if also is not None and (not isinstance(also, str) or len(also) > 500 or "\0" in also):
@@ -430,7 +448,13 @@ class ReadEndpoint:
             if _SPAN_HANDLE_RE.fullmatch(argument):
                 if pages is not None:
                     raise ReadRefusal("Specify pages only with a verified material path or route id.")
-                cmd = ["material-span", "--text", argument]
+                found = resolve_doc_prefix(self.root, argument.split(":", 1)[0])
+                if found is None:
+                    raise ReadRefusal(
+                        "The page handle could not be verified against the current search index."
+                    )
+                digest = found[0] if found[0].startswith("sha256:") else f"sha256:{found[0]}"
+                cmd = ["material-span", "--text", argument, "--file-sha256", digest]
                 if layout:
                     cmd.append("--layout")
                 return self._invoke(cmd, expect_json=False)
@@ -467,11 +491,13 @@ class ReadEndpoint:
 
         if not argument.strip():
             raise ReadRefusal("A search query is required.")
-        if pages is not None or layout or offset != 0:
-            raise ReadRefusal(f"{operation} does not accept pages, layout, or offset.")
+        if pages is not None or layout:
+            raise ReadRefusal(f"{operation} does not accept pages or layout.")
+        if operation != "material-search" and offset != 0:
+            raise ReadRefusal(f"{operation} does not accept offset.")
 
         query_args = ["--mode", str(mode)]
-        if self.unit:
+        if operation == "research-context" and self.unit:
             query_args.extend(("--unit", self.unit))
 
         if operation == "research-context":
@@ -504,7 +530,15 @@ class ReadEndpoint:
         if self.module and not self.unit:
             query_args.extend(("--module", self.module))
         also_clean = also.strip() if isinstance(also, str) and also.strip() else None
+        if offset and expected_observations is None:
+            raise ReadRefusal(
+                "continuation requires expected_observations from the previous response."
+            )
         cmd = ["material-search", "--text", "--compact", "--limit", "5", *query_args]
+        if offset:
+            cmd.extend(("--offset", str(offset)))
+        if expected_observations is not None:
+            cmd.extend(("--expected-observations", expected_observations))
         if self.unit:
             cmd.extend(("--lecture", self.unit))
         if also_clean is not None:

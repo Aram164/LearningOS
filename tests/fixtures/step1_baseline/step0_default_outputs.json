@@ -1,0 +1,85 @@
+{
+ "after": "Core 36c0c52c (step 0 landing base)",
+ "commands": [
+  {
+   "argv": [
+    "inspect",
+    "unit-demo-l01"
+   ],
+   "default": {
+    "returncode": 0,
+    "stdout": "{\"artifacts\":{\"ultimate_reference\":\"note-demo\"},\"current_study_map\":\"study-map-demo-l01\",\"id\":\"unit-demo-l01\",\"kind\":\"lecture\",\"knowledge_map\":{\"nodes\":[{\"id\":\"knowledge-demo-outcomes\",\"summary\":\"A random variable assigns a number to each outcome.\",\"title\":\"Outcome values\"},{\"builds_on\":[\"knowledge-demo-outcomes\"],\"concept_ids\":[\"concept-expected-value\"],\"id\":\"knowledge-demo-expectation\",\"summary\":\"Expectation weights every value by its probability.\",\"title\":\"Probability-weighted average\"}],\"summary\":\"Expected value connects outcome values to their probabilities.\"},\"module_id\":\"module-demo\",\"needs_study_map\":false,\"note_sections\":[],\"notes_text\":\"\",\"notes_updated\":null,\"order\":1,\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml\",\"revision\":0,\"scope\":\"The lecture as taught.\",\"scope_sources\":[{\"authority\":\"slides\",\"locator\":\"Lecture 1\",\"source_id\":\"source-demo-book\"}],\"source_selections\":[{\"locator\":\"lecture-01.pdf\",\"purpose\":\"Current derivation\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"status\":\"active\",\"title\":\"Expected value\",\"type\":\"unit\",\"workspace_ids\":[\"workspace-demo\"],\"scope_targets\":[{\"source_id\":\"source-demo-book\",\"locator\":\"Lecture 1\",\"route_ids\":[],\"relpath\":null,\"status\":\"unresolved\"}]}\n",
+    "stderr": ""
+   },
+   "json": {
+    "returncode": 0,
+    "stdout": "{\"artifacts\":{\"ultimate_reference\":\"note-demo\"},\"current_study_map\":\"study-map-demo-l01\",\"id\":\"unit-demo-l01\",\"kind\":\"lecture\",\"knowledge_map\":{\"nodes\":[{\"id\":\"knowledge-demo-outcomes\",\"summary\":\"A random variable assigns a number to each outcome.\",\"title\":\"Outcome values\"},{\"builds_on\":[\"knowledge-demo-outcomes\"],\"concept_ids\":[\"concept-expected-value\"],\"id\":\"knowledge-demo-expectation\",\"summary\":\"Expectation weights every value by its probability.\",\"title\":\"Probability-weighted average\"}],\"summary\":\"Expected value connects outcome values to their probabilities.\"},\"module_id\":\"module-demo\",\"needs_study_map\":false,\"note_sections\":[],\"notes_text\":\"\",\"notes_updated\":null,\"order\":1,\"path\":\"curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml\",\"revision\":0,\"scope\":\"The lecture as taught.\",\"scope_sources\":[{\"authority\":\"slides\",\"locator\":\"Lecture 1\",\"source_id\":\"source-demo-book\"}],\"source_selections\":[{\"locator\":\"lecture-01.pdf\",\"purpose\":\"Current derivation\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\"}],\"status\":\"active\",\"title\":\"Expected value\",\"type\":\"unit\",\"workspace_ids\":[\"workspace-demo\"],\"scope_targets\":[{\"source_id\":\"source-demo-book\",\"locator\":\"Lecture 1\",\"route_ids\":[],\"relpath\":null,\"status\":\"unresolved\"}]}\n",
+    "stderr": ""
+   }
+  },
+  {
+   "argv": [
+    "practice-context",
+    "note-demo"
+   ],
+   "default": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
+    "stderr": ""
+   },
+   "json": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
+    "stderr": ""
+   }
+  },
+  {
+   "argv": [
+    "material-search",
+    "variance"
+   ],
+   "default": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"}\n",
+    "stderr": ""
+   },
+   "json": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"}\n",
+    "stderr": ""
+   }
+  },
+  {
+   "argv": [
+    "material-span",
+    "unit-demo-l01",
+    "route-b2f1f80014860a929a3af0bc"
+   ],
+   "default": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"}\n",
+    "stderr": ""
+   },
+   "json": {
+    "returncode": 0,
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:fbc99093dc88cfc5b0b30c94ea473488503f6a503712020948954b4854992913\"}\n",
+    "stderr": ""
+   }
+  },
+  {
+   "argv": [
+    "resume"
+   ],
+   "default": {
+    "returncode": 0,
+    "stdout": "Demo Module · Expected value · stage-demo\n  (via resume pointer; pointer updated 2026-08-03 (143 days ago))\n\n  Recorded aims (compare with current dates and state):\n    Coordination priorities (undated): (none)\n      source: work/COORDINATION.md#Priorities\n    Workspace workspace-demo: Do the demo thing.\n      source: work/active/workspace-demo/CONTEXT.md#Next-Action\n\n  Requirement  none authored for this stage\n\n  Evidence     none recorded yet\n  Last result  none\n  Stage note   nothing recorded yet (curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md)\n\n  Open here    —\n\n  Next         .venv/bin/python tools/seal_envelope.py --capability stage.note.write --payload {unit_id, stage_id, text} --guards auto, then\n               los capability stage.note.write --payload-file ENVELOPE.json\n  Exam         no upcoming sitting recorded\n",
+    "stderr": ""
+   },
+   "json": {
+    "returncode": 0,
+    "stdout": "{\"key\":\"context://unit-demo-l01/resume-dossier@812153004140ff62\",\"via\":\"resume pointer\",\"content\":{\"stage\":{\"module_id\":\"module-demo\",\"unit_id\":\"unit-demo-l01\",\"study_map_id\":\"study-map-demo-l01\",\"stage_id\":\"stage-demo\"},\"via\":\"resume pointer\",\"requirement\":null,\"observations\":[],\"open-items\":[],\"sittings\":[{\"label\":\"Elapsed sitting with no attempt\",\"start_date\":\"2000-01-01\",\"end_date\":\"2000-01-01\",\"registration_state\":\"unrecorded\"},{\"label\":\"2. Termin\",\"start_date\":\"2026-10-09\",\"end_date\":\"2026-10-09\",\"registration_state\":\"registered\"}],\"titles\":{\"module\":\"Demo Module\",\"unit\":\"Expected value\",\"stage\":\"Derive expected value\"},\"top-cluster\":null,\"stage-note\":{\"working_note\":\"curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md\",\"lines\":0,\"updated\":null,\"excerpt\":\"\"},\"stage-progress\":null,\"stage-results\":null}}\n",
+    "stderr": ""
+   }
+  }
+ ]
+}

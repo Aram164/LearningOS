@@ -522,6 +522,15 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
         return json.dumps({"ok": True})
 
     monkeypatch.setattr(endpoint, "_invoke", fake_run)
+    from learning_os.adapters import obsidian_chat_gemini_read as gemini_read
+
+    monkeypatch.setattr(
+        gemini_read,
+        "resolve_doc_prefix",
+        lambda _root, prefix: (
+            ("1" * 64, material, 10) if prefix == "dd5a0e82dbcd" else None
+        ),
+    )
 
     # Disallowed operations, unknown args, and unverified material-span paths fail closed.
     with pytest.raises(ReadRefusal, match="verified material"):
@@ -559,11 +568,32 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     endpoint.read({"operation": "material-search", "argument": "--user-supplied-query", "also": "Kettenregel"})
     assert invocations[-1] == [
         "material-search", "--text", "--compact", "--limit", "5", "--mode", "lexical",
-        "--unit", "unit-demo", "--lecture", "unit-demo", "--also", "Kettenregel", "--", "--user-supplied-query",
+        "--lecture", "unit-demo", "--also", "Kettenregel", "--", "--user-supplied-query",
     ]
 
+    # Continuation carries offset and the digest from the previous response.
+    endpoint.read({
+        "operation": "material-search", "argument": "evidence", "offset": 10,
+        "expected_observations": "a" * 16,
+    })
+    assert invocations[-1] == [
+        "material-search", "--text", "--compact", "--limit", "5", "--mode", "lexical",
+        "--offset", "10", "--expected-observations", "a" * 16, "--lecture", "unit-demo",
+        "--", "evidence",
+    ]
+    with pytest.raises(ReadRefusal, match="expected_observations"):
+        endpoint.read({"operation": "material-search", "argument": "evidence", "offset": 10})
+    with pytest.raises(ReadRefusal, match="does not accept expected_observations"):
+        endpoint.read({"operation": "inspect", "expected_observations": "a" * 16})
+    with pytest.raises(ReadRefusal):
+        endpoint.read({"operation": "inspect", "offset": 10})
+
     endpoint.read({"operation": "material-span", "argument": "dd5a0e82dbcd:229"})
-    assert invocations[-1] == ["material-span", "--text", "dd5a0e82dbcd:229"]
+    assert invocations[-1] == [
+        "material-span", "--text", "dd5a0e82dbcd:229", "--file-sha256", "sha256:" + "1" * 64,
+    ]
+    with pytest.raises(ReadRefusal, match="could not be verified"):
+        endpoint.read({"operation": "material-span", "argument": "ffffffffffff:3"})
     endpoint.read({"operation": "material-span", "argument": "route-demo-1", "pages": "pdf pp. 2-3"})
     assert invocations[-1] == ["material-span", "--text", "route-demo-1", "--pages", "pdf pp. 2-3"]
     with pytest.raises(ReadRefusal, match="pages only"):
@@ -576,6 +606,7 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
     # research-context uses --qualified --page-guide --budget-chars 8000 and harvests passage digests.
     endpoint.read({"operation": "research-context", "argument": "evidence", "mode": "hybrid", "include": "passages,observations"})
     assert "--qualified" in invocations[-1] and "--page-guide" in invocations[-1]
+    assert "--unit" in invocations[-1] and "unit-demo" in invocations[-1]
     assert "--include" in invocations[-1] and "passages,observations" in invocations[-1]
     for unverified in ("display.pdf", "other.pdf"):
         with pytest.raises(ReadRefusal, match="verified material"):
@@ -1500,3 +1531,99 @@ with socket.socket(socket.AF_UNIX) as ipc_socket:
     assert child.returncode == 0, child.stderr
     assert (scratch / "witness").read_text(encoding="utf-8") == "ok"
     assert all(not (folder / "changed").exists() for folder in (*allowed, *denied))
+
+
+@pytest.mark.skipif(__import__("shutil").which("pdftotext") is None, reason="pdftotext missing")
+def test_gemini_endpoint_real_material_search_prefers_own_slides_and_continues(
+    mini_repo: Path,
+) -> None:
+    """F3/F4: typed material-search ranks the open lecture's slides first, sees external books,
+    and carries offset + expected_observations through a real continuation."""
+    import hashlib
+    import re
+    import shutil
+
+    import build_material_search_index as builder
+    import material_text
+    import materials_manifest
+    import yaml
+    from repo_builders import _add_material_overview, write_minimal_pdf, write_yaml
+    from scenario_fixtures import FIXED_DAY
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    add_curriculum(mini_repo)
+    _add_material_overview(mini_repo)
+    unit_path = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"
+    unit = yaml.safe_load(unit_path.read_text(encoding="utf-8"))
+    unit["scope_sources"][0]["locator"] = "lecture-01.pdf"
+    write_yaml(unit_path, unit)
+    mat_root = mini_repo.parent / "materials"
+    own_path = mat_root / "source-demo-book" / "lecture-01.pdf"
+    book_path = mat_root / "source-demo-book" / "book.pdf"
+    write_minimal_pdf(own_path, [
+        f"Slide {i} vanishing gradient alpha{i} " + ("text " * 30) for i in range(1, 4)
+    ])
+    write_minimal_pdf(book_path, [
+        f"Book page {i} vanishing gradient beta{i} " + ("text " * 30) for i in range(1, 13)
+    ])
+    own_sha = hashlib.sha256(own_path.read_bytes()).hexdigest()
+    book_sha = hashlib.sha256(book_path.read_bytes()).hexdigest()
+    own_prefix = own_sha[:12]
+    book_prefix = book_sha[:12]
+
+    manifest = materials_manifest.build(mat_root)
+    manifest["captured"] = FIXED_DAY
+    manifest_path = mini_repo / "records/materials-manifest.yaml"
+    manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+    assert material_text.main([
+        "--cache-dir", str(mini_repo / "generated/.text-cache"),
+        "--manifest", str(manifest_path),
+        "--materials-root", str(mat_root),
+    ]) == 0
+    builder.build_index_generation(mini_repo)
+    from learning_os.store.materials.search_index import (
+        OutlineSection,
+        get_outline_base_dir,
+        outline_payload,
+    )
+
+    outline_base = get_outline_base_dir(mini_repo)
+    outline_base.mkdir(parents=True, exist_ok=True)
+    for sha, pages, name in ((own_sha, 3, "lecture-01.pdf"), (book_sha, 12, "book.pdf")):
+        sections = [OutlineSection(f"Section {i}", 0, (), i, i) for i in range(1, pages + 1)]
+        (outline_base / f"{sha}.json").write_text(
+            json.dumps(outline_payload(sha, name, pages, "present", sections, "tests")),
+            encoding="utf-8",
+        )
+    tools_dir = mini_repo / "tools"
+    if tools_dir.exists():
+        shutil.rmtree(tools_dir)
+    tools_dir.symlink_to(Path(__file__).resolve().parent.parent / "tools", target_is_directory=True)
+
+    endpoint = ReadEndpoint(mini_repo, "module-demo", "unit-demo-l01", "")
+    first = endpoint.read({"operation": "material-search", "argument": "vanishing gradient"})
+    assert "Your slides first." in first
+    rows = re.findall(r"^\d+ .* · ([0-9a-f]{12}):\d+$", first, re.M)
+    assert len(rows) == 5
+    assert rows[:3] == [own_prefix] * 3
+    assert book_prefix in rows[3:]
+    match = re.search(r"--offset 5 --expected-observations ([0-9a-f]{16})", first)
+    assert match is not None
+    obs = match.group(1)
+
+    second = endpoint.read({
+        "operation": "material-search",
+        "argument": "vanishing gradient",
+        "offset": 10,
+        "expected_observations": obs,
+    })
+    ranks = [int(n) for n in re.findall(r"^(\d+) ", second, re.M)]
+    assert ranks == [11, 12, 13, 14, 15]
+    with pytest.raises(ReadRefusal):
+        endpoint.read({
+            "operation": "material-search",
+            "argument": "vanishing gradient",
+            "offset": 10,
+            "expected_observations": "0" * 16,
+        })

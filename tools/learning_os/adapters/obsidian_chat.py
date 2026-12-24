@@ -1136,22 +1136,63 @@ def _exits_within(child: subprocess.Popen[bytes], timeout: float) -> bool:
 def _unreceipted_turn_changes(
     root: Path, before: TreeState, changed: set[str], receipts_before: set[str],
 ) -> set[str]:
-    """Return paths in *changed* not accounted for by a receipt committed during the turn."""
+    """Return paths in *changed* not accounted for by verified receipts committed during the turn."""
     if not changed:
         return set()
-    receipts_after, _ = receipt_index(root)
-    new_receipts = receipts_after - receipts_before
-    if not new_receipts:
+    from learning_os.store.evidence import (
+        load_idempotency_entries,
+        shared_ledgers_canonical,
+        verify_idempotency_ledger_rows,
+        verify_new_committed_evidence,
+    )
+    from learning_os.store.receipt_chain import last_writes
+
+    verified = verify_new_committed_evidence(root, receipts_before)
+    if not verified:
         return changed
+    verified_last, _skipped = last_writes([verified[rid] for rid in sorted(verified)])
+    # A receipt's write rows must describe exactly what changed and match the
+    # bytes now on disk; otherwise neither it nor the ledgers explain anything.
+    for relative, (sha_after, _rid) in verified_last.items():
+        if relative not in changed or file_digest(root, relative) != sha_after:
+            return changed
     data_changed = {path for path in changed if path.split("/", 1)[0] in DATA_ROOTS}
-    explained_data = data_changed - unreceipted_changes(root, data_changed, receipts_before)
+    explained_data = data_changed - _core_unreceipted_changes(
+        root,
+        data_changed,
+        receipts_before,
+        get_receipts=lambda _root: (set(verified), verified_last),
+        get_digest=file_digest,
+    )
     new_tx_receipts = {
         path
-        for rid in new_receipts
+        for rid in verified
         for path in (f"operations/transactions/{rid}.yaml",)
         if path in changed and path not in before
     }
-    tx_ledgers = _TRANSACTION_LEDGERS & changed
+    tx_ledgers: set[str] = set()
+    ledger_paths = {
+        "operations/transactions/idempotency.yaml",
+        "operations/transactions/revisions.yaml",
+    } & changed
+    if ledger_paths:
+        try:
+            failures, _unverified = verify_idempotency_ledger_rows(root)
+            entries = load_idempotency_entries(root)
+            new_rows_ok = all(
+                any(
+                    isinstance(row, dict) and row.get("transaction_id") == rid
+                    for row in entries.values()
+                )
+                for rid in verified
+            )
+            if not failures and new_rows_ok and shared_ledgers_canonical(root):
+                tx_ledgers.update(ledger_paths)
+        except Exception:
+            pass
+    lineage_relative = "operations/transactions/lineage.yaml"
+    if lineage_relative in changed and lineage_relative in verified_last:
+        tx_ledgers.add(lineage_relative)
     return changed - (explained_data | new_tx_receipts | tx_ledgers)
 
 

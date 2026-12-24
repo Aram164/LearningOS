@@ -57,6 +57,30 @@ def test_five_commands_keep_default_and_json_identical(mini_repo):
             assert json.loads(plain.stdout) == json.loads(as_json.stdout), cmd
 
 
+def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_path):
+    """F6: default and JSON output of the five read commands stay byte-identical to Core 36c0c52c."""
+    from pathlib import Path
+
+    rich_fixture(mini_repo)
+    baseline = json.loads(
+        (Path(__file__).parent / "fixtures/step1_baseline/step0_default_outputs.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert baseline["after"] == "Core 36c0c52c (step 0 landing base)"
+    observations = tmp_path / "now.json"
+    observations.write_text('{"now": "2026-12-24T12:00:00+01:00"}\n', encoding="utf-8")
+    env_extra = {"LOS_OBSERVATIONS": str(observations)}
+    for entry in baseline["commands"]:
+        argv = entry["argv"]
+        for mode, extra in (("default", []), ("json", ["--json"])):
+            expected = entry[mode]
+            got = _run_env(mini_repo, *argv, *extra, env_extra=env_extra)
+            assert (got.returncode, got.stdout, got.stderr) == (
+                expected["returncode"], expected["stdout"], expected["stderr"],
+            ), (argv, mode)
+
+
 def test_los_reply_env_ignored_when_json_given(mini_repo, monkeypatch):
     add_curriculum(mini_repo)
     entry = REGISTRY["inspect"]

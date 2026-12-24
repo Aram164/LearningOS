@@ -750,3 +750,26 @@ def test_schema_valid_but_unrelated_span_is_refused(tmp_path, change):
         json.dumps(result).encode(), parse_material_span_request(payload)
     )
     assert parsed is None and failure == FailureKind.CONTRACT_MISMATCH
+
+
+def test_managed_place_handle_pins_index_digest_in_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.adapters import research_executor
+
+    digest = "abc123" + "0" * 58
+    monkeypatch.setattr(
+        research_executor,
+        "resolve_doc_prefix",
+        lambda _root, prefix: (digest, "course/book.pdf", 20) if prefix == "0123456789ab" else None,
+    )
+    executor = ResearchExecutor(tmp_path, core_root=Path("/repo"), python=Path("/venv/python"))
+    request = parse_material_span_request({"place": "0123456789ab:14"})
+    argv = executor.build_argv(request)
+    assert "--file-sha256" in argv
+    assert argv[argv.index("--file-sha256") + 1] == f"sha256:{digest}"
+    # Already-pinned requests keep their own digest instead of replacing it.
+    pinned = parse_material_span_request({
+        "place": "0123456789ab:14", "file_sha256": "sha256:" + "f" * 64,
+    })
+    assert executor.resolve_place_handle(pinned) is pinned

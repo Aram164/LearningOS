@@ -84,9 +84,8 @@ from learning_os.store.materials.resolution import (
     sha256_file,
 )
 from learning_os.store.materials.search_index import (
-    GenerationError,
     ObservationsChanged,
-    open_index,
+    resolve_doc_prefix,
 )
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
@@ -1099,21 +1098,7 @@ _READABLE_EXCERPT_LIMIT = 12000
 
 def _lookup_handle_doc(root: Path, prefix: str) -> tuple[str, str, int] | None:
     """Resolve a 12-hex-char SHA-256 handle prefix from the search index ``docs`` table."""
-    try:
-        reader = open_index(root)
-    except GenerationError:
-        return None
-    try:
-        matches = [
-            (sha, doc.material, doc.pages_total)
-            for sha, doc in reader.docs.items()
-            if sha.startswith(prefix)
-        ]
-    finally:
-        reader.close()
-    if len(matches) != 1:
-        return None
-    return matches[0]
+    return resolve_doc_prefix(root, prefix)
 
 
 def _find_route_owner(repo, route_id: str) -> tuple[str, str] | None:
@@ -1178,6 +1163,14 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                         ctx,
                         f"{Path(rel).name} has {total} pages; at most 20 at once. You asked for {range_str}.",
                     )
+                resolved_sha = (
+                    _full_sha if _full_sha.startswith("sha256:") else f"sha256:{_full_sha}"
+                )
+                supplied = _pinned_digest(ctx, req.get("file_sha256"))
+                if supplied is not None and supplied != resolved_sha:
+                    _refuse_changed(
+                        ctx, f"page handle {handle_m.group(1)}", supplied, resolved_sha,
+                    )
                 handle_req = dict(
                     req,
                     unit_id=None,
@@ -1185,6 +1178,7 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                     material=rel,
                     pages=f"pdf p. {a}" if a == b else f"pdf pp. {a}-{b}",
                     extract=bool(req.get("extract") or is_text),
+                    file_sha256=resolved_sha,
                 )
                 return _material_form_span(
                     ctx,
