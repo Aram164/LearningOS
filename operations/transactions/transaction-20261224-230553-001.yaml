@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230553-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:05:53+01:00'
+snapshot_before: sha256:54ad8d07331ecb02173d1b206158a0346a84e3f9fb84465cb5f767397504fb09
+snapshot_after: sha256:ff289dd7b89c2c72fe37a5782c09e00f8fe9b71d23b07f76da4df000ebe6030f
+expected_revisions:
+  note-algo2-computational-geometry-exercise-bank: 0
+artifact_revisions:
+  note-algo2-computational-geometry-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-computational-geometry-exercise-bank.md
+  sha256_before: a231e6b9fe34af9fa2d4a458df98becfe78a277cbb90be25a6a25e8fb7c21247
+  sha256_after: 3f794db775dac305b0475152935d01d7dcc639439980206290eb40275297015c
+  created: false
+metadata:
+  data_roots_sha256: sha256:e11307c779f769bc82a572cd575909acadc7a903c8fddcfd3f368d9d1cab8bd8
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-computational-geometry-exercise-bank-3f794db775da-779e481b
+  idempotency_key: step2-note-algo2-computational-geometry-exercise-bank-3f794db775da
+  intent_sha256: sha256:05e2f7cecdfa6b96c5911636fd3be9cdbe903e8c27ce8f2c3a8ae1fd62623af6
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:05e2f7cecdfa6b96c5911636fd3be9cdbe903e8c27ce8f2c3a8ae1fd62623af6

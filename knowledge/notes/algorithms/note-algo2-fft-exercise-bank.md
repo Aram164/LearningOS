@@ -39,20 +39,16 @@ integers, modular alternatives.
 
 **A1.** Name the three representations and the cost of multiplication in each.
 
-<details><summary>Solution</summary>
-
-**Coefficient** — `O(n²)` (convolution). **Roots** — easy (concatenate).
-**Point/value** — **`O(n)`**, pointwise. *(Ref §2, sl. 13–17.)*
-</details>
+> [!success]- Solution
+> **Coefficient** — `O(n²)` (convolution). **Roots** — easy (concatenate).
+> **Point/value** — **`O(n)`**, pointwise. *(Ref §2, sl. 13–17.)*
 
 **A2.** State the overall strategy in one sentence.
 
-<details><summary>Solution</summary>
-
-Convert both polynomials from coefficient to point/value form, multiply the value
-vectors pointwise in `O(n)`, convert back — provided both conversions are fast
-enough. *(Ref §2, sl. 19.)*
-</details>
+> [!success]- Solution
+> Convert both polynomials from coefficient to point/value form, multiply the value
+> vectors pointwise in `O(n)`, convert back — provided both conversions are fast
+> enough. *(Ref §2, sl. 19.)*
 
 **A3. [open]** Multiply `p = 1 + 2x` and `q = 3 + x` by convolution, then again by
 evaluating at 3 points and interpolating. Check the answers agree.
@@ -64,22 +60,18 @@ trick, even though multiplication is easy there? *(Think about the conversion.)*
 
 **B1.** Write the parity split and say what it buys.
 
-<details><summary>Solution</summary>
-
-`p(x) = g(x²) + x·u(x²)`, with `g` the even-indexed and `u` the odd-indexed
-coefficients. Evaluating `p` at `n` points reduces to evaluating two half-degree
-polynomials at the squared points. *(Ref §3, sl. 22; §5, sl. 39.)*
-</details>
+> [!success]- Solution
+> `p(x) = g(x²) + x·u(x²)`, with `g` the even-indexed and `u` the odd-indexed
+> coefficients. Evaluating `p` at `n` points reduces to evaluating two half-degree
+> polynomials at the squared points. *(Ref §3, sl. 22; §5, sl. 39.)*
 
 **B2.** Why does the trick stall over the reals?
 
-<details><summary>Solution</summary>
-
-It needs the evaluation points to come in **± pairs**, so that `x` and `−x` share
-a value of `y = x²`. Squaring a ± pair yields a positive number, and positive
-reals do not form ± pairs — so the collapse happens only at the first level.
-*(Ref §3, sl. 25; §8, sl. 58.)*
-</details>
+> [!success]- Solution
+> It needs the evaluation points to come in **± pairs**, so that `x` and `−x` share
+> a value of `y = x²`. Squaring a ± pair yields a positive number, and positive
+> reals do not form ± pairs — so the collapse happens only at the first level.
+> *(Ref §3, sl. 25; §8, sl. 58.)*
 
 **B3. [open]** Do the deck's example (sl. 24): evaluate `p = 2x³ − 5x² + 7x + 11`
 at `−4,−3,−2,−1,0,1,2,3` using the recursive approach. Show where the halving
@@ -89,30 +81,24 @@ occurs and where it stops.
 
 **C1.** Define root of unity and primitive root of unity.
 
-<details><summary>Solution</summary>
-
-`ω` is a `k`-th root of unity if `ω^k = 1`; it is **primitive** if additionally
-`ω^j ≠ 1` for all `0 < j < k`. *(Ref §4, sl. 27.)*
-</details>
+> [!success]- Solution
+> `ω` is a `k`-th root of unity if `ω^k = 1`; it is **primitive** if additionally
+> `ω^j ≠ 1` for all `0 < j < k`. *(Ref §4, sl. 27.)*
 
 **C2.** Why do the `n`-th roots of unity make the recursion work at every level?
 
-<details><summary>Solution</summary>
-
-Squaring the `n`-th roots of unity gives exactly the `n/2`-th roots of unity, each
-attained twice — the ± structure regenerates at every level, which is what the
-reals could not do. *(Ref §4, sl. 28.)*
-</details>
+> [!success]- Solution
+> Squaring the `n`-th roots of unity gives exactly the `n/2`-th roots of unity, each
+> attained twice — the ± structure regenerates at every level, which is what the
+> reals could not do. *(Ref §4, sl. 28.)*
 
 **C3.** State and prove the summation lemma.
 
-<details><summary>Solution</summary>
-
-`Σ_{0≤k<n} ω_n^{jk} = n` if `j ≡ 0 mod n`, else `0`. If `j ≡ 0 mod n` each term is
-1. Otherwise `z := ω_n^j ≠ 1` and the geometric series gives
-`Σ_k z^k = (z^n − 1)/(z − 1)`; since `z^n = (ω_n^n)^j = 1`, the numerator is 0.
-*(Ref §4, sl. 29–31.)*
-</details>
+> [!success]- Solution
+> `Σ_{0≤k<n} ω_n^{jk} = n` if `j ≡ 0 mod n`, else `0`. If `j ≡ 0 mod n` each term is
+> 1. Otherwise `z := ω_n^j ≠ 1` and the geometric series gives
+> `Σ_k z^k = (z^n − 1)/(z − 1)`; since `z^n = (ω_n^n)^j = 1`, the numerator is 0.
+> *(Ref §4, sl. 29–31.)*
 
 **C4. [open]** Draw the 8th roots of unity on the unit circle and mark what
 squaring does to them.
@@ -123,21 +109,17 @@ squaring does to them.
 
 **D1.** Write the FFT and give its recurrence.
 
-<details><summary>Solution</summary>
-
-See reference §5. Split into even/odd coefficient lists, recurse on each of size
-`n/2`, then combine `y[j] = y1[k] + ω_n^j·y2[k]` with `k = j mod (n/2)`.
-`T(n) = 2T(n/2) + O(n)` = `O(n log n)`. *(Ref §5, sl. 35–36.)*
-</details>
+> [!success]- Solution
+> See reference §5. Split into even/odd coefficient lists, recurse on each of size
+> `n/2`, then combine `y[j] = y1[k] + ω_n^j·y2[k]` with `k = j mod (n/2)`.
+> `T(n) = 2T(n/2) + O(n)` = `O(n log n)`. *(Ref §5, sl. 35–36.)*
 
 **D2.** Prove the combination step is correct.
 
-<details><summary>Solution</summary>
-
-`p(x) = g(x²) + x·u(x²)`, so `y[j] = p(ω_n^j) = g(ω_n^{2j}) + ω_n^j·u(ω_n^{2j})`.
-And `ω_n^{2j} = ω_{n/2}^{j mod (n/2)}`, so `g(ω_n^{2j}) = y1[k]` and
-`u(ω_n^{2j}) = y2[k]` with `k = j mod (n/2)`. *(Ref §5, sl. 39–40.)*
-</details>
+> [!success]- Solution
+> `p(x) = g(x²) + x·u(x²)`, so `y[j] = p(ω_n^j) = g(ω_n^{2j}) + ω_n^j·u(ω_n^{2j})`.
+> And `ω_n^{2j} = ω_{n/2}^{j mod (n/2)}`, so `g(ω_n^{2j}) = y1[k]` and
+> `u(ω_n^{2j}) = y2[k]` with `k = j mod (n/2)`. *(Ref §5, sl. 39–40.)*
 
 **D3. [open]** Run FFT by hand on `a = (1,2,3,4)` with `n = 4`, `ω₄ = i`. Verify
 against direct evaluation at `1, i, −1, −i`.
@@ -150,21 +132,17 @@ sentence what the comparison shows. *(Ref §5 — the deck's own bookend.)*
 
 **E1.** Express the DFT as a matrix product and give `V⁻¹`.
 
-<details><summary>Solution</summary>
-
-`a·V = y` with `V` the Vandermonde matrix `V_{jk} = ω_n^{jk}`. Its inverse has
-entries `ω_n^{−jk}/n`, which is verified using the summation lemma. *(Ref §6,
-sl. 44–46.)*
-</details>
+> [!success]- Solution
+> `a·V = y` with `V` the Vandermonde matrix `V_{jk} = ω_n^{jk}`. Its inverse has
+> entries `ω_n^{−jk}/n`, which is verified using the summation lemma. *(Ref §6,
+> sl. 44–46.)*
 
 **E2.** Why is the inverse computable by the *same* algorithm?
 
-<details><summary>Solution</summary>
-
-Recovering `a` from `y` is identical to a DFT except for the factor `1/n` and
-using `ω_n^{−1}` in place of `ω_n`. So the same `O(n log n)` routine applies.
-*(Ref §6, sl. 47.)*
-</details>
+> [!success]- Solution
+> Recovering `a` from `y` is identical to a DFT except for the factor `1/n` and
+> using `ω_n^{−1}` in place of `ω_n`. So the same `O(n log n)` routine applies.
+> *(Ref §6, sl. 47.)*
 
 **E3. [open]** Show `V·V⁻¹ = I` explicitly using the summation lemma — this is the
 one place the lemma does real work.
@@ -173,20 +151,16 @@ one place the lemma does real work.
 
 **F1.** Give the four steps and the theorem.
 
-<details><summary>Solution</summary>
-
-Pick `n = 2^d` minimal with `n ≥ s + t`; FFT both polynomials; multiply values
-pointwise; inverse FFT. **Theorem (sl. 52):** two polynomials of degree ≤ `n−1`
-with complex coefficients multiply in `O(n log n)`. *(Ref §7.)*
-</details>
+> [!success]- Solution
+> Pick `n = 2^d` minimal with `n ≥ s + t`; FFT both polynomials; multiply values
+> pointwise; inverse FFT. **Theorem (sl. 52):** two polynomials of degree ≤ `n−1`
+> with complex coefficients multiply in `O(n log n)`. *(Ref §7.)*
 
 **F2.** Why must `n ≥ s + t`?
 
-<details><summary>Solution</summary>
-
-The product has degree `s + t − 2`, so `s + t − 1` values are needed to determine
-it uniquely; fewer points would alias. *(Ref §7, sl. 51.)*
-</details>
+> [!success]- Solution
+> The product has degree `s + t − 2`, so `s + t − 1` values are needed to determine
+> it uniquely; fewer points would alias. *(Ref §7, sl. 51.)*
 
 **F3. [open]** Describe integer multiplication via this route, including what has
 to happen **after** the polynomial multiplication. *(Ref §7, sl. 54–55 — the

@@ -38,14 +38,12 @@ perfectness, stability, men-optimality and women-pessimality, capacity extension
 
 **A1.** State the problem and define instability precisely.
 
-<details><summary>Solution</summary>
-
-Input: `F` and `M` of size `n` each, with **complete** preference orders over the
-other set. Output: a perfect matching `S`. `S` is **unstable** if there are
-`(f,m), (f′,m′) ∈ S` with `f` preferring `m′` over `m` **and** `m′` preferring `f`
-over `f′` — a *mutual* incentive to deviate. Stable = no such pair. *(Ref §2,
-sl. 11.)*
-</details>
+> [!success]- Solution
+> Input: `F` and `M` of size `n` each, with **complete** preference orders over the
+> other set. Output: a perfect matching `S`. `S` is **unstable** if there are
+> `(f,m), (f′,m′) ∈ S` with `f` preferring `m′` over `m` **and** `m′` preferring `f`
+> over `f′` — a *mutual* incentive to deviate. Stable = no such pair. *(Ref §2,
+> sl. 11.)*
 
 **A2. [open]** Construct a 2×2 instance with two distinct stable matchings, and a
 2×2 instance with exactly one. What structural feature distinguishes them?
@@ -59,42 +57,34 @@ stable.
 
 **B1.** Write Gale-Shapley.
 
-<details><summary>Solution</summary>
-
-See reference §3. While some free man has not proposed to everyone: he proposes to
-his highest-ranked not-yet-proposed woman; she accepts if free, or switches if she
-prefers him to her current partner, freeing the latter. *(Ref §3, sl. 19.)*
-</details>
+> [!success]- Solution
+> See reference §3. While some free man has not proposed to everyone: he proposes to
+> his highest-ranked not-yet-proposed woman; she accepts if free, or switches if she
+> prefers him to her current partner, freeing the latter. *(Ref §3, sl. 19.)*
 
 **B2.** Prove termination in ≤ `n²` iterations.
 
-<details><summary>Solution</summary>
-
-Every iteration issues a proposal that has never been made before; with `n` men
-and `n` women there are at most `n²` possible proposals. *(Ref §4, sl. 25.)*
-</details>
+> [!success]- Solution
+> Every iteration issues a proposal that has never been made before; with `n` men
+> and `n` women there are at most `n²` possible proposals. *(Ref §4, sl. 25.)*
 
 **B3.** Prove the output is a perfect matching.
 
-<details><summary>Solution</summary>
-
-It is a matching (each person holds ≤ 1 partner). Suppose on termination some man
-`m` were free. By sl. 26 he would still have an unproposed woman, so the loop
-would continue — contradiction. Hence all `n` men are engaged, and engagements are
-to distinct women, so all `n` women are too. *(Ref §4, sl. 26–27.)*
-</details>
+> [!success]- Solution
+> It is a matching (each person holds ≤ 1 partner). Suppose on termination some man
+> `m` were free. By sl. 26 he would still have an unproposed woman, so the loop
+> would continue — contradiction. Hence all `n` men are engaged, and engagements are
+> to distinct women, so all `n` women are too. *(Ref §4, sl. 26–27.)*
 
 **B4.** Prove the output is stable.
 
-<details><summary>Solution</summary>
-
-Suppose `(f,m), (f′,m′) ∈ S`, `f` prefers `m′` over `m`, and `m′` prefers `f` over
-`f′`. Since `m′` proposes in decreasing preference order and ended with `f′`, he
-proposed to `f` **earlier**. At that point `f` either accepted him or was already
-engaged to someone she preferred. Since a woman's partner only ever improves, her
-final partner `m` is at least as good as `m′` — contradicting that she prefers
-`m′`. ∎ *(Ref §4, sl. 28–29.)*
-</details>
+> [!success]- Solution
+> Suppose `(f,m), (f′,m′) ∈ S`, `f` prefers `m′` over `m`, and `m′` prefers `f` over
+> `f′`. Since `m′` proposes in decreasing preference order and ended with `f′`, he
+> proposed to `f` **earlier**. At that point `f` either accepted him or was already
+> engaged to someone she preferred. Since a woman's partner only ever improves, her
+> final partner `m` is at least as good as `m′` — contradicting that she prefers
+> `m′`. ∎ *(Ref §4, sl. 28–29.)*
 
 **B5. [open]** Run Gale-Shapley on a 3×3 instance you construct, twice, using
 different orders for choosing the free man in line 3. Confirm the outputs are
@@ -104,22 +94,18 @@ identical. *(This makes sl. 34's theorem tangible.)*
 
 **C1.** State the men-optimality theorem.
 
-<details><summary>Solution</summary>
-
-With `best(m)` the best partner `m` has in **any** stable matching and
-`S* = {(best(m), m) : m ∈ M}`: **every execution** of Gale-Shapley returns `S*`.
-The output does not depend on the order free men are processed. *(Ref §5,
-sl. 34–35.)*
-</details>
+> [!success]- Solution
+> With `best(m)` the best partner `m` has in **any** stable matching and
+> `S* = {(best(m), m) : m ∈ M}`: **every execution** of Gale-Shapley returns `S*`.
+> The output does not depend on the order free men are processed. *(Ref §5,
+> sl. 34–35.)*
 
 **C2.** State and justify the corollary for the women.
 
-<details><summary>Solution</summary>
-
-In `S*` every woman is paired with her **worst** possible stable partner. Suppose
-`(f,m) ∈ S*` and some stable `S′` gives `f` a partner she likes less; combining
-with men-optimality of `S*` produces an instability in `S′`. *(Ref §5, sl. 38–39.)*
-</details>
+> [!success]- Solution
+> In `S*` every woman is paired with her **worst** possible stable partner. Suppose
+> `(f,m) ∈ S*` and some stable `S′` gives `f` a partner she likes less; combining
+> with men-optimality of `S*` produces an instability in `S′`. *(Ref §5, sl. 38–39.)*
 
 **C3. [open]** Sl. 33 observes that if the `n` men have distinct top choices they
 all get them. Construct such an instance for `n = 3` and note how bad it is for the
@@ -137,12 +123,10 @@ asserting.)*
 
 **D1.** How does stable matching differ from bipartite matching (T09)?
 
-<details><summary>Solution</summary>
-
-T09 maximizes **cardinality** and has no preferences; here preferences are central,
-the matching is always **perfect** (complete preference lists), and the objective
-is **stability**, not size. Different problems, taught back to back. *(Ref §2.)*
-</details>
+> [!success]- Solution
+> T09 maximizes **cardinality** and has no preferences; here preferences are central,
+> the matching is always **perfect** (complete preference lists), and the objective
+> is **stability**, not size. Different problems, taught back to back. *(Ref §2.)*
 
 **D2. [open]** Sl. 42 extends to university places with capacities. Sketch the
 modification: what replaces "engaged", and what does a university do when it holds

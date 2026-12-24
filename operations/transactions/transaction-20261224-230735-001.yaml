@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230735-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:07:35+01:00'
+snapshot_before: sha256:5a83324d598f201ee9e4765194986b34ac1618f780ca5e7c7e351a36fd7e389c
+snapshot_after: sha256:61f539d036c05484ac2a1a0592055d416c2bd93127c5ea9ed1d2effb23e692f1
+expected_revisions:
+  note-algo2-splay-trees-exercise-bank: 0
+artifact_revisions:
+  note-algo2-splay-trees-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-splay-trees-exercise-bank.md
+  sha256_before: 431e93ea77bb818f23fb8872a8a9a5d305c8fc8f3b867e89275ed7095c5c5491
+  sha256_after: f483b1f2c3045b570f8675bc96394b5790edb2c6a46bcf7510b641550eaf64e0
+  created: false
+metadata:
+  data_roots_sha256: sha256:6335f1120a5cd44b74fdd7d07e53a3cff76e9e89d03e1956960804bb20a63cbe
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-splay-trees-exercise-bank-f483b1f2c304-b4514bce
+  idempotency_key: step2-note-algo2-splay-trees-exercise-bank-f483b1f2c304
+  intent_sha256: sha256:2edb710fcd8c44227140bc9425d247f33ef629327e1b9defce28512a16019a6e
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:2edb710fcd8c44227140bc9425d247f33ef629327e1b9defce28512a16019a6e

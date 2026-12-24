@@ -36,70 +36,56 @@ reweighting, Johnson.
 
 **A1.** Distinguish Weg, Pfad, geschlossener Weg, Kreis — and give the English.
 
-<details><summary>Solution</summary>
-
-Weg = walk (vertices may repeat) · Pfad = path (no repeats) · geschlossener Weg =
-closed walk (`v₁ = v_r`) · Kreis = cycle (closed, interior vertices distinct).
-English also has *trail* (no repeated **edges**) and *circuit*. *(Ref §1,
-sl. 6–8.)*
-</details>
+> [!success]- Solution
+> Weg = walk (vertices may repeat) · Pfad = path (no repeats) · geschlossener Weg =
+> closed walk (`v₁ = v_r`) · Kreis = cycle (closed, interior vertices distinct).
+> English also has *trail* (no repeated **edges**) and *circuit*. *(Ref §1,
+> sl. 6–8.)*
 
 **A2.** Define `δ(u,v)` including both infinite cases.
 
-<details><summary>Solution</summary>
-
-`∞` if no `u,v`-walk exists; `−∞` if arbitrarily short walks exist (a negative
-cycle lies on some `u,v`-walk); otherwise the minimum walk length. *(Ref §2,
-sl. 15.)*
-</details>
+> [!success]- Solution
+> `∞` if no `u,v`-walk exists; `−∞` if arbitrarily short walks exist (a negative
+> cycle lies on some `u,v`-walk); otherwise the minimum walk length. *(Ref §2,
+> sl. 15.)*
 
 **A3.** Show that if a shortest `s,t`-walk exists, a shortest `s,t`-path exists.
 
-<details><summary>Solution</summary>
-
-If a shortest walk repeats a vertex it contains a cycle `K`; deleting `K` gives a
-walk of length `w(W) − w(K)`. Since `W` is shortest, `w(K) ≥ 0`, so deleting does
-not increase the length. Repeat until no vertex repeats. *(Ref §2, sl. 11–13.)*
-</details>
+> [!success]- Solution
+> If a shortest walk repeats a vertex it contains a cycle `K`; deleting `K` gives a
+> walk of length `w(W) − w(K)`. Since `W` is shortest, `w(K) ≥ 0`, so deleting does
+> not increase the length. Repeat until no vertex repeats. *(Ref §2, sl. 11–13.)*
 
 ### B. Relaxation and Bellman-Ford
 
 **B1.** Write the relaxation step and state the invariant lemma.
 
-<details><summary>Solution</summary>
-
-`if d[u] + w(u,v) < d[v] then d[v] ← d[u] + w(u,v); π[v] ← u`. Lemma (sl. 25/31):
-starting from `d[s]=0`, `d[v]=∞`, after **any** relaxation sequence `d[v] ≥
-δ(s,v)`, and once `d[v] = δ(s,v)` it never changes. *(Ref §3.)*
-</details>
+> [!success]- Solution
+> `if d[u] + w(u,v) < d[v] then d[v] ← d[u] + w(u,v); π[v] ← u`. Lemma (sl. 25/31):
+> starting from `d[s]=0`, `d[v]=∞`, after **any** relaxation sequence `d[v] ≥
+> δ(s,v)`, and once `d[v] = δ(s,v)` it never changes. *(Ref §3.)*
 
 **B2.** Write Bellman-Ford and give its runtime.
 
-<details><summary>Solution</summary>
-
-See reference §4. `|V|−1` passes over all edges, then one detection pass.
-**`Θ(nm)`**. *(Ref §4, sl. 28–29.)*
-</details>
+> [!success]- Solution
+> See reference §4. `|V|−1` passes over all edges, then one detection pass.
+> **`Θ(nm)`**. *(Ref §4, sl. 28–29.)*
 
 **B3.** Why do `n−1` iterations suffice?
 
-<details><summary>Solution</summary>
-
-A shortest path has at most `n−1` edges. By the path lemma (sl. 33), if the edges
-of a walk are relaxed **in order**, `d` at its end is at most the walk's length.
-Each iteration relaxes every edge, so after `i` iterations all shortest paths with
-`≤ i` edges are accounted for. *(Ref §4, sl. 33, 36.)*
-</details>
+> [!success]- Solution
+> A shortest path has at most `n−1` edges. By the path lemma (sl. 33), if the edges
+> of a walk are relaxed **in order**, `d` at its end is at most the walk's length.
+> Each iteration relaxes every edge, so after `i` iterations all shortest paths with
+> `≤ i` edges are accounted for. *(Ref §4, sl. 33, 36.)*
 
 **B4.** Prove the negative-cycle detection is correct.
 
-<details><summary>Solution</summary>
-
-Suppose a reachable negative cycle `(v₀,…,v_k = v₀)` exists but the algorithm
-returned `true`. Then no edge relaxes further, so `d[vᵢ₊₁] ≤ d[vᵢ] + w(vᵢ,vᵢ₊₁)`
-for each `i`. Summing around the cycle, the `d`-terms cancel telescopically,
-giving `0 ≤ Σᵢ w(vᵢ,vᵢ₊₁) < 0` — contradiction. *(Ref §4, sl. 39–40.)*
-</details>
+> [!success]- Solution
+> Suppose a reachable negative cycle `(v₀,…,v_k = v₀)` exists but the algorithm
+> returned `true`. Then no edge relaxes further, so `d[vᵢ₊₁] ≤ d[vᵢ] + w(vᵢ,vᵢ₊₁)`
+> for each `i`. Summing around the cycle, the `d`-terms cancel telescopically,
+> giving `0 ≤ Σᵢ w(vᵢ,vᵢ₊₁) < 0` — contradiction. *(Ref §4, sl. 39–40.)*
 
 **B5. [open]** Run Bellman-Ford by hand on a 5-vertex graph with two negative
 edges but no negative cycle. Record `d` after each pass.
@@ -115,40 +101,32 @@ motivation for the entire lecture.)*
 
 **C1.** State the reweighting lemma and both of its claims.
 
-<details><summary>Solution</summary>
-
-For any `h : V → ℝ`, `ŵ(u,v) := w(u,v) + h(u) − h(v)`. Then (1) `W` is a shortest
-`s,t`-walk w.r.t. `w` iff w.r.t. `ŵ`; (2) every **cycle** has the same length
-under both. *(Ref §5, sl. 45–46.)*
-</details>
+> [!success]- Solution
+> For any `h : V → ℝ`, `ŵ(u,v) := w(u,v) + h(u) − h(v)`. Then (1) `W` is a shortest
+> `s,t`-walk w.r.t. `w` iff w.r.t. `ŵ`; (2) every **cycle** has the same length
+> under both. *(Ref §5, sl. 45–46.)*
 
 **C2.** Prove claim (1) by telescoping.
 
-<details><summary>Solution</summary>
-
-For `W = (v₀,…,v_k)`, `ŵ(W) = Σ(w(vᵢ,vᵢ₊₁) + h(vᵢ) − h(vᵢ₊₁)) = w(W) + h(v₀) −
-h(v_k)`. The offset depends only on the endpoints, so the ordering of `s,t`-walks
-by length is unchanged. For a cycle `v₀ = v_k`, the offset is 0. *(Ref §5.)*
-</details>
+> [!success]- Solution
+> For `W = (v₀,…,v_k)`, `ŵ(W) = Σ(w(vᵢ,vᵢ₊₁) + h(vᵢ) − h(vᵢ₊₁)) = w(W) + h(v₀) −
+> h(v_k)`. The offset depends only on the endpoints, so the ordering of `s,t`-walks
+> by length is unchanged. For a cycle `v₀ = v_k`, the offset is 0. *(Ref §5.)*
 
 **C3.** How is `h` chosen, and why does it make `ŵ` non-negative?
 
-<details><summary>Solution</summary>
-
-Add a new vertex `s` with 0-weight edges to all vertices; run Bellman-Ford; set
-`h(v) := δ(s,v)`. Then the triangle-type inequality `δ(s,v) ≤ δ(s,u) + w(u,v)`
-holds for every edge, i.e. `h(v) ≤ h(u) + w(u,v)`, i.e.
-`ŵ(u,v) = w(u,v) + h(u) − h(v) ≥ 0`. *(Ref §5, sl. 48–49.)*
-</details>
+> [!success]- Solution
+> Add a new vertex `s` with 0-weight edges to all vertices; run Bellman-Ford; set
+> `h(v) := δ(s,v)`. Then the triangle-type inequality `δ(s,v) ≤ δ(s,u) + w(u,v)`
+> holds for every edge, i.e. `h(v) ≤ h(u) + w(u,v)`, i.e.
+> `ŵ(u,v) = w(u,v) + h(u) − h(v) ≥ 0`. *(Ref §5, sl. 48–49.)*
 
 **C4.** Give Johnson's total runtime.
 
-<details><summary>Solution</summary>
-
-Bellman-Ford once: `Θ(nm)`. Then `n` Dijkstra runs. With a Fibonacci heap each is
-`O(m + n log n)`, giving `O(nm + n² log n)`. *(Ref §5, sl. 50 — and note the
-**cross-wire to T04**: this is where Fibonacci heaps pay off.)*
-</details>
+> [!success]- Solution
+> Bellman-Ford once: `Θ(nm)`. Then `n` Dijkstra runs. With a Fibonacci heap each is
+> `O(m + n log n)`, giving `O(nm + n² log n)`. *(Ref §5, sl. 50 — and note the
+> **cross-wire to T04**: this is where Fibonacci heaps pay off.)*
 
 **C5. [open]** Answer the deck's Übung (sl. 51): does it matter that all new edges
 `(s,v)` have weight 0? Could an existing vertex serve as `s` instead?

@@ -39,32 +39,26 @@ consolidation, cascading cuts, and the `D(n) = O(log n)` proof chain.
 
 **A1.** Reproduce the sl. 6 table for binary, binomial and Fibonacci heaps.
 
-<details><summary>Solution</summary>
-
-See reference §1. **Key rows:** binary `union` is `O(n)`; binomial is `O(log n)`
-across the board; Fibonacci amortized gives `O(1)` for `insert`, `min`,
-`decreasekey`, `union` and `O(log n)` for `extractmin`, `delete` — with a
-**worst-case row of `O(n)`** for the removing operations. *(Ref §1.)*
-</details>
+> [!success]- Solution
+> See reference §1. **Key rows:** binary `union` is `O(n)`; binomial is `O(log n)`
+> across the board; Fibonacci amortized gives `O(1)` for `insert`, `min`,
+> `decreasekey`, `union` and `O(log n)` for `extractmin`, `delete` — with a
+> **worst-case row of `O(n)`** for the removing operations. *(Ref §1.)*
 
 **A2.** Why can't `decreasekey` bubble the node upward?
 
-<details><summary>Solution</summary>
-
-Bubbling costs `O(h)`, so `m` calls cost `Ω(m·h) = Ω(m log n)` — no better than a
-binomial heap. Instead the node is **cut** from its parent into the root list,
-which is `O(1)`; marking then limits the structural damage. *(Ref §2, sl. 9–10.)*
-</details>
+> [!success]- Solution
+> Bubbling costs `O(h)`, so `m` calls cost `Ω(m·h) = Ω(m log n)` — no better than a
+> binomial heap. Instead the node is **cut** from its parent into the root list,
+> which is `O(1)`; marking then limits the structural damage. *(Ref §2, sl. 9–10.)*
 
 **A3.** State the four marking rules.
 
-<details><summary>Solution</summary>
-
-Roots are always unmarked · new nodes are unmarked and enter the root list · a
-node is marked when it loses its **first** child since becoming a child · a marked
-node that loses a **second** child is itself cut into the root list and unmarked.
-*(Ref §3, sl. 14.)*
-</details>
+> [!success]- Solution
+> Roots are always unmarked · new nodes are unmarked and enter the root list · a
+> node is marked when it loses its **first** child since becoming a child · a marked
+> node that loses a **second** child is itself cut into the root list and unmarked.
+> *(Ref §3, sl. 14.)*
 
 **A4. [open]** Why must roots be unmarked? What would break if a root carried a
 mark? *(Think about `Φ` and about what a mark is a promise of.)*
@@ -73,39 +67,31 @@ mark? *(Think about `Φ` and about what a mark is a promise of.)*
 
 **B1.** State `Φ` and explain each term.
 
-<details><summary>Solution</summary>
-
-`Φ(H) = t(H) + 2m(H)`; `t` = trees in the root list, `m` = marked nodes. `t` pays
-for future consolidation; `2m` pays for a future cut **and** the mark that cut
-will place on the node's own parent. *(Ref §3, sl. 16–17.)*
-</details>
+> [!success]- Solution
+> `Φ(H) = t(H) + 2m(H)`; `t` = trees in the root list, `m` = marked nodes. `t` pays
+> for future consolidation; `2m` pays for a future cut **and** the mark that cut
+> will place on the node's own parent. *(Ref §3, sl. 16–17.)*
 
 **B2.** Derive the amortized cost of `insert`.
 
-<details><summary>Solution</summary>
-
-Actual `O(1)`. `t` increases by 1, `m` unchanged → `ΔΦ = +1`. Amortized
-`O(1) + 1 = O(1)`. *(Ref §4, sl. 21.)*
-</details>
+> [!success]- Solution
+> Actual `O(1)`. `t` increases by 1, `m` unchanged → `ΔΦ = +1`. Amortized
+> `O(1) + 1 = O(1)`. *(Ref §4, sl. 21.)*
 
 **B3.** Derive the amortized cost of `union`.
 
-<details><summary>Solution</summary>
-
-Actual `O(1)` (concatenate root lists). `t(H) = t(H₁)+t(H₂)` and marks add, so
-`ΔΦ = 0`. Amortized `O(1)`. *(Ref §4, sl. 24.)*
-</details>
+> [!success]- Solution
+> Actual `O(1)` (concatenate root lists). `t(H) = t(H₁)+t(H₂)` and marks add, so
+> `ΔΦ = 0`. Amortized `O(1)`. *(Ref §4, sl. 24.)*
 
 **B4.** Derive the amortized cost of `decreasekey` — the important one.
 
-<details><summary>Solution</summary>
-
-Let `d` be the number of cascading cuts. Actual `≤ β·d + O(1)`. Potential: each
-cut adds one tree (`+1`) but clears one mark (`−2`), net `−1` per cut, so
-`ΔΦ ≤ −d + O(1)`. Sum: `β·d − d + O(1) = O(1)` for suitable constants — **the `d`
-terms cancel**, which is exactly why the factor 2 is in `Φ`. *(Ref §5,
-sl. 38–40.)*
-</details>
+> [!success]- Solution
+> Let `d` be the number of cascading cuts. Actual `≤ β·d + O(1)`. Potential: each
+> cut adds one tree (`+1`) but clears one mark (`−2`), net `−1` per cut, so
+> `ΔΦ ≤ −d + O(1)`. Sum: `β·d − d + O(1) = O(1)` for suitable constants — **the `d`
+> terms cancel**, which is exactly why the factor 2 is in `Φ`. *(Ref §5,
+> sl. 38–40.)*
 
 **B5. [open]** Redo B4 with `Φ = t + m` (factor 1). Where does the argument fail?
 *(This is the cleanest way to see why the 2 is there.)*
@@ -117,13 +103,11 @@ and `ΔΦ = D(n) + 1 − t(H)`. *(Ref §5, sl. 32–33.)*
 
 **C1.** Describe consolidation and its data structure.
 
-<details><summary>Solution</summary>
-
-Array `A[0..D(n)]` where `A[d]` holds a root of degree `d`. Walk the root list;
-for each root `x` of degree `d`, while `A[d] ≠ nil`, link `x` with `A[d]` (larger
-key becomes the child), clear `A[d]`, increment `d`; finally store `x` in `A[d]`.
-Result: at most one tree per degree, so `O(log n)` trees. *(Ref §5, sl. 29–30.)*
-</details>
+> [!success]- Solution
+> Array `A[0..D(n)]` where `A[d]` holds a root of degree `d`. Walk the root list;
+> for each root `x` of degree `d`, while `A[d] ≠ nil`, link `x` with `A[d]` (larger
+> key becomes the child), clear `A[d]`, increment `d`; finally store `x` in `A[d]`.
+> Result: at most one tree per degree, so `O(log n)` trees. *(Ref §5, sl. 29–30.)*
 
 **C2. [open]** Run consolidation by hand on a root list with degrees
 `0,0,1,1,1,2`. Show the array after each step and give the final degrees.
@@ -134,23 +118,19 @@ Result: at most one tree per degree, so `O(log n)` trees. *(Ref §5, sl. 29–30
 
 **D1.** State the child-degree lemma and justify it.
 
-<details><summary>Solution</summary>
-
-For `x` with `grad[x] = k` and children `y₁,…,y_k` in linking order:
-`grad[y₁] ≥ 0` and `grad[yᵢ] ≥ i−2` for `i ≥ 2`. When `yᵢ` was linked, `x` had
-≥ `i−1` children and links join **equal degrees**, so `grad[yᵢ] ≥ i−1` then;
-since it has lost **at most one** child (a second loss would have cut it away),
-`grad[yᵢ] ≥ i−2`. *(Ref §6, sl. 46–48.)*
-</details>
+> [!success]- Solution
+> For `x` with `grad[x] = k` and children `y₁,…,y_k` in linking order:
+> `grad[y₁] ≥ 0` and `grad[yᵢ] ≥ i−2` for `i ≥ 2`. When `yᵢ` was linked, `x` had
+> ≥ `i−1` children and links join **equal degrees**, so `grad[yᵢ] ≥ i−1` then;
+> since it has lost **at most one** child (a second loss would have cut it away),
+> `grad[yᵢ] ≥ i−2`. *(Ref §6, sl. 46–48.)*
 
 **D2.** State the size lemma and the conclusion.
 
-<details><summary>Solution</summary>
-
-`size(x) ≥ F_{k+2} ≥ φ^k` with `k = grad[x]`, `φ = (1+√5)/2`. Since
-`n ≥ size(x) ≥ φ^k`, we get `k ≤ log_φ n`, i.e. **`D(n) = O(log n)`**.
-*(Ref §6, sl. 53–54.)*
-</details>
+> [!success]- Solution
+> `size(x) ≥ F_{k+2} ≥ φ^k` with `k = grad[x]`, `φ = (1+√5)/2`. Since
+> `n ≥ size(x) ≥ φ^k`, we get `k ≤ log_φ n`, i.e. **`D(n) = O(log n)`**.
+> *(Ref §6, sl. 53–54.)*
 
 **D3. [open]** Prove `F_{k+2} = 1 + Σ_{i=0}^{k} Fᵢ` by induction. *(The deck sets
 this as an Übung, sl. 51.)*

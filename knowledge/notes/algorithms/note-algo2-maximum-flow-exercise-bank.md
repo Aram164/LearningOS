@@ -37,22 +37,18 @@ and the three equivalences, max-flow min-cut, the variant reductions, Menger.
 
 **A1.** Define flow network, flow, and `|f|`.
 
-<details><summary>Solution</summary>
-
-`N = (G,c,s,t)` with `c : A → ℝ⁺`. A flow `f : A → ℝ≥0` satisfies the **capacity
-constraint** `f(a) ≤ c(a)` and **flow conservation** at every `v ∉ {s,t}`.
-`|f| = Σ_{δ⁺(s)} f(a) − Σ_{δ⁻(s)} f(a)`. *(Ref §1.)*
-</details>
+> [!success]- Solution
+> `N = (G,c,s,t)` with `c : A → ℝ⁺`. A flow `f : A → ℝ≥0` satisfies the **capacity
+> constraint** `f(a) ≤ c(a)` and **flow conservation** at every `v ∉ {s,t}`.
+> `|f| = Σ_{δ⁺(s)} f(a) − Σ_{δ⁻(s)} f(a)`. *(Ref §1.)*
 
 **A2.** Define the residual network and say what the backward edges are *for*.
 
-<details><summary>Solution</summary>
-
-For `a = (u,v)`: a forward edge `(u,v)` with capacity `c(a) − f(a)` if positive,
-and a **backward** edge `(v,u)` with capacity `f(a)` if positive. Backward edges
-let the algorithm **retract** flow sent earlier — which is exactly what the naive
-greedy could not do. *(Ref §3, sl. 15; §2, sl. 12–13.)*
-</details>
+> [!success]- Solution
+> For `a = (u,v)`: a forward edge `(u,v)` with capacity `c(a) − f(a)` if positive,
+> and a **backward** edge `(v,u)` with capacity `f(a)` if positive. Backward edges
+> let the algorithm **retract** flow sent earlier — which is exactly what the naive
+> greedy could not do. *(Ref §3, sl. 15; §2, sl. 12–13.)*
 
 **A3. [open]** Build a 4-vertex network where naive greedy on arbitrary paths gets
 stuck below the maximum, and show how a backward edge fixes it. *(The canonical
@@ -62,42 +58,34 @@ example — have it memorized for the viva.)*
 
 **B1.** Write the augmentation update `f′`.
 
-<details><summary>Solution</summary>
-
-With `x = min_{a ∈ P} c_f(a)`: `f′(a) = f(a) + x` if the forward copy of `a` is on
-`P`; `f(a) − x` if the backward copy is; `f(a)` otherwise. *(Ref §3, sl. 18.)*
-</details>
+> [!success]- Solution
+> With `x = min_{a ∈ P} c_f(a)`: `f′(a) = f(a) + x` if the forward copy of `a` is on
+> `P`; `f(a) − x` if the backward copy is; `f(a)` otherwise. *(Ref §3, sl. 18.)*
 
 **B2.** Give Ford-Fulkerson's termination and runtime, with the caveat.
 
-<details><summary>Solution</summary>
-
-With **integer** capacities each augmentation raises `|f|` by ≥ 1, so it
-terminates in ≤ `F` iterations → `O(F·m)`. **Not polynomial in the input size**
-(`F` can be exponential in the bit length), and with irrational capacities it need
-not terminate. *(Ref §3, sl. 21–22.)*
-</details>
+> [!success]- Solution
+> With **integer** capacities each augmentation raises `|f|` by ≥ 1, so it
+> terminates in ≤ `F` iterations → `O(F·m)`. **Not polynomial in the input size**
+> (`F` can be exponential in the bit length), and with irrational capacities it need
+> not terminate. *(Ref §3, sl. 21–22.)*
 
 **B3.** What does Edmonds-Karp change, and what does that buy?
 
-<details><summary>Solution</summary>
-
-Always augment along a **shortest** residual `s,t`-path (BFS). Then residual
-distances increase monotonically, the number of iterations is `O(|V|·|A|)`, and
-the total runtime is **`O(|V|·|A|²)` — polynomial and independent of the
-capacities.** *(Ref §5.)*
-</details>
+> [!success]- Solution
+> Always augment along a **shortest** residual `s,t`-path (BFS). Then residual
+> distances increase monotonically, the number of iterations is `O(|V|·|A|)`, and
+> the total runtime is **`O(|V|·|A|²)` — polynomial and independent of the
+> capacities.** *(Ref §5.)*
 
 **B4.** Why is each edge critical at most `|V|/2` times?
 
-<details><summary>Solution</summary>
-
-When `(u,v)` is critical it lies on a shortest augmenting path, so
-`δ_f(s,v) = δ_f(s,u) + 1`. To become critical again, flow on it must first be
-reduced, requiring `(v,u)` on a later augmenting path, at which point
-`δ(s,u) = δ(s,v) + 1`. By monotonicity `δ(s,u)` has increased by ≥ 2. Distances
-are bounded by `|V|`, hence ≤ `|V|/2` occurrences. *(Ref §5, sl. 43.)*
-</details>
+> [!success]- Solution
+> When `(u,v)` is critical it lies on a shortest augmenting path, so
+> `δ_f(s,v) = δ_f(s,u) + 1`. To become critical again, flow on it must first be
+> reduced, requiring `(v,u)` on a later augmenting path, at which point
+> `δ(s,u) = δ(s,v) + 1`. By monotonicity `δ(s,u)` has increased by ≥ 2. Distances
+> are bounded by `|V|`, hence ≤ `|V|/2` occurrences. *(Ref §5, sl. 43.)*
 
 **B5. [open]** Run Edmonds-Karp on a 6-vertex network by hand; record the residual
 network after each augmentation.
@@ -110,34 +98,28 @@ takes `Θ(F)` iterations while Edmonds-Karp takes a handful. *(The classic
 
 **C1.** Prove `|f| ≤ c(S,T)` for every flow and cut.
 
-<details><summary>Solution</summary>
-
-Add the conservation terms (each zero) for every `v ∈ S \ {s}` to the definition
-of `|f|`. All edges internal to `S` appear once positively and once negatively and
-cancel, leaving the net flow across `δ⁺(S)` minus `δ⁻(S)`, which is at most
-`Σ_{δ⁺(S)} c(a) = c(S,T)`. *(Ref §4, sl. 26–27.)*
-</details>
+> [!success]- Solution
+> Add the conservation terms (each zero) for every `v ∈ S \ {s}` to the definition
+> of `|f|`. All edges internal to `S` appear once positively and once negatively and
+> cancel, leaving the net flow across `δ⁺(S)` minus `δ⁻(S)`, which is at most
+> `Σ_{δ⁺(S)} c(a) = c(S,T)`. *(Ref §4, sl. 26–27.)*
 
 **C2.** State the three equivalent conditions and prove (2)⇒(3).
 
-<details><summary>Solution</summary>
-
-(1) `f` maximum ⟺ (2) no `s,t`-path in `N_f` ⟺ (3) some cut has `|f| = c(S,T)`.
-For (2)⇒(3): let `S` = vertices reachable from `s` in `G_f`. Since there is no
-`s,t`-path, `t ∉ S`. For `a ∈ δ⁺(S)` we must have `f(a) = c(a)` — otherwise a
-forward residual edge would leave `S`. For `a ∈ δ⁻(S)` we must have `f(a) = 0` —
-otherwise a backward residual edge would. Hence `|f| = c(S,T)`. *(Ref §4,
-sl. 29–33.)*
-</details>
+> [!success]- Solution
+> (1) `f` maximum ⟺ (2) no `s,t`-path in `N_f` ⟺ (3) some cut has `|f| = c(S,T)`.
+> For (2)⇒(3): let `S` = vertices reachable from `s` in `G_f`. Since there is no
+> `s,t`-path, `t ∉ S`. For `a ∈ δ⁺(S)` we must have `f(a) = c(a)` — otherwise a
+> forward residual edge would leave `S`. For `a ∈ δ⁻(S)` we must have `f(a) = 0` —
+> otherwise a backward residual edge would. Hence `|f| = c(S,T)`. *(Ref §4,
+> sl. 29–33.)*
 
 **C3.** State max-flow min-cut and give the algorithm for a minimum cut.
 
-<details><summary>Solution</summary>
-
-Max flow value = min cut capacity. Algorithm: compute a max flow with
-Edmonds-Karp, build `N_f`, take `S` = vertices reachable from `s` in `G_f`; then
-`(S, V\S)` is a minimum cut. *(Ref §6, sl. 47, 49.)*
-</details>
+> [!success]- Solution
+> Max flow value = min cut capacity. Algorithm: compute a max flow with
+> Edmonds-Karp, build `N_f`, take `S` = vertices reachable from `s` in `G_f`; then
+> `(S, V\S)` is a minimum cut. *(Ref §6, sl. 47, 49.)*
 
 **C4. [open]** Why is max-flow min-cut an instance of *duality*? Identify which
 direction is easy (weak) and which is the real content (strong).
@@ -146,32 +128,26 @@ direction is easy (weak) and which is the real content (strong).
 
 **D1.** How do you find a maximum set of edge-disjoint `s,t`-paths?
 
-<details><summary>Solution</summary>
-
-Set all capacities to 1, compute a max flow, and trace `k = |f|` unit paths from
-`s`. They are edge-disjoint because each edge carries at most one unit.
-*(Ref §7, sl. 52–54.)*
-</details>
+> [!success]- Solution
+> Set all capacities to 1, compute a max flow, and trace `k = |f|` unit paths from
+> `s`. They are edge-disjoint because each edge carries at most one unit.
+> *(Ref §7, sl. 52–54.)*
 
 **D2.** Give both reductions: undirected graphs, and vertex capacities.
 
-<details><summary>Solution</summary>
-
-**Undirected:** replace `{u,v}` by `(u,v)` and `(v,u)`, each with the original
-capacity. **Vertex capacities:** split each `v ∉ {s,t}` into `v⁻ → v⁺` with an
-edge of capacity `c(v)`; incoming edges arrive at `v⁻`, outgoing leave `v⁺`.
-*(Ref §7, sl. 55–60.)*
-</details>
+> [!success]- Solution
+> **Undirected:** replace `{u,v}` by `(u,v)` and `(v,u)`, each with the original
+> capacity. **Vertex capacities:** split each `v ∉ {s,t}` into `v⁻ → v⁺` with an
+> edge of capacity `c(v)`; incoming edges arrive at `v⁻`, outgoing leave `v⁺`.
+> *(Ref §7, sl. 55–60.)*
 
 **D3.** State both forms of Menger's theorem.
 
-<details><summary>Solution</summary>
-
-**Vertex version:** for non-adjacent `s,t`, the maximum number of vertex-disjoint
-`s,t`-paths equals the minimum size of an `s,t`-separator. **Edge version:** for
-any `s,t` (possibly adjacent), the maximum number of edge-disjoint `s,t`-paths
-equals the minimum edge cut. *(Ref §7, sl. 62–63.)*
-</details>
+> [!success]- Solution
+> **Vertex version:** for non-adjacent `s,t`, the maximum number of vertex-disjoint
+> `s,t`-paths equals the minimum size of an `s,t`-separator. **Edge version:** for
+> any `s,t` (possibly adjacent), the maximum number of edge-disjoint `s,t`-paths
+> equals the minimum edge cut. *(Ref §7, sl. 62–63.)*
 
 **D4. [open]** Sl. 61 claims all four combinations (vertex/edge capacities ×
 directed/undirected) reduce to the base problem. Compose the two reductions to

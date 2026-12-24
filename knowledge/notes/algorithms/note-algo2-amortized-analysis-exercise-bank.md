@@ -39,69 +39,55 @@ its conditions; dynamic arrays.
 
 **A1.** Give the aggregate argument for the multipop stack.
 
-<details><summary>Solution</summary>
-
-`push`/`pop` are `Θ(1)`. A `multipop(S,k)` costs `Θ(1)` plus `ℓ ≤ k` pops on a
-non-empty stack. **Each such pop requires an earlier push of that element**, and
-there are at most `m` pushes in total. So all pops across the whole sequence
-number at most `m` → total `O(m)`, amortized `O(1)`. *(Ref §3, sl. 10.)*
-</details>
+> [!success]- Solution
+> `push`/`pop` are `Θ(1)`. A `multipop(S,k)` costs `Θ(1)` plus `ℓ ≤ k` pops on a
+> non-empty stack. **Each such pop requires an earlier push of that element**, and
+> there are at most `m` pushes in total. So all pops across the whole sequence
+> number at most `m` → total `O(m)`, amortized `O(1)`. *(Ref §3, sl. 10.)*
 
 **A2.** Give the aggregate argument for the `k`-bit counter, with the sum.
 
-<details><summary>Solution</summary>
-
-`A[i]` flips on every `2^i`-th increment; bits `i ≥ k` don't exist. Total flips
-`= Σ_{i=0}^{k−1} ⌊m/2^i⌋ < m·Σ_{i≥0} 2^{−i} = 2m`. Total `O(m)`, amortized `O(1)`
-per increment — **independent of `k`**. *(Ref §3, sl. 12.)*
-</details>
+> [!success]- Solution
+> `A[i]` flips on every `2^i`-th increment; bits `i ≥ k` don't exist. Total flips
+> `= Σ_{i=0}^{k−1} ⌊m/2^i⌋ < m·Σ_{i≥0} 2^{−i} = 2m`. Total `O(m)`, amortized `O(1)`
+> per increment — **independent of `k`**. *(Ref §3, sl. 12.)*
 
 **A3.** State the deck's fictitious costs for the stack.
 
-<details><summary>Solution</summary>
-
-`d(push) = 2`, `d(pop) = 1`, `d(multipop) = 1`, against actual `1`, `1`,
-`min{k,|S|+1}`. **The deck explicitly deviates from CLRS here (sl. 18)** — use
-these. *(Ref §4.)*
-</details>
+> [!success]- Solution
+> `d(push) = 2`, `d(pop) = 1`, `d(multipop) = 1`, against actual `1`, `1`,
+> `min{k,|S|+1}`. **The deck explicitly deviates from CLRS here (sl. 18)** — use
+> these. *(Ref §4.)*
 
 **A4.** Why does the naive induction hypothesis fail, and what replaces it?
 
-<details><summary>Solution</summary>
-
-`d(Q) ≥ c(Q)` alone does not carry through the induction step — sl. 19 is a
-deliberate `Fehlversuch`. Strengthen to `d(Q) ≥ c(Q) + |S|`: the extra `|S|` is
-the accumulated credit, one unit per stacked element, which is exactly what a
-later `multipop` will spend. Base case `m = 0`. *(Ref §4, sl. 19–20.)*
-</details>
+> [!success]- Solution
+> `d(Q) ≥ c(Q)` alone does not carry through the induction step — sl. 19 is a
+> deliberate `Fehlversuch`. Strengthen to `d(Q) ≥ c(Q) + |S|`: the extra `|S|` is
+> the accumulated credit, one unit per stacked element, which is exactly what a
+> later `multipop` will spend. Base case `m = 0`. *(Ref §4, sl. 19–20.)*
 
 **A5.** Define the potential method and state the theorem with both conditions.
 
-<details><summary>Solution</summary>
-
-`d(q) := c(q) + Φ(D″) − Φ(D′)`. **Theorem (sl. 29):** for any `Φ` with
-`Φ(D₀) = 0` and `Φ(Dᵢ) ≥ 0` for all `i`, `d(Q) ≥ c(Q)` for all sequences.
-*(Ref §5.)*
-</details>
+> [!success]- Solution
+> `d(q) := c(q) + Φ(D″) − Φ(D′)`. **Theorem (sl. 29):** for any `Φ` with
+> `Φ(D₀) = 0` and `Φ(Dᵢ) ≥ 0` for all `i`, `d(Q) ≥ c(Q)` for all sequences.
+> *(Ref §5.)*
 
 **A6.** Give both potential functions and derive one amortized cost from each.
 
-<details><summary>Solution</summary>
-
-**Stack:** `Φ(S) = |S|`. `d(push) = 1 + 1 = 2`.
-**Counter:** `Φ(A)` = number of ones. An increment flipping `j` bits clears `j−1`
-ones and sets one, so `ΔΦ = 2 − j` and `d = j + (2 − j) = 2`. *(Ref §5,
-sl. 30–34.)*
-</details>
+> [!success]- Solution
+> **Stack:** `Φ(S) = |S|`. `d(push) = 1 + 1 = 2`.
+> **Counter:** `Φ(A)` = number of ones. An increment flipping `j` bits clears `j−1`
+> ones and sets one, so `ΔΦ = 2 − j` and `d = j + (2 − j) = 2`. *(Ref §5,
+> sl. 30–34.)*
 
 **A7.** What is the *actual* condition on `Φ` for `d(Q) ≥ c(Q)`?
 
-<details><summary>Solution</summary>
-
-Since `d(Q) = Φ(D_m) − Φ(D₀) + c(Q)`, the bound holds **iff `Φ(D_m) ≥ Φ(D₀)`**.
-`Φ(D₀) = 0` with `Φ ≥ 0` is the usual *sufficient* condition, chosen because it
-works for **every** sequence at once. *(Ref §5, sl. 36.)*
-</details>
+> [!success]- Solution
+> Since `d(Q) = Φ(D_m) − Φ(D₀) + c(Q)`, the bound holds **iff `Φ(D_m) ≥ Φ(D₀)`**.
+> `Φ(D₀) = 0` with `Φ ≥ 0` is the usual *sufficient* condition, chosen because it
+> works for **every** sequence at once. *(Ref §5, sl. 36.)*
 
 **A8. [open]** Redo the counter under the accounting method, and say in one
 sentence what the "2" buys. *(Ref §4, sl. 22.)*
@@ -133,14 +119,12 @@ structures." Why does the potential method scale better? *(Ref §5, sl. 29.)*
 
 **D1.** Is amortized analysis average-case analysis?
 
-<details><summary>Solution</summary>
-
-**No.** It is a deterministic worst-case bound over a *sequence* of operations.
-No probability, no distribution over inputs, no randomization. The guarantee
-holds for **every** sequence. Contrast with cuckoo hashing (T06), whose bounds
-*are* probabilistic — the course teaches both, and conflating them is the
-standard error. *(Ref §1.)*
-</details>
+> [!success]- Solution
+> **No.** It is a deterministic worst-case bound over a *sequence* of operations.
+> No probability, no distribution over inputs, no randomization. The guarantee
+> holds for **every** sequence. Contrast with cuckoo hashing (T06), whose bounds
+> *are* probabilistic — the course teaches both, and conflating them is the
+> standard error. *(Ref §1.)*
 
 **D2. [open]** A splay tree operation can cost `Θ(n)`. Is "splay trees are
 `O(log n)`" therefore false? Answer precisely. *(Ref §1; forward to T05.)*

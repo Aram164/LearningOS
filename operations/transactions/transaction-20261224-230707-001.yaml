@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230707-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:07:07+01:00'
+snapshot_before: sha256:818f2d8ea0141a2ab93ff19bbb4e50792b05019ec0433bb07e7cb59061553293
+snapshot_after: sha256:488f354323a01d4cedc984338ca181364edfc5adda4f86a85de2a00114bef906
+expected_revisions:
+  note-algo2-maximum-flow-exercise-bank: 0
+artifact_revisions:
+  note-algo2-maximum-flow-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-maximum-flow-exercise-bank.md
+  sha256_before: 318661018f6976d8aeb745cdd7b3a9ec632d6c6e5c2b4f5f907079e3553e12f0
+  sha256_after: fe412b3ab953d0cc29a6d48bbd64798e9a0af1f9a7a0e7870b00daf7dd510a92
+  created: false
+metadata:
+  data_roots_sha256: sha256:9f64f520f7c59d6aa93db5b77e1450515c49df6055b1c802dc22c9e19e77d676
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-maximum-flow-exercise-bank-fe412b3ab953-537eae8b
+  idempotency_key: step2-note-algo2-maximum-flow-exercise-bank-fe412b3ab953
+  intent_sha256: sha256:13710764f7492b31fab68ee2eef987ba7de29dd7ed536dcb8b9daba8e961f419
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:13710764f7492b31fab68ee2eef987ba7de29dd7ed536dcb8b9daba8e961f419

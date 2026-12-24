@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230721-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:07:21+01:00'
+snapshot_before: sha256:488f354323a01d4cedc984338ca181364edfc5adda4f86a85de2a00114bef906
+snapshot_after: sha256:5a83324d598f201ee9e4765194986b34ac1618f780ca5e7c7e351a36fd7e389c
+expected_revisions:
+  note-algo2-shortest-paths-exercise-bank: 0
+artifact_revisions:
+  note-algo2-shortest-paths-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-shortest-paths-exercise-bank.md
+  sha256_before: 2948f597d78fd8d04bd49936431c48d794e94d744c89285ded71bf7093528c7e
+  sha256_after: 4259edd8d447c682614576fec6218f02ae8e6a3b29f869e2f36e942507936491
+  created: false
+metadata:
+  data_roots_sha256: sha256:5aee4f0f302e91b2f6933d5ffc907bc91c76d8f7ff8d484037b86e568837ae70
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-shortest-paths-exercise-bank-4259edd8d447-7b174dfe
+  idempotency_key: step2-note-algo2-shortest-paths-exercise-bank-4259edd8d447
+  intent_sha256: sha256:9d74a1aa71ba110736ad3bb28679ca9677584a231e9321c0594acc1bc0578e05
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:9d74a1aa71ba110736ad3bb28679ca9677584a231e9321c0594acc1bc0578e05

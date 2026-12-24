@@ -39,23 +39,19 @@ height theorem, search/create/split/insert, deletion cases, B⁺ and B*.
 
 **A1.** State the B-tree definition with minimal degree `t`.
 
-<details><summary>Solution</summary>
-
-Rooted directed tree; each node `x` has `x.n` sorted keys, a leaf flag, and
-`x.n+1` children if internal; keys separate the subtrees; every non-root node has
-between `t−1` and `2t−1` keys (so `t` to `2t` children); the root has ≥ 1 key if
-non-empty; **all leaves at the same depth**. Full = `2t−1` keys. *(Ref §3.)*
-</details>
+> [!success]- Solution
+> Rooted directed tree; each node `x` has `x.n` sorted keys, a leaf flag, and
+> `x.n+1` children if internal; keys separate the subtrees; every non-root node has
+> between `t−1` and `2t−1` keys (so `t` to `2t` children); the root has ≥ 1 key if
+> non-empty; **all leaves at the same depth**. Full = `2t−1` keys. *(Ref §3.)*
 
 **A2.** State and prove the height theorem.
 
-<details><summary>Solution</summary>
-
-`h ≤ log_t((n+1)/2)`. Proof: the root forces ≥ 1 key and ≥ 2 children; every
-node below has ≥ `t` children, so level `i ≥ 1` has ≥ `2t^{i−1}` nodes, each with
-≥ `t−1` keys. Summing, `n ≥ 1 + (t−1)Σ_{i=1}^{h} 2t^{i−1} = 2t^h − 1`. Rearranging
-gives the bound. *(Ref §4, sl. 16–17.)*
-</details>
+> [!success]- Solution
+> `h ≤ log_t((n+1)/2)`. Proof: the root forces ≥ 1 key and ≥ 2 children; every
+> node below has ≥ `t` children, so level `i ≥ 1` has ≥ `2t^{i−1}` nodes, each with
+> ≥ `t−1` keys. Summing, `n ≥ 1 + (t−1)Σ_{i=1}^{h} 2t^{i−1} = 2t^h − 1`. Rearranging
+> gives the bound. *(Ref §4, sl. 16–17.)*
 
 **A3. [open]** For `t = 100` and `n = 10⁹`, bound `h`. How many disk accesses does
 a search cost? Compare with a balanced BST on the same data. *(Ref §4 — this
@@ -69,41 +65,33 @@ computation is the entire economic argument for B-trees.)*
 
 **B1.** Give the disk-access and CPU cost of `B-Tree-Search`.
 
-<details><summary>Solution</summary>
-
-Visited nodes form a downward path, so **≤ `h` disk accesses** = `O(log_t n)`.
-Within each node the deck uses **linear** search over ≤ `2t−1` keys, so CPU
-`O(t·h) = O(t log_t n)`. *(Ref §5, sl. 22.)*
-</details>
+> [!success]- Solution
+> Visited nodes form a downward path, so **≤ `h` disk accesses** = `O(log_t n)`.
+> Within each node the deck uses **linear** search over ≤ `2t−1` keys, so CPU
+> `O(t·h) = O(t log_t n)`. *(Ref §5, sl. 22.)*
 
 **B2.** Describe `B-Tree-Split-Child(x, i)` precisely.
 
-<details><summary>Solution</summary>
-
-Precondition: `x` not full, `y = x.cᵢ` full, both in memory. Allocate `z`; move
-`y`'s **upper `t−1` keys** into `z` (`z.n = t−1`), and children too if `y` is
-internal; set `y.n = t−1`; the **median key `y.key_t` moves up into `x`**; `z`
-becomes a child of `x`. *(Ref §5, sl. 26.)*
-</details>
+> [!success]- Solution
+> Precondition: `x` not full, `y = x.cᵢ` full, both in memory. Allocate `z`; move
+> `y`'s **upper `t−1` keys** into `z` (`z.n = t−1`), and children too if `y` is
+> internal; set `y.n = t−1`; the **median key `y.key_t` moves up into `x`**; `z`
+> becomes a child of `x`. *(Ref §5, sl. 26.)*
 
 **B3.** Why does insertion split full nodes on the way *down*?
 
-<details><summary>Solution</summary>
-
-So that whenever a node must be split, its parent is guaranteed non-full and can
-absorb the median key. This makes insertion a **single downward pass** with no
-upward propagation. *(Ref §5, sl. 28.)*
-</details>
+> [!success]- Solution
+> So that whenever a node must be split, its parent is guaranteed non-full and can
+> absorb the median key. This makes insertion a **single downward pass** with no
+> upward propagation. *(Ref §5, sl. 28.)*
 
 **B4.** How does a B-tree grow in height?
 
-<details><summary>Solution</summary>
-
-Only at the **root**: when the root is full, a new empty root `s` is created whose
-sole child is the old root, which is then split. Height increases by one, and all
-leaves stay at equal depth — which is exactly why growth must happen at the top.
-*(Ref §5, sl. 29.)*
-</details>
+> [!success]- Solution
+> Only at the **root**: when the root is full, a new empty root `s` is created whose
+> sole child is the old root, which is then split. Height increases by one, and all
+> leaves stay at equal depth — which is exactly why growth must happen at the top.
+> *(Ref §5, sl. 29.)*
 
 **B5. [open]** Insert `1..20` one at a time into an initially empty B-tree with
 `t = 2`. Draw every split. State the final height. *(Ref §5.)*
@@ -116,24 +104,20 @@ it cost you?
 
 **C1.** State the invariant deletion maintains and say why.
 
-<details><summary>Solution</summary>
-
-Every node entered by a recursive call has **at least `t` keys** — one above the
-minimum `t−1`. This guarantees a key can be removed from it without violating the
-lower bound, which is why the descent repairs a child *before* entering it.
-*(Ref §6, sl. 35, 37.)*
-</details>
+> [!success]- Solution
+> Every node entered by a recursive call has **at least `t` keys** — one above the
+> minimum `t−1`. This guarantees a key can be removed from it without violating the
+> lower bound, which is why the descent repairs a child *before* entering it.
+> *(Ref §6, sl. 35, 37.)*
 
 **C2.** Enumerate the deletion cases.
 
-<details><summary>Solution</summary>
-
-**1** leaf containing `k` → delete directly. **2** internal node containing `k`:
-**2a** preceding child has ≥ `t` keys → replace with predecessor, recurse;
-**2b** symmetric with successor; **2c** both children minimal → merge `y`, `k`, `z`
-and recurse. **3** internal node not containing `k` → repair the child (borrow
-from a sibling, or merge) then descend. *(Ref §6, sl. 37–40.)*
-</details>
+> [!success]- Solution
+> **1** leaf containing `k` → delete directly. **2** internal node containing `k`:
+> **2a** preceding child has ≥ `t` keys → replace with predecessor, recurse;
+> **2b** symmetric with successor; **2c** both children minimal → merge `y`, `k`, `z`
+> and recurse. **3** internal node not containing `k` → repair the child (borrow
+> from a sibling, or merge) then descend. *(Ref §6, sl. 37–40.)*
 
 **C3. [open]** Take your `t = 2` tree from B5 and delete `9`, `13`, `1` in that
 order. Name which case fires each time. *(Ref §6.)*
@@ -145,12 +129,10 @@ height. Which case is the only one that can shrink the height?
 
 **D1.** B⁺ vs B* trees?
 
-<details><summary>Solution</summary>
-
-**B⁺:** all data in the leaves, internal nodes act purely as an index (and leaves
-are usually linked for range scans). **B*:** higher minimum fill factor per node.
-*(Ref §7, sl. 44.)*
-</details>
+> [!success]- Solution
+> **B⁺:** all data in the leaves, internal nodes act purely as an index (and leaves
+> are usually linked for range scans). **B*:** higher minimum fill factor per node.
+> *(Ref §7, sl. 44.)*
 
 **D2. [open]** Why are B-trees called "hardware-oriented"? What does the deck say
 this costs? *(Ref §7, sl. 44.)*

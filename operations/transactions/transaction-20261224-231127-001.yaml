@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-231127-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:11:27+01:00'
+snapshot_before: sha256:7c5c76674b5adcbcf796d3aa035e6ff691b52b8dfe673b488e094cd5f72c3f07
+snapshot_after: sha256:5c2bb48ebfdd9c754a9597a34416653d54f4164ced4f16c385515000734af094
+expected_revisions:
+  note-bs-os-basics-self-test: 1
+artifact_revisions:
+  note-bs-os-basics-self-test:
+    before: 1
+    after: 2
+writes:
+- path: knowledge/notes/systems/note-bs-os-basics-self-test.md
+  sha256_before: d3847b0c120b8a31818288460f52852cfb566bdb6d42dc618a1a14262c4dc6e7
+  sha256_after: 48c2278f7cd4af50727393eacfed222351aa97829cb4458aabe1f7e4be678e57
+  created: false
+metadata:
+  data_roots_sha256: sha256:bf529dd33b0cff50d74b4dc580a73381763704d4277454fff97d3967162d7a5b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-bs-os-basics-self-test-48c2278f7cd4-f5f8e240
+  idempotency_key: step2-note-bs-os-basics-self-test-48c2278f7cd4
+  intent_sha256: sha256:785ffe3f1cfa1bd3f55239c740faaf14e42d348880052647a42ce684e51b1463
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:785ffe3f1cfa1bd3f55239c740faaf14e42d348880052647a42ce684e51b1463

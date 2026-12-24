@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230653-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:06:53+01:00'
+snapshot_before: sha256:41364531d0d0c391248d0c94b3b03c15d59aa61724bd257447e4b9191aedbfbc
+snapshot_after: sha256:818f2d8ea0141a2ab93ff19bbb4e50792b05019ec0433bb07e7cb59061553293
+expected_revisions:
+  note-algo2-fibonacci-heaps-exercise-bank: 0
+artifact_revisions:
+  note-algo2-fibonacci-heaps-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-fibonacci-heaps-exercise-bank.md
+  sha256_before: 34c7e04a91444275221f58ae667d421635a3f9bdd86fa043fdf6d9a4ab8c7dde
+  sha256_after: 4b4656040b1d1427aeba79468107042ad9e684ff07101c41614c721abb93b9c3
+  created: false
+metadata:
+  data_roots_sha256: sha256:f89e7850c0301fb188645f1dd9f2dd70e32488d69194b5c7e76edc6b8e02a21b
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-fibonacci-heaps-exercise-bank-4b4656040b1d-e3816041
+  idempotency_key: step2-note-algo2-fibonacci-heaps-exercise-bank-4b4656040b1d
+  intent_sha256: sha256:b1d7fbbf0c3198203d7808a61d48565e4b3be7c7ed7fc46df855ea253b9d5766
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:b1d7fbbf0c3198203d7808a61d48565e4b3be7c7ed7fc46df855ea253b9d5766

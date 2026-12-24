@@ -42,25 +42,32 @@ All practice for L01 in one place: descriptive measures (mean/median/mode, robus
 Solutions in the collapsible keys. Do them before looking.
 
 **D1 — the three centers.** For `4 4 5 6 6 6 9 10 12`, compute mean, median, mode.
-<details><summary>answer</summary> n = 9, sum = 62 → mean = 6.89; sorted middle (5th) = 6 → median = 6; most frequent = 6 → mode = 6.</details>
+> [!success]- Answer
+> n = 9, sum = 62 → mean = 6.89; sorted middle (5th) = 6 → median = 6; most frequent = 6 → mode = 6.
 
 **D2 — even n median.** For `3 7 7 8 10 14`, compute the median.
-<details><summary>answer</summary> n = 6 → average of 3rd & 4th = (7+8)/2 = 7.5.</details>
+> [!success]- Answer
+> n = 6 → average of 3rd & 4th = (7+8)/2 = 7.5.
 
 **D3 — robustness.** Take D1's data and change the 12 to 120. Which of mean/median/mode changes, and to what?
-<details><summary>answer</summary> mean jumps 6.89 → (62−12+120)/9 = 18.9; median and mode stay 6. Point: mean not robust, median/mode robust (Reference §3).</details>
+> [!success]- Answer
+> mean jumps 6.89 → (62−12+120)/9 = 18.9; median and mode stay 6. Point: mean not robust, median/mode robust (Reference §3).
 
 **D4 — reproduce the lecture.** From the 20-student list (Reference §2), verify mean = 9.1, median = 8, mode = 7; then trim top/bottom-1 and confirm mean = 8.9, median = 8, mode = 7.
-<details><summary>answer</summary> sum 182/20 = 9.1; sorted 10th=11th=8 → 8; 7 occurs 5× → 7. Trim drop 5 & 17: 160/18 = 8.89; median 8; mode 7.</details>
+> [!success]- Answer
+> sum 182/20 = 9.1; sorted 10th=11th=8 → 8; 7 occurs 5× → 7. Trim drop 5 & 17: 160/18 = 8.89; median 8; mode 7.
 
 **D5 — build the confusion matrix.** A spam filter is tested on 1,000 emails: 200 are truly spam. It flags 250 emails; of those, 180 are truly spam. Fill TP/FP/FN/TN and compute precision, recall, specificity, accuracy.
-<details><summary>answer</summary> TP = 180, FP = 250−180 = 70, FN = 200−180 = 20, TN = 800−70 = 730. precision = 180/250 = 0.72; recall = 180/200 = 0.90; specificity = 730/800 = 0.9125; accuracy = (180+730)/1000 = 0.91.</details>
+> [!success]- Answer
+> TP = 180, FP = 250−180 = 70, FN = 200−180 = 20, TN = 800−70 = 730. precision = 180/250 = 0.72; recall = 180/200 = 0.90; specificity = 730/800 = 0.9125; accuracy = (180+730)/1000 = 0.91.
 
 **D6 — Bayes by hand (fresh numbers).** A disease has prevalence 1%. A test is 95% sensitive and 90% specific (i.e. false-positive rate 10%). You test positive — probability you're ill? Do it *both* ways: (a) count out of 10,000; (b) Bayes formula.
-<details><summary>answer</summary> (a) 10,000 → 100 ill, 9,900 healthy; TP = 95, FP = 0.10·9,900 = 990; P(ill|pos) = 95/(95+990) = 95/1085 ≈ 0.0876 ≈ 8.8%. (b) (0.95·0.01)/(0.95·0.01 + 0.10·0.99) = 0.0095/0.1085 ≈ 0.088. Same. Base-rate neglect again — feels much higher than it is.</details>
+> [!success]- Answer
+> (a) 10,000 → 100 ill, 9,900 healthy; TP = 95, FP = 0.10·9,900 = 990; P(ill|pos) = 95/(95+990) = 95/1085 ≈ 0.0876 ≈ 8.8%. (b) (0.95·0.01)/(0.95·0.01 + 0.10·0.99) = 0.0095/0.1085 ≈ 0.088. Same. Base-rate neglect again — feels much higher than it is.
 
 **D7 — precision = posterior.** In the L01 medical example, show precision (TP/(TP+FP)) equals the Bayes p(ill|pos) numerically, and say which given quantity recall equals.
-<details><summary>answer</summary> precision = 1,980/11,780 = 0.168 = p(ill|pos). recall = 1,980/2,000 = 0.99 = the given sensitivity p(pos|ill). (Reference §7.2.)</details>
+> [!success]- Answer
+> precision = 1,980/11,780 = 0.168 = p(ill|pos). recall = 1,980/2,000 = 0.99 = the given sensitivity p(pos|ill). (Reference §7.2.)
 
 ---
 

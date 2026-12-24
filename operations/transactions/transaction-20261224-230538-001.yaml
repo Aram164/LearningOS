@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230538-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:05:38+01:00'
+snapshot_before: sha256:c315f4385b75c7665a695ea42f8807b6e59736c7dd837803f9c1f4bd735295f1
+snapshot_after: sha256:54ad8d07331ecb02173d1b206158a0346a84e3f9fb84465cb5f767397504fb09
+expected_revisions:
+  note-algo2-bipartite-matching-exercise-bank: 0
+artifact_revisions:
+  note-algo2-bipartite-matching-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-bipartite-matching-exercise-bank.md
+  sha256_before: dcb455d47d24e3bbb266e447bb4e652d8dcc7e17a71e27818225e23a0358ce1f
+  sha256_after: 2fb9668c38ce227d963a467ff76bdb77da9397feadec698f0712ab1f3b6ee343
+  created: false
+metadata:
+  data_roots_sha256: sha256:10a2dac635b6e946aae6ab142d17a70d271e8dfa3234a78a3d2582814e0cf4b9
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-bipartite-matching-exercise-bank-2fb9668c38ce-29ccf6ef
+  idempotency_key: step2-note-algo2-bipartite-matching-exercise-bank-2fb9668c38ce
+  intent_sha256: sha256:eddca74b5dd9bef55a9127d8d2a2ee4eefe86114a26e0847b8b39f2160a61270
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:eddca74b5dd9bef55a9127d8d2a2ee4eefe86114a26e0847b8b39f2160a61270

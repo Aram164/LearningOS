@@ -40,51 +40,41 @@ path lemma, rehashing and its cost, the dynamic variant.
 
 **A1.** Why does hashing yield only expected running times?
 
-<details><summary>Solution</summary>
-
-Storage locations are chosen by randomization (the hash function), so runtimes
-are random variables and we can only bound their expectations. *(Ref §1, sl. 7.)*
-</details>
+> [!success]- Solution
+> Storage locations are chosen by randomization (the hash function), so runtimes
+> are random variables and we can only bound their expectations. *(Ref §1, sl. 7.)*
 
 **A2.** Show `P[h(x) = h(y)] = 1/r` for `x ≠ y`, and show the expected bucket size
 under chaining is constant.
 
-<details><summary>Solution</summary>
-
-Under idealized randomness the `r` values are equally likely for `h(x)`, so for
-fixed `h(y)` the probability of a match is `1/r`. Expected bucket size: define
-`I_y = 1` iff `h(y) = h(x)`; by linearity, `E[Σ_y I_y] = |S|/r`, constant when
-`r = Θ(|S|)`. *(Ref §2, sl. 11–12.)*
-</details>
+> [!success]- Solution
+> Under idealized randomness the `r` values are equally likely for `h(x)`, so for
+> fixed `h(y)` the probability of a match is `1/r`. Expected bucket size: define
+> `I_y = 1` iff `h(y) = h(x)`; by linearity, `E[Σ_y I_y] = |S|/r`, constant when
+> `r = Θ(|S|)`. *(Ref §2, sl. 11–12.)*
 
 **A3.** What two weaknesses of chaining/linear probing motivate cuckoo hashing?
 
-<details><summary>Solution</summary>
-
-Neither can **guarantee** constant access time; and linear probing **degrades
-under deletion**. *(Ref §3, sl. 15.)*
-</details>
+> [!success]- Solution
+> Neither can **guarantee** constant access time; and linear probing **degrades
+> under deletion**. *(Ref §3, sl. 15.)*
 
 ### B. The structure
 
 **B1.** State the core idea in one sentence, and say what it buys.
 
-<details><summary>Solution</summary>
-
-Two hash functions `h₁, h₂`; every key may be stored **only** at `h₁(x)` or
-`h₂(x)`. Consequence: lookup checks two cells, so `search` is **`O(1)` worst
-case**. *(Ref §3, sl. 16; §4, sl. 21.)*
-</details>
+> [!success]- Solution
+> Two hash functions `h₁, h₂`; every key may be stored **only** at `h₁(x)` or
+> `h₂(x)`. Consequence: lookup checks two cells, so `search` is **`O(1)` worst
+> case**. *(Ref §3, sl. 16; §4, sl. 21.)*
 
 **B2.** Write the insert loop.
 
-<details><summary>Solution</summary>
-
-If `x` is already at either position, return. Set `pos ← h₁(x)`. Repeat up to `n`
-times: if `T[pos]` is free, store and return; otherwise **swap** `x` with
-`T[pos]`, and move `pos` to the *other* position of the newly displaced key. If
-the loop exhausts, **rehash**. *(Ref §3, sl. 18.)*
-</details>
+> [!success]- Solution
+> If `x` is already at either position, return. Set `pos ← h₁(x)`. Repeat up to `n`
+> times: if `T[pos]` is free, store and return; otherwise **swap** `x` with
+> `T[pos]`, and move `pos` to the *other* position of the newly displaced key. If
+> the loop exhausts, **rehash**. *(Ref §3, sl. 18.)*
 
 **B3. [open]** Work Pagh's page-4 example by hand, drawing the table after each
 eviction. *(The deck does this at the board — sl. 19.)*
@@ -96,39 +86,31 @@ four evictions. Then construct one that forces a rehash.
 
 **C1.** Give search and delete costs, precisely.
 
-<details><summary>Solution</summary>
-
-Both **`O(1)` worst case** — two cell probes. *(Ref §4, sl. 21.)*
-</details>
+> [!success]- Solution
+> Both **`O(1)` worst case** — two cell probes. *(Ref §4, sl. 21.)*
 
 **C2.** Define the cuckoo graph.
 
-<details><summary>Solution</summary>
-
-Vertices = the `r` table cells; each key `x` contributes an edge `{h₁(x), h₂(x)}`.
-An eviction chain is a walk in this graph, so insert cost is a path-length
-question. *(Ref §4.)*
-</details>
+> [!success]- Solution
+> Vertices = the `r` table cells; each key `x` contributes an edge `{h₁(x), h₂(x)}`.
+> An eviction chain is a walk in this graph, so insert cost is a path-length
+> question. *(Ref §4.)*
 
 **C3.** State the path lemma.
 
-<details><summary>Solution</summary>
-
-For any `i, j`, with `r ≥ 2cn` (`c > 1`) and `ℓ ≥ 1`, the probability that the
-undirected cuckoo graph has an `i,j`-path of length `ℓ` is at most `c^{−ℓ}/r`.
-Summing the geometric series bounds the expected chain length by a constant.
-*(Ref §4, sl. 23.)*
-</details>
+> [!success]- Solution
+> For any `i, j`, with `r ≥ 2cn` (`c > 1`) and `ℓ ≥ 1`, the probability that the
+> undirected cuckoo graph has an `i,j`-path of length `ℓ` is at most `c^{−ℓ}/r`.
+> Summing the geometric series bounds the expected chain length by a constant.
+> *(Ref §4, sl. 23.)*
 
 **C4.** State the rehashing result and why insert stays `O(1)`.
 
-<details><summary>Solution</summary>
-
-For `c ≥ 3` (i.e. `r′ ≥ 2c|S|`) the cycle probability is at most `1/2`; without a
-cycle the rehash succeeds, so expected attempts ≤ 2. A rehash costs `O(n)`
-expected but occurs at a given insert with probability only `O(1/r)`, contributing
-`O(n/r) = O(1)` since `r ≥ 2cn`. *(Ref §4, sl. 31–33.)*
-</details>
+> [!success]- Solution
+> For `c ≥ 3` (i.e. `r′ ≥ 2c|S|`) the cycle probability is at most `1/2`; without a
+> cycle the rehash succeeds, so expected attempts ≤ 2. A rehash costs `O(n)`
+> expected but occurs at a given insert with probability only `O(1/r)`, contributing
+> `O(n/r) = O(1)` since `r ≥ 2cn`. *(Ref §4, sl. 31–33.)*
 
 **C5. [open]** Where exactly is `r ≥ 2cn` used? What happens to each bound if the
 table is only `r = n`?
@@ -143,13 +125,11 @@ has.
 
 **D1.** Give the three costs for dynamic cuckoo hashing.
 
-<details><summary>Solution</summary>
-
-`search`: **`O(1)` worst case**, and independent of the randomness — the table
-size never needs to change for a lookup. `insert`, `delete`: **amortized expected
-`O(1)`** — amortized over resizes, expected over hash functions. *(Ref §5,
-sl. 36.)*
-</details>
+> [!success]- Solution
+> `search`: **`O(1)` worst case**, and independent of the randomness — the table
+> size never needs to change for a lookup. `insert`, `delete`: **amortized expected
+> `O(1)`** — amortized over resizes, expected over hash functions. *(Ref §5,
+> sl. 36.)*
 
 **D2. [open]** Explain "amortized expected" — which word handles which source of
 uncertainty? *(Ref §5.)*
@@ -158,13 +138,11 @@ uncertainty? *(Ref §5.)*
 
 **E1.** Contrast this topic's guarantees with T02's.
 
-<details><summary>Solution</summary>
-
-T02 (amortized): **deterministic**, worst case over a *sequence*, no probability.
-Here: **probabilistic**, expectation over the random hash functions, for a single
-operation. Cuckoo's `search` is neither — it is plain worst case. Three distinct
-kinds of guarantee, all in one course. *(Ref §4.)*
-</details>
+> [!success]- Solution
+> T02 (amortized): **deterministic**, worst case over a *sequence*, no probability.
+> Here: **probabilistic**, expectation over the random hash functions, for a single
+> operation. Cuckoo's `search` is neither — it is plain worst case. Three distinct
+> kinds of guarantee, all in one course. *(Ref §4.)*
 
 **E2. [open]** What does the Ausblick name as the open question, and why does it
 matter for the analysis above? *(Ref §6, sl. 39 — the analysis assumed idealized

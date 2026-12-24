@@ -37,34 +37,44 @@ Practice for L05: picking the right counting case, applying each of the six form
 ## 2. Warm-up drills (by hand)
 
 **C1 — classify the case (the key skill).** For each, name which of the six cases applies (order? repeats? all-n or choose-k): (a) rankings of 5 finishers; (b) a 4-digit PIN; (c) a 6-number lottery pick; (d) ways to split 3 identical cakes among 5 people; (e) anagrams of "OTTO".
-<details><summary>answer</summary> (a) permutation of all distinct → 5!; (b) variation *with* replacement → 10⁴; (c) combination *without* replacement → C(49,6); (d) combination *with* replacement (stars & bars) → C(3+5−1,3)=C(7,3); (e) permutation with groups (O²T²) → 4!/(2!2!)=6.</details>
+> [!success]- Answer
+> (a) permutation of all distinct → 5!; (b) variation *with* replacement → 10⁴; (c) combination *without* replacement → C(49,6); (d) combination *with* replacement (stars & bars) → C(3+5−1,3)=C(7,3); (e) permutation with groups (O²T²) → 4!/(2!2!)=6.
 
 **C2 — multinomial (permutation with groups).** How many distinct arrangements of the letters in **MISSISSIPPI**?
-<details><summary>answer</summary> 11 letters: M1, I4, S4, P2 → 11!/(1!·4!·4!·2!) = **34,650**.</details>
+> [!success]- Answer
+> 11 letters: M1, I4, S4, P2 → 11!/(1!·4!·4!·2!) = **34,650**.
 
 **C3 — variation without replacement.** A club of 10 elects a president, vice-president, and treasurer (distinct people, roles ordered). How many outcomes?
-<details><summary>answer</summary> 10·9·8 = 10!/7! = **720**.</details>
+> [!success]- Answer
+> 10·9·8 = 10!/7! = **720**.
 
 **C4 — variation with replacement.** How many 3-letter strings over the 26-letter alphabet (repeats allowed)?
-<details><summary>answer</summary> 26³ = **17,576**. (Each of 3 slots independently 26 options.)</details>
+> [!success]- Answer
+> 26³ = **17,576**. (Each of 3 slots independently 26 options.)
 
 **C5 — combination without replacement.** From 10 people, how many 3-person committees (roles don't matter)?
-<details><summary>answer</summary> C(10,3) = 10!/(3!7!) = **120**. (= C3's 720 divided by 3! = 6, the orderings that don't count.)</details>
+> [!success]- Answer
+> C(10,3) = 10!/(3!7!) = **120**. (= C3's 720 divided by 3! = 6, the orderings that don't count.)
 
 **C6 — combination with replacement (stars & bars).** Distribute 10 identical candies among 4 children (a child may get 0)?
-<details><summary>answer</summary> C(10+4−1, 10) = C(13, 10) = C(13,3) = **286**. (10 stars, 3 bars → choose positions of the 3 bars among 13.)</details>
+> [!success]- Answer
+> C(10+4−1, 10) = C(13, 10) = C(13,3) = **286**. (10 stars, 3 bars → choose positions of the 3 bars among 13.)
 
 **C7 — Laplace probability via counting.** Draw a 5-card poker hand from 52. P(exactly two Kings)?
-<details><summary>answer</summary> hypergeometric: C(4,2)·C(48,3)/C(52,5) = 6·17,296/2,598,960 = **0.0399** (≈ 4%).</details>
+> [!success]- Answer
+> hypergeometric: C(4,2)·C(48,3)/C(52,5) = 6·17,296/2,598,960 = **0.0399** (≈ 4%).
 
 **C8 — hypergeometric (quality control).** A batch of 20 has 4 defective. You sample 5 without replacement. (a) P(exactly 1 defective)? (b) P(none defective)?
-<details><summary>answer</summary> (a) C(4,1)·C(16,4)/C(20,5) = 4·1,820/15,504 = **0.470**. (b) C(16,5)/C(20,5) = 4,368/15,504 = **0.282**.</details>
+> [!success]- Answer
+> (a) C(4,1)·C(16,4)/C(20,5) = 4·1,820/15,504 = **0.470**. (b) C(16,5)/C(20,5) = 4,368/15,504 = **0.282**.
 
 **C9 — Lotto payoff.** In 6-aus-49, P(exactly 5 correct)?
-<details><summary>answer</summary> C(6,5)·C(43,1)/C(49,6) = 6·43/13,983,816 = 258/13,983,816 ≈ **1 in 54,201**. (Reference §9.)</details>
+> [!success]- Answer
+> C(6,5)·C(43,1)/C(49,6) = 6·43/13,983,816 = 258/13,983,816 ≈ **1 in 54,201**. (Reference §9.)
 
 **C10 — the birthday connection.** Redo L04's seating from a counting view: r=4 people, n=12 months, all birthdays in distinct months? Give the count ratio.
-<details><summary>answer</summary> P(all distinct) = [12·11·10·9]/12⁴ = (12!/8!)/12⁴ = 11,880/20,736 = **0.573**. So P(at least one shared month) ≈ 0.427. Variation-without-replacement / variation-with-replacement — the birthday structure (Reference §8, L04 §6).</details>
+> [!success]- Answer
+> P(all distinct) = [12·11·10·9]/12⁴ = (12!/8!)/12⁴ = 11,880/20,736 = **0.573**. So P(at least one shared month) ≈ 0.427. Variation-without-replacement / variation-with-replacement — the birthday structure (Reference §8, L04 §6).
 
 ---
 

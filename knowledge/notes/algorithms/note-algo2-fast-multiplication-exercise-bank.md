@@ -43,22 +43,18 @@ count, both recurrences, the master theorem, `O(n^{log₂ 3})`, Toom-k.
 
 **A1.** Show the school method uses fewer than `3n²` elementary operations.
 
-<details><summary>Solution</summary>
-
-Each of the `n` partial products `q_j = a·b_j` costs about `2n` (one op per digit
-for `a_i·b_j`, then `n` more to combine the `c`/`d` rows). Accumulating the `n`
-shifted partial products costs a further `≈ n` each. Summing over `j = 0..n−1`
-gives `< 3n²`. *(Ref §2, sl. 9–14.)*
-</details>
+> [!success]- Solution
+> Each of the `n` partial products `q_j = a·b_j` costs about `2n` (one op per digit
+> for `a_i·b_j`, then `n` more to combine the `c`/`d` rows). Accumulating the `n`
+> shifted partial products costs a further `≈ n` each. Summing over `j = 0..n−1`
+> gives `< 3n²`. *(Ref §2, sl. 9–14.)*
 
 **A2.** Why does it matter that the `3n²` bound is *tight*?
 
-<details><summary>Solution</summary>
-
-Because if the school method could be `o(n²)` with better bookkeeping, Karatsuba
-would be an implementation detail rather than a different algorithm. Tightness is
-what makes `O(n^{log₂ 3})` a real asymptotic improvement. *(Ref §2, sl. 14.)*
-</details>
+> [!success]- Solution
+> Because if the school method could be `o(n²)` with better bookkeeping, Karatsuba
+> would be an implementation detail rather than a different algorithm. Tightness is
+> what makes `O(n^{log₂ 3})` a real asymptotic improvement. *(Ref §2, sl. 14.)*
 
 **A3. [open]** Multiply two 4-digit numbers in base 10 by the school method and
 count your actual elementary operations. Compare to `3n² = 48`. *(Ref §2.)*
@@ -67,30 +63,24 @@ count your actual elementary operations. Compare to `3n² = 48`. *(Ref §2.)*
 
 **B1.** Write the recursive-school-method expansion and count its multiplications.
 
-<details><summary>Solution</summary>
-
-`a = a₁B^k + a₀`, `b = b₁B^k + b₀`, `k = ⌊n/2⌋`, so
-`a·b = a₁b₁B^{2k} + (a₁b₀ + a₀b₁)B^k + a₀b₀` — **four** half-length
-multiplications. *(Ref §3, sl. 17.)*
-</details>
+> [!success]- Solution
+> `a = a₁B^k + a₀`, `b = b₁B^k + b₀`, `k = ⌊n/2⌋`, so
+> `a·b = a₁b₁B^{2k} + (a₁b₀ + a₀b₁)B^k + a₀b₀` — **four** half-length
+> multiplications. *(Ref §3, sl. 17.)*
 
 **B2.** Write Karatsuba's identity from memory and count the multiplications.
 
-<details><summary>Solution</summary>
-
-`a·b = a₁b₁B^{2k} + ((a₁+a₀)(b₁+b₀) − (a₁b₁ + a₀b₀))B^k + a₀b₀`.
-Apparently five, actually **three**: `a₁b₁` and `a₀b₀` each occur twice and are
-computed once. Six additions. *(Ref §4, sl. 21–22.)*
-</details>
+> [!success]- Solution
+> `a·b = a₁b₁B^{2k} + ((a₁+a₀)(b₁+b₀) − (a₁b₁ + a₀b₀))B^k + a₀b₀`.
+> Apparently five, actually **three**: `a₁b₁` and `a₀b₀` each occur twice and are
+> computed once. Six additions. *(Ref §4, sl. 21–22.)*
 
 **B3.** Verify Karatsuba's identity algebraically — show the middle term really
 is `a₁b₀ + a₀b₁`.
 
-<details><summary>Solution</summary>
-
-`(a₁+a₀)(b₁+b₀) = a₁b₁ + a₁b₀ + a₀b₁ + a₀b₀`. Subtracting `a₁b₁ + a₀b₀` leaves
-`a₁b₀ + a₀b₁`. ∎ *(Ref §4.)*
-</details>
+> [!success]- Solution
+> `(a₁+a₀)(b₁+b₀) = a₁b₁ + a₁b₀ + a₀b₁ + a₀b₀`. Subtracting `a₁b₁ + a₀b₀` leaves
+> `a₁b₀ + a₀b₁`. ∎ *(Ref §4.)*
 
 **B4. [open]** Run Karatsuba by hand on `a = 1234`, `b = 5678` in base 10 with
 `k = 2`. Track all three sub-multiplications and check the result. *(Ref §4.)*
@@ -102,23 +92,19 @@ is `a₁b₀ + a₀b₁`.
 
 **C1.** State both recurrences exactly as the deck gives them.
 
-<details><summary>Solution</summary>
-
-Recursive school method: `T(n) ≤ 1` for `n = 1`; `4T(⌈n/2⌉) + 4n` for `n ≥ 2`.
-Karatsuba: `T(n) ≤ 3n²` for `n ≤ 3`; `3T(⌈n/2⌉ + 1) + 8n` for `n ≥ 4`.
-*(Ref §3–4, sl. 23.)*
-</details>
+> [!success]- Solution
+> Recursive school method: `T(n) ≤ 1` for `n = 1`; `4T(⌈n/2⌉) + 4n` for `n ≥ 2`.
+> Karatsuba: `T(n) ≤ 3n²` for `n ≤ 3`; `3T(⌈n/2⌉ + 1) + 8n` for `n ≥ 4`.
+> *(Ref §3–4, sl. 23.)*
 
 **C2.** Solve `T(n) = 4T(n/2) + n` and `T(n) = 3T(n/2) + n` by the master theorem.
 
-<details><summary>Solution</summary>
-
-Both have `b = 2` and `f(n) = n`.
-First: `a = 4`, `d = log₂4 = 2`; `f(n) = n` polynomially smaller than `n²` →
-`Θ(n²)` — no gain over the school method.
-Second: `a = 3`, `d = log₂3 ≈ 1.585`; again `f` polynomially smaller →
-`Θ(n^{log₂3})`. **The only thing that changed was `a`.** *(Ref §5, sl. 28.)*
-</details>
+> [!success]- Solution
+> Both have `b = 2` and `f(n) = n`.
+> First: `a = 4`, `d = log₂4 = 2`; `f(n) = n` polynomially smaller than `n²` →
+> `Θ(n²)` — no gain over the school method.
+> Second: `a = 3`, `d = log₂3 ≈ 1.585`; again `f` polynomially smaller →
+> `Θ(n^{log₂3})`. **The only thing that changed was `a`.** *(Ref §5, sl. 28.)*
 
 **C3. [open]** State the master theorem's three cases with their conditions, then
 say which case both C2 recurrences fall into. *(Ref §5; Phase 0.2.)*
@@ -130,10 +116,8 @@ master theorem still be applied? *(Ref §5, sl. 28 — the deck addresses this.)
 
 **D1.** State the final theorem, with its constant.
 
-<details><summary>Solution</summary>
-
-`T(n) ≤ 153·n^{log₂3} = O(n^{log₂3})` for all `n` (sl. 24). *(Ref §4.)*
-</details>
+> [!success]- Solution
+> `T(n) ≤ 153·n^{log₂3} = O(n^{log₂3})` for all `n` (sl. 24). *(Ref §4.)*
 
 **D2. [open]** For roughly what `n` does `153·n^{log₂3}` actually beat `3n²`?
 Solve approximately and comment on what that means practically. *(Ref §4.)*

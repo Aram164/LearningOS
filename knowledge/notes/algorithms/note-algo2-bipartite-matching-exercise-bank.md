@@ -36,22 +36,18 @@ bound and phase implementation, the flow reduction, blossoms.
 
 **A1.** Distinguish maximal from maximum, and say what the greedy gives.
 
-<details><summary>Solution</summary>
-
-**Maximal:** no edge can be added. **Maximum:** greatest cardinality. The naive
-greedy that adds edges until stuck yields a **maximal** matching, which may be
-strictly smaller than maximum. *(Ref §2, sl. 11.)*
-</details>
+> [!success]- Solution
+> **Maximal:** no edge can be added. **Maximum:** greatest cardinality. The naive
+> greedy that adds edges until stuck yields a **maximal** matching, which may be
+> strictly smaller than maximum. *(Ref §2, sl. 11.)*
 
 **A2.** Define alternating and augmenting paths, and state the effect of
 augmenting.
 
-<details><summary>Solution</summary>
-
-**Alternating:** length ≥ 1, edges alternate between `M` and `E \ M`.
-**Augmenting:** alternating **and both endpoints `M`-free**. Then
-`M △ E(P)` is a matching with one more edge. *(Ref §3, sl. 15–16.)*
-</details>
+> [!success]- Solution
+> **Alternating:** length ≥ 1, edges alternate between `M` and `E \ M`.
+> **Augmenting:** alternating **and both endpoints `M`-free**. Then
+> `M △ E(P)` is a matching with one more edge. *(Ref §3, sl. 15–16.)*
 
 **A3. [open]** Draw a path on 6 vertices with a maximal matching of size 2 and
 show the augmenting path that improves it to 3.
@@ -64,33 +60,27 @@ which you'd prefer for an implementation.
 
 **B1.** State Berge's theorem.
 
-<details><summary>Solution</summary>
-
-If `|M| < |M′|`, then `G′ = (V, M △ M′)` contains at least `|M′| − |M|`
-**vertex-disjoint `M`-augmenting paths**. *(Ref §3, sl. 18.)*
-</details>
+> [!success]- Solution
+> If `|M| < |M′|`, then `G′ = (V, M △ M′)` contains at least `|M′| − |M|`
+> **vertex-disjoint `M`-augmenting paths**. *(Ref §3, sl. 18.)*
 
 **B2.** Prove it.
 
-<details><summary>Solution</summary>
-
-In `M △ M′` each vertex is incident to at most one edge of `M` and one of `M′`, so
-degrees are ≤ 2 and the components are paths and cycles, alternating between the
-two matchings. Cycles are even and contribute equally to both. The surplus
-`|M′| − |M|` must therefore lie in components that are paths with more `M′`-edges
-than `M`-edges — i.e. paths beginning and ending with `M′`-edges, whose endpoints
-are `M`-free. Those are `M`-augmenting, and being distinct components they are
-vertex-disjoint. *(Ref §3, sl. 20–21.)*
-</details>
+> [!success]- Solution
+> In `M △ M′` each vertex is incident to at most one edge of `M` and one of `M′`, so
+> degrees are ≤ 2 and the components are paths and cycles, alternating between the
+> two matchings. Cycles are even and contribute equally to both. The surplus
+> `|M′| − |M|` must therefore lie in components that are paths with more `M′`-edges
+> than `M`-edges — i.e. paths beginning and ending with `M′`-edges, whose endpoints
+> are `M`-free. Those are `M`-augmenting, and being distinct components they are
+> vertex-disjoint. *(Ref §3, sl. 20–21.)*
 
 **B3.** State the maximum characterization and derive it from B1.
 
-<details><summary>Solution</summary>
-
-`M` is maximum ⟺ no `M`-augmenting path exists. (⇐) If one existed, augmenting
-would give a larger matching. (⇒) If `M` were not maximum, take `M′` larger;
-Berge gives ≥ 1 augmenting path. *(Ref §3, sl. 22.)*
-</details>
+> [!success]- Solution
+> `M` is maximum ⟺ no `M`-augmenting path exists. (⇐) If one existed, augmenting
+> would give a larger matching. (⇒) If `M` were not maximum, take `M′` larger;
+> Berge gives ≥ 1 augmenting path. *(Ref §3, sl. 22.)*
 
 **B4. [open]** Why can Berge's theorem be used to bound the number of
 augmentations needed by any augmenting-path algorithm?
@@ -99,47 +89,39 @@ augmentations needed by any augmenting-path algorithm?
 
 **C1.** State the monotonicity lemma and the SAP-packing lemma.
 
-<details><summary>Solution</summary>
-
-**Sl. 26:** if `P` is a shortest `M`-augmenting path, every shortest
-`(M △ E(P))`-augmenting path `P′` has `|P′| ≥ |P|`, strictly longer if they share a
-vertex. **Sl. 30:** if `S` is a **maximal** SAP-packing and `M′` is `M` augmented
-along all of `S`, then every shortest `M′`-augmenting path is strictly longer than
-those in `S`. *(Ref §4.)*
-</details>
+> [!success]- Solution
+> **Sl. 26:** if `P` is a shortest `M`-augmenting path, every shortest
+> `(M △ E(P))`-augmenting path `P′` has `|P′| ≥ |P|`, strictly longer if they share a
+> vertex. **Sl. 30:** if `S` is a **maximal** SAP-packing and `M′` is `M` augmented
+> along all of `S`, then every shortest `M′`-augmenting path is strictly longer than
+> those in `S`. *(Ref §4.)*
 
 **C2.** Prove the `O(√n)` phase bound.
 
-<details><summary>Solution</summary>
-
-Shortest augmenting-path length strictly increases per phase, so after `⌈√n⌉`
-phases every remaining augmenting path has length `> √n` and so uses `> √n`
-vertices. By Berge the remaining augmenting paths can be taken vertex-disjoint, so
-at most `n/√n = √n` of them exist — bounding the number of further augmentations,
-hence further phases, by `√n`. Total `O(√n)`. *(Ref §4, sl. 36–37.)*
-</details>
+> [!success]- Solution
+> Shortest augmenting-path length strictly increases per phase, so after `⌈√n⌉`
+> phases every remaining augmenting path has length `> √n` and so uses `> √n`
+> vertices. By Berge the remaining augmenting paths can be taken vertex-disjoint, so
+> at most `n/√n = √n` of them exist — bounding the number of further augmentations,
+> hence further phases, by `√n`. Total `O(√n)`. *(Ref §4, sl. 36–37.)*
 
 **C3.** Describe one phase and give its cost.
 
-<details><summary>Solution</summary>
-
-**BFS** from the `M`-free vertices of `A`, alternating unmatched edges `A→B` and
-matched edges `B→A`, stopping at the first level containing `M`-free vertices of
-`B` — this builds the level graph `G′`. **Backward DFS** greedily selects
-vertex-disjoint paths from `R` back to `F`, deleting used vertices. The result is
-a maximal SAP-packing; all augmentations apply at once since the paths are
-vertex-disjoint. Both traversals `O(m)`, so **`O(m)` per phase**. *(Ref §4,
-sl. 40–46.)*
-</details>
+> [!success]- Solution
+> **BFS** from the `M`-free vertices of `A`, alternating unmatched edges `A→B` and
+> matched edges `B→A`, stopping at the first level containing `M`-free vertices of
+> `B` — this builds the level graph `G′`. **Backward DFS** greedily selects
+> vertex-disjoint paths from `R` back to `F`, deleting used vertices. The result is
+> a maximal SAP-packing; all augmentations apply at once since the paths are
+> vertex-disjoint. Both traversals `O(m)`, so **`O(m)` per phase**. *(Ref §4,
+> sl. 40–46.)*
 
 **C4.** Total runtime, and the warning on sl. 38?
 
-<details><summary>Solution</summary>
-
-**`O(m√n)`**. Sl. 38's warning: the `O(√n)` phase count is **not** the runtime —
-the per-phase implementation must also be bounded, which is the separate theorem
-of sl. 39. *(Ref §4, sl. 38, 47.)*
-</details>
+> [!success]- Solution
+> **`O(m√n)`**. Sl. 38's warning: the `O(√n)` phase count is **not** the runtime —
+> the per-phase implementation must also be bounded, which is the separate theorem
+> of sl. 39. *(Ref §4, sl. 38, 47.)*
 
 **C5. [open]** Run one phase by hand on a small bipartite graph: draw the level
 graph, pick the packing, augment.
@@ -164,14 +146,12 @@ flow**. What does that say about the relationship between the two problems?
 
 **E1.** What is a blossom and why does it break the bipartite approach?
 
-<details><summary>Solution</summary>
-
-A blossom is an alternating path plus an **odd cycle**. In a bipartite graph no
-odd cycles exist, so the level graph is well defined. In general graphs the odd
-cycle lets a search reach a vertex on the "wrong parity", so an augmenting path
-appears to exist where it does not. Edmonds' algorithm **contracts** blossoms and
-later expands them. *(Ref §5, sl. 52–55.)*
-</details>
+> [!success]- Solution
+> A blossom is an alternating path plus an **odd cycle**. In a bipartite graph no
+> odd cycles exist, so the level graph is well defined. In general graphs the odd
+> cycle lets a search reach a vertex on the "wrong parity", so an augmenting path
+> appears to exist where it does not. Edmonds' algorithm **contracts** blossoms and
+> later expands them. *(Ref §5, sl. 52–55.)*
 
 **E2. [open]** Which results survive into general graphs unchanged? *(Ref §5,
 sl. 51.)*

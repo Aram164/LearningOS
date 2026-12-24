@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230456-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:04:56+01:00'
+snapshot_before: sha256:bd65ddf84d8bf0b5642509e7ab54b4477a163d6df5d81d08fdb31e4b6fe07712
+snapshot_after: sha256:95a538d453dddf0b23f22b40310bdb980065f8c6d4c98f02f7e9507f824f8d18
+expected_revisions:
+  note-algo2-amortized-analysis-exercise-bank: 0
+artifact_revisions:
+  note-algo2-amortized-analysis-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-amortized-analysis-exercise-bank.md
+  sha256_before: 86cdcc0bc8fc0bac2fd18ec9b36d266f200526b02431749dab736fc26a51e008
+  sha256_after: c6024902c9d87d977e1782e5d308ab4b83dd6eef6fe9f4c2db86274fb3645172
+  created: false
+metadata:
+  data_roots_sha256: sha256:f3c0bb286f9cda324d79c06d5604e1dcb7164678ba1e528d4d450ac2ae74c8f3
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-amortized-analysis-exercise-bank-c6024902c9d8-edc94120
+  idempotency_key: step2-note-algo2-amortized-analysis-exercise-bank-c6024902c9d8
+  intent_sha256: sha256:1088cdc306d004c2648c29b2c01d2be7bb1c245633da9152618cf21501a68b13
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1088cdc306d004c2648c29b2c01d2be7bb1c245633da9152618cf21501a68b13

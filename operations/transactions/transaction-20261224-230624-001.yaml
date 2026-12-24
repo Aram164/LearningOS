@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230624-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:06:24+01:00'
+snapshot_before: sha256:f3802cea26dade3600b80829e0d34717e8da6fd83f4d2b79a7a72dc4d51273e3
+snapshot_after: sha256:5eb9fc49e3a869cabc3ce07cd701a10b788364a7ef908d133f32dbc36b830395
+expected_revisions:
+  note-algo2-fast-multiplication-exercise-bank: 0
+artifact_revisions:
+  note-algo2-fast-multiplication-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-fast-multiplication-exercise-bank.md
+  sha256_before: e5063154a949aff1dbd793ac5d5734a77a9060a3a4a038b28a59f92dc12e1a93
+  sha256_after: 486c87805350764652e0aa2d6a293e5e922ef45d475da2eeae08067450639c31
+  created: false
+metadata:
+  data_roots_sha256: sha256:cde8d0d69cf468e1102d61114ad84e08a7e1e7ad30bed0a5fd292e76375ac0d2
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-fast-multiplication-exercise-bank-486c87805350-b501565e
+  idempotency_key: step2-note-algo2-fast-multiplication-exercise-bank-486c87805350
+  intent_sha256: sha256:91188b86ff28acb0956726cc32fa78b1db5eb3eab4e05cdd8c30696570123d95
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:91188b86ff28acb0956726cc32fa78b1db5eb3eab4e05cdd8c30696570123d95

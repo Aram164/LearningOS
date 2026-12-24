@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230609-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:06:09+01:00'
+snapshot_before: sha256:ff289dd7b89c2c72fe37a5782c09e00f8fe9b71d23b07f76da4df000ebe6030f
+snapshot_after: sha256:f3802cea26dade3600b80829e0d34717e8da6fd83f4d2b79a7a72dc4d51273e3
+expected_revisions:
+  note-algo2-cuckoo-hashing-exercise-bank: 0
+artifact_revisions:
+  note-algo2-cuckoo-hashing-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-cuckoo-hashing-exercise-bank.md
+  sha256_before: ef7e0dbc9ab11cf5bba568611ef9a1844b44c4131095373a40a4a222a8a9be56
+  sha256_after: 9a675258cb29d991d121fbf685bb16c8283ce5e95dab42c7edb03cbebe6b6704
+  created: false
+metadata:
+  data_roots_sha256: sha256:da7f3f68a0204cb7173f260a461695eab4943a82e9de8edd1b29024ff36a2dc7
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-cuckoo-hashing-exercise-bank-9a675258cb29-0b9f0240
+  idempotency_key: step2-note-algo2-cuckoo-hashing-exercise-bank-9a675258cb29
+  intent_sha256: sha256:9a474f2ca8c923d682dd6bc609280b4289dd2b5f098955c6ac297be55a93b700
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:9a474f2ca8c923d682dd6bc609280b4289dd2b5f098955c6ac297be55a93b700

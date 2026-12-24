@@ -1,0 +1,37 @@
+schema_version: 2
+id: transaction-20261224-230750-001
+type: transaction-receipt
+status: committed
+capability: note.revise
+committed_at: '2026-12-24T23:07:50+01:00'
+snapshot_before: sha256:61f539d036c05484ac2a1a0592055d416c2bd93127c5ea9ed1d2effb23e692f1
+snapshot_after: sha256:7aa3b704a912682eee1c495ea8b4fd89f8fca0f9c7d59e9d9a9086e3fbb44b71
+expected_revisions:
+  note-algo2-stable-matching-exercise-bank: 0
+artifact_revisions:
+  note-algo2-stable-matching-exercise-bank:
+    before: 0
+    after: 1
+writes:
+- path: knowledge/notes/algorithms/note-algo2-stable-matching-exercise-bank.md
+  sha256_before: 8baeff325cddcd912998ccbf9d2ed3121092ce5eef244f8e21355805f467db45
+  sha256_after: 21ee99123bfcaf4fe200f1f217aaf0979837594b8faa3ab58154e6ede196bbae
+  created: false
+metadata:
+  data_roots_sha256: sha256:26bb2ae6b3af4620bbf1e7c4b5585317f9e92ff67d1b455633596e643b686331
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: note.revise
+    declared_writes:
+    - knowledge/notes/**
+request:
+  channel: operator
+  request_id: request-step2-note-algo2-stable-matching-exercise-bank-21ee99123bfc-8b6932f4
+  idempotency_key: step2-note-algo2-stable-matching-exercise-bank-21ee99123bfc
+  intent_sha256: sha256:1c8f9d420646f0327b93653e66a46b0ed1386d15b5ad12702499f2572a6221d7
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:1c8f9d420646f0327b93653e66a46b0ed1386d15b5ad12702499f2572a6221d7
