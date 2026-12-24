@@ -1,0 +1,38 @@
+schema_version: 2
+id: transaction-20261224-234352-001
+type: transaction-receipt
+status: committed
+capability: concept.relations.change
+committed_at: '2026-12-24T23:43:52+01:00'
+snapshot_before: sha256:1cdfdebfb288c3c47c9fb985ecaad129ce5cfcba5fc40244bdc0493894d5422c
+snapshot_after: sha256:af41c00c9e8eafd4420697b65121657b084ad92ab82c59c909d8263c0f01695f
+expected_revisions:
+  registry-concept-relations: 12
+artifact_revisions:
+  registry-concept-relations:
+    before: 12
+    after: 13
+writes:
+- path: knowledge/concept-relations.yaml
+  sha256_before: 992ea7b9eed53824aba72c324d92f950532a18923f0add0ba7ca81de8e98b91c
+  sha256_after: e0dd6b74a88ec7caffdded490c1be53d73f8b9752fc98437cd78ade2e04c2938
+  created: false
+metadata:
+  data_roots_sha256: sha256:67841f09719717e38656230c6db59c1c77d7c2e0540f2fd1c098d36b17ff4dbf
+  fingerprint_definition: 2
+authority:
+  capability_contract_version: 2
+  enforced: true
+  grants:
+  - capability: concept.relations.change
+    declared_writes:
+    - knowledge/concept-relations.yaml
+    - knowledge/concept-relations/**
+request:
+  channel: operator
+  request_id: request-step2-connections-08-d077435bfd94-b76d904d
+  idempotency_key: step2-connections-08-d077435bfd94
+  intent_sha256: sha256:ad11c3170a88037c6113217cf9ab9406438074da7b5c43e00c3ce0acc607e8a7
+  approval:
+    kind: operator-approval
+    subject_sha256: sha256:ad11c3170a88037c6113217cf9ab9406438074da7b5c43e00c3ce0acc607e8a7

@@ -15,56 +15,59 @@ relations:
   to: concept-random-variable
   context: MLE maximizes the likelihood of a parametric probability model of the data
   source: note-aml-sad-master-wiring
-- from: concept-logistic-regression
-  type: requires
-  to: concept-sigmoid
+- context: the sigmoid turns the weighted sum into a probability
+  from: concept-logistic-regression
   source: note-aml-sad-master-wiring
+  to: concept-sigmoid
+  type: requires
 - from: concept-logistic-regression
   type: requires
   to: concept-conditional-probability
   context: σ(w·x) is interpreted as P(y=1|x) — the object itself is defined in SaD
     04
   source: note-aml-sad-master-wiring
-- from: concept-logistic-regression
-  type: builds-on
-  to: concept-linear-regression
-  context: logistic regression is linear regression on the log-odds; same gradient
-    skeleton with σ inserted
+- context: both start from a weighted sum; one predicts a number, the other a probability
+  from: concept-linear-regression
   source: note-aml-sad-master-wiring
+  to: concept-logistic-regression
+  type: contrasts-with
 - from: concept-logistic-regression
   type: motivates
   to: concept-gradient-descent
   context: no closed form for the cross-entropy minimum — GD becomes necessary, not
     optional
   source: note-aml-sad-master-wiring
-- from: concept-cross-entropy
-  type: applies-in
-  to: concept-logistic-regression
+- context: the weights are chosen to minimise the cross-entropy
+  from: concept-logistic-regression
   source: note-aml-sad-master-wiring
-- from: concept-cross-entropy
-  type: builds-on
+  to: concept-cross-entropy
+  type: requires
+- context: with both distributions equal it is the entropy
+  from: concept-cross-entropy
+  source: note-aml-sad-master-wiring
   to: concept-entropy
-  context: 'one formula H: trees minimize it by splitting, classifiers by gradient
-    (cross-wire #16)'
-  source: note-aml-sad-master-wiring
+  type: generalizes
 - from: concept-naive-bayes
   type: contrasts-with
   to: concept-logistic-regression
   context: generative vs discriminative — both compute P(class|x); model the data
     vs model the boundary
   source: note-aml-sad-master-wiring
-- from: concept-naive-bayes
-  type: requires
+- context: it computes the class probability with Bayes' theorem
+  from: concept-naive-bayes
+  source: note-aml-sad-master-wiring
   to: concept-bayes-theorem
+  type: requires
+- context: the formula is made of conditional probabilities
+  from: concept-bayes-theorem
   source: note-aml-sad-master-wiring
-- from: concept-bayes-theorem
-  type: builds-on
   to: concept-conditional-probability
+  type: requires
+- context: it is Naive Bayes with a normal density per feature
+  from: concept-gaussian-naive-bayes
   source: note-aml-sad-master-wiring
-- from: concept-gaussian-naive-bayes
-  type: builds-on
   to: concept-naive-bayes
-  source: note-aml-sad-master-wiring
+  type: requires
 - from: concept-gaussian-naive-bayes
   type: requires
   to: concept-normal-distribution
@@ -77,16 +80,16 @@ relations:
   context: unseen feature/class combos give P=0 and kill the product; add pseudocount
     k
   source: note-aml-sad-master-wiring
-- from: concept-softmax
-  type: generalizes
-  to: concept-sigmoid
+- context: with two classes softmax is the sigmoid of the difference of the scores
+  from: concept-softmax
   source: note-aml-sad-master-wiring
-- from: concept-kernel-trick
-  type: builds-on
-  to: concept-perceptron
-  context: the dual form w = Σ αᵢyᵢxᵢ turns predictions into dot-products — that is
-    what makes it kernelizable
+  to: concept-sigmoid
+  type: generalizes
+- context: the dual form uses only dot products, so a kernel can replace them
+  from: concept-kernel-trick
   source: note-aml-l07-linear-classifiers
+  to: concept-perceptron
+  type: applies-in
 - from: concept-xor-problem
   type: motivates
   to: concept-kernel-trick
@@ -98,61 +101,68 @@ relations:
   context: 'fix 2: stack — XOR = AND(OR, NAND); learn the features — the deep-learning
     philosophy'
   source: note-aml-sad-master-wiring
-- from: concept-neural-network
-  type: builds-on
+- context: one unit with the sign as activation is the perceptron
+  from: concept-neural-network
+  source: note-aml-sad-master-wiring
   to: concept-perceptron
-  context: the perceptron is the single neuron of the MLP
+  type: generalizes
+- context: one layer without activation is linear regression
+  from: concept-neural-network
   source: note-aml-sad-master-wiring
-- from: concept-neural-network
-  type: builds-on
   to: concept-linear-regression
-  context: 'the ''drop φ'' slide: a 1-layer ANN with identity activation IS multivariate
-    linear regression'
-  source: note-aml-sad-master-wiring
+  type: generalizes
 - from: concept-backpropagation
   type: requires
   to: concept-chain-rule
   context: backprop is the chain rule, cached on a computation graph
   source: note-aml-sad-master-wiring
-- from: concept-backpropagation
-  type: applies-in
+- context: its steps run backwards through the layer equations of the network
+  from: concept-backpropagation
+  source: note-aml-sad-master-wiring
   to: concept-neural-network
+  type: requires
+- context: If the penalty is λ/2·‖w‖² and the step is plain gradient descent, every
+    step shrinks the weights
+  from: concept-regularization
   source: note-aml-sad-master-wiring
-- from: concept-weight-decay
-  type: builds-on
-  to: concept-regularization
-  context: L2/Frobenius weight decay = Ridge on weight matrices
+  to: concept-weight-decay
+  type: derives
+- context: it shrinks the weights of every layer a little at each step
+  from: concept-weight-decay
   source: note-aml-sad-master-wiring
-- from: concept-weight-decay
-  type: applies-in
   to: concept-neural-network
-  source: note-aml-sad-master-wiring
-- from: concept-dropout
   type: applies-in
-  to: concept-neural-network
+- context: it switches off hidden units of the network at random
+  from: concept-dropout
   source: note-aml-sad-master-wiring
-- from: concept-early-stopping
+  to: concept-neural-network
+  type: requires
+- context: it ends the training of a network when the validation error rises
+  from: concept-early-stopping
+  source: note-aml-sad-master-wiring
+  to: concept-neural-network
   type: applies-in
-  to: concept-neural-network
-  source: note-aml-sad-master-wiring
 - from: concept-bias-variance-tradeoff
   type: motivates
   to: concept-dropout
   context: dropout as a variance-reduction move on the Block-D U-curve
   source: note-aml-sad-master-wiring
-- from: concept-bias-variance-tradeoff
-  type: motivates
-  to: concept-early-stopping
+- context: long training lowers the bias and raises the variance, so one stops in
+    between
+  from: concept-bias-variance-tradeoff
   source: note-aml-sad-master-wiring
+  to: concept-early-stopping
+  type: motivates
 - from: concept-normal-equation
   type: applies-in
   to: concept-linear-regression
   context: 'identical formula in both modules: SaD 03 k=(AᵀA)⁻¹Aᵀy = AML L04 w=(XᵀX)⁻¹Xᵀy'
   source: note-regression-sad-aml-islp-bridge
-- from: concept-mean-squared-error
-  type: applies-in
-  to: concept-linear-regression
+- context: the weights are chosen to minimise the mean squared error
+  from: concept-linear-regression
   source: note-regression-sad-aml-islp-bridge
+  to: concept-mean-squared-error
+  type: requires
 - from: concept-regularization
   type: applies-in
   to: concept-linear-regression
@@ -164,11 +174,11 @@ relations:
   context: '∇²L = (1/m)XᵀX is PSD ⟹ MSE convex; logistic loss convex — GD cannot get
     trapped (cross-wire #11)'
   source: note-aml-sad-master-wiring
-- from: concept-adam-optimizer
-  type: builds-on
-  to: concept-gradient-descent
-  context: momentum = EMA of gradients; RMSProp = per-weight learning rates
+- context: it is a gradient step with its own step size per weight
+  from: concept-adam-optimizer
   source: note-aml-sad-master-wiring
+  to: concept-gradient-descent
+  type: requires
 - from: concept-feature-scaling
   type: applies-in
   to: concept-gradient-descent
@@ -179,47 +189,56 @@ relations:
   to: concept-k-nearest-neighbors
   context: 'distance fairness — same μ,σ transform as the stats tool (cross-wire #10)'
   source: note-aml-sad-master-wiring
-- from: concept-random-variable
-  type: builds-on
-  to: concept-probability
+- context: it is a function on a probability space
+  from: concept-random-variable
   source: note-aml-sad-master-wiring
+  to: concept-probability
+  type: requires
 - from: concept-combinatorics
   type: applies-in
   to: concept-probability
   context: counting for Laplace probabilities
   source: note-sad-source-crosswalk
-- from: concept-expected-value
-  type: requires
-  to: concept-random-variable
+- context: it is the mean value of a random variable
+  from: concept-expected-value
   source: note-aml-sad-master-wiring
-- from: concept-variance
-  type: builds-on
+  to: concept-random-variable
+  type: requires
+- context: it is the expected squared distance from the mean
+  from: concept-variance
+  source: note-aml-sad-master-wiring
   to: concept-expected-value
-  source: note-aml-sad-master-wiring
-- from: concept-discrete-distributions
-  type: builds-on
-  to: concept-random-variable
-  source: note-aml-sad-master-wiring
-- from: concept-normal-distribution
-  type: builds-on
-  to: concept-random-variable
-  source: note-aml-sad-master-wiring
-- from: concept-central-limit-theorem
   type: requires
+- context: they describe random variables with countably many values
+  from: concept-discrete-distributions
+  source: note-aml-sad-master-wiring
+  to: concept-random-variable
+  type: requires
+- context: it says how the values of a continuous random variable are spread
+  from: concept-normal-distribution
+  source: note-aml-sad-master-wiring
+  to: concept-random-variable
+  type: requires
+- context: the limit it names is the normal distribution
+  from: concept-central-limit-theorem
+  source: note-aml-sad-master-wiring
   to: concept-normal-distribution
+  type: requires
+- context: for large samples it gives the approximate spread of a mean
+  from: concept-central-limit-theorem
   source: note-aml-sad-master-wiring
-- from: concept-statistical-estimation
-  type: builds-on
-  to: concept-central-limit-theorem
-  source: note-aml-sad-master-wiring
-- from: concept-maximum-likelihood
+  to: concept-statistical-estimation
   type: applies-in
-  to: concept-statistical-estimation
+- context: it is one general way to construct an estimator
+  from: concept-maximum-likelihood
   source: note-aml-sad-master-wiring
-- from: concept-hypothesis-testing
-  type: builds-on
   to: concept-statistical-estimation
+  type: applies-in
+- context: the test statistic is built from an estimate and its spread
+  from: concept-statistical-estimation
   source: note-aml-sad-master-wiring
+  to: concept-hypothesis-testing
+  type: applies-in
 - from: concept-hypothesis-testing
   type: contrasts-with
   to: concept-classification-metrics
@@ -231,63 +250,65 @@ relations:
   to: concept-expected-value
   context: 'x̄ ↔ E[X], s² ↔ Var(X): sample vs population view (cross-wire #1)'
   source: note-aml-sad-master-wiring
-- from: concept-information-gain
-  type: requires
+- context: it is the drop in entropy after a split
+  from: concept-information-gain
+  source: note-sad-source-crosswalk
   to: concept-entropy
-  source: note-sad-source-crosswalk
-- from: concept-decision-trees
   type: requires
-  to: concept-information-gain
-  context: ID3 splits on maximum information gain
+- context: it scores which split separates the classes best
+  from: concept-information-gain
   source: note-sad-source-crosswalk
-- from: concept-random-forest
-  type: builds-on
   to: concept-decision-trees
+  type: applies-in
+- context: it averages many decision trees
+  from: concept-random-forest
   source: note-aml-sad-master-wiring
+  to: concept-decision-trees
+  type: requires
 - from: concept-random-forest
   type: requires
   to: concept-bootstrap
   context: 'bootstrap → bagging → RF: variance reduction by averaging (cross-wire
     #17)'
   source: note-aml-sad-master-wiring
-- from: concept-convolutional-networks
-  type: builds-on
-  to: concept-neural-network
+- context: it is a network whose layers share their weights across positions
+  from: concept-convolutional-networks
   source: note-aml-book-crosswalk
-- from: concept-recurrent-networks
-  type: builds-on
   to: concept-neural-network
+  type: requires
+- context: it applies the same layer at every time step
+  from: concept-recurrent-networks
   source: note-aml-book-crosswalk
+  to: concept-neural-network
+  type: requires
 - from: concept-embedding
   type: requires
   to: concept-tokenization
   context: the embedding matrix E ∈ ℝ^{|V|×d} is indexed by the vocabulary tokenization
     produces (L11 sl. 36)
   source: note-aml-l11-transformers
-- from: concept-contextual-embedding
-  type: builds-on
-  to: concept-embedding
-  context: static embeddings map a token to one fixed vector regardless of context;
-    contextual ones do not (L11 sl. 21–22)
+- context: one fixed vector per word cannot tell the meanings of a word apart
+  from: concept-embedding
   source: note-aml-l11-transformers
-- from: concept-attention
-  type: derives
   to: concept-contextual-embedding
-  context: 'attention IS the mechanism producing contextual representations: a_t =
-    Σ_{j≤t} α_tj v_j (L11 sl. 24, 44)'
+  type: motivates
+- context: attention mixes the vectors of the other words into the vector of each
+    word
+  from: concept-attention
   source: note-aml-l11-transformers
+  to: concept-contextual-embedding
+  type: applies-in
 - from: concept-attention
   type: requires
   to: concept-softmax
   context: attention weights are softmax-normalized similarity scores; the same softmax
     as L08's output layer (L11 sl. 30)
   source: note-aml-l11-transformers
-- from: concept-transformer
-  type: builds-on
-  to: concept-attention
-  context: a transformer block is multi-head self-attention + FFN + residual + LayerNorm
-    (L11 sl. 52)
+- context: every block is built around self-attention
+  from: concept-transformer
   source: note-aml-l11-transformers
+  to: concept-attention
+  type: requires
 - from: concept-transformer
   type: requires
   to: concept-layer-normalization
@@ -311,80 +332,74 @@ relations:
   context: the per-block feedforward layer is the L08 two-layer MLP, weights shared
     across positions (L11 sl. 53)
   source: note-aml-l11-transformers
-- from: concept-transformer
-  type: contrasts-with
+- context: one reads the whole sequence at once, the other one element after the other
+  from: concept-transformer
+  source: note-aml-l11-transformers
   to: concept-recurrent-networks
-  context: both model sequences; the 2026 deck replaced the prior-year RNN lecture
-    — transformers parallelize over the sequence, RNNs cannot (L11 sl. 74)
+  type: contrasts-with
+- context: today's language models are transformers trained to predict the next token
+  from: concept-transformer
   source: note-aml-l11-transformers
-- from: concept-language-modelling
+  to: concept-language-modelling
   type: applies-in
-  to: concept-transformer
-  context: next-token prediction is the training objective the architecture is fitted
-    to (L11 sl. 60)
+- context: the model is trained with the cross-entropy over the vocabulary
+  from: concept-cross-entropy
   source: note-aml-l11-transformers
-- from: concept-language-modelling
-  type: requires
-  to: concept-cross-entropy
-  context: the LM training loss is cross-entropy over the vocabulary — the same loss
-    derived in L05 (L11 sl. 64)
-  source: note-aml-l11-transformers
+  to: concept-language-modelling
+  type: applies-in
 - from: concept-residual-connection
   type: applies-in
   to: concept-convolutional-networks
   context: L10 closes on residual connections (ResNet) before L11 reuses them in the
     transformer block
   source: note-aml-l11-transformers
-- from: concept-fast-multiplication
-  type: requires
-  to: concept-recurrences-master-theorem
-  context: 'the deck''s own agenda ends ''Erinnerung: Mastertheorem'' — Karatsuba''s
-    bound is a recurrence solve (sl. 2)'
+- context: it solves the recurrence for Karatsuba's running time
+  from: concept-recurrences-master-theorem
   source: note-algo2-fast-multiplication
-- from: concept-b-trees
-  type: requires
+  to: concept-fast-multiplication
+  type: applies-in
+- context: a B-tree implements search, insert and delete of a dictionary
+  from: concept-b-trees
+  source: note-algo2-b-trees
   to: concept-adt-dictionary
-  context: '''Erinnerung an ADT Dictionary und binäre Suchbäume'' opens the deck (sl.
-    2)'
-  source: note-algo2-b-trees
-- from: concept-b-trees
   type: requires
-  to: concept-binary-search-trees
+- context: it carries the order of a search tree over to nodes with many keys
+  from: concept-b-trees
   source: note-algo2-b-trees
+  to: concept-binary-search-trees
+  type: requires
 - from: concept-splay-trees
   type: requires
   to: concept-binary-search-trees
   context: splay trees are BSTs without balance values; rotations are assumed known
     (sl. 2, 11)
   source: note-algo2-splay-trees
-- from: concept-fibonacci-heaps
-  type: requires
-  to: concept-adt-priority-queue
-  context: '''Erinnerung an ADT Priority Queue und Umsetzung mittels Heap''; sl. 6
-    compares binary/binomial/Fibonacci bounds (sl. 2, 6)'
+- context: it implements the operations of a priority queue
+  from: concept-fibonacci-heaps
   source: note-algo2-fibonacci-heaps
-- from: concept-cuckoo-hashing
+  to: concept-adt-priority-queue
   type: requires
+- context: one moves keys to a second place, the other keeps lists at one place
+  from: concept-cuckoo-hashing
+  source: note-algo2-cuckoo-hashing
   to: concept-hashing-chaining
-  context: '''Wiederholung: Hashing with Chaining'' — sl. 10 says ''Sicher bekannt
-    aus AlgoDat I'''
+  type: contrasts-with
+- context: its insertion time is bounded only on average
+  from: concept-expected-value
   source: note-algo2-cuckoo-hashing
-- from: concept-cuckoo-hashing
-  type: requires
-  to: concept-expected-value
-  context: randomization yields only expected runtimes; the whole analysis is probabilistic
-    (sl. 7)
-  source: note-algo2-cuckoo-hashing
+  to: concept-cuckoo-hashing
+  type: applies-in
 - from: concept-shortest-paths
   type: requires
   to: concept-graph-basics
   context: '''(Erinnerung) Graphen und kürzeste Wege''; sl. 7 flags cycles as the
     single repeated definition (sl. 2, 7)'
   source: note-algo2-shortest-paths
-- from: concept-max-flow
-  type: requires
-  to: concept-graph-basics
+- context: a flow is defined on the edges of a directed graph
+  from: concept-max-flow
   source: note-algo2-maximum-flow
+  to: concept-graph-basics
+  type: requires
 - from: concept-fft
   type: requires
   to: concept-complex-roots-of-unity
@@ -397,34 +412,32 @@ relations:
   context: orientation via det[x₁ x₂; y₁ y₂] = x₁y₂ − x₂y₁, chosen to avoid division
     and trigonometry (sl. 7, 9)
   source: note-algo2-computational-geometry
-- from: concept-amortized-analysis
-  type: requires
-  to: concept-asymptotic-analysis
+- context: its result is a bound in O-notation per operation
+  from: concept-amortized-analysis
   source: note-algo2-amortized-analysis
-- from: concept-fibonacci-heaps
+  to: concept-asymptotic-analysis
   type: requires
-  to: concept-amortized-analysis
-  context: the deck's agenda item is 'Amortisierte Analyse von Fibonacci-Heaps mit
-    Potentialmethode' — the potential method must already be owned (sl. 2)
+- context: its bounds hold only amortised over many operations
+  from: concept-fibonacci-heaps
   source: note-algo2-fibonacci-heaps
+  to: concept-amortized-analysis
+  type: requires
 - from: concept-splay-trees
   type: requires
   to: concept-amortized-analysis
   context: splay trees' O(log n) is amortized, not worst-case; the analysis is the
     lecture's fourth agenda item (sl. 2)
   source: note-algo2-splay-trees
-- from: concept-bipartite-matching
-  type: builds-on
-  to: concept-max-flow
-  context: 'the deck''s own Übung: find bipartite matchings via maximum flow (sl.
-    2)'
+- context: a maximum flow in a suitable network gives a largest matching
+  from: concept-max-flow
   source: note-algo2-bipartite-matching
-- from: concept-fft
+  to: concept-bipartite-matching
   type: applies-in
-  to: concept-fast-multiplication
-  context: the FFT deck closes on fast multiplication of polynomials AND integers
-    — it returns to lecture 1's problem with a better bound (sl. 2)
+- context: it multiplies polynomials in O(n log n), and large integers the same way
+  from: concept-fft
   source: note-algo2-fft
+  to: concept-fast-multiplication
+  type: applies-in
 - from: concept-stable-matching
   type: contrasts-with
   to: concept-bipartite-matching
@@ -436,79 +449,84 @@ relations:
   to: concept-real-numbers
   context: completeness/Archimedean property underlie every convergence argument
   source: note-an-source-crosswalk
-- from: concept-series
-  type: builds-on
-  to: concept-sequences-convergence
+- context: a series converges when the sequence of its partial sums does
+  from: concept-series
   source: note-an-source-crosswalk
-- from: concept-limits-continuity
-  type: builds-on
   to: concept-sequences-convergence
-  context: sequential characterization of limits and continuity
+  type: requires
+- context: a limit of a function can be tested with sequences
+  from: concept-sequences-convergence
   source: note-an-source-crosswalk
-- from: concept-uniform-convergence
-  type: builds-on
-  to: concept-sequences-convergence
-  context: pointwise vs uniform; the xⁿ-on-[0,1] counterexample is the exam's favorite
-    trap
-  source: note-an-source-crosswalk
-- from: concept-differentiation
-  type: builds-on
   to: concept-limits-continuity
+  type: applies-in
+- context: it is convergence of a sequence of functions with one N for all points
+  from: concept-uniform-convergence
   source: note-an-source-crosswalk
-- from: concept-taylor-series
-  type: builds-on
+  to: concept-sequences-convergence
+  type: requires
+- context: the derivative is defined as a limit
+  from: concept-differentiation
+  source: note-an-source-crosswalk
+  to: concept-limits-continuity
+  type: requires
+- context: its coefficients are the derivatives at one point
+  from: concept-taylor-series
+  source: note-an-source-crosswalk
   to: concept-differentiation
-  context: higher derivatives + Lagrange error bound
-  source: note-an-source-crosswalk
-- from: concept-riemann-integral
-  type: builds-on
-  to: concept-limits-continuity
-  context: integrability of continuous functions; FTC links back to differentiation
-  source: note-an-source-crosswalk
-- from: concept-operator-fusion
-  type: builds-on
-  to: concept-program-rewrites
-  source: note-amls-source-crosswalk
-- from: concept-program-rewrites
   type: requires
-  to: concept-normal-equation
-  context: 'legacy hard prerequisite F.E→S.B: know what w=(XᵀX)⁻¹Xᵀy IS before studying
+- context: every continuous function on a closed interval is integrable
+  from: concept-limits-continuity
+  source: note-an-source-crosswalk
+  to: concept-riemann-integral
+  type: applies-in
+- context: joining operators is one kind of rewrite
+  from: concept-program-rewrites
+  source: note-amls-source-crosswalk
+  to: concept-operator-fusion
+  type: generalizes
+- context: 'legacy hard prerequisite F.E→S.B: know what w=(XᵀX)⁻¹Xᵀy IS before studying
     how to compile it'
+  from: concept-program-rewrites
   source: note-amls-source-crosswalk
-- from: concept-program-rewrites
-  type: builds-on
-  to: concept-backpropagation
-  context: compilation and autodiff share the computation-graph abstraction (10-414
+  status: retracted
+  status_reason: only the example of one course, not needed to understand rewrites
+  to: concept-normal-equation
+  type: requires
+- context: compilation and autodiff share the computation-graph abstraction (10-414
     synergy)
+  from: concept-program-rewrites
   source: note-amls-source-crosswalk
-- from: concept-data-parallelism
-  type: requires
-  to: concept-gradient-descent
-  context: 'legacy hard prerequisite F.J→S.C: data-parallel SGD needs the SGD concept
-    first'
-  source: note-amls-source-crosswalk
-- from: concept-parameter-servers
+  status: retracted
+  status_reason: both use a graph of computations, neither uses the other
+  to: concept-backpropagation
   type: builds-on
-  to: concept-data-parallelism
+- context: each worker computes the gradient on its part of the batch
+  from: concept-gradient-descent
   source: note-amls-source-crosswalk
-- from: concept-llm-systems
-  type: builds-on
   to: concept-data-parallelism
+  type: applies-in
+- context: they hold the weights that the parallel workers update
+  from: concept-parameter-servers
   source: note-amls-source-crosswalk
-- from: concept-llm-systems
+  to: concept-data-parallelism
   type: requires
-  to: concept-hardware-accelerators
-  context: FLOP accounting / roofline reasoning is the language of LLM training+inference
+- context: large models are trained on many devices that share the batch
+  from: concept-data-parallelism
   source: note-amls-source-crosswalk
+  to: concept-llm-systems
+  type: applies-in
+- context: memory and speed of the chips decide how a large model runs
+  from: concept-hardware-accelerators
+  source: note-amls-source-crosswalk
+  to: concept-llm-systems
+  type: applies-in
 - from: concept-data-provenance
   type: applies-in
   to: concept-ml-lifecycle
   context: mlprov instruments the data-preparation half of the lifecycle (AMLS L10
     synergy)
   source: note-amls-source-crosswalk
-- context: 'Huyen DMLS pp. 210–211 (Table 6-4, Charig et al. clinical stone study):
-    pooled evaluation reverses per-subgroup model rankings under unequal slice counts,
-    motivating slice-based and fairness-aware evaluation.'
+- context: the better model overall can be the worse one in every subgroup
   evidence:
   - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
     material_relpath: source-huyen-dmls/designing-ml-systems.pdf
@@ -520,9 +538,8 @@ relations:
   source: source-huyen-dmls
   to: concept-ml-fairness-explainability
   type: motivates
-- context: 'MLSysBook Vol 2 p. 489 (Example 9.1): FlashAttention applies IO-aware
-    tiling and online-softmax operator fusion in SM SRAM to eliminate O(S^2) HBM attention
-    materialization (65x materialized-state cut, 2-4x wall-clock speedup).'
+- context: FlashAttention joins the steps of attention, so the large matrix is never
+    stored
   evidence:
   - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
     material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
@@ -533,9 +550,7 @@ relations:
   source: source-mlsysbook-vol2
   to: concept-attention
   type: applies-in
-- context: 'DDIA pp. 225–227: deterministic hash partitioning (MD5/FNV) distributes
-    skewed keys evenly across storage partitions, paired with compound sort keys or
-    2-digit key salting for extreme hot-spot mitigation.'
+- context: hashing spreads the keys evenly over the storage partitions
   evidence:
   - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
     material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications
@@ -548,9 +563,7 @@ relations:
   source: source-kleppmann-ddia
   to: concept-data-access-optimization
   type: applies-in
-- context: 'HU Skript Satz 5.43 / Abbott Thm. 6.2.6: uniform convergence (domain-wide
-    epsilon/3 tube) preserves continuity of the limit function, whereas pointwise
-    convergence (e.g., x^n on [0,1]) need not.'
+- context: a uniform limit of continuous functions is continuous
   evidence:
   - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
     material_relpath: source-analysis-skript/unser skript.pdf
@@ -561,9 +574,7 @@ relations:
   source: source-analysis-skript
   to: concept-limits-continuity
   type: applies-in
-- context: FTC (HU Satz 7.15 for continuous f; Abbott Thm. 7.5.1(i) for any Riemann-integrable
-    f with F'=f) evaluates Darboux integrals via antiderivatives and turns the product
-    rule into integration by parts (Satz 7.20).
+- context: the fundamental theorem turns integration into finding an antiderivative
   evidence:
   - file_sha256: 2f615ab26601ef8642bb5d91c8f9fcc68130d4a0bd7a4bc490beb2c8da1a2a70
     material_relpath: source-abbott-understanding-analysis/abbott.pdf
@@ -574,10 +585,7 @@ relations:
   source: source-abbott-understanding-analysis
   to: concept-riemann-integral
   type: applies-in
-- context: Var(X-Y) = Var(X)+Var(Y)-2Cov(X,Y) governs paired precision gains (Dekking
-    Ex. 23.5), while unequal independent group variances bias pooled S_p^2 (Ch. 28,
-    Ex. 28.6), requiring nonpooled S_d^2 (Dekking omits Welch-Satterthwaite and uses
-    bootstrap t*_d).
+- context: the spread of the difference decides how large a test statistic gets
   evidence:
   - file_sha256: b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8
     material_relpath: source-dekking-mips/dekking.pdf
@@ -589,10 +597,8 @@ relations:
   source: source-dekking-mips
   to: concept-hypothesis-testing
   type: applies-in
-- context: First-order steepest descent scales poorly with Hessian condition number
-    kappa (Murphy Eq. 8.29; MML Ex. 7.2) and requires step size eta < 2/lambda_max(A)
-    (Eq. 8.20), whereas damped Newton -(H+lambda I)^-1 g (Eq. 8.52) incorporates second-order
-    curvature.
+- context: Newton uses curvature and needs few costly steps, gradient descent many
+    cheap ones
   evidence:
   - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
     material_relpath: source-murphy-pml1/pml1.pdf
@@ -603,9 +609,7 @@ relations:
   source: source-murphy-pml1
   to: concept-gradient-descent
   type: contrasts-with
-- context: 'Huyen DMLS p. 273: applying the two product-rule factorizations P(X,Y)
-    = P(Y|X)P(X) = P(X|Y)P(Y) derives covariate shift (P(X)), label shift (P(Y)),
-    and concept drift (P(Y|X)).'
+- context: its three kinds differ in which factor of P(X, Y) changes
   evidence:
   - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
     material_relpath: source-huyen-dmls/designing-ml-systems.pdf
@@ -613,12 +617,11 @@ relations:
     quote: Mathematically, covariate shift is when P(X) changes, but P(Y|X) remains
       the same
     source_id: source-huyen-dmls
-  from: concept-conditional-probability
+  from: concept-distribution-shift
   source: source-huyen-dmls
-  to: concept-distribution-shift
-  type: derives
-- context: 'DDIA pp. 104–105: mutable fixed-page B-trees paired with WAL/CoW and latches
-    form the read-optimized storage engine family contrasted against append-only LSM-trees.'
+  to: concept-conditional-probability
+  type: requires
+- context: storage engines that update pages in place keep their index as a B-tree
   evidence:
   - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
     material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications
@@ -631,8 +634,7 @@ relations:
   source: source-kleppmann-ddia
   to: concept-storage-engines
   type: applies-in
-- context: 'MLSysBook Vol 2 p. 491: GPTQ uses approximate inverse-Hessian curvature
-    from calibration activations to perform layer-wise INT4 weight error compensation.'
+- context: curvature as in Newton's method tells how to make up for rounded weights
   evidence:
   - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
     material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
@@ -643,9 +645,7 @@ relations:
   source: source-mlsysbook-vol2
   to: concept-model-compression
   type: applies-in
-- context: 'Huyen DMLS pp. 206–207: ranking discrimination metrics (AUROC, F1 order)
-    leave predicted probabilities uncalibrated, whereas empirical frequency calibration
-    aligns predicted probability X with true event frequency Y.'
+- context: a model can rank perfectly and still state wrong probabilities
   evidence:
   - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
     material_relpath: source-huyen-dmls/designing-ml-systems.pdf
@@ -656,9 +656,7 @@ relations:
   source: source-huyen-dmls
   to: concept-classification-metrics
   type: contrasts-with
-- context: 'Huyen DMLS pp. 315–316 (with SaD L10 correction): randomized A/B experiments
-    rely on frequentist two-sample hypothesis testing, statistical power (1-beta),
-    and proper p-value interpretation under H0.'
+- context: an A/B test is a hypothesis test on two groups
   evidence:
   - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
     material_relpath: source-huyen-dmls/designing-ml-systems.pdf
@@ -669,16 +667,12 @@ relations:
   source: source-huyen-dmls
   to: concept-hypothesis-testing
   type: requires
-- context: 'Huyen DMLS p. 317 paired with SaD L10 / ISLP Ch 13: multi-variant A/B/C/D
-    comparisons and sequential canary dashboard peeking inflate Type I false discovery
-    unless controlled via FWER/FDR and fixed stopping rules.'
-  from: concept-online-experimentation
+- context: several variants or repeated looks raise the chance of a false winner
+  from: concept-multiple-testing
   source: note-sad-l10-testing-discipline-pp056-065
-  to: concept-multiple-testing
-  type: requires
-- context: 'Huyen p. 174, Vol 2 p. 210, DDIA p. 498: preventing scanner/hospital metadata
-    leakage and point-in-time feature leakage requires immutable versioned DAG lineage
-    and version-ID slowly changing dimensions.'
+  to: concept-online-experimentation
+  type: applies-in
+- context: only a record of where data came from can rule out a leak
   evidence:
   - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
     material_relpath: source-huyen-dmls/designing-ml-systems.pdf
@@ -690,9 +684,7 @@ relations:
   source: source-huyen-dmls
   to: concept-data-provenance
   type: motivates
-- context: 'DDIA pp. 498–501: Spark microbatching, Flink barrier checkpoints, compacted
-    changelog topics, and Kafka-offset idempotence with fencing tokens preserve effectively-once
-    semantics across infinite streams.'
+- context: checkpoints and replay keep the results right after a crash
   evidence:
   - file_sha256: 3480da3ae9a353067c574924e296bee55b63adfb4af43cbb852a98fdd91e0394
     material_relpath: source-kleppmann-ddia/Designing Data Intensive Applications
@@ -704,9 +696,7 @@ relations:
   source: source-kleppmann-ddia
   to: concept-stream-processing
   type: applies-in
-- context: 'MLSysBook Vol 2 pp. 217–218: ZeRO-3 checkpoint sharding and two-tier NVMe
-    + async PFS staging mitigate T_write checkpoint storms in large-scale distributed
-    training.'
+- context: long runs on many machines survive failures only with checkpoints
   evidence:
   - file_sha256: 7670d4ed7ee9c210e5da61988be2c9f68bbd6205e9c8b029db72c0f75f5a33bf
     material_relpath: source-mlsysbook-vol2/MLSysBook-Vol2-AtScale-2026.pdf
@@ -718,8 +708,7 @@ relations:
   source: source-mlsysbook-vol2
   to: concept-data-parallelism
   type: applies-in
-- context: 'MML PDF pp. 130–131, 337–338: right-singular vectors of centered data
-    matrix X equal covariance eigenvectors and lambda_i = sigma_i(X)^2 / N.'
+- context: the right singular vectors of the centred data are the principal directions
   evidence:
   - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
     material_relpath: source-mml/mml-book.pdf
@@ -731,8 +720,8 @@ relations:
   source: source-mml
   to: concept-principal-component-analysis
   type: applies-in
-- context: 'Murphy PDF pp. 247–249: finite discrete mutual information I(Y;X) = D_KL(p_{X,Y}
-    || p_X p_Y) = H(Y) - H(Y|X).'
+- context: information gain is the divergence between the joint distribution and the
+    product of the two single ones
   evidence:
   - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
     material_relpath: source-murphy-pml1/pml1.pdf
@@ -742,10 +731,8 @@ relations:
   from: concept-kullback-leibler-divergence
   source: source-murphy-pml1
   to: concept-information-gain
-  type: applies-in
-- context: 'MML §5.6 & Murphy §13.3: reverse-mode autodiff contracts upstream adjoint
-    rows against local layer Jacobians via VJPs when inputs exceed outputs (scalar
-    loss m=1).'
+  type: generalizes
+- context: each backward step multiplies by the Jacobian of one layer
   evidence:
   - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
     material_relpath: source-murphy-pml1/pml1.pdf
@@ -756,9 +743,7 @@ relations:
   source: source-murphy-pml1
   to: concept-backpropagation
   type: applies-in
-- context: 'MML pp. 312–315: Bayes updates prior N(m0, S0) to parameter posterior
-    N(mN, SN), over which the likelihood of a new query x* is averaged (separating
-    latent vs +sigma^2 noisy variance).'
+- context: it averages the prediction over the posterior, which Bayes' theorem gives
   evidence:
   - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
     material_relpath: source-mml/mml-book.pdf
@@ -766,13 +751,11 @@ relations:
     quote: The key difference between the marginal likelihood and the posterior predictive
       distribution
     source_id: source-mml
-  from: concept-bayes-theorem
+  from: concept-posterior-predictive-distribution
   source: source-mml
-  to: concept-posterior-predictive-distribution
-  type: applies-in
-- context: 'Murphy Eq. (8.20, 8.29) & MML Ex. 7.2: condition number kappa = lambda_max/lambda_min
-    determines exact-line-search contraction ((kappa-1)/(kappa+1))^2; ridge lambda
-    > 0 improves kappa while tightening max step 2/(sigma_max^2 + lambda).'
+  to: concept-bayes-theorem
+  type: requires
+- context: the larger it is, the slower gradient descent converges
   evidence:
   - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
     material_relpath: source-murphy-pml1/pml1.pdf
@@ -783,9 +766,7 @@ relations:
   source: source-murphy-pml1
   to: concept-gradient-descent
   type: applies-in
-- context: 'Murphy §8.1.3.4 Eq. (8.10): adds uniform quadratic curvature lower bound
-    nabla^2 f(x) >= mI (m > 0) to general convexity, guaranteeing a unique global
-    minimizer.'
+- context: it adds a lower bound on the curvature to convexity
   evidence:
   - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
     material_relpath: source-murphy-pml1/pml1.pdf
@@ -795,10 +776,8 @@ relations:
   from: concept-strong-convexity
   source: source-murphy-pml1
   to: concept-convexity
-  type: builds-on
-- context: 'Dekking §26.3 pp. 393–396: statistical power 1 - beta depends on true
-    alternative mu1 relative to null mu0, sample size, and noise, limiting equivalence
-    claims from non-rejection.'
+  type: requires
+- context: it is the probability that a test rejects a false null hypothesis
   evidence:
   - file_sha256: b334aedac636d94bc89807e81d7ee838c67edb0c5304c492c139d6cb5d65f7e8
     material_relpath: source-dekking-mips/dekking.pdf
@@ -809,62 +788,657 @@ relations:
   from: concept-statistical-power
   source: source-dekking-mips
   to: concept-hypothesis-testing
-  type: applies-in
-- context: The MLE task comprises model and pipeline development, validation, and
-    submission. AIDE turns those lifecycle steps into executable candidate programs
-    (MLE-bench PDF p. 3; AIDE PDF p. 3).
-  from: concept-autonomous-mle-agent
+  type: requires
+- context: the agent runs the steps of the lifecycle as programs of its own
+  from: concept-ml-lifecycle
   source: source-mle-bench-paper
-  to: concept-ml-lifecycle
-  type: builds-on
-- context: An executable MLE agent uses environment actions and observations to edit,
-    execute and evaluate candidate code. MLGym describes the tool interface for an
-    ML research agent (PDF p. 9).
+  to: concept-autonomous-mle-agent
+  type: applies-in
+- context: the agent acts only through the commands the interface offers
   from: concept-autonomous-mle-agent
   source: source-mlgym-paper
   to: concept-agent-computer-interface
   type: requires
-- context: Adaptive reuse of validation feedback motivates resampling and a separate
-    evaluation boundary. Cross-validation can improve estimates, while repeated use
-    of the same folds can still overfit them (AIRA §5.3).
+- context: one validation set used again and again gives too good a score
   from: concept-validation-search-overfitting
   source: source-aira-paper
   to: concept-cross-validation
   type: motivates
-- context: Validation-guided agent search can leave good candidates in the trace and
-    select a worse one. AIRA contrasts Val/Val and Val/Test to quantify this issue
-    (§5.3).
+- context: an agent that tries many candidates on one validation set picks lucky ones
   from: concept-validation-search-overfitting
   source: source-aira-paper
   to: concept-autonomous-mle-agent
   type: applies-in
-- context: Repeated candidate comparisons can favor chance validation gains, analogous
-    to selection after many tests. AIRA exhibits the selection gap; this edge describes
-    the statistical analogy (PDF p. 2, §5.3).
+- context: the best of many candidates looks good by chance, as the best of many tests
+    does
   from: concept-multiple-testing
   source: source-aira-paper
   to: concept-validation-search-overfitting
   type: motivates
-- context: AIRA shows sibling plans to draft and improve operators and ancestral attempts
-    to the debug operator. The overall operator ablation does not isolate memory’s
-    contribution (PDF p. 6).
+- context: the agent sees only the earlier attempts that matter for its next step
   from: concept-scoped-agent-memory
   source: source-aira-paper
   to: concept-autonomous-mle-agent
   type: applies-in
-- context: 'The curse is a statement about an estimator''s sampling distribution:
-    an estimator is a random rule and an estimate is one realisation, so the maximum
-    of realisations is a new random variable with its own bias. Without that frame
-    the formula a_N*sigma*sqrt(1-rho) is unmotivated.'
+- context: it is a statement about the largest of several estimates
   from: concept-winners-curse
   source: source-aira-paper
   to: concept-statistical-estimation
-  type: builds-on
-- context: R(P,S) is the estimand that separates an MLE agent's generation quality
-    from its selection quality; it is computed per candidate pool produced by one
-    agent run. AIRA section 5.3 reports the two ends of it, Val/Val and the test-selected
-    oracle.
+  type: requires
+- context: it measures how much an agent loses by handing in the wrong candidate
   from: concept-selection-regret
   source: source-aira-paper
   to: concept-autonomous-mle-agent
   type: applies-in
+- context: one step size for all weights is too coarse
+  from: concept-gradient-descent
+  origin: pilot
+  source: note-aml-sad-master-wiring
+  to: concept-adam-optimizer
+  type: motivates
+- context: If P(A) and P(B) are positive, the definition written both ways gives the
+    theorem
+  from: concept-conditional-probability
+  origin: pilot
+  source: note-aml-sad-master-wiring
+  to: concept-bayes-theorem
+  type: derives
+- context: normal densities for the features give the Gaussian version
+  from: concept-naive-bayes
+  origin: pilot
+  source: note-aml-sad-master-wiring
+  to: concept-gaussian-naive-bayes
+  type: generalizes
+- context: a single deep tree changes a lot with the data
+  from: concept-decision-trees
+  origin: pilot
+  source: note-aml-sad-master-wiring
+  to: concept-random-forest
+  type: motivates
+- context: strongly convex functions are the convex ones with curvature at least m
+    > 0
+  from: concept-convexity
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-strong-convexity
+  type: generalizes
+- context: its width comes from how much the estimate varies between samples
+  evidence:
+  - file_sha256: 2724787a60ce9f9d0b6b064335ee80a8b9428210426df3707a0a95a13f7b923f
+    material_relpath: source-sad-2025-recordings/09_point_interval_estimation (1).pdf
+    page: 58
+    quote: Wahrscheinlichkeitsdichtefunktion für die Mittelwerte der Samples
+    source_id: source-sad-2025-recordings
+  from: concept-confidence-interval
+  origin: pilot
+  source: source-sad-2025-recordings
+  to: concept-sampling-distribution
+  type: requires
+- context: a 95 % interval holds exactly the values a two-sided 5 % test does not
+    reject
+  evidence:
+  - file_sha256: c34f5fe24b0fb7568aba408b358a346c6c29d954288c6c55671ec62ea1ac47be
+    material_relpath: source-sad-ss26-lectures/lecture-slides/10_testing.pdf
+    page: 36
+    quote: Tests versus Confidence Intervals
+    source_id: source-sad-ss26-lectures
+  from: concept-confidence-interval
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-hypothesis-testing
+  type: contrasts-with
+- context: an estimate computed from random data is itself random
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 184
+    quote: its distribution is known as the sampling distribution of the estimator
+    source_id: source-murphy-pml1
+  from: concept-sampling-distribution
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-random-variable
+  type: requires
+- context: for large samples the mean is nearly normal around the true value
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 102
+    quote: sampling distribution of this mean rapidly converges to a Gaussian distribution
+    source_id: source-murphy-pml1
+  from: concept-central-limit-theorem
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-sampling-distribution
+  type: applies-in
+- context: resampling the data imitates it
+  evidence:
+  - file_sha256: 2724787a60ce9f9d0b6b064335ee80a8b9428210426df3707a0a95a13f7b923f
+    material_relpath: source-sad-2025-recordings/09_point_interval_estimation (1).pdf
+    page: 71
+    quote: as an approximation of the sampling distribution
+    source_id: source-sad-2025-recordings
+  from: concept-bootstrap
+  origin: pilot
+  source: source-sad-2025-recordings
+  to: concept-sampling-distribution
+  type: requires
+- context: it is an ensemble whose members are trained in sequence
+  evidence:
+  - file_sha256: 0a4e9010800b21b814d0e530287f9b02918fe7e9de03b103cbe4eda7af870a06
+    material_relpath: source-sad-ss26-lectures/lecture-slides/12_tree_based.pdf
+    page: 31
+    quote: 'Alternative: Stacking, bagging, boosting'
+    source_id: source-sad-ss26-lectures
+  from: concept-ensemble-methods
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-boosting
+  type: generalizes
+- context: here each tree corrects the last one, there all are trained independently
+  evidence:
+  - file_sha256: 0a4e9010800b21b814d0e530287f9b02918fe7e9de03b103cbe4eda7af870a06
+    material_relpath: source-sad-ss26-lectures/lecture-slides/12_tree_based.pdf
+    page: 34
+    quote: retraining with increasing importance of instances
+    source_id: source-sad-ss26-lectures
+  from: concept-boosting
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-random-forest
+  type: contrasts-with
+- context: the script defines it by a power series
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 133
+    quote: da die Konvergenz der Reihe für jedes
+    source_id: source-analysis-skript
+  from: concept-exponential-function
+  origin: pilot
+  source: source-analysis-skript
+  to: concept-series
+  type: requires
+- context: the logarithm turns the product of probabilities into a sum
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 299
+    quote: the log-transform will turn the product into a sum
+    source_id: source-mml
+  from: concept-exponential-function
+  origin: pilot
+  source: source-mml
+  to: concept-maximum-likelihood
+  type: applies-in
+- context: their coordinates are cosines and sines of equal angles
+  evidence:
+  - file_sha256: 7266924ecd46b0a6c34d1a15593988d4db6b8ed4c5044a6e0807408b2c048aef
+    material_relpath: source-algo2-hu-materials/ad2_fastfouriertransform.pdf
+    page: 33
+    quote: i · sin(2π/n)
+    source_id: source-algo2-hu-materials
+  from: concept-complex-roots-of-unity
+  origin: pilot
+  source: source-algo2-hu-materials
+  to: concept-trigonometric-function
+  type: requires
+- context: positions are encoded by sines and cosines of different periods
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 171
+    quote: each element is predefined using a function, usually sine and cosine
+    source_id: source-huyen-dmls
+  from: concept-trigonometric-function
+  origin: pilot
+  source: source-huyen-dmls
+  to: concept-positional-encoding
+  type: applies-in
+- context: the way back from values to coefficients is interpolation at the roots
+    of unity
+  evidence:
+  - file_sha256: 7266924ecd46b0a6c34d1a15593988d4db6b8ed4c5044a6e0807408b2c048aef
+    material_relpath: source-algo2-hu-materials/ad2_fastfouriertransform.pdf
+    page: 15
+    quote: z.B. via Newtoninterpolation
+    source_id: source-algo2-hu-materials
+  from: concept-polynomial-interpolation
+  origin: pilot
+  source: source-algo2-hu-materials
+  to: concept-fft
+  type: applies-in
+- context: it matches values at several points, Taylor matches derivatives at one
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 184
+    quote: durch die Taylorentwicklung in einer Umgebung eines Punktes
+    source_id: source-analysis-skript
+  from: concept-polynomial-interpolation
+  origin: pilot
+  source: source-analysis-skript
+  to: concept-taylor-series
+  type: contrasts-with
+- context: a large condition number magnifies rounding errors
+  evidence:
+  - file_sha256: c1b73537a1e75ae6fb710b7e9d8ee13fb574ba8fbc9095e2975fe05dfd0e6450
+    material_relpath: source-labs-schreyer-mathe-informatiker/Labs-Schreyer_Mathematik-fuer-Informatiker.pdf
+    page: 623
+    quote: von den Eingabefehlern abhängt, misst die Kondition des Problems
+    source_id: source-labs-schreyer-mathe-informatiker
+  from: concept-floating-point-number
+  origin: pilot
+  source: source-labs-schreyer-mathe-informatiker
+  to: concept-condition-number
+  type: applies-in
+- context: between two real numbers there is always another, here there are gaps
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 38
+    quote: die auf dem Rechner exakt repräsentiert werden können
+    source_id: source-analysis-skript
+  from: concept-floating-point-number
+  origin: pilot
+  source: source-analysis-skript
+  to: concept-real-numbers
+  type: contrasts-with
+- context: what it defines is a sequence
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 57
+    quote: sind Folgen nicht explizit gegeben, sondern rekursiv definiert
+    source_id: source-analysis-skript
+  from: concept-linear-recurrence
+  origin: pilot
+  source: source-analysis-skript
+  to: concept-sequences-convergence
+  type: requires
+- context: here a term refers to the ones just before it, there to a fraction of the
+    input size
+  evidence:
+  - file_sha256: 628dc0963ee5d08d5d144c46a60406c598ab442fad7a1fc18ee436ee1cb45939
+    material_relpath: source-analysis-skript/unser skript.pdf
+    page: 60
+    quote: in a Teilprobleme der Größe n/c
+    source_id: source-analysis-skript
+  from: concept-linear-recurrence
+  origin: pilot
+  source: source-analysis-skript
+  to: concept-recurrences-master-theorem
+  type: contrasts-with
+- context: it combines the derivatives of the single steps
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 167
+    quote: by working with intermediate variables and applying the chain rule
+    source_id: source-mml
+  from: concept-automatic-differentiation
+  origin: pilot
+  source: source-mml
+  to: concept-chain-rule
+  type: requires
+- context: backpropagation is its reverse mode for one loss at the end
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 167
+    quote: backpropagation is a special case of a general technique
+    source_id: source-mml
+  from: concept-automatic-differentiation
+  origin: pilot
+  source: source-mml
+  to: concept-backpropagation
+  type: generalizes
+- context: the classical curve keeps rising after its lowest point, here it falls
+    again
+  evidence:
+  - file_sha256: 95473d635afd11d8ba1b2155b13d73c558f712845dba3b9df549fabd741a1947
+    material_relpath: source-aml-ss26-lectures/lecture-slides/VL 09-neural-networks.pdf
+    page: 66
+    quote: Finally, it improves again by increasing model size
+    source_id: source-aml-ss26-lectures
+  from: concept-double-descent
+  origin: pilot
+  source: source-aml-ss26-lectures
+  to: concept-bias-variance-tradeoff
+  type: contrasts-with
+- context: it is clustering with the number of groups fixed and each group described
+    by its average
+  evidence:
+  - file_sha256: d04183987f49330d3b4f260f4062fe7713efc4aac827f49d781263786f1f544d
+    material_relpath: source-cs229-notes/cs229-notes.pdf
+    page: 136
+    quote: The k-means clustering algorithm is as follows
+    source_id: source-cs229-notes
+  from: concept-clustering
+  origin: pilot
+  source: source-cs229-notes
+  to: concept-k-means
+  type: generalizes
+- context: 'clustering is the unsupervised case: groups are found without given answers'
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 745
+    quote: Clustering is a very common form of unsupervised learning
+    source_id: source-murphy-pml1
+  from: concept-supervised-learning
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-clustering
+  type: generalizes
+- context: each unit passes its weighted sum through one
+  evidence:
+  - file_sha256: d04183987f49330d3b4f260f4062fe7713efc4aac827f49d781263786f1f544d
+    material_relpath: source-cs229-notes/cs229-notes.pdf
+    page: 91
+    quote: Without non-linear activation functions, the neural network will simply
+      perform linear regression
+    source_id: source-cs229-notes
+  from: concept-neural-network
+  origin: pilot
+  source: source-cs229-notes
+  to: concept-activation-function
+  type: requires
+- context: the sigmoid is one of them, the S-shaped one
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 166
+    quote: an activation function, such as the logistic sigmoid
+    source_id: source-mml
+  from: concept-activation-function
+  origin: pilot
+  source: source-mml
+  to: concept-sigmoid
+  type: generalizes
+- context: it is a statement about what such a network can represent
+  evidence:
+  - file_sha256: a2ee0b2daf83d68061af0b9671044b7439f4795c4ef3e7779bc71e6f55d5948a
+    material_relpath: source-sad-ss26-lectures/lecture-slides/15_neural_networks.pdf
+    page: 34
+    quote: A feed-forward network with a single hidden layer and appropriate activation
+      function
+    source_id: source-sad-ss26-lectures
+  from: concept-universal-approximation
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-neural-network
+  type: requires
+- context: the result only holds with a suitable nonlinearity
+  evidence:
+  - file_sha256: a2ee0b2daf83d68061af0b9671044b7439f4795c4ef3e7779bc71e6f55d5948a
+    material_relpath: source-sad-ss26-lectures/lecture-slides/15_neural_networks.pdf
+    page: 34
+    quote: A feed-forward network with a single hidden layer and appropriate activation
+      function
+    source_id: source-sad-ss26-lectures
+  from: concept-universal-approximation
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-activation-function
+  type: requires
+- context: it is what happens to the error signal on its way back through the layers
+  evidence:
+  - file_sha256: ef03dc392e000d1dc27d92ac668014b069017214debd61ca8dcbb350f4b30de0
+    material_relpath: source-geron-handson/geron.pdf
+    page: 352
+    quote: gradients often get smaller and smaller as the algorithm progresses down
+      to
+    source_id: source-geron-handson
+  from: concept-vanishing-gradients
+  origin: pilot
+  source: source-geron-handson
+  to: concept-backpropagation
+  type: requires
+- context: the bypass gives the error signal a way back that does not shrink it
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 481
+    quote: One solution to the vanishing gradient problem for DNNs
+    source_id: source-murphy-pml1
+  from: concept-vanishing-gradients
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-residual-connection
+  type: motivates
+- context: it is the covariance divided by the roots of both variances
+  evidence:
+  - file_sha256: f63e0c8a76517fef8df937e1bc3cd8f6df77af124af398f011117c83464fab60
+    material_relpath: source-kelleher-fmlpda/kelleher.pdf
+    page: 128
+    quote: dividing the covariance between the two features by the product
+    source_id: source-kelleher-fmlpda
+  from: concept-correlation
+  origin: pilot
+  source: source-kelleher-fmlpda
+  to: concept-variance
+  type: requires
+- context: 'If the class switches at probability 1/2, the weighted sum is zero there:
+    a straight line or plane'
+  evidence:
+  - file_sha256: 1719c3873d98786859feee60aeff71842cf3ca01ad7f2882f0857303a58f5c4d
+    material_relpath: source-csc411-notes/csc411.pdf
+    page: 50
+    quote: The decision boundary for logistic regression is linear
+    source_id: source-csc411-notes
+  from: concept-logistic-regression
+  origin: pilot
+  source: source-csc411-notes
+  to: concept-decision-boundary
+  type: derives
+- context: its missing arrows state which variables are independent once others are
+    known
+  evidence:
+  - file_sha256: f63e0c8a76517fef8df937e1bc3cd8f6df77af124af398f011117c83464fab60
+    material_relpath: source-kelleher-fmlpda/kelleher.pdf
+    page: 325
+    quote: direct influence and conditional independence
+    source_id: source-kelleher-fmlpda
+  from: concept-bayesian-network
+  origin: pilot
+  source: source-kelleher-fmlpda
+  to: concept-conditional-independence
+  type: requires
+- context: it says that conditional probabilities given the third quantity multiply
+  evidence:
+  - file_sha256: 822330478af77872cf83f1ecd5f8a3b3e2b7796124a229af0a2aa53028525daf
+    material_relpath: source-blitzstein-hwang/blitzstein.pdf
+    page: 82
+    quote: Events A and B are said to be conditionally independent given E
+    source_id: source-blitzstein-hwang
+  from: concept-conditional-independence
+  origin: pilot
+  source: source-blitzstein-hwang
+  to: concept-conditional-probability
+  type: requires
+- context: it multiplies one factor per feature, which is only allowed under this
+    assumption
+  evidence:
+  - file_sha256: d82c5b0a7e6b67246280855bbf098419fe9d9d736303c678861ebcd3206d10b0
+    material_relpath: source-sad-ss26-lectures/lecture-slides/04_probability.pdf
+    page: 53
+    quote: Assume conditional independence, apply Bayes law, choose class with highest
+      probability
+    source_id: source-sad-ss26-lectures
+  from: concept-naive-bayes
+  origin: pilot
+  source: source-sad-ss26-lectures
+  to: concept-conditional-independence
+  type: requires
+- context: the Chebyshev bound is stated in terms of it
+  evidence:
+  - file_sha256: f65389b9a2e65ba6178380fb7eb985c28003cf9d258036a80b1c77ebf1322c31
+    material_relpath: source-fahrmeir-statistik/statistik.pdf
+    page: 346
+    quote: diese Wahrscheinlichkeit allein bei Kenntnis der Varianz abzuschätzen
+    source_id: source-fahrmeir-statistik
+  from: concept-law-of-large-numbers
+  origin: pilot
+  source: source-fahrmeir-statistik
+  to: concept-variance
+  type: requires
+- context: one says where the average settles, the other how it scatters around that
+    value
+  evidence:
+  - file_sha256: 822330478af77872cf83f1ecd5f8a3b3e2b7796124a229af0a2aa53028525daf
+    material_relpath: source-blitzstein-hwang/blitzstein.pdf
+    page: 484
+    quote: the law of large numbers and the central limit theorem
+    source_id: source-blitzstein-hwang
+  from: concept-law-of-large-numbers
+  origin: pilot
+  source: source-blitzstein-hwang
+  to: concept-central-limit-theorem
+  type: contrasts-with
+- context: with a uniform prior it picks exactly the maximum-likelihood value
+  evidence:
+  - file_sha256: 89749245bc8065d7575f990815c621a091de3facca1585168fc0369542742dcf
+    material_relpath: source-murphy-pml1/pml1.pdf
+    page: 433
+    quote: MLE is equivalent to using a point posterior and a uniform prior
+    source_id: source-murphy-pml1
+  from: concept-maximum-a-posteriori-estimation
+  origin: pilot
+  source: source-murphy-pml1
+  to: concept-maximum-likelihood
+  type: generalizes
+- context: it maximises the posterior, which Bayes' theorem gives
+  evidence:
+  - file_sha256: 3f87b70c64a35d30ec4e565b4d5cfd18fe913002d3b3bed44691c7d0838911bc
+    material_relpath: source-mml/mml-book.pdf
+    page: 306
+    quote: is obtained by applying Bayes’ theorem
+    source_id: source-mml
+  from: concept-maximum-a-posteriori-estimation
+  origin: pilot
+  source: source-mml
+  to: concept-bayes-theorem
+  type: requires
+- context: If the prior is Gaussian, its negative logarithm is the L2 penalty
+  evidence:
+  - file_sha256: 278d3bdd49a8a480c2ff8e03245822caad8a3a48e81afd6d039c52c8fc13ad60
+    material_relpath: source-islp/islp.pdf
+    page: 259
+    quote: Ridge regression is the posterior mode for β under a Gaussian prior
+    source_id: source-islp
+  from: concept-maximum-a-posteriori-estimation
+  origin: pilot
+  source: source-islp
+  to: concept-regularization
+  type: derives
+- context: it is such a test, with squared differences of counts as the measure
+  evidence:
+  - file_sha256: 9fa1e268dc2ae9db51915b5c21a009c9ab67ba73c47de5536b7716ac41321657
+    material_relpath: source-openintro-statistics/openintro.pdf
+    page: 239
+    quote: you would fail to reject H0 at the 5% significance level
+    source_id: source-openintro-statistics
+  from: concept-chi-square-test
+  origin: pilot
+  source: source-openintro-statistics
+  to: concept-hypothesis-testing
+  type: requires
+- context: they are such tests, with the reference law made by reshuffling or ranking
+  evidence:
+  - file_sha256: 42c20aac9214565d8b02d1fc875cdc38e161c5e9b863ce41aa50ba7d5b68831d
+    material_relpath: source-sad-2025-recordings/10_statistical_significance.pdf
+    page: 52
+    quote: 'Permutationstest: Idee Angenommen Nullhypothese ist wahr'
+    source_id: source-sad-2025-recordings
+  from: concept-nonparametric-tests
+  origin: pilot
+  source: source-sad-2025-recordings
+  to: concept-hypothesis-testing
+  type: requires
+- context: fewer directions make the data dense again
+  evidence:
+  - file_sha256: 1719c3873d98786859feee60aeff71842cf3ca01ad7f2882f0857303a58f5c4d
+    material_relpath: source-csc411-notes/csc411.pdf
+    page: 80
+    quote: is generally called the curse of dimensionality. PCA can be used to
+    source_id: source-csc411-notes
+  from: concept-curse-of-dimensionality
+  origin: pilot
+  source: source-csc411-notes
+  to: concept-principal-component-analysis
+  type: motivates
+- context: which examples count as nearest depends on the chosen distance
+  evidence:
+  - file_sha256: f63e0c8a76517fef8df937e1bc3cd8f6df77af124af398f011117c83464fab60
+    material_relpath: source-kelleher-fmlpda/kelleher.pdf
+    page: 224
+    quote: The default distance metric used in nearest neighbor models is Euclidean
+      distance
+    source_id: source-kelleher-fmlpda
+  from: concept-k-nearest-neighbors
+  origin: pilot
+  source: source-kelleher-fmlpda
+  to: concept-distance-metrics
+  type: requires
+- context: they let the linear model follow curves
+  evidence:
+  - file_sha256: f63e0c8a76517fef8df937e1bc3cd8f6df77af124af398f011117c83464fab60
+    material_relpath: source-kelleher-fmlpda/kelleher.pdf
+    page: 403
+    quote: a simple and effective way in which to capture non-linear relationships
+    source_id: source-kelleher-fmlpda
+  from: concept-basis-functions
+  origin: pilot
+  source: source-kelleher-fmlpda
+  to: concept-linear-regression
+  type: applies-in
+- context: it is a matrix equation, solved with a transpose and an inverse
+  evidence:
+  - file_sha256: ef03dc392e000d1dc27d92ac668014b069017214debd61ca8dcbb350f4b30de0
+    material_relpath: source-geron-handson/geron.pdf
+    page: 145
+    quote: The Normal Equation computes the inverse of
+    source_id: source-geron-handson
+  from: concept-normal-equation
+  origin: pilot
+  source: source-geron-handson
+  to: concept-linear-algebra
+  type: requires
+- context: they carry out the large matrix products
+  evidence:
+  - file_sha256: a0c2f362475f3cb1e57d212549e9c0b0d42a001d11239c08a64b882049b50149
+    material_relpath: source-amls-ss26-lectures/lecture-slides/08_HardwareAccelerators.pdf
+    page: 11
+    quote: GPUs in ML Systems
+    source_id: source-amls-ss26-lectures
+  from: concept-hardware-accelerators
+  origin: pilot
+  source: source-amls-ss26-lectures
+  to: concept-ml-systems
+  type: applies-in
+- context: a smaller model answers faster and at lower cost
+  evidence:
+  - file_sha256: 15bc9d87a4836e73d537581b97d6350e10bdce9fd876754faa0106185013d0ad
+    material_relpath: source-amls-ss26-lectures/lecture-slides/13_ModelDeployment.pdf
+    page: 16
+    quote: Serving Optimizations – Sparsification / Quantization
+    source_id: source-amls-ss26-lectures
+  from: concept-model-compression
+  origin: pilot
+  source: source-amls-ss26-lectures
+  to: concept-model-serving
+  type: applies-in
+- context: one is how the cases were chosen, the other how later data differ; the
+    first can cause the second
+  evidence:
+  - file_sha256: e3b542b0350a4c24f155fee8eb09df08e742a7fe7508873af48da11b3424fc70
+    material_relpath: source-huyen-dmls/designing-ml-systems.pdf
+    page: 274
+    quote: covariate shift is closely related to the sample selection bias problem
+    source_id: source-huyen-dmls
+  from: concept-sampling-bias
+  origin: pilot
+  source: source-huyen-dmls
+  to: concept-distribution-shift
+  type: contrasts-with

@@ -5873,6 +5873,94 @@ entries:
       unit-amls-theory: 1
     snapshot_before: sha256:4ac14bc6493146ab8c620b8373a86d8ff4c9f959fd8257be17bb257b1c60ef6d
     snapshot_after: sha256:be8d7afe627f24ca2f112e349c0ae5429356c9da5b28c92589ab73440a37b284
+  step2-connections-01-93a9ec8fac42:
+    request_id: request-step2-connections-01-93a9ec8fac42-1c516047
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:d53656f02aa3c785e328645029c6480c4e87f4f5113328d52e5b22864398773f
+    transaction_id: transaction-20261224-234153-001
+    receipt_path: operations/transactions/transaction-20261224-234153-001.yaml
+    revisions:
+      registry-concept-relations: 6
+    snapshot_before: sha256:6bde40dd8261d2df9866614619ffb800a551eed4a519e2b0c860055ebf3506a9
+    snapshot_after: sha256:e0257ab291716d6ef66fd805abf7372b7d441e7d6d08adccf4aa7f87fe77581e
+  step2-connections-02-8d18df76705b:
+    request_id: request-step2-connections-02-8d18df76705b-52b61a15
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:bdc208bd0b6d892c3fb3a37d3107b27532feeb339d5d86e7a25c2363ced94ea6
+    transaction_id: transaction-20261224-234208-001
+    receipt_path: operations/transactions/transaction-20261224-234208-001.yaml
+    revisions:
+      registry-concept-relations: 7
+    snapshot_before: sha256:e0257ab291716d6ef66fd805abf7372b7d441e7d6d08adccf4aa7f87fe77581e
+    snapshot_after: sha256:40f974597b8364c94553002830fd42a73fd99b408173b29ce61dfba758897a1f
+  step2-connections-03-02bfec86ba86:
+    request_id: request-step2-connections-03-02bfec86ba86-e4dc180e
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:dbd5709ba641dc267100a353f89c506b59c3be35662b96f0257151bbfb5452bc
+    transaction_id: transaction-20261224-234224-001
+    receipt_path: operations/transactions/transaction-20261224-234224-001.yaml
+    revisions:
+      registry-concept-relations: 8
+    snapshot_before: sha256:40f974597b8364c94553002830fd42a73fd99b408173b29ce61dfba758897a1f
+    snapshot_after: sha256:3b878b5116d1a5f48a84e0ae24afcdcd576ce2ca67cca407b884e74f8f8b47ab
+  step2-connections-04-603c29c3dcb8:
+    request_id: request-step2-connections-04-603c29c3dcb8-c71baaeb
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:d581be4f1884388e6cc679ce893320812a568cd1c736f944ddcece9d87380612
+    transaction_id: transaction-20261224-234240-001
+    receipt_path: operations/transactions/transaction-20261224-234240-001.yaml
+    revisions:
+      registry-concept-relations: 9
+    snapshot_before: sha256:3b878b5116d1a5f48a84e0ae24afcdcd576ce2ca67cca407b884e74f8f8b47ab
+    snapshot_after: sha256:337f9fd9cd9f222d82eb900d25ea88dd54c298e2f2dc201ffdeb84187679dfac
+  step2-connections-05-59ff271783a1:
+    request_id: request-step2-connections-05-59ff271783a1-24ab8e57
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:041d6a9391c13057c60c633b0810bb30e1d55cf578fba709241639f276c06fd6
+    transaction_id: transaction-20261224-234255-001
+    receipt_path: operations/transactions/transaction-20261224-234255-001.yaml
+    revisions:
+      registry-concept-relations: 10
+    snapshot_before: sha256:337f9fd9cd9f222d82eb900d25ea88dd54c298e2f2dc201ffdeb84187679dfac
+    snapshot_after: sha256:7742e42c4aa6397cbeaf72732d00a654108ca9c5e641688373aa5fa5e56efd69
+  step2-connections-06-9576ca635635:
+    request_id: request-step2-connections-06-9576ca635635-15be405b
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:11f25e57bedee81a5eea4b478df394da662707e06b1736ca5605ab1a70c8beb7
+    transaction_id: transaction-20261224-234316-001
+    receipt_path: operations/transactions/transaction-20261224-234316-001.yaml
+    revisions:
+      registry-concept-relations: 11
+    snapshot_before: sha256:7742e42c4aa6397cbeaf72732d00a654108ca9c5e641688373aa5fa5e56efd69
+    snapshot_after: sha256:64fb0ec3c0747566864454c546a7e3e80c6def7fa556d44d52cfa5ff1c4863f3
+  step2-connections-07-c302f92e8e7a:
+    request_id: request-step2-connections-07-c302f92e8e7a-be2d4261
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:e250adab3a001246ed8e744a84ae63113a96edc1601bd377b54cbe56940ed518
+    transaction_id: transaction-20261224-234337-001
+    receipt_path: operations/transactions/transaction-20261224-234337-001.yaml
+    revisions:
+      registry-concept-relations: 12
+    snapshot_before: sha256:64fb0ec3c0747566864454c546a7e3e80c6def7fa556d44d52cfa5ff1c4863f3
+    snapshot_after: sha256:1cdfdebfb288c3c47c9fb985ecaad129ce5cfcba5fc40244bdc0493894d5422c
+  step2-connections-08-d077435bfd94:
+    request_id: request-step2-connections-08-d077435bfd94-b76d904d
+    capability: concept.relations.change
+    channel: operator
+    intent_sha256: sha256:ad11c3170a88037c6113217cf9ab9406438074da7b5c43e00c3ce0acc607e8a7
+    transaction_id: transaction-20261224-234352-001
+    receipt_path: operations/transactions/transaction-20261224-234352-001.yaml
+    revisions:
+      registry-concept-relations: 13
+    snapshot_before: sha256:1cdfdebfb288c3c47c9fb985ecaad129ce5cfcba5fc40244bdc0493894d5422c
+    snapshot_after: sha256:af41c00c9e8eafd4420697b65121657b084ad92ab82c59c909d8263c0f01695f
   step2-names-freed-01-535f5477f67d:
     request_id: request-step2-names-freed-01-535f5477f67d-5aef52c1
     capability: concept.topics.revise
