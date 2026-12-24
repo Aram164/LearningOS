@@ -5587,6 +5587,39 @@ entries:
       unit-amls-theory: 1
     snapshot_before: sha256:4ac14bc6493146ab8c620b8373a86d8ff4c9f959fd8257be17bb257b1c60ef6d
     snapshot_after: sha256:be8d7afe627f24ca2f112e349c0ae5429356c9da5b28c92589ab73440a37b284
+  step2-names-freed-01-535f5477f67d:
+    request_id: request-step2-names-freed-01-535f5477f67d-5aef52c1
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:105e9d9cf1a86db1e0b10fe73aa539dd8f1350fcf1b4e0336083dbc2b1e2c747
+    transaction_id: transaction-20261224-233007-001
+    receipt_path: operations/transactions/transaction-20261224-233007-001.yaml
+    revisions:
+      registry-concepts: 22
+    snapshot_before: sha256:0e9dbd66d11f1360834eb5d822674089106a60b54b64064a516226996d5f1322
+    snapshot_after: sha256:cd2a007f3aaa01fe3b27cdc6767ad64151afe77da0efde84c931d23a358c7e92
+  step2-new-areas-01-0bddeea80c4e:
+    request_id: request-step2-new-areas-01-0bddeea80c4e-d4423dde
+    capability: concept.topics.revise
+    channel: operator
+    intent_sha256: sha256:7cb8b5389b3c165e81fc6039f3d704d4159c40b5ff1ea016e22b4c506adcc193
+    transaction_id: transaction-20261224-233039-001
+    receipt_path: operations/transactions/transaction-20261224-233039-001.yaml
+    revisions:
+      registry-concepts: 24
+    snapshot_before: sha256:d1c2a5cbdecf5b9e881da7d1c9b4b41e772ef1cd2c962aa5a5f3bf174b1cb18d
+    snapshot_after: sha256:5ffaa8f0f9d2a5e7d85f3d534ef0fa4f1f65a613f95fdd6b5f44109a1978670a
+  step2-new-topics-01-8a928cff5a1c:
+    request_id: request-step2-new-topics-01-8a928cff5a1c-07730eed
+    capability: concept.create
+    channel: operator
+    intent_sha256: sha256:f05164885e185402140c94e99f38f3979f51bc7aa93a21e54a7eb4cb7b1f76fc
+    transaction_id: transaction-20261224-233023-001
+    receipt_path: operations/transactions/transaction-20261224-233023-001.yaml
+    revisions:
+      registry-concepts: 23
+    snapshot_before: sha256:cd2a007f3aaa01fe3b27cdc6767ad64151afe77da0efde84c931d23a358c7e92
+    snapshot_after: sha256:d1c2a5cbdecf5b9e881da7d1c9b4b41e772ef1cd2c962aa5a5f3bf174b1cb18d
   step2-note-algo2-amortized-analysis-exercise-bank-c6024902c9d8:
     request_id: request-step2-note-algo2-amortized-analysis-exercise-bank-c6024902c9d8-edc94120
     capability: note.revise

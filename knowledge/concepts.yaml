@@ -103,7 +103,10 @@ concepts:
       would have been most probable.'
   - id: concept-statistical-estimation
     label: Statistical estimation
-    aliases: [Parameterschätzung, point estimation, confidence interval, Konfidenzintervall, t-distribution]
+    aliases:
+    - Parameterschätzung
+    - point estimation
+    - t-distribution
     description: Inferring an unknown population quantity from a random sample, either as one best value or
       as a range with a stated reliability.
     topics:
@@ -371,7 +374,6 @@ concepts:
     - Random forest
     - Random Forests
     - bagging
-    - boosting
     topics:
     - topic-statistical-learning
     description: A predictor that averages, or takes the majority vote of, many decision trees that were made
@@ -1074,8 +1076,6 @@ concepts:
     - roots of unity
     - Polynome
     - polynomials
-    - Stützstellen
-    - interpolation
     domain_hints: [algorithms, mathematics]
     topics:
     - topic-analysis-calculus
@@ -2008,3 +2008,122 @@ concepts:
     topics:
     - topic-model-evaluation
     - topic-statistics-inference
+  - id: concept-confidence-interval
+    label: Confidence interval
+    aliases:
+    - Konfidenzintervall
+    - Vertrauensintervall
+    - confidence interval
+    description: A range computed from a sample by a rule that, over many repeated samples, catches the
+      true unknown value with a chosen frequency, such as 95 times in 100.
+    topics:
+    - topic-statistics-inference
+    - topic-probability
+  - id: concept-sampling-distribution
+    label: Sampling distribution
+    aliases:
+    - Stichprobenverteilung
+    - standard error
+    - Standardfehler
+    description: How an estimate, such as a mean, would vary if one drew many samples of the same size.
+      The standard deviation of this variation is called the standard error.
+    topics:
+    - topic-statistics-inference
+    - topic-probability
+  - id: concept-boosting
+    label: Boosting
+    aliases:
+    - Boosting
+    - AdaBoost
+    - gradient boosting
+    - boosting
+    description: Builds a strong predictor from many weak ones, one after the other, where each new one
+      concentrates on what the previous ones still get wrong.
+    topics:
+    - topic-statistical-learning
+  - id: concept-exponential-function
+    label: Exponential function
+    aliases:
+    - Exponentialfunktion
+    - Logarithmus
+    - logarithm
+    - natürlicher Logarithmus
+    - natural logarithm
+    description: The function that is its own derivative and turns sums into products. Its inverse, the
+      natural logarithm, turns products into sums.
+    topics:
+    - topic-analysis-calculus
+  - id: concept-trigonometric-function
+    label: Trigonometric function
+    aliases:
+    - trigonometrische Funktion
+    - Winkelfunktion
+    - Sinus
+    - Kosinus
+    - Tangens
+    - sine
+    - cosine
+    - tangent
+    description: One of the functions sine, cosine and tangent, which turn an angle into a ratio of lengths
+      or a position on the unit circle and repeat after a fixed period.
+    topics:
+    - topic-analysis-calculus
+  - id: concept-polynomial-interpolation
+    label: Polynomial interpolation
+    aliases:
+    - Polynominterpolation
+    - Interpolationspolynom
+    - Lagrange polynomial
+    - interpolation
+    - Stützstellen
+    description: Finds the one polynomial of lowest degree that passes exactly through given points, and
+      bounds how far it may stray from the true function between them.
+    topics:
+    - topic-analysis-calculus
+    - topic-algorithms-data-structures
+  - id: concept-floating-point-number
+    label: Floating-point number
+    aliases:
+    - Gleitkommazahl
+    - Maschinenzahl
+    - machine number
+    - rounding error
+    - Rundungsfehler
+    description: A real number stored in a computer with a fixed number of digits and a scaling factor,
+      so that most values are rounded and small errors enter every calculation.
+    topics:
+    - topic-analysis-calculus
+    - topic-numerical-optimization
+  - id: concept-linear-recurrence
+    label: Linear recurrence
+    aliases:
+    - lineare Rekursionsgleichung
+    - linear recurrence relation
+    - charakteristische Gleichung
+    description: Defines each member of a sequence as a fixed weighted sum of the members before it. The
+      solution is a combination of powers read off the characteristic equation.
+    topics:
+    - topic-analysis-calculus
+    - topic-algorithms-data-structures
+  - id: concept-automatic-differentiation
+    label: Automatic differentiation
+    aliases:
+    - automatisches Differenzieren
+    - autodiff
+    - autograd
+    - reverse mode
+    description: Computes exact derivatives of a program by breaking it into elementary steps and combining
+      their known derivatives, without a written formula and without small differences.
+    topics:
+    - topic-analysis-calculus
+    - topic-deep-learning
+  - id: concept-double-descent
+    label: Double descent
+    aliases:
+    - Double descent
+    - interpolation threshold
+    description: The test error falls, rises near the size at which a model can just fit all training data,
+      and then falls a second time as the model grows further.
+    topics:
+    - topic-learning-theory
+    - topic-deep-learning
