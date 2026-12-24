@@ -699,6 +699,15 @@ def test_worker_strict_json_utf8_harvesting_and_isolated_startup(
     assert ep.digests == {} and ep.lookups == {}
 
     # Readable text operations accept plain UTF-8 output without demanding JSON.
+    from learning_os.adapters import obsidian_chat_gemini_read as gemini_read
+
+    monkeypatch.setattr(
+        gemini_read,
+        "resolve_doc_prefix",
+        lambda _root, prefix: (
+            ("a" * 64, "course/book.pdf", 10) if prefix == "dd5a0e82dbcd" else None
+        ),
+    )
     plain_ep = ReadEndpoint(fake_root, "module-demo", "unit-demo", "workspace-demo", has_research=True)
     monkeypatch.setattr(plain_ep, "_invoke", lambda args, *, expect_json=True: f"{'json' if expect_json else 'text'}: {args[0]}")
     assert plain_ep.read({"operation": "inspect", "argument": "Kettenregel"}) == "text: inspect"
