@@ -55,7 +55,7 @@ def parse_reference_uri(value: str) -> ParsedReference | None:
 
 def classify_markdown_link(target: str) -> ClassifiedLink:
     """Classify a Markdown target before any filesystem or registry lookup."""
-    if target.startswith(("http://", "https://", "mailto:", "#")):
+    if target.startswith(("http://", "https://", "mailto:", "obsidian://", "#")):
         return ClassifiedLink("skip", target)
     if parse_reference_uri(target) is not None:
         return ClassifiedLink("uri", target)

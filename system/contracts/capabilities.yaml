@@ -966,7 +966,7 @@ commands:
     - knowledge/notes/**
     invariants:
     - handler owns authorship and review defaults; input can never self-promote to user-reviewed
-    - body bytes are preserved verbatim and must match the approved SHA-256
+    - without head, body bytes are preserved verbatim and must match the approved SHA-256; with head the program writes the FILING 2.1 head and Sources around the body
     - filename is always the note id; id collision refuses and updates go through note.revise
     - reference and question roles keep their dedicated capabilities and refuse here
     - superseded notes must exist and are marked deprecated in the same transaction
@@ -981,7 +981,9 @@ commands:
           (the stored shape is system/schema/note.schema.json). claims are
           claim drafts ({claim_id, statement, conditions?, limitations?,
           evidence, supersedes_claim?}); claim_refs are {note_id, claim_id,
-          relation}.
+          relation}; head is optional and, when present, renders the FILING
+          2.1 four lines and Sources around the body (shows, needs, leaves_out,
+          pages, also_used; required in the chat form).
         accepted:
         - id
         - title
@@ -993,6 +995,7 @@ commands:
         - supersedes
         - claims
         - claim_refs
+        - head
         required:
         - id
         - title
@@ -1020,6 +1023,24 @@ commands:
           claim_refs:
           - array
           - "null"
+        fields:
+          head:
+            description: >-
+              FILING 2.1 head: shows, needs and leaves_out are one-line texts;
+              pages and also_used are lists of page handles or places.
+            type: object
+            accepted:
+            - shows
+            - needs
+            - leaves_out
+            - pages
+            - also_used
+            types:
+              shows: string
+              needs: string
+              leaves_out: string
+              pages: array
+              also_used: array
   unit.plan.revise:
     handler: unit_plan_revise
     cli_command: unit-plan-revise

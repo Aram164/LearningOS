@@ -150,6 +150,13 @@ def _sample_note_payload(
         "concepts": ["concept-expected-value"],
         "sources": [trm.SRC],
         "contexts": [trm.WS_DELEGATED],
+        "head": {
+            "shows": "why expected value weights outcomes by their probabilities.",
+            "needs": "the definition of a probability distribution.",
+            "leaves_out": "measure-theoretic details.",
+            "pages": ["0123456789ab:1"],
+            "also_used": [],
+        },
     }
     if claims is not None:
         note["claims"] = claims
@@ -192,17 +199,26 @@ def test_note_create_requires_explicit_publication_intent_and_rejects_private_de
     assert validated.capability == "note.create"
 
 
+_MALFORMED_HEAD = {
+    "shows": "what the note shows.",
+    "needs": "the prerequisite.",
+    "leaves_out": "nothing important.",
+    "pages": ["0123456789ab:1"],
+    "also_used": [],
+}
+
 @pytest.mark.parametrize(("bad_payload", "match"), [
-    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md"}, "body": "---\nid: note-bad\n---\n\nHi\n"}, "frontmatter"),
-    ({"note": {"id": "note-bad", "title": "Bad", "path": "notes/note-bad.md"}, "body": "Hi\n"}, "note.path"),
-    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/other.md"}, "body": "Hi\n"}, "note-id"),
-    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md", "role": "reference"}, "body": "Hi\n"}, "note.role"),
-    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md", "authorship": "user"}, "body": "Hi\n"}, "note"),
+    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md", "head": _MALFORMED_HEAD}, "body": "---\nid: note-bad\n---\n\nHi\n"}, "frontmatter"),
+    ({"note": {"id": "note-bad", "title": "Bad", "path": "notes/note-bad.md", "head": _MALFORMED_HEAD}, "body": "Hi\n"}, "note.path"),
+    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/other.md", "head": _MALFORMED_HEAD}, "body": "Hi\n"}, "note-id"),
+    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md", "role": "reference", "head": _MALFORMED_HEAD}, "body": "Hi\n"}, "note.role"),
+    ({"note": {"id": "note-bad", "title": "Bad", "path": "knowledge/notes/probability/note-bad.md", "authorship": "user", "head": _MALFORMED_HEAD}, "body": "Hi\n"}, "note"),
     ({
         "note": {
             "id": "note-bad",
             "title": "Bad",
             "path": "knowledge/notes/probability/note-bad.md",
+            "head": _MALFORMED_HEAD,
             "claims": [{
                 "claim_id": "claim-x",
                 "statement": "S",

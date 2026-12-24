@@ -9,6 +9,9 @@ Provide dependency-light semantic leaves, identifiers, refusals and record rules
 - `tools/learning_os/domain/*`
 - `tools/learning_os/domain/curriculum/*`
 
+The note form (four lines at the top, Sources at the end, lead sentence) is a
+pure domain leaf in `tools/learning_os/domain/note_form.py`.
+
 ## Entry points
 
 - `tools/learning_os/domain/ids.py::parse`
@@ -28,6 +31,7 @@ Used by: `ai-action-store`, `ai-delivery`, `cli-adapter`, `contracts`, `derived-
 ## Pinning tests
 
 - `tests/test_domain_failures.py`
+- `tests/test_note_form.py`
 
 ## Binding ADRs
 

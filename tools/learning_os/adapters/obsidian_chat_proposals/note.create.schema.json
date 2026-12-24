@@ -296,8 +296,8 @@
     "note": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "path"],
-      "description": "Canonical note frontmatter metadata.",
+      "required": ["id", "title", "path", "head"],
+      "description": "Canonical note frontmatter metadata and FILING 2.1 head.",
       "properties": {
         "id": {
           "type": "string",
@@ -356,6 +356,43 @@
           "maxItems": 64,
           "items": {"$ref": "#/definitions/claim_ref"},
           "description": "Optional list of 1 to 64 typed references to existing claims."
+        },
+        "head": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shows", "needs", "leaves_out", "pages", "also_used"],
+          "description": "FILING 2.1 head the program writes above the body; every field is required in the chat form.",
+          "properties": {
+            "shows": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "What one understands afterwards, one sentence, at most 200 characters; never 'This note is about …'."
+            },
+            "needs": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "description": "What one must know first, at most 120 characters; 'nothing beyond the lecture so far.' when nothing special."
+            },
+            "leaves_out": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "description": "What a reader might expect and will not find, at most 160 characters; 'nothing important.' when nothing."
+            },
+            "pages": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "minLength": 1},
+              "description": "One file's exact pages as page handles (H:N or H:N-M) or places; at least one."
+            },
+            "also_used": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1},
+              "description": "Further places or page handles; empty when nothing else was used."
+            }
+          }
         }
       }
     }
@@ -367,9 +404,16 @@
         "title": "Demo synthesis note",
         "path": "knowledge/notes/note-demo-summary.md",
         "role": "synthesis",
-        "concepts": ["concept-demo"]
+        "concepts": ["concept-demo"],
+        "head": {
+          "shows": "what a concise verified summary demonstrates.",
+          "needs": "nothing beyond the lecture so far.",
+          "leaves_out": "nothing important.",
+          "pages": ["0123456789ab:1"],
+          "also_used": []
+        }
       },
-      "body": "# Demo synthesis note\n\nConcise verified summary.\n"
+      "body": "Concise verified summary.\n"
     }
   ]
 }

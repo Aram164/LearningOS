@@ -1474,6 +1474,20 @@ documents:
       readable mode, and text renderers are pure via app/render.py.
     amends: []
 
+  - path: system/adr/ADR-030-note-head-and-end-2026-12-24.md
+    audience: developer
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      One note form in domain/note_form.py writes the four head lines and the
+      last Sources section, leads lists by Shows or a real quote, warns on an
+      incomplete head without refusing old notes, and leaves existing notes
+      un-rebuilt.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

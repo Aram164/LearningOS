@@ -117,6 +117,7 @@ GROUPS: dict[str, list[str]] = {
         "test_garden_seed.py",
         "test_generate_lock.py",
         "test_generation.py",
+        "test_note_form.py",
         "test_manifest_reuse.py",
         "test_module_concept_atlas.py",
         "test_atlas_boards.py",

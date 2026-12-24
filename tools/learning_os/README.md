@@ -29,7 +29,8 @@ semantic owners:
    transaction, receipt), and `handlers/` holds one module per operation
    family.  It coordinates the owners below; semantic rules stay with them.
 4. `domain/` owns the semantic leaves — failures and refusals, identifiers,
-   snapshot and vocabulary, markdown, plan import, route identity, unit notes.
+   snapshot and vocabulary, markdown, plan import, route identity, unit notes,
+   and the note form (`domain/note_form.py`: render, check, lead).
    `store/` owns persistence and shapes: `store/contracts/` (versioned shapes,
    capability declarations, write scopes, migration lifecycle guards),
    `store/loading/` (canonical read models, one module per domain, with

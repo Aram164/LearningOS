@@ -179,6 +179,8 @@ def test_reference_uri_parsing_is_independent_of_repository_state(
     [
         ("#section", "skip", "#section"),
         ("mailto:reader@example.com", "skip", "mailto:reader@example.com"),
+        ("obsidian://learningos-material?sha256=abc&page=1", "skip",
+         "obsidian://learningos-material?sha256=abc&page=1"),
         ("note://note-demo", "uri", "note://note-demo"),
         ("../notes/note-demo.md#proof", "relative", "../notes/note-demo.md"),
     ],

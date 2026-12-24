@@ -11,6 +11,7 @@ from learning_os.derive.projection.atlas import note_domain_bucket
 from learning_os.derive.projection.common import first_para as _first_para
 from learning_os.derive.projection.common import strip_headings as _strip_headings
 from learning_os.domain import note_claims as claim_rules
+from learning_os.domain.note_form import lead as _note_lead
 from learning_os.domain.snapshot import Repo
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 
@@ -109,7 +110,8 @@ def project_notes(repo: Repo) -> list[dict]:
             # catalog, so no interface re-derives it from the path. The
             # deeper-subject ``domain`` above keeps its own semantics.
             "domain_bucket": note_domain_bucket(note.path, notes_dir),
-            "summary": _first_para(_strip_headings(note.body))[:400],
+            "summary": (_note_lead(note.body)
+                        or _first_para(_strip_headings(note.body)))[:400],
             "role": note.meta.get("role", "synthesis"),
             "state": note.meta.get("state"),
             "authorship": note.meta.get("authorship"),

@@ -119,7 +119,15 @@ class ChecksStructure:
         r = self.repo
         # Note filename == <id>.md and top-level notes/<bucket>/ slug validity
         notes_dir = r.root / "knowledge" / "notes"
+        from learning_os.domain.note_form import head_problems
+
         for note in r.notes.values():
+            if problems := head_problems(note.body):
+                self.warn(
+                    "NOTE-HEAD",
+                    f"note '{note.id}' has a begun and incomplete head: {'; '.join(problems)}",
+                    self._rel(note.path),
+                )
             if note.path.name != f"{note.id}.md":
                 self.err("FILE-NAME",
                          f"note file '{note.path.name}' does not equal its frontmatter id '{note.id}.md'",

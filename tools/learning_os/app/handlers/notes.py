@@ -32,6 +32,7 @@ from learning_os.derive.garden import garden_id
 from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
+from learning_os.domain import note_form as _note_form
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.snapshot import Note, Repo
@@ -275,7 +276,7 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
 #: mirroring note.analysis.save.
 NOTE_FIELDS_ORDERED = (
     "id", "title", "path", "role", "concepts", "sources", "contexts",
-    "supersedes", "claims", "claim_refs",
+    "supersedes", "claims", "claim_refs", "head",
 )
 NOTE_FIELDS = frozenset(NOTE_FIELDS_ORDERED)
 
@@ -422,7 +423,81 @@ def _precheck_note(note: object, body: bytes) -> dict:
             "new notes require a title",
             site="note.create.blank-title",
         )
+    if note.get("head") is not None:
+        head = note["head"]
+        if not isinstance(head, dict):
+            raise WriteRefused(
+                "note head must be an object",
+                site="note.create.bad-head",
+            )
+        unknown_head = set(head) - {"shows", "needs", "leaves_out", "pages", "also_used"}
+        if unknown_head:
+            raise WriteRefused(
+                "note head has unknown fields: " + ", ".join(sorted(unknown_head))
+                + " (accepted: shows, needs, leaves_out, pages, also_used)",
+                site="note.create.bad-head",
+            )
+        for field in ("shows", "needs", "leaves_out"):
+            if field in head and not isinstance(head[field], str):
+                raise WriteRefused(
+                    f"note head.{field} must be a string",
+                    site="note.create.bad-head",
+                )
+        for field in ("pages", "also_used"):
+            value = head.get(field)
+            if value is not None and (
+                not isinstance(value, list)
+                or any(not isinstance(item, str) for item in value)
+            ):
+                raise WriteRefused(
+                    f"note head.{field} must be a list of strings",
+                    site="note.create.bad-head",
+                )
     return note
+
+
+def _render_head_body(meta: dict, head: dict, body_text: str) -> str:
+    """Render the FILING 2.1 head and last section around the agent's text."""
+    def page_items(raw: object) -> list[str]:
+        items: list[str] = []
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, str) or not item.strip():
+                continue
+            match = re.fullmatch(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?", item.strip())
+            if match is not None:
+                first = int(match.group(2))
+                last = int(match.group(3) or match.group(2))
+                span = f"p. {first}" if first == last else f"pp. {first}–{last}"
+                items.append(
+                    f"[pdf {span}](obsidian://learningos-material"
+                    f"?sha256={match.group(1)}&page={first})"
+                )
+            else:
+                items.append(item.strip())
+        return items
+
+    pages = page_items(head.get("pages"))
+    also = page_items(head.get("also_used"))
+    body_lines = body_text.lstrip("\n").splitlines()
+    if body_lines and body_lines[0].startswith("# "):
+        body_text = "\n".join(body_lines[1:]).lstrip("\n")
+    rendered = _note_form.render(
+        {
+            "title": meta["title"],
+            "shows": head.get("shows", ""),
+            "needs": head.get("needs", ""),
+            "leaves_out": head.get("leaves_out", ""),
+            "by": "the agent",
+            "date": meta["created"],
+        },
+        body_text,
+        {
+            "pages_text": ", ".join(pages) or "nothing named",
+            "also_text": "; ".join(also) or "nothing else",
+            "checked_text": "not checked by the program",
+        },
+    )
+    return rendered
 
 
 def _resolve_note_create(root: Path, repo, note: dict,
@@ -504,7 +579,11 @@ def _resolve_note_create(root: Path, repo, note: dict,
             revision_of=lambda artifact: artifact_revision(root, artifact))
     # Validate id before it can be used as a filename.
     _schema(root, "note", meta)
-    admit_created_claims(repo, meta, body.decode("utf-8"), operation="note.create",
+    body_text = body.decode("utf-8")
+    if note.get("head") is not None:
+        body = _render_head_body(meta, note["head"], body_text).encode("utf-8")
+        body_text = body.decode("utf-8")
+    admit_created_claims(repo, meta, body_text, operation="note.create",
                          verified=True)
     deprecations: dict[Path, bytes] = {}
     for old_id in supersedes:
