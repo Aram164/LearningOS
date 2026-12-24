@@ -7,6 +7,7 @@ access, no clock reads, and no input mutation, verified by ``app/render.py``.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 
 from learning_os.domain.topic_names import ANGLES, cut, fold
@@ -458,3 +459,127 @@ def material_search_text(view: dict[str, object]) -> str:
     ex_cmd = format_command(f"material-span {example}", view)
     lines.append(f"Next: `{span_cmd}`, for example `{ex_cmd}`{more}")
     return "\n".join(lines)
+
+
+def _format_page_ranges(nums: Sequence[int]) -> str:
+    out: list[list[int]] = []
+    for num in sorted(nums):
+        if out and num == out[-1][1] + 1:
+            out[-1][1] = num
+        else:
+            out.append([num, num])
+    return ", ".join(f"{a}–{b}" if a != b else str(a) for a, b in out)
+
+
+def _page_label(nums: Sequence[int]) -> str:
+    prefix = "pdf p. " if len(set(nums)) == 1 else "pdf pp. "
+    return prefix + _format_page_ranges(nums)
+
+
+def _render_pdf_span_text(
+    span: Mapping[str, object],
+    ctx: Mapping[str, object],
+) -> str:
+    title = str(span.get("title") or "")
+    sha_full = str(span.get("file_sha256") or "").removeprefix("sha256:")
+    delivered = _int_list(span.get("pages_delivered"))
+    partial = _int_list(span.get("pages_partially_delivered"))
+    got = sorted({*delivered, *partial})
+    want = _int_list(span.get("pages"))
+    total = _as_int(span.get("page_total"))
+    if not got:
+        return f"{title}: no readable page. The file has {total} pages."
+
+    range_suffix = f"-{got[-1]}" if len(got) > 1 else ""
+    lines = [
+        f"{title} · {_page_label(got)} of {total} · {sha_full[:12]}:{got[0]}{range_suffix}",
+        f"Link: obsidian://learningos-material?sha256={sha_full}&page={got[0]}",
+    ]
+    raw_excerpt = str(span.get("excerpt") or "")
+    text = re.sub(r"--- PDF p\.(\d+) ---", r"--- pdf p. \1 ---", raw_excerpt).strip()
+    text = unicodedata.normalize("NFC", re.sub(r"\u00a8\s?([aouAOU])", "\\1\u0308", text))
+    lines.append(text)
+
+    thin = [
+        int(num)
+        for num, part in re.findall(
+            r"--- pdf p\. (\d+) ---\n(.*?)(?=\n--- pdf p\.|\Z)", text, re.S
+        )
+        if len(re.sub(r"\W", "", part)) < 40
+    ]
+    if thin:
+        lines.append(
+            f"Almost no text on {_page_label(thin)}: a picture or a scan. "
+            "Give him the link and say that you cannot read it."
+        )
+    unreadable = _int_list(span.get("pages_unreadable"))
+    if unreadable:
+        lines.append(f"Not readable: {_page_label(unreadable)}.")
+
+    rest = [page for page in want if page > got[-1]]
+    if (span.get("excerpt_truncated") and rest) or partial:
+        resume_page = (partial or rest)[0]
+        last_want = want[-1] if want else resume_page
+        go_target = (
+            f"{sha_full[:12]}:{resume_page}-{last_want}"
+            if resume_page != last_want
+            else f"{sha_full[:12]}:{resume_page}"
+        )
+        go_cmd = format_command(f"material-span {go_target}", ctx)
+        lines.append(f"Cut here. Go on: `{go_cmd}`")
+    else:
+        near = [page for page in (got[0] - 1, got[-1] + 1) if 1 <= page <= total]
+        near_cmds = " · ".join(
+            f"`{format_command(f'material-span {sha_full[:12]}:{page}', ctx)}`"
+            for page in near
+        )
+        lines.append("Next: the page before or after, " + near_cmds)
+    return "\n".join(lines)
+
+
+def material_span_text(view: dict[str, object]) -> str:
+    """Text renderer registered on ``material.span`` for handles and route IDs."""
+    spans = _mapping_list(view.get("spans"))
+    route_raw = view.get("route")
+    route = route_raw if isinstance(route_raw, Mapping) else None
+    prefix_lines: list[str] = []
+    if route is not None:
+        prefix_lines.extend(
+            [
+                f"{route.get('title')} · {route.get('id')}",
+                f"What it adds: {cut(route.get('angle'), 200)}",
+                f"Where: {cut(route.get('locator'), 200)}",
+            ]
+        )
+
+    if spans and spans[0].get("format") == "pdf":
+        body = _render_pdf_span_text(spans[0], view)
+        lines = [*prefix_lines, body] if prefix_lines else [body]
+        if len(spans) > 1:
+            more_cmds: list[str] = []
+            for extra in spans[1:]:
+                extra_sha = str(extra.get("file_sha256") or "").removeprefix("sha256:")
+                extra_pages = _int_list(extra.get("pages"))
+                first_page = extra_pages[0] if extra_pages else 1
+                more_cmds.append(
+                    f"`{format_command(f'material-span {extra_sha[:12]}:{first_page}', view)}`"
+                )
+            lines.append("More files belong to this place: " + ", ".join(more_cmds))
+        return "\n".join(lines)
+
+    if spans:
+        span0 = spans[0]
+        excerpt = str(span0.get("excerpt") or "").strip()
+        lines = [*prefix_lines, f"File: {span0.get('material')}", excerpt]
+        return "\n".join(lines)
+
+    url = view.get("url") or "none recorded"
+    fmt = route.get("format") if route is not None else "unknown"
+    return "\n".join(
+        [
+            *prefix_lines,
+            f"Link: {url}",
+            f"This cannot be read from here ({fmt}). Give him the link and what it adds, "
+            "and say nothing more about its content.",
+        ]
+    )

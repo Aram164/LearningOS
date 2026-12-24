@@ -21,7 +21,11 @@ from learning_os.app.handlers._shared import render_creation_check as _render_cr
 from learning_os.app.handlers._shared import window_values as _window_values
 from learning_os.app.proposal import ResponsePayload, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
-from learning_os.app.study_replies import material_search_text, text_reply_payload
+from learning_os.app.study_replies import (
+    material_search_text,
+    material_span_text,
+    text_reply_payload,
+)
 from learning_os.derive.learning_runtime import (
     RuntimeInputError,
     read_stage_results,
@@ -79,7 +83,11 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
-from learning_os.store.materials.search_index import ObservationsChanged
+from learning_os.store.materials.search_index import (
+    GenerationError,
+    ObservationsChanged,
+    open_index,
+)
 from learning_os.store.materials.slices import (
     MAX_EXCERPT,
     MAX_SLICE_PAGES,
@@ -886,19 +894,20 @@ def _span_excerpt(
     unavailable: str | None = None,
     root: Path | None = None,
     bare_sha256: str | None = None,
+    excerpt_limit: int = MAX_EXCERPT,
 ) -> dict:
-    excerpt = part.text[:MAX_EXCERPT]
+    excerpt = part.text[:excerpt_limit]
     details: dict
     if unavailable is None:
         details = {
             "extraction": part.status, "excerpt": excerpt,
-            "excerpt_truncated": len(part.text) > MAX_EXCERPT,
+            "excerpt_truncated": len(part.text) > excerpt_limit,
         }
     else:
         details = {"extraction": "unreadable", "reason": unavailable}
     details.update({"pages": list(part.pages), "page_total": part.page_total})
     if part.kind == "pdf":
-        details.update(describe_page_delivery(part, 0 if unavailable is not None else MAX_EXCERPT))
+        details.update(describe_page_delivery(part, 0 if unavailable is not None else excerpt_limit))
         if unavailable is not None:
             details["excerpt_complete"] = False
         glyph_pages = list(details.get("pages_undecoded") or [])
@@ -959,7 +968,14 @@ def _span_result(payload: dict, snapshot: str, *, compact: bool) -> Result:
     return Result(compact_span_payload(answer) if compact else answer)
 
 
-def _material_form_span(ctx, req, *, allow_cached_fallback: bool = True) -> Result:
+def _material_form_span(
+    ctx,
+    req,
+    *,
+    allow_cached_fallback: bool = True,
+    excerpt_limit: int = MAX_EXCERPT,
+    is_text: bool = False,
+) -> Result:
     """``material-span --material RELPATH --pages … --extract``: no unit, no route."""
     root = ctx.root
     snapshot = _snapshot(root, req.get("expected_snapshot"))
@@ -970,7 +986,8 @@ def _material_form_span(ctx, req, *, allow_cached_fallback: bool = True) -> Resu
     pages_text = req.get("pages")
     parsed = (parse_explicit_page_ranges(pages_text.strip())
               if isinstance(pages_text, str) else [])
-    if not req.get("extract") or not parsed:
+    extract = bool(req.get("extract") or is_text)
+    if not extract or not parsed:
         raise _form_refusal(
             ctx, '--material needs --extract and --pages with explicit PDF pages '
                  'in the locator house style, e.g. "pdf p. 287" or "pdf pp. 287-289"')
@@ -996,17 +1013,47 @@ def _material_form_span(ctx, req, *, allow_cached_fallback: bool = True) -> Resu
         entry.update(_span_excerpt(
             part, root=root if allow_cached_fallback else None,
             bare_sha256=bare if allow_cached_fallback else None,
+            excerpt_limit=excerpt_limit,
         ))
     except PDFExcerptUnavailable as exc:
         entry.update(_span_excerpt(
             exc.part, unavailable=exc.reason,
             root=root if allow_cached_fallback else None,
             bare_sha256=bare if allow_cached_fallback else None,
+            excerpt_limit=excerpt_limit,
         ))
     except SliceResolutionError as exc:
         entry.update({"extraction": "unreadable", "reason": exc.reason})
     if entry.get("pages"):
         entry["open_url"] = material_open_url(digest, entry["pages"][0])
+    if is_text:
+        from learning_os.derive.search.two_languages import book_name
+
+        _snapshot(root, snapshot)
+        book_title = book_name(
+            repo.sources, relative, [source_id] if source_id else ()
+        )
+        text_span = {
+            "title": book_title,
+            "material": relative,
+            "format": entry.get("format", "pdf"),
+            "file_sha256": entry["file_sha256"],
+            "pages": list(entry.get("pages") or []),
+            "page_total": entry.get("page_total") or 0,
+            "pages_delivered": list(entry.get("pages_delivered") or []),
+            "pages_partially_delivered": list(entry.get("pages_partially_delivered") or []),
+            "pages_unreadable": list(entry.get("pages_unreadable") or []),
+            "excerpt": entry.get("excerpt") or "",
+            "excerpt_truncated": bool(entry.get("excerpt_truncated")),
+        }
+        view: dict[str, object] = {
+            "snapshot_id": snapshot,
+            "reply": req.get("reply"),
+            "route": None,
+            "url": None,
+            "spans": [text_span],
+        }
+        return Result(text_reply_payload(snapshot), text_view=view)
     if req.get("layout") and entry.get("pages"):
         renderings = pdf_layout_renderings(content, entry["pages"])
         if renderings is None:
@@ -1046,7 +1093,46 @@ def _material_form_span(ctx, req, *, allow_cached_fallback: bool = True) -> Resu
 _ALLOW_CACHED_FALLBACK: ContextVar[bool] = ContextVar("_allow_cached_fallback", default=True)
 
 
-@register("material.span", kind="query", effects=OperationEffects.READ)
+_SPAN_HANDLE_RE = re.compile(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?")
+_READABLE_EXCERPT_LIMIT = 12000
+
+
+def _lookup_handle_doc(root: Path, prefix: str) -> tuple[str, str, int] | None:
+    """Resolve a 12-hex-char SHA-256 handle prefix from the search index ``docs`` table."""
+    try:
+        reader = open_index(root)
+    except GenerationError:
+        return None
+    try:
+        matches = [
+            (sha, doc.material, doc.pages_total)
+            for sha, doc in reader.docs.items()
+            if sha.startswith(prefix)
+        ]
+    finally:
+        reader.close()
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
+def _find_route_owner(repo, route_id: str) -> tuple[str, str] | None:
+    """Resolve a route ID across all units; return ``(unit_id, route_id)`` when unique."""
+    matches: list[tuple[str, str]] = []
+    for unit_id in sorted(repo.units):
+        unit = repo.units[unit_id]
+        source_map = repo.module_source_maps.get(unit.module_id)
+        if not isinstance(source_map, dict):
+            continue
+        for row in unit_routes(source_map, unit.module_id, unit.id):
+            if row.get("id") == route_id:
+                matches.append((unit.id, route_id))
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+@register("material.span", kind="query", text=material_span_text, effects=OperationEffects.READ)
 def material_span(ctx: OpContext, req: dict) -> Result:
     """One common source-span description, with optional bounded local inspection.
 
@@ -1058,9 +1144,79 @@ def material_span(ctx: OpContext, req: dict) -> Result:
 
 def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: bool = True) -> Result:
     root = ctx.root
+    is_text = bool(req.get("reply") and not req.get("json"))
+    excerpt_limit = _READABLE_EXCERPT_LIMIT if is_text else MAX_EXCERPT
     try:
         if req.get("material") is not None:
-            return _material_form_span(ctx, req, allow_cached_fallback=allow_cached_fallback)
+            return _material_form_span(
+                ctx,
+                req,
+                allow_cached_fallback=allow_cached_fallback,
+                excerpt_limit=excerpt_limit,
+                is_text=is_text,
+            )
+        if (
+            req.get("route_id") is None
+            and isinstance(req.get("unit_id"), str)
+            and (is_text or _SPAN_HANDLE_RE.fullmatch(req["unit_id"]) or req["unit_id"].startswith("route-"))
+        ):
+            place_arg = req["unit_id"]
+            handle_m = _SPAN_HANDLE_RE.fullmatch(place_arg)
+            if handle_m is not None:
+                found_doc = _lookup_handle_doc(root, handle_m.group(1))
+                if found_doc is None:
+                    raise WriteRefused(
+                        f"No file begins with {handle_m.group(1)}. The handles stand in the replies of `material-search` and `inspect`.",
+                        site=f"{ctx.operation}.material-missing",
+                    )
+                _full_sha, rel, total = found_doc
+                a = int(handle_m.group(2))
+                b = int(handle_m.group(3) or handle_m.group(2))
+                if not 1 <= a <= b <= total or b - a > 19:
+                    range_str = f"{a}–{b}" if b != a else str(a)
+                    raise _form_refusal(
+                        ctx,
+                        f"{Path(rel).name} has {total} pages; at most 20 at once. You asked for {range_str}.",
+                    )
+                handle_req = dict(
+                    req,
+                    unit_id=None,
+                    route_id=None,
+                    material=rel,
+                    pages=f"pdf p. {a}" if a == b else f"pdf pp. {a}-{b}",
+                    extract=bool(req.get("extract") or is_text),
+                )
+                return _material_form_span(
+                    ctx,
+                    handle_req,
+                    allow_cached_fallback=allow_cached_fallback,
+                    excerpt_limit=excerpt_limit,
+                    is_text=is_text,
+                )
+            snapshot_pre = _snapshot(root, req.get("expected_snapshot"))
+            repo_pre = ctx.repo()
+            owner = _find_route_owner(repo_pre, place_arg)
+            if owner is None:
+                if is_text:
+                    raise WriteRefused(
+                        f'No place is called "{place_arg}". Copy the ID from a reply of `inspect` or `practice-context`.',
+                        site=f"{ctx.operation}.unknown-route",
+                        exit_code=2,
+                    )
+                raise WriteRefused(
+                    f'No place is called "{place_arg}".',
+                    site=f"{ctx.operation}.unknown-route",
+                    prefixed=True,
+                    exit_code=2,
+                )
+            resolved_unit_id, resolved_route_id = owner
+            req = dict(
+                req,
+                unit_id=resolved_unit_id,
+                route_id=resolved_route_id,
+                expected_snapshot=req.get("expected_snapshot") or snapshot_pre,
+                extract=bool(req.get("extract") or is_text),
+            )
         if req.get("unit_id") is None or req.get("route_id") is None:
             raise _form_refusal(
                 ctx, 'material-span needs UNIT ROUTE, or --material RELPATH '
@@ -1180,7 +1336,7 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                 "recorded_source_digest": bare_digest,
                 "live_source_digest": bare_digest,
             }
-            if req.get("extract"):
+            if req.get("extract") or is_text:
                 try:
                     unavailable = None
                     try:
@@ -1199,6 +1355,7 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                         part, unavailable=unavailable,
                         root=root if allow_cached_fallback else None,
                         bare_sha256=bare_digest if allow_cached_fallback else None,
+                        excerpt_limit=excerpt_limit,
                     ))
                     if entry.get("pages"):
                         entry["open_url"] = material_open_url(
@@ -1246,6 +1403,49 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                 "--extract", "--expected-snapshot", snapshot),
         }
         _snapshot(root, snapshot)
+        if is_text:
+            from learning_os.derive.search.two_languages import book_name
+
+            text_spans: list[dict[str, object]] = []
+            for span in spans:
+                binding = span.get("binding") if isinstance(span.get("binding"), dict) else {}
+                mat_rel = str(span.get("material") or binding.get("material") or "")
+                src_id = route.get("source_id")
+                book_title = book_name(
+                    repo.sources, mat_rel, [src_id] if isinstance(src_id, str) and src_id else ()
+                )
+                text_spans.append(
+                    {
+                        "title": book_title,
+                        "material": mat_rel,
+                        "format": span.get("format"),
+                        "file_sha256": span.get("file_sha256"),
+                        "pages": list(span.get("pages") or []),
+                        "page_total": span.get("page_total") or 0,
+                        "pages_delivered": list(span.get("pages_delivered") or []),
+                        "pages_partially_delivered": list(
+                            span.get("pages_partially_delivered") or []
+                        ),
+                        "pages_unreadable": list(span.get("pages_unreadable") or []),
+                        "excerpt": span.get("excerpt") or "",
+                        "excerpt_truncated": bool(span.get("excerpt_truncated")),
+                    }
+                )
+            route_view: dict[str, object] = {
+                "id": route.get("id"),
+                "title": route.get("title"),
+                "angle": route.get("angle"),
+                "locator": route.get("locator"),
+                "format": route.get("format"),
+            }
+            view: dict[str, object] = {
+                "snapshot_id": snapshot,
+                "reply": req.get("reply"),
+                "route": route_view,
+                "url": payload.get("url"),
+                "spans": text_spans,
+            }
+            return Result(text_reply_payload(snapshot), text_view=view)
         return _span_result(payload, snapshot, compact=bool(req.get("compact")))
     except StaleSnapshot as exc:
         raise StaleSnapshot(

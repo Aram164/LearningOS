@@ -388,18 +388,19 @@ _PDF_SINGLE = re.compile(r"(?:physical\s+)?pdf\s+p\.?\s*(\d+)\b", re.IGNORECASE)
 _BARE_SINGLE = re.compile(r"(?<!printed )(?<!\w)p\.\s*(\d+)\b", re.IGNORECASE)
 
 
-def parse_locator_page_ranges(locator: str) -> list[tuple[int, int]]:
-    """Explicit PDF page ranges named by an authored locator, in order.
+_PAIR_PDF = r"(?:physical\s+)?pdf\s+p\.?\s*(\d+)"
+_PRINTED_PAIR = re.compile(
+    rf"printed\s+p{{1,2}}\.\s*\d+\s*\(\s*{_PAIR_PDF}\s*\)\s*[-\u2013\u2014]\s*printed\s+p{{1,2}}\.\s*\d+\s*\(\s*{_PAIR_PDF}\s*\)",
+    re.IGNORECASE,
+)
+_COMMA_MORE = re.compile(
+    r"(?P<head>(?:pdf\s+)?pp\.\s*\d+(?:\s*[-\u2013]\s*\d+)?)"
+    r"(?P<tail>(?:\s*,\s*(?:and\s+)?\d+(?:\s*[-\u2013]\s*\d+)?(?!\d|\.\d|\s*(?:min\b|:)))+)",
+    re.IGNORECASE,
+)
 
-    Only the house style counts: ``pdf pp. X-Y``, ``PDF p. X``,
-    ``slides X-Y`` and ``pp. X and Y``. Parenthesised printed-page notes
-    (``(printed p. 127)``) are stripped first — printed numbers disagree
-    with PDF numbers by a per-book offset and must never become slice
-    pages. Video timestamps (``03:25-04:55``) carry no keyword and never
-    match. Returns ``[]`` when the locator names no pages.
-    """
-    if not isinstance(locator, str):
-        return []
+
+def _base_parse_locator_page_ranges(locator: str) -> list[tuple[int, int]]:
     text = _PRINTED_PAREN.sub("", locator)
     ranges: list[tuple[int, tuple[int, int]]] = []
     consumed: list[tuple[int, int]] = []
@@ -423,6 +424,39 @@ def parse_locator_page_ranges(locator: str) -> list[tuple[int, int]]:
             if page >= 1:
                 ranges.append((match.start(), (page, page)))
     return list(dict.fromkeys(value for _, value in sorted(ranges, key=lambda row: row[0])))
+
+
+def parse_locator_page_ranges(locator: str) -> list[tuple[int, int]]:
+    """Explicit PDF page ranges named by an authored locator, in order.
+
+    Recognises ``pdf pp. X-Y``, ``PDF p. X``, ``slides X-Y``, ``pp. X and Y``,
+    paired printed ranges ``printed p. a (PDF p. X)–printed p. b (PDF p. Y)``,
+    and comma-separated continuations ``pp. 3-5, 9, 12-14``.
+    """
+    if not isinstance(locator, str):
+        return []
+    whole: list[tuple[int, int]] = []
+    for match in _PRINTED_PAIR.finditer(locator):
+        a, b = int(match.group(1)), int(match.group(2))
+        if 1 <= a <= b:
+            whole.append((a, b))
+    rest = _PRINTED_PAIR.sub(lambda m: " " * len(m.group(0)), locator)
+    extra: list[tuple[int, int]] = []
+    rest_no_print = _PRINTED_PAREN.sub(lambda m: " " * len(m.group(0)), rest)
+    for match in _COMMA_MORE.finditer(rest_no_print):
+        for token in re.finditer(r"(\d+)(?:\s*[-\u2013]\s*(\d+))?", match.group("tail")):
+            a = int(token.group(1))
+            b = int(token.group(2) or a)
+            if 1 <= a <= b:
+                extra.append((a, b))
+    base = _base_parse_locator_page_ranges(rest)
+    if not (whole or extra):
+        return base
+    rows = whole + [
+        value for value in base + extra
+        if not any(a <= value[0] and value[1] <= b for a, b in whole)
+    ]
+    return list(dict.fromkeys(rows))
 
 
 _EXPLICIT_LEAD_PREFIX = re.compile(

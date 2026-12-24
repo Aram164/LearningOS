@@ -309,7 +309,7 @@ def test_protocol_lists_only_material_span_and_runs_real_capability(
         assert schema["type"] == "object"
         assert schema["additionalProperties"] is False
         assert set(schema["properties"]) == {
-            "material", "unit", "route", "pages", "file_sha256", "compact",
+            "material", "unit", "route", "pages", "file_sha256", "place", "compact",
         }
 
         input_stream.send({
@@ -1617,3 +1617,39 @@ def test_registered_evidence_contract_binds_states_and_forbids_diagnostics():
     ):
         with pytest.raises(ContractValidationError):
             check(bad)
+
+
+def test_place_argument_schema_argv_and_conflicting_forms():
+    from learning_os.adapters.research_executor import (
+        RequestRefused,
+        material_span_argv,
+        parse_material_span_request,
+    )
+    from learning_os.adapters.research_tool_server import TOOL_INPUT_SCHEMA
+
+    assert "place" in TOOL_INPUT_SCHEMA["properties"]
+
+    req_handle = parse_material_span_request({"place": "0123456789ab:14"})
+    assert material_span_argv(
+        Path("/venv/python"), Path("/repo/tools/los.py"), Path("/data"), req_handle
+    ) == [
+        "/venv/python", "-I", "-B", "/repo/tools/los.py", "--root", "/data",
+        "material-span", "0123456789ab:14", "--extract", "--compact",
+    ]
+
+    req_route = parse_material_span_request({"place": "route-abc123", "pages": "pdf p. 3"})
+    assert material_span_argv(
+        Path("/venv/python"), Path("/repo/tools/los.py"), Path("/data"), req_route
+    ) == [
+        "/venv/python", "-I", "-B", "/repo/tools/los.py", "--root", "/data",
+        "material-span", "route-abc123", "--extract", "--pages", "pdf p. 3", "--compact",
+    ]
+
+    for bad in (
+        {"place": "not-valid"},
+        {"place": "0123456789ab:5-2"},
+        {"place": "0123456789ab:3", "material": "a.pdf"},
+        {"place": "0123456789ab:3", "pages": "pdf p. 3"},
+    ):
+        with pytest.raises(RequestRefused):
+            parse_material_span_request(bad)

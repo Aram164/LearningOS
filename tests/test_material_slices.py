@@ -1905,3 +1905,141 @@ def test_continuation_tamper_and_interrupted_publication_are_refused(
     with pytest.raises(DeliveryValidationError, match="continuation|unrecorded"):
         app.import_delivery(src)
 
+
+@pytest.mark.parametrize(
+    ("locator", "expected"),
+    [
+        (
+            "unser skript.pdf Kapitel 1, printed p. 1 (PDF p. 11)–printed p. 6 (PDF p. 16); "
+            "§1.1 printed p. 2 (PDF p. 12)",
+            [(11, 16)],
+        ),
+        ("Ch 2, PDF pp. 54-58; Ch 3, pp. 101-103,120-122,128-132", [(54, 58), (101, 103), (120, 122), (128, 132)]),
+        ("Fluent Python 2e, PDF pp. 194-198, 203-205, 887-889, 414-416, 418", [(194, 198), (203, 205), (887, 889), (414, 416), (418, 418)]),
+        ("Leuphana.pdf, PDF pp. 6-7,9-10, Aufgaben 1.3.1-1.3.2", [(6, 7), (9, 10)]),
+    ],
+)
+def test_locator_page_ranges_supports_printed_pairs_and_comma_lists(locator, expected):
+    assert parse_locator_page_ranges(locator) == expected
+
+
+@pytest.mark.full_repo
+def test_real_repo_22_improved_routes_and_other_routes_unchanged(real_repo):
+    from learning_os.domain.material_refs import unit_routes
+
+    expected_22 = {
+        "route-an-ch01-analysisskript": [(11, 16)],
+        "route-an-ch02-analysisskript": [(17, 50)],
+        "route-an-ch03-analysisskript": [(51, 89)],
+        "route-an-ch04-analysisskript": [(90, 107)],
+        "route-an-ch05-analysisskript": [(108, 146)],
+        "route-an-ch06-analysisskript": [(147, 200)],
+        "route-an-ch07-analysisskript": [(201, 235)],
+        "route-8de21f881a829cb3dec1d55d": [(54, 58), (101, 103), (120, 122), (128, 132)],
+        "route-fa2f72cfc8de281124afb34d": [(83, 89), (101, 106), (111, 112)],
+        "route-64aa48498fe151c8b1c69305": [(4, 7), (12, 17)],
+        "route-sad-l06-covariance": [(1, 4), (9, 9)],
+        "route-e5bf24802d93851f78b83c03": [(6, 7), (9, 10)],
+        "route-python-classes-inheritance-fp-1": [(394, 399), (412, 414), (419, 420), (518, 529), (540, 543)],
+        "route-python-dataclasses-properties-fp-1": [(194, 198), (203, 205), (209, 216), (220, 221), (887, 889), (414, 416), (418, 418)],
+        "route-python-decorators-registration-fp-1": [(334, 338), (347, 350), (359, 362)],
+        "route-python-everyday-data-fp-1": [(55, 67), (77, 80), (86, 88), (108, 110), (113, 124), (131, 140)],
+        "route-python-functions-scope-fp-1": [(262, 279), (338, 340), (342, 343), (345, 347)],
+        "route-python-interfaces-dispatch-fp-1": [(462, 470), (472, 488), (496, 506), (354, 358)],
+        "route-python-iterators-with-fp-1": [(624, 645), (649, 660), (662, 668), (688, 698)],
+        "route-python-names-mutation-fp-1": [(232, 248), (80, 85)],
+        "route-python-special-methods-fp-1": [(33, 46), (404, 407), (900, 902)],
+        "route-python-type-hints-fp-1": [(284, 326), (571, 574)],
+    }
+    by_id: dict[str, str] = {}
+    for uid, u in real_repo.units.items():
+        sm = real_repo.module_source_maps.get(u.module_id)
+        if not sm:
+            continue
+        for route in unit_routes(sm, u.module_id, uid):
+            by_id[route["id"]] = route.get("locator") or ""
+    assert set(expected_22) <= set(by_id)
+    for rid, want in expected_22.items():
+        assert parse_locator_page_ranges(by_id[rid]) == want, rid
+
+
+def test_place_tool_call_matches_material_pages_evidence(mini_repo: Path):
+    import hashlib
+
+    import build_material_search_index as builder
+    import material_text
+    import materials_manifest
+    from scenario_fixtures import FIXED_DAY
+
+    from learning_os.adapters.obsidian_chat_evidence import ManagedReadCollector
+    from learning_os.adapters.research_executor import (
+        ResearchExecutor,
+        parse_material_span_request,
+        result_corresponds,
+    )
+    from learning_os.adapters.research_tool_server import (
+        render_evidence_v1,
+    )
+    from learning_os.domain.material_inventory import render_manifest
+
+    add_curriculum(mini_repo)
+    mat_root = mini_repo.parent / "materials"
+    rel = "source-demo-book/book.pdf"
+    pdf = mat_root / rel
+    write_minimal_pdf(pdf, ["Place handle evidence page one.", "Second page."])
+    sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+
+    manifest = materials_manifest.build(mat_root)
+    manifest["captured"] = FIXED_DAY
+    manifest_path = mini_repo / "records/materials-manifest.yaml"
+    manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+    assert material_text.main([
+        "--cache-dir", str(mini_repo / "generated/.text-cache"),
+        "--manifest", str(manifest_path),
+        "--materials-root", str(mat_root),
+    ]) == 0
+    builder.build_index_generation(mini_repo)
+
+    executor = ResearchExecutor(mini_repo)
+    by_material = executor.execute({"material": rel, "pages": "pdf p. 1"})
+    by_place = executor.execute({"place": f"{sha[:12]}:1"})
+    assert by_material.result is not None
+    assert by_place.result is not None
+    assert by_place.result["material"] == by_material.result["material"]
+    assert by_place.result["spans"] == by_material.result["spans"]
+
+    for args, outcome in (
+        ({"material": rel, "pages": "pdf p. 1"}, by_material),
+        ({"place": f"{sha[:12]}:1"}, by_place),
+    ):
+        assert result_corresponds(outcome.result, parse_material_span_request(args))
+        env, is_err = render_evidence_v1(outcome)
+        assert not is_err
+        collector = ManagedReadCollector()
+        collector.observe("turn.started", {})
+        collector.observe("item.started", {
+            "type": "mcp_tool_call",
+            "id": "call-1",
+            "server": "learningos_research",
+            "tool": "material_span",
+            "arguments": args,
+            "result": None,
+            "error": None,
+            "status": "in_progress",
+        })
+        collector.observe("item.completed", {
+            "type": "mcp_tool_call",
+            "id": "call-1",
+            "server": "learningos_research",
+            "tool": "material_span",
+            "arguments": args,
+            "status": "completed",
+            "error": None,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(env)}],
+                "structured_content": None,
+            },
+        })
+        snap = collector.snapshot()
+        assert snap.reliable
+        assert snap.pages == frozenset({(f"sha256:{sha}", 1)})

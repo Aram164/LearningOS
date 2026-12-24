@@ -57,7 +57,11 @@ MATERIAL_SPAN_COMPACT_SCHEMA = "material-span-compact.schema.json"
 MATERIAL_SPAN_SCHEMA = "material-span.schema.json"
 
 _DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
-_ALLOWED_FIELDS = frozenset({"material", "unit", "route", "pages", "file_sha256", "compact"})
+_PLACE_HANDLE_RE = re.compile(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?")
+_PLACE_ROUTE_RE = re.compile(r"^route-[a-z0-9]+(?:-[a-z0-9]+)*$")
+_ALLOWED_FIELDS = frozenset(
+    {"place", "material", "unit", "route", "pages", "file_sha256", "compact"}
+)
 _ENV_EXACT = frozenset({
     "PATH", "HOME", "LANG", "LANGUAGE", "TMPDIR", "USER", "LOGNAME", "SHELL", "TERM", "TZ",
 })
@@ -119,6 +123,7 @@ class RequestRefused(ValueError):
 class MaterialSpanRequest:
     """One validated ``material.span`` request, in either CLI form."""
 
+    place: str | None = None
     material: str | None = None
     unit: str | None = None
     route: str | None = None
@@ -127,7 +132,7 @@ class MaterialSpanRequest:
     compact: bool = True
 
     def as_dict(self) -> dict[str, object]:
-        return {
+        out: dict[str, object] = {
             "material": self.material,
             "unit": self.unit,
             "route": self.route,
@@ -135,6 +140,9 @@ class MaterialSpanRequest:
             "file_sha256": self.file_sha256,
             "compact": self.compact,
         }
+        if self.place is not None:
+            out["place"] = self.place
+        return out
 
 
 def _string_field(payload: Mapping[str, object], name: str, *, limit: int) -> str | None:
@@ -166,6 +174,7 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
     if unknown:
         raise RequestRefused(str(unknown[0]), "unknown_field")
     known = cast("dict[str, object]", payload)
+    place = _string_field(known, "place", limit=256)
     material = _string_field(known, "material", limit=1024)
     unit = _string_field(known, "unit", limit=256)
     route = _string_field(known, "route", limit=256)
@@ -176,7 +185,19 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
         raise RequestRefused("compact", "not_a_boolean")
     if digest is not None and _DIGEST_RE.fullmatch(digest) is None:
         raise RequestRefused("file_sha256", "invalid_digest")
-    if material is not None:
+    if place is not None:
+        if material is not None or unit is not None or route is not None:
+            raise RequestRefused("place", "conflicting_form")
+        handle_m = _PLACE_HANDLE_RE.fullmatch(place)
+        if handle_m is not None:
+            if pages is not None:
+                raise RequestRefused("pages", "conflicting_form")
+            a, b = int(handle_m.group(2)), int(handle_m.group(3) or handle_m.group(2))
+            if not 1 <= a <= b:
+                raise RequestRefused("place", "invalid_format")
+        elif _PLACE_ROUTE_RE.fullmatch(place) is None:
+            raise RequestRefused("place", "invalid_format")
+    elif material is not None:
         if unit is not None or route is not None:
             raise RequestRefused("material", "conflicting_form")
         if pages is None:
@@ -188,6 +209,7 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
         if route is None:
             raise RequestRefused("route", "required")
     return MaterialSpanRequest(
+        place=place,
         material=material,
         unit=unit,
         route=route,
@@ -211,7 +233,11 @@ def material_span_argv(
         str(python), "-I", "-B", str(los_script),
         "--root", str(data_root), "material-span",
     ]
-    if request.material is not None:
+    if request.place is not None:
+        argv.extend((request.place, "--extract"))
+        if request.pages is not None:
+            argv.extend(("--pages", request.pages))
+    elif request.material is not None:
         argv.extend(("--material", request.material, "--extract"))
         if request.pages is not None:
             argv.extend(("--pages", request.pages))
@@ -350,7 +376,30 @@ def result_corresponds(result: dict[str, object], request: MaterialSpanRequest) 
     carries, so it asks the same questions the executor asked before replying.
     It does not establish delivery: clipped and unreadable pages still pass.
     """
-    if (result.get("material"), result.get("unit_id"), result.get("route_id")) != (
+    place_handle_prefix: str | None = None
+    place_ranges: list[tuple[int, int]] = []
+    if request.place is not None:
+        handle_m = _PLACE_HANDLE_RE.fullmatch(request.place)
+        if handle_m is not None:
+            if (
+                result.get("material") is None
+                or result.get("unit_id") is not None
+                or result.get("route_id") is not None
+            ):
+                return False
+            place_handle_prefix = handle_m.group(1)
+            a, b = int(handle_m.group(2)), int(handle_m.group(3) or handle_m.group(2))
+            if not 1 <= a <= b:
+                return False
+            place_ranges = [(a, b)]
+        else:
+            if (
+                result.get("material") is not None
+                or not result.get("unit_id")
+                or result.get("route_id") != request.place
+            ):
+                return False
+    elif (result.get("material"), result.get("unit_id"), result.get("route_id")) != (
         request.material,
         request.unit,
         request.route,
@@ -359,9 +408,13 @@ def result_corresponds(result: dict[str, object], request: MaterialSpanRequest) 
     spans = result.get("spans")
     if not isinstance(spans, list):
         return False
-    if (request.material or request.file_sha256) and len(spans) != 1:
+    if (request.material or request.file_sha256 or place_handle_prefix) and len(spans) != 1:
         return False
-    ranges = parse_explicit_page_ranges(request.pages.strip()) if request.pages else []
+    ranges = (
+        place_ranges
+        if place_ranges
+        else (parse_explicit_page_ranges(request.pages.strip()) if request.pages else [])
+    )
     if request.pages and not ranges:
         return False
     for span in spans:
@@ -369,6 +422,10 @@ def result_corresponds(result: dict[str, object], request: MaterialSpanRequest) 
             return False
         digest = span.get("file_sha256")
         if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
+            return False
+        if place_handle_prefix is not None and not digest.removeprefix("sha256:").startswith(
+            place_handle_prefix
+        ):
             return False
         if request.file_sha256 and digest != request.file_sha256:
             return False

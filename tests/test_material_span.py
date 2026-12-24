@@ -1793,4 +1793,207 @@ def test_study_span_refuses_mixed_undecoded_glyph_span_and_preserves_blank_page(
     assert len(store.entries(session=session)) == 1
 
 
+def test_readable_span_handles_routes_umlauts_thin_pages_and_pypdf_logger(
+    mini_repo: Path, caplog, monkeypatch,
+):
+    import hashlib
+    import logging
+    import os
+    import subprocess
+    import sys
 
+    import build_material_search_index as builder
+    import material_text
+    import materials_manifest
+    from repo_builders import LOS, _add_material_overview, write_yaml
+    from scenario_fixtures import FIXED_DAY
+
+    from learning_os.domain.material_inventory import render_manifest
+    from learning_os.store.materials.pdf_text import pdf_reader
+
+    add_curriculum(mini_repo)
+    _add_material_overview(mini_repo)
+    source_path = mini_repo / "sources/sources.yaml"
+    sources = yaml.safe_load(source_path.read_text(encoding="utf-8"))
+    sources["sources"][0]["title"] = "Analysis Book"
+    sources["sources"][0]["type"] = "book"
+    sources["sources"][0]["authors"] = ["Daniel Grieser"]
+    sources["sources"][0]["material"] = "material://source-demo-book"
+    write_yaml(source_path, sources)
+
+    mat_root = mini_repo.parent / "materials"
+    pdf_path = mat_root / "source-demo-book" / "lecture-01.pdf"
+    long_p1 = "First substantial page " + ("word " * 120)
+    umlaut_p2 = "Second substantial page discussing derivatives and proofs. " + ("Text " * 30)
+    thin_p3 = "p3"
+    long_p4 = "Dense page four " + ("alpha " * 1500)
+    long_p5 = "Dense page five " + ("beta " * 1500)
+    write_minimal_pdf(pdf_path, [long_p1, umlaut_p2, thin_p3, long_p4, long_p5])
+    sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+    prefix = sha[:12]
+
+    # Build minimal search index so FILE:PAGE lookup works cleanly.
+    manifest = materials_manifest.build(mat_root)
+    manifest["captured"] = FIXED_DAY
+    manifest_path = mini_repo / "records/materials-manifest.yaml"
+    manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+    assert material_text.main(
+        [
+            "--cache-dir", str(mini_repo / "generated/.text-cache"),
+            "--manifest", str(manifest_path),
+            "--materials-root", str(mat_root),
+        ]
+    ) == 0
+    builder.build_index_generation(mini_repo)
+
+    # 1. Single page by FILE:PAGE succeeds cleanly with 0 stderr; renderer fixes detached umlaut dots.
+    p2_text = run_los(mini_repo, "material-span", f"{prefix}:2", "--text")
+    assert p2_text.returncode == 0, p2_text.stderr
+    assert p2_text.stderr == ""
+    assert "Grieser, Analysis Book · pdf p. 2 of 5" in p2_text.stdout
+    assert f"material-span {prefix}:1 --text" in p2_text.stdout
+    assert f"material-span {prefix}:3 --text" in p2_text.stdout
+
+    from learning_os.app.study_replies import material_span_text
+
+    raw_umlaut_span = {
+        "reply": "text",
+        "route": None,
+        "url": None,
+        "spans": [
+            {
+                "title": "Analysis Skript",
+                "format": "pdf",
+                "file_sha256": f"sha256:{sha}",
+                "pages": [2],
+                "page_total": 5,
+                "pages_delivered": [2],
+                "pages_partially_delivered": [],
+                "pages_unreadable": [],
+                "excerpt": "--- PDF p.2 ---\nDas gilt f\u00a8ur jedes x und gro\u00dfe R\u00a8aume im Skript. " + ("word " * 20),
+                "excerpt_truncated": False,
+            }
+        ],
+    }
+    rendered_umlaut = material_span_text(raw_umlaut_span)
+    assert "für jedes" in rendered_umlaut
+    assert "Räume" in rendered_umlaut
+    assert "\u00a8" in raw_umlaut_span["spans"][0]["excerpt"]  # raw view stays untouched
+
+    p2_json = run_los(
+        mini_repo,
+        "material-span",
+        "--material",
+        "source-demo-book/lecture-01.pdf",
+        "--pages",
+        "pdf p. 2",
+        "--extract",
+        "--json",
+    )
+    assert p2_json.returncode == 0, p2_json.stderr
+    assert json.loads(p2_json.stdout)["spans"][0]["pages"] == [2]
+
+    # 2. Thin page warns about picture/scan.
+    p3_text = run_los(mini_repo, "material-span", f"{prefix}:3", "--text")
+    assert p3_text.returncode == 0, p3_text.stderr
+    assert "Almost no text on pdf p. 3: a picture or a scan." in p3_text.stdout
+
+    # 3. Handle range past 12,000 chars emits "Cut here. Go on:".
+    p45_text = run_los(mini_repo, "material-span", f"{prefix}:4-5", "--text")
+    assert p45_text.returncode == 0, p45_text.stderr
+    assert "Cut here. Go on:" in p45_text.stdout
+    assert len(p45_text.stdout) > 7000
+
+    # 4. Route ID alone includes header + What it adds + Where.
+    route_id = _route(mini_repo)
+    by_route = run_los(mini_repo, "material-span", route_id, "--text")
+    assert by_route.returncode == 0, by_route.stderr
+    assert f"Demo book — expected-value derivation · {route_id}" in by_route.stdout
+    assert "What it adds:" in by_route.stdout
+    assert "Where:" in by_route.stdout
+
+    # 5. Refusals: missing handle, out-of-range page, and unknown route ID.
+    bad_hex = run_los(mini_repo, "material-span", "ffffffffffff:3", "--text")
+    assert bad_hex.returncode == 2
+    assert bad_hex.stderr.strip() == (
+        "No file begins with ffffffffffff. The handles stand in the replies "
+        "of `material-search` and `inspect`."
+    )
+    bad_page = run_los(mini_repo, "material-span", f"{prefix}:900", "--text")
+    assert bad_page.returncode == 2
+    assert bad_page.stderr.strip() == (
+        "lecture-01.pdf has 5 pages; at most 20 at once. You asked for 900."
+    )
+    bad_route = run_los(mini_repo, "material-span", "route-missing", "--text")
+    assert bad_route.returncode == 2
+    assert "No place is called" in bad_route.stderr
+
+    # 6. Logger level on pypdf is silenced during reading and restored afterward.
+    pypdf_logger = logging.getLogger("pypdf")
+    pypdf_logger.setLevel(logging.WARNING)
+    pdf_reader(pdf_path.read_bytes())
+    assert pypdf_logger.level == logging.WARNING
+
+    # 7. Video/non-local route prints honest non-readable message.
+    smap_path = mini_repo / "curriculum/modules/module-demo/source-map.yaml"
+    smap = yaml.safe_load(smap_path.read_text(encoding="utf-8"))
+    smap["sources"][0]["unit_routes"].append(
+        {
+            "id": "route-video-demo",
+            "unit_id": "unit-demo-l01",
+            "title": "Demo video",
+            "format": "video",
+            "angle": "Visual walk.",
+            "covers": ["knowledge-demo-outcomes"],
+            "depth": "intuition",
+            "scope": "current",
+            "locator": "01:00-02:00",
+            "url": "https://example.invalid/video",
+        }
+    )
+    write_yaml(smap_path, smap)
+    vid = run_los(mini_repo, "material-span", "route-video-demo", "--text")
+    assert vid.returncode == 0, vid.stderr
+    assert "This cannot be read from here (video)." in vid.stdout
+
+    # 8. Purity check passes under LOS_ARCH_RENDER_CHECK=1.
+    pure = subprocess.run(
+        [
+            sys.executable, "-B", str(LOS), "--root", str(mini_repo),
+            "material-span", f"{prefix}:2", "--text",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LOS_ARCH_RENDER_CHECK": "1"},
+    )
+    assert pure.returncode == 0, pure.stderr
+
+
+@pytest.mark.full_repo
+def test_real_repo_readable_material_span_handles_and_refusals() -> None:
+    from conftest import REPO_ROOT
+
+    grieser = run_los(REPO_ROOT, "material-span", "dd5a0e82dbcd:229", "--text")
+    assert grieser.returncode == 0, grieser.stderr
+    assert grieser.stderr == ""
+    assert len(grieser.stdout.encode("utf-8")) < 3000
+    assert "Grieser" in grieser.stdout and "dd5a0e82dbcd:229" in grieser.stdout
+    assert "Link: obsidian://learningos-material?sha256=dd5a0e82dbcd" in grieser.stdout
+
+    script_p = run_los(REPO_ROOT, "material-span", "628dc0963ee5:133", "--text")
+    assert script_p.returncode == 0, script_p.stderr
+    assert "für jedes" in script_p.stdout
+
+    too_far = run_los(REPO_ROOT, "material-span", "dd5a0e82dbcd:900", "--text")
+    assert too_far.returncode == 2
+    assert (
+        too_far.stderr.strip()
+        == "grieser.pdf has 353 pages; at most 20 at once. You asked for 900."
+    )
+
+    missing = run_los(REPO_ROOT, "material-span", "ffffffffffff:3", "--text")
+    assert missing.returncode == 2
+    assert missing.stderr.strip() == (
+        "No file begins with ffffffffffff. The handles stand in the replies "
+        "of `material-search` and `inspect`."
+    )

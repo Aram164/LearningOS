@@ -66,7 +66,7 @@ TOOL_DESCRIPTION = (
     "result or an explicit failure is available; there is no session to poll and "
     "no shell command to write. Returns JSON: state completed with result "
     "(material-span-compact-v1 unless compact=false), or state failed/cancelled "
-    "with failure, reason and bounded diagnostics. Supply either material + pages, "
+    "with failure, reason and bounded diagnostics. Supply place, material + pages, "
     "or unit + route."
 )
 
@@ -78,7 +78,7 @@ EVIDENCE_V1_TOOL_DESCRIPTION = (
     "\"evidence-v1\": state completed carries exactly format, state and result "
     "(material-span-compact-v1 unless compact=false); state failed or cancelled "
     "carries exactly format, state, failure and reason (a bounded machine reason "
-    "string or null). Supply either material + pages, or unit + route."
+    "string or null). Supply place, material + pages, or unit + route."
 )
 
 TOOL_DESCRIPTIONS = {
@@ -89,6 +89,13 @@ TOOL_DESCRIPTIONS = {
 TOOL_INPUT_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {
+        "place": {
+            "type": "string",
+            "description": (
+                "Short page handle (FILE:PAGE or FILE:PAGE-PAGE from inspect/material-search) "
+                "or exact route ID, instead of material + pages or unit + route."
+            ),
+        },
         "material": {
             "type": "string",
             "description": (
@@ -159,10 +166,12 @@ _EVIDENCE_REASONS: dict[FailureKind, frozenset[str]] = {
     FailureKind.INVALID_REQUEST: frozenset({
         "request:not_an_object", "compact:not_a_boolean", "file_sha256:invalid_digest",
         "material:conflicting_form", "material:not_relative_materials_path",
-        "pages:required_with_material", "unit:required", "route:required",
+        "pages:required_with_material", "pages:conflicting_form",
+        "place:conflicting_form", "place:invalid_format",
+        "unit:required", "route:required",
     }) | frozenset(
         f"{field}:{reason}"
-        for field in ("material", "pages", "unit", "route", "file_sha256")
+        for field in ("place", "material", "pages", "unit", "route", "file_sha256")
         for reason in ("not_a_string", "empty_or_too_long", "control_character", "leading_dash")
     ),
     FailureKind.SPAWN_FAILED: frozenset({"oserror"}),

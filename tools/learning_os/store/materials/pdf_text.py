@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -12,6 +15,18 @@ if TYPE_CHECKING:
     from pypdf import PdfReader
 
 CACHE_EXTRACTOR = "pdftotext+pypdf"
+
+
+@contextmanager
+def _quiet_pypdf() -> Iterator[None]:
+    """Suppress noisy ``pypdf`` warnings while reading malformed PDF objects."""
+    logger = logging.getLogger("pypdf")
+    prev_level = logger.level
+    logger.setLevel(logging.ERROR)
+    try:
+        yield
+    finally:
+        logger.setLevel(prev_level)
 
 
 def cache_page_path(cache_dir: Path, sha: str, page: int) -> Path:
@@ -60,8 +75,10 @@ def pdf_reader(content: bytes) -> PdfReader:
     except ImportError as exc:
         raise PDFTextError("pypdf is required: make setup") from exc
     try:
-        reader = PdfReader(io.BytesIO(content))
-        if reader.is_encrypted:
+        with _quiet_pypdf():
+            reader = PdfReader(io.BytesIO(content))
+            encrypted = reader.is_encrypted
+        if encrypted:
             raise PDFTextError("encrypted PDF requires an explicitly readable material")
         return reader
     except PDFTextError:
@@ -74,7 +91,8 @@ def pdf_page_text(reader: PdfReader, page: int) -> str:
     try:
         if type(page) is not int or not 1 <= page <= len(reader.pages):
             raise PDFTextError(f"PDF page {page} is outside this {len(reader.pages)}-page file")
-        text = reader.pages[page - 1].extract_text()
+        with _quiet_pypdf():
+            text = reader.pages[page - 1].extract_text()
     except PDFTextError:
         raise
     except Exception as exc:
