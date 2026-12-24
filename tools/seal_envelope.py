@@ -75,6 +75,11 @@ REQUEST_ID_MAX = 128
 REVIEW_REQUIRED_CAPABILITIES = REVIEWED_SEALING_CAPABILITIES
 
 
+def _every_reason(refusal: WriteRefused) -> str:
+    """The refusal with each reason the command itself prints, so nobody has to run it a second way."""
+    return "\n".join([f"{refusal}; fix the payload and seal again", *refusal.extra_stderr])
+
+
 def _fresh_request_id(key: str) -> str:
     """Mint a new request id for this sealing run (WORKFLOWS §25c step 4).
 
@@ -344,8 +349,7 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
                 namespace = prepare_dispatch(
                     root, definitions[capability], envelope_stub, payload)
             except WriteRefused as exc:
-                raise ValueError(
-                    f"{exc}; fix the payload and seal again") from exc
+                raise ValueError(_every_reason(exc)) from exc
             properties = request_schema(root, capability).get(
                 "properties", {})
             req = {name: value for name, value in vars(namespace).items()
@@ -353,8 +357,7 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
             try:
                 res = operation.handler(ctx, req)
             except WriteRefused as exc:
-                raise ValueError(
-                    f"{exc}; fix the payload and seal again") from exc
+                raise ValueError(_every_reason(exc)) from exc
             if res.proposal is None:
                 if check_out:
                     raise ValueError(

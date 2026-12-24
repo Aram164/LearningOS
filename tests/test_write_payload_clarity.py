@@ -358,6 +358,22 @@ def test_route_patch_suggests_the_units_route_ids(mini_repo):
     assert rid in result.stderr
 
 
+def test_seal_names_every_reason_the_command_names(mini_repo, tmp_path):
+    """A new page of a place that claims to cover something needs a quote; both ways in say so."""
+    repo, rid, smid = material_fixture(mini_repo)
+    unit_id = repo.study_maps[smid].unit_id
+    changes = {"locator": "Another chapter, pdf p. 3"}
+    said = run_los(mini_repo, "route-patch", unit_id, rid, "--changes", json.dumps(changes), "--check")
+    sealed = _seal(mini_repo, tmp_path / "sealed.json", capability="route.patch",
+                   payload={"unit_id": unit_id, "route_id": rid, "changes": changes},
+                   key="clarity-seal-reasons-001")
+    assert (said.returncode, sealed.returncode) == (1, 2), said.stdout + said.stderr + sealed.stderr
+    reasons = [line for line in said.stderr.splitlines() if line.startswith("- ")]
+    assert reasons
+    for reason in reasons:
+        assert reason in sealed.stderr
+
+
 def test_seal_with_a_bad_stage_id_says_fix_the_payload(mini_repo, tmp_path):
     add_curriculum(mini_repo)
     sealed = _seal(mini_repo, tmp_path / "sealed.json",
