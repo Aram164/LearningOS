@@ -129,6 +129,7 @@ untriggered:
   - {site: material.study-span.read-failed, reason: os-error-only}
   - {site: material.study-span.store-unavailable, reason: os-error-only}
   - {site: material.study-span.not-pdf, reason: fixture-inexpressible}
+  - {site: material.study-span.bad-material, reason: fixture-inexpressible}
   - {site: material.study-span.overdue, reason: fixture-inexpressible}
   - {site: material.study-span.adoptable, reason: fixture-inexpressible}
   - {site: material.study-span.undecoded-glyph, reason: fixture-inexpressible}

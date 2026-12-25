@@ -3793,6 +3793,201 @@ def _prove_search_observations_changed(mini_repo: Path, tmp_path: Path,
                       "class": "ObservationsChanged", "exit_code": None}]
 
 
+def _a9_add_non_pdf_material(root: Path) -> str:
+    """Add a manifest-only non-PDF entry below materials; return its handle."""
+    import hashlib
+
+    import yaml
+
+    rel = "source-demo-book/a9-not-a-pdf.pdf"
+    data = b"a9 proof: this is not a PDF\n"
+    (root.parent / "materials" / rel).write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    manifest_path = root / "records/materials-manifest.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"][rel] = {"size": len(data), "sha256": digest}
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False),
+                             encoding="utf-8")
+    return digest[:12]
+
+
+def _prove_span_bad_material(mini_repo: Path, tmp_path: Path,
+                             monkeypatch) -> None:
+    """A manifest handle to a non-PDF refuses (fixture-inexpressible)."""
+    ctx = _a9_world("material.span", "span", tmp_path)
+    prefix = _a9_add_non_pdf_material(ctx.root)
+    outcome, lines = _a9_run_cli(
+        ctx.root, "material.span",
+        ["material-span", f"{prefix}:1", "--extract"],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "material.span", "kind": "failure",
+                      "site": "material.span.bad-material",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
+def _prove_study_bad_material(mini_repo: Path, tmp_path: Path,
+                              monkeypatch) -> None:
+    """A manifest handle to a non-PDF refuses the study read (fixture-inexpressible)."""
+    ctx = _a9_world("material.study-span", "study-read", tmp_path)
+    prefix = _a9_add_non_pdf_material(ctx.root)
+    outcome, lines = _a9_run_cli(
+        ctx.root, "material.study-span",
+        ["material-study-span", f"{prefix}:1", "--extract",
+         "--session", _STUDY_S1],
+        tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == _study_line("material.study-span", "bad-material")
+
+
+def _manifest_sync_record(*, changed: bool) -> dict:
+    """The sync-manifest record, optionally with a changed book digest."""
+    import copy
+
+    import scenario_harness as harness
+
+    doc = harness.load_case_file(CASES_DIR / "materials.manifest.sync.yaml")
+    bare = next(c for c in doc["cases"] if c["id"] == "sync-manifest")
+    record = copy.deepcopy(bare["request"]["record"])
+    if changed:
+        record["files"]["source-demo-book/book.pdf"]["sha256"] = "a" * 64
+    return record
+
+
+def _manifest_sync_world(tmp_path: Path, *, changed: bool,
+                         checked_words: bool = False) -> tuple[Path, dict]:
+    """A manifest-sync world, with a stored checked-words footer if asked."""
+    ctx = _a9_world("materials.manifest.sync", "sync-manifest", tmp_path)
+    root = ctx.root
+    if checked_words:
+        note = root / "knowledge/notes/mathematics/note-demo-analysis.md"
+        note.write_text(
+            note.read_text(encoding="utf-8")
+            + "\n- **Checked:** the pages exist and have text, 24 Dec 2026, "
+              'file version abc123, words "Fixture book for source-demo-book"\n',
+            encoding="utf-8",
+        )
+    return root, _manifest_sync_record(changed=changed)
+
+
+def _prove_manifest_sync_material_missing(mini_repo: Path, tmp_path: Path,
+                                          monkeypatch) -> None:
+    """A replaced file missing from disk refuses relocation (fixture-inexpressible)."""
+    root, record = _manifest_sync_world(
+        tmp_path, changed=True, checked_words=True)
+    (root.parent / "materials/source-demo-book/book.pdf").unlink()
+    outcome, lines = _a9_run_gateway(
+        root, "materials.manifest.sync", {"record": record},
+        ["file:records/materials-manifest.yaml"],
+        "a9-proof-manifest-material-missing", tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "materials.manifest.sync",
+                      "kind": "failure",
+                      "site": "materials.manifest.sync.material-missing",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
+def _prove_manifest_sync_pdftotext(mini_repo: Path, tmp_path: Path,
+                                   monkeypatch) -> None:
+    """An unreadable replacement file refuses pdftotext relocation (fixture-inexpressible)."""
+    root, record = _manifest_sync_world(
+        tmp_path, changed=True, checked_words=True)
+    (root.parent / "materials/source-demo-book/book.pdf").write_bytes(
+        b"a9 proof: not a PDF\n")
+    outcome, lines = _a9_run_gateway(
+        root, "materials.manifest.sync", {"record": record},
+        ["file:records/materials-manifest.yaml"],
+        "a9-proof-manifest-pdftotext", tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "materials.manifest.sync",
+                      "kind": "failure",
+                      "site": "materials.manifest.sync.pdftotext",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
+def _prove_manifest_sync_bad_existing(mini_repo: Path, tmp_path: Path,
+                                      monkeypatch) -> None:
+    """A stored manifest with invalid earlier data refuses (fixture-inexpressible)."""
+    import yaml
+
+    root, record = _manifest_sync_world(tmp_path, changed=False)
+    manifest_path = root / "records/materials-manifest.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"]["source-demo-book/book.pdf"]["earlier"] = "not-a-list"
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False),
+                             encoding="utf-8")
+    outcome, lines = _a9_run_gateway(
+        root, "materials.manifest.sync", {"record": record},
+        ["file:records/materials-manifest.yaml"],
+        "a9-proof-manifest-bad-existing", tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "materials.manifest.sync",
+                      "kind": "failure",
+                      "site": "materials.manifest.sync.bad-existing",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
+def _prove_manifest_sync_file_changed(mini_repo: Path, tmp_path: Path,
+                                      monkeypatch) -> None:
+    """A record digest that disagrees with disk refuses (fixture-inexpressible)."""
+    root, record = _manifest_sync_world(
+        tmp_path, changed=True, checked_words=True)
+    outcome, lines = _a9_run_gateway(
+        root, "materials.manifest.sync", {"record": record},
+        ["file:records/materials-manifest.yaml"],
+        "a9-proof-manifest-file-changed", tmp_path, monkeypatch)
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "materials.manifest.sync",
+                      "kind": "failure",
+                      "site": "materials.manifest.sync.file-changed",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
+def _prove_study_save_material_boundary(mini_repo: Path, tmp_path: Path,
+                                        monkeypatch) -> None:
+    """A manifest path escaping the materials root refuses (fixture-inexpressible)."""
+    import copy
+    import hashlib
+
+    import scenario_harness as harness
+    import yaml
+
+    ctx = _a9_world("study.save", "keep-explanation", tmp_path)
+    root = ctx.root
+    book = root.parent / "materials/source-demo-book/book.pdf"
+    outside = root.parent / "outside-a9-proof.pdf"
+    outside.write_bytes(book.read_bytes())
+    digest = hashlib.sha256(book.read_bytes()).hexdigest()
+    manifest_path = root / "records/materials-manifest.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"]["../outside-a9-proof.pdf"] = {
+        "size": book.stat().st_size, "sha256": digest,
+    }
+    manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False),
+                             encoding="utf-8")
+    doc = harness.load_case_file(CASES_DIR / "study.save.yaml")
+    bare = next(c for c in doc["cases"] if c["id"] == "keep-explanation")
+    payload = copy.deepcopy(bare["request"])
+    payload["items"][0]["pages"] = [f"{digest[:12]}:1"]
+    outcome, lines = _a9_run_gateway(
+        root, "study.save", payload,
+        ["study-request:scenario-study.save-keep-explanation-s0",
+         "note-expected-value-why-expectation-sums"],
+        "a9-proof-study-save-material-boundary", tmp_path, monkeypatch,
+        channel="codex")
+    assert outcome.ok is False
+    assert outcome.exit_code == 2
+    assert lines == [{"operation": "study.save", "kind": "failure",
+                      "site": "study.save.material-boundary",
+                      "class": "WriteRefused", "exit_code": 2}]
+
+
 _PROOF_FNS.update({
     "material.study-span.overdue": _prove_study_overdue,
     "material.study-span.adoptable": _prove_study_adoptable,
@@ -3801,6 +3996,13 @@ _PROOF_FNS.update({
     "material.study-span.undecoded-glyph": _prove_study_undecoded_glyph,
     "material.study-span.read-failed": _prove_study_read_failed,
     "material.study-span.placement-source-mismatch": _prove_study_placement_source_mismatch,
+    "material.study-span.bad-material": _prove_study_bad_material,
+    "material.span.bad-material": _prove_span_bad_material,
+    "materials.manifest.sync.material-missing": _prove_manifest_sync_material_missing,
+    "materials.manifest.sync.pdftotext": _prove_manifest_sync_pdftotext,
+    "materials.manifest.sync.bad-existing": _prove_manifest_sync_bad_existing,
+    "materials.manifest.sync.file-changed": _prove_manifest_sync_file_changed,
+    "study.save.material-boundary": _prove_study_save_material_boundary,
     "material.card.settle.store-unavailable": _prove_settle_store_unavailable,
     "material.card.settle.adopted-unread": _prove_settle_adopted_unread,
     "material.card.read.store-unavailable": _prove_card_read_store_unavailable,

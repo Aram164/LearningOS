@@ -27,4 +27,5 @@ cases:
     transport: cli
     argv: [study-save, --items, "[]"]
     expect: {site: study.save.bad-items}
-untriggered: []
+untriggered:
+  - {site: study.save.material-boundary, reason: fixture-inexpressible}
