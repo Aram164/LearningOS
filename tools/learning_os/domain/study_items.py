@@ -60,8 +60,9 @@ LIMITS: dict[str, int] = {
 #: The public form description the provider reads.  Kept beside the field
 #: table so a new field has to be reflected in the provider-facing text too.
 SAVE_FORM_DESCRIPTION = (
-    'Look first: run inspect "TOPIC", related "TOPIC" (compare, bridge and '
-    "evidence candidates with real note excerpts) and search \"words\" --type "
+    'Look first: run inspect "TOPIC", related "TOPIC" --text "the new '
+    'explanation" (its compare rows are the notes closest to that text, with '
+    "the passage) and search \"words\" --type "
     "note --content; compare meaning, assumptions, angle and what each adds; "
     "if one gives him the same, save nothing and name it. Save beside it only "
     "what it lacks. 1 to 8 items: explanation {type, about, also, kind, title, "

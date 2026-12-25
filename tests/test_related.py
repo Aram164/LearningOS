@@ -421,3 +421,8 @@ def test_the_closest_passage_is_found_and_shown_with_its_heading(mini_repo):
     assert str(rows[0]["excerpt"]).startswith("A lottery ticket pays seldom")
     assert len(str(rows[0]["excerpt"])) <= 1800
     assert closest_passage(repo, "zebra quokka narwhal") is None
+    # The same through the command an agent runs.
+    cli = run_los(mini_repo, "related", "concept-expected-value", "--text", text)
+    assert cli.returncode == 0, cli.stderr
+    shown = json.loads(cli.stdout)["retention"]["compare"][0]
+    assert (shown["id"], shown["section"]) == ("note-long", "Long note > Lottery tickets")
