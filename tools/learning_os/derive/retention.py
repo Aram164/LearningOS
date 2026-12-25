@@ -131,7 +131,7 @@ def _scored_pieces(
     # Sorted, so that the same words always add up in the same order.
     rare = {
         word: math.log(1 + (len(pieces) - holders[word] + 0.5) / (holders[word] + 0.5))
-        for word in sorted(set(_words(text))) if holders[word]
+        for word in sorted(set(_words(text)))
     }
     return [
         (sum(
@@ -181,12 +181,6 @@ def closest_passages(notes: Sequence[Note], text: str, limit: int = 5) -> list[d
         }
         for rank, (_index, (value, piece)) in enumerate(ranked) if value > 0
     ]
-
-
-def closest_passage(repo: Repo, text: str) -> dict[str, str] | None:
-    """The one closest passage, named for the answer to a check."""
-    found = closest_passages(comparable_notes(repo), text, 1)
-    return {key: found[0][key] for key in ("id", "title", "section")} if found else None
 
 
 def _terms(text: str) -> set[str]:

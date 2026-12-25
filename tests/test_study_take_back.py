@@ -235,6 +235,7 @@ def test_rejection_blocks_pair_pages_and_exercise_and_takeback_can_return(
     # Only taken back (not rejected) can be kept again.
     again = _explanation_item(
         prefix, about="Variance", also=[], title="A variance note",
+        compared=[{"with": "note-demo", "says": "unrelated"}],
     )
     _save(root, {"run": "run-20261224-55555555", "items": [again]}, "again-save", tmp_path)
     code, out, err = _takeback(
@@ -579,3 +580,20 @@ def test_his_guess_takes_no_page_from_an_agent(mini_repo: Path, tmp_path: Path) 
     )
     assert code != 0 and "exists already" in err, out + err
     assert _connection(root) == guess
+
+
+def test_a_side_taken_back_ends_the_disagreement(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    first = _save(root, {"items": [_explanation_item(prefix)]}, "one-side", tmp_path)["created_ids"][0]
+    _save(root, {"items": [_explanation_item(
+        prefix, title="The other side", about="Variance", also=[],
+        compared=[{"with": first, "says": "other convention", "why": "There n divides."}],
+    )]}, "other-side", tmp_path)
+
+    def shown() -> str:
+        return run_los(root, "inspect", "Variance", "--text").stdout
+
+    assert "Disagree:" in shown()
+    code, out, err = _takeback(root, {"ids": [first]}, "one-side-back", tmp_path)
+    assert code == 0, out + err
+    assert "The other side" in shown() and "Disagree:" not in shown()

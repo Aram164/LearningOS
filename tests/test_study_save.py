@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from repo_builders import write_minimal_pdf
+from repo_builders import run_los, write_minimal_pdf
 
 from learning_os.adapters import study_ingress
 from learning_os.domain.material_inventory import (
@@ -300,6 +300,7 @@ def _explanation_item(prefix: str, **overrides: object) -> dict:
         "needs": "the definition of expectation.",
         "leaves_out": "the proof for infinite support.",
         "text": "A short explanation in our own words.",
+        "other_language": "Zwei Wege addieren sich, weil jeder Ausgang mitzählt.",
         "pages": [f"{prefix}:1"],
         "also_used": [f"{prefix}:2"],
     }
@@ -420,30 +421,6 @@ def test_study_save_quote_length_is_free_above_three_words(mini_repo: Path, tmp_
     )["relations"]
     kept = next(row for row in rows if row.get("context") == "variance uses the mean")
     assert kept["evidence"][0]["quote"] == whole
-
-
-def test_study_save_check_names_the_closest_kept_passage(mini_repo: Path, tmp_path: Path) -> None:
-    """The dry run names the same explanation under another title; it never blocks."""
-    root, _sha, prefix = _study_repo(mini_repo)
-    text = "A lottery ticket pays seldom, so its long-run average payoff stays below its price."
-    code, out, err = _seal_and_submit(
-        root, {"items": [_explanation_item(prefix, title="Lottery average", text=text)]},
-        "closest-first", tmp_path=tmp_path,
-    )
-    assert code == 0, out + err
-    first = json.loads(out)["result"]["notes"][0]
-    assert "closest_kept" not in first
-    again = {"items": [_explanation_item(
-        prefix, title="What a ticket is worth", text=text, pages=[f"{prefix}:3"],
-    )]}
-    code, out, err = _seal_and_submit(root, again, "closest-second", tmp_path=tmp_path)
-    assert code == 0, out + err
-    record = json.loads((tmp_path / "closest-second-record.json").read_text(encoding="utf-8"))
-    assert record["ok"] is True
-    assert record["closest_kept"] == [{
-        "for": "note-expected-value-what-a-ticket-is-worth",
-        "id": first["id"], "title": "Lottery average", "section": "Lottery average",
-    }]
 
 
 def test_study_save_quote_not_on_page_refuses_explanation_in_same_save(
@@ -687,10 +664,71 @@ def test_study_save_lecture_point_when_no_topic_fits(mini_repo: Path, tmp_path: 
     assert "concepts" not in meta
 
 
+def test_study_save_asks_how_a_text_stands_to_what_he_has(mini_repo: Path, tmp_path: Path) -> None:
+    """Nothing is kept twice, and a disagreement stays with both sides and its reason."""
+    from learning_os.domain import note_form
+
+    root, _sha, prefix = _study_repo(mini_repo)
+
+    def save(key: str, **changes: object) -> tuple[int, str, str]:
+        item = _explanation_item(prefix, **changes)
+        return _seal_and_submit(root, {"items": [item]}, key, tmp_path=tmp_path)
+
+    code, out, err = save("study-first", text="Dividing the squared deviations by n gives a biased variance.")
+    assert code == 0, out + err
+    kept = json.loads(out)["result"]["created_ids"][0]
+
+    closer = {
+        "title": "The variance with n minus one", "shows": "why dividing by n gives a biased variance.",
+        "text": "Dividing the squared deviations by n minus one removes the bias.", "also": [],
+        "about": "Variance",
+    }
+    code, _out, err = save("study-near", **closer)
+    assert code != 0 and "compared names none of the notes that come closest" in err and kept in err
+    code, _out, err = save("study-same", **closer, compared=[{"with": kept, "says": "same"}])
+    assert code != 0 and "Save nothing and name it" in err
+    code, _out, err = save("study-no-why", **closer, compared=[{"with": kept, "says": "other convention"}])
+    assert code != 0 and "say in one sentence why" in err
+
+    code, _out, err = save("study-one-language", **closer, other_language="Why dividing by n is biased.")
+    assert code != 0 and "in the same language as shows" in err
+
+    why = "There n divides, here n minus one."
+    older = next(root.rglob(f"{kept}.md"))
+    before = older.read_bytes()
+    code, out, err = save(
+        "study-disagrees", **closer, compared=[{"with": kept, "says": "other convention", "why": why}],
+    )
+    assert code == 0, out + err
+    assert older.read_bytes() == before
+    note = root / json.loads(out)["result"]["notes"][0]["path"]
+    body = note.read_text(encoding="utf-8").split("---\n", 2)[2].strip()
+    line = f"[Why two paths add]({kept}.md), other convention: {why}"
+    assert note_form.disagreements(body) == [line] and note_form.check(body) == []
+    # Seen from both sides: the second topic belongs only to the older explanation.
+    for topic in ("Variance", "Expected value"):
+        shown = run_los(root, "inspect", topic, "--text")
+        assert f"Why two paths add, other convention: {why}" in shown.stdout, shown.stderr
+
+    # A note may have many topics: the line shows only under the one its reason names.
+    code, out, err = save(
+        "study-named-topic", title="A page that is wrong", text="The printed number cannot be right.",
+        compared=[{"with": kept, "says": "unrelated"}, {
+            "with": f"{prefix}:2", "says": "mistake in a source", "why": "The variance there is negative.",
+        }],
+    )
+    assert code == 0, out + err
+    for topic, times in (("Variance", 1), ("Expected value", 0)):
+        assert run_los(root, "inspect", topic, "--text").stdout.count("The variance there is negative.") == times
+
+
 def test_study_save_two_titles_same_pages_keep_two_notes(mini_repo: Path, tmp_path: Path) -> None:
     root, _sha, prefix = _study_repo(mini_repo)
     first = _explanation_item(prefix, title="First explanation")
-    second = _explanation_item(prefix, title="Second explanation")
+    second = _explanation_item(
+        prefix, title="Second explanation",
+        compared=[{"with": "note-expected-value-first-explanation", "says": "adds"}],
+    )
     code, out, err = _seal_and_submit(root, {"items": [first]}, "two-a", tmp_path=tmp_path)
     assert code == 0, out + err
     code, out, err = _seal_and_submit(root, {"items": [second]}, "two-b", tmp_path=tmp_path)

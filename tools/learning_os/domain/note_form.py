@@ -1,5 +1,7 @@
 """The form of a note: four lines at the top, the sources at the end.
 
+Between "Leaves out" and "Made by" a note may say with what it disagrees, one line each.
+
 This is the one pure description of the note form in FILING 2.1. Renderers
 write headings, dates and links; checks name what to repair; ``lead`` returns
 the one sentence lists and replies show.
@@ -15,6 +17,7 @@ FOOT = ("Pages", "Also used", "Checked")
 LIMIT = {"Shows": 200, "Needs": 120, "Leaves out": 160}
 MONTH = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _HEAD_LINE_RE = re.compile(r"^- \*\*(Shows|Needs|Leaves out|Made by):\*\*", re.M)
+_DISAGREES_RE = re.compile(r"^- \*\*Disagrees:\*\*\s*(.+?)\s*$", re.M)
 _SHOWS_PREFIX_RE = re.compile(r"(this note|notes? on|über|an? (overview|introduction))", re.I)
 #: A quote counts as the author's own sentence only when it starts like one:
 #: no emoji, no bold label ("**Build note:**").
@@ -69,6 +72,7 @@ def render(head: Mapping[str, object], body: str, foot: Mapping[str, object]) ->
     shows = _text(head.get("shows"))
     needs = _text(head.get("needs"))
     leaves_out = _text(head.get("leaves_out"))
+    disagrees = head.get("disagrees")
     by = _text(head.get("by", "the agent"))
     date = _text(head.get("date"))
     lines = [
@@ -76,6 +80,7 @@ def render(head: Mapping[str, object], body: str, foot: Mapping[str, object]) ->
         f"- **Shows:** {shows}",
         f"- **Needs:** {needs}",
         f"- **Leaves out:** {leaves_out}",
+        *(f"- **Disagrees:** {line}" for line in (disagrees if isinstance(disagrees, list) else ())),
         f"- **Made by:** {by}, {day(date)}, from the pages named at the end.",
         "", body.strip(), "", "## Sources", "",
     ]
@@ -136,7 +141,7 @@ def check(body: str) -> list[str]:
     lines = [line.rstrip() for line in body.strip().split("\n")]
     if not lines or not lines[0].startswith("# "):
         return ["the note does not begin with its title"]
-    rest = [line for line in lines[1:] if line]
+    rest = [line for line in lines[1:] if line and not _DISAGREES_RE.match(line)]
     for index, name in enumerate(HEAD):
         match = re.match(r"- \*\*(.+?):\*\*\s*(.*)", rest[index]) if index < len(rest) else None
         if not match or match.group(1) != name:
@@ -174,7 +179,7 @@ def head_problems(body: str) -> list[str]:
     lines = [line.rstrip() for line in body.strip().split("\n")]
     if not lines or not lines[0].startswith("# "):
         return ["the note does not begin with its title"]
-    rest = [line for line in lines[1:] if line]
+    rest = [line for line in lines[1:] if line and not _DISAGREES_RE.match(line)]
     out: list[str] = []
     for index, name in enumerate(HEAD):
         match = re.match(r"- \*\*(.+?):\*\*\s*(.*)", rest[index]) if index < len(rest) else None
@@ -211,6 +216,11 @@ def lead(body: str) -> str | None:
         if joined and SENTENCE.match(joined) and len(joined) <= 400:
             return joined
     return None
+
+
+def disagreements(body: str) -> list[str]:
+    """What the note says it disagrees with: where, which kind, and why."""
+    return [str(found) for found in _DISAGREES_RE.findall(body)]
 
 
 def render_exercise(

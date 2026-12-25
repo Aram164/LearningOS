@@ -13,6 +13,7 @@ import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from learning_os.domain import note_form
 from learning_os.domain.curriculum.stages import stage_concepts, stage_node
 from learning_os.domain.material_refs import unit_routes
 from learning_os.domain.practice import (
@@ -52,6 +53,8 @@ WHO: dict[str, str] = {
 
 _PAGE_NUM_RE = re.compile(r"(?:pp?\.|slides?|pages?)\s*(\d+)", re.I)
 _PAGE_RANGE_RE = re.compile(r"(?:pp?\.|slides?|pages?)\s*(\d+)\s*[-–]\s*(\d+)", re.I)
+_MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LINKED_NOTE_RE = re.compile(r"\]\([^)]*?(note-[a-z0-9-]+)\.md\)")
 _PATH_PREFIX_RE = re.compile(r"^(?:[\w.\- ]+/)+")
 
 
@@ -591,6 +594,28 @@ def topic_view(
     exercises = [
         {"title": title, "labels": labels, "id": nid} for title, labels, nid in tasks_naming(s, cid)
     ]
+    disagreements: list[dict[str, str]] = []
+    for nid, note in ordered_notes:
+        if note.meta.get("state") == "deprecated":
+            continue
+        for line in note_form.disagreements(note.body or ""):
+            named = [s.repo.notes[other] for other in _LINKED_NOTE_RE.findall(line) if other in s.repo.notes]
+            if any(side.meta.get("state") == "deprecated" for side in named):
+                continue  # He took the other side back: nothing is left to disagree with.
+            # Shown from both sides, under the topics the reason names: a lecture note has twenty.
+            said = _MARKDOWN_LINK_RE.sub("", line)
+            for side in (note, *named):
+                topics = _str_list(side.meta.get("concepts"))
+                about = [
+                    topic for topic in topics
+                    if names_topic(s.index.patterns.get(topic, ()), said, taught=True)
+                ]
+                if cid in (about or topics[:1]):
+                    disagreements.append({
+                        "id": nid, "title": str(note.meta["title"]),
+                        "text": _MARKDOWN_LINK_RE.sub(r"\1", line),
+                    })
+                    break
 
     meaning_val = concept.get("description")
     return {
@@ -609,6 +634,7 @@ def topic_view(
         "indirect_by_angle": indirect_by_angle,
         "notes": notes_rows,
         "exercises": exercises,
+        "disagreements": disagreements,
         "practice_place_count": int(direct_counts["practice"]),
     }
 

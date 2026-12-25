@@ -389,9 +389,6 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
 
             sealing = {name: value for name, value in payload.items() if name != "check"}
             record_out = {**record, "payload": sealing, "idempotency_key": key}
-            closest = _closest_kept(res.payload)
-            if closest:
-                record_out["closest_kept"] = closest
             if record["ok"] is True and requires_reviewed_seal(capability, sealing):
                 observed = None
                 if capability in ("module.plan.import", "unit.plan.revise"):
@@ -431,15 +428,6 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
             "seal this payload with explicit --revision guards instead")
     return snapshot or record["expected_snapshot"], dict(
         record["expected_revisions"])
-
-
-def _closest_kept(answer: object) -> list[dict]:
-    """For each new explanation the kept passage closest to it: named, never blocking."""
-    notes = answer.get("notes") if isinstance(answer, dict) else None
-    return [
-        {"for": note["id"], **note["closest_kept"]}
-        for note in notes or () if note.get("closest_kept")
-    ]
 
 
 def _committed_request(root: Path, key: str,

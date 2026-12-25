@@ -135,6 +135,9 @@ def _render_topic_step(
     if len(rels) > n_rel:
         lines.append(f"  +{len(rels) - n_rel} more: `related {cid}`")
 
+    for row in _mapping_list(view.get("disagreements"))[:2]:
+        lines.append(f"Disagree: {cut(row.get('title'), 60)} ({row.get('id')}) and {cut(row.get('text'), 260)}")
+
     direct = _mapping_list(view.get("direct_places"))
     lines.append(
         "Places that name or teach it, by angle:"

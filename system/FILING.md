@@ -45,6 +45,7 @@ A small change of the node changes the loss along every path at once. …
 | **Shows** | What one understands afterwards, one sentence, at most 200 characters. Never "This note is about …". If it shows a theorem, it names the conditions. This line is what lists and replies show | agent |
 | **Needs** | What one must know first, at most 120 characters. Nothing special: "nothing beyond the lecture so far." | agent |
 | **Leaves out** | What a reader might expect and will not find, at most 160 characters. Nothing: "nothing important." | agent |
+| **Disagrees** | Only if it does, one line for each: the other note or page, which kind (`other condition`, `other convention`, `mistake in a source`, `outdated`) and why, at most 160 characters. Both notes stay. The topic reply shows the line from both sides, under the topics the reason names; if it names none, under the main topic | the agent says it, the program writes it |
 | **Made by** | the agent, or Aram, or Aram and the agent; the date; where from | program |
 | Text | Own words, at most 1,500 characters out of a chat. Subheadings from `##` down | agent |
 | **Pages** | The one file the note rests on, with exact pages and link | program |
@@ -93,7 +94,7 @@ Old records keep their wording. A form binds what is written or rewritten from s
 
 **Save when** he asks, or when an explanation cost real work and he will want it again. Not every answer, and never the same thing twice.
 
-**Look first** at what the topic already has: `search "TOPIC" --type note` lists it, and titles say what a note shows. `related "TOPIC" --text "the new explanation"` compares the finished text with every kept note and shows the closest passages, whatever topic they are filed under; it works on sparse data too, not only after a threshold. If one of them gives him the same, save nothing and name that one in your answer. Save beside it only what it lacks: another derivation or picture, a worked case, a program, a condition, a counterexample. The title and "Shows" then say what is new. Before the save, the check record names the kept passage closest to each new explanation (`closest_kept`): open it, then decide. Comparative retrieval, selective retention and relevant factual history analysis likewise work with the records available now.
+**Look first**: `search "WHAT IT SHOWS, in German and in English" --type note --content` answers a whole sentence with the five closest passages he has, whatever topic they are filed under. If one of them gives him the same, save nothing and name that one in your answer. Save beside it only what it lacks: another derivation or picture, a worked case, a program, a condition, a counterexample. The title and "Shows" then say what is new. Say under `compared` how it stands to each passage that speaks of the same thing, and always to at least one: without a note from among the closest the program keeps nothing. If two places disagree, both stay and the reason is written down: another condition, another convention, a mistake in a source, or outdated.
 
 **Explanation**
 1. **Own words.** The form of 2.1.

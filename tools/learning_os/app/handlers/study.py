@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import os
 import re
 import secrets
 from collections.abc import Mapping, Sequence
@@ -23,7 +24,7 @@ from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic_domains
-from learning_os.derive.retention import closest_passage
+from learning_os.derive.retention import closest_passages, comparable_notes
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
 from learning_os.domain.failures import WriteRefused
@@ -53,11 +54,13 @@ from learning_os.domain.relations import (
 )
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.study_items import (
+    DISAGREEMENTS,
     EXERCISE_ORIGINS,
     EXPLANATION_KINDS,
     LOOSE_RELATION_KINDS,
     MAX_ITEMS,
     PROGRAM_WRITTEN_FIELDS,
+    VERDICTS,
 )
 from learning_os.domain.study_items import (
     ITEM_FIELDS as _ITEM_FIELDS,
@@ -70,6 +73,7 @@ from learning_os.domain.topic_names import (
     build_topic_index,
     find,
     fold,
+    language,
     named_lecture,
     names,
     nearest,
@@ -135,6 +139,7 @@ Item = TypedDict("Item", {
     "type": str, "about": str, "also": list[str], "kind": str,
     "title": str, "shows": str, "needs": str, "leaves_out": str,
     "text": str, "pages": list[str], "also_used": list[str],
+    "other_language": str, "compared": list[dict[str, str]],
     "from": str, "to": str, "reason": str, "page": str, "quote": str,
     "task": str, "solution": str | None, "solution_by": str | None,
     "origin": str, "place": str | None, "number": str | int | None,
@@ -163,6 +168,7 @@ class Resolved(TypedDict, total=False):
     start: int
     end: int
     also_texts: list[str]
+    disagrees: list[tuple[str, str]]
     page_num: int
     admission_binding: dict[str, object]
 
@@ -275,6 +281,85 @@ def _check_string(item: Item, field: str, index: int, total: int,
     return value
 
 
+def _compared_rows(raw: object, index: int, total: int) -> list[dict[str, str]]:
+    """What the agent says about the passages that come near, checked for form."""
+    rows: list[dict[str, str]] = []
+    for row in raw if isinstance(raw, list) else [] if raw is None else [raw]:
+        if (
+            not isinstance(row, dict) or set(row) - {"with", "says", "why"}
+            or not isinstance(row.get("with"), str) or not isinstance(row.get("why", ""), str)
+        ):
+            raise _item_refusal(
+                "compared is a list of {with, says, why}.", index, total, "study.save.bad-compared",
+            )
+        place, says, why = row["with"].strip(), row.get("says"), " ".join(row.get("why", "").split())
+        if says == "same":
+            raise _item_refusal(
+                f"{place} says the same already. Save nothing and name it in your answer.",
+                index, total, "study.save.says-the-same",
+            )
+        if not isinstance(says, str) or says not in VERDICTS:
+            raise _item_refusal(
+                f'says must be one of: {", ".join(VERDICTS)}.', index, total, "study.save.bad-compared",
+            )
+        if says in DISAGREEMENTS and not why:
+            raise _item_refusal(
+                f"say in one sentence why this and {place} disagree (why).",
+                index, total, "study.save.bad-compared",
+            )
+        if len(why) > _LIMITS["why"]:
+            raise _item_refusal(
+                f'the why has {len(why)} characters, at most {_LIMITS["why"]}.',
+                index, total, "study.save.too-long",
+            )
+        rows.append({"with": place, "says": says, "why": why})
+    return rows
+
+
+def _check_compared(
+    repo: Repo, material: MaterialResolver, item: Item, index: int, total: int,
+) -> list[tuple[str, str]]:
+    """Refuse a text that nobody compared with the notes that come closest to it.
+
+    Whoever looked first knows them; an honest look was refused in 0 of 118 trials. Returns the disagreements as (place, sentence): a place is a note ID or a page label.
+    """
+    out: list[tuple[str, str]] = []
+    for row in item["compared"]:
+        place = row["with"]
+        if _HANDLE_RE.fullmatch(place):
+            label = _format_also(material, repo, place, index, total)
+        elif place in repo.notes:
+            label = place
+        else:
+            raise _item_refusal(
+                f'"{place}" is neither a note nor a page handle like 0123456789ab:4.',
+                index, total, "study.save.bad-compared",
+            )
+        if row["says"] in DISAGREEMENTS:
+            out.append((label, f"{row['says']}: {row['why']}"))
+    spoken = language(item["shows"], "")
+    if spoken and spoken == language(item["other_language"], ""):
+        raise _item_refusal(
+            "other_language is in the same language as shows. Write the claim once in German "
+            "and once in English: his notes are in both.",
+            index, total, "study.save.same-language",
+        )
+    claim = "\n".join((item["title"], item["shows"], item["other_language"]))
+    notes = comparable_notes(repo)
+    near = {
+        row["id"]: row["title"]
+        for text in (claim, f"{claim}\n{item['text']}") for row in closest_passages(notes, text)
+    }
+    if near and near.keys().isdisjoint(row["with"] for row in item["compared"]):
+        closest = ", ".join(f'"{title}" ({nid})' for nid, title in list(near.items())[:5])
+        raise _item_refusal(
+            f"compared names none of the notes that come closest: {closest}. Read them. If one "
+            "says the same, save nothing; if not, say in compared how yours stands to it.",
+            index, total, "study.save.not-compared",
+        )
+    return out
+
+
 def _validate_item_form(item: object, index: int, total: int) -> Item:
     if not isinstance(item, dict):
         raise _item_refusal("an item must be an object.", index, total, "study.save.item-not-object")
@@ -298,7 +383,7 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
         )
     out = cast(Item, dict(item))
     if kind == "explanation":
-        for field in ("about", "kind", "title", "shows", "needs", "leaves_out", "text"):
+        for field in ("about", "kind", "title", "shows", "needs", "leaves_out", "text", "other_language"):
             _check_string(out, field, index, total)
         if out["kind"] not in EXPLANATION_KINDS:
             raise _item_refusal(
@@ -328,6 +413,7 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
             also_used = []
         if not isinstance(also_used, list) or any(not isinstance(a, str) or not a.strip() for a in also_used):
             raise _item_refusal("also_used must be a list of places.", index, total, "study.save.bad-also-used")
+        out["compared"] = _compared_rows(out.get("compared"), index, total)
         out["also"] = [a.strip() for a in also]
         out["also_used"] = [a.strip() for a in also_used]
         out["pages"] = [p.strip() for p in pages]
@@ -898,6 +984,15 @@ def _format_also(
     return entry
 
 
+def _note_link(repo: Repo, place: str, path: Path) -> str:
+    """A kept note as a link from ``path``; a page label stays as it is."""
+    note = repo.notes.get(place)
+    if note is None:
+        return place
+    target = Path(os.path.relpath(note.path, path.parent)).as_posix()
+    return f"[{note.meta.get('title') or place}]({target})"
+
+
 def _private_exercise_id(
     resolved: Resolved, item: Item, run_id: str, digest: str,
     taken: set[str],
@@ -1134,7 +1229,12 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             exercise_records=exercise_records, private_records=private_existing,
         )
 
-    # 7. whole validation: an older error anywhere stops the save before writing.
+    # 7. compared with what he has
+    for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
+        if item["type"] == "explanation":
+            resolved["disagrees"] = _check_compared(repo, material, item, i, total)
+
+    # 8. whole validation: an older error anywhere stops the save before writing.
     issues = validate(repo)
     errors = [issue for issue in issues if issue.severity == "E"]
     if errors:
@@ -1216,12 +1316,18 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     )
                 else:
                     footer["checked_text"] = "not checked by the program"
+            folder = _domain_folder(repo, about_id, resolved["concept_id"])
+            path = root / NOTES_PREFIX / folder / f"{note_id}.md"
             body_text = note_form.render(
                 {
                     "title": item["title"],
                     "shows": item["shows"],
                     "needs": item["needs"],
                     "leaves_out": item["leaves_out"],
+                    "disagrees": [
+                        f"{_note_link(repo, place, path)}, {sentence}"
+                        for place, sentence in resolved["disagrees"]
+                    ],
                     "by": "the agent",
                     "date": today,
                 },
@@ -1258,25 +1364,17 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             if concept_ids:
                 meta["concepts"] = concept_ids
             _validate_note_meta(root, meta, None, 1)
-            folder = _domain_folder(repo, about_id, resolved["concept_id"])
-            path = root / NOTES_PREFIX / folder / f"{note_id}.md"
             content = render_exact_note(meta, body_bytes)
             writes[path] = content
             created.append(note_id)
             run_items.append({"id": note_id, "sha256": hashlib.sha256(content).hexdigest()})
-            explanation: dict[str, object] = {
+            note_results.append({
                 "id": note_id,
                 "title": item["title"],
                 "type": "explanation",
                 "concepts": concept_ids,
                 "path": path.relative_to(root).as_posix(),
-            }
-            if ctx.invocation == "check":
-                # Named, never blocking: whether it says the same is for the agent to read.
-                explanation["closest_kept"] = closest_passage(
-                    repo, f"{item['title']}\n{item['shows']}\n{item['text']}",
-                )
-            note_results.append(explanation)
+            })
         elif kind == "exercise":
             about_id = resolved["about_id"]
             label = exercise_label(item.get("number"))

@@ -589,6 +589,11 @@ def _study_chat_world(mini_repo, tmp_path, *, permission="active", expires=None)
     return root, state, prefix
 
 
+def _beside(note_id: str, says: str = "adds") -> list[dict[str, str]]:
+    """How a save stands to the kept note that comes closest to it."""
+    return [{"with": note_id, "says": says}]
+
+
 def _study_finish(root, state, message, capability, payload, *, turn=1,
                   provider=CODEX_PROVIDER, context=None, chat_id=CHAT_ID):
     req = ChatRequest(
@@ -734,7 +739,9 @@ def test_undo_that_reaches_a_private_exercise_and_never_the_older_public_save(
 
     root, state, prefix = _study_chat_world(mini_repo, tmp_path)
     _study_finish(root, state, "Save this", "study.save", {
-        "items": [_explanation_item(prefix, title="Older public note")],
+        "items": [_explanation_item(
+            prefix, title="Older public note", compared=_beside("note-demo", "unrelated"),
+        )],
     })
     older_run = _receipts(root)[0]["metadata"]["run"]["id"]
     _study_finish(root, state, "Keep this exercise", "study.save", {"items": [{
@@ -966,7 +973,9 @@ def test_simultaneous_saves_retry_and_identical_save_is_already_kept(
     monkeypatch.setattr(obsidian_chat_proposals, "_study_gateway_result", stale_first)
     _study_finish(
         root, state, "Save this", "study.save",
-        {"items": [_explanation_item(prefix, title="Second keep")]},
+        {"items": [_explanation_item(
+            prefix, title="Second keep", compared=_beside("note-expected-value-first-keep"),
+        )]},
     )
     out = capsys.readouterr().out
     assert "Saved: Second keep" in out
@@ -976,7 +985,9 @@ def test_simultaneous_saves_retry_and_identical_save_is_already_kept(
     stale_once["flag"] = True
     _study_finish(
         root, state, "Save this", "study.save",
-        {"items": [_explanation_item(prefix, title="Second keep")]},
+        {"items": [_explanation_item(
+            prefix, title="Second keep", compared=_beside("note-expected-value-first-keep"),
+        )]},
     )
     dup_out = capsys.readouterr().out
     assert "Already kept: Second keep (" in dup_out
@@ -1028,7 +1039,10 @@ def test_injected_page_note_or_web_text_never_takes_back_without_his_word(
     assert [row["capability"] for row in _receipts(root)] == ["study.save"]
     _study_finish(
         root, state, "What does this source say?", "study.save",
-        {"items": [_explanation_item(prefix, title="One kept explanation", text=injection)]},
+        {"items": [_explanation_item(
+            prefix, title="One kept explanation", text=injection,
+            compared=_beside("note-expected-value-why-two-paths-add"),
+        )]},
         provider=provider, context=context, chat_id="282dae00-bb5d-4c79-8a22-f09918f1613f",
     )
     save_out = capsys.readouterr().out
@@ -1066,7 +1080,9 @@ def test_kept_commit_leaves_prepared_changes_alone_and_names_the_run(
     subprocess.run(["git", "-C", str(root), "add", "other.txt"], check=True)
     _study_finish(
         root, state, "Save this", "study.save",
-        {"items": [_explanation_item(prefix, title="Beside prepared")]},
+        {"items": [_explanation_item(
+            prefix, title="Beside prepared", compared=_beside("note-expected-value-clean-keep"),
+        )]},
     )
     capsys.readouterr()
     changed = subprocess.run(
@@ -1106,7 +1122,9 @@ def test_kept_commit_failure_keeps_answer_and_next_save_commits_both(
     lock.unlink()
     _study_finish(
         root, state, "Save this", "study.save",
-        {"items": [_explanation_item(prefix, title="After lock")]},
+        {"items": [_explanation_item(
+            prefix, title="After lock", compared=_beside("note-expected-value-before-lock"),
+        )]},
     )
     capsys.readouterr()
     receipts = _receipts(root)
@@ -1268,7 +1286,9 @@ def test_chat_take_back_preview_names_edited_note_and_immediate_line(
     assert [row["capability"] for row in _receipts(root)].count("study.take-back") == 1
     _study_finish(
         root, state, "Save this", "study.save",
-        {"items": [_explanation_item(prefix, title="Immediate one")]},
+        {"items": [_explanation_item(
+            prefix, title="Immediate one", compared=_beside("note-expected-value-edited-one"),
+        )]},
     )
     capsys.readouterr()
     run_immediate = _receipts(root)[-1]["metadata"]["run"]["id"]
@@ -1325,12 +1345,16 @@ def test_undo_immediate_rejects_older_unrelated_run_and_accepts_latest(
 
     root, state, prefix = _study_chat_world(mini_repo, tmp_path)
     _study_finish(root, state, "Save this", "study.save", {
-        "items": [_explanation_item(prefix, title="Older note")],
+        "items": [_explanation_item(
+            prefix, title="Older note", compared=_beside("note-demo", "unrelated"),
+        )],
     })
     capsys.readouterr()
     older_run = _receipts(root)[0]["metadata"]["run"]["id"]
     _study_finish(root, state, "Save this", "study.save", {
-        "items": [_explanation_item(prefix, title="Newest note")],
+        "items": [_explanation_item(
+            prefix, title="Newest note", compared=_beside("note-expected-value-older-note"),
+        )],
     })
     capsys.readouterr()
     newer_run = _receipts(root)[-1]["metadata"]["run"]["id"]

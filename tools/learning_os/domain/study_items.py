@@ -25,7 +25,7 @@ EXERCISE_ORIGINS = frozenset({"aram", "agent", "official", "other"})
 ITEM_FIELDS: dict[str, frozenset[str]] = {
     "explanation": frozenset({
         "type", "about", "also", "kind", "title", "shows", "needs",
-        "leaves_out", "text", "pages", "also_used",
+        "leaves_out", "text", "other_language", "compared", "pages", "also_used",
     }),
     "connection": frozenset({
         "type", "from", "kind", "to", "reason", "page", "quote",
@@ -36,6 +36,11 @@ ITEM_FIELDS: dict[str, frozenset[str]] = {
         "place", "number",
     }),
 }
+
+#: Why two places do not say the same. Both stay, with the reason; no program settles it.
+DISAGREEMENTS = ("other condition", "other convention", "mistake in a source", "outdated")
+#: What an explanation is to something he already has. "same" is no verdict: it saves nothing.
+VERDICTS = ("adds", *DISAGREEMENTS, "unrelated")
 
 PROGRAM_WRITTEN_FIELDS = frozenset({
     "id", "created", "reviewed", "role", "state", "authorship",
@@ -54,19 +59,27 @@ LIMITS: dict[str, int] = {
     "needs": note_form.LIMIT["Needs"],
     "leaves_out": note_form.LIMIT["Leaves out"],
     "text": 1500,
+    "other_language": 400,
+    "why": 160,
     "reason": 120,
 }
 
 #: The public form description the provider reads.  Kept beside the field
 #: table so a new field has to be reflected in the provider-facing text too.
 SAVE_FORM_DESCRIPTION = (
-    'Look first: run inspect "TOPIC", related "TOPIC" --text "the new '
-    'explanation" (its compare rows are the notes closest to that text, with '
-    "the passage) and search \"words\" --type "
-    "note --content; compare meaning, assumptions, angle and what each adds; "
-    "if one gives him the same, save nothing and name it. Save beside it only "
-    "what it lacks. 1 to 8 items: explanation {type, about, also, kind, title, "
-    "shows, needs, leaves_out, text, pages, also_used}; connection {type, "
+    'Look first: search "WHAT IT SHOWS, in German and in English" --type note '
+    "--content; its closest shows the five passages he has that come nearest. "
+    "If one says the same, save nothing and name it. Save beside it only what "
+    "it lacks. compared says how yours stands to them, one row for each that "
+    "speaks of the same thing and always at least one: {with: note ID or "
+    "FILE:PAGE, says: adds, other condition, other convention, mistake in a "
+    "source, outdated or unrelated, why: one sentence, a must when they "
+    "disagree}. Both stay, the reason is shown to him. other_language: the "
+    "claim once more in German or English, one or two sentences, only to find "
+    "what he has. "
+    "1 to 8 items: explanation {type, about, also, kind, title, "
+    "shows, needs, leaves_out, text, other_language, compared, pages, "
+    "also_used}; connection {type, "
     "from, kind, to, reason, page, quote}; guess {type, from, kind, to, "
     "reason} only on his explicit note/save word; exercise {type, about, "
     "task, solution, solution_by, origin, place, number}; origin aram or "

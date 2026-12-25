@@ -20,6 +20,8 @@ cases:
               needs: the definition of expectation.
               leaves_out: the proof for infinite support.
               text: A short explanation in our own words.
+              other_language: Warum der Erwartungswert jeden Ausgang mit seiner Wahrscheinlichkeit gewichtet.
+              compared: [{with: note-demo-analysis, says: adds, why: it computes one example and does not say why the weights are needed.}]
               pages: ["61b4d4e33f92:1"]
               also_used: []
         artifact_ids: [study-request:scenario-study.save-take-back-run-success-s0, note-expected-value-why-expectation-sums]
