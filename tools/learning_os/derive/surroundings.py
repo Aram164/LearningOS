@@ -8,10 +8,12 @@ to any renderer or output format.
 from __future__ import annotations
 
 import collections
+import math
 import re
 import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from learning_os.domain import note_form
 from learning_os.domain.curriculum.stages import stage_concepts, stage_node
@@ -41,6 +43,7 @@ from learning_os.domain.topic_names import (
 )
 from learning_os.store.materials.presentation import material_open_url
 from learning_os.store.materials.resolution import resolve_route_material_files
+from learning_os.store.materials.search_index import GenerationError, open_index
 from learning_os.store.materials.slices import parse_locator_page_ranges
 from learning_os.store.receipt_chain import sha256_file
 
@@ -840,6 +843,28 @@ def practice_lecture_view(
     }
 
 
+def nearest_topics(
+    root: Path, asked: Sequence[Sequence[str]], index: TopicNameIndex
+) -> list[list[str]]:
+    """For each group of names the nearest topics, by spelling and by the pages of his files."""
+    try:
+        with open_index(root) as reader:
+            pages = {
+                cid: reader.pages_naming((label, *aliases))
+                for cid, (label, _, aliases) in index.concepts.items()
+            }
+            mine = [reader.pages_naming(words) for words in asked]
+    except GenerationError:
+        pages, mine = {}, [frozenset() for _ in asked]
+    return [
+        nearest(words, index, {
+            cid: len(own & have) / math.sqrt((len(own) + 5) * (len(have) + 5))
+            for cid, have in pages.items()
+        })
+        for words, own in zip(asked, mine, strict=True)
+    ]
+
+
 def resolve_ask(
     s: Surroundings, word: str, *, open_unit: str | None = None
 ) -> tuple[str | None, str | None, str | None, list[str]]:
@@ -859,7 +884,7 @@ def resolve_ask(
     uid = named_lecture(word, s.units, open_unit)
     if uid is not None:
         return "lecture", uid, None, []
-    near_ids = nearest(word, s.concepts, index=s.index)
+    near_ids = nearest_topics(s.repo.root, [[word]], s.index)[0]
     near_labels = [names(s.concepts[nid])[0] for nid in near_ids]
     return None, None, None, near_labels
 

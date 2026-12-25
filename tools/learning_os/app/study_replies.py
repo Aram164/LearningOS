@@ -284,10 +284,7 @@ def render_unknown_topic_or_lecture(
 ) -> str:
     """Format the readable exit-2 refusal when neither topic nor lecture matches."""
     ctx = view if view is not None else {}
-    k = len(near_labels)
-    shown = ", ".join(f'"{lbl}"' for lbl in near_labels[:3]) + (
-        f" and {k - 3} more" if k > 3 else ""
-    )
+    shown = ", ".join(f'"{lbl}"' for lbl in near_labels)
     near_part = f" Nearest: {shown}." if near_labels else ""
     search_cmd = format_command(
         f'material-search "{word}" --also "the same in the other language"', ctx

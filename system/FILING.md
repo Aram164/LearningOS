@@ -159,6 +159,8 @@ Only while curating. Both must hold:
 
 Otherwise the point stays without a topic. The page search and its lecture still find it.
 
+**Is it there already?** `concept-create --check` names up to eight topics that are spelled alike or stand on the same pages of his files, each with its meaning. Read them first. The same thing under another word: it becomes a further name there (section 4). A neighbour, an opposite or a special case is not the same thing.
+
 ## 7a · A new place (video, chapter, page)
 
 One sentence from Aram is enough: "Nimm das Video … zu AML 9 dazu."

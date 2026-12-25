@@ -119,6 +119,17 @@ def test_check_reports_paths_diff_snapshot_and_revision_without_writing(mini_rep
     assert (mini_repo / "knowledge" / "concepts.yaml").read_bytes() == before
 
 
+def test_check_names_the_nearest_topics_with_their_meaning(mini_repo: Path) -> None:
+    """Whoever makes a topic sees in the same reply what it may already be."""
+    checked = _check_concepts(mini_repo, {"concepts": [
+        {"id": "concept-expected-loss", "label": "Expected loss", "aliases": ["erwarteter Verlust"]},
+        {"id": "concept-quicksort", "label": "Quicksort"},
+    ]})
+    first, *_others = checked["nearest"]["concept-expected-loss"]
+    assert first.startswith("Expected value (concept-expected-value): ")
+    assert checked["nearest"]["concept-quicksort"] == []
+
+
 def test_apply_commits_with_verified_evidence_and_immediate_inspect(mini_repo: Path) -> None:
     evidence = _attach_demo_book_evidence(mini_repo)
     concepts = [{

@@ -1256,6 +1256,19 @@ class IndexReader:
         ).fetchall()
         return [Block(page_no, str(r[0]), str(r[1]), str(r[2]), str(r[3])) for r in rows]
 
+    def pages_naming(self, names: Iterable[str]) -> frozenset[int]:
+        """Row numbers of the pages on which one of the names stands as a phrase."""
+        phrases = [
+            f'"{" ".join(words)}"' + ("" if name.isupper() else "*")
+            for name in names if (words := normalize_query_terms(name))
+        ]
+        if not phrases:
+            return frozenset()
+        rows = self.connect().execute(
+            "SELECT rowid FROM material_fts WHERE material_fts MATCH ?;", (" OR ".join(phrases),)
+        )
+        return frozenset(int(row[0]) for row in rows)
+
     def structure_coverage(self, shas: Iterable[str] | None) -> dict[str, object]:
         """Pages whose document was layout-parsed vs pages searched as plain prose.
 

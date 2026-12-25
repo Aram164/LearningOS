@@ -24,6 +24,7 @@ from learning_os.domain.topic_names import (
     find,
     language,
     named_lecture,
+    nearest,
     recognise,
 )
 from learning_os.store.loader import load_repo
@@ -88,6 +89,13 @@ def test_topic_names_everyday_words_and_languages():
     assert find("MLE", concepts, index=index) == "concept-mle"
     assert find("DeprecatedAlias", concepts, index=index) is None
     assert find("concept-withdrawn", concepts, index=index) is None
+
+    # Words that only stand inside a longer name are never that topic, but it is shown as near.
+    assert find("likelihood", concepts, index=index) is None
+    assert nearest(["likelihood"], index) == ["concept-mle"]
+    # The same pages count too, and a name that is like nothing has no neighbour.
+    assert nearest(["composition"], index, {"concept-mle": 0.3})[0] == "concept-mle"
+    assert nearest(["Zufallswald"], index) == []
 
     # Unasked in message: MLE only matches while open lecture teaches it.
     assert recognise("MLE helps estimate parameters", concepts, index=index) == []
@@ -393,7 +401,7 @@ def test_real_repo_topics_under_4000_git_and_refusal_parity(real_repo):
     zufall = run_los(REPO_ROOT, "inspect", "Zufallswald", "--text")
     assert zufall.returncode == 2
     assert zufall.stderr.strip() == (
-        'No topic or lecture is called "Zufallswald". For words on a page: '
+        'No topic or lecture is called "Zufallswald". Nearest: "Random variable". For words on a page: '
         '`material-search "Zufallswald" --also "the same in the other language" --text`'
     )
     plain = run_los(REPO_ROOT, "inspect", "Kettenregel")

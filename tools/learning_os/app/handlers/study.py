@@ -25,6 +25,7 @@ from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic_domains
 from learning_os.derive.retention import closest_passages, comparable_notes
+from learning_os.derive.surroundings import nearest_topics
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
 from learning_os.domain.failures import WriteRefused
@@ -76,7 +77,6 @@ from learning_os.domain.topic_names import (
     language,
     named_lecture,
     names,
-    nearest,
 )
 from learning_os.store import observations
 from learning_os.store.codec import render_exact_note
@@ -529,7 +529,7 @@ def _resolve_about(
 
 
 def _unknown_name_sentence(word: str, repo: Repo, index: TopicNameIndex | None) -> str:
-    near_ids = nearest(word, repo.concepts, index=index)
+    near_ids = nearest_topics(repo.root, [[word]], index or build_topic_index(repo.concepts))[0]
     labels = [names(repo.concepts[cid])[0] for cid in near_ids[:3]]
     nearby = ", ".join(f'"{label}"' for label in labels) if labels else "none"
     return f'no topic, lecture point or lecture is called "{word}". Nearest: {nearby}.'

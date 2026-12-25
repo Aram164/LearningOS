@@ -23,8 +23,10 @@ from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive import abilities
 from learning_os.derive.learning_runtime import runtime_path
+from learning_os.derive.surroundings import nearest_topics
 from learning_os.domain.failures import NotFound, WriteRefused
 from learning_os.domain.suggest import suggest, with_suggestions
+from learning_os.domain.topic_names import build_topic_index, cut, names
 from learning_os.domain.validation import SUFFIX_RE
 from learning_os.store import observations
 from learning_os.store.codec import dump_yaml as _dump_yaml
@@ -1049,6 +1051,22 @@ def _plan_concept_create(root: Path, repo, data: object) -> dict[str, object]:
     }
 
 
+def _nearest_to_new(root: Path, repo, diff: object) -> dict[str, list[str]]:
+    """For each new topic the topics it may already be, each with its meaning."""
+    rows = diff if isinstance(diff, list) else []
+    index = build_topic_index(repo.concepts)
+    asked = [names(row["record"]) for row in rows]
+    near = nearest_topics(root, [(label, *others) for label, _, others in asked], index)
+    return {
+        str(row["id"]): [
+            f"{index.concepts[cid][0]} ({cid}): "
+            + cut(str(repo.concepts[cid].get("description") or "no meaning yet"), 120)
+            for cid in found
+        ]
+        for row, found in zip(rows, near, strict=True)
+    }
+
+
 @register("concept.create", kind="command", effects=OperationEffects.CANONICAL_WRITE)
 def concept_create(ctx: OpContext, req: dict) -> Result:
     """Create 1 to 20 new concept definitions in the concept registry, atomically."""
@@ -1069,7 +1087,7 @@ def concept_create(ctx: OpContext, req: dict) -> Result:
         return _diff_check_result(
             plan,
             expected_snapshot=ctx.snapshot_id(),
-            extra={"paths": plan["paths"]},
+            extra={"paths": plan["paths"], "nearest": _nearest_to_new(root, repo, plan["diff"])},
         )
     if not req.get("approve"):
         message = "concept creation requires explicit approval"
