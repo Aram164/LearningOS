@@ -19,6 +19,7 @@ from learning_os.derive.surroundings import (
     build_surroundings,
     topic_view,
 )
+from learning_os.domain.relations import stands_on
 from learning_os.domain.topic_names import (
     build_topic_index,
     find,
@@ -275,6 +276,24 @@ def test_surroundings_rules_step_markers_prepare_deprecated_and_unassessed(mini_
     assert "must not show" not in rendered
     assert "note-deprecated" not in rendered
     assert "cannot say, 1 places are not sorted by angle yet." in rendered
+
+
+def test_a_connection_names_its_page_or_counts_pages_and_books(mini_repo):
+    """One page is named so that it can be opened; several are counted, books by their source."""
+    page = {"file_sha256": "ab" * 32, "page": 7, "source_id": "source-one"}
+    assert stands_on({"context": "no page"}) == ""
+    assert stands_on({"evidence": [page, page]}) == "abababababab:7"
+    more = [page, {**page, "page": 9}, {**page, "file_sha256": "cd" * 32, "source_id": "source-two"}]
+    assert stands_on({"evidence": more}) == "3 pages, 2 books, first abababababab:7"
+
+    rich_fixture(mini_repo)
+    _seed_extended_curriculum(mini_repo)
+    write_yaml(mini_repo / "knowledge/concept-relations.yaml", {"relations": [{
+        "from": "concept-chain-rule", "to": "concept-expected-value", "type": "requires",
+        "context": "stands on a page", "evidence": [page],
+    }]})
+    view, _ = ask_inspect_view(build_surroundings(load_repo(mini_repo)), "Kettenregel")
+    assert view is not None and "stands on a page [abababababab:7]" in render_topic(view)
 
 
 def test_inspect_cli_text_mode_non_topic_fallback_and_refusals(mini_repo):

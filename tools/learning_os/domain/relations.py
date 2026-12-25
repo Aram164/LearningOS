@@ -120,6 +120,16 @@ def guess_row(from_id: str, kind: str, to_id: str, reason: str) -> RelationRow:
     }
 
 
+def stands_on(row: Mapping[str, object]) -> str:
+    """The page a connection stands on as FILE:PAGE; several are counted, books by their source."""
+    found = evidence_rows(row)
+    pages = list(dict.fromkeys(f"{str(e.get('file_sha256') or '')[:12]}:{e.get('page')}" for e in found))
+    if len(pages) < 2:
+        return "".join(pages)
+    books = len({e.get("source_id") for e in found})
+    return f"{len(pages)} pages, {books} book{'s' if books > 1 else ''}, first {pages[0]}"
+
+
 def evidence_item_id(name: str, binding: Mapping[str, object]) -> str:
     """The identity of one page under a connection: ``A.kind.B.<file>-p<page>``."""
     return f"{name}.{str(binding.get('file_sha256') or '')[:12]}-p{binding.get('page')}"

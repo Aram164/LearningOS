@@ -24,6 +24,7 @@ from learning_os.domain.practice import (
     extract_items,
     private_practice_item,
 )
+from learning_os.domain.relations import stands_on
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import (
     ANGLES,
@@ -426,12 +427,12 @@ def tasks_naming(s: Surroundings, cid: str) -> list[tuple[str, list[str], str]]:
 
 def relations(
     s: Surroundings, cid: str, open_unit: str | None
-) -> list[tuple[str, str, object, object]]:
-    """Return sorted active relation tuples ``(phrase, other_label, context, origin)``."""
+) -> list[tuple[str, str, object, object, str]]:
+    """Return sorted active relation tuples ``(phrase, other_label, context, origin, pages)``."""
     near = {
         c for stage in s.steps.get(open_unit or "", []) for c in _str_list(stage.get("concepts"))
     }
-    rows: list[tuple[int, bool, str, str, str, object, object]] = []
+    rows: list[tuple[int, bool, str, str, str, object, object, str]] = []
     for rel in s.repo.relations:
         if rel.get("status", "active") in ("retracted", "vetoed"):
             continue
@@ -453,6 +454,7 @@ def relations(
                 other_label,
                 rel.get("context"),
                 rel.get("origin"),
+                stands_on(rel),
             )
         )
     rows.sort(
@@ -466,7 +468,7 @@ def relations(
             str(row[6] or ""),
         )
     )
-    return [(row[3], row[4], row[5], row[6]) for row in rows]
+    return [row[3:] for row in rows]
 
 
 def where_you_are(s: Surroundings, uid: str) -> dict[str, object]:
@@ -533,8 +535,9 @@ def topic_view(
             "reason": str(why) if why is not None else None,
             "origin": str(origin) if origin is not None else None,
             "is_guess": origin == "aram" and str(why).startswith("Guess"),
+            "pages": pages,
         }
-        for phrase, other, why, origin in relations(s, cid, open_unit)
+        for phrase, other, why, origin, pages in relations(s, cid, open_unit)
     ]
 
     direct, indirect = place_rows(s, cid, open_unit)
@@ -1140,7 +1143,7 @@ def four_lines_view(
     ]
     by_label = {str(s.concepts[c]["label"]): c for c in s.concepts}
     connects_rows: list[dict[str, object]] = []
-    for phrase, other, why, _ in rel_rows[:3]:
+    for phrase, other, why, *_ in rel_rows[:3]:
         other_cid = by_label[other]
         german = names(s.concepts[other_cid])[1]
         connects_rows.append(

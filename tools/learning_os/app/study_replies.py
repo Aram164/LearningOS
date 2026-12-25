@@ -131,7 +131,8 @@ def _render_topic_step(
         reason = rel.get("reason")
         guess = " (your guess)" if rel.get("is_guess") else ""
         reason_text = cut(reason, 120) if reason else "no reason recorded"
-        lines.append(f"  {rel['phrase']} {rel['other']}: {reason_text}{guess}")
+        page = f" [{rel['pages']}]" if rel.get("pages") else ""
+        lines.append(f"  {rel['phrase']} {rel['other']}: {reason_text}{guess}{page}")
     if len(rels) > n_rel:
         lines.append(f"  +{len(rels) - n_rel} more: `related {cid}`")
 
