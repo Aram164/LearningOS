@@ -23,6 +23,7 @@ from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic_domains
+from learning_os.derive.retention import closest_passage
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
 from learning_os.domain.failures import WriteRefused
@@ -35,12 +36,20 @@ from learning_os.domain.practice import (
     task_identity,
 )
 from learning_os.domain.relations import (
+    MAX_EVIDENCE,
+    MAX_QUOTE_CHARS,
     EvidenceBinding,
+    connection_of_evidence_item,
     connection_row,
+    evidence_item_id,
+    evidence_rows,
     guess_row,
     quote_on_page,
     restored_row,
+    same_page,
+    strengthened_row,
     withdrawn_row,
+    without_page,
 )
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.study_items import (
@@ -341,9 +350,15 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
             quote = _check_string(out, "quote", index, total)
             assert quote is not None
             words = quote.split()
-            if not 3 <= len(words) <= 12:
+            if len(words) < 3:
                 raise _item_refusal(
-                    f"a quote has {len(words)} words; use 3 to 12 words from the page.",
+                    f"a quote has {len(words)} words; use at least 3 words from the page.",
+                    index, total, "study.save.bad-quote-length",
+                )
+            if len(quote) > MAX_QUOTE_CHARS:
+                raise _item_refusal(
+                    f"the quote has {len(quote)} characters, at most {MAX_QUOTE_CHARS} can be "
+                    "stored. Take the part that shows the connection.",
                     index, total, "study.save.bad-quote-length",
                 )
     else:  # exercise
@@ -686,8 +701,41 @@ def _check_rejected(
                 )
 
 
+def _is_his_guess(row: Mapping[str, object]) -> bool:
+    return row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: ")
+
+
+def _takes_another_page(row: Mapping[str, object], binding: Mapping[str, object]) -> bool:
+    """A second page strengthens a connection; his guess and what he pinned stay as they are."""
+    return (
+        row.get("status", "active") == "active"
+        and row.get("pinned") is not True
+        and not _is_his_guess(row)
+        and not any(same_page(binding, old) for old in evidence_rows(row))
+    )
+
+
+def _check_page(
+    root: Path, row: Mapping[str, object], name: str, binding: Mapping[str, object],
+    index: int, total: int,
+) -> None:
+    """Refuse one page too many, and a page Aram took off this connection himself."""
+    if len(evidence_rows(row)) >= MAX_EVIDENCE:
+        raise _item_refusal(
+            f"{name} has {MAX_EVIDENCE} pages already, more cannot be stored.",
+            index, total, "study.save.exists-already",
+        )
+    state = fold_contribution_states(receipt_documents(root)).get(evidence_item_id(name, binding))
+    if state is not None and state.get("state") == "rejected":
+        raise _item_refusal(
+            f"Aram threw this out on {_day(str(state.get('rejected_on') or '')[:10])}. "
+            "It comes back only on his word.",
+            index, total, "study.save.rejected",
+        )
+
+
 def _check_exists(
-    repo: Repo, item: Item, resolved: Resolved,
+    root: Path, repo: Repo, item: Item, resolved: Resolved,
     index: int, total: int, seen: set[tuple[object, ...]], *,
     exercise_records: Sequence[tuple[Note, dict[str, object], list[tuple[str, str]]]] | None = None,
     private_records: Sequence[Mapping[str, object]] = (),
@@ -742,6 +790,9 @@ def _check_exists(
                 and row.get("to") == resolved["to_id"]
                 and row.get("status", "active") == "active"
             ):
+                if kind == "connection" and _takes_another_page(row, resolved["admission_binding"]):
+                    _check_page(root, row, name, resolved["admission_binding"], index, total)
+                    continue
                 raise _item_refusal(
                     f"{name} exists already.", index, total, "study.save.exists-already",
                 )
@@ -1041,7 +1092,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             label = _source_label(repo, info["owner"], info["material_path"])
             raise _item_refusal(
                 f"these words are not on pdf p. {page_num} of {label}. "
-                "Open the page and copy them exactly, at most 12 words.",
+                "Open the page and copy them exactly.",
                 i, total, "study.save.quote-not-on-page",
             )
         admission_binding: dict[str, object] = {
@@ -1056,7 +1107,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             label = _source_label(repo, info["owner"], info["material_path"])
             raise _item_refusal(
                 f"these words are not on pdf p. {page_num} of {label}. "
-                "Open the page and copy them exactly, at most 12 words.",
+                "Open the page and copy them exactly.",
                 i, total, "study.save.quote-not-on-page",
             )
         resolved["admission_binding"] = admission_binding
@@ -1079,7 +1130,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     seen: set[tuple[object, ...]] = set()
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
         _check_exists(
-            repo, item, resolved, i, total, seen,
+            root, repo, item, resolved, i, total, seen,
             exercise_records=exercise_records, private_records=private_existing,
         )
 
@@ -1213,13 +1264,19 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             writes[path] = content
             created.append(note_id)
             run_items.append({"id": note_id, "sha256": hashlib.sha256(content).hexdigest()})
-            note_results.append({
+            explanation: dict[str, object] = {
                 "id": note_id,
                 "title": item["title"],
                 "type": "explanation",
                 "concepts": concept_ids,
                 "path": path.relative_to(root).as_posix(),
-            })
+            }
+            if ctx.invocation == "check":
+                # Named, never blocking: whether it says the same is for the agent to read.
+                explanation["closest_kept"] = closest_passage(
+                    repo, f"{item['title']}\n{item['shows']}\n{item['text']}",
+                )
+            note_results.append(explanation)
         elif kind == "exercise":
             about_id = resolved["about_id"]
             label = exercise_label(item.get("number"))
@@ -1335,7 +1392,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     label = _source_label(repo, info["owner"], info["material_path"])
                     raise _item_refusal(
                         f"these words are not on pdf p. {resolved['page_num']} of {label}. "
-                        "Open the page and copy them exactly, at most 12 words.",
+                        "Open the page and copy them exactly.",
                         None, 1, "study.save.quote-not-on-page",
                     )
                 row: dict[str, object] = dict(connection_row(
@@ -1359,11 +1416,19 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                         break
                 if target_path is not None:
                     break
+            kept_id, kept_row = name, row
             if target_path is not None and target_index is not None:
                 old = relations[target_path]["relations"][target_index]
                 if old.get("status", "active") == "retracted":
                     relations[target_path]["relations"][target_index] = row
                     touched_relation_files.add(target_path)
+                elif kind == "connection" and _takes_another_page(old, evidence_binding):
+                    relations[target_path]["relations"][target_index] = strengthened_row(
+                        old, evidence_binding,
+                    )
+                    touched_relation_files.add(target_path)
+                    # The page is what this run added, so the page is what it can take back.
+                    kept_id, kept_row = evidence_item_id(name, evidence_binding), dict(evidence_binding)
                 else:
                     raise _item_refusal(
                         f"{name} exists already.", None, 1, "study.save.exists-already",
@@ -1380,19 +1445,17 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     relations.setdefault(chosen, {"relations": []})
                 relations[chosen]["relations"].append(row)
                 touched_relation_files.add(chosen)
-            fingerprint = hashlib.sha256(
-                json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
-            run_items.append({"id": name, "sha256": fingerprint})
+            run_items.append({"id": kept_id, "sha256": _connection_fingerprint(kept_row)})
             connection_results.append({
-                "id": name,
+                "id": kept_id,
                 "from": from_id,
                 "type": item["kind"],
                 "to": to_id,
                 "origin": row.get("origin"),
+                **({"one_more_page_for": name} if kept_id != name else {}),
             })
-            if name not in created:
-                created.append(name)
+            if kept_id not in created:
+                created.append(kept_id)
 
     if relations is not None and touched_relation_files:
         for path in touched_relation_files:
@@ -1586,6 +1649,33 @@ def _exercise_history_state(
     return "unprotected", None
 
 
+def _page_state(
+    registries: Mapping[Path, RelationRegistry], receipts: Sequence[dict[str, object]],
+    source_receipt: Mapping[str, object], name: str, item_id: str, fingerprint: object,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """The same for one page a run added to a connection that was already there."""
+    found = _find_connection_in(registries, name)
+    if found is None:
+        return None, {"id": item_id, "reason": "the connection is missing"}
+    path, _index, row = found
+    descriptor: dict[str, object] = {"kind": "page", "path": path, "row": row, "name": name}
+    if row.get("pinned") is True:
+        return descriptor, {"id": item_id, "reason": "pinned", "date": None}
+    page = next(
+        (old for old in evidence_rows(row) if evidence_item_id(name, old) == item_id), None,
+    )
+    if (
+        page is None or row.get("status", "active") != "active"
+        or _connection_fingerprint(page) != fingerprint
+    ):
+        later = _later_change(receipts, dict(source_receipt), item_id, None)
+        return descriptor, {
+            "id": item_id, "reason": "changed",
+            "date": later[:10] if later else observations.today().isoformat(),
+        }
+    return descriptor, None
+
+
 def _item_state_for_save(
     root: Path, repo: Repo, receipts: Sequence[dict[str, object]],
     source_receipt: Mapping[str, object], item_id: str, fingerprint: object,
@@ -1624,6 +1714,9 @@ def _item_state_for_save(
             }
         return {"kind": "note", "note": note, "relative": relative}, None
     registries = relation_registries if relation_registries is not None else _relation_registries(root)
+    strengthened = connection_of_evidence_item(item_id)
+    if strengthened is not None:
+        return _page_state(registries, receipts, source_receipt, strengthened, item_id, fingerprint)
     found = _find_connection_in(registries, item_id)
     if found is None:
         parts = item_id.split(".")
@@ -1647,7 +1740,7 @@ def _item_state_for_save(
                 }
         return None, {"id": item_id, "reason": "the connection is missing"}
     path, _index, row = found
-    if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
+    if _is_his_guess(row):
         return {"kind": "connection", "path": path, "row": row}, {
             "id": item_id, "reason": "guess", "date": None,
         }
@@ -1802,7 +1895,16 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
     touched_relation_files: set[Path] = set()
     note_results: list[dict[str, object]] = []
 
+    # Pages first: without its later page a connection is again what its own run saved.
+    targets.sort(key=lambda target: connection_of_evidence_item(target[0]) is None)
+    page_stays = False
     for item_id, fingerprint, source_receipt in targets:
+        if action == "restore" and connection_of_evidence_item(item_id) is not None:
+            page_stays = True
+            stay_list.append({
+                "id": item_id, "reason": "save the connection with this page again", "date": None,
+            })
+            continue
         if item_id in private_records:
             record = private_records[item_id]
             status = str(record.get("status") or "active")
@@ -1871,7 +1973,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                     stay_list.append({"id": item_id, "reason": "missing", "date": None})
                     continue
                 path, index, row = found
-                if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
+                if _is_his_guess(row):
                     stay_list.append({"id": item_id, "reason": "guess", "date": None})
                     continue
                 later = _later_change(receipts, taker, item_id, None)
@@ -1921,16 +2023,31 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                     and existing.get("type") == row.get("type")
                     and existing.get("to") == row.get("to")
                 ):
-                    new_row = withdrawn_row(row, action)
+                    new_row = (
+                        without_page(row, str(descriptor["name"]), item_id)
+                        if descriptor["kind"] == "page" else withdrawn_row(row, action)
+                    )
                     relation_registries[path]["relations"][index] = new_row
                     touched_relation_files.add(path)
                     changed.append(item_id)
-                    run_items.append({"id": item_id, "sha256": _connection_fingerprint(new_row)})
+                    run_items.append({
+                        "id": item_id,
+                        "sha256": (
+                            str(fingerprint) if descriptor["kind"] == "page"
+                            else _connection_fingerprint(new_row)
+                        ),
+                    })
                     break
 
     if relation_registries is not None:
         for path in touched_relation_files:
             writes[path] = _relation_write(path, relation_registries[path])
+    if not writes and not private_changes and page_stays:
+        raise _refusal(
+            "a page that was taken off a connection does not come back by itself. "
+            "Save the connection with that page again.",
+            "study.take-back.nothing",
+        )
     if not writes and not private_changes:
         raise _refusal("nothing to take back: every item stays.", "study.take-back.nothing")
     run_id_raw = req.get("run_id")
@@ -2044,7 +2161,8 @@ def kept_label(repo: Repo, item_id: str) -> dict[str, object]:
                 "topic": topic_label,
             }
         return {"id": item_id, "type": "explanation", "title": item_id, "topic": ""}
-    parts = item_id.split(".")
+    strengthened = connection_of_evidence_item(item_id)
+    parts = (strengthened or item_id).split(".")
     if len(parts) == 3:
         from_id, kind, to_id = parts
         from_label = names(repo.concepts[from_id])[0] if from_id in repo.concepts else from_id
@@ -2054,7 +2172,10 @@ def kept_label(repo: Repo, item_id: str) -> dict[str, object]:
                   "motivates": "leads to", "contrasts-with": "not the same as"}.get(kind, kind)
         return {
             "id": item_id, "type": "connection",
-            "title": f"{from_label} {phrase} {to_label}", "topic": "",
+            "title": f"{from_label} {phrase} {to_label}" + (
+                f", one more page: pdf p. {item_id.rpartition('-p')[2]}" if strengthened else ""
+            ),
+            "topic": "",
         }
     return {"id": item_id, "type": "connection", "title": item_id, "topic": ""}
 

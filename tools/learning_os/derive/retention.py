@@ -9,6 +9,8 @@ this is a deterministic derivation over the loaded repository snapshot.
 
 from __future__ import annotations
 
+import collections
+import math
 import re
 from collections.abc import Mapping, Sequence
 from typing import TypedDict
@@ -32,6 +34,19 @@ warum wieso ob es er sie wir
 _TERM_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+")
 _LIMITS = {"compare": 2, "bridge": 2, "evidence": 1}
 _EXCERPT_CHARS = 900
+_PIECE_CHARS = 1800
+_SHORT_PIECE = 200
+_WORD_RE = re.compile(r"[^\W_]+")
+_HEADING_RE = re.compile(r"^(#{1,4})[ \t]+(.*)$", re.M)
+_FENCE_RE = re.compile(r"```.*?```", re.S)
+#: Lists of headings or pages, never a passage that explains something.
+_LIST_HEADINGS = ("contents", "inhalt", "sources", "quellen")
+
+
+class _Piece(TypedDict):
+    note: Note
+    heading: str
+    text: str
 
 
 class _Binding(TypedDict):
@@ -41,6 +56,91 @@ class _Binding(TypedDict):
     end: int
     pages: set[int]
     range: str
+
+
+def _words(text: str) -> list[str]:
+    return [
+        word for word in (found.casefold() for found in _WORD_RE.findall(text or ""))
+        if len(word) > 1 and word not in STOPWORDS
+    ]
+
+
+def _pieces(note: Note) -> list[_Piece]:
+    """One note cut at its headings, in pieces of at most 1,800 characters."""
+    body = note.body or ""
+    fences = [match.span() for match in _FENCE_RE.finditer(body)]
+    heads = [
+        (match.start(), match.end(), len(match.group(1)), match.group(2).strip())
+        for match in _HEADING_RE.finditer(body)
+        if not any(start <= match.start() < end for start, end in fences)
+    ]
+    if not heads or heads[0][0] > 0:
+        heads.insert(0, (0, 0, 0, ""))
+    out: list[_Piece] = []
+    path: list[tuple[int, str]] = []
+    for index, (_start, text_from, level, title) in enumerate(heads):
+        text_to = heads[index + 1][0] if index + 1 < len(heads) else len(body)
+        path = [(depth, name) for depth, name in path if depth < level]
+        if level:
+            path.append((level, title))
+        if title.casefold().startswith(_LIST_HEADINGS):
+            continue
+        text = body[text_from:text_to].strip()
+        for at in range(0, len(text), _PIECE_CHARS):
+            part = text[at:at + _PIECE_CHARS]
+            if len(part) >= _SHORT_PIECE:
+                out.append({"note": note, "heading": " > ".join(name for _d, name in path), "text": part})
+    if not out and body.strip():
+        # A short note is one piece: its heading line is no passage of its own.
+        text = _HEADING_RE.sub("", body, count=1).strip() if heads[0][2] else body.strip()
+        out.append({
+            "note": note, "heading": heads[0][3], "text": (text or body.strip())[:_PIECE_CHARS],
+        })
+    return out
+
+
+def _best_pieces(notes: Sequence[Note], text: str) -> dict[str, tuple[float, _Piece]]:
+    """The piece of every note that shares most with ``text``, by plain word search (BM25)."""
+    pieces = [piece for note in notes for piece in _pieces(note)]
+    counts = [
+        collections.Counter(_words(
+            f"{piece['note'].meta.get('title') or ''} {piece['heading']} {piece['text']}"
+        ))
+        for piece in pieces
+    ]
+    lengths = [count.total() for count in counts]
+    average = max(1.0, sum(lengths) / max(1, len(lengths)))
+    holders = collections.Counter(word for count in counts for word in count)
+    # Sorted, so that the same words always add up in the same order.
+    wanted = [
+        (word, math.log(1 + (len(pieces) - holders[word] + 0.5) / (holders[word] + 0.5)))
+        for word in sorted(set(_words(text))) if holders[word]
+    ]
+    best: dict[str, tuple[float, _Piece]] = {}
+    for piece, count, length in zip(pieces, counts, lengths, strict=True):
+        value = sum(
+            rare * count[word] * 2.2 / (count[word] + 1.2 * (0.25 + 0.75 * length / average))
+            for word, rare in wanted if count[word]
+        )
+        known = best.get(piece["note"].id)
+        if known is None or value > known[0]:
+            best[piece["note"].id] = (value, piece)
+    return best
+
+
+def closest_passage(repo: Repo, text: str) -> dict[str, object] | None:
+    """Where a new text comes closest to something already kept: named, not judged."""
+    ranked = sorted(
+        _best_pieces(_active_notes(repo), text).items(), key=lambda item: (-item[1][0], item[0]),
+    )
+    if not ranked or ranked[0][1][0] <= 0:
+        return None
+    note_id, (_value, piece) = ranked[0]
+    return {
+        "id": note_id,
+        "title": str(piece["note"].meta.get("title") or note_id),
+        "section": piece["heading"],
+    }
 
 
 def _terms(text: str) -> set[str]:
@@ -141,12 +241,14 @@ def _neighbour_topics(repo: Repo, topics: set[str]) -> dict[str, list[tuple[str,
 
 def _candidate_row(
     repo: Repo, note: Note, *, lane: str, reason: str,
-    via: Sequence[str], topics: set[str],
+    via: Sequence[str], topics: set[str], piece: _Piece,
 ) -> dict[str, object]:
     shows, needs, leaves_out = _beliefs(note.body or "")
-    excerpt = " ".join((note.body or "").split())
-    if len(excerpt) > _EXCERPT_CHARS:
-        excerpt = excerpt[: _EXCERPT_CHARS - 1].rstrip() + "…"
+    # What he may already have is read whole; a neighbour only has to be recognised.
+    longest = _PIECE_CHARS if lane == "compare" else _EXCERPT_CHARS
+    excerpt = piece["text"]
+    if len(excerpt) > longest:
+        excerpt = excerpt[: longest - 1].rstrip() + "…"
     binding = _binding(note)
     row: dict[str, object] = {
         "id": note.id,
@@ -158,6 +260,7 @@ def _candidate_row(
         "authorship": note.meta.get("authorship"),
         "role": note.meta.get("role"),
         "concepts": sorted(t for t in topics if t in repo.concepts),
+        "section": piece["heading"],
         "excerpt": excerpt,
         "lane": lane,
         "reason": reason,
@@ -175,18 +278,28 @@ def _candidate_row(
 def retention_candidates(
     repo: Repo,
     identifier: str,
+    text: str | None = None,
 ) -> dict[str, object]:
-    """Return bounded compare/bridge/evidence note candidates for one topic or note."""
+    """Return bounded compare/bridge/evidence note candidates for one topic or note.
+
+    With the new ``text`` the notes to compare are the ones whose best passage shares
+    most with it, whatever topic they are filed under. Without it the topic's own words
+    choose the passage that is shown.
+    """
     notes = _active_notes(repo)
     seed_note = repo.notes.get(identifier)
     seed_topics: set[str] = set()
     seed_bindings: list[_Binding] = []
     seed_terms: set[str] = set()
+    query = text or ""
     if identifier in repo.concepts:
         seed_topics.add(identifier)
         concept = repo.concepts[identifier]
         seed_terms |= _terms(str(concept.get("label") or ""))
         seed_terms |= _terms(str(concept.get("description") or ""))
+        if not text:
+            label, second, others = concept_names(concept)
+            query = " ".join([label, second or "", *others, str(concept.get("description") or "")])
         aliases = concept.get("aliases")
         if isinstance(aliases, list):
             seed_terms |= _terms(" ".join(str(a) for a in aliases if isinstance(a, str)))
@@ -200,6 +313,8 @@ def retention_candidates(
         binding = _binding(seed_note)
         if binding is not None:
             seed_bindings.append(binding)
+        if not text:
+            query = f"{seed_note.meta.get('title') or ''} {seed_note.body or ''}"
         shows, needs, leaves_out = _beliefs(seed_note.body or "")
         seed_terms |= _terms(str(seed_note.meta.get("title") or ""))
         seed_terms |= _terms(f"{shows} {needs} {leaves_out}")
@@ -232,7 +347,13 @@ def retention_candidates(
         term for term, count in document_frequency.items()
         if len(candidate_notes) >= 4 and count > max(2, len(candidate_notes) // 2)
     }
-    ranked: dict[str, list[tuple[int, str, dict[str, object]]]] = {
+    passages = _best_pieces(candidate_notes, query)
+    nearest = [
+        note_id for note_id, (value, _piece) in sorted(
+            passages.items(), key=lambda item: (-item[1][0], item[0]),
+        ) if value > 0
+    ][:_LIMITS["compare"]]
+    ranked: dict[str, list[tuple[float, float, str, dict[str, object]]]] = {
         "compare": [], "bridge": [], "evidence": [],
     }
     for note in candidate_notes:
@@ -275,6 +396,13 @@ def retention_candidates(
                 for source, kind in neighbours.get(topic, ()):
                     via_parts.append(f"{_label(repo, source)} -[{kind}]-> {_label(repo, topic)}")
             reasons.append("through " + "; ".join(via_parts[:2]))
+        value, piece = passages[note.id]
+        if text and note.id in nearest:
+            lane = "compare"
+            shared = sorted(set(_words(text)) & set(_words(piece["text"])), key=lambda word: (-len(word), word))
+            reasons.insert(0, "closest passage, shares: " + ", ".join(shared[:6]))
+        elif text and lane == "compare":
+            continue
         if not lane:
             continue
         if lane == "compare" and material_overlap and not shared_topics and not shared_terms:
@@ -286,14 +414,14 @@ def retention_candidates(
             *(["material"] if material_overlap else []),
             *[f"neighbour:{topic}" for topic in bridge_topics],
         ]
-        ranked[lane].append((-len(via), note.id, _candidate_row(
+        ranked[lane].append((0 if text else -len(via), -value, note.id, _candidate_row(
             repo, note, lane=lane, reason="; ".join(reasons), via=via,
-            topics=topics,
+            topics=topics, piece=piece,
         )))
     out: dict[str, list[dict[str, object]]] = {}
     for lane in ("compare", "bridge", "evidence"):
-        rows = sorted(ranked[lane], key=lambda row: row[:2])[:_LIMITS[lane]]
-        out[lane] = [candidate for _strength, _id, candidate in rows]
+        rows = sorted(ranked[lane], key=lambda row: row[:3])[:_LIMITS[lane]]
+        out[lane] = [candidate for _strength, _value, _id, candidate in rows]
     empty = not any(out[lane] for lane in out)
     result: dict[str, object] = {
         "about": identifier,

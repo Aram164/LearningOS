@@ -108,7 +108,7 @@ Old records keep their wording. A form binds what is written or rewritten from s
 3. A solution only if there is one, with who wrote it. If the task needs a figure you cannot keep, save only the place.
 
 **Connection**
-1. Two topics, a reason (2.3), one opened page, and the words on it that support the link, at most 12.
+1. Two topics, a reason (2.3), one opened page, and the words on it that support the link, at least 3 and copied exactly. The same connection with another page is not a double: the page is added to it.
 2. From a chat only the loose kinds of section 6. "Must know first" changes the order in which he studies, so it needs a curating session.
 3. If you only suspect it, say it in the chat and do not save it. If the suspicion is his own ("I think this has to do with …") and he wants it noted, save it as his guess, without a page. It is marked as his; his message itself stays private. Help him check it. If you find a page, offer to add it.
 
