@@ -28,7 +28,7 @@ from learning_os.domain.relations import normalize_quote
 from learning_os.domain.snapshot import Repo
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
-from learning_os.store.materials.page_drawing import page_jpeg
+from learning_os.store.materials.page_drawing import page_jpeg, region_pixels
 from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
 from learning_os.store.materials.resolution import (
     material_uri_authority,
@@ -420,14 +420,43 @@ def _pdftotext_range(
 PICTURE_SIDE = 1000
 
 
-def pdf_page_picture(content: bytes, page: int, side: int = PICTURE_SIDE) -> bytes | None:
+def parse_picture_region(spec: object) -> tuple[float, float, float, float] | None:
+    """Normalized ``x0,y0,x1,y1`` within [0, 1]; None means the whole page."""
+    if spec is None:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(part) for part in str(spec).split(","))
+    except ValueError:
+        raise ValueError("region needs x0,y0,x1,y1: 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1") from None
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise ValueError("region needs x0,y0,x1,y1: 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1")
+    return x0, y0, x1, y1
+
+
+def pdf_page_picture(
+    content: bytes, page: int, side: int = PICTURE_SIDE, region: object = None
+) -> bytes | None:
     """One physical page of pinned bytes as a JPEG; None when it cannot be drawn.
 
     Where Poppler may not start, as in the Codex page tool, macOS draws it.
     """
+    normalized = parse_picture_region(region)
+    target, crop = side, []
+    if normalized is not None:
+        if page < 1:
+            return None
+        try:
+            sheet = pdf_reader(content).pages[page - 1]
+            wide, high = float(sheet.mediabox.width), float(sheet.mediabox.height)
+            if int(sheet.get("/Rotate", 0) or 0) % 180:
+                wide, high = high, wide
+            target, left, top, width, height = region_pixels(wide, high, side, normalized)
+        except (PDFTextError, IndexError, TypeError, ValueError, ArithmeticError):
+            return None
+        crop = ["-singlefile", "-x", str(left), "-y", str(top), "-W", str(width), "-H", str(height)]
     try:
         proc = subprocess.run(
-            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(side),
+            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(target), *crop,
              "-jpeg", "-jpegopt", "quality=75", "-"],
             input=content,
             capture_output=True,
@@ -435,7 +464,7 @@ def pdf_page_picture(content: bytes, page: int, side: int = PICTURE_SIDE) -> byt
             check=False,
         )
     except OSError:
-        return page_jpeg(content, page, side)
+        return page_jpeg(content, page, side, normalized)
     except subprocess.TimeoutExpired:
         return None
     drawn = proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8")

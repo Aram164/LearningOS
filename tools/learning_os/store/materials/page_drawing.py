@@ -30,10 +30,25 @@ def _call(library: ctypes.CDLL, name: str, result: type | None, *typed: tuple[ty
     return answer
 
 
-def page_jpeg(content: bytes, page: int, side: int) -> bytes | None:
+def region_pixels(wide: float, high: float, side: int,
+                  region: tuple[float, float, float, float]) -> tuple[int, int, int, int, int]:
+    """Scale the selected area to fit, capping magnification at 8x for tiny boxes."""
+    x0, y0, x1, y1 = region
+    span = max(wide * (x1 - x0), high * (y1 - y0), max(wide, high) / 8)
+    target = round(side * max(wide, high) / span)
+    scale = target / max(wide, high)
+    left, top = int(wide * scale * x0), int(high * scale * y0)
+    width = max(1, min(side, round(wide * scale * (x1 - x0))))
+    height = max(1, min(side, round(high * scale * (y1 - y0))))
+    return target, left, top, width, height
+
+
+def page_jpeg(content: bytes, page: int, side: int,
+              region: tuple[float, float, float, float] | None = None) -> bytes | None:
     """``page`` with ``side`` pixels on its longer side; None when it cannot be drawn.
 
-    Nothing is released: a run of the program draws one page and ends.
+    With ``region`` (normalized x0, y0, x1, y1 in display orientation) only that
+    crop is drawn, fitting the longer side with a maximum 8x zoom.
     """
     try:
         cf, cg, io = (ctypes.CDLL(f"/System/Library/Frameworks/{name}.framework/{name}")
@@ -50,11 +65,19 @@ def page_jpeg(content: bytes, page: int, side: int) -> bytes | None:
     turned = cast(int, _call(cg, "CGPDFPageGetRotationAngle", _WHOLE, (_REF, sheet))) % 180
     wide, high = (box.height, box.width) if turned else (box.width, box.height)
     scale = side / max(wide, high, 1)
-    pixels = (_SIZE, max(1, round(wide * scale))), (_SIZE, max(1, round(high * scale)))
+    left = top = 0
+    width, height = max(1, round(wide * scale)), max(1, round(high * scale))
+    if region is not None:
+        target, left, y, width, height = region_pixels(wide, high, side, region)
+        scale = target / max(wide, high)
+        top = round(high * scale) - y - height
+    pixels = ((_SIZE, width), (_SIZE, height))
     colours = _call(cg, "CGColorSpaceCreateDeviceRGB", _REF)
     canvas = _call(cg, "CGBitmapContextCreate", _REF, _NONE, *pixels, (_SIZE, 8), (_SIZE, 0),
                    (_REF, colours), (ctypes.c_uint32, _RGB_NO_ALPHA))
     _call(cg, "CGContextSetRGBFillColor", None, (_REF, canvas), *[(_NUMBER, 1)] * 4)
+    if left or top:
+        _call(cg, "CGContextTranslateCTM", None, (_REF, canvas), (_NUMBER, -left), (_NUMBER, -top))
     _call(cg, "CGContextScaleCTM", None, (_REF, canvas), (_NUMBER, scale), (_NUMBER, scale))
     whole_page = (_Rect, _Rect(0, 0, wide, high))
     _call(cg, "CGContextFillRect", None, (_REF, canvas), whole_page)

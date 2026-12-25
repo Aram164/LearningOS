@@ -42,6 +42,7 @@
       "tests/test_local_attachments.py",
       "tests/test_manifest_reuse.py",
       "tests/test_material_reading_cards.py",
+      "tests/test_material_picture_region.py",
       "tests/test_material_span.py",
       "tests/test_mle_star_table5_witness.py",
       "tests/test_module_scope_obligation.py",

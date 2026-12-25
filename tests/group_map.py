@@ -72,6 +72,7 @@ GROUPS: dict[str, list[str]] = {
         "test_research_memory.py",
         "test_claim_provenance.py",
         "test_mle_star_table5_witness.py",
+        "test_material_picture_region.py",
         "test_material_span.py",
         "test_study_hooks.py",
         "test_study_launch.py",
