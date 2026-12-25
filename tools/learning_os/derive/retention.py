@@ -319,28 +319,24 @@ def _candidate_row(
 def retention_candidates(
     repo: Repo,
     identifier: str,
-    text: str | None = None,
 ) -> dict[str, object]:
     """Return bounded compare/bridge/evidence note candidates for one topic or note.
 
-    With the new ``text`` the notes to compare are the ones whose best passage shares
-    most with it, whatever topic they are filed under. Without it the topic's own words
-    choose the passage that is shown.
+    Its own words choose the passage that is shown; for a new text see ``closest_passages``.
     """
     notes = comparable_notes(repo)
     seed_note = repo.notes.get(identifier)
     seed_topics: set[str] = set()
     seed_bindings: list[_Binding] = []
     seed_terms: set[str] = set()
-    query = text or ""
+    query = ""
     if identifier in repo.concepts:
         seed_topics.add(identifier)
         concept = repo.concepts[identifier]
         seed_terms |= _terms(str(concept.get("label") or ""))
         seed_terms |= _terms(str(concept.get("description") or ""))
-        if not text:
-            label, second, others = concept_names(concept)
-            query = " ".join([label, second or "", *others, str(concept.get("description") or "")])
+        label, second, others = concept_names(concept)
+        query = " ".join([label, second or "", *others, str(concept.get("description") or "")])
         aliases = concept.get("aliases")
         if isinstance(aliases, list):
             seed_terms |= _terms(" ".join(str(a) for a in aliases if isinstance(a, str)))
@@ -354,8 +350,7 @@ def retention_candidates(
         binding = _binding(seed_note)
         if binding is not None:
             seed_bindings.append(binding)
-        if not text:
-            query = f"{seed_note.meta.get('title') or ''} {seed_note.body or ''}"
+        query = f"{seed_note.meta.get('title') or ''} {seed_note.body or ''}"
         shows, needs, leaves_out = _beliefs(seed_note.body or "")
         seed_terms |= _terms(str(seed_note.meta.get("title") or ""))
         seed_terms |= _terms(f"{shows} {needs} {leaves_out}")
@@ -389,11 +384,6 @@ def retention_candidates(
         if len(candidate_notes) >= 4 and count > max(2, len(candidate_notes) // 2)
     }
     passages = _best_pieces(candidate_notes, query)
-    nearest = [
-        note_id for note_id, (value, _piece) in sorted(
-            passages.items(), key=lambda item: (-item[1][0], item[0]),
-        ) if value > 0
-    ][:_LIMITS["compare"]]
     ranked: dict[str, list[tuple[float, float, str, dict[str, object]]]] = {
         "compare": [], "bridge": [], "evidence": [],
     }
@@ -438,12 +428,6 @@ def retention_candidates(
                     via_parts.append(f"{_label(repo, source)} -[{kind}]-> {_label(repo, topic)}")
             reasons.append("through " + "; ".join(via_parts[:2]))
         value, piece = passages[note.id]
-        if text and note.id in nearest:
-            lane = "compare"
-            shared = sorted(set(_words(text)) & set(_words(piece["text"])), key=lambda word: (-len(word), word))
-            reasons.insert(0, "closest passage, shares: " + ", ".join(shared[:6]))
-        elif text and lane == "compare":
-            continue
         if not lane:
             continue
         if lane == "compare" and material_overlap and not shared_topics and not shared_terms:
@@ -455,7 +439,7 @@ def retention_candidates(
             *(["material"] if material_overlap else []),
             *[f"neighbour:{topic}" for topic in bridge_topics],
         ]
-        ranked[lane].append((0 if text else -len(via), -value, note.id, _candidate_row(
+        ranked[lane].append((-len(via), -value, note.id, _candidate_row(
             repo, note, lane=lane, reason="; ".join(reasons), via=via,
             topics=topics, piece=piece,
         )))

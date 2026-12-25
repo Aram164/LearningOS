@@ -392,11 +392,7 @@ def test_retention_candidates_compare_bridge_evidence_and_sparse_empty(
 
 def test_the_closest_passage_is_found_and_shown_with_its_heading(mini_repo):
     """A comparison shows the part that fits, not the first lines of a long note."""
-    from learning_os.derive.retention import (
-        closest_passages,
-        comparable_notes,
-        retention_candidates,
-    )
+    from learning_os.derive.retention import closest_passages, comparable_notes
     from learning_os.store.loader import load_repo
 
     filler = "Plain words about nothing in particular fill this part of the note. " * 40
@@ -412,21 +408,9 @@ def test_the_closest_passage_is_found_and_shown_with_its_heading(mini_repo):
         "semantic_review: unreviewed\nconcepts: [concept-variance]\n---\n\n" + body,
         encoding="utf-8",
     )
-    repo = load_repo(mini_repo)
+    notes = comparable_notes(load_repo(mini_repo))
     text = "Why does a lottery ticket have an average payoff below its price?"
-    notes = comparable_notes(repo)
     first = closest_passages(notes, text)[0]
     assert (first["id"], first["section"]) == ("note-long", "Long note > Lottery tickets")
     assert first["text"].startswith("A lottery ticket pays seldom") and len(first["text"]) <= 600
-    # Filed under another topic, it is still the first to compare with.
-    rows = retention_candidates(repo, "concept-expected-value", text)["compare"]
-    assert rows[0]["id"] == "note-long"
-    assert rows[0]["section"] == "Long note > Lottery tickets"
-    assert str(rows[0]["excerpt"]).startswith("A lottery ticket pays seldom")
-    assert len(str(rows[0]["excerpt"])) <= 1800
     assert closest_passages(notes, "zebra quokka narwhal") == []
-    # The same through the command an agent runs.
-    cli = run_los(mini_repo, "related", "concept-expected-value", "--text", text)
-    assert cli.returncode == 0, cli.stderr
-    shown = json.loads(cli.stdout)["retention"]["compare"][0]
-    assert (shown["id"], shown["section"]) == ("note-long", "Long note > Lottery tickets")

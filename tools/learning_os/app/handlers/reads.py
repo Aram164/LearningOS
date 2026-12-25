@@ -1238,8 +1238,7 @@ def related(ctx: OpContext, req: dict) -> Result:
             try:
                 from learning_os.derive.retention import retention_candidates
 
-                payload["retention"] = retention_candidates(
-                    ctx.repo(), resolved_id, req.get("text"))
+                payload["retention"] = retention_candidates(ctx.repo(), resolved_id)
             except Exception:
                 payload["retention"] = {
                     "about": resolved_id,
