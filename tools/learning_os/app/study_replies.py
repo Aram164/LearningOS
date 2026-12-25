@@ -869,7 +869,7 @@ LINES: dict[str, dict[str, str]] = {
         ),
         "file-replaced": "This file was replaced on {date}; the page may have moved.",
         "file-replaced-found": (
-            "This file was replaced on {date}; the same words now stand on pdf p. {n}."
+            "This file was replaced on {date}; this page is now pdf p. {n}."
         ),
         "file-replaced-lost": (
             "This file was replaced on {date}; the words this rested on were not found in it."
@@ -880,7 +880,7 @@ LINES: dict[str, dict[str, str]] = {
             "possible location."
         ),
         "file-replaced-page-found": (
-            "This file was replaced on {date}; the words from pdf p. {old} now stand on pdf p. {n}."
+            "This file was replaced on {date}; pdf p. {old} is now pdf p. {n}."
         ),
         "file-replaced-page-lost": (
             "This file was replaced on {date}; the words from pdf p. {old} were not found in it."
@@ -923,10 +923,10 @@ LINES: dict[str, dict[str, str]] = {
         ),
         "expired": "Das Speichern ohne Nachfrage ist am {date} abgelaufen. Das würde gespeichert: {preview}",
         "file-replaced": "Diese Datei wurde am {date} ersetzt; die Seite kann sich verschoben haben.",
-        "file-replaced-found": "Diese Datei wurde am {date} ersetzt; dieselben Worte stehen jetzt auf pdf S. {n}.",
+        "file-replaced-found": "Diese Datei wurde am {date} ersetzt; diese Seite ist jetzt pdf S. {n}.",
         "file-replaced-lost": "Diese Datei wurde am {date} ersetzt; die Worte, auf denen das beruhte, stehen nicht mehr darin.",
         "file-replaced-out-of-bounds": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} wurden auf pdf S. {mapped} vermerkt, jenseits der jetzigen Datei ({total} Seiten), daher ist das nur eine mögliche Stelle.",
-        "file-replaced-page-found": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} stehen jetzt auf pdf S. {n}.",
+        "file-replaced-page-found": "Diese Datei wurde am {date} ersetzt; pdf S. {old} ist jetzt pdf S. {n}.",
         "file-replaced-page-lost": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} stehen nicht mehr darin.",
         "file-replaced-page-plain": "Diese Datei wurde am {date} ersetzt; pdf S. {old} kann sich verschoben haben.",
         "file-replaced-page-out-of-bounds": "Diese Datei wurde am {date} ersetzt; pdf S. {old} zeigt auf pdf S. {mapped}, jenseits der jetzigen Datei ({total} Seiten), und ist nicht bestätigt.",

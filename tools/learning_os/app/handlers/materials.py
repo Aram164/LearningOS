@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -41,6 +42,7 @@ from learning_os.domain.curriculum.stages import stage_concepts
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
 from learning_os.domain.material_inventory import (
     earlier_problems,
+    moved_pages,
     render_manifest,
 )
 from learning_os.domain.material_refs import (
@@ -3204,7 +3206,10 @@ _OMIT_EARLIER_PAGE = object()
 
 
 def _stored_word_sources(repo) -> dict[str, list[tuple[str, int, str]]]:
-    """Stored words that rest on material pages: (sha256, page, words) by relpath."""
+    """Pages that notes and connections rest on: (sha256, page, words) by relpath.
+
+    Only the first page of a note's range carries words; the others are named alone.
+    """
     out: dict[str, list[tuple[str, int, str]]] = {}
     for note in sorted(repo.notes.values(), key=lambda row: row.id):
         binding = note.meta.get("material_analysis")
@@ -3223,6 +3228,9 @@ def _stored_word_sources(repo) -> dict[str, list[tuple[str, int, str]]]:
             out.setdefault(material, []).append(
                 (digest.lower(), page, match.group(1).strip())
             )
+            end = inspected.get("end") if isinstance(inspected, dict) else None
+            if isinstance(end, int) and not isinstance(end, bool):
+                out[material] += [(digest.lower(), more, "") for more in range(page + 1, end + 1)]
     for row in repo.relations:
         evidence = row.get("evidence") if isinstance(row, dict) else None
         if not isinstance(evidence, list):
@@ -3306,6 +3314,7 @@ def _recompute_earlier_rows(
     captured: str,
     rel: str,
     new_pages_cache: dict[str, list[str]],
+    old_texts: Callable[[str], Mapping[int, str]],
 ) -> list[dict]:
     rows = [dict(row) for row in old_earlier_list]
     if not any(row.get("sha256") == old_sha for row in rows):
@@ -3334,8 +3343,11 @@ def _recompute_earlier_rows(
             by_page: dict[int, set[str]] = {}
             for _version, page, words in version_entries:
                 by_page.setdefault(page, set()).add(words)
+            # The old text is still in the cache or the index when a file is replaced; the
+            # stored words are what is left of it later.
+            moved = moved_pages(old_texts(version), dict(enumerate(pages, 1)), by_page)
             for page in sorted(by_page):
-                placed = _relocated_page(by_page[page], pages)
+                placed = moved.get(page) or _relocated_page(by_page[page], pages)
                 if placed is not _OMIT_EARLIER_PAGE:
                     pages_map[str(page)] = placed  # type: ignore[assignment]
         row["pages"] = pages_map
@@ -3374,6 +3386,7 @@ def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
                     exit_code=2,
                 )
     sources: dict[str, list[tuple[str, int, str]]] | None = None
+    old_texts = MaterialResolver(root, repo).all_page_texts
     new_files: dict[str, object] = {}
     new_pages_cache: dict[str, list[str]] = {}
     consumed_old: set[str] = set()
@@ -3396,7 +3409,7 @@ def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
                 new_row["earlier"] = _recompute_earlier_rows(
                     root, sources.get(rel, []), old_earlier_list,
                     old_sha, str(new_row["sha256"]), normalized["captured"],
-                    rel, new_pages_cache,
+                    rel, new_pages_cache, old_texts,
                 )
             elif old_earlier_list:
                 new_row["earlier"] = old_earlier_list
@@ -3510,7 +3523,7 @@ def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
             new_row["earlier"] = _recompute_earlier_rows(
                 root, entries, old_earlier_list, old_sha,
                 str(new_row["sha256"]), normalized["captured"],
-                new_rel, {new_rel: pages},
+                new_rel, {new_rel: pages}, old_texts,
             )
             new_files[new_rel] = new_row
     return {**normalized, "files": new_files}

@@ -881,7 +881,7 @@ def test_manifest_sync_writes_earlier_pages_and_leaves_notes_connections_untouch
     # The H:N old fingerprint opens the new file at the page with the words.
     moved = run_los(root, "material-span", f"{prefix}:1", "--text")
     assert moved.returncode == 0, moved.stderr
-    assert "This file was replaced on 24 Dec 2026; the same words now stand on pdf p. 2." in moved.stdout
+    assert "This file was replaced on 24 Dec 2026; this page is now pdf p. 2." in moved.stdout
     assert "pdf p. 2 of 2" in moved.stdout
     lost = run_los(root, "material-span", f"{prefix}:2", "--text")
     assert lost.returncode == 0, lost.stderr
@@ -911,7 +911,7 @@ def test_manifest_sync_writes_earlier_pages_and_leaves_notes_connections_untouch
     ]
     again = run_los(root, "material-span", f"{prefix}:1", "--text")
     assert again.returncode == 0, again.stderr
-    assert "This file was replaced on 24 Dec 2026; the same words now stand on pdf p. 3." in again.stdout
+    assert "This file was replaced on 24 Dec 2026; this page is now pdf p. 3." in again.stdout
     assert "pdf p. 3 of 3" in again.stdout
 
 
@@ -1012,7 +1012,7 @@ def test_invented_deck_relocation_cases(mini_repo: Path, tmp_path: Path) -> None
 
     found = run_los(root, "material-span", f"{prefix}:7", "--text")
     assert found.returncode == 0, found.stderr
-    assert "the same words now stand on pdf p. 6." in found.stdout
+    assert "this page is now pdf p. 6." in found.stdout
     assert "pdf p. 6 of 6" in found.stdout
     duplicate = run_los(root, "material-span", f"{prefix}:5", "--text")
     assert duplicate.returncode == 0, duplicate.stderr
@@ -1070,9 +1070,9 @@ def test_per_page_relocation_reports_each_outcome_and_never_overstates_clamped(
     assert result.returncode == 0, result.stdout + result.stderr
     both = run_los(root, "material-span", f"{prefix}:1-2", "--text")
     assert both.returncode == 0, both.stderr
-    assert "the words from pdf p. 1 now stand on pdf p. 3" in both.stdout
+    assert "pdf p. 1 is now pdf p. 3" in both.stdout
     assert "the words from pdf p. 2 were not found in it" in both.stdout
-    assert "same words now stand on pdf p. 2" not in both.stdout
+    assert "pdf p. 2 is now" not in both.stdout
     # A mapped page beyond the current length is navigation only, not found.
     stored = yaml.safe_load((root / "records/materials-manifest.yaml").read_text(encoding="utf-8"))
     stored["files"]["source-demo-book/lecture-01.pdf"]["earlier"][0]["pages"]["1"] = 99
@@ -1081,7 +1081,7 @@ def test_per_page_relocation_reports_each_outcome_and_never_overstates_clamped(
     assert beyond.returncode == 0, beyond.stderr
     assert "recorded on pdf p. 99, beyond the current file (3 pages)" in beyond.stdout
     assert "only a possible location" in beyond.stdout
-    assert "same words now stand" not in beyond.stdout
+    assert "is now pdf p." not in beyond.stdout
 
 
 def test_move_and_replace_carries_earlier_history_and_relocates(
@@ -1140,5 +1140,80 @@ def test_move_and_replace_carries_earlier_history_and_relocates(
     assert "source-demo-book/lecture-01.pdf" not in stored["files"]
     moved_span = run_los(root, "material-span", f"{prefix}:1", "--text")
     assert moved_span.returncode == 0, moved_span.stderr
-    assert "the same words now stand on pdf p. 2." in moved_span.stdout
+    assert "this page is now pdf p. 2." in moved_span.stdout
     assert "lecture-01-moved" in moved_span.stdout
+
+
+def test_moved_pages_follow_the_page_and_not_only_its_words() -> None:
+    from learning_os.domain.material_inventory import moved_pages
+
+    old = {
+        1: "cover of the lecture on regression",
+        2: "gradient descent takes small steps against the slope",
+        3: "gradient descent takes small steps against the slope until the loss stops falling",
+        4: "agenda",
+        5: "ridge regression adds a penalty on large weights to the loss",
+        6: "a page about something the new edition no longer has",
+        7: "the lasso sets some weights to exactly zero",
+    }
+    new = {
+        1: "cover of the lecture on regression",
+        2: "a fresh page on the history of the field",
+        3: "gradient descent takes small steps against the slope",
+        4: "gradient descent takes small steps against the slope until the loss stops falling",
+        5: "agenda today",
+        6: "ridge regression adds a penalty on large weights to the squared loss",
+        7: "the lasso sets some weights to exactly zero",
+    }
+    assert moved_pages(old, new, old) == {1: 1, 2: 3, 3: 4, 4: 5, 5: 6, 7: 7}
+    assert moved_pages({}, new, [3]) == {}
+
+
+def test_manifest_sync_finds_an_edited_page_and_the_whole_range_of_a_note(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from repo_builders import run_los
+    from test_study_save import _explanation_item, _seal_and_submit, _study_repo
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    root, _sha, _prefix = _study_repo(mini_repo)
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    pages = [
+        "relocate amber birch cedar delta ember fable grove hotel",
+        "second page speaks about conditional expectation and nothing else here",
+        "third page carries enough readable letters about the maximum likelihood",
+    ]
+    _write_short_pdf(pdf, pages)
+    raw = pdf.read_bytes()
+    sha1 = hashlib.sha256(raw).hexdigest()
+    prefix = sha1[:12]
+    (root / "records/materials-manifest.yaml").write_text(render_manifest({
+        "schema_version": 1, "captured": "2026-12-20",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {"source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha1}},
+    }), encoding="utf-8")
+    code, out, err = _seal_and_submit(
+        root, {"items": [_explanation_item(prefix, pages=[f"{prefix}:1-3"])]}, "range-save",
+        capability="study.save", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    cache = root / "generated/.text-cache" / sha1
+    cache.mkdir(parents=True, exist_ok=True)
+    for number, text in enumerate(pages, 1):
+        (cache / f"pp-{number:04d}.txt").write_text(text, encoding="utf-8")
+    # One page more in front, and the words the note rested on were edited.
+    _write_short_pdf(pdf, [
+        "fresh cover page with completely unrelated words and enough letters",
+        "relocate the amber, a birch, one cedar, delta ember fable grove hotel",
+        *pages[1:],
+    ])
+    result, _sha2, _ = _sync_manifest(root, "2026-12-24", "range-sync")
+    assert result.returncode == 0, result.stdout + result.stderr
+    stored = yaml.safe_load((root / "records/materials-manifest.yaml").read_text(encoding="utf-8"))
+    earlier = stored["files"]["source-demo-book/lecture-01.pdf"]["earlier"]
+    assert earlier[0]["pages"] == {"1": 2, "2": 3, "3": 4}
+    moved = run_los(root, "material-span", f"{prefix}:1", "--text")
+    assert "This file was replaced on 24 Dec 2026; this page is now pdf p. 2." in moved.stdout

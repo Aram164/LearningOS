@@ -50,7 +50,7 @@ A small change of the node changes the loss along every path at once. …
 | Text | Own words, at most 1,500 characters out of a chat. Subheadings from `##` down | agent |
 | **Pages** | The one file the note rests on, with exact pages and link | program |
 | **Also used** | Further places, or "nothing else" | program |
-| **Checked** | What the program checked, the date, the first 12 characters of the file's fingerprint, and six to eight words that stand on the first page under "Pages" and nowhere else in the file. By these words the page is found again when the file is replaced. No such words: the part is left out. This line is never rewritten | program |
+| **Checked** | What the program checked, the date, the first 12 characters of the file's fingerprint, and six to eight words that stand on the first page under "Pages" and nowhere else in the file. When the file is replaced, every page the note names is found again by comparing it with the pages of the new file (`moved_pages`); if the old text is gone, by these words. No such words: the part is left out. This line is never rewritten | program |
 
 - The names of the lines are always English, so that programs find them. The text is in the language he was using.
 - Topic, state and "unreviewed" stand in the note's properties, not in the text, because they change while the text stays.

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections.abc import Iterable, Mapping
+from functools import cache
 from pathlib import Path
 
 import yaml
@@ -91,6 +93,45 @@ def earlier_problems(earlier: object) -> list[str]:
                     f"{where}.pages[{old!r}] must be a positive page number or null"
                 )
     return problems
+
+
+def moved_pages(old: Mapping[int, str], new: Mapping[int, str], wanted: Iterable[int]) -> dict[int, int]:
+    """Where pages of a replaced file stand in the new one; a page that is gone is left out.
+
+    A page is found by its like: the new page that shares at least half of all words the
+    two hold. When several are alike (a slide that builds up in steps), the one nearest to
+    where its neighbours went is taken, because pages keep their order from one edition to
+    the next. A page with hardly any words is found if both neighbours moved equally far.
+    """
+    was, now = ({page: set(re.findall(r"\w+", text.lower())) for page, text in side.items()}
+                for side in (old, new))
+
+    def share(page: int, there: int) -> float:
+        both = was.get(page, set()), now.get(there, set())
+        return len(both[0] & both[1]) / (len(both[0] | both[1]) or 1)
+
+    @cache
+    def alike(page: int) -> list[int]:
+        shares = {there: share(page, there) for there in now}
+        least = max(0.5, max(shares.values(), default=0) - 0.1)
+        return [there for there, value in shares.items() if value >= least]
+
+    def neighbour(pages: Iterable[int]) -> list[int]:
+        """How far the nearest page that is found beyond doubt has moved."""
+        return next(([alike(page)[0] - page] for page in pages if len(alike(page)) == 1), [])
+
+    found: dict[int, int] = {}
+    for page in wanted:
+        likely = alike(page)
+        if len(likely) != 1:
+            before = neighbour(range(page - 1, 0, -1)) or [0]
+            after = neighbour(range(page + 1, max(was, default=0) + 1))
+            likely = sorted(likely, key=lambda there: min(abs(there - page - far) for far in before + after))
+            if not likely and before == after and share(page, page + before[0]) >= 0.25:
+                likely = [page + before[0]]
+        if likely:
+            found[page] = likely[0]
+    return found
 
 
 def manifest_handle_lookup(root: Path, prefix: str) -> dict[str, object] | None:
