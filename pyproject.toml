@@ -78,6 +78,7 @@ files = [
   "tools/learning_os/domain/relations.py",
   "tools/learning_os/derive/concept_graph.py",
   "tools/learning_os/derive/search/two_languages.py",
+  "tools/learning_os/store/materials/page_drawing.py",
   "tools/learning_os/store/materials/page_tasks.py",
   "tools/learning_os/store/practice.py",
   "tools/learning_os/store/practice_export.py",
