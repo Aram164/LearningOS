@@ -213,6 +213,13 @@ def _atomic_write(target: Path, content: bytes) -> None:
     atomic_write_bytes_exclusive(target, content, error_factory=TransactionFailure)
 
 
+def write_derived_file(root: Path, name: str, content: bytes) -> None:
+    """Replace one file beside the state index, under the same path rules."""
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name:
+        raise TransactionFailure(f"derived-state file name must be a plain filename: {name!r}")
+    _atomic_write(_checked_store_dir(root) / Path(name).name, content)
+
+
 def stage_node_blob(root: Path, node_id: str, *, node_key: str, value: Any) -> NodeState:
     """Write one node's blob without publishing its state entry.
 

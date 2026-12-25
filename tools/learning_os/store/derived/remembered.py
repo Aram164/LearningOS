@@ -1,0 +1,182 @@
+"""Many small answers in one file, each under the content it was worked out from.
+
+``engine.py`` keeps one blob per answer, which suits a few large ones. This is
+its small sibling, for the thousands of tiny questions behind one save: does
+this record satisfy its schema, what does this file parse to, which materials
+does this note name. Each costs a fraction of a millisecond to look up and
+together they cost seconds to work out again.
+
+The rule is the engine's rule. An answer is reused only when the content it was
+worked out from, the code that worked it out and the runtime are the same.
+An entry can therefore be missing, never out of date, and nothing has to know
+which change touches which question. A missing, damaged or foreign file is an
+empty memory; ``LOS_NO_CACHE=1`` neither reads nor writes.
+
+Only good news belongs here: a passed check, a parsed file. Whatever fails is
+worked out again each time, so its message is always the fresh one.
+
+Looking up never writes. A command that writes anyway calls :func:`keep` when
+its work is done. Deleting ``generated/derived-state/`` resets everything.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+
+from learning_os.domain.failures import TransactionFailure
+from learning_os.store.derived.code_files import (
+    digest_code_behind,
+    digest_executing_code_tree,
+    runtime_digest,
+    validator_runtime_digest,
+)
+from learning_os.store.derived.store import derived_dir, write_derived_file
+
+_FORMAT = "1"
+
+
+def content_key(*parts: str) -> str:
+    """The key of one question: everything its answer depends on, in order."""
+    digest = hashlib.sha256()
+    for part in parts:
+        raw = part.encode("utf-8", "surrogatepass")
+        digest.update(len(raw).to_bytes(8, "big"))
+        digest.update(raw)
+    return digest.hexdigest()
+
+
+def survives_json(value: object) -> bool:
+    """Whether ``value`` comes back from JSON exactly as it went in."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, list):
+        return all(survives_json(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and survives_json(item) for key, item in value.items())
+    return False
+
+
+class Remembered:
+    """The answers to one kind of question."""
+
+    def __init__(self, name: str, pin: str) -> None:
+        self._name = name
+        self._pin = pin
+        self._answers: dict[str, str] = {}
+        self._used: set[str] = set()
+        #: What each repository's file is known to hold; also "already read".
+        self._on_disk: dict[Path, set[str]] = {}
+
+    def knows(self, key: str) -> bool:
+        """Whether this question was answered before."""
+        if key not in self._answers:
+            return False
+        self._used.add(key)
+        return True
+
+    def get(self, key: str) -> object | None:
+        """The answer, a fresh copy each time, or None when it is not known."""
+        return json.loads(self._answers[key]) if self.knows(key) else None
+
+    def put(self, key: str, answer: object) -> None:
+        """Remember ``answer``, unless JSON would change it."""
+        if survives_json(answer):
+            self._answers[key] = json.dumps(answer, separators=(",", ":"), ensure_ascii=False)
+            self._used.add(key)
+
+    def read(self, root: Path) -> None:
+        """Take in what an earlier command kept under ``root``, once."""
+        if root in self._on_disk:
+            return
+        self._on_disk[root] = set()
+        path = _file(root, self._name)
+        try:
+            if path.is_symlink():
+                return
+            head, _, body = path.read_bytes().decode("utf-8").partition("\n")
+        except (OSError, UnicodeError):
+            return
+        if head != self._head(body):
+            return
+        answers = dict(line.split("\t", 1) for line in body.split("\n"))
+        self._answers.update(answers)
+        self._on_disk[root] = set(answers)
+
+    def keep(self, root: Path) -> None:
+        """Write what this command used, when the file lacks some of it."""
+        if self._used <= self._on_disk.get(root, set()):
+            return
+        # JSON spells a line break or a tab inside a string as an escape, so
+        # one line is one answer and the first tab ends its key.
+        body = "\n".join(f"{key}\t{self._answers[key]}" for key in sorted(self._used))
+        try:
+            write_derived_file(root, _file(root, self._name).name,
+                               f"{self._head(body)}\n{body}".encode())
+        except (OSError, TransactionFailure, UnicodeError):
+            return  # Only speed is lost.
+        self._on_disk[root] = set(self._used)
+
+    def _head(self, body: str) -> str:
+        return ("GENERATED by learning_os.store.derived.remembered, safe to delete "
+                f"{self._pin} {hashlib.sha256(body.encode()).hexdigest()}")
+
+
+def _file(root: Path, name: str) -> Path:
+    return derived_dir(root) / f"{name}.memory"
+
+
+#: One memory per kind of question and process. The key is the content, so a
+#: staged copy of the repository shares what the real one already answered.
+_OPEN: dict[str, Remembered] = {}
+
+
+#: The program file each kind of question is answered by. An answer outlives a
+#: change to any file that neither this one nor anything it imports is.
+_ANSWERED_BY = {
+    "clean-receipts": ("derive/validation/core.py",),
+    "ledger-text": ("derive/semantics/lineage.py",),
+    "material-names": ("derive/validation/materials.py",),
+    "parsed-yaml": ("store/loading/yamlio.py",),
+    "satisfied": ("store/contracts/by_parts.py", "store/contracts/json_schema.py"),
+    "satisfied-view": ("store/contracts/by_parts.py", "store/contracts/json_schema.py"),
+}
+#: The memory of which program files those are, worked out once per program.
+_PROGRAM = "program"
+
+
+def _pin(name: str, root: Path | None) -> str:
+    runtime = content_key(_FORMAT, runtime_digest(), validator_runtime_digest())
+    if name == _PROGRAM:
+        return content_key(runtime, digest_executing_code_tree())
+    program = remembered(_PROGRAM, root)
+    behind = program.get(name)
+    if not isinstance(behind, str):
+        behind = digest_code_behind(_ANSWERED_BY[name])
+        program.put(name, behind)
+    return content_key(runtime, name, behind)
+
+
+def remembered(name: str, root: Path | None = None) -> Remembered:
+    """The memory for one kind of question, with what ``root`` has kept."""
+    if os.environ.get("LOS_NO_CACHE") == "1":
+        return Remembered(name, "off")
+    memory = _OPEN.get(name)
+    if memory is None:
+        memory = _OPEN[name] = Remembered(name, _pin(name, root))
+    if root is not None:
+        memory.read(root)
+    return memory
+
+
+def keep(root: Path) -> None:
+    """Write down what this command learned. Called once, when its work is done."""
+    if os.environ.get("LOS_NO_CACHE") == "1":
+        return
+    for memory in _OPEN.values():
+        memory.keep(root)

@@ -39,6 +39,7 @@ ENGINE_VERSION = 3
 #: include these in their node producer lists so substrate changes
 #: invalidate cached values without a manual version bump.
 DERIVED_SUBSTRATE_FILES = (
+    "tools/learning_os/store/derived/code_files.py",
     "tools/learning_os/store/derived/engine.py",
     "tools/learning_os/store/derived/identity.py",
     "tools/learning_os/store/derived/model.py",

@@ -1,32 +1,25 @@
 """Hostile filesystem and receipt-cache cases found during independent review."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
 import pytest
+from remembering import forget, later_command, memory_file
 from test_compute_once import _commit_capture
 
 from learning_os.app import validation_service
 from learning_os.derive.validation import validate
+from learning_os.derive.validation.core import Validator
 from learning_os.store import digests
+from learning_os.store.derived.remembered import content_key
 from learning_os.store.loader import load_repo
 
 
 def _receipt_errors(root: Path):
     return [(i.code, i.message, i.path) for i in validate(load_repo(root), online=False)
             if i.severity == "E" and "transaction-receipt" in i.message]
-
-
-def _stage_receipt_producers(root: Path) -> None:
-    """Copy the real receipt-node producer bytes under a mini root."""
-    import learning_os.derive.validation.receipt_cache as rc
-
-    repo_root = Path(__file__).resolve().parent.parent
-    for rel in dict.fromkeys(rc.RECEIPT_PRODUCER_FILES):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((repo_root / rel).read_bytes())
 
 
 def _corrupt_status(path: Path):
@@ -36,7 +29,6 @@ def _corrupt_status(path: Path):
 
 
 def test_preserved_mtime_receipt_tampering_cannot_reuse_verdict(mini_repo: Path):
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "tamper-stat", "request-tamper-stat")
     assert not _receipt_errors(mini_repo)
     path = mini_repo / result.receipt_path
@@ -44,57 +36,50 @@ def test_preserved_mtime_receipt_tampering_cannot_reuse_verdict(mini_repo: Path)
     _corrupt_status(path)
     os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
     assert (path.stat().st_size, path.stat().st_mtime_ns) == (old.st_size, old.st_mtime_ns)
-    # Simulate the fresh process that loads the persisted sidecar.
-    digests.clear()
+    # The next command starts from what this one kept.
+    later_command(mini_repo)
     assert _receipt_errors(mini_repo)
 
 
 def test_receipt_rewrite_after_parse_cannot_bless_new_bytes(mini_repo: Path, monkeypatch):
-    import learning_os.derive.validation.receipt_cache as cache
-
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "parse-race", "request-parse-race")
     path = mini_repo / result.receipt_path
-    original = cache._validate_fresh
+    forget()
+    original = Validator._schema_check
 
-    def rewrite_after_parse(validator, target, rel):
-        verdict = original(validator, target, rel)
-        if target == path:
-            _corrupt_status(target)
-        return verdict
+    def rewrite_after_parse(self, name, instance, where):
+        original(self, name, instance, where)
+        if name == "transaction-receipt":
+            _corrupt_status(path)
 
-    monkeypatch.setattr(cache, "_validate_fresh", rewrite_after_parse)
+    monkeypatch.setattr(Validator, "_schema_check", rewrite_after_parse)
     _receipt_errors(mini_repo)
-    monkeypatch.setattr(cache, "_validate_fresh", original)
-    digests.clear()
+    monkeypatch.setattr(Validator, "_schema_check", original)
+    later_command(mini_repo)
     assert _receipt_errors(mini_repo)
 
 
-def test_changed_sidecar_verdict_is_discarded(mini_repo: Path):
-    import learning_os.derive.validation.receipt_cache as cache
-    from learning_os.store.derived.store import read_state
-
-    _stage_receipt_producers(mini_repo)
+def test_an_edited_memory_is_discarded(mini_repo: Path):
     result = _commit_capture(mini_repo, "cache-corrupt", "request-cache-corrupt")
-    _corrupt_status(mini_repo / result.receipt_path)
+    path = mini_repo / result.receipt_path
+    good = path.read_bytes()
+    _receipt_errors(mini_repo)
+    later_command(mini_repo)
+    # Claim in the file that the damaged receipt was found clean: the file's
+    # own checksum no longer fits, so nothing in it is believed.
+    _corrupt_status(path)
+    memory = memory_file(mini_repo, "clean-receipts")
+    old, new = (hashlib.sha256(raw).hexdigest() for raw in (good, path.read_bytes()))
+    schema_key = Validator(load_repo(mini_repo))._schema_key("transaction-receipt")
+    text = memory.read_text(encoding="utf-8")
+    assert content_key(schema_key, old) in text
+    memory.write_text(text.replace(content_key(schema_key, old), content_key(schema_key, new)),
+                      encoding="utf-8")
+    forget()
     assert _receipt_errors(mini_repo)
-    assert not (mini_repo / cache.SIDECAR_RELATIVE).exists()
-    # Tamper with the stored verdict bytes in place: the blob hash no
-    # longer matches, so the verdict is discarded and the errors return.
-    node_id = next(node for node in read_state(mini_repo)
-                   if node.startswith("cache.receipt:"))
-    blob = mini_repo / "generated" / "derived-state" / read_state(mini_repo)[node_id].blob
-    data = json.loads(blob.read_text(encoding="utf-8"))
-    data["issues"] = []
-    blob.write_text(json.dumps(data), encoding="utf-8")
-    digests.clear()
-    assert _receipt_errors(mini_repo)
 
 
-def test_receipt_cache_pins_the_schema_actually_loaded(mini_repo: Path):
-    from learning_os.derive.validation.core import Validator
-
-    _stage_receipt_producers(mini_repo)
+def test_receipt_memory_keeps_the_schema_actually_loaded(mini_repo: Path):
     _commit_capture(mini_repo, "schema-race", "request-schema-race")
     old_validator = Validator(load_repo(mini_repo))
     schema = mini_repo / "system/schema/transaction-receipt.schema.json"
@@ -109,10 +94,7 @@ def test_receipt_cache_pins_the_schema_actually_loaded(mini_repo: Path):
     assert any(i.code == "SCHEMA" for i in new_validator.issues)
 
 
-def test_receipt_cache_invalidates_changed_external_schema_ref(mini_repo: Path):
-    from learning_os.derive.validation.core import Validator
-
-    _stage_receipt_producers(mini_repo)
+def test_receipt_memory_misses_on_changed_external_schema_ref(mini_repo: Path):
     _commit_capture(mini_repo, "schema-ref", "request-schema-ref")
     schema_dir = mini_repo / "system/schema"
     receipt_path = schema_dir / "transaction-receipt.schema.json"

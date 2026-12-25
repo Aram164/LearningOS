@@ -92,6 +92,7 @@ from learning_os.store.contracts import PLAN_TEMPLATE_VERSION, current_template_
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
 from learning_os.store.contracts.write_scopes import WriteScopeError, guard_tool_output_path
+from learning_os.store.loading.yamlio import safe_load
 from learning_os.store.revisions import load_revisions
 from learning_os.store.transactions import parse_expected_revisions
 
@@ -976,7 +977,7 @@ def _compact_plan_import(ctx, req, root, source, revision_bytes, revision) -> Re
         )
     assembled = _dump_yaml(package).encode("utf-8")
     reviewed_sha = f"sha256:{hashlib.sha256(revision_bytes).hexdigest()}"
-    assembled_package = yaml.safe_load(assembled.decode("utf-8"))
+    assembled_package = safe_load(assembled.decode("utf-8"))
     assembled_contract_problems = _module_plan_contract_problems(
         root, assembled_package)
     if assembled_contract_problems:
@@ -1474,7 +1475,7 @@ def unit_plan_revise(ctx: OpContext, req: dict) -> Result:
         package["material_syntheses"] = [
             {"unit_id": req["unit_id"], "dossier": dossier}]
     package_bytes = _dump_yaml(package).encode("utf-8")
-    assembled_package = yaml.safe_load(package_bytes.decode("utf-8"))
+    assembled_package = safe_load(package_bytes.decode("utf-8"))
     assembled_contract_problems = _module_plan_contract_problems(
         root, assembled_package)
     if assembled_contract_problems:

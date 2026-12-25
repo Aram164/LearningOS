@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -163,8 +163,13 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_receipts(root: Path) -> tuple[list[dict[str, object]], list[str]]:
-    """Parse every receipt in chronological id order; surface unusable filenames."""
+def load_receipts(
+    root: Path, *, parsed: Mapping[str, Mapping[str, object]] | None = None,
+) -> tuple[list[dict[str, object]], list[str]]:
+    """Parse every receipt in chronological id order; surface unusable filenames.
+
+    ``parsed`` holds the receipts this same pass has read already, by path.
+    """
     receipts: list[dict[str, object]] = []
     malformed: list[str] = []
     directory = root / RECEIPT_DIR
@@ -175,7 +180,8 @@ def load_receipts(root: Path) -> tuple[list[dict[str, object]], list[str]]:
             malformed.append(path.name)
             continue
         try:
-            raw: object = yaml.load(read_text_inside(root, path), Loader=UniqueKeySafeLoader)
+            raw: object = (parsed or {}).get(f"{RECEIPT_DIR}/{path.name}") or yaml.load(
+                read_text_inside(root, path), Loader=UniqueKeySafeLoader)
         except (OSError, PathBoundaryError, yaml.YAMLError, UnicodeDecodeError):
             malformed.append(path.name)
             continue
@@ -569,10 +575,11 @@ def analyze_receipt_chain(
     record_globs: tuple[str, ...] = RECORD_GLOBS,
     schema_check: Callable[[dict[str, object]], bool] | None = None,
     targets_root: Path | None = None,
+    parsed: Mapping[str, Mapping[str, object]] | None = None,
 ) -> ReceiptChainAnalysis:
     """Analyze committed receipt chain breaks, live drift, and untracked records."""
     if receipts is None:
-        loaded, malformed_names = load_receipts(root)
+        loaded, malformed_names = load_receipts(root, parsed=parsed)
     else:
         loaded = list(receipts)
         malformed_names = list(malformed or [])

@@ -26,6 +26,7 @@ from pathlib import Path
 import yaml
 
 from learning_os.domain.validation import in_evidence as _in_evidence
+from learning_os.store.derived.remembered import content_key, remembered
 from learning_os.store.layout import PathBoundaryError, read_text_inside, resolve_symlinks_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.materials.resolution import materials_mount
@@ -267,12 +268,18 @@ class ChecksMaterials:
         an unresolvable target (LearningOS #19).
         """
         found: set[str] = set()
+        named = remembered("material-names", self.memory_root)
         for path, text in self._canonical_texts():
             if _in_evidence(self.repo.root, path):
                 # The boundary check_ownership draws for GEN-INPUT (#4).
                 continue
             if "material://" in text:
-                found |= uris_in(text)
+                key = content_key(text)
+                names = named.get(key)
+                if names is None:
+                    names = sorted(uris_in(text))
+                    named.put(key, names)
+                found.update(names)
         found.discard("")
         return found
 

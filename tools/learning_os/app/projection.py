@@ -19,6 +19,7 @@ from learning_os.domain.failures import ProjectionInputChanged
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import StagedPublication
 from learning_os.store.derived.model import DerivedError
+from learning_os.store.derived.remembered import keep as keep_remembered
 from learning_os.store.fingerprint import (
     canonical_fingerprint,
     seed_source_fingerprint,
@@ -79,8 +80,8 @@ def staged_from_outputs(repo, outputs: dict, *, inputs_before: dict | None = Non
             "projection inputs changed during publication; retry",
             changed_paths=(), changed_paths_total=0,
         )
-    manifest = json.loads(outputs["manifest.json"])
-    snapshot = (manifest.get("_generated") or {}).get("snapshot_id")
+    # The sidecar repeats the snapshot, and reading it does not mean parsing 18 MB.
+    snapshot = json.loads(outputs[IDENTITY_FILENAME]).get("snapshot_id")
 
     def expose() -> None:
         _check_inputs_stable(root, inputs_before)
@@ -135,6 +136,7 @@ def publish_with_paths(root: Path) -> list[str]:
         staged = prepare_repo(
             repo, inputs_before=inputs_before, canonical_before=canonical_before)
         staged.expose()
+        keep_remembered(root)
         return list(staged.paths)
 
 

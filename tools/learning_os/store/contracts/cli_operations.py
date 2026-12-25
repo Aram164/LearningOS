@@ -26,6 +26,7 @@ from learning_os.store.contracts.capability_catalog import (
     CapabilityCatalogError,
     load_capability_catalog,
 )
+from learning_os.store.loading.yamlio import safe_load
 
 #: The kinds the runtime lock path understands. ``query`` takes the shared
 #: operator lock, ``tool`` takes none, and ``command`` and ``porcelain`` take
@@ -56,7 +57,7 @@ def load_cli_operations(root: Path) -> dict[str, CliOperation]:
     if not path.is_file():
         raise CliOperationsError(f"CLI operation contract not found: {path}")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise CliOperationsError(f"invalid CLI operation contract: {exc}") from exc
     if not isinstance(data, dict) or data.get("schema") != 1:

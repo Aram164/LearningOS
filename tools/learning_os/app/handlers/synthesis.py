@@ -316,7 +316,7 @@ def lineage_restamp(ctx: OpContext, req: dict) -> Result:
             stamped[cid] = restamp_claim(
                 prior, source_hashes=plan[cid],
                 restamped_by=restamped_by, restamped_on=restamped_on)
-        text = dump_ledger(stamped)
+        text = dump_ledger(stamped, root)
     except LineageError as exc:
         raise WriteRefused(
             str(exc),

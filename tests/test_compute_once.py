@@ -1,6 +1,6 @@
 """Compute each byte once (#112, S3): the shared digest layer, one walk per
 validation, text-cache and local-only pins, the GEN-INPUT pre-filter, the
-receipt sidecar, and the fingerprint exclusion of declared local-only
+remembered receipts and schema checks, and the fingerprint exclusion of declared local-only
 attachments with its resolver transition."""
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import pytest
+from remembering import forget, kept, later_command, memory_file
 from repo_builders import declare_scan
 
 from learning_os.app import validation_service
@@ -292,23 +293,6 @@ def _stage_validation_producers(root: Path) -> None:
         target.write_bytes((repo_root / rel).read_bytes())
 
 
-def _stage_receipt_producers(root: Path) -> None:
-    """Copy the real receipt-node producer bytes under a mini root."""
-    import learning_os.derive.validation.receipt_cache as rc
-
-    repo_root = Path(__file__).resolve().parent.parent
-    for rel in dict.fromkeys(rc.RECEIPT_PRODUCER_FILES):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((repo_root / rel).read_bytes())
-
-
-def _receipt_node_count(root: Path) -> int:
-    from learning_os.store.derived.store import read_state
-
-    return sum(1 for node_id in read_state(root) if node_id.startswith("cache.receipt:"))
-
-
 def _text_cache_index(root: Path, entry: str = "ab" * 32) -> Path:
     path = root / "generated" / ".text-cache" / entry / "index.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -518,7 +502,7 @@ def test_validate_py_performs_one_canonical_walk(
     assert set(seeded_reads.values()) == {1}
 
 
-# ------------------------------------------------- receipt sidecar
+# ------------------------------------------------- remembered receipts
 def _commit_capture(root: Path, key: str, request_id: str):
     """One genuine v2 commit (receipt + ledger row)."""
     from learning_os.store.contracts.gateway import GatewayRequestContext
@@ -557,78 +541,80 @@ def test_new_receipts_record_the_fingerprint_definition(mini_repo: Path):
     assert receipt["metadata"]["fingerprint_definition"] == 2
 
 
-def test_receipt_sidecar_warm_run_matches_cold(mini_repo: Path):
-    import learning_os.derive.validation.receipt_cache as rc
+def _frozen_run(root: Path) -> list:
     from learning_os.derive.validation import validate
     from learning_os.store.loader import load_repo
 
-    _stage_receipt_producers(mini_repo)
+    return _frozen(validate(load_repo(root), online=False))
+
+
+@pytest.fixture
+def receipts_checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The receipts that were parsed and checked instead of remembered."""
+    from learning_os.derive.validation.core import Validator
+
+    checked: list[str] = []
+    original = Validator._schema_check
+
+    def counted(self, name: str, instance, where: str):
+        if name == "transaction-receipt":
+            checked.append(where)
+        return original(self, name, instance, where)
+
+    monkeypatch.setattr(Validator, "_schema_check", counted)
+    return checked
+
+
+def test_remembered_receipts_match_a_cold_run(mini_repo: Path):
+    import learning_os.derive.validation.receipt_cache as rc
+
     _commit_capture(mini_repo, "warm-a", "request-warm-a")
     _commit_capture(mini_repo, "warm-b", "request-warm-b")
-    assert _receipt_node_count(mini_repo) == 0
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
-    assert _receipt_node_count(mini_repo) == 2
+    forget()
+    cold = _frozen_run(mini_repo)
+    later_command(mini_repo)
+    assert kept(mini_repo, "clean-receipts") == 2
     assert not (mini_repo / rc.SIDECAR_RELATIVE).exists()
-    warm = _frozen(validate(load_repo(mini_repo), online=False))
-    assert warm == cold
+    assert _frozen_run(mini_repo) == cold
 
 
-def test_receipt_sidecar_validates_only_new_receipts_when_warm(
-        mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
-    import learning_os.derive.validation.receipt_cache as rc
-    from learning_os.derive.validation import validate
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
+def test_only_new_receipts_are_checked_when_warm(mini_repo: Path, receipts_checked: list[str]):
     _commit_capture(mini_repo, "fresh-a", "request-fresh-a")
-    validate(load_repo(mini_repo), online=False)
-    original = rc._validate_fresh
-    calls: list = []
-
-    def counted(validator, path: Path, rel: str):
-        calls.append(rel)
-        return original(validator, path, rel)
-
-    monkeypatch.setattr(rc, "_validate_fresh", counted)
-    validate(load_repo(mini_repo), online=False)
-    assert calls == []
-    _commit_capture(mini_repo, "fresh-b", "request-fresh-b")
-    validate(load_repo(mini_repo), online=False)
-    assert len(calls) == 1 and calls[0].endswith(".yaml")
+    _frozen_run(mini_repo)
+    later_command(mini_repo)
+    receipts_checked.clear()
+    _frozen_run(mini_repo)
+    assert receipts_checked == []
+    result = _commit_capture(mini_repo, "fresh-b", "request-fresh-b")
+    _frozen_run(mini_repo)
+    assert receipts_checked == [Path(result.receipt_path).relative_to(mini_repo).as_posix()]
 
 
-def test_receipt_sidecar_revalidates_a_changed_receipt(mini_repo: Path):
+def test_receipt_memory_revalidates_a_changed_receipt(mini_repo: Path):
     import yaml
 
-    import learning_os.derive.validation.receipt_cache as rc
-    from learning_os.derive.validation import validate
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "changed-a", "request-changed-a")
-    first = _frozen(validate(load_repo(mini_repo), online=False))
+    first = _frozen_run(mini_repo)
     assert not [i for i in first if i[1] == "TRANSACTION-RECEIPT"]
     receipt_path = mini_repo / result.receipt_path
     receipt = yaml.safe_load(receipt_path.read_text(encoding="utf-8"))
     receipt["x-tampered"] = True
     receipt_path.write_text(
         yaml.safe_dump(receipt, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    second = _frozen(validate(load_repo(mini_repo), online=False))
+    forget()
+    second = _frozen_run(mini_repo)
     assert any(code == "SCHEMA" and "transaction-receipt" in message
                for _, code, message, _ in second)
-    third = _frozen(validate(load_repo(mini_repo), online=False))
+    third = _frozen_run(mini_repo)
     assert third == second
-    assert _receipt_node_count(mini_repo) == 1
-    assert not (mini_repo / rc.SIDECAR_RELATIVE).exists()
+    later_command(mini_repo)
+    assert kept(mini_repo, "clean-receipts") == 0, "a receipt with a finding is never remembered"
+    assert _frozen_run(mini_repo) == second
 
 
-def test_receipt_sidecar_duplicate_key_matches_cold_and_warm(mini_repo: Path):
+def test_receipt_memory_duplicate_key_matches_cold_and_warm(mini_repo: Path):
     import yaml
 
-    from learning_os.derive.validation import validate
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
     _commit_capture(mini_repo, "dup-a", "request-dup-a")
     result_b = _commit_capture(mini_repo, "dup-b", "request-dup-b")
     receipt_path = mini_repo / result_b.receipt_path
@@ -636,20 +622,17 @@ def test_receipt_sidecar_duplicate_key_matches_cold_and_warm(mini_repo: Path):
     receipt["request"]["idempotency_key"] = "dup-a"
     receipt_path.write_text(
         yaml.safe_dump(receipt, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
+    cold = _frozen_run(mini_repo)
     assert any(code == "TRANSACTION-RECEIPT" and "duplicate idempotency key" in message
                for _, code, message, _ in cold)
-    warm = _frozen(validate(load_repo(mini_repo), online=False))
+    later_command(mini_repo)
+    warm = _frozen_run(mini_repo)
     assert warm == cold
 
 
-def test_receipt_sidecar_duplicate_id_matches_cold_and_warm(mini_repo: Path):
+def test_receipt_memory_duplicate_id_matches_cold_and_warm(mini_repo: Path):
     import yaml
 
-    from learning_os.derive.validation import validate
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
     result_a = _commit_capture(mini_repo, "idt-a", "request-idt-a")
     receipt_a = yaml.safe_load(
         (mini_repo / result_a.receipt_path).read_text(encoding="utf-8"))
@@ -659,61 +642,42 @@ def test_receipt_sidecar_duplicate_id_matches_cold_and_warm(mini_repo: Path):
     receipt["id"] = receipt_a["id"]
     receipt_path.write_text(
         yaml.safe_dump(receipt, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
+    cold = _frozen_run(mini_repo)
     assert any(code == "TRANSACTION-RECEIPT" and "duplicate transaction receipt id" in message
                for _, code, message, _ in cold)
-    warm = _frozen(validate(load_repo(mini_repo), online=False))
+    later_command(mini_repo)
+    warm = _frozen_run(mini_repo)
     assert warm == cold
 
 
-def test_corrupt_receipt_sidecar_falls_back_to_the_full_pass(mini_repo: Path):
-    import learning_os.derive.validation.receipt_cache as rc
-    from learning_os.derive.validation import validate
-    from learning_os.store.derived.store import read_state
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
+def test_a_damaged_receipt_memory_is_an_empty_one(mini_repo: Path):
     _commit_capture(mini_repo, "corrupt-a", "request-corrupt-a")
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
-    assert _receipt_node_count(mini_repo) == 1
-    assert not (mini_repo / rc.SIDECAR_RELATIVE).exists()
-    node_id = next(iter(read_state(mini_repo)))
-    blob = mini_repo / "generated" / "derived-state" / read_state(mini_repo)[node_id].blob
-    blob.write_bytes(b"\x00\xff not json {{{")
-    recovered = _frozen(validate(load_repo(mini_repo), online=False))
+    forget()
+    cold = _frozen_run(mini_repo)
+    later_command(mini_repo)
+    memory = memory_file(mini_repo, "clean-receipts")
+    memory.write_bytes(b"\x00\xff not a memory {{{")
+    recovered = _frozen_run(mini_repo)
+    # The damaged file never surfaces as a finding about itself, and the next
+    # writing command replaces it.
     assert recovered == cold
-    # No phantom: the corrupt cache never surfaces as a GEN-JSON error
-    # about itself, and the run rewrote a valid entry.
-    assert not [i for i in recovered if i[1] == "GEN-JSON"]
-    assert _receipt_node_count(mini_repo) == 1
+    later_command(mini_repo)
+    assert kept(mini_repo, "clean-receipts") == 1
 
 
-def test_receipt_sidecar_hash_settles_mtime_only_changes(
-        mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_receipt_touched_but_unchanged_stays_remembered(
+        mini_repo: Path, receipts_checked: list[str]):
     import os
     import time
 
-    import learning_os.derive.validation.receipt_cache as rc
-    from learning_os.derive.validation import validate
-    from learning_os.store.loader import load_repo
-
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "mtime-a", "request-mtime-a")
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
-    original = rc._validate_fresh
-    calls: list = []
-
-    def counted(validator, path: Path, rel: str):
-        calls.append(rel)
-        return original(validator, path, rel)
-
-    monkeypatch.setattr(rc, "_validate_fresh", counted)
-    receipt_path = mini_repo / result.receipt_path
+    cold = _frozen_run(mini_repo)
+    later_command(mini_repo)
+    receipts_checked.clear()
     later = time.time() + 30
-    os.utime(receipt_path, (later, later))
-    warm = _frozen(validate(load_repo(mini_repo), online=False))
-    assert calls == []
-    assert warm == cold
+    os.utime(mini_repo / result.receipt_path, (later, later))
+    assert _frozen_run(mini_repo) == cold
+    assert receipts_checked == []
 
 
 def test_ledger_pass_reuses_cached_parsed_receipts_and_catches_disk_mutation(
@@ -724,7 +688,6 @@ def test_ledger_pass_reuses_cached_parsed_receipts_and_catches_disk_mutation(
     from learning_os.derive.validation import validate
     from learning_os.store.loader import load_repo
 
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "ledger-a", "request-ledger-a")
     _commit_capture(mini_repo, "ledger-b", "request-ledger-b")
 
@@ -770,7 +733,6 @@ def test_ledger_pass_keeps_live_replay_uncached(
     import learning_os.store.evidence as evidence_mod
     from learning_os.store.contracts.gateway import GatewayRequestContext
 
-    _stage_receipt_producers(mini_repo)
     _commit_capture(mini_repo, "replay-a", "request-replay-a")
     schema_calls: list[str] = []
     original_errors = evidence_mod.transaction_receipt_errors
@@ -791,48 +753,28 @@ def test_ledger_pass_keeps_live_replay_uncached(
     assert len(schema_calls) == 1
 
 
-# ------------------------------------------------- schema check cache (F3)
-def _stage_schema_producers(root: Path) -> None:
-    """Copy the real schema-node producer bytes under a mini root."""
-    import learning_os.derive.validation.schema_cache as sc
-
-    repo_root = Path(__file__).resolve().parent.parent
-    for rel in dict.fromkeys(sc.SCHEMA_PRODUCER_FILES):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((repo_root / rel).read_bytes())
-
-
-def _schema_node_count(root: Path) -> int:
-    from learning_os.store.derived.store import read_state
-
-    return sum(1 for node_id in read_state(root) if node_id.startswith("cache.schema:"))
-
-
-def test_schema_cache_warm_matches_cold_and_catches_mutation(
+# ------------------------------------------------- schema checks by content (F3)
+def test_schema_memory_matches_cold_and_catches_mutation(
         mini_repo: Path, monkeypatch: pytest.MonkeyPatch):
-    from learning_os.derive.validation import validate
-    from learning_os.derive.validation.core import Validator
-    from learning_os.store.loader import load_repo
+    from learning_os.store.contracts import by_parts
 
-    _stage_schema_producers(mini_repo)
-    assert _schema_node_count(mini_repo) == 0
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
-    assert _schema_node_count(mini_repo) > 0
+    forget()
+    cold = _frozen_run(mini_repo)
+    later_command(mini_repo)
+    assert kept(mini_repo, "satisfied") > 0
 
-    calls: list[tuple[str, str]] = []
-    original = Validator._schema_check_fresh
+    asked: list[str] = []
+    original = by_parts._at_once
 
-    def counted(self, name: str, instance, where: str):
-        calls.append((name, where))
-        return original(self, name, instance, where)
+    def counted(validator, schema, value, place, memory):
+        asked.append(str(value.get("id") if isinstance(value, dict) else value))
+        return original(validator, schema, value, place, memory)
 
-    monkeypatch.setattr(Validator, "_schema_check_fresh", counted)
-    warm = _frozen(validate(load_repo(mini_repo), online=False))
-    assert warm == cold
-    assert calls == []
+    monkeypatch.setattr(by_parts, "_at_once", counted)
+    assert _frozen_run(mini_repo) == cold
+    assert asked == []
 
-    # Mutate one note on disk so its schema check fails: only that note runs fresh.
+    # Damage one note on disk: only that note is asked about again.
     note = mini_repo / "knowledge" / "notes" / "mathematics" / "note-demo.md"
     note.write_text(
         note.read_text(encoding="utf-8").replace(
@@ -840,34 +782,22 @@ def test_schema_cache_warm_matches_cold_and_catches_mutation(
         encoding="utf-8",
     )
     digests.clear()
-    mutated = _frozen(validate(load_repo(mini_repo), online=False))
+    mutated = _frozen_run(mini_repo)
     assert any(code == "SCHEMA" and "note-demo.md" in path for _, code, _, path in mutated)
-    assert calls == [("note", "knowledge/notes/mathematics/note-demo.md")]
+    assert asked == ["note-demo"]
 
-    # Cold run on the mutated tree produces byte-identical issues.
+    # A run that remembers nothing says the same.
     import shutil
     shutil.rmtree(mini_repo / "generated" / "derived-state", ignore_errors=True)
-    calls.clear()
-    digests.clear()
-    cold_mutated = _frozen(validate(load_repo(mini_repo), online=False))
-    assert cold_mutated == mutated
-    assert len(calls) == _schema_node_count(mini_repo)
+    forget()
+    assert _frozen_run(mini_repo) == mutated
 
 
-def test_corrupt_schema_cache_blob_falls_back_to_fresh(mini_repo: Path):
-    from learning_os.derive.validation import validate
-    from learning_os.store.derived.store import read_state
-    from learning_os.store.loader import load_repo
-
-    _stage_schema_producers(mini_repo)
-    cold = _frozen(validate(load_repo(mini_repo), online=False))
-    state = read_state(mini_repo)
-    schema_id = next(node_id for node_id in state if node_id.startswith("cache.schema:"))
-    blob = mini_repo / "generated" / "derived-state" / state[schema_id].blob
-    blob.write_bytes(b"\x00\xff corrupt json {{{")
-    recovered = _frozen(validate(load_repo(mini_repo), online=False))
-    assert recovered == cold
-    assert not [i for i in recovered if i[1] == "GEN-JSON"]
+def test_a_damaged_schema_memory_is_an_empty_one(mini_repo: Path):
+    cold = _frozen_run(mini_repo)
+    later_command(mini_repo)
+    memory_file(mini_repo, "satisfied").write_bytes(b"\x00\xff corrupt {{{")
+    assert _frozen_run(mini_repo) == cold
 
 
 def test_non_json_schema_instance_stays_uncached_and_validated(mini_repo: Path):
@@ -876,7 +806,6 @@ def test_non_json_schema_instance_stays_uncached_and_validated(mini_repo: Path):
     from learning_os.derive.validation.core import Validator
     from learning_os.store.loader import load_repo
 
-    _stage_schema_producers(mini_repo)
     repo = load_repo(mini_repo)
     note = next(iter(repo.notes.values()))
     # A YAML-parsed date object is not JSON-safe and must fall back to fresh.

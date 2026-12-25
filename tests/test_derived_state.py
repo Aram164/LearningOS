@@ -451,14 +451,14 @@ def test_digest_code_tree_without_a_tree_is_stable_and_distinct(tmp_path: Path):
 
 
 def test_runtime_digest_is_stable_and_version_sensitive(monkeypatch):
-    import learning_os.store.derived.identity as identity_module
+    import learning_os.store.derived.code_files as code_files_module
 
     assert runtime_digest() == runtime_digest()
     monkeypatch.setattr(
-        identity_module, "_runtime_components", lambda: (("python", "fake"),))
+        code_files_module, "_runtime_components", lambda: (("python", "fake"),))
     patched = runtime_digest()
     monkeypatch.setattr(
-        identity_module, "_runtime_components", lambda: (("python", "other"),))
+        code_files_module, "_runtime_components", lambda: (("python", "other"),))
     assert runtime_digest() != patched
 
 

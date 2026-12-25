@@ -1,20 +1,19 @@
 """A10 cache correctness, validation + receipt + dossier families (4.3).
 
 SPEC §14 + D-12: the validation static issues live in one named derived
-node, each receipt verdict in its own per-artifact node, and each unit's
-semantic dossier in its own per-artifact node. Every case here runs cold,
-mutates exactly one input, runs warm, and asserts the warm result equals a
-fresh ``LOS_NO_CACHE=1`` run.
+node, each unit's semantic dossier in its own per-artifact node, and clean
+receipts in the memory by content (``store/derived/remembered.py``). Every
+case here runs cold, mutates exactly one input, runs warm, and asserts the
+warm result equals a fresh ``LOS_NO_CACHE=1`` run.
 
-Scope: ``cache.validation-static``, ``cache.receipt:<rel>``,
+Scope: ``cache.validation-static``, the ``clean-receipts`` memory,
 ``cache.dossier:<unit>``, and default-path ``cache.text:<sha256>``. A10
 is NOT claimed here for summaries, custom text-cache dirs,
 derived-state self-consistency, manifest, or search postings.
 
-The input inventories below are independent: validation + receipt were
+The input inventories below are independent: validation was
 written from ``scratch/validation-receipt-input-inventory.md`` (read from
-``validation_cache.cache_pins`` and ``receipt_cache._current_pins`` before
-editing), dossiers from
+``validation_cache.cache_pins`` before editing), dossiers from
 ``scratch/material-dossier-input-inventory.md`` (read from
 ``semantics/dossiers.py`` before editing), and material text from the
 pre-existing cache-format facts (digest-keyed entries, the EXTRACTOR
@@ -29,10 +28,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
 import pytest
+from remembering import forget, kept, later_command, memory_file
 from test_compute_once import _commit_capture
 from test_material_text_cache import (
     _manifest_yaml,
@@ -49,7 +50,9 @@ import learning_os.derive.validation.receipt_cache as rc
 import learning_os.store.validation_cache as vc
 from learning_os.app import validation_service
 from learning_os.derive.validation import validate
+from learning_os.derive.validation.core import Validator
 from learning_os.store import digests
+from learning_os.store.derived import remembered
 from learning_os.store.derived.store import read_state
 from learning_os.store.loader import load_repo
 
@@ -69,12 +72,11 @@ VALIDATION_INPUTS = (
     "validator_inputs",
 )
 
-#: The four global receipt pins from `receipt_cache._current_pins`.
-RECEIPT_GLOBAL_INPUTS = (
-    "code_identity",
+#: What makes a whole memory worthless, by the name `remembered` knows it.
+MEMORY_PINS = (
+    "digest_code_behind",
     "runtime_digest",
     "validator_runtime_digest",
-    "receipt_schema",
 )
 
 #: The six dossier dependency hashes from `dossiers.DEPENDENCIES`.
@@ -104,18 +106,6 @@ def _stage_validation_producers(root: Path) -> None:
         target.write_bytes((REPO_ROOT / rel).read_bytes())
 
 
-def _stage_receipt_producers(root: Path) -> None:
-    for rel in dict.fromkeys(rc.RECEIPT_PRODUCER_FILES):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((REPO_ROOT / rel).read_bytes())
-
-
-def _stage_all_producers(root: Path) -> None:
-    _stage_validation_producers(root)
-    _stage_receipt_producers(root)
-
-
 def _frozen(issues) -> list:
     return [(i.severity, i.code, i.message, i.path) for i in issues]
 
@@ -132,16 +122,21 @@ def _fresh_validation(root: Path, monkeypatch: pytest.MonkeyPatch) -> list:
         monkeypatch.delenv("LOS_NO_CACHE", raising=False)
 
 
-def _warm_receipt(root: Path) -> list:
+def _receipts(root: Path) -> list:
     digests.clear()
     return _frozen(validate(load_repo(root), online=False))
+
+
+def _warm_receipt(root: Path) -> list:
+    """What the next command says, starting from what this one kept."""
+    later_command(root)
+    return _receipts(root)
 
 
 def _fresh_receipt(root: Path, monkeypatch: pytest.MonkeyPatch) -> list:
     monkeypatch.setenv("LOS_NO_CACHE", "1")
     try:
-        digests.clear()
-        return _frozen(validate(load_repo(root), online=False))
+        return _receipts(root)
     finally:
         monkeypatch.delenv("LOS_NO_CACHE", raising=False)
 
@@ -150,11 +145,6 @@ def _corrupt_status(path: Path) -> None:
     content = path.read_bytes()
     assert b"status: committed" in content
     path.write_bytes(content.replace(b"status: committed", b"status: corrupted"))
-
-
-def _receipt_nodes(root: Path) -> dict:
-    return {node_id: state for node_id, state in read_state(root).items()
-            if node_id.startswith("cache.receipt:")}
 
 
 def _no_receipt_errors(frozen_list: list) -> bool:
@@ -173,22 +163,10 @@ def test_node_specs_cover_the_independent_inventory():
     spec = vc.validation_spec()
     assert spec.id == "cache.validation-static" and spec.version == 1
     assert len(spec.direct_inputs) == len(VALIDATION_INPUTS) == 6
-    # 3: verdicts carry revision claims plus clean parsed receipt dicts.
-    assert rc.RECEIPT_NODE_VERSION == 3
-    assert "tools/learning_os/derive/validation/receipt_cache.py" in rc.RECEIPT_PRODUCER_FILES
-    rel = "operations/transactions/transaction-x.yaml"
-    rspec = rc._receipt_spec(rel)
-    assert rspec.id == f"cache.receipt:{rel}" and rspec.version == 3
-    # Four globals plus this receipt's own content hash, nothing else.
-    assert len(rspec.direct_inputs) == len(RECEIPT_GLOBAL_INPUTS) + 1 == 5
 
 
 def test_live_pin_functions_match_the_independent_inventory(mini_repo: Path):
-    from learning_os.derive.validation.core import Validator
-
     assert set(vc.cache_pins(mini_repo)) == set(VALIDATION_INPUTS)
-    pins = rc._current_pins(Validator(load_repo(mini_repo)))
-    assert set(pins) == set(RECEIPT_GLOBAL_INPUTS)
 
 
 def test_generated_findings_have_one_shared_implementation(tmp_path: Path):
@@ -256,7 +234,7 @@ def test_generated_findings_have_one_shared_implementation(tmp_path: Path):
 
 
 def test_obsolete_sidecars_stay_unwritten(mini_repo: Path):
-    _stage_all_producers(mini_repo)
+    _stage_validation_producers(mini_repo)
     _commit_capture(mini_repo, "a10-obs-a", "request-a10-obs-a")
     validation_service.status_issues(load_repo(mini_repo))
     validate(load_repo(mini_repo), online=False)
@@ -591,36 +569,26 @@ def test_validation_unreadable_state_matches_fresh_by_raising(mini_repo: Path, m
 # Receipt warm transitions: globals, registry, content, independence.
 # ---------------------------------------------------------------------------
 
-def test_receipt_code_identity_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
-    _commit_capture(mini_repo, "a10-rc-code", "request-a10-rc-code")
-    cold = _warm_receipt(mini_repo)
-    assert _receipt_nodes(mini_repo)
-    monkeypatch.setattr(rc, "digest_code_identity", lambda root: "c" * 64)
-    assert _warm_receipt(mini_repo) == _fresh_receipt(mini_repo, monkeypatch)
-    assert _warm_receipt(mini_repo) == cold
-
-
-def test_receipt_runtime_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
-    _commit_capture(mini_repo, "a10-rc-rt", "request-a10-rc-rt")
-    cold = _warm_receipt(mini_repo)
-    monkeypatch.setattr(rc, "runtime_digest", lambda: "b" * 64)
-    assert _warm_receipt(mini_repo) == _fresh_receipt(mini_repo, monkeypatch)
-    assert _warm_receipt(mini_repo) == cold
-
-
-def test_receipt_validator_runtime_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
-    _commit_capture(mini_repo, "a10-rc-vrt", "request-a10-rc-vrt")
-    cold = _warm_receipt(mini_repo)
-    monkeypatch.setattr(rc, "validator_runtime_digest", lambda: "a" * 64)
-    assert _warm_receipt(mini_repo) == _fresh_receipt(mini_repo, monkeypatch)
-    assert _warm_receipt(mini_repo) == cold
+@pytest.mark.parametrize("pin", MEMORY_PINS)
+def test_another_program_or_library_starts_an_empty_memory(mini_repo: Path, monkeypatch, pin: str):
+    _commit_capture(mini_repo, "a10-rc-pin", "request-a10-rc-pin")
+    forget()
+    cold = _receipts(mini_repo)
+    later_command(mini_repo)
+    assert kept(mini_repo, "clean-receipts") == 1
+    before = memory_file(mini_repo, "clean-receipts").read_bytes()
+    monkeypatch.setattr(remembered, pin, lambda *_: "c" * 64)
+    memory_file(mini_repo, "program").unlink()
+    forget()
+    assert not remembered.remembered("clean-receipts", mini_repo)._answers
+    assert _receipts(mini_repo) == cold
+    later_command(mini_repo)
+    assert memory_file(mini_repo, "clean-receipts").read_bytes() != before
+    assert _receipts(mini_repo) == cold == _fresh_receipt(mini_repo, monkeypatch)
+    forget()  # Nothing learned under the pretended pin survives this test.
 
 
 def test_receipt_schema_mutation_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
     _commit_capture(mini_repo, "a10-rc-schema", "request-a10-rc-schema")
     _warm_receipt(mini_repo)
     schema = mini_repo / "system/schema/transaction-receipt.schema.json"
@@ -634,7 +602,6 @@ def test_receipt_schema_mutation_matches_fresh(mini_repo: Path, monkeypatch):
 
 
 def test_receipt_registry_mutation_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
     _commit_capture(mini_repo, "a10-rc-reg", "request-a10-rc-reg")
     schema_dir = mini_repo / "system/schema"
     receipt_path = schema_dir / "transaction-receipt.schema.json"
@@ -653,7 +620,6 @@ def test_receipt_registry_mutation_matches_fresh(mini_repo: Path, monkeypatch):
 
 
 def test_receipt_content_mutation_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "a10-rc-content", "request-a10-rc-content")
     _warm_receipt(mini_repo)
     _corrupt_status(mini_repo / result.receipt_path)
@@ -663,7 +629,6 @@ def test_receipt_content_mutation_matches_fresh(mini_repo: Path, monkeypatch):
 
 
 def test_receipt_same_stat_bytes_match_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
     result = _commit_capture(mini_repo, "a10-rc-stat", "request-a10-rc-stat")
     assert _no_receipt_errors(_warm_receipt(mini_repo))
     path = mini_repo / result.receipt_path
@@ -676,49 +641,81 @@ def test_receipt_same_stat_bytes_match_fresh(mini_repo: Path, monkeypatch):
     assert warm == _fresh_receipt(mini_repo, monkeypatch)
 
 
-def test_receipt_corrupt_blob_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
+@pytest.mark.parametrize("damage", [
+    b"", b"\x00\xff not a memory {{{", b"GENERATED\n", "cut", "appended", "swapped"])
+def test_a_damaged_memory_matches_fresh(mini_repo: Path, monkeypatch, damage):
     _commit_capture(mini_repo, "a10-rc-blob", "request-a10-rc-blob")
-    cold = _warm_receipt(mini_repo)
-    node_id, state = next(iter(_receipt_nodes(mini_repo).items()))
-    blob = mini_repo / "generated" / "derived-state" / state.blob
-    assert node_id.startswith("cache.receipt:")
-    blob.write_bytes(b"\x00\xff not json {{{")
-    assert _warm_receipt(mini_repo) == cold
-    assert _warm_receipt(mini_repo) == _fresh_receipt(mini_repo, monkeypatch)
+    cold = _receipts(mini_repo)
+    later_command(mini_repo)
+    path = memory_file(mini_repo, "clean-receipts")
+    whole = path.read_bytes()
+    path.write_bytes(damage if isinstance(damage, bytes) else {
+        "cut": whole[:-20], "appended": whole + b"\n" + b"0" * 64 + b"\ttrue",
+        "swapped": whole.replace(b"committed", b"corrupted")}[damage])
+    assert not remembered.remembered("clean-receipts", mini_repo)._answers
+    assert _receipts(mini_repo) == cold == _fresh_receipt(mini_repo, monkeypatch)
 
 
-def test_receipt_unreadable_blob_matches_fresh(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
+def test_an_unreadable_memory_matches_fresh(mini_repo: Path, monkeypatch):
     _commit_capture(mini_repo, "a10-rc-unread", "request-a10-rc-unread")
-    cold = _warm_receipt(mini_repo)
-    _node_id, state = next(iter(_receipt_nodes(mini_repo).items()))
-    blob = mini_repo / "generated" / "derived-state" / state.blob
-    blob.chmod(0o000)
+    cold = _receipts(mini_repo)
+    later_command(mini_repo)
+    path = memory_file(mini_repo, "clean-receipts")
+    path.chmod(0o000)
     try:
-        assert _warm_receipt(mini_repo) == cold
-        assert _warm_receipt(mini_repo) == _fresh_receipt(mini_repo, monkeypatch)
+        assert _receipts(mini_repo) == cold == _fresh_receipt(mini_repo, monkeypatch)
     finally:
-        blob.chmod(0o644)
+        path.chmod(0o644)
+
+
+def test_a_memory_behind_a_link_is_neither_read_nor_written(mini_repo: Path, tmp_path: Path):
+    _commit_capture(mini_repo, "a10-rc-link", "request-a10-rc-link")
+    cold = _receipts(mini_repo)
+    later_command(mini_repo)
+    path = memory_file(mini_repo, "clean-receipts")
+    outside = tmp_path / "outside.memory"
+    outside.write_bytes(path.read_bytes())
+    path.unlink()
+    path.symlink_to(outside)
+    assert not remembered.remembered("clean-receipts", mini_repo)._answers
+    before = outside.read_bytes()
+    _commit_capture(mini_repo, "a10-rc-link-2", "request-a10-rc-link-2")
+    assert [row for row in _receipts(mini_repo) if row[0] == "E"] == [
+        row for row in cold if row[0] == "E"]
+    later_command(mini_repo)
+    assert outside.read_bytes() == before
+
+
+def test_a_run_without_memory_reads_and_writes_none(mini_repo: Path, monkeypatch):
+    _commit_capture(mini_repo, "a10-rc-off", "request-a10-rc-off")
+    shutil.rmtree(mini_repo / "generated" / "derived-state", ignore_errors=True)
+    forget()
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    _receipts(mini_repo)
+    remembered.keep(mini_repo)
+    assert not remembered._OPEN
+    assert not list(mini_repo.glob("generated/derived-state/*.memory"))
 
 
 def test_two_unrelated_receipts_invalidate_independently(mini_repo: Path, monkeypatch):
-    _stage_receipt_producers(mini_repo)
     _commit_capture(mini_repo, "a10-rc-two-a", "request-a10-rc-two-a")
     result_b = _commit_capture(mini_repo, "a10-rc-two-b", "request-a10-rc-two-b")
-    assert _no_receipt_errors(_warm_receipt(mini_repo))
-    assert len(_receipt_nodes(mini_repo)) == 2
+    forget()
+    assert _no_receipt_errors(_receipts(mini_repo))
+    later_command(mini_repo)
+    assert kept(mini_repo, "clean-receipts") == 2
     _corrupt_status(mini_repo / result_b.receipt_path)
-    original = rc._validate_fresh
-    calls: list = []
+    original = Validator._schema_check
+    checked: list = []
 
-    def counted(validator, path: Path, rel: str):
-        calls.append(rel)
-        return original(validator, path, rel)
+    def counted(self, name: str, instance, where: str):
+        if name == "transaction-receipt":
+            checked.append(where)
+        return original(self, name, instance, where)
 
-    monkeypatch.setattr(rc, "_validate_fresh", counted)
-    warm = _warm_receipt(mini_repo)
-    assert len(calls) == 1 and calls[0].endswith(".yaml")
+    monkeypatch.setattr(Validator, "_schema_check", counted)
+    warm = _receipts(mini_repo)
+    assert checked == [Path(result_b.receipt_path).relative_to(mini_repo).as_posix()]
     assert any("transaction-receipt" in message for _, _, message, _ in warm)
     assert warm == _fresh_receipt(mini_repo, monkeypatch)
 

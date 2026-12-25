@@ -490,4 +490,4 @@ def render_claim_lineage(root: Path, repo: Repo, module_id: str, package: Mappin
         cid = f"dossier:{dossier['id']}"
         records[cid] = publication_lineage_record(root, unit_id, dict(dossier), content, request,
                                                   prior=records.get(cid), repo=repo)
-    return dump_ledger(records)
+    return dump_ledger(records, root)

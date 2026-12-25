@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 import yaml
+from remembering import later_command
 
 import learning_os.derive.validation.projects as projects
-import learning_os.derive.validation.receipt_cache as rc
 from learning_os.derive.validation import validate
+from learning_os.derive.validation.core import Validator
 from learning_os.derive.validation.revision_ledger import RETIREMENTS_RELATIVE
 from learning_os.store.contracts.gateway import GatewayRequestContext
 from learning_os.store.loader import load_repo
@@ -84,15 +85,6 @@ def _retire(root: Path, *entries: dict) -> None:
     (root / RETIREMENTS_RELATIVE).write_text(yaml.safe_dump(
         {"schema_version": 1, "type": "artifact-revision-retirements",
          "retirements": rows}, sort_keys=False), encoding="utf-8")
-
-
-def _stage_receipt_producers(root: Path) -> None:
-    """Copy the real receipt-node producer bytes so verdicts are cached."""
-    repo_root = Path(__file__).resolve().parent.parent
-    for rel in dict.fromkeys(rc.RECEIPT_PRODUCER_FILES):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((repo_root / rel).read_bytes())
 
 
 @pytest.fixture
@@ -227,33 +219,22 @@ def test_a_commit_landing_after_the_receipt_pass_cannot_fake_a_floor(
     assert _findings(mini_repo) == []
 
 
-def test_warm_runs_reuse_cached_claims_and_match_cold(rolled_back, monkeypatch):
+def test_warm_runs_reuse_remembered_claims_and_match_cold(rolled_back, monkeypatch):
     root, _first = rolled_back
-    _stage_receipt_producers(root)
     cold = _findings(root)
-    calls: list[str] = []
-    original = rc._validate_fresh
+    later_command(root)
+    checked: list[str] = []
+    original = Validator._schema_check
 
-    def counted(validator, path, rel):
-        calls.append(rel)
-        return original(validator, path, rel)
+    def counted(self, name, instance, where):
+        if name == "transaction-receipt":
+            checked.append(where)
+        return original(self, name, instance, where)
 
-    monkeypatch.setattr(rc, "_validate_fresh", counted)
+    monkeypatch.setattr(Validator, "_schema_check", counted)
     warm = _findings(root)
     assert warm == cold and warm
-    assert calls == []  # every receipt's claims came from its cached verdict
-
-
-def test_a_verdict_without_claims_is_never_served():
-    """A stale blob (missing ``revisions`` or ``parsed``) is rebuilt, not trusted."""
-    verdict = {"sha256": "0" * 64, "parse_failed": False, "id": "transaction-x",
-               "idempotency_key": "k", "issues": [], "parsed": None}
-    assert not rc._valid_verdict(verdict)
-    assert rc._valid_verdict(dict(verdict, revisions={"capture:x": 1}))
-    assert not rc._valid_verdict(dict(verdict, revisions={"capture:x": True}))
-    without_parsed = {k: v for k, v in verdict.items() if k != "parsed"}
-    assert not rc._valid_verdict(dict(without_parsed, revisions={"capture:x": 1}))
-    assert not rc._valid_verdict(dict(verdict, revisions={"capture:x": 1}, parsed="bad"))
+    assert checked == []  # every receipt's claims came from its remembered body
 
 
 def test_orphan_entity_ledger_key_warns_without_failing(mini_repo: Path):

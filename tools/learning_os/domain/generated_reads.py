@@ -13,8 +13,26 @@ findings, same raises.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
+
+
+def pinned_snapshot(manifest: Path) -> str | None:
+    """The snapshot of a published view whose sidecar pins exactly these bytes.
+
+    One build writes both, so whoever only needs the stamp can compare a hash
+    instead of parsing 18 MB. None proves nothing: read the view itself.
+    """
+    try:
+        pinned = json.loads(
+            manifest.with_name("manifest.identity.json").read_text(encoding="utf-8"))
+        if pinned["manifest_sha256"] == \
+                f"sha256:{hashlib.sha256(manifest.read_bytes()).hexdigest()}":
+            return pinned["snapshot_id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
 
 
 def generated_file_findings(path: Path) -> list[tuple[str, str]]:
@@ -52,6 +70,8 @@ def generated_file_findings(path: Path) -> list[tuple[str, str]]:
             return [("GEN-JSON",
                      "generated JSON is a directory, not the published "
                      "view — delete it and rebuild")]
+        if name == "manifest.json" and pinned_snapshot(path):
+            return []
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:

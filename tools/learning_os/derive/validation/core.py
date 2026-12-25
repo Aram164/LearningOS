@@ -6,7 +6,6 @@ inspect. `run` below is the whole order of validation, on one screen.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import time
 from pathlib import Path
@@ -36,11 +35,13 @@ from learning_os.domain.snapshot import Repo
 from learning_os.domain.validation import CANONICAL_TREES, Issue
 from learning_os.domain.validation import in_garden as _in_garden
 from learning_os.domain.validation import in_quarantine as _in_quarantine
+from learning_os.store.contracts.by_parts import satisfies
 from learning_os.store.contracts.json_schema import (
     ContractValidationError,
     core_format_checker,
     schema_registry,
 )
+from learning_os.store.derived.remembered import content_key, remembered
 from learning_os.store.fs import iter_non_symlink_files
 
 
@@ -50,6 +51,8 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
                  receipt_targets_root: Path | None = None):
         self.repo = repo
         self.receipt_targets_root = receipt_targets_root
+        # A staged copy is checked with what the real repository remembers.
+        self.memory_root = receipt_targets_root or repo.root
         self.online = online
         self.issues: list[Issue] = []
         self.schemas = self._load_schemas()
@@ -65,7 +68,8 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
         # in the repository — exam dates. One checker serves every validator.
         self._format_checker = core_format_checker()
         self._canonical_text_cache: list[tuple[Path, str]] | None = None
-        self._schema_batch: list[tuple[str, object, str]] | None = None
+        self._schema_keys: dict[str, str] = {}
+        self._registry_key: str | None = None
         self.timings: dict[str, float] = {}
         try:
             self.schema_registry = schema_registry(
@@ -113,28 +117,14 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
     def _schema_registry_contents(self) -> dict[str, object]:
         return {uri: resource.contents for uri, resource in self.schema_registry.items()}
 
-    @contextlib.contextmanager
-    def _batched_schema_checks(self):
-        if self._schema_batch is not None:
-            yield
-            return
-        batch: list[tuple[str, object, str]] = []
-        self._schema_batch = batch
-        try:
-            yield
-        finally:
-            self._schema_batch = None
-        from learning_os.derive.validation.schema_cache import evaluate_schema_checks
-
-        evaluate_schema_checks(self, batch)
+    def _schema_key(self, name: str) -> str:
+        """Names one schema together with every schema it may refer to."""
+        if self._registry_key is None:
+            self._registry_key = content_key(json.dumps(
+                self._schema_registry_contents(), sort_keys=True, ensure_ascii=False))
+        return content_key(self._registry_key, json.dumps(self.schemas.get(name), sort_keys=True))
 
     def _schema_check(self, name: str, instance, where: str):
-        if self._schema_batch is not None:
-            self._schema_batch.append((name, instance, where))
-            return
-        self._schema_check_fresh(name, instance, where)
-
-    def _schema_check_fresh(self, name: str, instance, where: str):
         family = self._MERGED_REGISTRY_FAMILIES.get(name)
         validator = self._validators.get(name)
         if validator is None:
@@ -150,6 +140,10 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
                 format_checker=self._format_checker,
             )
             self._validators[name] = validator
+            self._schema_keys[name] = self._schema_key(name)
+        if satisfies(validator, instance, schema_key=self._schema_keys[name],
+                     memory=remembered("satisfied", self.memory_root)):
+            return
         for e in sorted(validator.iter_errors(instance), key=str):
             path = list(e.absolute_path)
             locator = "/".join(str(p) for p in path)
@@ -189,6 +183,9 @@ class Validator(ChecksContract, ChecksCurriculum, ChecksGenerated, ChecksHygiene
         return self._canonical_text_cache
 
     def _rel(self, p: Path) -> str:
+        text, top = str(p), f"{self.repo.root}/"
+        if text.startswith(top):
+            return text[len(top):]
         try:
             return str(p.relative_to(self.repo.root))
         except ValueError:

@@ -190,6 +190,7 @@ def project_study_maps(repo: Repo, revision: Revision,
                        git_table: dict[str, str] | None = None) -> list[dict]:
     # Resolve routes once in their owning source map and reuse the results.
     # Pair with the owner's keys rather than trusting a malformed module_id.
+    location_cache: dict[str, object] = {}
     if source_maps is None:
         source_maps = project_module_source_maps(repo, revision)
     routes_by_unit: dict[tuple[str, str], list[dict]] = {}
@@ -217,6 +218,7 @@ def project_study_maps(repo: Repo, revision: Revision,
                 data,
                 routes_by_unit.get((study_map.module_id, study_map.unit_id), ()),
                 git_table,
+                location_cache=location_cache,
             ),
         })
     return records
@@ -256,6 +258,7 @@ def project_unit_material_syntheses(repo: Repo) -> list[dict]:
 
 
 def project_module_source_maps(repo: Repo, revision: Revision) -> list[dict]:
+    location_cache: dict[str, object] = {}
     records = []
     for mid in sorted(repo.module_source_maps):
         source_map = repo.module_source_maps[mid]
@@ -277,6 +280,7 @@ def project_module_source_maps(repo: Repo, revision: Revision) -> list[dict]:
                         ),
                         "source_id": entry.get("source_id"),
                     },
+                    location_cache=location_cache,
                 )
                 if isinstance(route, dict)
                 else route

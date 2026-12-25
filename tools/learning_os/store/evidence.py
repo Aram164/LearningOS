@@ -39,6 +39,7 @@ from learning_os.store.contracts.json_schema import (
 )
 from learning_os.store.contracts.write_scopes import WriteScopeError, scope_matches, write_target
 from learning_os.store.layout import PathBoundaryError, read_text_inside
+from learning_os.store.loading.yamlio import fast_dump, parsed_yaml
 from learning_os.store.revisions import dump_revisions, load_revisions, revision_ledger_path
 
 
@@ -47,7 +48,7 @@ def idempotency_ledger_path(root: Path) -> Path:
 
 
 def dump_idempotency_entries(entries: Mapping[str, Mapping]) -> str:
-    return yaml.safe_dump(
+    return fast_dump(
         {
             "schema_version": 1,
             "type": "transaction-idempotency-ledger",
@@ -65,9 +66,7 @@ def load_idempotency_entries(root: Path) -> dict[str, dict]:
     if not path.exists() and not path.is_symlink():
         return {}
     try:
-        from learning_os.store.loading.yamlio import UniqueKeySafeLoader
-
-        data = yaml.load(read_text_inside(root, path), Loader=UniqueKeySafeLoader)
+        data = parsed_yaml(read_text_inside(root, path))
     except (OSError, PathBoundaryError, yaml.YAMLError) as exc:
         raise TransactionFailure(f"idempotency ledger is unreadable: {path}: {exc}") from exc
     if not isinstance(data, dict) or data.get("schema_version") != 1 \
@@ -279,7 +278,13 @@ def _verify_evidence_row(
     targets_root: Path | None = None,
     receipt_validator: Draft202012Validator | None = None,
     parsed_receipt: Mapping[str, object] | None = None,
+    admitted: set[str] | None = None,
 ) -> tuple[dict, dict, Path, bool]:
+    """Check one ledger row against its receipt, or raise.
+
+    ``admitted`` collects the written paths found safe: 700 receipts name the
+    same few hundred files, and a pass over all of them asks once per file.
+    """
     if row["capability"] != request.capability \
             or row["intent_sha256"] != request.intent_sha256:
         raise TransactionIdempotencyConflict(
@@ -477,16 +482,19 @@ def _verify_evidence_row(
         relative = entry.get("path")
         if not isinstance(relative, str) or not relative:
             raise ReplayEvidenceError("idempotent receipt write row names no path")
-        try:
-            _write_path, normalized_write = write_target(write_root, write_root / relative)
-        except WriteScopeError as exc:
-            raise ReplayEvidenceError(
-                f"idempotent receipt write path is unsafe: {exc}"
-            ) from exc
-        if normalized_write != relative:
-            raise ReplayEvidenceError(
-                f"idempotent receipt write path is not canonical: {relative}"
-            )
+        if admitted is None or relative not in admitted:
+            try:
+                _write_path, normalized_write = write_target(write_root, write_root / relative)
+            except WriteScopeError as exc:
+                raise ReplayEvidenceError(
+                    f"idempotent receipt write path is unsafe: {exc}"
+                ) from exc
+            if normalized_write != relative:
+                raise ReplayEvidenceError(
+                    f"idempotent receipt write path is not canonical: {relative}"
+                )
+            if admitted is not None:
+                admitted.add(relative)
         if resolved_authority_root is not None and check_catalog_scopes and not any(
             scope_matches(relative, pattern) for pattern in allowed_scopes
         ):
@@ -586,6 +594,7 @@ def verify_idempotency_ledger_rows(
     validator_built = False
 
     failures: list[tuple[str, str]] = []
+    admitted: set[str] = set()
     unverified: list[str] = []
     for key in sorted(entries):
         row = entries[key]
@@ -622,6 +631,7 @@ def verify_idempotency_ledger_rows(
                 targets_root=targets_root,
                 receipt_validator=receipt_validator,
                 parsed_receipt=pre_parsed,
+                admitted=admitted,
             )
             if not delegation_verified:
                 unverified.append(key)

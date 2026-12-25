@@ -22,6 +22,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Literal
 
@@ -313,16 +314,21 @@ def _filename_present(name: str, locator: str) -> bool:
     return bool(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", locator))
 
 
+@lru_cache(maxsize=8192)
+def _folded(name: str) -> str:
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def locator_binding_findings(module_id: str, source_id: str, routes: list[dict],
                               manifest_names: set[str]) -> list[tuple[str, str]]:
     """Authoring constraints over declared identities; no material bytes are read."""
     findings = []
     groups = defaultdict(list)
-    names = {unicodedata.normalize("NFC", name).casefold() for name in manifest_names}
+    names = {_folded(name) for name in manifest_names}
     for route in routes:
         vault = route.get("vault_path")
         if isinstance(vault, str) and vault.startswith("material://"):
-            names.add(unicodedata.normalize("NFC", PurePosixPath(vault).name).casefold())
+            names.add(_folded(PurePosixPath(vault).name))
     for route in routes:
         locator = unicodedata.normalize("NFC", str(route.get("locator") or ""))
         rid = route_with_identity(module_id, source_id, route)["id"]
@@ -331,7 +337,7 @@ def locator_binding_findings(module_id: str, source_id: str, routes: list[dict],
         vault = route.get("vault_path")
         if not isinstance(vault, str) or not vault.startswith("material://"):
             continue
-        own = unicodedata.normalize("NFC", PurePosixPath(vault).name).casefold()
+        own = _folded(PurePosixPath(vault).name)
         text = locator.casefold()
         if own and not _filename_present(own, text):
             others = sorted(name for name in names if name and name != own and _filename_present(name, text))

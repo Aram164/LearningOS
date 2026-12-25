@@ -8,8 +8,6 @@ import hashlib
 import json
 from dataclasses import replace
 
-import yaml
-
 from learning_os.app._plan_gate import compose_plan_gate_errors as _compose_plan_gate_errors
 from learning_os.app._plan_gate import (
     module_plan_validation_errors as _module_plan_validation_errors,
@@ -55,6 +53,7 @@ from learning_os.domain.material_refs import (
 from learning_os.domain.suggest import with_suggestions
 from learning_os.store.codec import dump_yaml as _dump_yaml
 from learning_os.store.contracts.gateway import current_gateway_request
+from learning_os.store.loading.yamlio import safe_load
 from learning_os.store.transactions import parse_expected_revisions
 from learning_os.store.warning_baseline import signatures_from_issues
 
@@ -323,7 +322,7 @@ def _execute_material_plan(ctx: OpContext, req: dict, capability: str,
     if capability == "route.patch":
         unit = repo.units[req["unit_id"]]
         source_map_path = repo.module_source_map_origins[unit.module_id]
-        proposed = (yaml.safe_load(writes[source_map_path]) if source_map_path in writes
+        proposed = (safe_load(writes[source_map_path]) if source_map_path in writes
                     else repo.module_source_maps[unit.module_id])
         supplied = req.get("claim_evidence")
         if supplied is not None and (not isinstance(supplied, dict)

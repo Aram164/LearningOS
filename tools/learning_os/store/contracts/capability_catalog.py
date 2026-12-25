@@ -17,6 +17,7 @@ from learning_os.store.contracts.write_scopes import (
     normalize_scope_pattern,
     scope_matches,
 )
+from learning_os.store.loading.yamlio import safe_load
 
 
 class CapabilityCatalogError(Exception):
@@ -152,7 +153,7 @@ def load_capability_catalog(root: Path) -> dict:
                 )
         return copy.deepcopy(cached_data)
     try:
-        data = yaml.safe_load(raw) or {}
+        data = safe_load(raw) or {}
     except yaml.YAMLError as exc:
         raise CapabilityCatalogError(f"invalid capability catalogue: {exc}") from exc
     if not isinstance(data, dict) or type(data.get("contract_version")) is not int or data.get("contract_version") != 2:

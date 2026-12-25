@@ -154,6 +154,7 @@
       "tests/test_read_session.py",
       "tests/test_reading_origin_promotion.py",
       "tests/test_related.py",
+      "tests/test_remembered.py",
       "tests/test_render.py",
       "tests/test_research_context.py",
       "tests/test_research_view.py",

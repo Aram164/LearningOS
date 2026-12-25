@@ -52,6 +52,8 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
+from learning_os.store.loading.yamlio import safe_load
+
 CORPUS_RELATIVE = "system/contracts/normative-corpus.yaml"
 SCHEMA_RELATIVE = "system/contracts/normative-corpus.schema.json"
 
@@ -127,7 +129,7 @@ def load(root: Path) -> Corpus:
             "system/ bind and which are retired"
         )
     try:
-        raw = yaml.safe_load(corpus_path.read_text(encoding="utf-8"))
+        raw = safe_load(corpus_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise NormativeCorpusError(f"cannot read {CORPUS_RELATIVE}: {exc}") from exc
     if not isinstance(raw, dict):

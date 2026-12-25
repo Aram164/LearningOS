@@ -1480,7 +1480,7 @@ def source_record_revise(ctx: OpContext, req: dict) -> Result:
             claim_id = f"dossier:{dossier['id']}"
             records[claim_id] = publication_lineage_record(
                 root, uid, dossier, content, request, prior=records.get(claim_id))
-        plan["writes"][root / LEDGER_RELATIVE] = dump_ledger(records)
+        plan["writes"][root / LEDGER_RELATIVE] = dump_ledger(records, root)
 
     return Result(
         {"ok": True},

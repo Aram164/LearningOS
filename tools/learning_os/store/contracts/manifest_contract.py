@@ -30,11 +30,14 @@ from jsonschema import Draft202012Validator
 
 from learning_os.store import observations
 from learning_os.store.contracts.bundle import BundleError, build_bundle, digest_of
+from learning_os.store.contracts.by_parts import satisfies
 from learning_os.store.contracts.json_schema import (
     ContractValidationError,
     core_format_checker,
     schema_registry,
 )
+from learning_os.store.derived.remembered import remembered
+from learning_os.store.loading.yamlio import safe_load
 
 CONTRACT_RELATIVE = "system/contracts/manifest-contract.yaml"
 
@@ -56,7 +59,7 @@ def load_contract(root: Path) -> dict:
             "replaced; declare it with `.venv/bin/python tools/manifest_contract.py --bump "
             "--note 'baseline'`")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:  # pragma: no cover - malformed checked-in file
         raise ManifestContractError(f"invalid {CONTRACT_RELATIVE}: {exc}") from exc
     version = data.get("contract_version") if isinstance(data, dict) else None
@@ -188,13 +191,18 @@ def _schema_problems(manifest: dict, root: Path, contract: dict) -> list[str]:
         )
     try:
         schema = json.loads(path.read_text(encoding="utf-8"))
-        registry = schema_registry(root / "system" / "schema")
+        validator = Draft202012Validator(
+            schema,
+            registry=schema_registry(root / "system" / "schema"),
+            format_checker=core_format_checker(),
+        )
+        # Every publication stamps a new view, but nearly all of its records
+        # are the ones the last view already had.
+        if satisfies(validator, manifest, schema_key=actual_closure,
+                     memory=remembered("satisfied-view", root), always_new=True):
+            return problems
         errors = sorted(
-            Draft202012Validator(
-                schema,
-                registry=registry,
-                format_checker=core_format_checker(),
-            ).iter_errors(manifest),
+            validator.iter_errors(manifest),
             key=lambda error: [str(part) for part in error.absolute_path],
         )
     except (OSError, json.JSONDecodeError, ContractValidationError, ValueError) as exc:

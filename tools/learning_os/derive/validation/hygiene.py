@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from learning_os.derive.validation.advisories import stale_index_lock_issues
+from learning_os.domain.generated_reads import pinned_snapshot
 from learning_os.store.fingerprint import source_fingerprint
 from learning_os.store.fs import clean_git_env, iter_non_symlink_files
 from learning_os.store.session.githistory import (
@@ -53,9 +54,11 @@ class ChecksHygiene:
                       "but the human-fallback path depends on them)")
             return
         try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-            projected = (data.get("_generated") or {}).get("source_fingerprint")
             current = source_fingerprint(self.repo)
+            projected = (pinned_snapshot(manifest) or "").removeprefix("sha256:")
+            if not projected:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                projected = (data.get("_generated") or {}).get("source_fingerprint")
         except (OSError, json.JSONDecodeError):
             projected, current = None, "unreadable"
         if projected != current:

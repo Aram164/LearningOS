@@ -16,7 +16,7 @@ Load and enforce declared shapes, capabilities, scopes and documentation authori
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `domain`, `loading`, `materials`, `transactions`.
+Depends on: `derived-store`, `domain`, `loading`, `materials`, `transactions`.
 
 Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `derived-store`, `diagnostics`, `evidence`, `learner-derivations`, `legacy-archive`, `loading`, `masters-planning`, `materials`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `practice`, `projection`, `semantics`, `session-ledger`, `transactions`, `validation`.
 <!-- system-map:end -->

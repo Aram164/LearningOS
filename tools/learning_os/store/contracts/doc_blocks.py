@@ -22,6 +22,7 @@ from learning_os.store.contracts.capability_catalog import (
     load_capability_catalog,
 )
 from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_write_target
+from learning_os.store.loading.yamlio import safe_load
 
 OWNERS = {
     "capability-count": "system/AI-ACTIONS.md",
@@ -201,7 +202,7 @@ def collect(root: Path, *, predicate_names: Iterable[str],
     if cli_command_names is not None and names != _names(cli_command_names, REQUESTS):
         raise DocBlockError("actual parser command names differ from schema bindings", REQUESTS)
     try:
-        index = yaml.safe_load(_read(root, INDEX))
+        index = safe_load(_read(root, INDEX))
     except yaml.YAMLError as exc:
         raise DocBlockError(f"cannot parse procedure index: {exc}", INDEX) from exc
     if not isinstance(index, dict) or index.get("schema") != 1 \

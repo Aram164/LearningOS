@@ -74,11 +74,12 @@ def generate_all(repo: Repo, generated_at: str | None = None, *,
     elif (backlinks.get("_generated", {}).get("generated_at") != generated_at
           or manifest.get("_generated", {}).get("generated_at") != generated_at):
         raise ValueError("prebuilt projection was stamped with another generated_at")
-    identity = build_identity(repo.root, manifest)
+    published = manifest_text(manifest)
+    identity = build_identity(repo.root, manifest, published)
     outputs = {
         # These are machine projections. Keep their complete data and stable
         # key order without paying for indentation on every read/publication.
-        "manifest.json": manifest_text(manifest),
+        "manifest.json": published,
         "backlinks.json": json.dumps(backlinks, separators=(",", ":"), sort_keys=True, ensure_ascii=False) + "\n",
         "learning-requirements.json": build_learning_requirements_json(repo, generated_at) + "\n",
         "learning-requirements.md": build_learning_requirements_md(repo),

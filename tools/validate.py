@@ -20,6 +20,7 @@ from pathlib import Path
 
 from learning_os.derive.validation import Validator, render_report  # noqa: E402
 from learning_os.domain.validation import BASELINE_EXEMPT_WARNINGS  # noqa: E402
+from learning_os.store.derived.remembered import keep as keep_remembered  # noqa: E402
 from learning_os.store.fingerprint import seed_source_fingerprint  # noqa: E402
 from learning_os.store.fs import atomic_write_text_exclusive  # noqa: E402
 from learning_os.store.loader import load_repo  # noqa: E402
@@ -128,6 +129,7 @@ def main() -> int:
         # Offline runs refresh the status cache; --online results depend
         # on network state and must never be served as static issues.
         # The cache is auxiliary: a write failure never fails validation.
+        keep_remembered(root)
         try:
             write_static_cache(root, issues, pins)
         except OSError:

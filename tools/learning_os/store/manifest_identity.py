@@ -187,8 +187,10 @@ def observe_inputs(root: Path) -> dict:
     }
 
 
-def build_identity(root: Path, manifest: dict) -> dict:
+def build_identity(root: Path, manifest: dict, text: str | None = None) -> dict:
     """Pin every manifest input for a just-built manifest.
+
+    ``text`` is :func:`manifest_text` of it, when the caller has it already.
 
     The snapshot is read from the manifest's own stamp (every build path
     stamps the live fingerprint); everything else is observed now.
@@ -207,7 +209,7 @@ def build_identity(root: Path, manifest: dict) -> dict:
         # beside a different manifest.json — a crash or a concurrent read
         # between the two writes after a code-only change, when both still
         # carry the same snapshot stamp — can never pass as current.
-        "manifest_sha256": bytes_sha256(manifest_text(manifest).encode("utf-8")),
+        "manifest_sha256": bytes_sha256((text or manifest_text(manifest)).encode("utf-8")),
     }
 
 

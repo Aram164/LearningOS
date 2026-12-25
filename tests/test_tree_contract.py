@@ -260,7 +260,7 @@ def test_every_top_level_directory_on_disk_is_declared():
     # checkout) are legitimate states, not violations: the checker excuses
     # them, and this comparison must apply the same rule (JF-02).
     absent_ignored = {path for path in declared - on_disk
-                      if tc._git_ignored(ROOT, path)}
+                      if tc._git_ignored(ROOT, [path])}
     assert on_disk == declared - absent_ignored, (
         f"undeclared: {sorted(on_disk - declared)}; "
         f"declared but absent: {sorted(declared - on_disk - absent_ignored)}"

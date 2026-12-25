@@ -21,6 +21,7 @@ from pathlib import Path
 import yaml
 
 from learning_os.store.contracts import normative_corpus
+from learning_os.store.loading.yamlio import safe_load
 
 CONTRACT_RELATIVE = "system/contracts/task-scope.yaml"
 REQUESTS_RELATIVE = "system/schema/requests"
@@ -191,7 +192,7 @@ def load_task_scope(root: Path) -> dict[str, TaskScope]:
     if not path.is_file():
         raise TaskScopeError(f"task scope contract not found: {path}")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise TaskScopeError(f"invalid task scope contract: {exc}") from exc
     if not isinstance(data, dict) or data.get("contract") != "learningos-task-scope":

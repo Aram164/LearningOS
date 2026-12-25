@@ -4,15 +4,16 @@
 copy of the canonical roots, validates exactly once, and returns the
 reviewable check record. Nothing here commits: the shadow is removed on
 the way out. ``_staged_shadow`` is the helper moved from
-``commands/module.py``, extended with a ``deletes`` ignore set (deleted
-paths are never copied in, so the shadow proves absence without a second
-write primitive) and byte-tolerant writes.
+``commands/module.py``, extended with ``deletes`` and byte-tolerant writes.
 """
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from pathlib import Path
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import TransactionProposal
 from learning_os.derive.validation import validate
+from learning_os.store.contracts.write_scopes import path_segment, relative_path
 from learning_os.store.fs import (
     atomic_write_bytes_exclusive,
     atomic_write_text_exclusive,
@@ -34,6 +36,27 @@ from learning_os.store.warning_baseline import (
     signatures_from_issues,
 )
 
+#: What a staged copy leaves out. ``knowledge/attachments`` is linked instead;
+#: ``curriculum/quarantine`` is prospective planning, deliberately opened only
+#: by a promotion, which supplies the one catalog write it wants validated.
+_NOT_COPIED = frozenset({
+    ".git", ".obsidian", ".pytest_cache", ".venv", "generated", "migration", "tests", "tools",
+    "__pycache__", "knowledge/attachments", "curriculum/quarantine",
+})
+
+
+def _try_clone(source: Path, target: Path) -> bool:
+    """Clone one file or folder via APFS ``clonefile``, links as links.
+
+    APFS clones a whole folder in one call and shares its blocks until one side
+    changes, so 3,748 files take 0.03 s instead of 0.6 s. Apple advises against
+    cloning very large directory hierarchies in one call; for 3,748 files it is
+    fine. Returns False outside macOS or whenever cloning is refused so the
+    caller falls back to copying.
+    """
+    clone = getattr(ctypes.CDLL(None), "clonefile", None) if sys.platform == "darwin" else None
+    return clone is not None and clone(os.fsencode(source), os.fsencode(target), 1) == 0
+
 
 @contextlib.contextmanager
 def staged_shadow(root: Path, writes: Mapping[Path, str | bytes],
@@ -43,49 +66,45 @@ def staged_shadow(root: Path, writes: Mapping[Path, str | bytes],
     Content validation runs here; the real-tree perimeter layer runs against
     ``root`` because the shadow has no wrapper by design.
 
-    ``deletes`` paths are excluded while copying, so the shadow proves
-    absence the same way it proves staged content. Byte writes go through
-    the engine's atomic byte writer; text writes through the shared atomic
-    text writer.
+    ``deletes`` paths are taken out of the copy, so the shadow proves absence
+    the same way it proves staged content. Byte writes go through the engine's
+    atomic byte writer; text writes through the shared atomic text writer.
     """
-    ignored_at_root = {
-        ".git", ".obsidian", ".pytest_cache", ".venv", "generated",
-        "migration", "tests", "tools",
-    }
-    delete_rels: set[str] = set()
-    for raw in deletes:
-        try:
-            delete_rels.add(
-                Path(raw).resolve().relative_to(root.resolve()).as_posix())
-        except ValueError:
-            continue
-
-    def ignore_names(directory, names):
-        directory = Path(directory).resolve()
-        ignored = {"__pycache__"}
-        if directory == root.resolve():
-            ignored.update(ignored_at_root)
-        if directory == (root / "knowledge").resolve():
-            ignored.add("attachments")
-        if directory == (root / "curriculum").resolve():
-            # Prospective planning is a deliberately opened quarantine. A
-            # normal module-plan preflight must not copy or inspect it; a
-            # promotion supplies only the exact sanitized catalog write it
-            # wants the shadow repository to validate.
-            ignored.add("quarantine")
-        if delete_rels and directory.is_relative_to(root.resolve()):
-            here_rel = directory.relative_to(root.resolve())
-            here = "" if str(here_rel) == "." else here_rel.as_posix()
-            for name in names:
-                candidate = f"{here}/{name}" if here else name
-                if any(candidate == doomed or candidate.startswith(doomed + "/")
-                       for doomed in delete_rels):
-                    ignored.add(name)
-        return [name for name in names if name in ignored]
-
     with tempfile.TemporaryDirectory(prefix="learningos-plan-check-") as tmp:
         shadow = Path(tmp) / "repository"
-        shutil.copytree(root, shadow, symlinks=True, ignore=ignore_names)
+        shadow.mkdir()
+        split = {name.split("/")[0] for name in _NOT_COPIED if "/" in name}
+        for child in root.iterdir():
+            if child.name in _NOT_COPIED:
+                continue
+            child_target = shadow / path_segment(child.name)
+            if child.name not in split or child.is_symlink():
+                if not _try_clone(child, child_target):
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.copytree(child, child_target, symlinks=True, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(child, child_target, follow_symlinks=False)
+                continue
+            child_target.mkdir()
+            for part in child.iterdir():
+                if f"{child.name}/{part.name}" not in _NOT_COPIED:
+                    part_target = child_target / path_segment(part.name)
+                    if not _try_clone(part, part_target):
+                        if part.is_dir() and not part.is_symlink():
+                            shutil.copytree(part, part_target, symlinks=True, dirs_exist_ok=True)
+                        else:
+                            shutil.copy2(part, part_target, follow_symlinks=False)
+        for raw in deletes:
+            try:
+                doomed = shadow / relative_path(
+                    Path(raw).resolve().relative_to(root.resolve()).as_posix()
+                )
+            except ValueError:
+                continue
+            if doomed.is_dir() and not doomed.is_symlink():
+                shutil.rmtree(doomed)
+            else:
+                doomed.unlink(missing_ok=True)
         attachments = root / "knowledge" / "attachments"
         if attachments.exists():
             link = shadow / "knowledge" / "attachments"

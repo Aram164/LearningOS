@@ -14,6 +14,7 @@ import yaml
 from yaml.constructor import ConstructorError
 
 from learning_os.domain.vocabulary import FRONTMATTER_RE
+from learning_os.store.derived.remembered import content_key, remembered
 from learning_os.store.layout import PathBoundaryError, read_text_inside
 
 
@@ -67,6 +68,11 @@ def _safe_yaml(text: str):
     return yaml.load(text, Loader=UniqueKeySafeLoader)
 
 
+def safe_load(text: str | bytes):
+    """``yaml.safe_load`` through LibYAML: the same values, about ten times faster."""
+    return yaml.load(text, Loader=_SafeLoader)
+
+
 def read_text(path: Path, root: Path, *, errors: str = "strict") -> str:
     try:
         return read_text_inside(root, path, errors=errors)
@@ -87,31 +93,53 @@ def _normalize(value):
     return value
 
 
+def fast_dump(value: object, **options) -> str:
+    """``yaml.safe_dump`` through LibYAML, for the machine's own ledgers.
+
+    Both write the same bytes for the ids, hashes and paths a ledger holds.
+    Prose keeps ``yaml.safe_dump``: the two may fold a long line differently.
+    """
+    return yaml.dump(value, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), **options)
+
+
+def parsed_yaml(text: str, root: Path | None = None) -> object:
+    """What one YAML text says, normalised. The same text is parsed only once."""
+    memory = remembered("parsed-yaml", root)
+    key = content_key(text)
+    known = memory.get(key)
+    if known is not None:
+        return known
+    value = _normalize(_safe_yaml(text))
+    if isinstance(value, dict):
+        memory.put(key, value)
+    return value
+
+
 def parse_frontmatter(text: str, path: Path) -> tuple[dict, str]:
     """Return (frontmatter dict, body) for a Markdown file."""
     m = FRONTMATTER_RE.match(text)
     if not m:
         return {}, text
     try:
-        meta = _safe_yaml(m.group(1)) or {}
+        meta = parsed_yaml(m.group(1)) or {}
     except yaml.YAMLError as exc:  # pragma: no cover - surfaced as issue upstream
         raise LoaderError(f"{path}: invalid YAML frontmatter: {exc}") from exc
     if not isinstance(meta, dict):
         raise LoaderError(f"{path}: frontmatter is not a mapping")
-    return _normalize(meta), text[m.end():]
+    return meta, text[m.end():]
 
 
 def load_yaml(path: Path, root: Path) -> dict:
     text = read_text(path, root)
     try:
-        data = _safe_yaml(text)
+        data = parsed_yaml(text, root)
     except yaml.YAMLError as exc:
         raise LoaderError(f"{path}: invalid YAML: {exc}") from exc
     if data is None:
         return {}
     if not isinstance(data, dict):
         raise LoaderError(f"{path}: top level must be a mapping")
-    return _normalize(data)
+    return data
 
 
 def load_registry(

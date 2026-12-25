@@ -3,8 +3,44 @@
 from __future__ import annotations
 
 import os
+import stat
 from collections import deque
 from pathlib import Path
+
+#: Real path per absolute root. A relative one means something else after chdir.
+_REAL_ROOTS: dict[str, str] = {}
+
+
+def _real_root(root: Path) -> str:
+    raw = os.fspath(root)
+    if not os.path.isabs(raw):
+        return os.path.realpath(raw)
+    if raw not in _REAL_ROOTS:
+        if len(_REAL_ROOTS) >= 256:
+            _REAL_ROOTS.clear()
+        _REAL_ROOTS[raw] = os.path.realpath(raw)
+    return _REAL_ROOTS[raw]
+
+
+def plain_below(authority: str, relative: str) -> os.stat_result | None:
+    """The target's own lstat when no step below ``authority`` is a link.
+
+    None means "not proven here": a link, a step that climbs, or nothing
+    there. Only a full resolution can then decide.
+    """
+    parts = relative.split(os.sep)
+    if "" in parts or "." in parts or ".." in parts:
+        return None
+    cursor, seen = authority.rstrip(os.sep), None
+    try:
+        for part in parts:
+            cursor = f"{cursor}{os.sep}{part}"
+            seen = os.lstat(cursor)
+            if stat.S_ISLNK(seen.st_mode):
+                return None
+    except OSError:
+        return None
+    return seen
 
 
 class PathBoundaryError(ValueError):
@@ -13,18 +49,20 @@ class PathBoundaryError(ValueError):
 
 def resolved_inside(root: Path, path: Path, *, strict: bool = True) -> Path:
     """Resolve *path* and require its final target to remain below *root*."""
-    authority = Path(root).resolve()
+    authority = _real_root(root)
+    prefix = authority.rstrip(os.sep) + os.sep
+    text = os.fspath(path)
+    # Resolving walks every folder above the authority again, for every file.
+    # Below it, a path without a link is its own real path.
+    if text.startswith(prefix) and plain_below(authority, text[len(prefix):]) is not None:
+        return Path(text)
     try:
-        resolved = Path(path).resolve(strict=strict)
+        resolved = os.path.realpath(text, strict=strict)
     except OSError as exc:
         raise PathBoundaryError(f"cannot resolve {path}: {exc.strerror or exc}") from exc
-    try:
-        resolved.relative_to(authority)
-    except ValueError as exc:
-        raise PathBoundaryError(
-            f"resolved path escapes {authority}: {path} -> {resolved}"
-        ) from exc
-    return resolved
+    if resolved != authority and not resolved.startswith(prefix):
+        raise PathBoundaryError(f"resolved path escapes {authority}: {path} -> {resolved}")
+    return Path(resolved)
 
 
 # These operating-system aliases are trusted independently of any requested
@@ -41,10 +79,11 @@ def _authority_parts(path: Path, authority: Path) -> tuple[str, ...] | None:
     ``/private/var``), but their roots come from an explicit trusted list,
     never from the candidate or a symlink target.
     """
-    try:
-        return path.relative_to(authority).parts
-    except ValueError:
-        pass
+    text, prefix = os.fspath(path), os.fspath(authority) + os.sep
+    if text.startswith(prefix):
+        return tuple(text[len(prefix):].split(os.sep))
+    if path == authority:
+        return ()
     real = Path(os.path.realpath(authority))
     try:
         return path.relative_to(real).parts
@@ -88,6 +127,9 @@ def resolve_symlinks_inside(root: Path, path: Path, *, strict: bool = True) -> P
     cursor = authority
     hops = 0
     while pending:
+        if cursor is authority and plain_below(
+                os.fspath(authority), os.sep.join(pending)) is not None:
+            return authority.joinpath(*pending)
         cursor = cursor / pending.popleft()
         try:
             is_link = cursor.is_symlink()

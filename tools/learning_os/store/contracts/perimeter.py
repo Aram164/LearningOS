@@ -33,6 +33,7 @@ from pathlib import Path
 import yaml
 
 from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.loading.yamlio import safe_load
 
 PERIMETER_RELATIVE = "system/contracts/perimeter.yaml"
 
@@ -102,7 +103,7 @@ def load(root: Path) -> Perimeter:
             "the repository"
         )
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise PerimeterError(f"cannot read {PERIMETER_RELATIVE}: {exc}") from exc
     if not isinstance(raw, dict):

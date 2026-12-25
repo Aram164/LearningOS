@@ -25,6 +25,7 @@ import hashlib
 import os
 import re
 import weakref
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -134,40 +135,55 @@ def _root_entries(base: Path) -> list[Path]:
     return sorted([*files, *symlinks])
 
 
+def _canonical_files(
+    root: Path, rel_roots: Iterable[str], definition: int,
+) -> Iterator[tuple[str, str, Path]]:
+    """``(canonical root, path below the repository, file)``, in digest order.
+
+    The one enumeration behind every digest here, so they cannot disagree
+    about which files count.
+    """
+    _check_definition(definition)
+    excluded = _excluded_local_paths(root, definition)
+    below = len(os.fspath(root / "x")) - 1
+    for rel_root in rel_roots:
+        base = root / rel_root
+        if not base.exists():
+            continue
+        for path in _root_entries(base):
+            relative = os.fspath(path)[below:]
+            if relative.startswith(".") or "/." in relative or relative in excluded:
+                continue
+            yield rel_root, relative, path
+
+
+def _content(root: Path, path: Path) -> bytes:
+    """What one canonical file adds to a digest.
+
+    An inadmissible link is still canonical filesystem state, so it moves the
+    guard without the external target being read.
+    """
+    try:
+        return _read(root, path)
+    except (OSError, PathBoundaryError):
+        target = b""
+        if path.is_symlink():
+            try:
+                target = os.readlink(path).encode("utf-8")
+            except OSError:
+                target = b"<unreadable>"
+        return b"<inadmissible-symlink>\0" + target
+
+
 def _fingerprint_roots(
     root: Path, rel_roots, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
 ) -> str:
     """The canonical walk over an explicit root list. One walk, two lists:
     the write guard keeps ``CANONICAL_ROOTS``; the data-roots digest keeps
     ``DATA_ROOTS``. Same bytes per root either way."""
-    _check_definition(definition)
-    excluded = _excluded_local_paths(root, definition)
     digest = hashlib.sha256()
-    for rel_root in rel_roots:
-        base = root / rel_root
-        if not base.exists():
-            continue
-        files = _root_entries(base)
-        for path in files:
-            rel = path.relative_to(root)
-            if any(part.startswith(".") for part in rel.parts):
-                continue
-            if rel.as_posix() in excluded:
-                continue
-            digest.update(rel.as_posix().encode("utf-8"))
-            digest.update(b"\0")
-            try:
-                digest.update(_read(root, path))
-            except (OSError, PathBoundaryError):
-                # An inadmissible link is still canonical filesystem state, so
-                # make it move the guard without reading the external target.
-                digest.update(b"<inadmissible-symlink>\0")
-                if path.is_symlink():
-                    try:
-                        digest.update(os.readlink(path).encode("utf-8"))
-                    except OSError:
-                        digest.update(b"<unreadable>")
-            digest.update(b"\0")
+    for _, relative, path in _canonical_files(root, rel_roots, definition):
+        digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), _content(root, path)))
     return digest.hexdigest()
 
 
@@ -209,52 +225,18 @@ def canonical_data_and_stat_fingerprints(
     cheap post-publication change detection. An optional ``stat_lines``
     receives the same path identities for diagnostics without another walk.
     """
-    _check_definition(definition)
-    excluded = _excluded_local_paths(root, definition)
-    data_set = set(DATA_ROOTS)
     if stat_lines is not None:
         stat_lines.clear()
-    canonical = hashlib.sha256()
-    data = hashlib.sha256()
-    stat = hashlib.sha256()
-    for rel_root in CANONICAL_ROOTS:
-        base = root / rel_root
-        if not base.exists():
-            continue
-        files = _root_entries(base)
-        for path in files:
-            rel = path.relative_to(root)
-            if any(part.startswith(".") for part in rel.parts):
-                continue
-            if rel.as_posix() in excluded:
-                continue
-            rel_bytes = rel.as_posix().encode("utf-8")
-            try:
-                content = _read(root, path)
-            except (OSError, PathBoundaryError):
-                content = None
-            for digest, want in ((canonical, True), (data, rel_root in data_set)):
-                if not want:
-                    continue
-                digest.update(rel_bytes)
-                digest.update(b"\0")
-                if content is not None:
-                    digest.update(content)
-                else:
-                    digest.update(b"<inadmissible-symlink>\0")
-                    if path.is_symlink():
-                        try:
-                            digest.update(os.readlink(path).encode("utf-8"))
-                        except OSError:
-                            digest.update(b"<unreadable>")
-                digest.update(b"\0")
-            line = _stat_line(path)
-            if stat_lines is not None:
-                stat_lines[rel.as_posix()] = line
-            stat.update(rel_bytes)
-            stat.update(b"\0")
-            stat.update(line)
-            stat.update(b"\0")
+    canonical, data, stat = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    for rel_root, relative, path in _canonical_files(root, CANONICAL_ROOTS, definition):
+        row = b"%b\0%b\0" % (relative.encode("utf-8"), _content(root, path))
+        canonical.update(row)
+        if rel_root in DATA_ROOTS:
+            data.update(row)
+        line = _stat_line(path)
+        if stat_lines is not None:
+            stat_lines[relative] = line
+        stat.update(b"%b\0%b\0" % (relative.encode("utf-8"), line))
     return canonical.hexdigest(), data.hexdigest(), stat.hexdigest()
 
 
@@ -269,29 +251,14 @@ def canonical_stat_digest(
     stat (same size, times, mode, link value) is accepted as unchanged.
     ``stat_lines`` receives the observations used by this exact digest.
     """
-    _check_definition(definition)
-    excluded = _excluded_local_paths(root, definition)
     if stat_lines is not None:
         stat_lines.clear()
     digest = hashlib.sha256()
-    for rel_root in CANONICAL_ROOTS:
-        base = root / rel_root
-        if not base.exists():
-            continue
-        files = _root_entries(base)
-        for path in files:
-            rel = path.relative_to(root)
-            if any(part.startswith(".") for part in rel.parts):
-                continue
-            if rel.as_posix() in excluded:
-                continue
-            line = _stat_line(path)
-            if stat_lines is not None:
-                stat_lines[rel.as_posix()] = line
-            digest.update(rel.as_posix().encode("utf-8"))
-            digest.update(b"\0")
-            digest.update(line)
-            digest.update(b"\0")
+    for _, relative, path in _canonical_files(root, CANONICAL_ROOTS, definition):
+        line = _stat_line(path)
+        if stat_lines is not None:
+            stat_lines[relative] = line
+        digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), line))
     return digest.hexdigest()
 
 

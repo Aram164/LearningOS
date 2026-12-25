@@ -133,7 +133,7 @@ def publication_lineage(root: Path, unit_id: str, value: dict, content: str, req
     claim_id = f"dossier:{value['id']}"
     records[claim_id] = publication_lineage_record(
         root, unit_id, value, content, request, prior=records.get(claim_id), repo=repo)
-    return dump_ledger(records)
+    return dump_ledger(records, root)
 
 
 def publication_lineage_record(root: Path, unit_id: str, value: dict,

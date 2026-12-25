@@ -43,6 +43,7 @@ from learning_os.domain.snapshot import Repo
 from learning_os.domain.transaction import PublishHook, StagedPublication, TransactionResult
 from learning_os.domain.validation import Issue
 from learning_os.store.contracts.gateway import current_gateway_request
+from learning_os.store.derived.remembered import keep as keep_remembered
 from learning_os.store.fingerprint import canonical_fingerprint as _canonical_fingerprint
 from learning_os.store.fingerprint import seed_source_fingerprint
 from learning_os.store.loader import load_repo
@@ -309,6 +310,7 @@ def commit_proposal(ctx: OpContext, proposal: TransactionProposal) -> CommitOutc
         if refusal is not None:
             _record_gateway_refusal(refusal.code, refusal.retryable)
         return CommitOutcome(2, [str(exc)], {}, refusal=refusal)
+    keep_remembered(root)
     confirmation = _confirmation_from(result)
     if validation_summary and not confirmation.get("replayed"):
         LAST_VALIDATION.set(dict(validation_summary))

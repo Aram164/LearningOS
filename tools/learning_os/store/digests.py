@@ -15,9 +15,8 @@ rewrite (same size with forged times under a reused inode) would slip, the
 same trust the status pins and the publication-window stat digest already
 place in stat. There is deliberately no cross-process persistence: a
 persisted stat-to-digest map would reduce the write guard to stat-equality
-across processes, while the receipt sidecar (``rules.receipt_cache``)
-persists per-receipt validation results instead, which recompute their
-cross-receipt checks on every run.
+across processes, while ``derived/remembered.py`` keeps results by content
+instead: every byte is still read, and only the work on it is saved.
 
 Each caller keeps its own read semantics by injecting a reader: the
 fingerprint passes its boundary-checked read, the local-attachment check
@@ -39,6 +38,8 @@ import os
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from pathlib import Path
+
+from learning_os.store.layout import plain_below
 
 __all__ = ["file_content", "file_sha256", "clear"]
 
@@ -82,32 +83,40 @@ def _canonical_root(root: Path) -> str:
     return resolved
 
 
-def _key(root: Path, path: Path) -> tuple[str, str] | None:
-    """The cache key, or None for a path outside ``root`` (never cached)."""
-    try:
-        rel = path.relative_to(root)
-    except ValueError:
-        return None
+def _key_and_stat(
+    root: Path, path: Path,
+) -> tuple[tuple[str, str] | None, tuple[int, int, int, int, int, int]]:
+    """The cache key (None outside ``root``: never cached) and the file's stat."""
+    spelled, prefix = os.fspath(path), os.fspath(root) + os.sep
+    if spelled.startswith(prefix):
+        relative = spelled[len(prefix):]
+    else:
+        try:
+            relative = path.relative_to(root).as_posix()
+        except ValueError:
+            return None, _stat_tuple(path)
     authority = _canonical_root(root)
-    key = (authority, rel.as_posix())
+    key = (authority, relative)
     if key not in _CONTENT and key not in _DIGESTS:
         # A miss invokes the caller's reader and its normal admission. Only
         # a hit can bypass that reader, so only hits need this extra proof.
-        return key
+        return key, _stat_tuple(path)
     # Stat follows links. An in-root alias can be retargeted to an external
     # hardlink with exactly the same target stat; that must not bypass the
     # caller's boundary-checked reader on a cache hit.
-    resolved = os.path.realpath(path)
-    try:
-        Path(resolved).relative_to(authority)
-    except ValueError:
-        return None
-    return key
+    seen = plain_below(authority, relative)
+    if seen is not None:
+        return key, _fields(seen)
+    inside = os.path.realpath(path).startswith(authority.rstrip(os.sep) + os.sep)
+    return key if inside else None, _stat_tuple(path)
 
 
 def _stat_tuple(path: Path) -> tuple[int, int, int, int, int, int]:
     """The identity a cached entry is gated on. Raises OSError like a read."""
-    stat = path.stat()
+    return _fields(path.stat())
+
+
+def _fields(stat: os.stat_result) -> tuple[int, int, int, int, int, int]:
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns,
             stat.st_ctime_ns, stat.st_mode)
 
@@ -138,8 +147,7 @@ def file_content(root: Path, path: Path, reader: Callable[[], bytes]) -> bytes:
     propagate unchanged, and nothing is stored). Files larger than
     ``_MAX_CACHED_FILE_BYTES`` always read through.
     """
-    key = _key(root, path)
-    stat = _stat_tuple(path)
+    key, stat = _key_and_stat(root, path)
     if key is not None:
         hit = _CONTENT.get(key)
         if hit is not None and hit[0] == stat:
@@ -162,8 +170,7 @@ def file_sha256(
     memoized, and the bytes join the content cache when they fit the
     per-file cap.
     """
-    key = _key(root, path)
-    stat = _stat_tuple(path)
+    key, stat = _key_and_stat(root, path)
     if key is not None:
         hit = _DIGESTS.get(key)
         if hit is not None and hit[0] == stat:

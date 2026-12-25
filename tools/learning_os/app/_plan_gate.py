@@ -49,6 +49,7 @@ from learning_os.store.contracts import PLAN_TEMPLATE_VERSION, current_template_
 from learning_os.store.fingerprint import canonical_fingerprint
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.loader import load_repo
+from learning_os.store.loading.yamlio import safe_load
 from learning_os.store.material_analysis import observe_local_material
 from learning_os.store.materials.resolution import evidential_route_projection, sha256_file
 from learning_os.store.revisions import load_revisions
@@ -698,14 +699,12 @@ def is_added_places_only(root: Path, unit_id: str, package: dict) -> bool:
     """
     import copy as _copy
 
-    import yaml as _yaml
-
     module_id = package.get("module_id")
     folder = root / "curriculum/modules" / str(module_id)
     try:
-        old_map = _yaml.safe_load((folder / "source-map.yaml").read_text(encoding="utf-8"))
-        old_unit = _yaml.safe_load((folder / "units" / unit_id / "unit.yaml").read_text(encoding="utf-8"))
-        old_study = _yaml.safe_load((folder / "units" / unit_id / "study-map.yaml").read_text(encoding="utf-8"))
+        old_map = safe_load((folder / "source-map.yaml").read_text(encoding="utf-8"))
+        old_unit = safe_load((folder / "units" / unit_id / "unit.yaml").read_text(encoding="utf-8"))
+        old_study = safe_load((folder / "units" / unit_id / "study-map.yaml").read_text(encoding="utf-8"))
     except Exception:
         return False
     row = (package.get("units") or [None])[0]

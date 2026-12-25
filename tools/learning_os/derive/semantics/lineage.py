@@ -38,6 +38,8 @@ from jsonschema import Draft202012Validator
 
 from learning_os.derive.semantics.predicates import CONTRACT_VERSION, claim_stale
 from learning_os.domain.route_identity import route_with_identity
+from learning_os.store.contracts.by_parts import satisfies
+from learning_os.store.derived.remembered import Remembered, content_key, remembered
 from learning_os.store.loading.yamlio import LoaderError, load_yaml
 
 #: The receipt-adjacent sidecar. Canonical records never carry lineage;
@@ -852,8 +854,12 @@ def load_ledger(root: Path) -> dict[str, ClaimLineage]:
         raise LineageError(f"cannot read {LEDGER_RELATIVE}: {exc}") from exc
     if not isinstance(raw, dict):
         raise LineageError(f"{LEDGER_RELATIVE} is not a mapping")
-    errors = sorted(
-        Draft202012Validator(_schema(root)).iter_errors(raw),
+    schema = _schema(root)
+    validator = Draft202012Validator(schema)
+    good = satisfies(validator, raw, memory=remembered("satisfied", root),
+                     schema_key=content_key(LEDGER_TYPE, json.dumps(schema, sort_keys=True)))
+    errors = [] if good else sorted(
+        validator.iter_errors(raw),
         key=lambda error: [str(part) for part in error.absolute_path],
     )
     if errors:
@@ -876,17 +882,28 @@ def load_ledger(root: Path) -> dict[str, ClaimLineage]:
     return records
 
 
-def dump_ledger(records: Mapping[str, ClaimLineage]) -> str:
-    """Render the sidecar. The caller writes; this module never touches disk."""
-    return yaml.safe_dump(
-        {
-            "schema_version": LEDGER_SCHEMA_VERSION,
-            "type": LEDGER_TYPE,
-            "records": {
-                claim_id: to_dict(records[claim_id])
-                for claim_id in sorted(records)
-            },
-        },
-        sort_keys=False,
-        allow_unicode=True,
-    )
+def dump_ledger(records: Mapping[str, ClaimLineage], root: Path | None = None) -> str:
+    """Render the sidecar. The caller writes; this module never touches disk.
+
+    One claim changes at a time, so the text of every other one is remembered.
+    """
+    head = yaml.safe_dump(
+        {"schema_version": LEDGER_SCHEMA_VERSION, "type": LEDGER_TYPE, "records": {}},
+        sort_keys=False, allow_unicode=True)
+    if not records:
+        return head
+    memory = remembered("ledger-text", root)
+    return head.removesuffix(" {}\n") + "\n" + "".join(
+        _record_text(claim_id, to_dict(records[claim_id]), memory)
+        for claim_id in sorted(records))
+
+
+def _record_text(claim_id: str, record: dict, memory: Remembered) -> str:
+    key = content_key(claim_id, json.dumps(record, ensure_ascii=False))
+    known = memory.get(key)
+    if isinstance(known, str):
+        return known
+    text = yaml.safe_dump({"records": {claim_id: record}}, sort_keys=False,
+                          allow_unicode=True).removeprefix("records:\n")
+    memory.put(key, text)
+    return text

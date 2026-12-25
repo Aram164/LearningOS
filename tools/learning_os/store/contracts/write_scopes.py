@@ -14,6 +14,8 @@ from contextlib import ExitStack
 from functools import cache
 from pathlib import Path
 
+from learning_os.store.layout import plain_below
+
 
 class WriteScopeError(ValueError):
     """A target or scope declaration is unsafe or out of authority."""
@@ -110,6 +112,8 @@ def write_target(root: Path, raw_path: os.PathLike[str] | str) -> tuple[Path, st
     except ValueError as exc:
         raise WriteScopeError(f"transaction target escapes repository: {raw}") from exc
     relative = normalize_relative_path(relative_path.as_posix())
+    if plain_below(os.fspath(root), relative) is not None:
+        return lexical, relative
 
     cursor = root
     for part in relative_path.parts:

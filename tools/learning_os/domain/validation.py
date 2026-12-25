@@ -12,6 +12,7 @@ Scope notes (documented decisions):
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -253,15 +254,18 @@ EVIDENCE_SUBTREE = ("work", "complaints")
 STALE_LOCK_AGE_S = 600       # index.lock older than this = crashed git process
 
 
+def _below(root: Path, path: Path, *subtree: str) -> bool:
+    top = os.fspath(root.joinpath(*subtree))
+    return f"{os.fspath(path)}/".startswith(f"{top}/")
+
+
 def in_garden(root: Path, path: Path) -> bool:
-    garden = root.joinpath(*GARDEN_SUBTREE)
-    return path == garden or garden in path.parents
+    return _below(root, path, *GARDEN_SUBTREE)
 
 
 def in_quarantine(root: Path, path: Path) -> bool:
     """Normal validation never reads sealed prospective content."""
-    quarantine = root / "curriculum" / "quarantine"
-    return path == quarantine or quarantine in path.parents
+    return _below(root, path, "curriculum", "quarantine")
 
 
 def in_evidence(root: Path, path: Path) -> bool:
@@ -271,8 +275,7 @@ def in_evidence(root: Path, path: Path) -> bool:
     anything else. A rule about canonical content depending on derived
     artifacts therefore does not apply to it.
     """
-    evidence = root.joinpath(*EVIDENCE_SUBTREE)
-    return path == evidence or evidence in path.parents
+    return _below(root, path, *EVIDENCE_SUBTREE)
 
 
 @dataclass

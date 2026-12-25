@@ -13,6 +13,7 @@ import yaml
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import scoped_write_target
 from learning_os.store.fs import atomic_write_text_exclusive, clean_git_env
+from learning_os.store.loading.yamlio import safe_load
 
 ROOT = Path(__file__).resolve().parents[4]
 CONTRACT = ROOT / "system" / "contracts" / "data-contract.yaml"
@@ -78,7 +79,7 @@ def fingerprint(schema_dir: Path = SCHEMA_DIR) -> str:
 def load_contract(path: Path = CONTRACT) -> dict | None:
     if not path.exists():
         return None
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return safe_load(path.read_text(encoding="utf-8"))
 
 
 def _write_contract(data: dict, root: Path, path: Path) -> None:
@@ -214,7 +215,7 @@ def base_contract_version(base: str, path: Path = CONTRACT) -> int | None:
         capture_output=True, text=True, timeout=30, env=git_env)
     if shown.returncode != 0:
         return None
-    loaded = yaml.safe_load(shown.stdout) or {}
+    loaded = safe_load(shown.stdout) or {}
     version = loaded.get("contract_version") if isinstance(loaded, dict) else None
     if isinstance(version, bool) or not isinstance(version, int) or version < 0:
         return None

@@ -122,7 +122,7 @@ class ChecksProjects:
 
         chain_analysis = analyze_receipt_chain(
             self.repo.root, schema_check=_check_baseline_schema,
-            targets_root=self.receipt_targets_root,
+            targets_root=self.receipt_targets_root, parsed=parsed_receipts,
         )
         for error in chain_analysis.baseline.errors:
             self.err("TRANSACTION-CHAIN-BASELINE", error, CHAIN_BASELINE_RELATIVE)

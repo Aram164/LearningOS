@@ -98,9 +98,10 @@ def _route_target(resource: dict, routes: Iterable[dict]) -> dict | None:
 
 
 def _project_stage_resource(repo: Repo, resource: dict,
-                            routes: Iterable[dict]) -> dict:
+                            routes: Iterable[dict],
+                            location_cache: dict[str, object] | None = None) -> dict:
     projected = _without_runtime_keys(
-        _project_material_resource(repo, resource),
+        _project_material_resource(repo, resource, location_cache=location_cache),
         _RUNTIME_ONLY_RESOURCE_KEYS + _CORE_ONLY_RESOURCE_KEYS)
     if _has_direct_open_target(projected):
         return projected
@@ -126,7 +127,8 @@ def _without_runtime_keys(record: dict, keys: tuple[str, ...]) -> dict:
 
 def project_stages(repo: Repo, data: dict,
                    resource_routes: Iterable[dict] = (),
-                   git_table: dict[str, str] | None = None) -> list[dict]:
+                   git_table: dict[str, str] | None = None,
+                   location_cache: dict[str, object] | None = None) -> list[dict]:
     """Project ``data['stages']`` with resources resolved and notes inlined.
 
     Each stage names its working note in ``working_note``. A snapshot
@@ -144,7 +146,7 @@ def project_stages(repo: Repo, data: dict,
                 projected["concepts"] = concepts
         if isinstance(stage, dict) and isinstance(stage.get("resources"), list):
             projected_resources = [
-                _project_stage_resource(repo, resource, resource_routes)
+                _project_stage_resource(repo, resource, resource_routes, location_cache)
                 if isinstance(resource, dict) else resource
                 for resource in stage["resources"]
             ]

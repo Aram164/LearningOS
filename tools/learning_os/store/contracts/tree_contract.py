@@ -32,10 +32,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from learning_os.store.loading.yamlio import safe_load
 
 TREE_RELATIVE = "system/contracts/tree-contract.yaml"
 ARCHITECTURE_RELATIVE = "system/ARCHITECTURE.md"
@@ -155,7 +158,7 @@ def load(root: Path) -> TreeContract:
             f"no {TREE_RELATIVE} — nothing declares the shape of this repository"
         )
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise TreeContractError(f"cannot read {TREE_RELATIVE}: {exc}") from exc
     if not isinstance(raw, dict):
@@ -263,22 +266,28 @@ def block_is_current(root: Path, contract: TreeContract) -> bool:
 
 # ---- checking ---------------------------------------------------------------
 
-def _git_ignored(root: Path, relative: str) -> bool:
-    """Whether git ignores this path.
+def _git_ignored(root: Path, relatives: Sequence[str]) -> set[str]:
+    """Which of these paths git ignores, asked in one call.
 
     Probes a path *inside* a directory as well as the directory itself: pytest
     and ruff each write a nested `.gitignore` containing `*`, so their caches
     are invisible to git while `git check-ignore` on the directory says nothing.
     """
-    for candidate in (relative, f"{relative}/probe"):
-        result = subprocess.run(
-            ["git", "check-ignore", "-q", candidate],
-            cwd=root, capture_output=True, timeout=30, check=False,
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
-        )
-        if result.returncode == 0:
-            return True
-    return False
+    asked = {f"{relative}{probe}": relative
+             for relative in relatives for probe in ("", "/probe")}
+    if not asked:
+        return set()
+    result = subprocess.run(
+        ["git", "check-ignore", "--stdin", "-z"], input="\0".join(asked).encode("utf-8"),
+        cwd=root, capture_output=True, timeout=30, check=False,
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+    )
+    ignored = {asked[path] for path in result.stdout.decode("utf-8", "replace").split("\0")
+               if path in asked}
+    if result.returncode not in (0, 1) and len(relatives) > 1:
+        # One path git refuses to judge (behind a link) ends the whole answer.
+        return ignored.union(*(_git_ignored(root, [relative]) for relative in relatives))
+    return ignored
 
 
 def _check_level(root: Path, base: Path, entries: tuple[Entry, ...] | list[Entry],
@@ -310,7 +319,7 @@ def _check_level(root: Path, base: Path, entries: tuple[Entry, ...] | list[Entry
             continue
         target = root / entry.path
         if not target.is_dir():
-            if _git_ignored(root, entry.path):
+            if _git_ignored(root, [entry.path]):
                 # Rebuildable or environment-owned content (generated/,
                 # bases/) is absent on a fresh checkout and returns with
                 # setup/generate. Only unignored structure must exist.
@@ -352,19 +361,13 @@ def check(root: Path) -> list[TreeIssue]:
                 "MISSING", f"declared hidden entry not on disk: '{relative}'",
                 TREE_RELATIVE))
 
-    for row in contract.ephemeral_hidden:
-        # Caches belong to whoever ran a tool: absence is normal (a fresh
-        # checkout never ran pytest), presence unignored is the violation,
-        # checked below.
-        relative = str(row["path"])
-        if not (root / relative).exists():
-            continue
-
-    for row in contract.ephemeral_hidden:
-        if row.get("must_be_ignored") is False:
-            continue
-        relative = str(row["path"])
-        if (root / relative).exists() and not _git_ignored(root, relative):
+    # Caches belong to whoever ran a tool: absence is normal (a fresh checkout
+    # never ran pytest), presence unignored is the violation.
+    present = [str(row["path"]) for row in contract.ephemeral_hidden
+               if row.get("must_be_ignored") is not False and (root / str(row["path"])).exists()]
+    ignored = _git_ignored(root, present)
+    for relative in present:
+        if relative not in ignored:
             issues.append(TreeIssue(
                 "UNIGNORED",
                 "declared ephemeral but git does not ignore it — a cache that "

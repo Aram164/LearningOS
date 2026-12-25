@@ -350,22 +350,20 @@ def iter_files_and_top_symlinks(
         return [], []
     files: list[Path] = []
     symlinks: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
-        current = Path(dirpath)
-        next_dirs: list[str] = []
-        for name in sorted(dirnames):
-            candidate = current / name
-            if candidate.is_symlink():
-                symlinks.append(candidate)
-            else:
-                next_dirs.append(name)
-        dirnames[:] = next_dirs
-        for name in sorted(filenames):
-            candidate = current / name
-            if candidate.is_symlink():
-                symlinks.append(candidate)
-            elif candidate.is_file():
-                files.append(candidate)
+    stack: list[str] = [os.fspath(base)]
+    while stack:
+        dirpath = stack.pop()
+        try:
+            with os.scandir(dirpath) as it:
+                for entry in it:
+                    if entry.is_symlink():
+                        symlinks.append(Path(entry.path))
+                    elif entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        files.append(Path(entry.path))
+        except OSError:
+            continue
     files.sort()
     symlinks.sort()
     return files, symlinks
