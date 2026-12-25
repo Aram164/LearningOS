@@ -34,3 +34,11 @@ is rarely used.
 | Door | Its job is done by | Closed |
 |---|---|---|
 | `related --text` | `search` with the whole text as its question | 2026-12-25 |
+
+Waiting to close in one paired Core + UI pass once the UI design branch lands:
+`note.analysis.save` (replaced by `note.analysis.save_batch` / `study.save`),
+`material.context` (replaced by `practice-context` / `inspect` + `material-search` + `material-span`),
+and `stage.note.write` (replaced by `unit.note.append`). All three remain pinned by
+`obsidian-ui` (`contracts/capability-schemas.generated.json`, plus `tests/ability-fixtures.js`
+and `src/gateway-client.ts`) and cannot be removed in Core while the app stays frozen at
+`28f54ce` for the UI work.
