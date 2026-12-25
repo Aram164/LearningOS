@@ -14,6 +14,7 @@
       "tests/test_arch_ratchets.py",
       "tests/test_arch_request_schemas.py",
       "tests/test_arch_status_literals.py",
+      "tests/test_as_of.py",
       "tests/test_c1a_graded_attempt_dead_end.py",
       "tests/test_c1b_shelving_partial_apply.py",
       "tests/test_claim_provenance.py",

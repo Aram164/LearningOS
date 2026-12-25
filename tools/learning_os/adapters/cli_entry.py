@@ -43,6 +43,12 @@ def run(args) -> int:
     ):
         print("los: use the material_span MCP tool for PDF reads in this chat.", file=sys.stderr)
         return 2
+    if getattr(args, "as_of", None) and not isinstance(getattr(args, "_operation", None), str):
+        print(
+            f"los: --as-of is read-only and does not support command {args.command!r}.",
+            file=sys.stderr,
+        )
+        return 2
     _apply_text_reply_env(args)
     if args.lock_timeout is not None:
         os.environ[LOS_LOCK_TIMEOUT_ENV] = str(args.lock_timeout)

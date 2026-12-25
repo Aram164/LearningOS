@@ -9,6 +9,15 @@ from pathlib import Path
 from learning_os.app.pipeline import Outcome, run_cli
 
 
+def _dispatch_outcome(root: Path, args: argparse.Namespace) -> Outcome:
+    as_of = getattr(args, "as_of", None)
+    if as_of:
+        from learning_os.app.as_of_read import run_as_of_cli
+
+        return run_as_of_cli(root, str(as_of), args._operation, args)
+    return run_cli(root, args._operation, args)
+
+
 def invoke(args) -> int:
     """Run the registered operation bound to ``args``; return its exit code."""
 
@@ -19,7 +28,7 @@ def invoke(args) -> int:
         root = Path(args.root).resolve()
     else:
         root = Path(__file__).resolve().parents[3]
-    outcome = run_cli(root, args._operation, args)
+    outcome = _dispatch_outcome(root, args)
     sys.stdout.write(outcome.stdout)
     sys.stderr.write(outcome.stderr)
     return outcome.exit_code
@@ -31,4 +40,4 @@ def invoke_outcome(args: argparse.Namespace) -> Outcome:
         root = Path(args.root).resolve()
     else:
         root = Path(__file__).resolve().parents[3]
-    return run_cli(root, args._operation, args)
+    return _dispatch_outcome(root, args)

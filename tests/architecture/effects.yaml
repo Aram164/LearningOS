@@ -380,6 +380,12 @@
   reason: "Manages non-canonical AI action requests, slice bundles, and delivery staging under operations/ai-actions/."
   witness: runtime
 
+"tools/learning_os/store/as_of.py":
+  effect: operational
+  destinations: ["<TMPDIR>/**"]
+  reason: "Reads Git history and materializes read-only historical repository trees strictly inside caller-provided TemporaryDirectory targets."
+  witness: external
+
 "tools/learning_os/store/contracts/data_contract.py":
   effect: projection
   destinations: ["system/contracts/data-contract.yaml"]

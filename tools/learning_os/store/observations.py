@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import datetime
 import fcntl
 import hashlib
@@ -10,6 +11,8 @@ import os
 import sys
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from learning_os.store.contracts.write_scopes import guard_tool_output_path
@@ -18,6 +21,17 @@ OVERRIDE_ENV = "LOS_OBSERVATIONS"
 RECORD_ENV = "LOS_OBSERVATIONS_RECORD"
 
 _override_cache: tuple[str | None, dict] | None = None
+_PINNED_NOW: contextvars.ContextVar[str | None] = contextvars.ContextVar("los_pinned_now", default=None)
+
+
+@contextmanager
+def pin_now(iso_timestamp: str) -> Iterator[None]:
+    """Pin ``now()`` and ``today()`` inside a read-only historical query."""
+    token = _PINNED_NOW.set(iso_timestamp)
+    try:
+        yield
+    finally:
+        _PINNED_NOW.reset(token)
 
 
 def _override_file() -> dict:
@@ -98,6 +112,12 @@ def now() -> datetime.datetime:
     ``LOS_OBSERVATIONS_RECORD`` names a file.
     """
     sys.audit("learningos.observation", "now")
+    pinned = _PINNED_NOW.get()
+    if pinned is not None:
+        parsed = datetime.datetime.fromisoformat(pinned)
+        if parsed.tzinfo is None:
+            parsed = parsed.astimezone()
+        return parsed
     real = datetime.datetime.now().astimezone()
     _record_fragment({"now": real.isoformat()})
     raw = _override_file().get("now")
@@ -122,7 +142,7 @@ def epoch() -> float:
     ``now().timestamp()``, so semantic clock reads follow the fixed clock.
     """
     sys.audit("learningos.observation", "epoch")
-    if not os.environ.get(OVERRIDE_ENV):
+    if _PINNED_NOW.get() is None and not os.environ.get(OVERRIDE_ENV):
         return time.time()
     return now().timestamp()
 

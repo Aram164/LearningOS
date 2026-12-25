@@ -640,6 +640,19 @@
  "cli": {
   "__root__": [
    {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "as_of",
+    "metavar": "DATE_OR_RECEIPT",
+    "nargs": null,
+    "option_strings": [
+     "--as-of"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "help",
     "choices": null,
     "default_repr": "'==SUPPRESS=='",

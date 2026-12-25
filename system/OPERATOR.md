@@ -101,6 +101,10 @@ same thing; `capabilities governance-question --json` answers what binds that
 task. `capabilities --compact --json` names every command the gateway has,
 with the task each one starts.
 
+Any read command also accepts `--as-of YYYY-MM-DD` (or a timestamp or committed
+receipt ID) before the subcommand — for example `los --as-of 2026-12-01 inspect ID` —
+to query a past state from Git history and receipts; writes and unverifiable dates are refused.
+
 For multi-step agent work (several dependent reads/writes), use the
 declared runner `tools/agent_run.py PLAN --root ROOT` (see
 [agent plans](procedures/agent-plans.md)); a single focused read remains a

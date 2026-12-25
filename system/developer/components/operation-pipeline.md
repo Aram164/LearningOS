@@ -32,6 +32,7 @@ Admit, lock, dispatch and settle one operation through the shared application bo
 - `tools/learning_os/app/read_session.py`
 - `tools/learning_os/app/study_replies.py`
 - `tools/learning_os/app/question_lines.py`
+- `tools/learning_os/app/as_of_read.py`
 
 ## Entry points
 

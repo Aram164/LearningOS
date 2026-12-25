@@ -53,6 +53,11 @@ def _without_stage6_choice(actual: dict) -> dict:
     actual = copy.deepcopy(actual)
     for key, value in actual.get("error", {}).items():
         if isinstance(value, str) and ("usage: los" in value or "choose from" in value):
+            actual["error"][key] = (
+                actual["error"][key]
+                .replace("\n           [--as-of DATE_OR_RECEIPT]", "")
+                .replace(" [--as-of DATE_OR_RECEIPT]", "")
+            )
             for verb in ("study-sequence", "material-search", "material-study-span",
                          "material-card-settle", "material-card", "workspace-complete",
                          "module-status-update", "ai-action-apply-preview",
@@ -661,6 +666,23 @@ def test_generated_parser_matches_baseline_structure():
         **copy.deepcopy(text_action),
         "help": resume_schema["properties"]["reply"]["description"],
     })
+    # H4: root-level read-only --as-of flag.
+    expected["root_options"].append({
+        "option_strings": ["--as-of"],
+        "dest": "as_of",
+        "nargs": None,
+        "const_repr": "None",
+        "default_repr": "None",
+        "type": None,
+        "choices": None,
+        "required": False,
+        "metavar": "DATE_OR_RECEIPT",
+        "action": "store",
+        "help": (
+            "read-only historical lookup at a date (YYYY-MM-DD), "
+            "ISO timestamp, or committed receipt ID (transaction-...)"
+        ),
+    })
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"
@@ -768,6 +790,8 @@ def test_corpus_parity():
         # These two historical rejections are the exact JSON flags B1 adds.
         # Derive every other argument from the frozen old no-flag observation.
         added_json = argv in (["generate", "--json"], ["validate", "--json"])
+        if "namespace" in recorded:
+            recorded["namespace"].setdefault("as_of", None)
         if added_json:
             assert recorded["error"]["exit"] == 2
             assert "--json" in recorded["error"]["stderr"]
@@ -793,6 +817,8 @@ def test_corpus_parity():
                     if "namespace" in recorded else recorded
         elif "namespace" in recorded:
             recorded = {"namespace": _normalize_namespace(recorded["namespace"])}
+        if "namespace" in recorded:
+            recorded["namespace"].setdefault("as_of", None)
         if added_json:
             recorded["namespace"]["json"] = True
         if argv and argv[0] in ("related", "backup-manifest"):
@@ -955,6 +981,7 @@ def test_actual_old_source_supplement_parity():
         recorded = copy.deepcopy(row["result"])
         if "namespace" in recorded:
             namespace = _normalize_namespace(recorded["namespace"])
+            namespace.setdefault("as_of", None)
             handler = _handler_for_subcommand(namespace.get("command"))
             if handler and handler.startswith("learning_os.adapters.cli.invoke:"):
                 namespace = _normalize_registered_namespace(namespace, handler)

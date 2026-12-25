@@ -172,7 +172,7 @@ def _first_subcommand(choices) -> str | None:
     index = 0
     while index < len(argv):
         token = argv[index]
-        if token in ("--root", "--lock-timeout"):
+        if token in ("--root", "--lock-timeout", "--as-of"):
             index += 2
             continue
         if token.startswith("-"):
@@ -291,6 +291,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="bound the operator-lock wait; on expiry exit 2 "
                              "naming the holder (same as LOS_LOCK_TIMEOUT; "
                              "default: wait as long as needed, announced)")
+    parser.add_argument("--as-of", default=None, metavar="DATE_OR_RECEIPT",
+                        help="read-only historical lookup at a date (YYYY-MM-DD), "
+                             "ISO timestamp, or committed receipt ID (transaction-...)")
     sub = parser.add_subparsers(dest="command", required=True)
     requests_dir = _repository_root() / "system/schema/requests"
     by_name = _load_request_schemas(requests_dir)

@@ -146,6 +146,23 @@ class ReadSession:
                 self.active = False
                 _CURRENT.reset(token)
 
+    @contextmanager
+    def activate_readonly(
+        self, manifest: dict[str, object], repo: Repo,
+    ) -> Iterator[ReadSession]:
+        """Bind an in-memory read-only snapshot (e.g. ``--as-of``) without publishing to disk."""
+        self.manifest = manifest
+        self.model = repo
+        self.active = True
+        token = _CURRENT.set(self)
+        try:
+            yield self
+        finally:
+            self.active = False
+            self.manifest = None
+            self.model = None
+            _CURRENT.reset(token)
+
     def close(self) -> None:
         self.closed = True
         self._memo.clear()
