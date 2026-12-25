@@ -108,3 +108,8 @@ cases:
             sha256: "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6"
     artifact_ids: ["file:records/materials-manifest.yaml"]
     expect: {site: null}
+untriggered:
+  - {site: materials.manifest.sync.material-missing, reason: fixture-inexpressible}
+  - {site: materials.manifest.sync.pdftotext, reason: fixture-inexpressible}
+  - {site: materials.manifest.sync.bad-existing, reason: fixture-inexpressible}
+  - {site: materials.manifest.sync.file-changed, reason: fixture-inexpressible}
