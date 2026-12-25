@@ -43,7 +43,6 @@ _SUBCOMMAND_ORDER = (
     "status",
     "capabilities",
     "bootstrap",
-    "material-context",
     "material-search",
     "ability-context",
     "material-span",

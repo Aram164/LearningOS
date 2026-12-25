@@ -3088,35 +3088,6 @@ def _prove_span_read_failed(mini_repo: Path, tmp_path: Path,
                       "class": "WriteRefused", "exit_code": 2}]
     assert exit_for(WriteRefused("a9-proof", exit_code=2), "cli") == 2
 
-def _prove_material_context_read_failed(mini_repo: Path, tmp_path: Path,
-                                        monkeypatch) -> None:
-    """An OSError mid-read fires the site (os-error-only proof).
-
-    No step can arrange an unreadable record, so no case input
-    reaches the gate; the proof injects the OSError and asserts the
-    witness line, the class and the exit.
-    """
-    import learning_os.app.handlers.materials as materials
-    from learning_os.app.outcomes import exit_for
-    from learning_os.domain.failures import WriteRefused
-
-    ctx = _a9_world("material.context", "query-hit", tmp_path)
-    root = ctx.root
-
-    def boom(root, expected=None):
-        raise OSError("a9-proof: the read failed")
-
-    monkeypatch.setattr(materials, "_snapshot", boom)
-    outcome, lines = _a9_run_cli(root, "material.context",
-                                 ["material-context", "derivation"],
-                                 tmp_path, monkeypatch)
-    assert outcome.ok is False
-    assert outcome.exit_code == 2
-    assert lines == [{"operation": "material.context", "kind": "failure",
-                      "site": "material.context.read-failed",
-                      "class": "WriteRefused", "exit_code": 2}]
-    assert exit_for(WriteRefused("a9-proof", exit_code=2), "cli") == 2
-
 _PROOF_FNS.update({
     'dossier.read.unreadable-records': _prove_dossier_unreadable_records,
     'dossier.read.no-source-map': _prove_dossier_no_source_map,
@@ -3145,7 +3116,6 @@ _PROOF_FNS.update({
     'plan.template.bad-response': _prove_template_bad_response,
     'material.span.placement-source-mismatch': _prove_span_placement_mismatch,
     'material.span.read-failed': _prove_span_read_failed,
-    'material.context.read-failed': _prove_material_context_read_failed,
 })
 
 

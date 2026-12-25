@@ -555,10 +555,6 @@
     "cli_command": "material-card-settle",
     "handler": "material_card_settle"
    },
-   "material.context": {
-    "cli_command": "material-context",
-    "handler": "material_context"
-   },
    "material.search": {
     "cli_command": "material-search",
     "handler": "material_search"
@@ -4866,189 +4862,6 @@
     "nargs": 0,
     "option_strings": [
      "--source-gone"
-    ],
-    "required": false,
-    "type": null
-   }
-  ],
-  "material-context": [
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "''",
-    "dest": "query",
-    "metavar": null,
-    "nargs": "?",
-    "option_strings": [],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "concept",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--concept"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "expected_observations",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-observations"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "expected_snapshot",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-snapshot"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "help",
-    "choices": null,
-    "default_repr": "'==SUPPRESS=='",
-    "dest": "help",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--help",
-     "-h"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "include_anchors",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--include-anchors"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "include_related",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--include-related"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "json",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--json"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "5",
-    "dest": "limit",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--limit"
-    ],
-    "required": false,
-    "type": "int"
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "material",
-    "metavar": "REF",
-    "nargs": null,
-    "option_strings": [
-     "--material"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "0",
-    "dest": "offset",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--offset"
-    ],
-    "required": false,
-    "type": "int"
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "purpose",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--purpose"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "session",
-    "metavar": "SESSION",
-    "nargs": null,
-    "option_strings": [
-     "--session"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "unit",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--unit"
     ],
     "required": false,
     "type": null
@@ -12084,7 +11897,6 @@
   "masters-planning.dashboard.schema.json": "12d94e731b549690282ab6baec772a0409fb9badb7aabe7b167967d3f484c35f",
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
   "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
-  "material.context.schema.json": "f6341db219f9d6669740ba634b618878bf66d306303f001d051e7c77da73a0e0",
   "material.search.schema.json": "0f601e13656f91bee3c179ef70077baab0b62d1cdb1d9569b20bea09cd38dee1",
   "material.span.schema.json": "7eb451609f0204c6888f3506561336e343a67b27d6a8c09d8d9779dedda83fc0",
   "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",

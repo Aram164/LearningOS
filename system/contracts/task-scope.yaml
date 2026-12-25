@@ -170,7 +170,7 @@ tasks:
 
   - id: material-or-concept-explanation
     task: Material or concept explanation
-    entry_read: '`material-context`, then an exact `material-span` (or `material-study-span` in a study session) when needed; on a whole-book or long-chapter route, `material-search` first'
+    entry_read: '`practice-context` (for a topic), or `inspect`, `material-search`, and an exact `material-span` (or `material-study-span` in a study session)'
     procedures:
       - label: Retrieve explanations
         target: system/procedures/retrieval-behavior.md#read-what-explains-it

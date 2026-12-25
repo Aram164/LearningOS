@@ -137,7 +137,7 @@ def test_the_compact_router_answers_where_to_start_before_the_inventory(
     assert prefix_bytes < len(first.stdout.encode("utf-8")) / 2, (
         "the task router is not the compact payload's affordable prefix")
     tasks = {row["id"]: row for row in payload["tasks"]}
-    assert "material-context" in tasks["material-or-concept-explanation"]["entry_read"]
+    assert "practice-context" in tasks["material-or-concept-explanation"]["entry_read"]
     assert "material-search" in tasks["find-a-page-in-unit-materials"]["entry_read"]
 
 
@@ -194,10 +194,13 @@ def test_named_query_preserves_definition_without_inventing_a_write_schema(mini_
 def test_note_queries_parse_only_notes_but_guard_the_whole_snapshot(
     mini_repo, monkeypatch, command,
 ):
+    from remembering import forget
+
     from learning_os.store.loading import yamlio
 
     repo = load_repo(mini_repo)
     note = next(iter(repo.notes.values()))
+    forget()
     parsed = []
     safe_yaml = yamlio._safe_yaml
 

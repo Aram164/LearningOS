@@ -29,11 +29,13 @@ class CapabilityCatalogError(Exception):
 #: every gateway, sealer, and CLI refusal names the new door.
 CLOSED_OPERATIONS: dict[str, str] = {
     "note.analysis.save": "note.analysis.save_batch (with one note) or study.save (for explanations)",
+    "material.context": "practice-context (for a topic), or inspect, material-search, and material-span",
 }
 
 #: Retired CLI subcommands corresponding to ``CLOSED_OPERATIONS``.
 CLOSED_CLI_COMMANDS: dict[str, str] = {
     "note-analysis-save": "note-analysis-save-batch (or study-save for explanations)",
+    "material-context": "practice-context (for a topic), or inspect, material-search, and material-span",
 }
 
 

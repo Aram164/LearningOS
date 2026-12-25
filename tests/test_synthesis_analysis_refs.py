@@ -397,11 +397,7 @@ def test_refreshing_route_basis_cannot_reapprove_stale_analysis(mini_repo, chang
         "status": "stale", "reasons": [ANALYSIS_REFS_STALE]}
 
 
-def test_referenced_material_outside_route_basis_binds_continuation(mini_repo):
-    from repo_builders import run_los
-    from test_material_context import _binding, _context
-    from test_material_context import _plant_note as plant_search_note
-
+def test_referenced_material_outside_route_basis_marks_dossier_stale(mini_repo):
     dossier = _seed(mini_repo, "valid")
     material = "source-demo-book/analysis-only.pdf"
     source = mini_repo.parent / "materials" / material
@@ -411,26 +407,11 @@ def test_referenced_material_outside_route_basis_binds_continuation(mini_repo):
         _ref(_digest_of(note), material=material)]
     synthesis_destination(mini_repo, "unit-demo-l01").write_text(
         yaml.safe_dump(dossier, sort_keys=False), encoding="utf-8")
-    body = "Weighted example from another source.\n"
-    plant_search_note(mini_repo, "note-page-one", body,
-                      _binding("unavailable.pdf", "ab" * 32, body,
-                               resolution="unavailable"))
-    first = _context(mini_repo, "weighted", "--limit", "1")
-    assert first["total"] == 2
-    source.write_bytes(b"first changed analysis material")
-    stale = _context(mini_repo, "weighted", "--limit", "1")
-    source.write_bytes(b"second changed analysis material")
-    continued = run_los(
-        mini_repo, "material-context", "weighted", "--offset", "1",
-        "--expected-snapshot", stale["snapshot_id"],
-        "--expected-observations", stale["observations_sha256"])
-    # Observed bytes moved between pages: an optimistic-concurrency
-    # conflict (exit 3), like a stale --expected-snapshot.
-    assert continued.returncode == 3, continued.stdout + continued.stderr
-    assert "changed between pages" in continued.stderr
-    fresh = _context(mini_repo, "weighted")
-    assessment = next(row for row in fresh["items"] if row["origin"] == "unit-assessment")
-    assert assessment["freshness"] == {"status": "stale", "reasons": [ANALYSIS_REFS_STALE]}
+    assert material_synthesis_freshness(mini_repo, "unit-demo-l01", dossier) == {
+        "status": "current", "reasons": []}
+    source.write_bytes(b"changed analysis material")
+    assert material_synthesis_freshness(mini_repo, "unit-demo-l01", dossier) == {
+        "status": "stale", "reasons": [ANALYSIS_REFS_STALE]}
 
 
 @pytest.mark.parametrize("body", ["Density without final newline", "\n  Density with leading and trailing whitespace.  \n\n"])

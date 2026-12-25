@@ -9,7 +9,7 @@ from repo_builders import add_curriculum, run_los, write_yaml
 from learning_os.store.loader import load_repo
 
 
-@pytest.mark.parametrize('command', ['material-span', 'material-context'])
+@pytest.mark.parametrize('command', ['material-span'])
 def test_focused_capability_exposes_the_same_arguments_as_the_parser(mini_repo, command):
     import argparse
 
@@ -29,11 +29,7 @@ def test_focused_capability_exposes_the_same_arguments_as_the_parser(mini_repo, 
         assert argument['required'] == action.required
         assert argument['description'] == action.help
     by_name = {a['name']: a for a in invocation['arguments']}
-    if command == 'material-context':
-        assert by_name['query']['flags'] == []
-        assert 'with --unit' in by_name['include_related']['description']
-    else:
-        assert 'pdf pp. 21-26' in by_name['pages']['description']
+    assert 'pdf pp. 21-26' in by_name['pages']['description']
     assert [v['verb'] for v in json.loads(response.stdout)['verbs']] == [command]
 
 
@@ -475,7 +471,7 @@ def test_brief_startup_is_one_guarded_page_with_runnable_expands(mini_repo):
             if row.get("module_id")} == {"module-demo"}
     expands = data["expand"]
     for key in ("full_compact", "continuation", "resume", "inspect",
-                "note_read", "content_search", "material_context",
+                "note_read", "content_search", "material_search",
                 "capability_detail"):
         assert expands[key], key
     assert expands["plan_brief"] == []

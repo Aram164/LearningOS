@@ -175,25 +175,6 @@ queries:
     - a text of more than eight words, or words no note holds together, also answers with the five closest passages under closest; plain word search, shown and never judged
     - content mode requires a nonempty query; empty-query listing is the CLI metadata search, not this capability
     - metadata search returns the strongest match first (exact title or id, then every word in a title, then in the id, then elsewhere) and names matching stages on Unit and study-map rows
-  material.context:
-    handler: material_context
-    cli_command: material-context
-    kind: query
-    result: material-context
-    invariants:
-    - read-only; touches no repository file
-    - searches durable analysis notes plus the route assessments of approved unit syntheses
-    - deterministic lexical AND matching over explanation text (note title plus body); provenance frontmatter never matches; concept filter resolves declared ids and aliases; purpose, unit, and exact material narrow
-    - ranked by recorded stage use-evidence per source (positive feedback first, mismatch feedback last); ties keep stable order (notes by id, then assessments by unit and route); --include-related appends related notes under the same ranking
-    - use evidence is canonical study-map data under the snapshot guard; skipped is reported, never ranking
-    - unit-scoped analysis notes follow current source-map routes, independently of synthesis approval; direct notes share a routed file (and overlap its single stated page range when it states one); same-source-only notes are related, listed only via --include-related
-    - study_cards appear only with --session; with --unit they follow the same route rule (a card matches a routed file by path or live byte digest), each item carries its scope, cards of other sources are excluded, related cards list only via --include-related, and related_total counts them
-    - excerpts are bounded (8 note snippets — a title label or true file line numbers — 3 assessment fields); default 5 items, at most 20
-    - analysis-note anchors preview at most 8 per note with exact totals and clipping flags (purpose matches first); the complete index lists only via --include-anchors
-    - source freshness is observed live per result; review state and resolution are reported, never inferred
-    - an assessment result names its route beside the route id with route_title and route_angle from the current source map, at most 200 characters each, and null when the route is no longer there
-    - empty results describe the searched records only, never the absence of an explanation
-    - continuation requires the snapshot and observations_sha256 guards; changed canonical data, observed material bytes, or normalized filters refuse mixed pages, even when an assessment remains stale
   material.search:
     handler: material_search
     cli_command: material-search

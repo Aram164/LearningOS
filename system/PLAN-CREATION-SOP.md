@@ -106,8 +106,8 @@ refs, preflight checks, and runnable expand commands) only for unit
 coverage, source-completeness, or unknown ids, then expand one route,
 stage, or the full `--audit` form only when the task needs complete bodies.
 Use `inspect ID` for records, `note-read` for note bodies, and
-`material-context QUERY --unit UNIT_ID` when the need is an explanation
-rather than a known file.
+`material-search QUERY --unit UNIT_ID` or `practice-context` when the need is an
+explanation rather than a known file.
 
 Preserve unrelated changes. Read the current module, source map, units, optional
 study maps, workspace, the relevant JSON Schemas, and any earlier plan package
@@ -222,8 +222,8 @@ decide, and preserve the resulting analysis as a durable reference note
 through `note.analysis.save_batch` — that note, not a cache entry, is the retained
 record. (`--promote` into the digest-keyed summary cache remains only for
 legacy cache maintenance.) When the starting point is an explanation need
-rather than a known chapter, search saved analyses and approved assessments
-with `material-context` instead of guessing file ranges; assessment results
+rather than a known chapter, search saved analyses and indexed materials
+with `related`, `practice-context`, or `material-search` instead of guessing file ranges; assessment results
 carry their dossier's live freshness next to the stored review status, and
 every response binds its material observations for paged continuations. A
 unit assessment may reference a durable analysis note through `analysis_refs`

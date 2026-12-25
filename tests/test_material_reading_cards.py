@@ -193,8 +193,8 @@ def test_a_fifth_span_refuses_while_four_pending_spans_stay_readable(world):
                                           "entry": entries[1]}
     assert "page 2 on Bayes" in again["span"]["spans"][0]["excerpt"]
     assert len(list((store_root(world) / "pending").glob("rd-*.json"))) == 4
-    # Search, context and settlement stay available at the cap.
-    _ok(_los(world, "material-context", "Bayes", "--session", A))
+    # Search and settlement stay available at the cap.
+    _ok(_los(world, "material-search", "Bayes", "--session", A))
     _ok(_settle(world, A, entries[0], "--dismiss", "irrelevant", "--reason", "only a cover page"))
     _ok(_read(world, A, "pdf p. 5"))
 
@@ -634,13 +634,22 @@ def test_an_absent_store_is_no_backup_root(world):
 
 
 def test_study_scope_serves_compact_cards_and_plain_calls_do_not(world):
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import _study_hit_cards
+    from learning_os.store.loading import load_repo
+
     entry = _entry(_ok(_read(world, A, "pdf pp. 2-3")))
     _ok(_settle(world, A, entry, "--card", _card(2, 3)))
-    context = _ok(_los(world, "material-context", "result", "--session", B))
-    assert context["study_cards"]["total"] == 1
-    served = context["study_cards"]["items"][0]
+    digest = hashlib.sha256((world.parent / "materials" / BOOK).read_bytes()).hexdigest()
+    repo = load_repo(world)
+    ctx_search = OpContext(root=world, operation="material.search", channel="operator",
+                           invocation="query", gateway=None)
+    payload: dict = {"hits": [{"sha256": f"sha256:{digest}", "span_pages": "pdf pp. 2-3"}]}
+    _study_hit_cards(ctx_search, repo, B, payload)
+    assert payload["study"]["cards"] == 1
+    served = payload["hits"][0]["cards"][0]
     assert served["review"] == "unreviewed" and "pointers" not in served
-    assert "study_cards" not in _ok(_los(world, "material-context", "result"))
+    assert "study" not in _ok(_los(world, "material-search", "Bayes"))
 
 
 # ---- durability ------------------------------------------------------------------------
@@ -875,19 +884,15 @@ def test_passive_touch_preserves_ended_at_while_explicit_start_reactivates(world
     assert store.ended(A, now) is False
 
 
-def test_study_context_and_search_lock_without_creating_absent_store_and_recover_journal(world, monkeypatch):
+def test_study_search_locks_without_creating_absent_store_and_recovers_journal(world, monkeypatch):
     from learning_os.app.context import OpContext
-    from learning_os.app.handlers.materials import _study_context_cards, _study_hit_cards
+    from learning_os.app.handlers.materials import _study_hit_cards
     from learning_os.store.loading import load_repo
 
     repo = load_repo(world)
     ctx_search = OpContext(root=world, operation="material.search", channel="operator",
                            invocation="query", gateway=None)
-    ctx_context = OpContext(root=world, operation="material.context", channel="operator",
-                            invocation="query", gateway=None)
 
-    assert _study_context_cards(ctx_context, repo, raw_terms=["Bayes"],
-                                concept_id=None, material=None)["items"] == []
     absent_payload: dict = {"hits": [{"sha256": "sha256:" + "a" * 64, "span_pages": "pdf p. 1"}]}
     _study_hit_cards(ctx_search, repo, B, absent_payload)
     assert absent_payload["hits"][0]["cards"] == []
@@ -909,9 +914,10 @@ def test_study_context_and_search_lock_without_creating_absent_store_and_recover
     monkeypatch.undo()
     assert list((store.root / ".journal").glob("*.json"))
 
-    ctx_result = _study_context_cards(ctx_context, repo, raw_terms=["Restates"],
-                                      concept_id=None, material=None)
-    assert ctx_result["total"] == 1
+    hit_payload: dict = {"hits": [{"sha256": f"sha256:{digest}", "span_pages": "pdf pp. 1-2"}]}
+    _study_hit_cards(ctx_search, repo, B, hit_payload)
+    assert len(hit_payload["hits"][0]["cards"]) == 1
+    assert hit_payload["study"]["cards"] == 1
     assert not list((store.root / ".journal").glob("*.json"))
 
     # Simulate a second mid-commit crash recovered by _study_hit_cards under store.locked(create=False).
@@ -922,10 +928,10 @@ def test_study_context_and_search_lock_without_creating_absent_store_and_recover
     monkeypatch.undo()
     assert list((store.root / ".journal").glob("*.json"))
 
-    hit_payload: dict = {"hits": [{"sha256": f"sha256:{digest}", "span_pages": "pdf pp. 1-2"}]}
-    _study_hit_cards(ctx_search, repo, B, hit_payload)
-    assert len(hit_payload["hits"][0]["cards"]) == 2
-    assert hit_payload["study"]["cards"] == 2
+    hit_payload2: dict = {"hits": [{"sha256": f"sha256:{digest}", "span_pages": "pdf pp. 1-2"}]}
+    _study_hit_cards(ctx_search, repo, B, hit_payload2)
+    assert len(hit_payload2["hits"][0]["cards"]) == 2
+    assert hit_payload2["study"]["cards"] == 2
     assert not list((store.root / ".journal").glob("*.json"))
 
 
@@ -991,20 +997,6 @@ def test_reading_store_lock_order_follows_operator_lock(world, monkeypatch):
         ("operator", "enter", True),
         ("reading_store", "enter", True),
         ("reading_store", "exit", True),
-        ("operator", "exit", True),
-    ]
-
-    events.clear()
-    ctx_args = argparse.Namespace(
-        root=str(world), _operation="material.context", json=True,
-        query="Restates", session=B,
-    )
-    ctx_outcome = pipeline_module.run_cli(world, "material.context", ctx_args)
-    assert ctx_outcome.exit_code == 0, ctx_outcome.stderr
-    assert events == [
-        ("operator", "enter", True),
-        ("reading_store", "enter", False),
-        ("reading_store", "exit", False),
         ("operator", "exit", True),
     ]
 
@@ -1407,9 +1399,13 @@ def test_f2_compact_preview_pointer_labels_and_material_card_read(world):
     saved = _ok(_settle(world, A, entry, "--card", json.dumps(card_req)))
     card_id = saved["card"]["card"]
 
-    # material-context uses compact=True with query terms prioritizing matching pointer_labels.
-    context = _ok(_los(world, "material-context", "Chernoff", "--session", B))
-    served = context["study_cards"]["items"][0]
+    # Compact served_card prioritizes matching pointer_labels and truncates paraphrase.
+    from learning_os.store.loading import load_repo
+
+    store = _store(world)
+    [raw_card] = store.all_cards()
+    served = store.served_card(raw_card, set(load_repo(world).concepts),
+                               compact=True, query_terms=["Chernoff"])
     assert "pointers" not in served
     assert served["paraphrase"].endswith("...")
     assert len(served["paraphrase"]) <= 300

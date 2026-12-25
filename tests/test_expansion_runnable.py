@@ -199,17 +199,6 @@ def test_ability_expansions_run(mini_repo: Path):
          section["snapshot_id"])
 
 
-def test_material_context_anchors_expansion_runs(mini_repo: Path):
-    fills = _rich_repo(mini_repo)
-    payload = json.loads(run_los(
-        mini_repo, "material-context", "density", "--limit", "1").stdout)
-    command = payload["expand"]["anchors"]
-    assert f"--expected-snapshot {payload['snapshot_id']}" in command
-    proc = _run(mini_repo, command, fills, payload["snapshot_id"])
-    item = json.loads(proc.stdout)["items"][0]
-    assert item["anchor_returned"] == item["anchor_total"] == 9
-
-
 def test_unit_list_detail_runs(mini_repo: Path):
     fills = _rich_repo(mini_repo)
     page = json.loads(run_los(

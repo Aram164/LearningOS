@@ -331,7 +331,7 @@ def _brief_bootstrap(ctx: OpContext, req: dict) -> Result:
                  "inbox_read": expansion("inbox-read", "NAME"),
                  "content_search": expansion(
                      "search", "QUERY", "--type", "note", "--content"),
-                 "material_context": expansion("material-context", "QUERY"),
+                 "material_search": expansion("material-search", "QUERY"),
                  "ability_context": expansion(
                      "ability-context", "--expected-snapshot", snapshot),
                  "material_span": expansion(

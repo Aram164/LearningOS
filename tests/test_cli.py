@@ -373,7 +373,6 @@ JSON_NOOP_COMMANDS = [
     ("inbox-read", ["drop.md"]),
     ("inspect", ["note-demo"]),
     ("legacy-archive-inspect", ["--archive-root", "A", "--allowlist", "L"]),
-    ("material-context", ["density"]),
     ("material-span", ["unit-demo-l01", "route-demo"]),
     ("module-list", []),
     ("note-read", ["note-demo"]),

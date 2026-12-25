@@ -24,7 +24,7 @@ the `LOS_REPO` environment variable the test sets.
 
 
 Retrieve through OPERATOR's task-shaped reads — `inspect`, `related`,
-`search`, `material-context`, `note-read`, and `bootstrap --brief` — never by
+`search`, `practice-context`, `material-search`, `note-read`, and `bootstrap --brief` — never by
 opening generated views first. The generated views
 (`generated/concept-index.md`, `generated/domain-atlas.md`,
 `generated/coordination-view.md`) are the human or bulk fallback: open one
@@ -36,9 +36,9 @@ When asked about a **concept**:
 2. read it with `inspect CONCEPT_ID`, then `related CONCEPT_ID` for the units
    whose stages tag it and for prerequisites and related concepts (each edge
    reasoned in `via`);
-3. read what explains it with `material-context --concept CONCEPT_ID` — notes
-   join by their own tags or as route-direct evidence, never through a shared
-   source alone — then open the note bodies with `note-read`;
+3. read what explains it with `practice-context CONCEPT_ID` (and `related CONCEPT_ID`
+   plus `note-read` for saved note bodies, or `material-search` / `material-span`
+   for source pages);
 4. read contextual source evaluations with `inspect SOURCE_ID`;
 5. include active workspace context only when relevant;
 6. exclude archived workspaces unless history is requested.
@@ -115,10 +115,9 @@ $ los related concept-expected-value
 ## Read what explains it
 
 ```scrut
-$ los material-context --concept concept-expected-value | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["contract"], d["total"]); [print(i["origin"], i["id"], i["title"]) for i in d["items"]]; print(d["items"][0]["source"]["ref"], d["items"][0]["source"]["pages"], d["items"][0]["source"]["freshness"])'
-material-context 1
-analysis-note note-demo-analysis Expected value — analysis of Demo Book §1
-source-demo-book/book.pdf [1, 1] current
+$ los inspect note-demo-analysis | $LOS_REPO/.venv/bin/python -c 'import json,sys; d = json.load(sys.stdin); print(d["type"], d["id"], d["title"]); print(d["material_analysis"]["material"], d["material_analysis"]["resolution"])'
+note note-demo-analysis Expected value — analysis of Demo Book §1
+source-demo-book/book.pdf resolved
 ```
 
 ## Find the page inside a wide route
@@ -131,7 +130,7 @@ transcripts, notebooks and scans are not searched), then read the hit's
 study session; inside `tools/study_launch.py`, the broker rewrites
 `material-span ... --extract` to `material-study-span` and injects
 `--session`). In study mode, inspect inline reading cards (`hits[].cards` and
-`study` on `material-search`; `study_cards` on `material-context`) before
+`study` on `material-search`) before
 opening PDFs, read narrow `span_reference` ranges, settle every open `rd-...`
 entry with `material-card-settle ENTRY --card JSON` or
 `--dismiss irrelevant --reason REASON`, and pass `--omit-covered-text` when

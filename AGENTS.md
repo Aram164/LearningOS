@@ -29,8 +29,8 @@ implementing per task. Workspace-wide guidance for plans and reviews is in
 
 When running inside a study launch (`tools/study_launch.py` / `LOS_GATE_SOCK` active):
 
-- **Search reading memory before opening PDFs:** Run `material-search` or
-  `material-context` first. When calling `material-span ... --extract`, ask for
+- **Search reading memory before opening PDFs:** Run `material-search` first.
+  When calling `material-span ... --extract`, ask for
   narrow targeted pages (`--pages "pdf p. N"`): extracts fail or truncate above
   `6000` characters (`~2-4` dense PDF pages, max `20` pages). Pass
   `--omit-covered-text` when re-checking an already-covered span.

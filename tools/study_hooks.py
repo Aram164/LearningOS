@@ -114,8 +114,7 @@ def session_start(event: dict[str, object]) -> str:
         "- Start with:\n"
         "  .venv/bin/python tools/los.py bootstrap --brief\n"
         "- Search first to check existing reading cards before opening PDFs:\n"
-        "  .venv/bin/python tools/los.py material-search \"QUERY\"\n"
-        "  .venv/bin/python tools/los.py material-context \"QUERY\"",
+        "  .venv/bin/python tools/los.py material-search \"QUERY\"",
         f"- Read narrow pages first (`span_reference` / targeted `pdf p. N`, max "
         f"{MAX_EXCERPT} chars across up to {MAX_SLICE_PAGES} pages — ~2-4 dense PDF "
         "pages per extract):\n"

@@ -853,9 +853,8 @@ def test_a_fresh_session_rediscovers_the_promoted_note_without_its_id(world):
     assert row["path"] == NOTE_PATH
     assert "description" not in row and "paraphrase" not in row
 
-    context = _ok(_los(world, "material-context", "--material", BOOK))
-    assert any(item["id"] == NOTE_ID and item["origin"] == "analysis-note"
-               for item in context["items"])
+    related_src = _ok(_los(world, "related", "source-demo-book"))
+    assert any(item["id"] == NOTE_ID for item in related_src["items"]), related_src
 
 
 # --------------------------------------------------------------------------- 17
@@ -928,9 +927,8 @@ def test_a_promoted_note_restores_into_a_fresh_repository_without_reading_memory
 
     found = _ok(_los(restored, "search", "--type", "note", "--content", "plain words"))
     assert NOTE_ID in [item["id"] for item in found["items"]], found
-    context = _ok(_los(restored, "material-context", "--material", BOOK))
-    assert any(item["id"] == NOTE_ID and item["origin"] == "analysis-note"
-               for item in context["items"]), context
+    related_src = _ok(_los(restored, "related", "source-demo-book"))
+    assert any(item["id"] == NOTE_ID for item in related_src["items"]), related_src
 
     restored_meta = _stored_note(restored)
     assert restored_meta["material_analysis"]["reading_origin"] == origin

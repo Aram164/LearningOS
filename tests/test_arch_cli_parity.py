@@ -35,7 +35,7 @@ FIX = "Generated parser drifted from the recorded CLI surface (PLAN D2)."
 # old corpus bytes and keep parity for every remaining verb and argument.
 RETIRED_PROJECT_COMMANDS = {"project-create", "project-update"}
 RETIRED_G11_COMMANDS = {"path-attach", "path-note", "path-progress", "project-list"}
-RETIRED_STEP6_COMMANDS = {"note-analysis-save"}
+RETIRED_STEP6_COMMANDS = {"note-analysis-save", "material-context"}
 
 
 def _retired_choice_text(text: str) -> str:
@@ -334,7 +334,6 @@ BF_HELP_PAIRS: dict[str, set[str]] = {
                                         "record"},
     "masters-planning-comparison-publish": {"approve", "candidate_module_id",
                                             "expected_snapshot", "record"},
-    "material-context": {"expected_snapshot", "limit", "offset"},
     "material-span": {"expected_snapshot", "extract", "route_id", "unit_id"},
     "module-attempt": {"expected_snapshot", "module_id"},
     "module-materials-compact": {"check", "expected_snapshot", "module_id"},
@@ -403,7 +402,6 @@ _BF_HELP_OPERATIONS: dict[str, str] = {
     "legacy-archive-lock-publish": "legacy.archive.lock.publish",
     "masters-planning-catalog-update": "masters-planning.catalog.update",
     "masters-planning-comparison-publish": "masters-planning.comparison.publish",
-    "material-context": "material.context",
     "material-span": "material.span",
     "module-attempt": "module.attempt.record",
     "module-materials-compact": "module.materials.compact",
@@ -731,7 +729,7 @@ def test_bf_help_normalization_touches_only_the_listed_pairs():
     assert sorted(changed) == sorted(
         (sub, dest) for sub, dests in BF_HELP_PAIRS.items()
         for dest in dests), changed
-    assert len(changed) == 12 + 83 + 122 - 3 - 9 - 2, changed  # minus 9 G11 + 2 Step 6.1 retired pairs
+    assert len(changed) == 12 + 83 + 122 - 3 - 9 - 2 - 3, changed  # minus 9 G11 + 5 Step 6.1 retired pairs
     # Control: a baseline whose listed help is already a real string —
     # not the placeholder's None — must fail normalization.
     poisoned = copy.deepcopy(baseline)
@@ -977,6 +975,11 @@ def test_actual_old_source_supplement_parity():
     assert len(corpus["cases"]) == 265
     parser = los.build_parser()
     for row in corpus["cases"]:
+        actual = _without_stage6_choice(_run(parser, row["argv"]))
+        retired = _retired_command(row["argv"])
+        if retired:
+            _assert_retired_refusal(actual, retired)
+            continue
         recorded = copy.deepcopy(row["result"])
         if "namespace" in recorded:
             namespace = _normalize_namespace(recorded["namespace"])
@@ -986,9 +989,4 @@ def test_actual_old_source_supplement_parity():
                 namespace = _normalize_registered_namespace(namespace, handler)
             recorded["namespace"] = namespace
         recorded = _normalize_claim_surface_observation(parser, row["argv"], recorded)
-        actual = _without_stage6_choice(_run(parser, row["argv"]))
-        retired = _retired_command(row["argv"])
-        if retired:
-            _assert_retired_refusal(actual, retired)
-        else:
-            assert actual == _current_recorded_errors(recorded), row["source"]
+        assert actual == _current_recorded_errors(recorded), row["source"]

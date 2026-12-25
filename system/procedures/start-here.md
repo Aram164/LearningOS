@@ -82,22 +82,11 @@ Decide which read answers the question before reading:
   `--route-ids` batch); the route response already carries the snapshot
   and revision guards. Reach for the unit `--brief` only for unit
   coverage, source-completeness, or unknown ids.
-- A material question → saved context first (`material-context`), else one
-  exact span (`material-span UNIT_ID ROUTE_ID`); never trawl. On
-  `material-span`, a stage's narrower file or page selection uses
-  `--stage STAGE_ID --resource-index N` (the zero-based canonical resource
-  position; both selectors are required). On `material-context`, a lone
-  `--concept` asks what explains it: notes match by their own tags or as
-  route-direct evidence (same file, overlapping pages) for a route placed on a
-  stage that tags the concept, named in `match.concept_via`; a shared source
-  alone never joins. With `--unit`,
-  default results are route-direct only; `--include-related` appends
-  same-source notes labelled `related`, and `--material PATH` filters notes
-  and assessments to one exact materials file. Analysis anchors preview
-  bounded (purpose matches first) with exact totals; the response's
-  `--include-anchors` continuation expands the same page's complete index
-  under the same guards. Changed data refuses the saved expansion instead
-  of silently switching pages: restart from offset 0 then.
+- A material question → `practice-context` for a topic, or `inspect`,
+  `material-search`, and one exact span (`material-span UNIT_ID ROUTE_ID`);
+  never trawl. On `material-span`, a stage's narrower file or page selection
+  uses `--stage STAGE_ID --resource-index N` (the zero-based canonical resource
+  position; both selectors are required).
 - A new video → title/description and course/playlist membership for provisional
   intake. Examine with Gemini Notebook only when selected for use, verify
   against exact video timestamps, then save the bounded analysis; see
@@ -211,13 +200,12 @@ walks one hop over the record's own declared edges plus the manifest's
 backlink tables in both directions, so membership in one direction always
 implies the reverse edge. Results rank by connection strength (more
 distinct edges first), then recorded stage use-evidence per source
-(positive first, mismatch last, as in material-context), then stable id;
+(positive first, mismatch last), then stable id;
 each result names the edges that produced it in `via`. A concept answers
 the units whose stages tag it, and a unit its stages' concepts, each edge
 reasoned by its stage (`stage-concept:<stage-id>` in `via`). Existing analyses
 of a source answer here too: `related SOURCE_ID` lists the notes
-analysing it (labelled `analyses` in `via`); `material-context` stays the
-need-shaped query path. Page a long
+analysing it (labelled `analyses` in `via`) and what rests on it. Page a long
 metadata result with `search QUERY --type TYPE --page` and continue with
 the returned `--offset` and `--expected-snapshot`; the plain array
 response keeps its existing shape for explicit bulk reads, and when

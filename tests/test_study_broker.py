@@ -311,7 +311,7 @@ def test_keeper_quotes_without_dispatching_study_memory(tmp_path: Path) -> None:
     assert broker.handle_request({"tool": "study_hook", "event": "session-start"}).exit_code == 2
     private_memory = core.parent / "reading-memory"
     memory_before = {p.relative_to(private_memory): p.read_bytes() for p in private_memory.rglob("*") if p.is_file()}
-    for command in ("material-search", "material-context"):
+    for command in ("material-search",):
         refused = broker.handle_request({
             "tool": "los",
             "argv": [command, "evidence", "--session", SESSION],
@@ -325,7 +325,7 @@ def test_keeper_quotes_without_dispatching_study_memory(tmp_path: Path) -> None:
 
 def test_allowlist_counts_and_sets_match_plan_d() -> None:
     assert len(ALLOWED_LOS_READ_COMMANDS) == 23
-    assert len(ALLOWED_STUDY_COMMANDS) == 6
+    assert len(ALLOWED_STUDY_COMMANDS) == 5
     # `unit-plan-revise --check` is preflight-only (for `--report-out`);
     # canonical `unit.plan.revise` writes stay outside `ALLOWED_CAPABILITIES`.
     assert "unit-plan-revise" in ALLOWED_PREFLIGHT_COMMANDS
@@ -335,7 +335,7 @@ def test_allowlist_counts_and_sets_match_plan_d() -> None:
         | ALLOWED_STUDY_COMMANDS
         | frozenset({"capability", *ALLOWED_PREFLIGHT_COMMANDS})
     )
-    assert len(ALLOWED_CAPABILITIES) == 16
+    assert len(ALLOWED_CAPABILITIES) == 15
 
 
 def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
@@ -470,7 +470,7 @@ def test_material_span_rewrite_session_pinning_and_adopt(tmp_path: Path) -> None
         ["material-study-span", "--material", BOOK, "--pages", "p. 1", "--extract", "--session", OTHER_SESSION],
         ["material-span", "unit-demo-l01", "--s", "stage-1", "--resource-index", "0", "--extract"],
         ["material-search", "Bayes", "--s", OTHER_SESSION],
-        ["material-context", "Bayes", f"--session={OTHER_SESSION}"],
+        ["material-search", "Bayes", f"--session={OTHER_SESSION}"],
         ["material-card", "card-395ded80ff4a721e-p2-2", "--session", OTHER_SESSION],
         ["material-card", "card-395ded80ff4a721e-p2-2", "--s", OTHER_SESSION],
     ):

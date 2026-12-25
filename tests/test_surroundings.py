@@ -125,7 +125,6 @@ def test_topic_names_everyday_words_and_languages():
 
 
 def test_stable_stage_node_keeps_projection_materials_and_surroundings_consistent(mini_repo):
-    from learning_os.app.handlers.materials import _concept_stage_routes
     from learning_os.derive.projection.projection.stages import project_stages
     from learning_os.derive.surroundings import lecture_view, linked_points
     from learning_os.domain.curriculum.stages import stage_concepts
@@ -162,10 +161,6 @@ def test_stable_stage_node_keeps_projection_materials_and_surroundings_consisten
     assert stage_concepts(stage, unit_data) == ["concept-expected-value"]
     projected = project_stages(repo, study_map, resource_routes=[])
     assert projected[0]["concepts"] == ["concept-expected-value"]
-
-    joined = _concept_stage_routes(repo)
-    assert "stage-demo" in joined.get("concept-expected-value", {})
-    assert "stage-demo" not in joined.get("concept-variance", {})
 
     surroundings = build_surroundings(repo)
     linked = linked_points(surroundings, "concept-expected-value")

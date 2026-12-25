@@ -444,7 +444,7 @@ def _focused_brief(repo: Repo, focus: str, item: dict, observations: list[dict],
         "shared_concept_candidate_count": len(shared_tags),
         "shared_concept_candidates_truncated":
             len(shared_tags) > _BRIEF_LIST_LIMIT,
-        "expand": {"material": "material-context QUERY",
+        "expand": {"material": "material-search QUERY",
                    "stage": "inspect STAGE_ID"},
     }
     if snapshot is not None:
@@ -642,7 +642,7 @@ def ability_context(repo: Repo, *, focus: str | None = None, limit: int = 12,
                 "candidate_connections": [row for row in candidates
                                           if focus in (row["from"], row["to"])][-20:],
                 "shared_concept_candidates": shared_tags,
-                "expand": {"material": "material-context QUERY",
+                "expand": {"material": "material-search QUERY",
                                                "stage": "inspect STAGE_ID"}}
     rows = [state(aid) for aid in sorted(repo.abilities)]
     priority = {"supported": 0, "nearby": 1, "uncertain": 2, "unmapped": 3}

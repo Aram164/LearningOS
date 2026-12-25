@@ -49,7 +49,6 @@ STUDY_READ_COMMANDS: frozenset[str] = frozenset({
 
 STUDY_COMMANDS: frozenset[str] = frozenset({
     "material-search",
-    "material-context",
     "material-span",
     "material-study-span",
     "material-card",
@@ -73,7 +72,6 @@ SESSION_COMMANDS: frozenset[str] = frozenset({
     "material-card",
     "material-card-settle",
     "material-search",
-    "material-context",
 })
 
 STUDY_WRITE_CAPABILITIES: frozenset[str] = frozenset({
@@ -102,7 +100,6 @@ STUDY_WRITE_CAPABILITIES: frozenset[str] = frozenset({
 KEEPER_READ_COMMANDS: frozenset[str] = frozenset({
     "capabilities",
     "inspect",
-    "material-context",
     "material-span",
     "material-search",
     "atlas-context",
@@ -127,7 +124,6 @@ RESEARCH_READ_COMMANDS: frozenset[str] = frozenset({
     "note-read",
     "material-search",
     "material-span",
-    "material-context",
     "study-sequence",
     "status",
 })

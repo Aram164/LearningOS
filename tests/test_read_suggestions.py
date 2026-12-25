@@ -66,17 +66,16 @@ def test_inspect_suggests_zero_padded_and_substring_ids(mini_repo: Path):
     assert "note-demo" in batch.stderr
 
 
-def test_plan_edit_context_and_material_context_suggest_units(mini_repo: Path):
+def test_plan_edit_context_and_material_search_suggest_units(mini_repo: Path):
     add_curriculum(mini_repo)
     proc = run_los(mini_repo, "plan-edit-context", "unit-demo-l1", "--brief")
     assert proc.returncode == 2
     assert "unit not found: unit-demo-l1" in proc.stderr
     assert "unit-demo-l01" in proc.stderr
-    context = run_los(mini_repo, "material-context", "density",
-                      "--unit", "unit-demo-l1")
-    assert context.returncode == 2
-    assert "unknown unit" in context.stderr
-    assert "unit-demo-l01" in context.stderr
+    search = run_los(mini_repo, "material-search", "density",
+                     "--unit", "unit-demo-l1")
+    assert search.returncode == 2
+    assert "unit-demo-l1" in search.stderr
 
 
 def test_note_read_suggests_prefix_matches(mini_repo: Path):
