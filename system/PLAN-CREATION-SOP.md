@@ -219,7 +219,7 @@ Use hits for triage,
 and record an explicit grade — `accept`, `defer`, or `reject` — with a
 one-line reason and the summary digest. On a miss, full-read the chapter,
 decide, and preserve the resulting analysis as a durable reference note
-through `note.analysis.save` — that note, not a cache entry, is the retained
+through `note.analysis.save_batch` — that note, not a cache entry, is the retained
 record. (`--promote` into the digest-keyed summary cache remains only for
 legacy cache maintenance.) When the starting point is an explanation need
 rather than a known chapter, search saved analyses and approved assessments

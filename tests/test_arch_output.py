@@ -791,8 +791,7 @@ def test_control_argv_uses_first_sequence_own_step():
 
 @pytest.mark.parametrize(
     ("operation", "case_id"),
-    [("note.analysis.save", "unknown-analysis-field"),
-     ("note.analysis.save_batch", "bundle-unknown-field"),
+    [("note.analysis.save_batch", "bundle-unknown-field"),
      ("review.apply", "apply-needs-approve")])
 def test_control_argv_renders_first_request_form(operation, case_id):
     """Without a literal the probe renders the first request-form case."""

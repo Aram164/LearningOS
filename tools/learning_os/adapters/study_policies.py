@@ -87,7 +87,6 @@ STUDY_WRITE_CAPABILITIES: frozenset[str] = frozenset({
     "detour.create",
     "detour.resolve",
     "note.evidence.add",
-    "note.analysis.save",
     "note.analysis.save_batch",
     "source.feedback.record",
     "source.intake.record",

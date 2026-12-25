@@ -244,14 +244,6 @@
      "curriculum/modules/*/module.yaml"
     ]
    },
-   "note.analysis.save": {
-    "admission": null,
-    "cli_command": "note-analysis-save",
-    "handler": "note_analysis_save",
-    "writes": [
-     "knowledge/notes/**"
-    ]
-   },
    "note.analysis.save_batch": {
     "admission": null,
     "cli_command": "note-analysis-save-batch",
@@ -6561,100 +6553,6 @@
     "type": null
    }
   ],
-  "note-analysis-save": [
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "analysis",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--analysis"
-    ],
-    "required": true,
-    "type": "json_object"
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "body_file",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--body-file"
-    ],
-    "required": true,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "body_file_sha256",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--body-file-sha256"
-    ],
-    "required": false,
-    "type": "sha256_value"
-   },
-   {
-    "action": "append",
-    "choices": null,
-    "default_repr": "[]",
-    "dest": "expected_revision",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-revision"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "expected_snapshot",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-snapshot"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "help",
-    "choices": null,
-    "default_repr": "'==SUPPRESS=='",
-    "dest": "help",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--help",
-     "-h"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "json",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--json"
-    ],
-    "required": false,
-    "type": null
-   }
-  ],
   "note-analysis-save-batch": [
    {
     "action": "store",
@@ -12199,7 +12097,6 @@
   "module.sitting.update.schema.json": "853ee3c8cb75a6c3de8a83f65ee306495f105b242ac2d3118e6ca56428e05076",
   "module.status.update.schema.json": "c296d34a5ab05e391395e8fa2c3b809b53991c17d2e804d4655cea7e6aadcc47",
   "note.analysis.prepare.schema.json": "c0bba25db6730422ce1c9bf7fc5e30ae272b397dbc1c3dff0e231166437feb4e",
-  "note.analysis.save.schema.json": "4a4242ac01aaa407dcba358910b72f80dae8bd9aa76f2bc0e649f99a4cc96f81",
   "note.analysis.save_batch.schema.json": "4332e7bfe2be823efd5c0b757f13304e1ef46524da1c8cd2f8bd611d8264f2e1",
   "note.content.schema.json": "9bc9d43f182d575d7d1810c4c9cddb70238ae0b592cb5f2f6519647271bd0337",
   "note.create.schema.json": "1286d6e9becf1f27db94b48fec7b862f938b03994b6e6b24e31edf6dd9bc08e2",

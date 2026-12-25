@@ -215,10 +215,12 @@ def _save(root: Path, body: bytes, binding: dict, key: str, *,
     if concepts is not None:
         analysis["concepts"] = concepts
     return approved_v2_cli(
-        root, "note-analysis-save",
-        "--analysis", json.dumps(analysis),
-        "--body-file", str(body_file),
-        "--body-file-sha256", file_sha256(body_file),
+        root, "note-analysis-save-batch",
+        "--bundle", json.dumps({"notes": [{
+            "analysis": analysis,
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}),
         artifact_ids=[note_id], idempotency_key=key,
     )
 
@@ -233,11 +235,13 @@ def _envelope(root: Path, body: bytes, binding: dict, key: str, *,
     body_file = root / f"body-{key}.bin"
     body_file.write_bytes(body)
     return approved_v2_envelope(
-        root, capability="note.analysis.save",
-        payload={"analysis": {"id": note_id, "title": title,
-                              "path": path, "binding": binding},
-                 "body_file": str(body_file),
-                 "body_file_sha256": file_sha256(body_file)},
+        root, capability="note.analysis.save_batch",
+        payload={"bundle": {"notes": [{
+            "analysis": {"id": note_id, "title": title,
+                         "path": path, "binding": binding},
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}},
         artifact_ids=[note_id], idempotency_key=key)
 
 
@@ -535,7 +539,7 @@ def test_a_curriculum_route_explicitly_owns_a_file_for_promotion(world, explicit
     card = _keep_card(world)
     payload = _card_read(world, card["card"], version=1)
     result = _ok(_save(world, _body(), _binding(world, payload), "explicit-route"))
-    assert result["result"]["note_id"] == NOTE_ID
+    assert result["result"]["created_note_ids"] == [NOTE_ID]
 
 
 @pytest.mark.parametrize("same_physical_file", [False, True])
@@ -554,7 +558,7 @@ def test_promotion_material_alias_must_resolve_to_the_card_file(world, same_phys
     binding["reading_origin"]["material"] = BOOK
     result = _save(world, _body(), binding, "physical-alias")
     if same_physical_file:
-        assert _ok(result)["result"]["note_id"] == NOTE_ID
+        assert _ok(result)["result"]["created_note_ids"] == [NOTE_ID]
     else:
         _refused(result, "same physical file")
         assert not (world / NOTE_PATH).exists()
@@ -573,15 +577,17 @@ def test_approval_binds_the_origin_and_the_body(world):
     body_file = world / "body-approved.bin"
     body_file.write_bytes(body)
     envelope = approved_v2_envelope(
-        world, capability="note.analysis.save",
-        payload={"analysis": {"id": NOTE_ID, "title": "Promoted",
-                              "path": NOTE_PATH, "binding": binding},
-                 "body_file": str(body_file),
-                 "body_file_sha256": file_sha256(body_file)},
+        world, capability="note.analysis.save_batch",
+        payload={"bundle": {"notes": [{
+            "analysis": {"id": NOTE_ID, "title": "Promoted",
+                         "path": NOTE_PATH, "binding": binding},
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}},
         artifact_ids=[NOTE_ID], idempotency_key="tamper-both")
 
     swapped = json.loads(json.dumps(envelope))
-    swapped["payload"]["analysis"]["binding"]["reading_origin"]["record_sha256"] = "0" * 64
+    swapped["payload"]["bundle"]["notes"][0]["analysis"]["binding"]["reading_origin"]["record_sha256"] = "0" * 64
     _refused(run_v2_capability(world, swapped), "approval")
 
     body_file.write_bytes(body + b"\nan appended line\n")
@@ -663,11 +669,13 @@ def test_an_interrupted_commit_rolls_back_and_the_same_envelope_commits(world, t
     body_file = world / "body-crash.bin"
     body_file.write_bytes(body)
     envelope = approved_v2_envelope(
-        world, capability="note.analysis.save",
-        payload={"analysis": {"id": NOTE_ID, "title": "Promoted",
-                              "path": NOTE_PATH, "binding": binding},
-                 "body_file": str(body_file),
-                 "body_file_sha256": file_sha256(body_file)},
+        world, capability="note.analysis.save_batch",
+        payload={"bundle": {"notes": [{
+            "analysis": {"id": NOTE_ID, "title": "Promoted",
+                         "path": NOTE_PATH, "binding": binding},
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}},
         artifact_ids=[NOTE_ID], idempotency_key="interrupted")
     envelope_path = tmp_path / "envelope.json"
     envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
@@ -676,7 +684,7 @@ def test_an_interrupted_commit_rolls_back_and_the_same_envelope_commits(world, t
     marker = tmp_path / "marker"
     crashed = subprocess.run(
         [sys.executable, str(wrapper), "--", "--root", str(world),
-         "capability", "note.analysis.save", "--payload-file", str(envelope_path)],
+         "capability", "note.analysis.save_batch", "--payload-file", str(envelope_path)],
         capture_output=True, text=True, timeout=180,
         env=dict(os.environ, **crash_points.crash_env(
             point="after-publish-before-receipt", marker=marker,
@@ -800,11 +808,13 @@ def test_the_study_fence_does_not_widen_write_authority(world):
     body_file = world / "body-fenced.bin"
     body_file.write_bytes(body)
     envelope = approved_v2_envelope(
-        world, capability="note.analysis.save",
-        payload={"analysis": {"id": NOTE_ID, "title": "Promoted",
-                              "path": NOTE_PATH, "binding": binding},
-                 "body_file": str(body_file),
-                 "body_file_sha256": file_sha256(body_file)},
+        world, capability="note.analysis.save_batch",
+        payload={"bundle": {"notes": [{
+            "analysis": {"id": NOTE_ID, "title": "Promoted",
+                         "path": NOTE_PATH, "binding": binding},
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}},
         artifact_ids=[NOTE_ID], idempotency_key="fenced")
 
     tampered = json.loads(json.dumps(envelope))

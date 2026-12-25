@@ -360,10 +360,6 @@ fields:
   pointer: /properties/module_id
   kind: module
   lookup: true
-- operation: note.analysis.save
-  pointer: /properties/body_file_sha256
-  kind: digest
-  lookup: false
 - operation: note.create
   pointer: /properties/body_file_sha256
   kind: digest

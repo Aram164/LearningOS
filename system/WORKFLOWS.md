@@ -50,8 +50,7 @@ When no workspace is obvious, drop anything into `work/inbox/` — no naming, no
 Durable notes are created only through a gateway capability (§25c) — never by
 saving the file directly. Pick the capability by what the note is:
 
-- a source-chapter analysis → `note.analysis.save` (one) or
-  `note.analysis.save_batch` (up to 20 under one receipt);
+- one or more source-chapter analyses → `note.analysis.save_batch` (1 to 20 under one receipt);
 - a learner's recorded question → `atlas.question.save`;
 - session scratch promoted in bulk at closure → shelving: `review.prepare`,
   then `review.apply` on explicitly approved items only;

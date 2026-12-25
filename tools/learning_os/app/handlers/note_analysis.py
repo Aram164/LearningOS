@@ -76,41 +76,6 @@ from learning_os.store.revisions import artifact_revision
 from learning_os.store.transactions import parse_expected_revisions
 
 
-@register("note.analysis.save", kind="command", effects=OperationEffects.CANONICAL_WRITE)
-def note_analysis_save(ctx: OpContext, req: dict) -> Result:
-    """Preserve one source analysis as a durable reference note."""
-    root = ctx.root
-    _, body = _read_content_bound_file(
-        req["body_file"], req.get("body_file_sha256"),
-        label="analysis body file")
-    binding = _precheck_analysis(req["analysis"], body)
-    repo = ctx.repo()
-    note_id, path, content = _resolve_note(
-        root, repo, req["analysis"], binding, body)
-    if content is None:
-        return Result(
-            {"ok": True, "replayed": True, "note_id": note_id,
-             "note_path": path.relative_to(root).as_posix()},
-
-        )
-    try:
-        expected_revisions = parse_expected_revisions(req.get("expected_revision"))
-    except ValueError as exc:
-        raise WriteRefused(str(exc)) from exc
-    return Result(
-        {"ok": True, "replayed": False, "note_id": note_id,
-         "note_path": path.relative_to(root).as_posix()},
-        proposal=TransactionProposal(
-            capability="note.analysis.save",
-            writes={path: content},
-            artifact_ids=[note_id],
-            expected_revisions=expected_revisions,
-        ),
-
-
-    )
-
-
 def _read_batch_items(bundle: object) -> list[tuple[int, dict, dict, bytes]]:
     """Read and precheck every batch body before the snapshot guard.
 

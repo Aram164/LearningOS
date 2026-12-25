@@ -13,7 +13,10 @@ from pathlib import Path
 from learning_os.app.gateway import read_structured_file as _read_structured_file
 from learning_os.app.pipeline import close_attempt as _close_attempt
 from learning_os.app.pipeline import run_gateway
-from learning_os.store.contracts.capability_catalog import command_definitions
+from learning_os.store.contracts.capability_catalog import (
+    command_definitions,
+    unknown_capability_message,
+)
 from learning_os.store.contracts.gateway import INGRESS_CLI, INGRESS_UI
 from learning_os.store.diagnostics import tracer as diag_tracer
 from learning_os.store.diagnostics.context import record_debug, trace_context_from_env
@@ -48,7 +51,7 @@ def cmd_capability(args: argparse.Namespace, *, ingress: str = INGRESS_CLI) -> i
     # unknown name receives the required typed GatewayResultV2 error.
     if args.name not in definitions and args.payload_file != "-" \
             and not Path(args.payload_file).expanduser().is_file():
-        print(f"los: unknown or non-public capability: {args.name}", file=sys.stderr)
+        print(f"los: {unknown_capability_message(args.name)}", file=sys.stderr)
         return _close_attempt(attempt, 2, "error", {"stage": "core.admission"})
     envelope = _read_structured_file(args.payload_file)
     outcome = run_gateway(

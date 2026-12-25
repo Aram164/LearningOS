@@ -131,16 +131,22 @@ def test_revise_leaves_a_reference_binding_describing_its_body(mini_repo: Path):
     body_file.write_bytes(body_a)
     proc = approved_v2_call(
         mini_repo,
-        capability="note.analysis.save",
+        capability="note.analysis.save_batch",
         payload={
-            "analysis": {
-                "id": ANALYSIS_ID,
-                "title": "Demo analysis",
-                "path": f"knowledge/notes/mathematics/{ANALYSIS_ID}.md",
-                "binding": binding,
-            },
-            "body_file": str(body_file),
-            "body_file_sha256": "sha256:" + _h.sha256(body_a).hexdigest(),
+            "bundle": {
+                "notes": [
+                    {
+                        "analysis": {
+                            "id": ANALYSIS_ID,
+                            "title": "Demo analysis",
+                            "path": f"knowledge/notes/mathematics/{ANALYSIS_ID}.md",
+                            "binding": binding,
+                        },
+                        "body_file": str(body_file),
+                        "body_file_sha256": "sha256:" + _h.sha256(body_a).hexdigest(),
+                    }
+                ]
+            }
         },
         artifact_ids=[ANALYSIS_ID],
         idempotency_key="c1c-analysis-create-001",

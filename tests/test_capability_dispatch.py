@@ -100,7 +100,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     from learning_os.store.contracts.payloads import all_payload_schemas
 
     published = sorted((repo_root / SCHEMA_DIR).glob("*.schema.json"))
-    assert len(published) == 58
+    assert len(published) == 57
     before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
               for path in published}
     work = tmp_path / "repo"
@@ -115,7 +115,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     corrupted_path.write_text(json.dumps(corrupted), encoding="utf-8")
     drifted = all_payload_schemas(
         work, command_definitions(work, include_private=True), payload_records=resolve_all(work))
-    assert len(drifted) == 58
+    assert len(drifted) == 57
     on_disk = json.loads(
         (repo_root / SCHEMA_DIR / "capture.create.schema.json").read_text(
             encoding="utf-8"))
@@ -373,27 +373,21 @@ def test_gateway_dispatch_survives_parser_construction_failure(mini_repo: Path, 
 
 
 def test_analysis_binding_schemas_describe_the_stored_shape(repo_root: Path):
-    """F6: save/save_batch bindings point at material_analysis, bare object no more.
+    """F6: save_batch bindings point at material_analysis, bare object no more.
 
     Description-only on purpose: the boundary also accepts the read surface's
     own spellings (material:// URIs, sha256:-prefixed digests) and normalizes
     them before any check, so a validating inline shape would refuse at the
     gateway what the handler accepts.
     """
-    save = json.loads((repo_root / SCHEMA_DIR / "note.analysis.save.schema.json")
-                      .read_text(encoding="utf-8"))
     batch = json.loads((repo_root / SCHEMA_DIR / "note.analysis.save_batch.schema.json")
                        .read_text(encoding="utf-8"))
-    save_binding = save["properties"]["analysis"]["properties"]["binding"]
     batch_binding = (batch["properties"]["bundle"]["properties"]["notes"]
                      ["items"]["properties"]["analysis"]["properties"]["binding"])
-    assert save_binding["type"] == "object"
     assert batch_binding["type"] == "object"
-    assert save_binding["description"] == batch_binding["description"]
-    assert "material_analysis" in save_binding["description"]
-    assert "note.schema.json" in save_binding["description"]
+    assert "material_analysis" in batch_binding["description"]
+    assert "note.schema.json" in batch_binding["description"]
     # Annotation-only: acceptance is exactly the old bare object.
-    assert set(save_binding) == {"type", "description"}
     assert set(batch_binding) == {"type", "description"}
 
 

@@ -168,7 +168,7 @@ captured 3
 ```scrut {output_stream: stderr}
 $ BODY_SHA=$(sha256sum "$TMPDIR/durable-body.md" | cut -d' ' -f1) && $H/los-seal --capability note.create --payload "{\"note\": {\"id\": \"note-triangulation-ref\", \"title\": \"Triangulation ref\", \"path\": \"knowledge/notes/mathematics/note-triangulation-ref.md\", \"role\": \"reference\"}, \"body_file\": \"$TMPDIR/durable-body.md\", \"body_file_sha256\": \"sha256:$BODY_SHA\"}" --key durable-create-ref --request-id request-durable-create-ref --guards auto --out "$TMPDIR/durable-ref.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-seal_envelope: role 'reference' keeps its dedicated capability; use note.analysis.save; fix the payload and seal again
+seal_envelope: role 'reference' keeps its dedicated capability; use note.analysis.save_batch; fix the payload and seal again
 [2]
 ```
 
@@ -227,7 +227,7 @@ $ cat > "$TMPDIR/durable-analysis-body.md" <<'EOF'
 ## Seal the single analysis with derived guards
 
 ```scrut {output_stream: stderr}
-$ ABODY_SHA=$(sha256sum "$TMPDIR/durable-analysis-body.md" | cut -d' ' -f1) && ABODY_BYTES=$(wc -c < "$TMPDIR/durable-analysis-body.md" | tr -d ' ') && $H/los-seal --capability note.analysis.save --payload "{\"analysis\": {\"id\": \"note-deck-analysis\", \"title\": \"Deck analysis\", \"path\": \"knowledge/notes/mathematics/note-deck-analysis.md\", \"binding\": {\"resolution\": \"unresolved\", \"material\": \"demo/deck.pdf\", \"recorded_source_digest\": \"abababababababababababababababababababababababababababababababab\", \"inspected_range\": {\"start\": 1, \"end\": 3}, \"frozen_input_sha256\": \"$ABODY_SHA\", \"frozen_input_bytes\": $ABODY_BYTES}}, \"body_file\": \"$TMPDIR/durable-analysis-body.md\", \"body_file_sha256\": \"sha256:$ABODY_SHA\"}" --key durable-analysis --request-id request-durable-analysis --guards auto --out "$TMPDIR/durable-analysis.json"
+$ ABODY_SHA=$(sha256sum "$TMPDIR/durable-analysis-body.md" | cut -d' ' -f1) && ABODY_BYTES=$(wc -c < "$TMPDIR/durable-analysis-body.md" | tr -d ' ') && $H/los-seal --capability note.analysis.save_batch --payload "{\"bundle\": {\"notes\": [{\"analysis\": {\"id\": \"note-deck-analysis\", \"title\": \"Deck analysis\", \"path\": \"knowledge/notes/mathematics/note-deck-analysis.md\", \"binding\": {\"resolution\": \"unresolved\", \"material\": \"demo/deck.pdf\", \"recorded_source_digest\": \"abababababababababababababababababababababababababababababababab\", \"inspected_range\": {\"start\": 1, \"end\": 3}, \"frozen_input_sha256\": \"$ABODY_SHA\", \"frozen_input_bytes\": $ABODY_BYTES}}, \"body_file\": \"$TMPDIR/durable-analysis-body.md\", \"body_file_sha256\": \"sha256:$ABODY_SHA\"}]}}" --key durable-analysis --request-id request-durable-analysis --guards auto --out "$TMPDIR/durable-analysis.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
 seal_envelope: guards auto: note-deck-analysis=0
 ```
@@ -235,15 +235,15 @@ seal_envelope: guards auto: note-deck-analysis=0
 ## Submit the analysis
 
 ```scrut {interpolated: true}
-$ los capability note.analysis.save --payload-file "$TMPDIR/durable-analysis.json"
+$ los capability note.analysis.save_batch --payload-file "$TMPDIR/durable-analysis.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-durable-analysis","idempotency_key":"durable-analysis","capability":"note.analysis.save","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","result":{"ok":true,"replayed":false,"note_id":"note-deck-analysis","note_path":"knowledge/notes/mathematics/note-deck-analysis.md","transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","artifact_revisions":{"note-deck-analysis":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5"},"error":null}
+{"schema_version":2,"request_id":"request-durable-analysis","idempotency_key":"durable-analysis","capability":"note.analysis.save_batch","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","result":{"transaction_id":"transaction-20261001-090000-004","receipt_path":"operations/transactions/transaction-20261001-090000-004.yaml","artifact_revisions":{"note-deck-analysis":1},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_5","replayed":false,"ok":true,"created_note_ids":["note-deck-analysis"],"replayed_note_ids":[],"note_paths":{"note-deck-analysis":"knowledge/notes/mathematics/note-deck-analysis.md"}},"error":null}
 ```
 
 ## The newest receipt names the capability
 
 ```scrut
-$ $H/los-assert-receipt --last --capability note.analysis.save
+$ $H/los-assert-receipt --last --capability note.analysis.save_batch
 ```
 
 ## The analysis landed as a reference note
@@ -255,7 +255,7 @@ $ $H/los-assert-file knowledge/notes/mathematics/note-deck-analysis.md --sha256 
 ## The receipt owns the saved analysis
 
 ```scrut
-$ $LOS_REPO/.venv/bin/python -c 'import glob,os,yaml; ds=sorted(glob.glob("operations/transactions/transaction-*.yaml")); xs=[os.path.basename(x) for x in ds]; assert xs==["transaction-20200102-000000-001.yaml", "transaction-20261001-090000-001.yaml", "transaction-20261001-090000-002.yaml", "transaction-20261001-090000-003.yaml", "transaction-20261001-090000-004.yaml"], xs; d=yaml.safe_load(open(ds[-1])); assert d["capability"]=="note.analysis.save", d["capability"]; w={x["path"]: x for x in d.get("writes") or []}; e=w["knowledge/notes/mathematics/note-deck-analysis.md"]; assert e["sha256_after"]=="37714a7eb7c58ed9b7509ed71f276e5ac3f81e446691435f5d9d59ca5610f1e4", e; assert e["created"] is True, e; print("owns", d["id"])'
+$ $LOS_REPO/.venv/bin/python -c 'import glob,os,yaml; ds=sorted(glob.glob("operations/transactions/transaction-*.yaml")); xs=[os.path.basename(x) for x in ds]; assert xs==["transaction-20200102-000000-001.yaml", "transaction-20261001-090000-001.yaml", "transaction-20261001-090000-002.yaml", "transaction-20261001-090000-003.yaml", "transaction-20261001-090000-004.yaml"], xs; d=yaml.safe_load(open(ds[-1])); assert d["capability"]=="note.analysis.save_batch", d["capability"]; w={x["path"]: x for x in d.get("writes") or []}; e=w["knowledge/notes/mathematics/note-deck-analysis.md"]; assert e["sha256_after"]=="37714a7eb7c58ed9b7509ed71f276e5ac3f81e446691435f5d9d59ca5610f1e4", e; assert e["created"] is True, e; print("owns", d["id"])'
 owns transaction-20261001-090000-004
 ```
 

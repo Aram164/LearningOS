@@ -281,7 +281,10 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
     from learning_os.app.gateway import prepare_dispatch
     from learning_os.app.lock import operator_lock as _operator_lock
     from learning_os.domain.failures import WriteRefused
-    from learning_os.store.contracts.capability_catalog import command_definitions
+    from learning_os.store.contracts.capability_catalog import (
+        CLOSED_OPERATIONS,
+        command_definitions,
+    )
     from learning_os.store.contracts.gateway import (
         GatewayRequestContext,
         gateway_request_context,
@@ -291,6 +294,9 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
 
     definitions = command_definitions(root)
     if capability not in definitions:
+        replacement = CLOSED_OPERATIONS.get(capability)
+        if replacement is not None:
+            raise ValueError(f"capability {capability} is closed; use {replacement} instead")
         raise ValueError(f"unknown capability: {capability}")
     if capability not in REGISTRY:
         raise ValueError(f"{capability} is not a registered operation")
@@ -919,6 +925,15 @@ def main(argv: list[str] | None = None, *, ingress: str = INGRESS_CLI) -> int:
             print(f"seal_envelope: {exc}", file=sys.stderr)
             return 2
     elif args.guards == "auto":
+        from learning_os.store.contracts.capability_catalog import CLOSED_OPERATIONS
+
+        if args.capability in CLOSED_OPERATIONS:
+            print(
+                f"seal_envelope: capability {args.capability} is closed; "
+                f"use {CLOSED_OPERATIONS[args.capability]} instead",
+                file=sys.stderr,
+            )
+            return 2
         if args.capability not in REGISTRY:
             message = ("--check-out requires a registered operation"
                        if args.check_out else

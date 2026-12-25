@@ -156,8 +156,7 @@ For several existing units, the same command accepts the compact
 it assembles unchanged records internally and keeps the same guarded import.
 `module-plan-import` never deletes units and never creates durable notes; the
 capabilities that do create durable notes are `note.create` (one general
-durable note, with atomic succession), `note.analysis.save` (one source
-analysis), `note.analysis.save_batch` (up to 20 source analyses atomically),
+durable note, with atomic succession), `note.analysis.save_batch` (1 to 20 source analyses atomically),
 and `atlas.question.save` (learner questions).
 
 Reference: [plan-creation SOP](../PLAN-CREATION-SOP.md).

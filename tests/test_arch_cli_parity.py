@@ -35,13 +35,14 @@ FIX = "Generated parser drifted from the recorded CLI surface (PLAN D2)."
 # old corpus bytes and keep parity for every remaining verb and argument.
 RETIRED_PROJECT_COMMANDS = {"project-create", "project-update"}
 RETIRED_G11_COMMANDS = {"path-attach", "path-note", "path-progress", "project-list"}
+RETIRED_STEP6_COMMANDS = {"note-analysis-save"}
 
 
 def _retired_choice_text(text: str) -> str:
     text = text.replace("project-create,project-update,", "").replace(
         "'project-create', 'project-update', ", "").replace(
         "project-create, project-update, ", "")
-    for verb in sorted(RETIRED_G11_COMMANDS):
+    for verb in sorted(RETIRED_G11_COMMANDS | RETIRED_STEP6_COMMANDS):
         text = (text.replace(f", {verb},", ",").replace(f",{verb},", ",")
                 .replace(f", '{verb}',", ",").replace(f"{verb},", "")
                 .replace(f"'{verb}', ", "").replace(f"{verb}, ", ""))
@@ -87,8 +88,8 @@ def _current_recorded_errors(recorded: dict) -> dict:
 
 
 def _retired_command(argv: list[str]) -> str | None:
-    return next((value for value in argv
-                 if value in RETIRED_PROJECT_COMMANDS or value in RETIRED_G11_COMMANDS), None)
+    retired = RETIRED_PROJECT_COMMANDS | RETIRED_G11_COMMANDS | RETIRED_STEP6_COMMANDS
+    return next((value for value in argv if value in retired), None)
 
 
 def _assert_retired_refusal(actual: dict, command: str) -> None:
@@ -338,7 +339,6 @@ BF_HELP_PAIRS: dict[str, set[str]] = {
     "module-attempt": {"expected_snapshot", "module_id"},
     "module-materials-compact": {"check", "expected_snapshot", "module_id"},
     "module-sitting": {"expected_snapshot", "module_id"},
-    "note-analysis-save": {"analysis", "expected_snapshot"},
     "note-analysis-save-batch": {"expected_snapshot"},
     "note-create": {"expected_snapshot", "note"},
     "shelving-apply": {"approve", "expected_snapshot", "selected", "unit_id"},
@@ -408,7 +408,6 @@ _BF_HELP_OPERATIONS: dict[str, str] = {
     "module-attempt": "module.attempt.record",
     "module-materials-compact": "module.materials.compact",
     "module-sitting": "module.sitting.update",
-    "note-analysis-save": "note.analysis.save",
     "note-analysis-save-batch": "note.analysis.save_batch",
     "note-create": "note.create",
     "shelving-apply": "review.apply",
@@ -583,9 +582,9 @@ def test_generated_parser_matches_baseline_structure():
         assert added in live["subparsers"]
         live["order"].remove(added)
         live["subparsers"].pop(added)
-    expected["order"] = [name for name in expected["order"]
-                          if name not in RETIRED_PROJECT_COMMANDS and name not in RETIRED_G11_COMMANDS]
-    for name in RETIRED_PROJECT_COMMANDS | RETIRED_G11_COMMANDS:
+    retired = RETIRED_PROJECT_COMMANDS | RETIRED_G11_COMMANDS | RETIRED_STEP6_COMMANDS
+    expected["order"] = [name for name in expected["order"] if name not in retired]
+    for name in retired:
         expected["subparsers"].pop(name, None)
     # Future registered subcommands (none yet) normalize per (u) item 2.
     for name, sub in expected.get("subparsers", {}).items():
@@ -732,7 +731,7 @@ def test_bf_help_normalization_touches_only_the_listed_pairs():
     assert sorted(changed) == sorted(
         (sub, dest) for sub, dests in BF_HELP_PAIRS.items()
         for dest in dests), changed
-    assert len(changed) == 12 + 83 + 122 - 3 - 9, changed  # pilot 12 + wave 1 (bi) 6 + final wave (cc), minus 9 G11-retired pairs
+    assert len(changed) == 12 + 83 + 122 - 3 - 9 - 2, changed  # minus 9 G11 + 2 Step 6.1 retired pairs
     # Control: a baseline whose listed help is already a real string —
     # not the placeholder's None — must fail normalization.
     poisoned = copy.deepcopy(baseline)

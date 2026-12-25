@@ -189,7 +189,7 @@ def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str
     # D-F2: the writers' role/origin rule, asked for the writer this role
     # implies (reference notes come only from note.analysis.*, editable ones
     # from note.create/note.revise), with the reason those writers refuse.
-    writer = "note.analysis.save" if role == "reference" else "note.create"
+    writer = "note.analysis.save_batch" if role == "reference" else "note.create"
     drafts = data["claims"]
     role_problems = origin_problems(drafts if isinstance(drafts, list) else [],
                                     role=role, writer=writer)

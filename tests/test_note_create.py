@@ -118,7 +118,7 @@ def test_reserved_roles_keep_their_dedicated_capabilities(mini_repo):
     reference = _save(mini_repo, body, "reserved-reference",
                        note={"role": "reference"})
     assert reference.returncode != 0
-    assert "note.analysis.save" in reference.stdout + reference.stderr
+    assert "note.analysis.save_batch" in reference.stdout + reference.stderr
     question = _save(mini_repo, body, "reserved-question",
                       note={"role": "question"})
     assert question.returncode != 0

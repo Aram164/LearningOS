@@ -388,7 +388,7 @@ Agent-authored source-chapter analysis is retained as an ordinary durable
 note (`role: reference`, `authorship: operator-drafted`) with an optional
 `material_analysis` binding: source identity, recorded and live source
 digests, inspected range, and retrieval anchors. Notes are saved only
-through the `note.analysis.save` gateway capability, which owns authorship
+through the `note.analysis.save_batch` gateway capability, which owns authorship
 and review defaults, refuses collisions, and accepts a `resolved` binding
 only for material it observes at the claimed digest under the source's
 registered material. A unit assessment may reference

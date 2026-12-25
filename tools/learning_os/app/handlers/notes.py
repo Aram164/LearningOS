@@ -281,14 +281,14 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
                 # note.schema.json: the note body is exactly the file's last N
                 # bytes, and their sha256 is frozen. A revise that replaces
                 # those bytes leaves the binding false; re-analysis is a new
-                # note.analysis.save. A retained explanation may be revised
+                # note.analysis.save_batch. A retained explanation may be revised
                 # in place only through the explicit procedure: same evidence
                 # fields, freshly re-frozen body bytes, authorship mixed/user,
                 # and a Sources History line naming the original agent
                 # fingerprint.
                 message = (
                     "note-revise cannot replace a reference note's frozen input "
-                    "bytes (note.analysis.save owns re-analysis)"
+                    "bytes (note.analysis.save_batch owns re-analysis)"
                 )
                 if note.meta.get("role") == "synthesis":
                     message += (
@@ -326,7 +326,7 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
 #: Caller-supplied fields of the ``note`` object, in published order;
 #: anything else refuses. Authorship, review state, timestamps, bindings,
 #: and evidence are owned by the handler and can never be supplied —
-#: mirroring note.analysis.save.
+#: mirroring note.analysis.save_batch.
 NOTE_FIELDS_ORDERED = (
     "id", "title", "path", "role", "concepts", "sources", "contexts",
     "supersedes", "claims", "claim_refs", "head",
@@ -343,7 +343,7 @@ NOTE_HANDLER_OWNED = ("type", "created", "state", "authorship", "semantic_review
 #: path must not mint reference notes without a material_analysis binding
 #: or question notes without the Atlas wording/target preservation.
 RESERVED_ROLES = {
-    "reference": "note.analysis.save",
+    "reference": "note.analysis.save_batch",
     "question": "atlas.question.save",
 }
 

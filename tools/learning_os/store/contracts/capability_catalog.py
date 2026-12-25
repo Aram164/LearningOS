@@ -24,6 +24,27 @@ class CapabilityCatalogError(Exception):
     pass
 
 
+#: Operations retired once a single successor owns their job (STEP-6.md 6.1).
+#: Maps the closed capability/operation name to its replacement guidance so
+#: every gateway, sealer, and CLI refusal names the new door.
+CLOSED_OPERATIONS: dict[str, str] = {
+    "note.analysis.save": "note.analysis.save_batch (with one note) or study.save (for explanations)",
+}
+
+#: Retired CLI subcommands corresponding to ``CLOSED_OPERATIONS``.
+CLOSED_CLI_COMMANDS: dict[str, str] = {
+    "note-analysis-save": "note-analysis-save-batch (or study-save for explanations)",
+}
+
+
+def unknown_capability_message(name: str) -> str:
+    """Refusal message for an unknown or closed capability name."""
+    replacement = CLOSED_OPERATIONS.get(name)
+    if replacement is not None:
+        return f"capability {name} is closed; use {replacement} instead"
+    return f"unknown or non-public capability: {name}"
+
+
 #: Keys a ``payload_records`` entry may carry (#93). The loader checks
 #: structure only; ``contracts.payload_records`` resolves each entry to
 #: its generated fragment and owns the deep validation.

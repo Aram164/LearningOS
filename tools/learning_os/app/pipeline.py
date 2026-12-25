@@ -259,7 +259,6 @@ def _commit_refusal_facts(
 _CONTENT_ADDRESSED_REPLAY_OPERATIONS = frozenset({
     "ai-action.delivery.apply",
     "goal.decide",
-    "note.analysis.save",
     "note.analysis.save_batch",
 })
 
@@ -983,13 +982,15 @@ def run_gateway(root: Path, envelope: dict, *, requested: str,
     # ``command_definitions`` is the public allowlist; an unknown name receives a
     # typed GatewayResultV2 error rather than a transport exit.
     if requested not in definitions:
+        from learning_os.store.contracts.capability_catalog import unknown_capability_message
+
         _audit_direct_refused(envelope.get("capability"), 2)
         return _v2_error_outcome(
             root, envelope, attempt,
             exit_code=2,
             error=error_object(
                 UNKNOWN_CAPABILITY,
-                f"unknown or non-public capability: {requested}",
+                unknown_capability_message(requested),
                 retryable=False,
             ),
             stage_attrs={"stage": "core.admission"},

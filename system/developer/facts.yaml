@@ -54,7 +54,7 @@ facts:
   says: an explanation, an exercise and its solution, his own notes
   owner: [knowledge/notes/*/*.md, knowledge/notes/*/*/*.md]
   doors: [note.create, note.revise, study.save, study.take-back]
-  also: {note.analysis.save: closes in 6.1, note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
+  also: {note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
   follows: [short text in lists, replies, exercise reader, search]
   form: system/schema/note.schema.json
 - fact: mark

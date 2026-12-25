@@ -160,8 +160,10 @@ def test_note_and_analysis_shapes_mirror_their_handlers(repo_root):
     assert note["additionalProperties"] is False
     assert set(note["properties"]) == set(NOTE_FIELDS)
     assert set(note["required"]) == {"id", "title", "path"}
-    analysis = _capability_schema(
-        repo_root, "note.analysis.save")["properties"]["analysis"]
+    analysis = (
+        _capability_schema(repo_root, "note.analysis.save_batch")
+        ["properties"]["bundle"]["properties"]["notes"]["items"]["properties"]["analysis"]
+    )
     assert analysis["additionalProperties"] is False
     assert set(analysis["properties"]) == set(ANALYSIS_FIELDS)
     assert set(analysis["required"]) == {"id", "title", "path", "binding"}
@@ -574,7 +576,7 @@ def test_generated_payloads_carry_no_transport_annotations(repo_root):
     schemas = all_payload_schemas(
         repo_root, command_definitions(repo_root),
         payload_records=resolve_all(repo_root))
-    assert len(schemas) == 55  # 54 prior + study.take-back
+    assert len(schemas) == 54  # 55 prior - note.analysis.save (STEP-6 6.1)
     for name, schema in schemas.items():
         assert list(_transport_keys(schema)) == [], name
     assert "x-los-id-kind" not in schemas["unit.note.append"][

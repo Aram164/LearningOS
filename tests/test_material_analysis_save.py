@@ -52,11 +52,13 @@ def _save(mini_repo, body: bytes, binding: dict, key: str, note_id: str = NOTE_I
     body_file = mini_repo / f"body-{key}.bin"
     body_file.write_bytes(body)
     return approved_v2_cli(
-        mini_repo, "note-analysis-save",
-        "--analysis", json.dumps({"id": note_id, "title": title,
-                                  "path": path, "binding": binding}),
-        "--body-file", str(body_file),
-        "--body-file-sha256", file_sha256(body_file),
+        mini_repo, "note-analysis-save-batch",
+        "--bundle", json.dumps({"notes": [{
+            "analysis": {"id": note_id, "title": title,
+                         "path": path, "binding": binding},
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}),
         artifact_ids=[note_id], idempotency_key=key,
     )
 
@@ -179,10 +181,12 @@ def test_frozen_hash_mismatch_and_self_promotion_refuse(mini_repo):
     body_file = mini_repo / "body-promoted.bin"
     body_file.write_bytes(body)
     refused = approved_v2_cli(
-        mini_repo, "note-analysis-save",
-        "--analysis", json.dumps(promoted_binding),
-        "--body-file", str(body_file),
-        "--body-file-sha256", file_sha256(body_file),
+        mini_repo, "note-analysis-save-batch",
+        "--bundle", json.dumps({"notes": [{
+            "analysis": promoted_binding,
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}),
         artifact_ids=[NOTE_ID], idempotency_key="self-promotion",
     )
     assert refused.returncode != 0
@@ -1528,9 +1532,12 @@ def _tagged_save(mini_repo, key, concepts, *, body: bytes | None = None,
     if concepts is not None:
         analysis["concepts"] = concepts
     return approved_v2_cli(
-        mini_repo, "note-analysis-save", "--analysis", json.dumps(analysis),
-        "--body-file", str(body_file),
-        "--body-file-sha256", file_sha256(body_file),
+        mini_repo, "note-analysis-save-batch",
+        "--bundle", json.dumps({"notes": [{
+            "analysis": analysis,
+            "body_file": str(body_file),
+            "body_file_sha256": file_sha256(body_file),
+        }]}),
         artifact_ids=[note_id], idempotency_key=key,
     )
 
@@ -1696,3 +1703,43 @@ def test_revise_tags_a_reference_note_without_touching_its_frozen_bytes(
     assert _note_bytes(mini_repo)[-len(body):] == before_tail
     assert build_backlinks_semantic(repo)["concept_to_notes"][
         "concept-variance"] == [NOTE_ID]
+
+
+def test_closed_note_analysis_save_refuses_naming_successor(mini_repo, tmp_path):
+    """STEP-6 6.1: note.analysis.save is closed across CLI, gateway, and sealer."""
+    cli = subprocess.run(
+        [sys.executable, str(LOS), "--root", str(mini_repo), "note-analysis-save"],
+        capture_output=True, text=True,
+    )
+    assert cli.returncode == 2
+    assert "note-analysis-save-batch" in cli.stderr
+
+    gw = subprocess.run(
+        [sys.executable, str(LOS), "--root", str(mini_repo),
+         "capability", "note.analysis.save", "--payload-file", str(tmp_path / "missing.json")],
+        capture_output=True, text=True,
+    )
+    assert gw.returncode == 2
+    assert "note.analysis.save_batch" in gw.stderr
+
+    sealer = Path(__file__).resolve().parents[1] / "tools" / "seal_envelope.py"
+    sealed = subprocess.run(
+        [sys.executable, str(sealer), "--root", str(mini_repo),
+         "--capability", "note.analysis.save", "--payload", "{}",
+         "--key", "closed-test", "--request-id", "req-closed",
+         "--guards", "auto", "--out", str(tmp_path / "out.json")],
+        capture_output=True, text=True,
+    )
+    assert sealed.returncode == 2
+    assert "note.analysis.save_batch" in sealed.stderr
+
+
+def test_historical_note_analysis_save_receipts_stay_readable(repo_root):
+    """Historical note.analysis.save receipts stay valid and readable after closing the op."""
+    from learning_os.store.receipt_chain import load_receipts, receipt_shape_ok
+
+    receipts, parse_errors = load_receipts(repo_root)
+    assert parse_errors == []
+    seen = [data for data in receipts if data.get("capability") == "note.analysis.save"]
+    assert len(seen) >= 27
+    assert all(receipt_shape_ok(data) and data.get("status") == "committed" for data in seen)

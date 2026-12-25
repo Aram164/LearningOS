@@ -151,7 +151,7 @@ def test_body_revise_of_analysed_note_refuses(mini_repo, tmp_path):
     )
     assert proc.returncode == 2
     assert "frozen input bytes" in proc.stdout
-    assert "note.analysis.save owns re-analysis" in proc.stdout
+    assert "note.analysis.save_batch owns re-analysis" in proc.stdout
 
 
 def test_wrong_revision_refused(mini_repo):

@@ -96,7 +96,6 @@ _SUBCOMMAND_ORDER = (
     "atlas-question-save",
     "practice-context",
     "practice-verification-record",
-    "note-analysis-save",
     "note-analysis-save-batch",
     "note-analysis-prepare",
     "plan-edit-context",
@@ -161,13 +160,8 @@ _SUBCOMMAND_ORDER = (
 _PLACEHOLDER_MARK = "(no description in the parser yet)"
 
 
-def _first_subcommand(choices) -> str | None:
-    """The valid subcommand this command line names, if any.
-
-    Skips the root value options (`--root X`, `--lock-timeout X`, in either
-    spelling) and every other dash-led token; the first remaining token is
-    what argparse itself took as the subcommand position.
-    """
+def _first_positional_token() -> str | None:
+    """First non-flag command token from ``sys.argv[1:]``, skipping root value options."""
     argv = sys.argv[1:]
     index = 0
     while index < len(argv):
@@ -178,8 +172,19 @@ def _first_subcommand(choices) -> str | None:
         if token.startswith("-"):
             index += 1
             continue
-        return token if token in choices else None
+        return token
     return None
+
+
+def _first_subcommand(choices) -> str | None:
+    """The valid subcommand this command line names, if any.
+
+    Skips the root value options (`--root X`, `--lock-timeout X`, in either
+    spelling) and every other dash-led token; the first remaining token is
+    what argparse itself took as the subcommand position.
+    """
+    token = _first_positional_token()
+    return token if token in choices else None
 
 
 class _LosArgumentParser(argparse.ArgumentParser):
@@ -199,6 +204,11 @@ class _LosArgumentParser(argparse.ArgumentParser):
                 if name is not None:
                     action.choices[name].error(message)
                 break
+        from learning_os.store.contracts.capability_catalog import CLOSED_CLI_COMMANDS
+
+        token = _first_positional_token()
+        if token is not None and token in CLOSED_CLI_COMMANDS:
+            message = f"{message}\n'{token}' is closed; use {CLOSED_CLI_COMMANDS[token]} instead."
         super().error(message)
 
 
