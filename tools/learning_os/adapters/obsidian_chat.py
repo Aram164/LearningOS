@@ -2201,7 +2201,7 @@ def handle_chat(
             looked_up_text = looked.text if looked is not None else ""
             first_turn = saved is None or saved.state == "reset"
             if first_turn:
-                last_time = last_time_block(root, state_dir=state_dir)
+                last_time = last_time_block(root, state_dir=state_dir, unit_id=open_lecture)
                 if last_time:
                     looked_up_text = (
                         f"{looked_up_text}\n\n{last_time}" if looked_up_text else last_time

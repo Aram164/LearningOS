@@ -320,6 +320,12 @@
   reason: "Populates ephemeral shadow copies in TMPDIR during --check preflights."
   witness: external
 
+"tools/learning_os/app/question_lines.py":
+  effect: operational
+  destinations: ["<TMPDIR>/**"]
+  reason: "Extracts a prior Git ref into an ephemeral TemporaryDirectory to summarize knowledge changes since last study."
+  witness: external
+
 "tools/learning_os/app/handlers/note_analysis.py":
   effect: operational
   destinations: ["<EXPLICIT_OUT_DIR>/**"]

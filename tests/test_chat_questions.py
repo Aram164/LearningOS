@@ -182,12 +182,16 @@ def test_a_broken_turn_still_leaves_its_question_line(
     assert "ended" not in questions[0]
 
 
-def test_resume_shows_three_questions_and_names_a_later_explanation(
+def test_resume_shows_where_you_were_and_names_a_later_explanation(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _clock(tmp_path, monkeypatch)
     rich_fixture(mini_repo)
     state = _state(tmp_path, monkeypatch)
+
+    # Nothing recorded gives empty lines, never filler text.
+    assert question_lines(mini_repo, state_dir=state, today=DAY) == []
+
     entries = [
         _line("2026-12-20T09:00:00+01:00", "Oldest question", page="pdf p. 1"),
         _line(
@@ -200,7 +204,7 @@ def test_resume_shows_three_questions_and_names_a_later_explanation(
         ),
         _line(
             "2026-12-23T10:00:00+01:00", "Wo steht das?",
-            page="pdf p. 3", found=["concept-expected-value"],
+            page="pdf p. 3", found=["concept-expected-value"], ended="trying",
         ),
     ]
     for entry in entries:
@@ -220,6 +224,7 @@ def test_resume_shows_three_questions_and_names_a_later_explanation(
         created_ids=["note-demo"], updated_ids=[],
         ingress="study-chat", delegation_sha256="sha256:" + "4" * 64,
     )
+    # Receipt committed BEFORE the newest question (2026-12-23) is not "new since then".
     receipt["committed_at"] = "2026-12-21T09:30:00+01:00"
     receipt_path = mini_repo / "operations/transactions/transaction-20261221-093000-001.yaml"
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,32 +234,32 @@ def test_resume_shows_three_questions_and_names_a_later_explanation(
     assert first.returncode == 0, first.stderr
     lines = first.stdout.splitlines()
     questions = [line for line in lines if line.startswith("  ")]
-    assert len(questions) == 3
+    assert len(questions) >= 2
+    assert "Where you were (2 days ago):" in questions[0]
     assert "Wo steht das?" in questions[0]
-    assert "23 Dec 2026" in questions[0] and "pdf p. 3" in questions[0]
+    assert "pdf p. 3" in questions[0]
+    assert "You were trying it yourself." in questions[0]
+    assert "23 Dec 2026" not in first.stdout
+    assert "Came up earlier:" in questions[1]
     assert "Warum ist das so?" in questions[1]
-    assert "You were trying it yourself." in questions[1]
-    assert "Und nochmal?" in questions[2]
     assert "Oldest question" not in first.stdout
-    assert "Since then, on the same topic" not in first.stdout
+    assert "New since then:" not in first.stdout
     rendered = question_lines(mini_repo, state_dir=state, today=DAY)
+    assert len("\n".join(rendered).encode("utf-8")) <= 1000
     for line in rendered:
-        for banned in ("answered", "open", "solved"):
+        for banned in ("answered", "open", "solved", "not understood"):
             assert banned not in line.lower()
 
-    receipt["committed_at"] = "2026-12-21T11:00:00+01:00"
+    # Receipt committed AFTER the newest question appears under "New since then:".
+    receipt["committed_at"] = "2026-12-24T11:00:00+01:00"
     receipt_path.write_text(yaml.safe_dump(receipt, sort_keys=False), encoding="utf-8")
     second = run_los(mini_repo, "resume", "--text")
     assert second.returncode == 0, second.stderr
-    later_line = next(
-        line for line in second.stdout.splitlines() if "Und nochmal?" in line
-    )
-    assert (
-        "Since then, on the same topic: Demo note (agent) · note-demo" in later_line
-    )
+    assert "New since then:" in second.stdout
+    assert 'new explanation "Demo note" (note-demo)' in second.stdout
 
 
-def test_first_message_carries_last_time_once_but_later_messages_do_not(
+def test_first_message_carries_where_you_were_once_but_later_messages_do_not(
     mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root, state = _chat_world(mini_repo, tmp_path, monkeypatch)
@@ -270,23 +275,23 @@ def test_first_message_carries_last_time_once_but_later_messages_do_not(
         root, _request(root, "Erklär mir Expected value.", chat_id=chat_id),
         lambda: "/fake/codex",
     ) == 0
-    assert "Last time:" in prompts[0]
+    assert "Where you were (4 days ago):" in prompts[0]
     assert "Warum addieren sich zwei Wege?" in prompts[0]
     assert "pdf p. 19" in prompts[0]
-    assert "21 Dec 2026" in prompts[0]
+    assert "21 Dec 2026" not in prompts[0]
 
     assert handle_chat(
         root, _request(root, "Und noch ein Beispiel?", chat_id=chat_id, resume=True),
         lambda: "/fake/codex",
     ) == 0
-    assert "Last time:" not in prompts[1]
+    assert "Where you were (" not in prompts[1]
 
     other_chat = str(uuid4())
     assert handle_chat(
         root, _request(root, "Erklär mir Expected value.", chat_id=other_chat),
         lambda: "/fake/codex",
     ) == 0
-    assert "Last time:" in prompts[2]
+    assert "Where you were (today):" in prompts[2]
 
 
 def test_question_report_prints_topics_and_numbers_never_his_words(tmp_path: Path) -> None:

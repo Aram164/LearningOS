@@ -1,30 +1,43 @@
-"""Reader and formatter for the chat question log (Step 4.4).
+"""Read-only app assembly for "Where was I, what is new since" (H7).
 
-Facts only: the date, the topic (and its lecture when one is clear), the page
-if the answer linked one, and Aram's question in quotes. It never says that a
-question is open or answered. ``Since then, on the same topic`` names a newer
-explanation computed from the study.save receipts at print time; nothing is
-stored for it.
+Replaces the older "Last time" lines on the two existing doors:
+  - ``adapters/obsidian_chat.py`` (first message of a chat, via ``last_time_block``),
+  - ``app/handlers/resume.py`` (``los resume --reply text``, via ``question_lines``).
+
+Reads only existing LearningOS stores — zero new database, zero second store:
+  - Question log (``store/chat_questions.py``),
+  - Private understood marks (``store/study_store.py``),
+  - Committed transaction receipts (``store/receipt_chain.py``) and/or Git
+    snapshot before the anchor timestamp, compared via H1 ``domain/state_diff.py``.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import io
+import subprocess
+import tarfile
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from learning_os.domain.snapshot import Note, Repo
-from learning_os.domain.topic_names import names, unit_name
-from learning_os.store import chat_questions
-from learning_os.store.loader import load_repo
-
-_MONTHS: tuple[str, ...] = (
-    "", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+from learning_os.domain.resume_brief import (
+    DEFAULT_MAX_BYTES,
+    ResumeBriefResult,
+    TopicChange,
+    build_resume_brief,
+    changes_from_state_diff,
 )
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.state_diff import state_from_repo
+from learning_os.store import chat_questions, observations
+from learning_os.store.fs import clean_git_env
+from learning_os.store.loader import load_repo
+from learning_os.store.receipt_chain import committed_receipts, load_receipts
+from learning_os.store.study_store import StudyStore, StudyStoreError
 
 
-def _parse_at(value: object) -> _dt.datetime | None:
+def _parse_iso(value: object) -> _dt.datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:
@@ -32,187 +45,230 @@ def _parse_at(value: object) -> _dt.datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.astimezone()
-    return parsed
+        return parsed.replace(tzinfo=_dt.UTC)
+    return parsed.astimezone(_dt.UTC)
 
 
-def _format_day(day: _dt.date) -> str:
-    return f"{day.day} {_MONTHS[day.month]} {day.year}"
+def _read_study_marks(root: Path, study_root: Path | None = None) -> dict[str, dict[str, object]]:
+    try:
+        store = StudyStore(root, root=study_root, is_private_authority_root=study_root is not None)
+        return store.marks()
+    except StudyStoreError:
+        return {}
 
 
-def _topic_display(repo: Repo, topic: str | None) -> tuple[str, str | None]:
-    if not topic:
-        return "", None
-    if topic.startswith("point:"):
-        rest = topic.removeprefix("point:")
-        uid, sep, pid = rest.partition(":")
-        if not sep:
-            return topic, None
-        unit = repo.units.get(uid)
-        label = pid
-        if unit is not None and isinstance(unit.data, Mapping):
-            kmap = unit.data.get("knowledge_map")
-            nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else []
-            for node in nodes if isinstance(nodes, list) else []:
-                if isinstance(node, Mapping) and node.get("id") == pid:
-                    label = str(node.get("title") or pid)
-                    break
-        unit_label = None
-        if unit is not None and isinstance(unit.data, Mapping):
-            unit_label = unit_name(unit.data.get("title")) or None
-        return label, unit_label
-    concept = repo.concepts.get(topic)
-    if concept is None:
-        return topic, None
-    label = names(concept)[0]
-    teaching: list[str] = []
-    for uid in sorted(repo.units):
-        unit = repo.units[uid]
-        data = unit.data if isinstance(unit.data, Mapping) else {}
-        kmap = data.get("knowledge_map")
-        nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else []
-        for node in nodes if isinstance(nodes, list) else []:
-            if not isinstance(node, Mapping):
-                continue
-            concepts = node.get("concept_ids")
-            if isinstance(concepts, list) and topic in [
-                str(item) for item in concepts if isinstance(item, str)
-            ]:
-                teaching.append(uid)
-                break
-    if len(teaching) == 1:
-        unit = repo.units.get(teaching[0])
-        if unit is not None and isinstance(unit.data, Mapping):
-            shown = unit_name(unit.data.get("title"))
-            if shown and shown.casefold() != label.casefold():
-                return label, shown
-    return label, None
-
-
-def _note_matches_topic(note: Note, topic: str) -> bool:
-    meta = note.meta if isinstance(note.meta, Mapping) else {}
-    concepts = meta.get("concepts")
-    if isinstance(concepts, list) and topic in [
-        str(item) for item in concepts if isinstance(item, str)
-    ]:
-        return True
-    binding = meta.get("material_analysis")
-    if not isinstance(binding, Mapping):
-        return False
-    anchors = binding.get("anchors")
-    if not isinstance(anchors, list) or not anchors or not isinstance(anchors[0], Mapping):
-        return False
-    anchor_topic = str(anchors[0].get("topic") or "")
-    if topic.startswith("point:"):
-        pid = topic.rsplit(":", 1)[-1]
-        return anchor_topic in {pid, topic}
-    return anchor_topic == topic
-
-
-def _kept_after(
-    root: Path, repo: Repo, *, topic: str | None, question_at: object,
-) -> tuple[str, str] | None:
-    if not topic:
-        return None
-    moment = _parse_at(question_at)
-    if moment is None:
-        return None
-    from learning_os.store.receipt_chain import committed_receipts, load_receipts
-
+def _changes_from_receipts(
+    root: Path,
+    repo: Repo,
+    *,
+    since_at: _dt.datetime,
+) -> list[TopicChange]:
+    """Fast receipt-derived changes since ``since_at`` (no Git checkout needed)."""
     loaded, _malformed = load_receipts(root)
     committed, _skipped = committed_receipts(loaded)
-    best: tuple[_dt.datetime, str, str, str] | None = None
+    out: list[TopicChange] = []
     for receipt in committed:
-        if receipt.get("capability") != "study.save":
+        when = _parse_iso(receipt.get("committed_at"))
+        if when is None or when <= since_at:
             continue
-        when = _parse_at(receipt.get("committed_at"))
-        if when is None or when <= moment:
-            continue
-        metadata = receipt.get("metadata")
-        meta = metadata if isinstance(metadata, Mapping) else {}
-        ids: list[str] = []
-        run = meta.get("run")
-        if isinstance(run, Mapping):
-            items = run.get("items")
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, Mapping) and isinstance(item.get("id"), str):
-                        ids.append(str(item["id"]))
-        created = meta.get("created_ids")
-        if isinstance(created, list):
-            ids.extend(str(item) for item in created if isinstance(item, str))
-        for item_id in dict.fromkeys(ids):
-            if not item_id.startswith("note-"):
-                continue
-            note = repo.notes.get(item_id)
-            if note is None:
-                continue
-            if note.meta.get("role") == "exercise-bank":
-                continue
-            if not _note_matches_topic(note, topic):
-                continue
-            title = str(note.meta.get("title") or item_id)
-            candidate = (when, str(receipt.get("id") or ""), title, item_id)
-            if best is None or candidate[:2] > best[:2]:
-                best = candidate
-    if best is None:
-        return None
-    return best[2], best[3]
+        when_iso = when.isoformat()
+        cap = str(receipt.get("capability") or "")
+        meta_raw = receipt.get("metadata")
+        meta: Mapping[str, object] = meta_raw if isinstance(meta_raw, Mapping) else {}
+        created_ids: list[str] = []
+        raw_created = meta.get("created_ids")
+        if isinstance(raw_created, list):
+            created_ids.extend(str(x) for x in raw_created if isinstance(x, str))
+        run_raw = meta.get("run")
+        if isinstance(run_raw, Mapping) and isinstance(run_raw.get("items"), list):
+            for item in run_raw["items"]:
+                if isinstance(item, Mapping) and isinstance(item.get("id"), str):
+                    created_ids.append(str(item["id"]))
+        for cid in dict.fromkeys(created_ids):
+            if cid.startswith("note-") and cid in repo.notes:
+                note = repo.notes[cid]
+                if note.meta.get("role") == "exercise-bank":
+                    continue
+                title = str(note.meta.get("title") or cid)
+                cids = [
+                    str(c) for c in (note.meta.get("concepts") or [])
+                    if isinstance(c, str)
+                ]
+                out.append(TopicChange(
+                    kind="explanation",
+                    summary=f'new explanation "{title[:55]}" ({cid})',
+                    targets=tuple(cids),
+                    unit_ids=(),
+                    at=when_iso,
+                    ref_id=cid,
+                ))
+        if cap == "route.patch":
+            rid = str(meta.get("route_id") or "")
+            uid = str(meta.get("unit_id") or "")
+            if rid or uid:
+                out.append(TopicChange(
+                    kind="page_corrected",
+                    summary=f"page corrected on {rid or uid}",
+                    targets=(),
+                    unit_ids=(uid,) if uid else (),
+                    at=when_iso,
+                    ref_id=rid,
+                ))
+    return out
 
 
-def format_question_line(
-    root: Path, repo: Repo, record: Mapping[str, object],
-) -> str:
-    """Render one question line as in REPLIES section 7."""
-    moment = _parse_at(record.get("at"))
-    day = _format_day(moment.astimezone().date()) if moment is not None else ""
-    topic_raw = record.get("topic")
-    topic = topic_raw if isinstance(topic_raw, str) and topic_raw else None
-    label, unit_label = _topic_display(repo, topic)
-    parts = [part for part in (day, label, unit_label) if part]
-    page = record.get("page")
-    if isinstance(page, str) and page:
-        parts.append(page)
-    text = str(record.get("text") or "")
-    head = ", ".join(parts)
-    line = f'{head}: "{text}"' if head else f'"{text}"'
-    ended = record.get("ended")
-    if ended == "trying":
-        line += " You were trying it yourself."
-    elif ended == "no-page":
-        later = _kept_after(
-            root, repo, topic=topic, question_at=record.get("at"),
+def _changes_from_git_h1(
+    root: Path,
+    repo: Repo,
+    *,
+    since_at: _dt.datetime,
+) -> list[TopicChange] | None:
+    """Compare Git state at/before ``since_at`` against ``repo`` via H1 ``diff_states``."""
+    env = clean_git_env()
+    try:
+        rev_proc = subprocess.run(
+            ["git", "rev-list", "-n", "1", "--before", since_at.isoformat(), "HEAD"],
+            cwd=root, capture_output=True, text=True, check=False, env=env, timeout=10,
         )
-        if later is not None:
-            title, note_id = later
-            line += f" Since then, on the same topic: {title} (agent) · {note_id}"
-    return line
+    except (OSError, subprocess.SubprocessError):
+        return None
+    base_sha = rev_proc.stdout.strip()
+    if rev_proc.returncode != 0 or not base_sha:
+        return None
+
+    # Quick exit when no knowledge/sources files changed since base_sha (including worktree)
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", base_sha, "--", "knowledge", "sources"],
+        cwd=root, capture_output=True, text=True, check=False, env=env, timeout=10,
+    )
+    if diff_proc.returncode == 0 and not diff_proc.stdout.strip():
+        return []
+
+    # Export only knowledge/ and sources/ (the subtrees read by changes_from_state_diff)
+    with tempfile.TemporaryDirectory(prefix="los-h7-base-") as tmp_dir:
+        base_root = Path(tmp_dir).resolve()
+        arch = subprocess.run(
+            ["git", "archive", base_sha, "knowledge", "sources"],
+            cwd=root, capture_output=True, check=False, env=env, timeout=20,
+        )
+        if arch.returncode != 0 or not arch.stdout:
+            return None
+        with tarfile.open(fileobj=io.BytesIO(arch.stdout), mode="r:") as tf:
+            tf.extractall(base_root, filter="data")
+        before_repo = load_repo(base_root)
+        before_state = state_from_repo(before_repo)
+        after_state = state_from_repo(repo)
+        return changes_from_state_diff(before_state, after_state, repo, at="")
 
 
-def question_lines(
+def _assemble_brief(
     root: Path,
     *,
     state_dir: Path | None = None,
+    study_root: Path | None = None,
     today: _dt.date | None = None,
-    limit: int = 3,
-) -> list[str]:
-    records = chat_questions.read_questions(state_dir, today=today, limit=limit)
-    if not records:
-        return []
-    repo = load_repo(root)
-    return [format_question_line(root, repo, record) for record in records]
+    unit_id: str | None = None,
+    topic: str | None = None,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    use_git_diff: bool = True,
+) -> ResumeBriefResult | None:
+    """Compile the compact brief from live stores, or None when nothing is recorded."""
+    day = today if today is not None else observations.today()
+    questions = chat_questions.read_questions(state_dir, today=day)
+    if not questions:
+        return None
+    resolved_root = Path(root).resolve()
+    repo = load_repo(resolved_root)
+    marks = _read_study_marks(resolved_root, study_root=study_root)
+
+    prelim = build_resume_brief(
+        repo,
+        questions=questions,
+        marks=marks,
+        changes_since=(),
+        today=day,
+        focus_unit=unit_id,
+        focus_topic=topic,
+        resume_pointer=None,
+        max_bytes=max_bytes,
+    )
+    changes: list[TopicChange] = []
+    anchor_dt = _parse_iso(prelim.anchor_at)
+    if anchor_dt is not None:
+        git_changes = (
+            _changes_from_git_h1(resolved_root, repo, since_at=anchor_dt)
+            if use_git_diff
+            else None
+        )
+        if git_changes is not None:
+            changes.extend(git_changes)
+        else:
+            changes.extend(_changes_from_receipts(resolved_root, repo, since_at=anchor_dt))
+
+    return build_resume_brief(
+        repo,
+        questions=questions,
+        marks=marks,
+        changes_since=changes,
+        today=day,
+        focus_unit=unit_id,
+        focus_topic=topic,
+        resume_pointer=None,
+        max_bytes=max_bytes,
+    )
 
 
 def last_time_block(
     root: Path,
     *,
     state_dir: Path | None = None,
+    study_root: Path | None = None,
     today: _dt.date | None = None,
-    limit: int = 3,
+    unit_id: str | None = None,
+    topic: str | None = None,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    use_git_diff: bool = True,
 ) -> str:
-    lines = question_lines(
-        root, state_dir=state_dir, today=today, limit=limit,
+    """Render the <= 1,000-byte "Where you were" block, or ``""`` when nothing is recorded."""
+    result = _assemble_brief(
+        root,
+        state_dir=state_dir,
+        study_root=study_root,
+        today=today,
+        unit_id=unit_id,
+        topic=topic,
+        max_bytes=max_bytes,
+        use_git_diff=use_git_diff,
     )
-    if not lines:
+    if result is None or result.mode == "empty":
         return ""
-    return "Last time:\n" + "\n".join(f"  {line}" for line in lines)
+    if result.mode == "fallback_pointer" and not result.changes_included:
+        return ""
+    return result.text
+
+
+def question_lines(
+    root: Path,
+    *,
+    state_dir: Path | None = None,
+    study_root: Path | None = None,
+    today: _dt.date | None = None,
+    unit_id: str | None = None,
+    topic: str | None = None,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    use_git_diff: bool = True,
+) -> list[str]:
+    """Return the rendered brief lines for ``los resume --reply text``, or ``[]``."""
+    block = last_time_block(
+        root,
+        state_dir=state_dir,
+        study_root=study_root,
+        today=today,
+        unit_id=unit_id,
+        topic=topic,
+        max_bytes=max_bytes,
+        use_git_diff=use_git_diff,
+    )
+    if not block:
+        return []
+    return [line for line in block.splitlines() if line.strip()]

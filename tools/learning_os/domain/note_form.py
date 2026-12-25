@@ -17,7 +17,36 @@ FOOT = ("Pages", "Also used", "Checked")
 LIMIT = {"Shows": 200, "Needs": 120, "Leaves out": 160}
 MONTH = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _HEAD_LINE_RE = re.compile(r"^- \*\*(Shows|Needs|Leaves out|Made by):\*\*", re.M)
+_FOOT_LINE_RE = re.compile(r"^- \*\*(Pages|Also used|Checked|History):\*\*")
 _DISAGREES_RE = re.compile(r"^- \*\*Disagrees:\*\*\s*(.+?)\s*$", re.M)
+
+
+def body_without_form(body: str) -> str:
+    """Return substantive note text without the four header lines or ``## Sources`` footer.
+
+    Adding or editing the FILING 2.1 header (Shows / Needs / Leaves out / Made by)
+    or its trailing ``## Sources`` block does not change this text, so housekeeping
+    passes never read as updated explanations.
+    """
+    lines = [line.rstrip() for line in body.splitlines()]
+    # Strip trailing ## Sources section when it holds only standard footer lines.
+    sources_idx: int | None = None
+    for idx in range(len(lines) - 1, -1, -1):
+        stripped = lines[idx].strip()
+        if stripped == "## Sources":
+            tail = [ln.strip() for ln in lines[idx + 1:] if ln.strip()]
+            if all(_FOOT_LINE_RE.match(ln) for ln in tail):
+                sources_idx = idx
+            break
+        if stripped.startswith("#"):
+            break
+    if sources_idx is not None:
+        lines = lines[:sources_idx]
+    kept = [
+        line for line in lines
+        if line.strip() and not _HEAD_LINE_RE.match(line)
+    ]
+    return "\n".join(kept)
 _SHOWS_PREFIX_RE = re.compile(r"(this note|notes? on|über|an? (overview|introduction))", re.I)
 #: A quote counts as the author's own sentence only when it starts like one:
 #: no emoji, no bold label ("**Build note:**").

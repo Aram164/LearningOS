@@ -323,6 +323,7 @@ GROUPS: dict[str, list[str]] = {
         "test_move_map.py",
         "test_perimeter.py",
         "test_resource_integrity.py",
+        "test_resume_brief.py",
         "test_runtime_efficiency.py",
         "test_runtime_review.py",
         "test_scenarios.py",
@@ -475,6 +476,7 @@ PATH_RULES: list[tuple[str, frozenset[str] | None]] = [
     ("tools/compare_world.py", frozenset({"validation"})),
     ("tools/compare_states.py", frozenset({"validation"})),
     ("tools/learning_os/domain/state_diff.py", frozenset({"validation"})),
+    ("tools/learning_os/domain/resume_brief.py", frozenset({"validation"})),
     # --- shared machinery: every group ---
     ("tools/learning_os/store/loader.py", None),
     ("tools/learning_os/store/loading/", None),
