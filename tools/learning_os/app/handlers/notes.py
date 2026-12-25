@@ -29,6 +29,7 @@ from learning_os.app.projection import fresh_manifest as _fresh_manifest
 from learning_os.app.proposal import Presentation, Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.garden import garden_id
+from learning_os.derive.retention import closest_passages, comparable_notes
 from learning_os.derive.search.index import NoteBlob, build_registry
 from learning_os.derive.search.model import POSTINGS_NODE_ID
 from learning_os.derive.search.query import candidates
@@ -1188,6 +1189,10 @@ def _note_collection(root):
     return repo
 
 
+#: From here on the words are a text to compare, not a few words to look up.
+_SENTENCE_WORDS = 8
+
+
 def _content_search(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     try:
@@ -1233,18 +1238,23 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
             # DerivedError and still propagate unchanged.
             matches = _exhaustive_content_search(root, ordered, terms, actual_bytes=actual_bytes)
         notices = []
+        payload = {
+            "schema_version": 1, "snapshot_id": snapshot,
+            "contract": "note-content-search",
+            "items": matches[offset:offset + limit],
+            "total": len(matches),
+            "next_offset": offset + limit if offset + limit < len(matches) else None,
+        }
         if not matches:
             hint_hits = _content_term_hits(root, ordered, terms, actual_bytes=actual_bytes)
             if hint_hits is not None:
                 notices.append(
                     f"los: {empty_search_hint('note', raw_terms, hint_hits)}")
+        if not matches or len(terms) > _SENTENCE_WORDS:
+            payload["closest"] = closest_passages(comparable_notes(repo), req["query"])
         _snapshot(root, snapshot)
         return Result(
-            {"schema_version": 1, "snapshot_id": snapshot,
-             "contract": "note-content-search",
-             "items": matches[offset:offset + limit],
-             "total": len(matches),
-             "next_offset": offset + limit if offset + limit < len(matches) else None},
+            payload,
             human_view=Presentation(notices=tuple(notices)),
 
         )

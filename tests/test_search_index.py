@@ -801,3 +801,58 @@ def test_overnight_failed_index_and_empty_search_hint_reuse_admitted_bytes(mini_
     result = notes_module._content_search(ctx, {"offset": 0, "limit": 20, "type": "note", "query": "absent-zqx"})
     assert result.payload["items"] == []
     assert reads and len(reads) == len(set(reads))
+
+
+# ------------------------------------------------ a text instead of a few words
+
+
+def _compared_corpus(root: Path) -> None:
+    _write_corpus(root, notes=[
+        ("steps.md", "note-steps", "Gradient descent", (
+            "# Gradient descent\n\n## Direction\n\n" + "The method walks downhill on the loss surface. " * 6
+            + "\n\n## Step size\n\nThe learning rate decides how far one step goes. "
+            + "A learning rate above two divided by the largest curvature makes the iteration diverge. "
+            + "Small rates converge slowly but safely on every convex quadratic.\n\n"
+            "## Remark\n\nMomentum remembers earlier steps.\n"
+        )),
+        ("trees.md", "note-trees", "Decision trees", (
+            "# Decision trees\n\n## Splits\n\n" + "A tree asks one question per node and splits the data. " * 6
+        )),
+    ])
+    _stage_producers(root)
+
+
+def test_a_whole_text_finds_the_closest_passages(tmp_path: Path):
+    """No note holds every word of a text, so its closest passages answer instead."""
+    import json
+
+    _compared_corpus(tmp_path)
+    text = (
+        "Ist die Lernrate zu gross, divergiert das Verfahren. "
+        "If the learning rate exceeds two over the largest curvature, the iteration diverges."
+    )
+    code, out, _err = _run_search(tmp_path, text)
+    payload = json.loads(out)
+    assert code == 0 and payload["items"] == []
+    first = payload["closest"][0]
+    assert (first["id"], first["section"]) == ("note-steps", "Gradient descent > Step size")
+    assert "A learning rate above two divided by the largest curvature" in first["text"]
+    assert len(first["text"]) <= 600 and len(payload["closest"]) <= 5 and len(out.encode()) <= 4000
+
+
+def test_a_short_section_is_never_lost(tmp_path: Path):
+    """A section too short to stand alone goes with the passage before it."""
+    import json
+
+    _compared_corpus(tmp_path)
+    _code, out, _err = _run_search(tmp_path, "momentum remembers which steps were taken")
+    first = json.loads(out)["closest"][0]
+    assert first["id"] == "note-steps" and "Remark: Momentum remembers earlier steps." in first["text"]
+
+
+def test_few_words_that_stand_in_a_note_stay_a_plain_search(tmp_path: Path):
+    import json
+
+    _compared_corpus(tmp_path)
+    payload = json.loads(_run_search(tmp_path, "learning rate")[1])
+    assert payload["items"] and "closest" not in payload

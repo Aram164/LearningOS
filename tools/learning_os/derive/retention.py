@@ -26,19 +26,31 @@ have here how if in into is it its may might more most not of on once only or
 other our out over same should so some such than that the their them then there
 these they this those through to too under up use used using was we were what
 when where which while who will with would you your
-der ein eine einer eines einem einen und oder ist sind war waren wird werden
-für von mit auf im in zu zum zur dass nicht sich als auch bei aus durch man
-kann können sei seien gilt wenn dann das dies diese dieser dieses hier wie was
-warum wieso ob es er sie wir
+ab aber alle allen aller alles als also am an andere anderen auch auf aus bei
+beim bis bzw da dabei dadurch dafür damit dann daran darauf daraus darf darin
+das dass dasselbe davon dazu dem den denn der deren des dessen die dies diese
+diesem diesen dieser dieses doch dort durch ein eine einem einen einer eines
+er es für gegen genau gibt gilt haben hat hatte hier ihr ihre ihrem ihren
+ihrer im immer in indem ins ist je jede jedem jeden jeder jedes jedoch kann
+kein keine keinen keiner können man mehr mit muss müssen nach nicht noch nur
+ob oder ohne pro schon sei seien sein seine seinem seinen seiner seit sich sie
+sind so soll sollen sowie statt über um und uns unter vom von vor war waren
+warum was weil welche welchem welchen welcher welches wenig weniger wenn wer
+werden wie wieso wir wird wo wobei worden wurde wurden zu zum zur zwei
+zwischen
 """.split())
 _TERM_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+")
 _LIMITS = {"compare": 2, "bridge": 2, "evidence": 1}
 _EXCERPT_CHARS = 900
 _PIECE_CHARS = 1800
 _SHORT_PIECE = 200
+#: The closest passage is judged word for word, the others only have to be recognised.
+_PASSAGE_CHARS = (600, 300)
+_SENTENCE_RE = re.compile(r"(?<=[.!?:;|])\s|\s(?=[-*] )")
 _WORD_RE = re.compile(r"[^\W_]+")
 _HEADING_RE = re.compile(r"^(#{1,4})[ \t]+(.*)$", re.M)
 _FENCE_RE = re.compile(r"```.*?```", re.S)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 #: Lists of headings or pages, never a passage that explains something.
 _LIST_HEADINGS = ("contents", "inhalt", "sources", "quellen")
 
@@ -67,7 +79,7 @@ def _words(text: str) -> list[str]:
 
 def _pieces(note: Note) -> list[_Piece]:
     """One note cut at its headings, in pieces of at most 1,800 characters."""
-    body = note.body or ""
+    body = _COMMENT_RE.sub("", note.body or "")
     fences = [match.span() for match in _FENCE_RE.finditer(body)]
     heads = [
         (match.start(), match.end(), len(match.group(1)), match.group(2).strip())
@@ -88,8 +100,11 @@ def _pieces(note: Note) -> list[_Piece]:
         text = body[text_from:text_to].strip()
         for at in range(0, len(text), _PIECE_CHARS):
             part = text[at:at + _PIECE_CHARS]
-            if len(part) >= _SHORT_PIECE:
+            if len(part) >= _SHORT_PIECE or not out or len(out[-1]["text"]) + len(part) > _PIECE_CHARS:
                 out.append({"note": note, "heading": " > ".join(name for _d, name in path), "text": part})
+            else:
+                # Too short to stand alone, never lost: it goes with the passage before it.
+                out[-1]["text"] += part if at else f"\n\n{title}: {part}"
     if not out and body.strip():
         # A short note is one piece: its heading line is no passage of its own.
         text = _HEADING_RE.sub("", body, count=1).strip() if heads[0][2] else body.strip()
@@ -99,8 +114,10 @@ def _pieces(note: Note) -> list[_Piece]:
     return out
 
 
-def _best_pieces(notes: Sequence[Note], text: str) -> dict[str, tuple[float, _Piece]]:
-    """The piece of every note that shares most with ``text``, by plain word search (BM25)."""
+def _scored_pieces(
+    notes: Sequence[Note], text: str,
+) -> tuple[list[tuple[float, _Piece]], dict[str, float]]:
+    """Every piece with what it shares with ``text`` (BM25), and how rare each word is."""
     pieces = [piece for note in notes for piece in _pieces(note)]
     counts = [
         collections.Counter(_words(
@@ -112,35 +129,64 @@ def _best_pieces(notes: Sequence[Note], text: str) -> dict[str, tuple[float, _Pi
     average = max(1.0, sum(lengths) / max(1, len(lengths)))
     holders = collections.Counter(word for count in counts for word in count)
     # Sorted, so that the same words always add up in the same order.
-    wanted = [
-        (word, math.log(1 + (len(pieces) - holders[word] + 0.5) / (holders[word] + 0.5)))
+    rare = {
+        word: math.log(1 + (len(pieces) - holders[word] + 0.5) / (holders[word] + 0.5))
         for word in sorted(set(_words(text))) if holders[word]
-    ]
+    }
+    return [
+        (sum(
+            weight * count[word] * 2.2 / (count[word] + 1.2 * (0.25 + 0.75 * length / average))
+            for word, weight in rare.items() if count[word]
+        ), piece)
+        for piece, count, length in zip(pieces, counts, lengths, strict=True)
+    ], rare
+
+
+def _best_pieces(notes: Sequence[Note], text: str) -> dict[str, tuple[float, _Piece]]:
+    """The piece of every note that shares most with ``text``, by plain word search."""
     best: dict[str, tuple[float, _Piece]] = {}
-    for piece, count, length in zip(pieces, counts, lengths, strict=True):
-        value = sum(
-            rare * count[word] * 2.2 / (count[word] + 1.2 * (0.25 + 0.75 * length / average))
-            for word, rare in wanted if count[word]
-        )
+    for value, piece in _scored_pieces(notes, text)[0]:
         known = best.get(piece["note"].id)
         if known is None or value > known[0]:
             best[piece["note"].id] = (value, piece)
     return best
 
 
-def closest_passage(repo: Repo, text: str) -> dict[str, object] | None:
-    """Where a new text comes closest to something already kept: named, not judged."""
-    ranked = sorted(
-        _best_pieces(_active_notes(repo), text).items(), key=lambda item: (-item[1][0], item[0]),
-    )
-    if not ranked or ranked[0][1][0] <= 0:
-        return None
-    note_id, (_value, piece) = ranked[0]
-    return {
-        "id": note_id,
-        "title": str(piece["note"].meta.get("title") or note_id),
-        "section": piece["heading"],
-    }
+def _window(text: str, rare: Mapping[str, float], size: int) -> str:
+    """The stretch of ``size`` characters, from the start of a sentence, that shares most."""
+    flat = " ".join(re.sub(r"\*\*|`", "", text).split())
+    starts = [0, *(match.end() for match in _SENTENCE_RE.finditer(flat))]
+    shared = [
+        sum(rare.get(word, 0.0) for word in sorted(set(_words(flat[start:start + size]))))
+        for start in starts
+    ]
+    start = starts[max(range(len(starts)), key=lambda index: (shared[index], -index))]
+    return flat[start:start + size].strip()
+
+
+def closest_passages(notes: Sequence[Note], text: str, limit: int = 5) -> list[dict[str, str]]:
+    """Where a text comes closest to something already kept: shown, not judged.
+
+    Plain word search needs no model. Notes are mostly English, so a German text finds its
+    passage only together with the same text in English (64 instead of 36 of 70).
+    """
+    scored, rare = _scored_pieces(notes, text)
+    ranked = sorted(enumerate(scored), key=lambda row: (-row[1][0], row[0]))[:limit]
+    return [
+        {
+            "id": piece["note"].id,
+            "title": str(piece["note"].meta.get("title") or piece["note"].id),
+            "section": piece["heading"],
+            "text": _window(piece["text"], rare, _PASSAGE_CHARS[min(rank, 1)]),
+        }
+        for rank, (_index, (value, piece)) in enumerate(ranked) if value > 0
+    ]
+
+
+def closest_passage(repo: Repo, text: str) -> dict[str, str] | None:
+    """The one closest passage, named for the answer to a check."""
+    found = closest_passages(comparable_notes(repo), text, 1)
+    return {key: found[0][key] for key in ("id", "title", "section")} if found else None
 
 
 def _terms(text: str) -> set[str]:
@@ -214,7 +260,8 @@ def _label(repo: Repo, topic_id: str) -> str:
     return topic_id
 
 
-def _active_notes(repo: Repo) -> list[Note]:
+def comparable_notes(repo: Repo) -> list[Note]:
+    """The notes a new text is compared with: everything current except practice."""
     return [
         note
         for note in sorted(repo.notes.values(), key=lambda row: row.id)
@@ -286,7 +333,7 @@ def retention_candidates(
     most with it, whatever topic they are filed under. Without it the topic's own words
     choose the passage that is shown.
     """
-    notes = _active_notes(repo)
+    notes = comparable_notes(repo)
     seed_note = repo.notes.get(identifier)
     seed_topics: set[str] = set()
     seed_bindings: list[_Binding] = []
