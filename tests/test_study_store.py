@@ -143,7 +143,7 @@ def test_exercise_status_and_inactive_filter(mini_repo: Path) -> None:
 def test_backup_manifest_lists_both_private_study_files(mini_repo: Path, tmp_path: Path) -> None:
     from repo_builders import run_los
 
-    ui = mini_repo.parent / "obsidian-ui"
+    ui = mini_repo.with_name("obsidian-ui")
     (ui / "plugin").mkdir(parents=True, exist_ok=True)
     for name in ("main.js", "styles.css", "manifest.json", "build-info.json"):
         (ui / "plugin" / name).write_text("void 0;\n", encoding="utf-8")

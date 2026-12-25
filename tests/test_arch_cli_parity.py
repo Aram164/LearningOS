@@ -603,7 +603,11 @@ def test_generated_parser_matches_baseline_structure():
     unit_window_actions = copy.deepcopy(baseline["subparsers"]["unit-list"]["actions"][-3:])
     for window_action in unit_window_actions:
         window_action["help"] = related_schema["properties"][window_action["dest"]]["description"]
-    expected["subparsers"]["related"]["actions"].extend(unit_window_actions)
+    # Step 4 adds `related --text`: a new explanation to compare with every kept note.
+    related_text = copy.deepcopy(unit_window_actions[-1])
+    related_text.update(option_strings=["--text"], dest="text",
+                        help=related_schema["properties"]["text"]["description"])
+    expected["subparsers"]["related"]["actions"].extend([related_text, *unit_window_actions])
     # R07 adds explicit degraded-backup opt-out `--skip-plugin-state` to `backup-manifest`.
     backup_schema = json.loads(
         (BASELINE_PATH.parents[2] / "system" / "schema" / "requests" / "backup.manifest.schema.json")
@@ -797,6 +801,7 @@ def test_corpus_parity():
                     recorded["namespace"].setdefault("offset", 0)
                     recorded["namespace"].setdefault("limit", 20)
                     recorded["namespace"].setdefault("expected_snapshot", None)
+                    recorded["namespace"].setdefault("text", None)
                 else:
                     recorded["namespace"].setdefault("skip_plugin_state", False)
             elif "error" in recorded:

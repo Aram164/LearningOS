@@ -17,6 +17,12 @@ cases:
     transport: cli
     argv: [practice-context, note-practice-bank, --item-id, "note-practice-bank#Z9"]
     expect: {site: practice.context.unknown-item}
+  - id: cli-damaged-private-folder
+    kind: refusal
+    fixture: rich_world_study_damaged
+    transport: cli
+    argv: [practice-context, concept-expected-value, --text]
+    expect: {site: practice.context.private-unreadable}
 untriggered:
 - site: practice.context.snapshot-changed
   reason: race-only

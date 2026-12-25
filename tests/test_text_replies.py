@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -19,6 +20,7 @@ from learning_os.app.proposal import Result
 from learning_os.app.registry import REGISTRY
 from learning_os.app.render import RenderPurityError
 from learning_os.app.study_replies import format_command, text_reply_payload
+from learning_os.store.fingerprint import canonical_fingerprint
 
 
 def _run_env(repo, *argv: str, env_extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -58,7 +60,7 @@ def test_five_commands_keep_default_and_json_identical(mini_repo):
 
 
 def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_path):
-    """F6: default and JSON output of the five read commands stay byte-identical to Core 36c0c52c."""
+    """F6: default and JSON output of the five read commands stay as at Core 36c0c52c, byte for byte apart from the state checksum."""
     from pathlib import Path
 
     rich_fixture(mini_repo)
@@ -71,13 +73,21 @@ def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_
     observations = tmp_path / "now.json"
     observations.write_text('{"now": "2026-12-24T12:00:00+01:00"}\n', encoding="utf-8")
     env_extra = {"LOS_OBSERVATIONS": str(observations)}
+    # The checksum names the state of the world, contract files included, so it
+    # changes with every contract step; everything around it must not.
+    recorded_state = set(re.findall(
+        r'"snapshot_id":"(sha256:[0-9a-f]{64})"',
+        "".join(entry["default"]["stdout"] for entry in baseline["commands"])))
+    assert len(recorded_state) == 1
+    current_state = f"sha256:{canonical_fingerprint(mini_repo)}"
     for entry in baseline["commands"]:
         argv = entry["argv"]
         for mode, extra in (("default", []), ("json", ["--json"])):
             expected = entry[mode]
             got = _run_env(mini_repo, *argv, *extra, env_extra=env_extra)
+            recorded_stdout = expected["stdout"].replace(next(iter(recorded_state)), current_state)
             assert (got.returncode, got.stdout, got.stderr) == (
-                expected["returncode"], expected["stdout"], expected["stderr"],
+                expected["returncode"], recorded_stdout, expected["stderr"],
             ), (argv, mode)
 
 

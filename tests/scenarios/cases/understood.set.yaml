@@ -7,4 +7,29 @@ cases:
     transport: cli
     argv: [understood-set, --target, concept-expected-value, --understood]
     expect: {site: understood.set.wrong-entrance}
+  - id: blank-target-refused
+    kind: refusal
+    transport: gateway
+    channel: ui
+    approval_kind: direct-user-gesture
+    request: {target: "  ", understood: true}
+    artifact_ids: []
+    expect: {site: understood.set.bad-target}
+  - id: unknown-target-refused
+    kind: refusal
+    transport: gateway
+    channel: ui
+    approval_kind: direct-user-gesture
+    request: {target: concept-nope, understood: true}
+    artifact_ids: []
+    expect: {site: understood.set.unknown-target}
+  - id: damaged-private-folder-refused
+    kind: refusal
+    fixture: rich_world_study_damaged
+    transport: gateway
+    channel: ui
+    approval_kind: direct-user-gesture
+    request: {target: concept-expected-value, understood: true}
+    artifact_ids: []
+    expect: {site: understood.set.store-refused}
 untriggered: []

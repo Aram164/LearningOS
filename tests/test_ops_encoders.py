@@ -224,4 +224,5 @@ def test_registrations_declare_measured_json_formats():
     # Formatting is a transport policy, never per-operation metadata.
     assert all(not hasattr(entry, "json_formats") for entry in REGISTRY.values())
     assert {f.name for f in dataclasses.fields(Result)} == {
-        "payload", "proposal", "diagnostic_failed", "human_view", "gesture", "text_view"}
+        "payload", "proposal", "diagnostic_failed", "human_view", "gesture", "text_view",
+        "private_writes"}

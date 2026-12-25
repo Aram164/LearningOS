@@ -158,6 +158,7 @@ def _build_fixture(name: str, container: Path) -> Path:
         "rich_world_duplicate_shelving", "rich_world_practice",
         "rich_world_topics", "rich_world_research",
         "rich_world_research_pending", "rich_world_claims",
+        "rich_world_study_damaged",
     }:
         raise ValueError(f"unknown scenario fixture: {name}")
     # The world spans the repository root and its sibling materials tree
@@ -239,6 +240,17 @@ def _build_fixture(name: str, container: Path) -> Path:
         )
     if name == "rich_world_claims":
         _add_claim_notes(root)
+    if name == "rich_world_study_damaged":
+        # A private study folder whose files are cut off mid-write. Reading or
+        # marking must refuse and leave both files as they are.
+        store = root.parent / "reading-memory" / "study"
+        for rel in ("marks/understood.json", "exercises/exercise-demo-a1.json"):
+            path = store / rel
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.write_text('{"schema_version": 1,', encoding="utf-8")
+            os.chmod(path, 0o600)
+        for folder in (store.parent, store, store / "marks", store / "exercises"):
+            os.chmod(folder, 0o700)
     if name == "rich_world_research_pending":
         # An interrupted research transaction that fails whole-transaction
         # validation: a delete, which research journals never carry. Recovery
