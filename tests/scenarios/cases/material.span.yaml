@@ -74,6 +74,11 @@ cases:
     transport: cli
     argv: [material-span, --material, source-demo-book/book.pdf, --pages, "pdf p. 1", --extract, --file-sha256, "sha256:0000000000000000000000000000000000000000000000000000000000000000"]
     expect: {site: material.span.file-changed}
+  - id: picture-unavailable
+    kind: refusal
+    transport: cli
+    argv: [material-span, --material, source-demo-book/book.pdf, --pages, "pdf p. 9", --extract, --picture, --text]
+    expect: {site: material.span.picture-unavailable}
 untriggered:
   - {where: "tools/learning_os/app/handlers/plan.py:1324", reason: "belonging placement whose source mismatches: no fixture stage resource links the route, so no belonging placement exists to mismatch"}
   - {site: material.span.placement-source-mismatch, reason: fixture-inexpressible}

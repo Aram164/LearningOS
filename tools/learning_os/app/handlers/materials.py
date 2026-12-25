@@ -1123,7 +1123,7 @@ def _page_picture(
     if drawn is None:
         raise WriteRefused(
             f"{Path(relative).name}, page {page} cannot be drawn here. Give him the link.",
-            site=f"{ctx.operation}.picture-unavailable", exit_code=3)
+            site="material.span.picture-unavailable", exit_code=3)
     _snapshot(ctx.root, snapshot)
     uri = "data:image/jpeg;base64," + base64.b64encode(drawn).decode("ascii")
     return Result(text_reply_payload(snapshot), text_view={"picture": uri})

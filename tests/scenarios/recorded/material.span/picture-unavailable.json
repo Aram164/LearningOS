@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 3,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "book.pdf, page 9 cannot be drawn here. Give him the link.\n",
+  "stdout": "",
+  "stdout_json": null
+}
