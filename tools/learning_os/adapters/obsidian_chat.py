@@ -2313,6 +2313,10 @@ def handle_chat(
                 turn_env = dict(env)
                 turn_env[RESEARCH_VIEW_ENV] = str(resolved_leaf)
                 extra_roots: list[Path] = [resolved_leaf]
+                reading_memory = root.parent / "reading-memory"
+                study_root = reading_memory / "study"
+                if not reading_memory.is_symlink() and not study_root.is_symlink():
+                    extra_roots.append(study_root)
                 semantic_dir = model_dir()
                 if not semantic_dir.is_symlink() and semantic_dir.is_dir():
                     extra_roots.append(semantic_dir.resolve())

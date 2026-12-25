@@ -568,6 +568,225 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
         shutil.rmtree(priv_var_dir, ignore_errors=True)
 
 
+def test_study_fence_allows_exactly_the_study_subtree(tmp_path, monkeypatch):
+    """Step 4.5: reading-memory/study is readable; cards and every other private file stay closed."""
+    from learning_os.store.study_fence import (
+        StudyFenceRefused,
+        check_study_path,
+        is_study_read_exception,
+        read_study_file,
+        study_read_exception,
+    )
+
+    core = tmp_path / "LearningOS" / "repository"
+    core.mkdir(parents=True)
+    memory = core.parent / "reading-memory"
+    study_file = memory / "study" / "exercises" / "exercise-one.json"
+    study_file.parent.mkdir(parents=True)
+    study_file.write_text("PRIVATE-EXERCISE", encoding="utf-8")
+    card_file = memory / "cards" / "card-one.json"
+    card_file.parent.mkdir(parents=True)
+    card_file.write_text("SECRET-CARD", encoding="utf-8")
+    log_file = memory / "log.jsonl"
+    log_file.write_text("SECRET-LOG\n", encoding="utf-8")
+    link_file = memory / "study" / "exercises" / "link.json"
+    link_file.symlink_to(card_file)
+
+    anchored, data = read_study_file(
+        str(study_file), core_root=core, scratch_dir=None, cwd=core,
+        label="private exercise",
+    )
+    assert data == b"PRIVATE-EXERCISE"
+    assert anchored == Path(os.path.realpath(study_file))
+    assert check_study_path(
+        str(study_file), core_root=core, scratch_dir=None, cwd=core,
+        label="private exercise",
+    ) == anchored
+    assert is_study_read_exception(study_file, core) is True
+    assert study_read_exception(core) == memory.resolve() / "study"
+    assert is_study_read_exception(card_file, core) is False
+    assert is_study_read_exception(memory, core) is False
+    assert is_study_read_exception(memory / "study-other" / "x.json", core) is False
+
+    for bad in (
+        card_file,
+        log_file,
+        memory,
+        memory / "study" / ".." / "cards" / "card-one.json",
+        link_file,
+    ):
+        with pytest.raises(StudyFenceRefused):
+            read_study_file(
+                str(bad), core_root=core, scratch_dir=None, cwd=core,
+                label="private file",
+            )
+
+    import study_launch
+    profile = study_launch.build_seatbelt_profile(core, home_dir=tmp_path / "home")
+    deny_memory = f'(deny file-read* (subpath "{Path(os.path.realpath(memory))}"))'
+    allow_study = (
+        f'(allow file-read* (subpath "{Path(os.path.realpath(study_read_exception(core)))}"))'
+    )
+    assert deny_memory in profile and allow_study in profile
+    assert profile.index(deny_memory) < profile.index(allow_study)
+
+
+def test_all_three_chat_sandboxes_grant_study_and_deny_the_rest_of_reading_memory(tmp_path):
+    """Each company's read policy includes reading-memory/study and nothing wider."""
+    from learning_os.adapters import obsidian_chat_provider
+    from learning_os.adapters.obsidian_chat_provider_claude import claude_settings
+    from learning_os.adapters.obsidian_chat_provider_gemini import endpoint_profile
+
+    root = tmp_path / "ws" / "repository"
+    root.mkdir(parents=True)
+    (root / ".codex").mkdir()
+    (root / ".codex" / "config.toml").write_text(
+        'model = "fixture-codex"\nmodel_reasoning_effort = "high"\n', encoding="utf-8",
+    )
+    (root.parent / "materials").mkdir()
+    memory = root.parent / "reading-memory"
+    study_root = memory / "study"
+    study_root.mkdir(parents=True)
+    (memory / "cards").mkdir()
+    leaf = tmp_path / "research-view" / "leaf"
+    leaf.mkdir(parents=True)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    study_path = str(study_root.resolve())
+    cards_path = str((memory / "cards").resolve())
+    memory_path = str(memory.resolve())
+
+    # Codex: the generated phase-a filesystem policy grants study and never cards/memory root.
+    argv = obsidian_chat_provider.codex_argv(
+        "/fake/codex", root, None, tmp_path / "schema.json", False,
+        config=obsidian_chat_provider.ProviderConfig("fixture-codex", "high"),
+        extra_read_roots=(leaf, study_root),
+    )
+    config = tomllib.loads("\n".join(
+        argv[i + 1] for i, arg in enumerate(argv) if arg == "-c"
+    ))
+    filesystem = config["permissions"]["phase-a"]["filesystem"]
+    assert filesystem[study_path] == "read"
+    assert cards_path not in filesystem and memory_path not in filesystem
+
+    # Claude: allowRead includes study, not cards or the reading-memory root.
+    settings = claude_settings(root, (leaf, study_root), scratch)
+    allow_read = settings["sandbox"]["filesystem"]["allowRead"]
+    assert study_path in allow_read
+    assert cards_path not in allow_read and memory_path not in allow_read
+
+    # Gemini: the Seatbelt read policy includes study, not cards or the reading-memory root.
+    profile = endpoint_profile(root, (leaf, study_root), scratch)
+    read_rule = next(
+        line for line in profile.splitlines() if line.startswith("(allow file-read*")
+    )
+    assert f'(subpath {json.dumps(study_path)})' in read_rule
+    assert f'(subpath {json.dumps(cards_path)})' not in read_rule
+    assert f'(subpath {json.dumps(memory_path)})' not in read_rule
+    if sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").is_file():
+        (study_root / "visible.txt").write_text("PRIVATE-STUDY", encoding="utf-8")
+        (memory / "cards" / "hidden.txt").write_text("SECRET-CARD", encoding="utf-8")
+        profile_path = tmp_path / "gemini-read.sb"
+        profile_path.write_text(profile, encoding="utf-8")
+        visible = subprocess.run(
+            ["/usr/bin/sandbox-exec", "-f", str(profile_path), "/bin/cat",
+             str((study_root / "visible.txt").resolve())],
+            capture_output=True, text=True, timeout=10,
+        )
+        hidden = subprocess.run(
+            ["/usr/bin/sandbox-exec", "-f", str(profile_path), "/bin/cat",
+             str((memory / "cards" / "hidden.txt").resolve())],
+            capture_output=True, text=True, timeout=10,
+        )
+        assert visible.returncode == 0 and visible.stdout == "PRIVATE-STUDY"
+        assert hidden.returncode != 0 and "SECRET-CARD" not in hidden.stdout
+
+
+def test_handle_chat_passes_study_root_to_the_provider_after_the_research_view(
+    mini_repo, tmp_path, monkeypatch,
+):
+    """The controller gives every provider [research view, reading-memory/study] and no wider root."""
+    add_curriculum(mini_repo)
+    root = mini_repo.resolve()
+    for command in (
+        ["git", "init", "-q", str(root)],
+        ["git", "-C", str(root), "config", "user.email", "test@example.invalid"],
+        ["git", "-C", str(root), "config", "user.name", "Test"],
+        ["git", "-C", str(root), "add", "."],
+        ["git", "-C", str(root), "commit", "-q", "-m", "baseline"],
+    ):
+        subprocess.run(command, check=True)
+    state = tmp_path / "chat-state"
+    monkeypatch.setenv("LEARNINGOS_CHAT_STATE_DIR", str(state))
+    monkeypatch.setattr(obsidian_chat, "projection_preflight", lambda *args: "")
+    study_root = (root.parent / "reading-memory" / "study").resolve()
+    study_root.mkdir(parents=True, exist_ok=True)
+    cards_root = (root.parent / "reading-memory" / "cards").resolve()
+    cards_root.mkdir(parents=True, exist_ok=True)
+    captured: dict[str, tuple[object, ...]] = {}
+
+    class _CaptureProvider:
+        name = "capture"
+        gateway_channel = "codex"
+        request_id_prefix = "capture-"
+
+        @property
+        def usage_scope(self) -> str:
+            return "conversation"
+
+        def discover_binary(self) -> str:
+            return "/fake/capture"
+
+        def build_env(self, _binary: str) -> dict[str, str]:
+            return {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+
+        def prepare_turn(self, *, root, scope, read_roots=(), has_research=False):
+            del root, scope, has_research
+            captured["read_roots"] = tuple(read_roots)
+            return None, {}
+
+        def finish_turn(self, scratch) -> None:
+            del scratch
+
+        def build_argv(self, binary, _root, session_id, _schema_path, web=False, *,
+                       config=None, extra_read_roots=(), turn_scratch=None, study_prompt=False):
+            del config, turn_scratch, study_prompt, web
+            captured["extra_read_roots"] = tuple(extra_read_roots)
+            return [binary, "--thread", session_id or "new"]
+
+        def is_valid_session_id(self, value: object) -> bool:
+            return isinstance(value, str) and value.startswith("capture-sess-")
+
+        def normalize_answer(self, raw: str) -> tuple[str, object]:
+            data = json.loads(raw)
+            return str(data["answer_markdown"]), data.get("proposal")
+
+    def fake_turn(_root, _cmd, _env, _prompt, stderr_path, on_thread, *, provider=None, recorder=None):
+        del provider, recorder
+        stderr_path.parent.mkdir(parents=True, exist_ok=True)
+        stderr_path.write_text("", encoding="utf-8")
+        on_thread("capture-sess-1")
+        return 0, json.dumps({
+            "answer_markdown": "Answer.", "proposal": None, "around": None,
+        })
+
+    from uuid import uuid4
+    monkeypatch.setattr(obsidian_chat, "run_session_turn", fake_turn)
+    request = obsidian_chat.ChatRequest(
+        str(uuid4()), False, "m" * 43, "Explain Expected value.",
+        obsidian_chat.ChatContext(root, None, None, None, None),
+    )
+    assert obsidian_chat.handle_chat(
+        root, request, lambda: "/fake/capture", provider=_CaptureProvider(),
+    ) == 0
+    for key in ("read_roots", "extra_read_roots"):
+        roots = [Path(p).resolve() for p in captured[key]]  # type: ignore[arg-type]
+        assert "research-view" in roots[0].parts
+        assert roots.index(study_root) > 0
+        assert cards_root not in roots
+        assert (root.parent / "reading-memory").resolve() not in roots
+
+
 def test_provider_error_detail_is_a_redacted_bounded_tail(tmp_path):
     """#116: a failed turn's stderr is read from its end only, and credentials
     in it (the turn's own token values and common token shapes) are masked."""
