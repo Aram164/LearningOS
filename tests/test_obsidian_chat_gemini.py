@@ -59,6 +59,15 @@ NONCE = "g" * 43
 SCHEMA = Path(__file__).resolve().parents[1] / "tools/learning_os/adapters/obsidian_chat_answer.schema.json"
 
 
+@pytest.fixture(autouse=True)
+def _own_temporary_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A read keeps a marker in TMPDIR; two test runs at once tripped over one shared marker."""
+    own = tmp_path / "own-tmp"
+    own.mkdir(mode=0o700)
+    monkeypatch.setenv("TMPDIR", str(own))
+    monkeypatch.setattr(tempfile, "tempdir", str(own))
+
+
 def _request(
     root: Path,
     message: str,
