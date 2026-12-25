@@ -87,7 +87,7 @@ def test_live_fact_table_agrees_with_operations_and_receipts():
     assert sm.facts_check(ROOT) == []
     summary = sm.facts_summary(ROOT)
     assert summary is not None
-    assert "22 kinds of fact" in summary
+    assert "24 kinds of fact" in summary
     assert "0 differences" in summary
     assert "8 permissions wider than their job" in summary
 

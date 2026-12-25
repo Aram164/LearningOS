@@ -123,6 +123,45 @@ def _kind(prompt: str, solution: str) -> str:
         and collapsed_prompt and collapsed_solution else "worked"
 
 
+def exercise_label(number: object) -> str:
+    """The label one exercise task shows: A1 when no usable number was given."""
+    if number is None:
+        return "A1"
+    value = str(number).strip()
+    if re.fullmatch(r"[A-Z]+[1-9][0-9]*", value):
+        return value
+    if re.fullmatch(r"[1-9][0-9]*", value):
+        return f"A{value}"
+    if re.fullmatch(r"[a-z]+[1-9][0-9]*", value):
+        return value.upper()
+    return "A1"
+
+
+def exercise_title(number: object, task: str) -> str:
+    """Short display name for a private exercise: label and the task words."""
+    label = exercise_label(number)
+    words = " ".join(normalize_field(task).split()).rstrip(".")
+    if not words:
+        return label
+    title = f"{label}: {words}"
+    return title if len(title) <= 80 else title[:79].rstrip() + "…"
+
+
+def private_practice_item(record: dict[str, object]) -> PracticeItem:
+    """Read one private study exercise with the same item shape as a note task."""
+    task = str(record.get("task") or "")
+    solution = str(record.get("solution") or "")
+    return PracticeItem(
+        item_id=str(record.get("id") or ""),
+        note_id=str(record.get("id") or ""),
+        label=exercise_label(record.get("number")),
+        prompt=task,
+        solution=solution,
+        kind=_kind(task, solution),
+        dialect="private",
+    )
+
+
 def _fenced_code_spans(text: str) -> list[tuple[int, int]]:
     """Character ranges covered by fenced code blocks in ``text``."""
     spans: list[tuple[int, int]] = []

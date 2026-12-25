@@ -616,34 +616,47 @@ def _receipts(root):
     ]
 
 
-def test_mixed_save_keeps_explanation_and_refuses_exercise_by_someone_else(
+def test_mixed_save_keeps_explanation_and_private_exercise_in_private_first_order(
     mini_repo, tmp_path, capsys,
 ):
-    """Proof 12: a mixed save is split; the explanation is kept, the other exercise refused."""
+    """Proof 12: a mixed save is split; the private half runs first, then the public one."""
     from test_study_save import _explanation_item
 
     root, state, prefix = _study_chat_world(mini_repo, tmp_path)
     exercise = {
         "type": "exercise", "about": "Expected value",
         "task": "Compute the expectation of a fair die.",
-        "solution": None, "solution_by": None, "origin": "other",
-        "place": None, "number": None,
+        "solution": "3.5, by symmetry.",
+        "solution_by": "other", "origin": "other",
+        "place": "Sheet 1", "number": "4",
     }
     _study_finish(
         root, state, "Save this explanation and exercise", "study.save",
         {"items": [_explanation_item(prefix), exercise]},
     )
     out = capsys.readouterr().out
-    assert "Saved: Why two paths add · Expected value, Variance · pdf p. 1." in out
-    assert (
-        "Not saved: this exercise is from someone else and may not go into the "
-        "public store. Name its place in your answer." in out
-    )
+    private_line = "Kept privately on your Mac: exercise A4: Compute the expectation of a fair die."
+    public_line = "Saved: Why two paths add · Expected value, Variance · pdf p. 1."
+    assert private_line in out and public_line in out
+    assert out.index(private_line) < out.index(public_line)
+    assert "3.5, by symmetry." not in out
     receipts = _receipts(root)
     assert [row["capability"] for row in receipts] == ["study.save"]
     assert len(list((root / "knowledge/notes/mathematics").glob(
         "note-expected-value-why-two-paths-add.md"))) == 1
     assert not list((root / "knowledge/notes/mathematics").glob("note-exercise-*"))
+    private_files = list(
+        (root.parent / "reading-memory/study/exercises").glob("exercise-*.json")
+    )
+    assert len(private_files) == 1
+    record = json.loads(private_files[0].read_text(encoding="utf-8"))
+    assert record["task"] == "Compute the expectation of a fair die."
+    assert record["origin"] == "other" and record["status"] == "active"
+    receipt_text = next(
+        (root / "operations/transactions").glob("transaction-*.yaml")
+    ).read_text(encoding="utf-8")
+    assert "Compute the expectation" not in receipt_text
+    assert record["id"] not in receipt_text
     status = subprocess.run(
         ["git", "-C", str(root), "status", "--porcelain"],
         capture_output=True, text=True, check=True,
@@ -654,6 +667,88 @@ def test_mixed_save_keeps_explanation_and_refuses_exercise_by_someone_else(
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     assert subject == f"kept: {receipts[0]['metadata']['run']['id']} [skip ci]"
+
+
+def test_mixed_save_truth_when_private_half_fails_and_when_public_half_fails(
+    mini_repo, tmp_path, capsys,
+):
+    """A failed half says Not saved; the other line stays true."""
+    from test_study_save import _explanation_item
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    # Rejected private exercise blocks the same text; the explanation still saves.
+    from learning_os.store.study_store import StudyStore
+
+    store = StudyStore(root)
+    store.save_exercise({
+        "id": "exercise-rejected-die",
+        "about": "concept-expected-value",
+        "task": "Compute the expectation of a fair die.",
+        "solution": None, "solution_by": None, "origin": "other",
+        "place": "Sheet 1", "number": "4",
+        "kept_on": "2026-12-24", "run": "run-20261224-aaaa1111",
+        "status": "rejected",
+    })
+    exercise = {
+        "type": "exercise", "about": "Expected value",
+        "task": "Compute the expectation of a fair die.",
+        "solution": None, "solution_by": None, "origin": "other",
+        "place": "Sheet 1", "number": "4",
+    }
+    _study_finish(
+        root, state, "Save this explanation and exercise", "study.save",
+        {"items": [_explanation_item(prefix), exercise]},
+    )
+    out = capsys.readouterr().out
+    assert "Not saved: Aram threw this out on 24 Dec 2026. It comes back only on his word." in out
+    assert "Saved: Why two paths add · Expected value, Variance · pdf p. 1." in out
+
+    # Public half fails (duplicate explanation); the private exercise still saves.
+    exercise2 = {
+        **exercise, "task": "Compute the median of a fair die.",
+        "place": "Sheet 1", "number": "5",
+    }
+    _study_finish(
+        root, state, "Save this explanation and exercise", "study.save",
+        {"items": [_explanation_item(prefix), exercise2]}, turn=2,
+    )
+    out = capsys.readouterr().out
+    assert "Kept privately on your Mac: exercise A5: Compute the median of a fair die." in out
+    assert "Already kept: Why two paths add" in out
+    active = [
+        row for row in StudyStore(root).exercises(include_inactive=False)
+        if row["task"] == "Compute the median of a fair die."
+    ]
+    assert len(active) == 1
+
+
+def test_private_exercise_take_back_in_chat_needs_no_receipt(
+    mini_repo, tmp_path, capsys,
+):
+    from learning_os.store.study_store import StudyStore
+
+    root, state, _prefix = _study_chat_world(mini_repo, tmp_path)
+    store = StudyStore(root)
+    exercise_id = "exercise-expected-value-a7-abcdef01-123456"
+    store.save_exercise({
+        "id": exercise_id, "about": "concept-expected-value",
+        "task": "Compute the expectation of a fair die.",
+        "solution": None, "solution_by": None, "origin": "other",
+        "place": "Sheet 1", "number": "7", "kept_on": "2026-12-24",
+        "run": "run-20261224-abcdef01", "status": "active",
+    })
+    before = len(_receipts(root))
+    _study_finish(
+        root, state, "undo that exercise please", "study.take-back",
+        {"ids": [exercise_id], "rejected": True},
+    )
+    out = capsys.readouterr().out
+    assert (
+        "Thrown out: A7: Compute the expectation of a fair die. "
+        "No agent keeps it again unless you ask." in out
+    )
+    assert StudyStore(root).exercise(exercise_id)["status"] == "rejected"
+    assert len(_receipts(root)) == before
 
 
 @pytest.mark.parametrize("mode", ["suspended", "expired"])

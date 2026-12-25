@@ -390,15 +390,9 @@ def test_study_save_refusals_word_for_word(mini_repo: Path, tmp_path: Path) -> N
         "pdf p. 4 has no readable text, so the quote cannot be checked. Say the connection in the chat.")
     _refused(root, {"items": [{
         "type": "exercise", "about": "Expected value", "task": "Solve this.",
-        "solution": None, "solution_by": None, "origin": "official",
+        "solution": None, "solution_by": None, "origin": "someone",
         "place": "Sheet", "number": "1",
     }]}, "bad-origin", tmp_path,
-        "this exercise is from someone else and may not go into the public store. Name its place in your answer.")
-    _refused(root, {"items": [{
-        "type": "exercise", "about": "Expected value", "task": "Solve this.",
-        "solution": None, "solution_by": None, "origin": "unknown",
-        "place": "Sheet", "number": "1",
-    }]}, "bad-origin-unknown", tmp_path,
         'who wrote this exercise? Say "aram", "agent", "official" or "other". Unknown counts as "other".')
 
 

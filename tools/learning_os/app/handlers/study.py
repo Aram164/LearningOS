@@ -26,6 +26,7 @@ from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
 from learning_os.domain.failures import WriteRefused
+from learning_os.domain.practice import exercise_label, exercise_title
 from learning_os.domain.relations import quote_on_page
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import (
@@ -57,7 +58,11 @@ from learning_os.store.materials.search_index import (
     resolve_doc_prefix,
 )
 from learning_os.store.practice import verified_binding, verified_page
-from learning_os.store.study_store import StudyStore, StudyStoreError
+from learning_os.store.study_store import (
+    StudyStore,
+    StudyStoreError,
+    exercise_content_sha256,
+)
 from learning_os.store.transactions import parse_expected_revisions
 
 STUDY_DELEGATION = "system/contracts/delegations/study-agent.yaml"
@@ -380,20 +385,18 @@ def _validate_item_form(item: object, index: int, total: int) -> Item:
         for field in ("about", "task"):
             _check_string(out, field, index, total)
         origin = out.get("origin")
+        if origin == "unknown":
+            origin = out["origin"] = "other"
         if not isinstance(origin, str) or origin not in EXERCISE_ORIGINS:
             raise _item_refusal(
                 'who wrote this exercise? Say "aram", "agent", "official" or '
                 '"other". Unknown counts as "other".',
                 index, total, "study.save.origin-unknown",
             )
-        if origin in ("official", "other"):
-            raise _item_refusal(
-                "this exercise is from someone else and may not go into the "
-                "public store. Name its place in your answer.",
-                index, total, "study.save.other-origin",
-            )
         solution = out.get("solution")
         solution_by = out.get("solution_by")
+        if solution_by == "unknown":
+            solution_by = out["solution_by"] = "other"
         if solution is not None and not isinstance(solution, str):
             raise _item_refusal("solution must be text or null.", index, total, "study.save.bad-solution")
         if isinstance(solution, str) and solution.strip():
@@ -764,6 +767,17 @@ def _rejected_explanation(repo: Repo, about_id: str, digest: str, start: int, en
     return None
 
 
+def _private_exercise_records(root: Path) -> list[dict[str, object]]:
+    try:
+        return StudyStore(root).exercises(include_inactive=True)
+    except StudyStoreError as exc:
+        raise StudyStoreError(str(exc)) from exc
+
+
+def _is_private_exercise(item: Mapping[str, object]) -> bool:
+    return item.get("type") == "exercise" and item.get("origin") in ("official", "other")
+
+
 def _check_rejected(
     root: Path, repo: Repo, item: Item, resolved: Resolved,
     index: int, total: int,
@@ -818,10 +832,34 @@ def _check_rejected(
                     f"Aram threw this out on {_day(day)}. It comes back only on his word.",
                     index, total, "study.save.rejected",
                 )
+        try:
+            private_records = _private_exercise_records(root)
+        except StudyStoreError as exc:
+            raise _item_refusal(
+                f"the private study folder could not be read: {exc}",
+                index, total, "study.save.private-unreadable",
+            ) from exc
+        for record in private_records:
+            if record.get("status") != "rejected":
+                continue
+            same_place = (
+                place is not None and number is not None
+                and record.get("place") == place
+                and str(record.get("number")) == str(number)
+            )
+            same_text = (
+                " ".join(str(record.get("task") or "").split()) == task
+            )
+            if same_place or same_text:
+                day = str(record.get("kept_on") or observations.today().isoformat())
+                raise _item_refusal(
+                    f"Aram threw this out on {_day(day)}. It comes back only on his word.",
+                    index, total, "study.save.rejected",
+                )
 
 
 def _check_exists(
-    repo: Repo, item: Item, resolved: Resolved,
+    root: Path, repo: Repo, item: Item, resolved: Resolved,
     index: int, total: int, seen: set[tuple[object, ...]],
 ) -> None:
     kind = item["type"]
@@ -896,6 +934,23 @@ def _check_exists(
                     f"this exercise exists already as {note.id}.",
                     index, total, "study.save.exists-already",
                 )
+        private_records = _private_exercise_records(root)
+        for record in private_records:
+            if record.get("status") != "active":
+                continue
+            same_place = (
+                place is not None and number is not None
+                and record.get("place") == place
+                and str(record.get("number")) == str(number)
+            )
+            same_text = (
+                " ".join(str(record.get("task") or "").split()) == task
+            )
+            if same_place or same_text:
+                raise _item_refusal(
+                    f"this exercise exists already as {record.get('id')}.",
+                    index, total, "study.save.exists-already",
+                )
         identity = ("exercise", task, place, number)
         if identity in seen:
             raise _item_refusal("this exercise exists already.", index, total, "study.save.exists-already")
@@ -963,17 +1018,44 @@ def _format_also(repo: Repo, entry: str, index: int, total: int, root: Path) -> 
     return entry
 
 
-def _exercise_label(number: object) -> str:
-    if number is None:
-        return "A1"
-    value = str(number).strip()
-    if re.fullmatch(r"[A-Z]+[1-9][0-9]*", value):
-        return value
-    if re.fullmatch(r"[1-9][0-9]*", value):
-        return f"A{value}"
-    if re.fullmatch(r"[a-z]+[1-9][0-9]*", value):
-        return value.upper()
-    return "A1"
+def _private_exercise_id(
+    resolved: Resolved, item: Item, run_id: str, digest: str,
+    taken: set[str],
+) -> str:
+    about_slug = _slug(
+        str(resolved["about_id"]).removeprefix("concept-")
+        .removeprefix("knowledge-").removeprefix("unit-")
+    ) or "topic"
+    label_slug = _slug(exercise_label(item.get("number"))) or "a1"
+    base = (
+        f"exercise-{about_slug[:30].strip('-')}-{label_slug}-"
+        f"{run_id[-8:]}-{digest[:6]}"
+    )
+    candidate = base
+    serial = 2
+    while candidate in taken:
+        candidate = f"{base}-{serial}"
+        serial += 1
+    taken.add(candidate)
+    return candidate
+
+
+def _private_exercise_record(
+    exercise_id: str, item: Item, resolved: Resolved, run_id: str, today: str,
+) -> dict[str, object]:
+    return {
+        "id": exercise_id,
+        "about": resolved["about_id"],
+        "task": item["task"],
+        "solution": item.get("solution"),
+        "solution_by": item.get("solution_by"),
+        "origin": item["origin"],
+        "place": item.get("place"),
+        "number": item.get("number"),
+        "kept_on": today,
+        "run": run_id,
+        "status": "active",
+    }
 
 
 def _exercise_body(
@@ -1170,7 +1252,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     # 6. exists already
     seen: set[tuple[object, ...]] = set()
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
-        _check_exists(repo, item, resolved, i, total, seen)
+        _check_exists(root, repo, item, resolved, i, total, seen)
 
     # 7. whole validation: an older error anywhere stops the save before writing.
     issues = validate(repo)
@@ -1190,10 +1272,24 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     updated: list[str] = []
     run_items: list[dict[str, str]] = []
     note_results: list[dict[str, object]] = []
+    private_results: list[dict[str, object]] = []
     connection_results: list[dict[str, object]] = []
     taken_notes: set[str] = set()
+    taken_private: set[str] = set()
+    planned_private: list[tuple[dict[str, object], dict[str, object], bool]] = []
     relations: dict[Path, RelationRegistry] | None = None
     touched_relation_files: set[Path] = set()
+    try:
+        private_existing = _private_exercise_records(root)
+    except StudyStoreError as exc:
+        raise _refusal(
+            f"the private study folder could not be read: {exc}",
+            "study.save.private-unreadable",
+        ) from exc
+    for record in private_existing:
+        record_id = record.get("id")
+        if isinstance(record_id, str):
+            taken_private.add(record_id)
 
     for item, resolved in zip(items, resolved_all, strict=True):
         kind = item["type"]
@@ -1301,7 +1397,50 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             })
         elif kind == "exercise":
             about_id = resolved["about_id"]
-            label = _exercise_label(item.get("number"))
+            label = exercise_label(item.get("number"))
+            if _is_private_exercise(item):
+                candidate = _private_exercise_record(
+                    "exercise-pending", item, resolved, run_id, today,
+                )
+                digest = exercise_content_sha256(candidate)
+                existing = next(
+                    (
+                        row for row in private_existing
+                        if row.get("run") == run_id and row.get("sha256") == digest
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    exercise_id = str(existing["id"])
+                    record = existing
+                    is_new = False
+                else:
+                    exercise_id = _private_exercise_id(
+                        resolved, item, run_id, digest, taken_private,
+                    )
+                    record = _private_exercise_record(
+                        exercise_id, item, resolved, run_id, today,
+                    )
+                    is_new = True
+                title = exercise_title(item.get("number"), item["task"])
+                row = {
+                    "id": exercise_id,
+                    "title": title,
+                    "type": "exercise",
+                    "role": "exercise-bank",
+                    "private": True,
+                    "label": label,
+                    "about": about_id,
+                    "task": item["task"],
+                    "concepts": (
+                        [resolved["concept_id"]]
+                        if resolved["concept_id"] is not None else []
+                    ),
+                }
+                note_results.append(row)
+                private_results.append(row)
+                planned_private.append((record, row, is_new))
+                continue
             about_label = names(repo.concepts[resolved["concept_id"]])[0] if resolved["concept_id"] else about_id
             prefix = f"note-exercise-{_slug(about_id.removeprefix('concept-'))}-{_slug(label)}"
             note_id, _ = _note_id(prefix[:60], repo, taken_notes)
@@ -1458,23 +1597,70 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     artifact_ids.extend(run_items[i]["id"] for i in range(len(run_items)))
     if connection_results and RELATION_ARTIFACT not in artifact_ids:
         artifact_ids.append(RELATION_ARTIFACT)
-    return Result(
-        {
-            "ok": True,
-            "run_id": run_id,
-            "created_ids": created,
-            "updated_ids": metadata.get("updated_ids", []),
-            "notes": note_results,
-            "connections": connection_results,
-        },
-        proposal=TransactionProposal(
-            capability="study.save",
-            writes=writes,
-            artifact_ids=artifact_ids,
-            expected_revisions=expected_revisions,
-            metadata=metadata,
-        ),
-    )
+
+    response_created = list(created)
+    for record, row, _is_new in planned_private:
+        exercise_id = str(record["id"])
+        row["id"] = exercise_id
+        if exercise_id not in response_created:
+            response_created.append(exercise_id)
+
+    checking = ctx.invocation == "check"
+    private_applied = False
+    if planned_private and not checking and request is not None:
+        store = StudyStore(root)
+        for record, row, is_new in planned_private:
+            if not is_new:
+                private_applied = True
+                continue
+            try:
+                saved = store.save_exercise(record, create_only=True)
+            except StudyStoreError as exc:
+                existing = None
+                if "already exists" in str(exc):
+                    try:
+                        existing = store.exercise(str(record["id"]))
+                    except StudyStoreError:
+                        existing = None
+                if existing is not None and existing.get("sha256") == exercise_content_sha256(record):
+                    private_applied = True
+                    continue
+                raise _refusal(
+                    f"the private study folder could not be written: {exc}",
+                    "study.save.private-refused",
+                ) from exc
+            except OSError as exc:
+                raise _refusal(
+                    f"the private study folder could not be written: {exc}",
+                    "study.save.private-refused",
+                ) from exc
+            row["id"] = str(saved["id"])
+            private_applied = True
+
+    private_only = bool(planned_private) and not writes
+    payload: dict[str, object] = {
+        "ok": True,
+        "run_id": run_id,
+        "created_ids": response_created,
+        "updated_ids": metadata.get("updated_ids", []),
+        "notes": note_results,
+        "private_exercises": private_results,
+        "private_only": private_only,
+        "connections": connection_results,
+    }
+    if checking or writes or request is None or not private_applied:
+        return Result(
+            payload,
+            proposal=TransactionProposal(
+                capability="study.save",
+                writes=writes,
+                artifact_ids=artifact_ids,
+                expected_revisions=expected_revisions,
+                metadata=metadata,
+            ),
+            private_writes=bool(private_applied),
+        )
+    return Result(payload, private_writes=True)
 
 
 # ------------------------------------------------------ take-back and kept list
@@ -1698,7 +1884,8 @@ def _relation_write(path: Path, registry: RelationRegistry) -> str:
 
 def _takeback_targets(
     root: Path, req: dict[str, object], receipts: Sequence[dict[str, object]],
-) -> tuple[list[tuple[str, object, Mapping[str, object]]], bool]:
+    private_records: Mapping[str, dict[str, object]],
+) -> tuple[list[tuple[str, object, Mapping[str, object] | None]], bool]:
     """Resolve the run or IDs into (item id, fingerprint, source receipt)."""
     run_value = req.get("run")
     ids_value = req.get("ids")
@@ -1714,10 +1901,14 @@ def _takeback_targets(
             receipt for receipt in receipts
             if (receipt_run(receipt) or {}).get("id") == run_value
         ]
-        if not matching:
+        private_matching = [
+            record for record in private_records.values()
+            if record.get("run") == run_value
+        ]
+        if not matching and not private_matching:
             raise _refusal(f'no kept run has the ID "{run_value}".', "study.take-back.unknown-run")
         is_takeback_run = any(receipt.get("capability") == "study.take-back" for receipt in matching)
-        targets: list[tuple[str, object, Mapping[str, object]]] = []
+        targets: list[tuple[str, object, Mapping[str, object] | None]] = []
         seen: set[str] = set()
         for receipt in matching:
             for item in _receipt_run_items(receipt):
@@ -1726,6 +1917,12 @@ def _takeback_targets(
                     continue
                 seen.add(item_id)
                 targets.append((item_id, item.get("sha256"), receipt))
+        for record in sorted(private_matching, key=lambda row: str(row.get("id") or "")):
+            item_id = record.get("id")
+            if not isinstance(item_id, str) or item_id in seen:
+                continue
+            seen.add(item_id)
+            targets.append((item_id, record.get("sha256"), None))
         return targets, is_takeback_run
     if not isinstance(ids_value, list) or not ids_value or any(
         not isinstance(item, str) or not item.strip() for item in ids_value
@@ -1734,7 +1931,7 @@ def _takeback_targets(
     targets = []
     for raw_id in ids_value:
         item_id = raw_id.strip()
-        matches: list[tuple[str, object, Mapping[str, object]]] = []
+        matches: list[tuple[str, object, Mapping[str, object] | None]] = []
         for receipt in reversed(receipts):
             for item in _receipt_run_items(receipt):
                 if item.get("id") == item_id:
@@ -1742,6 +1939,8 @@ def _takeback_targets(
                     break
             if matches:
                 break
+        if not matches and item_id in private_records:
+            matches.append((item_id, private_records[item_id].get("sha256"), None))
         if not matches:
             raise _refusal(f'no kept item has the ID "{item_id}".', "study.take-back.unknown-item")
         targets.append(matches[0])
@@ -1783,18 +1982,53 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                 "study.take-back.wrong-entrance",
             )
     receipts = receipt_documents(root)
-    targets, target_is_takeback = _takeback_targets(root, req, receipts)
+    try:
+        private_records = {
+            str(record["id"]): record
+            for record in StudyStore(root).exercises(include_inactive=True)
+        }
+    except StudyStoreError as exc:
+        raise _refusal(
+            f"the private study folder could not be read: {exc}",
+            "study.take-back.private-unreadable",
+        ) from exc
+    targets, target_is_takeback = _takeback_targets(root, req, receipts, private_records)
     action = _takeback_action_name(req, target_is_takeback)
     repo = ctx.repo()
     writes: dict[Path, bytes | str] = {}
     changed: list[str] = []
     stay_list: list[dict[str, object]] = []
+    private_changes: list[tuple[str, str]] = []
     run_items: list[dict[str, str]] = []
     relation_registries: dict[Path, RelationRegistry] | None = None
     touched_relation_files: set[Path] = set()
     note_results: list[dict[str, object]] = []
 
     for item_id, fingerprint, source_receipt in targets:
+        if item_id in private_records:
+            record = private_records[item_id]
+            current = str(record.get("status") or "active")
+            if action == "restore":
+                if current == "active":
+                    stay_list.append({"id": item_id, "reason": "not taken back", "date": None})
+                    continue
+                new_status = "active"
+            elif action == "reject":
+                if current == "rejected":
+                    stay_list.append({"id": item_id, "reason": "rejected", "date": None})
+                    continue
+                new_status = "rejected"
+            else:
+                if current == "withdrawn":
+                    stay_list.append({"id": item_id, "reason": "not taken back", "date": None})
+                    continue
+                if current == "rejected":
+                    stay_list.append({"id": item_id, "reason": "rejected", "date": None})
+                    continue
+                new_status = "withdrawn"
+            private_changes.append((item_id, new_status))
+            changed.append(item_id)
+            continue
         if action == "restore":
             takers = [
                 receipt for receipt in receipts
@@ -1853,6 +2087,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                 run_items.append({"id": item_id, "sha256": _connection_fingerprint(restored)})
             continue
 
+        assert source_receipt is not None
         descriptor, stay = _item_state_for_save(
             root, repo, receipts, source_receipt, item_id, fingerprint,
         )
@@ -1901,8 +2136,21 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
     if relation_registries is not None:
         for path in touched_relation_files:
             writes[path] = _relation_write(path, relation_registries[path])
-    if not writes:
+    if not writes and not private_changes:
         raise _refusal("nothing to take back: every item stays.", "study.take-back.nothing")
+    checking = ctx.invocation == "check"
+    private_applied = False
+    if private_changes and not checking and request is not None:
+        store = StudyStore(root)
+        for exercise_id, status in private_changes:
+            try:
+                store.set_exercise_status(exercise_id, status)
+            except (StudyStoreError, OSError) as exc:
+                raise _refusal(
+                    f"the private study folder could not be written: {exc}",
+                    "study.take-back.private-refused",
+                ) from exc
+        private_applied = True
     run_id_raw = req.get("run_id")
     if run_id_raw is None:
         run_id = f"run-{observations.today().strftime('%Y%m%d')}-{secrets.token_hex(4)}"
@@ -1912,7 +2160,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
         raise _refusal("run_id must look like run-YYYYMMDD-xxxxxxxx.", "study.take-back.bad-run-id")
     metadata["run"] = {"id": run_id, "items": run_items}
     metadata["created_ids"] = []
-    metadata["updated_ids"] = sorted(set(changed))
+    metadata["updated_ids"] = sorted({str(item["id"]) for item in run_items})
     try:
         expected_revisions = parse_expected_revisions(
             cast(Sequence[str] | None, req.get("expected_revision"))
@@ -1926,23 +2174,28 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
         artifact_ids.append("study:take-back")
     if touched_relation_files:
         artifact_ids.append(RELATION_ARTIFACT)
-    return Result(
-        {
-            "ok": True,
-            "run_id": run_id,
-            "action": action,
-            "changed_ids": sorted(set(changed)),
-            "stays": stay_list,
-            "notes": note_results,
-        },
-        proposal=TransactionProposal(
-            capability="study.take-back",
-            writes=writes,
-            artifact_ids=artifact_ids,
-            expected_revisions=expected_revisions,
-            metadata=metadata,
-        ),
-    )
+    payload: dict[str, object] = {
+        "ok": True,
+        "run_id": run_id,
+        "action": action,
+        "changed_ids": sorted(set(changed)),
+        "stays": stay_list,
+        "notes": note_results,
+        "private_only": bool(private_changes) and not writes,
+    }
+    if checking or writes or request is None or not private_applied:
+        return Result(
+            payload,
+            proposal=TransactionProposal(
+                capability="study.take-back",
+                writes=writes,
+                artifact_ids=artifact_ids,
+                expected_revisions=expected_revisions,
+                metadata=metadata,
+            ),
+            private_writes=bool(private_applied),
+        )
+    return Result(payload, private_writes=True)
 
 
 _KEPT_PARAGRAPH = (
@@ -1957,6 +2210,22 @@ _KEPT_PARAGRAPH = (
 
 
 def kept_label(repo: Repo, item_id: str) -> dict[str, object]:
+    if item_id.startswith("exercise-"):
+        try:
+            record = StudyStore(repo.root).exercise(item_id)
+        except StudyStoreError:
+            record = None
+        if record is not None:
+            about = str(record.get("about") or "")
+            topic_label = names(repo.concepts[about])[0] if about in repo.concepts else about
+            return {
+                "id": item_id,
+                "type": "exercise",
+                "title": exercise_title(
+                    record.get("number"), str(record.get("task") or ""),
+                ),
+                "topic": topic_label,
+            }
     if item_id.startswith("note-"):
         note = repo.notes.get(item_id)
         if note is not None:

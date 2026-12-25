@@ -977,13 +977,14 @@ commands:
     - knowledge/notes/**
     - knowledge/concept-relations.yaml
     - knowledge/concept-relations/**
+    - ../reading-memory/study/exercises/**
     invariants:
     - only the study-chat door or a normal approval may call it
     - 1 to 8 items; one wrong item, and nothing is kept
     - every explanation and connection rests on checked pages of the named material; quotes compare by letters and digits
     - explanations are synthesis notes in the FILING 2.1 form; exercises are exercise-bank notes in the FILING 2.2 form; connections cite one verified quote
-    - public exercises need origin aram or agent; official, other or unknown origins refuse until step 4
-    - one transaction and one receipt carrying the run id, item fingerprints and created ids
+    - public exercises need origin aram or agent; official, other or unknown origins are kept only in the private study folder on this Mac
+    - one transaction and one receipt carrying the run id, item fingerprints and created ids; private exercises enter no receipt and a private-only save has no Core receipt
   study.take-back:
     handler: study_take_back
     cli_command: study-take-back
@@ -992,10 +993,12 @@ commands:
     - knowledge/notes/**
     - knowledge/concept-relations.yaml
     - knowledge/concept-relations/**
+    - ../reading-memory/study/exercises/**
     invariants:
     - only the study-chat door or a normal approval may call it; a run or single IDs are required, never a listing
     - an item is untouched only when no later receipt changed it, its fingerprint still matches the run, and none of its tasks is recorded as solved
     - untouched notes become deprecated; untouched connections become retracted; rejected notes also become user-reviewed and rejected connections vetoed with reason rejected by Aram
+    - private exercises become withdrawn, or rejected which blocks the same place and number or the same text; their task and solution are never rewritten
     - changed, pinned, user-authored, guessed or solved items stay exactly as they are; bringing back restores the state before
     - one transaction and one receipt carrying its own run id and updated ids; taking back is a save of its own and can itself be taken back
   note.create:

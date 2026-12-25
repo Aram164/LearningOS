@@ -255,6 +255,7 @@ GROUPS: dict[str, list[str]] = {
         "test_reviewed_gateway_enforcement.py",
         "test_seal_guards_auto.py",
         "test_study_broker.py",
+        "test_study_private_exercises.py",
         "test_study_save.py",
         "test_study_store.py",
         "test_study_take_back.py",

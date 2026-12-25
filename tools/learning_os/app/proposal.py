@@ -193,3 +193,7 @@ class Result:
     human_view: dict[str, object] | Presentation | None = None  # SPEC (bu) 1: render-only data for the human renderer; --json ignores it
     gesture: GatewayRequestContext | None = None  # SPEC (br) R7: a terminal direct-user-gesture write; the pipeline commits inside this context
     text_view: dict[str, object] | None = None  # Render-only view for Operation.text (--text / LOS_REPLY=text); --json ignores it
+    # A command whose whole effect lives in the private study folder beside Core:
+    # its journal is the record, so it returns no canonical transaction proposal.
+    # Still requires the GatewayEnvelopeV2 context; direct CLI writes stay refused.
+    private_writes: bool = False

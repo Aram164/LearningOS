@@ -91,6 +91,7 @@ from learning_os.domain.failures import (
     WriteRefused,
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
+from learning_os.domain.practice import exercise_title
 from learning_os.domain.snapshot import Program, Repo, Workspace
 from learning_os.domain.topic_names import KIND as RELATION_KINDS
 from learning_os.domain.topic_names import find as find_topic
@@ -1338,9 +1339,15 @@ def _render_study_preview(
             elif kind == "exercise":
                 row = exercises[ex_i] if ex_i < len(exercises) else {}
                 ex_i += 1
-                lines.append(
-                    f"- Exercise: {row.get('title') or item.get('about', '')} → {row.get('id', '')}"
-                )
+                title = row.get("title") or item.get("about", "")
+                if row.get("private") or item.get("origin") not in ("aram", "agent"):
+                    lines.append(
+                        f"- Private exercise: {title} · solution unchecked → {row.get('id', '')}"
+                    )
+                else:
+                    lines.append(
+                        f"- Exercise: {title} → {row.get('id', '')}"
+                    )
             else:
                 row = connections[conn_i] if conn_i < len(connections) else {}
                 conn_i += 1
@@ -1817,7 +1824,7 @@ def _split_study_save_proposed(proposed: object) -> list[object]:
             **proposed,
             "payload_json": json.dumps({**base, "items": group}, ensure_ascii=False),
         }
-        for group in (public, private)
+        for group in (private, public)
     ]
 
 
@@ -1894,10 +1901,13 @@ def _takeback_action(root: Path, proposal: Proposal) -> str:
 
 def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]:
     receipt = _load_committed_receipt(root, proposal)
-    if receipt is None:
+    summary = proposal.receipt if isinstance(proposal.receipt, Mapping) else {}
+    domain_raw = summary.get("domain_result")
+    domain = domain_raw if isinstance(domain_raw, Mapping) else None
+    if receipt is None and domain is None:
         return []
     repo = load_repo(root)
-    meta_raw = receipt.get("metadata")
+    meta_raw = receipt.get("metadata") if receipt is not None else {}
     meta = cast("Mapping[str, object]", meta_raw) if isinstance(meta_raw, Mapping) else {}
     run_raw = meta.get("run")
     run = cast("Mapping[str, object]", run_raw) if isinstance(run_raw, Mapping) else {}
@@ -1908,10 +1918,25 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
     ] if isinstance(items_raw, list) else []
     if proposal.capability == "study.save":
         lines: list[str] = []
+        raw_notes = domain.get("notes") if domain is not None else []
+        private_rows = [
+            cast("Mapping[str, object]", row) for row in raw_notes
+            if isinstance(row, Mapping) and row.get("private")
+        ] if isinstance(raw_notes, list) else []
+        private_index = 0
         for index, item in enumerate(_study_items(proposal.payload)):
             run_item = run_items[index] if index < len(run_items) else {}
             item_id = str(run_item.get("id") or "")
             kind = str(item.get("type") or "")
+            if kind == "exercise" and item.get("origin") not in ("aram", "agent"):
+                row = private_rows[private_index] if private_index < len(private_rows) else {}
+                private_index += 1
+                title = str(
+                    row.get("title")
+                    or exercise_title(item.get("number"), str(item.get("task") or ""))
+                )
+                lines.append(render_line(lang, "saved-private", title=title))
+                continue
             if kind == "explanation":
                 note = repo.notes.get(item_id)
                 concepts = note.meta.get("concepts") if note is not None else None
@@ -1956,12 +1981,19 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
                 )
                 lines.append(render_line(lang, "saved-task", title=title, topics=topics))
         return lines
-    action = _takeback_action(root, proposal)
-    raw_changed = meta.get("updated_ids")
-    changed_ids = (
-        [str(item) for item in raw_changed] if isinstance(raw_changed, list)
-        else [str(row.get("id") or "") for row in run_items]
+    action = (
+        str(domain.get("action"))
+        if domain is not None and domain.get("action")
+        else _takeback_action(root, proposal)
     )
+    if domain is not None and isinstance(domain.get("changed_ids"), list):
+        changed_ids = [str(item) for item in cast(list[object], domain["changed_ids"])]
+    else:
+        raw_changed = meta.get("updated_ids")
+        changed_ids = (
+            [str(item) for item in raw_changed] if isinstance(raw_changed, list)
+            else [str(row.get("id") or "") for row in run_items]
+        )
     titles = [
         str(_kept_label(root, repo, item_id).get("title") or item_id)
         for item_id in changed_ids if item_id
@@ -1992,7 +2024,12 @@ def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
                     f"{_topic_label(repo, item.get('to'))}"
                 )
             elif kind == "exercise":
-                titles.append(str(item.get("about") or "exercise"))
+                if item.get("origin") not in ("aram", "agent"):
+                    titles.append(exercise_title(
+                        item.get("number"), str(item.get("task") or ""),
+                    ))
+                else:
+                    titles.append(str(item.get("about") or "exercise"))
         return ", ".join(titles) or "study item"
     receipt = _load_committed_receipt(root, proposal)
     titles = []
@@ -2406,7 +2443,33 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         return
     receipt = matching_receipt(root, result, proposal.request_id, proposal.key)
     if code == 0 and receipt is not None:
-        proposal.receipt = receipt
+        domain_result = result.get("result")
+        proposal.receipt = (
+            {**receipt, "domain_result": domain_result}
+            if proposal.capability in _STUDY_CAPABILITIES
+            and isinstance(domain_result, dict)
+            else receipt
+        )
+        proposal.error = None
+        proposal.save(state_dir, "committed")
+        return
+    if (
+        code == 0
+        and proposal.capability in _STUDY_CAPABILITIES
+        and result.get("ok") is True
+        and result.get("request_id") == proposal.request_id
+        and result.get("idempotency_key") == proposal.key
+        and result.get("capability") == proposal.capability
+        and result.get("transaction_id") is None
+        and result.get("receipt_path") is None
+        and isinstance(result.get("result"), dict)
+        and result["result"].get("ok") is True
+        and result["result"].get("private_only") is True
+    ):
+        proposal.receipt = {
+            "private_only": True,
+            "domain_result": result["result"],
+        }
         proposal.error = None
         proposal.save(state_dir, "committed")
         return
@@ -2465,6 +2528,8 @@ def receipt_label(proposal: Proposal) -> str:
     receipt = proposal.receipt or {}
     if "transaction_id" in receipt:
         return f"receipt {receipt['transaction_id']}"
+    if receipt.get("private_only") and proposal.capability in _STUDY_CAPABILITIES:
+        return "private study folder"
     if proposal.capability == "research.capture":
         results = receipt.get("results")
         if isinstance(results, list) and results:
