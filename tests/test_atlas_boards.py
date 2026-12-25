@@ -1993,3 +1993,39 @@ def test_track3ii_7_topic_first_templates_are_deterministic(mini_repo):
         assert all(e["fromNode"] in node_ids and e["toNode"] in node_ids for e in canvas["edges"])
 
 
+
+
+def _course_board(mini_repo, areas: list[str]) -> dict:
+    """The map of a course whose concepts have these main areas, one concept each."""
+    repo = _seed_topic_first_vocab(load_repo(mini_repo))
+    ids = [f"concept-boxed-{at:02d}" for at in range(len(areas))]
+    for cid, area in zip(ids, areas, strict=True):
+        repo.concepts[cid] = {"id": cid, "label": cid, **({"topics": [area, "topic-python-craft"]} if area else {})}
+    repo.relations = [{"from": ids[1], "type": "requires", "to": ids[0], "status": "active"}]
+    indexes = {"module_to_concepts": {"module-demo": ids}, "unit_to_concepts": {}}
+    return json.loads(build_atlas_boards(repo, indexes)[1]["generated/atlas/templates/module/module-demo.canvas"])
+
+
+def test_a_course_map_has_one_box_for_each_main_area(mini_repo):
+    """Two courses' worth of topics in one heap shows nothing."""
+    areas = ["topic-probability"] * 5 + ["topic-deep-learning"] * 4 + ["topic-python-craft"] * 2 + [""]
+    canvas = _course_board(mini_repo, areas)
+    boxes = {n["label"]: n for n in canvas["nodes"] if n["id"].startswith("los-group-area-")}
+    cards = [n for n in canvas["nodes"] if n["id"].startswith("los-concept-concept-boxed-")]
+    inside = {
+        label: [n["id"] for n in cards if box["x"] <= n["x"] and n["x"] + n["width"] <= box["x"] + box["width"]
+                and box["y"] <= n["y"] and n["y"] + n["height"] <= box["y"] + box["height"]]
+        for label, box in boxes.items()
+    }
+    assert {label: len(found) for label, found in inside.items()} == {
+        "Probability": 5, "Deep Learning": 4, "Used here, belongs elsewhere": 3}
+    _assert_no_overlap(canvas["nodes"])
+    # What must be known first still stands further left inside its box.
+    at = {n["id"]: n["x"] for n in cards}
+    assert at["los-concept-concept-boxed-00"] < at["los-concept-concept-boxed-01"]
+
+
+def test_a_course_without_large_areas_keeps_its_picture(mini_repo):
+    canvas = _course_board(mini_repo, ["topic-probability", "topic-probability", "topic-deep-learning", ""])
+    assert not [n for n in canvas["nodes"] if n["id"].startswith("los-group-area-")]
+    assert {n["x"] for n in canvas["nodes"] if n["id"].startswith("los-concept-concept-boxed-")} == {0, 520}

@@ -8,6 +8,7 @@ owns working copies there (P3).
   concept and active relation, initially grouped by layout-only domain boxes.
 - ``domain`` (`domain/<id>.canvas`) provides overlapping per-domain lenses
   with bounded 1-hop cross-scope neighbours.
+- ``module`` boards put the concepts of each main area into one box.
 - ``semester`` and ``module`` boards include active scoped concepts, bounded
   1-hop external neighbours (`los-external-`), overflow links, and in-scope
   units' lecture knowledge maps (``unit.yaml`` ``knowledge_map``).
@@ -22,7 +23,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypedDict, cast
 from urllib.parse import urlencode
@@ -61,6 +62,8 @@ MAX_CARD_RELATIONS = 8
 MAX_CARD_TEXT_BYTES = 2048
 MAX_LAYER_ROWS = 8
 GLOBAL_GROUP_COLS = 2
+#: A main area gets its own box on a course map from this many topics of the course on.
+MIN_AREA_TOPICS = 3
 EXTERNAL_NEIGHBOR_SCOPES = frozenset({"semester", "module", "domain"})
 
 TEMPLATE_PREFIX = "generated/atlas/templates"
@@ -531,6 +534,55 @@ def _wrapped_layer_columns(
     return cols
 
 
+def _boxed_cards(
+    boxes: Sequence[tuple[str, str, Sequence[str]]], depths: Mapping[str, int],
+    text: Callable[[str], str], left: int,
+) -> tuple[list[dict[str, object]], int]:
+    """Concept cards in labelled boxes (id, label, concepts), and how far right they reach."""
+    nodes: list[dict[str, object]] = []
+    cur_x, cur_y, row_max_h, right = left, 0, 0, left
+    for place, (box_id, label, cids) in enumerate(boxes, 1):
+        cols = _wrapped_layer_columns(cids, depths)
+        g_w = len(cols) * STEP_X - (STEP_X - CARD_W) + 2 * GROUP_PAD
+        g_h = max(len(col) for col in cols) * STEP_Y - (STEP_Y - CARD_H) + 2 * GROUP_PAD
+        nodes.append({
+            "id": f"los-group-{box_id}", "type": "group", "label": label,
+            "x": cur_x, "y": cur_y, "width": g_w, "height": g_h,
+        })
+        for col_idx, col_cids in enumerate(cols):
+            for row_idx, cid in enumerate(col_cids):
+                nodes.append({
+                    "id": f"los-concept-{cid}", "type": "text", "text": text(cid),
+                    "x": cur_x + GROUP_PAD + col_idx * STEP_X,
+                    "y": cur_y + GROUP_PAD + row_idx * STEP_Y,
+                    "width": CARD_W, "height": CARD_H,
+                })
+        right = max(right, cur_x + g_w)
+        row_max_h = max(row_max_h, g_h)
+        if place % GLOBAL_GROUP_COLS:
+            cur_x += g_w + GROUP_GAP
+        else:
+            cur_x, cur_y, row_max_h = left, cur_y + row_max_h + GROUP_GAP, 0
+    return nodes, right
+
+
+def _area_boxes(repo: Repo, cids: Sequence[str]) -> list[tuple[str, str, Sequence[str]]]:
+    """A course's concepts by main area, the largest first; empty when no area is large enough."""
+    by_area: dict[str, list[str]] = {}
+    for cid in cids:
+        by_area.setdefault(next(iter(concept_topics_of(repo.concepts[cid])), ""), []).append(cid)
+    large = {area: found for area, found in by_area.items()
+             if area in repo.topics and len(found) >= MIN_AREA_TOPICS}
+    if not large:
+        return []
+    boxes: list[tuple[str, str, Sequence[str]]] = [
+        (f"area-{area}", str(repo.topics[area].get("title") or area), found)
+        for area, found in sorted(large.items(), key=lambda item: (-len(item[1]), item[0]))
+    ]
+    rest = [cid for area, found in by_area.items() if area not in large for cid in found]
+    return [*boxes, ("area-other", "Used here, belongs elsewhere", rest)] if rest else boxes
+
+
 def _build_board_template_with_count(
     repo: Repo, scope: BoardScope, child_scopes: list[BoardScope],
     practice_counts: Counter[str], *, ctx: _BoardIndexContext | None = None,
@@ -549,7 +601,12 @@ def _build_board_template_with_count(
         if rel["to"] != rel["from"]:
             board_rels_by_cid.setdefault(rel["to"], []).append(rel)
 
+    def card_text(cid: str) -> str:
+        return _concept_card_text(
+            repo, cid, board_rels_by_cid.get(cid, ()), practice_counts[cid], ctx.rel_evidence)
+
     depths = concept_depths(relations, concepts_set)
+    areas = _area_boxes(repo, concepts) if scope["kind"] == "module" else []
     nodes: list[dict[str, object]] = []
     max_concept_col = 0
 
@@ -571,44 +628,19 @@ def _build_board_template_with_count(
             domain_order.append("ungrouped")
 
         domain_start_x = STEP_X if child_scopes else 0
-        cur_x, cur_y, row_max_h, col_in_row = domain_start_x, 0, 0, 0
-        max_right_x = domain_start_x
-        for dom in domain_order:
-            cols = _wrapped_layer_columns(by_domain[dom], depths)
-            g_w = len(cols) * STEP_X - (STEP_X - CARD_W) + 2 * GROUP_PAD
-            g_h = max(len(col) for col in cols) * STEP_Y - (STEP_Y - CARD_H) + 2 * GROUP_PAD
-            nodes.append({
-                "id": f"los-group-domain-{dom}", "type": "group",
-                "label": _domain_title(dom),
-                "x": cur_x, "y": cur_y, "width": g_w, "height": g_h,
-            })
-            for col_idx, col_cids in enumerate(cols):
-                for row_idx, cid in enumerate(col_cids):
-                    nodes.append({
-                        "id": f"los-concept-{cid}", "type": "text",
-                        "text": _concept_card_text(
-                            repo, cid, board_rels_by_cid.get(cid, ()),
-                            practice_counts[cid], ctx.rel_evidence),
-                        "x": cur_x + GROUP_PAD + col_idx * STEP_X,
-                        "y": cur_y + GROUP_PAD + row_idx * STEP_Y,
-                        "width": CARD_W, "height": CARD_H,
-                    })
-            max_right_x = max(max_right_x, cur_x + g_w)
-            row_max_h = max(row_max_h, g_h)
-            col_in_row += 1
-            if col_in_row >= GLOBAL_GROUP_COLS:
-                cur_x = domain_start_x
-                cur_y += row_max_h + GROUP_GAP
-                row_max_h = 0
-                col_in_row = 0
-            else:
-                cur_x += g_w + GROUP_GAP
+        boxed, max_right_x = _boxed_cards(
+            [(f"domain-{dom}", _domain_title(dom), by_domain[dom]) for dom in domain_order],
+            depths, card_text, domain_start_x)
+        nodes += boxed
         if not concepts:
             nodes.append({
                 "id": "los-group-empty", "type": "text", "text": "No scoped concepts are recorded.",
                 "x": domain_start_x, "y": 0, "width": CARD_W, "height": CARD_H,
             })
             max_right_x = max(max_right_x, domain_start_x + CARD_W)
+        evidence_x = max_right_x + STEP_X - CARD_W
+    elif areas:
+        nodes, max_right_x = _boxed_cards(areas, depths, card_text, 0)
         evidence_x = max_right_x + STEP_X - CARD_W
     else:
         if scope["kind"] == "domain" and len(concepts) > MAX_LAYER_ROWS:
@@ -618,9 +650,7 @@ def _build_board_template_with_count(
                 for row_idx, cid in enumerate(col_cids):
                     nodes.append({
                         "id": f"los-concept-{cid}", "type": "text",
-                        "text": _concept_card_text(
-                            repo, cid, board_rels_by_cid.get(cid, ()),
-                            practice_counts[cid], ctx.rel_evidence),
+                        "text": card_text(cid),
                         "x": col_idx * STEP_X, "y": row_idx * STEP_Y,
                         "width": CARD_W, "height": CARD_H,
                     })
@@ -633,9 +663,7 @@ def _build_board_template_with_count(
                 for i, cid in enumerate(sorted(by_layer[layer])):
                     nodes.append({
                         "id": f"los-concept-{cid}", "type": "text",
-                        "text": _concept_card_text(
-                            repo, cid, board_rels_by_cid.get(cid, ()),
-                            practice_counts[cid], ctx.rel_evidence),
+                        "text": card_text(cid),
                         "x": layer * STEP_X, "y": i * STEP_Y,
                         "width": CARD_W, "height": CARD_H,
                     })
