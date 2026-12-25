@@ -116,6 +116,14 @@ approvals:
     change: changed
     plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"
     pre_approved_by: "Aram 2026-12-24: Carry out step 1 from the first package that is not logged as finished"
+  - key: cli.material-span
+    change: changed
+    plan_ref: "outputs/2026-12-25-learningos-next/results-materials/PLAN.md"
+    pre_approved_by: "Aram 2026-12-25: 'Yes, allow it', asked: May the agent look at a page of your materials as a picture?"
+  - key: request_schemas.material.span.schema.json
+    change: changed
+    plan_ref: "outputs/2026-12-25-learningos-next/results-materials/PLAN.md"
+    pre_approved_by: "Aram 2026-12-25: 'Yes, allow it', asked: May the agent look at a page of your materials as a picture?"
   - key: cli.resume
     change: changed
     plan_ref: "outputs/2026-12-23-learningos-final-plan/steps/STEP-1.md"

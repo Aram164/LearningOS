@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -2011,3 +2012,60 @@ def test_real_repo_readable_material_span_handles_and_refusals() -> None:
         "No file begins with ffffffffffff. The handles stand in the replies "
         "of `material-search` and `inspect`."
     )
+
+
+@pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="needs Poppler's pdftoppm")
+def test_page_picture_is_one_data_uri_of_one_page(mini_repo: Path) -> None:
+    """A chat's command tool turns exactly this output into a picture; nothing may stand beside it."""
+    import base64
+
+    add_curriculum(mini_repo)
+    pdf = mini_repo.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    write_minimal_pdf(pdf, ["First page", "Second page"])
+
+    def picture(pages: str, *extra: str):
+        return run_los(mini_repo, "material-span", "--material", "source-demo-book/lecture-01.pdf",
+                       "--pages", pages, "--extract", "--picture", *extra)
+
+    first, second = picture("pdf p. 1", "--text"), picture("pdf p. 2", "--text")
+    for reply in (first, second):
+        assert reply.returncode == 0 and reply.stderr == ""
+        uri = reply.stdout.strip()
+        assert uri.startswith("data:image/jpeg;base64,") and "\n" not in uri
+        assert base64.b64decode(uri.split(",", 1)[1], validate=True).startswith(b"\xff\xd8")
+    assert first.stdout != second.stdout
+    for refused in (picture("pdf pp. 1-2", "--text"), picture("pdf p. 1")):
+        assert refused.returncode == 2 and "FILE:PAGE --picture" in refused.stderr
+    missing = picture("pdf p. 9", "--text")
+    assert missing.returncode == 3 and "cannot be drawn" in missing.stderr
+
+
+def test_a_page_picture_waits_for_a_save_without_a_word(mini_repo: Path) -> None:
+    """A line beside the data URI reaches the chat as 170 KB of letters instead of a picture."""
+    import threading
+
+    from test_operator_lock import _hold_in_background
+
+    add_curriculum(mini_repo)
+    pdf = mini_repo.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
+    write_minimal_pdf(pdf, ["First page"])
+    release, worker = _hold_in_background(mini_repo)
+    threading.Timer(3, release.set).start()
+    reply = run_los(mini_repo, "material-span", "--material", "source-demo-book/lecture-01.pdf",
+                    "--pages", "pdf p. 1", "--extract", "--picture", "--text")
+    worker.join(timeout=60)
+    assert reply.returncode == 0 and reply.stderr == ""
+    assert reply.stdout.startswith("data:image/jpeg;base64,")
+
+
+def test_a_page_without_text_offers_its_picture() -> None:
+    from learning_os.app.study_replies import material_span_text
+
+    span = {"title": "Rudin", "format": "pdf", "file_sha256": "sha256:" + "b" * 64,
+            "pages": [49], "page_total": 351, "pages_delivered": [], "excerpt": ""}
+    see = f"`material-span {'b' * 12}:49 --picture --text`"
+    nothing = material_span_text({"reply": "text", "route": None, "spans": [span]})
+    assert see in nothing
+    thin = material_span_text({"reply": "text", "route": None, "spans": [
+        {**span, "pages_delivered": [49], "excerpt": "--- PDF p.49 ---\nx"}]})
+    assert "a picture or a scan" in thin and see in thin and "cannot read it" not in thin

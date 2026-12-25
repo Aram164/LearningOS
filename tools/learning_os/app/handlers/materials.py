@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as _dt
 import hashlib
 import json
@@ -62,7 +63,11 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, normalize_
 from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.material_analysis import observe_local_material
-from learning_os.store.materials.evidence_verify import pdf_layout_pages, pdf_layout_renderings
+from learning_os.store.materials.evidence_verify import (
+    pdf_layout_pages,
+    pdf_layout_renderings,
+    pdf_page_picture,
+)
 from learning_os.store.materials.handles import MaterialResolver
 from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
@@ -1005,6 +1010,8 @@ def _material_form_span(
     digest = "sha256:" + hashlib.sha256(content).hexdigest()
     if pinned is not None and digest != pinned:
         _refuse_changed(ctx, f"--material {relative}", pinned, digest)
+    if req.get("picture"):
+        return _page_picture(ctx, snapshot, relative, content, parsed, is_text=is_text)
     bindings = _material_route_bindings(repo, physical)
     sources = {row["source_id"] for row in bindings if row.get("source_id")}
     source_id = next(iter(sources)) if len(sources) == 1 else None
@@ -1094,6 +1101,30 @@ def _material_form_span(
     }
     _snapshot(root, snapshot)
     return _span_result(payload, snapshot, compact=bool(req.get("compact")))
+
+
+def _page_picture(
+    ctx, snapshot: str, relative: str, content: bytes, ranges: list[tuple[int, int]],
+    *, is_text: bool,
+) -> Result:
+    """One page as a picture, where its text loses a formula, a figure or a scan.
+
+    The reply is a data URI and nothing else: a chat's command tool then hands
+    the model the picture instead of its bytes. It delivers no text, so nothing
+    in it counts as a quotable page.
+    """
+    if not is_text or len(ranges) != 1 or ranges[0][0] != ranges[0][1]:
+        raise _form_refusal(
+            ctx, "--picture shows one page to a reader: use it as FILE:PAGE --picture, without --json")
+    page = ranges[0][0]
+    drawn = pdf_page_picture(content, page)
+    if drawn is None:
+        raise WriteRefused(
+            f"{Path(relative).name}, page {page} cannot be drawn here. Give him the link.",
+            site=f"{ctx.operation}.picture-unavailable", exit_code=3)
+    _snapshot(ctx.root, snapshot)
+    uri = "data:image/jpeg;base64," + base64.b64encode(drawn).decode("ascii")
+    return Result(text_reply_payload(snapshot), text_view={"picture": uri})
 
 
 _ALLOW_CACHED_FALLBACK: ContextVar[bool] = ContextVar("_allow_cached_fallback", default=True)
@@ -1320,6 +1351,9 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
             raise _form_refusal(
                 ctx, 'material-span needs UNIT ROUTE, or --material RELPATH '
                      '--pages "pdf p. N" --extract')
+        if req.get("picture"):
+            raise _form_refusal(
+                ctx, "--picture shows one page: use it as FILE:PAGE --picture")
         if req.get("layout"):
             raise _form_refusal(
                 ctx, "--layout reads one pinned PDF: use it with --material RELPATH "

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 
-from learning_os.app.lock import LOS_LOCK_TIMEOUT_ENV
+from learning_os.app.lock import LOS_LOCK_TIMEOUT_ENV, silent_wait
 from learning_os.app.outcomes import classify, resolve
 
 
@@ -46,7 +47,8 @@ def run(args) -> int:
     if args.lock_timeout is not None:
         os.environ[LOS_LOCK_TIMEOUT_ENV] = str(args.lock_timeout)
     try:
-        return args.func(args)
+        with silent_wait() if getattr(args, "picture", False) else contextlib.nullcontext():
+            return args.func(args)
     except Exception as exc:
         row = classify(exc, "cli")
         if row is None:

@@ -600,6 +600,14 @@ def test_typed_read_endpoint_operations_and_guards(tmp_path: Path, monkeypatch: 
         "--offset", "10", "--expected-observations", "a" * 16, "--lecture", "unit-demo",
         "--", "evidence",
     ]
+    endpoint.read({"operation": "material-span", "argument": "dd5a0e82dbcd:229", "picture": True})
+    assert invocations[-1] == [
+        "material-span", "--text", "dd5a0e82dbcd:229", "--file-sha256", "sha256:" + "1" * 64,
+        "--picture",
+    ]
+    for wrong in ({"operation": "inspect"}, {"operation": "material-span", "argument": "route-demo-1"}):
+        with pytest.raises(ReadRefusal, match="picture shows one page"):
+            endpoint.read({**wrong, "picture": True})
     with pytest.raises(ReadRefusal, match="expected_observations"):
         endpoint.read({"operation": "material-search", "argument": "evidence", "offset": 10})
     with pytest.raises(ReadRefusal, match="does not accept expected_observations"):

@@ -549,8 +549,10 @@ def _render_pdf_span_text(
     got = sorted({*delivered, *partial})
     want = _int_list(span.get("pages"))
     total = _as_int(span.get("page_total"))
+    see = f"material-span {sha_full[:12]}:{{page}} --picture"
     if not got:
-        return f"{title}: no readable page. The file has {total} pages."
+        look = f" See it: `{format_command(see.format(page=want[0]), ctx)}`" if want else ""
+        return f"{title}: no readable page. The file has {total} pages.{look}"
 
     range_suffix = f"-{got[-1]}" if len(got) > 1 else ""
     lines = [
@@ -572,7 +574,7 @@ def _render_pdf_span_text(
     if thin:
         lines.append(
             f"Almost no text on {_page_label(thin)}: a picture or a scan. "
-            "Give him the link and say that you cannot read it."
+            f"See it: `{format_command(see.format(page=thin[0]), ctx)}`"
         )
     unreadable = _int_list(span.get("pages_unreadable"))
     if unreadable:
@@ -595,12 +597,18 @@ def _render_pdf_span_text(
             f"`{format_command(f'material-span {sha_full[:12]}:{page}', ctx)}`"
             for page in near
         )
-        lines.append("Next: the page before or after, " + near_cmds)
+        look = format_command(see.format(page=got[0]), ctx)
+        lines.append(
+            f"Next: the page before or after, {near_cmds}. "
+            f"A formula, table or figure the text lost: `{look}`"
+        )
     return "\n".join(lines)
 
 
 def material_span_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``material.span`` for handles and route IDs."""
+    if isinstance(view.get("picture"), str):
+        return str(view["picture"])
     spans = _mapping_list(view.get("spans"))
     route_raw = view.get("route")
     route = route_raw if isinstance(route_raw, Mapping) else None

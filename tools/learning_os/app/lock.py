@@ -58,6 +58,21 @@ def scoped_lock_timeout(seconds: float | None):
     finally:
         _SCOPED_LOCK_TIMEOUT.reset(token)
 
+_SILENT_WAIT: contextvars.ContextVar[bool] = (
+    contextvars.ContextVar("learningos_silent_lock_wait", default=False)
+)
+
+
+@contextlib.contextmanager
+def silent_wait():
+    """Wait for the lock without saying so: a page picture must be all the command prints."""
+    token = _SILENT_WAIT.set(True)
+    try:
+        yield
+    finally:
+        _SILENT_WAIT.reset(token)
+
+
 #: Cancellable read workers set this so they defer canonical recovery (D09):
 #: they must report recovery-required instead of reconciling transactions.
 LOS_DEFER_RECOVERY_ENV = "LOS_WORKER_DEFER_RECOVERY"
@@ -159,7 +174,8 @@ def _acquire_flock(handle, *, exclusive: bool, lock_path: Path,
         pass
     holder = _read_holder(lock_path)
     detail = f" {holder}" if holder else ""
-    print(f"los: waiting for the operator lock{detail}", file=sys.stderr)
+    if not _SILENT_WAIT.get():
+        print(f"los: waiting for the operator lock{detail}", file=sys.stderr)
     if timeout is None:
         fcntl.flock(handle.fileno(), flag)
         return

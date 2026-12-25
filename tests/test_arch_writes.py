@@ -1019,6 +1019,11 @@ def _is_readonly_other_subprocess(
     if rel == "tools/learning_os/store/materials/evidence_verify.py" \
             and strs == ["pdftotext", "-layout", "-", "-"]:
         return True
+    # One page of the same pinned bytes as a picture: stdin to stdout, no file named.
+    if rel == "tools/learning_os/store/materials/evidence_verify.py" \
+            and strs == ["pdftoppm", "-f", None, "-l", None, "-scale-to", None,
+                         "-jpeg", "-jpegopt", "quality=75", "-"]:
+        return True
     # The confinement launcher lists a runtime file's linked libraries; otool -L writes nothing.
     if rel == "tools/learning_os/adapters/research_confinement.py" \
             and len(strs) == 3 and strs[:2] == ["/usr/bin/otool", "-L"]:
@@ -4276,6 +4281,14 @@ def test_whole_pdf_layout_only_reads_stdin_and_writes_stdout():
     assert not _is_readonly_other_subprocess(
         "tools/other.py", [ast.Constant(arg) for arg in command], {},
     )
+
+
+def test_page_picture_names_no_output_file():
+    rel = "tools/learning_os/store/materials/evidence_verify.py"
+    draw = ["pdftoppm", "-f", "1", "-l", "1", "-scale-to", "9", "-jpeg", "-jpegopt", "quality=75", "-"]
+    shape = [ast.Name(id="value") if arg in {"1", "9"} else ast.Constant(arg) for arg in draw]
+    assert _is_readonly_other_subprocess(rel, shape, {})
+    assert not _is_readonly_other_subprocess(rel, [*shape[:-1], ast.Constant("page")], {})
 
 
 @pytest.mark.parametrize(("database", "writes"), [

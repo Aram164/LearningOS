@@ -624,10 +624,14 @@ def test_generated_parser_matches_baseline_structure():
     layout_action.update(option_strings=["--layout"], dest="layout",
                          help=span_schema["properties"]["layout"]["description"])
     material_actions.insert(extract_idx + 1, layout_action)
+    picture_action = copy.deepcopy(layout_action)
+    picture_action.update(option_strings=["--picture"], dest="picture",
+                          help=span_schema["properties"]["picture"]["description"])
+    material_actions.insert(extract_idx + 2, picture_action)
     compact_action = copy.deepcopy(material_actions[extract_idx])
     compact_action.update(option_strings=["--compact"], dest="compact",
                           help=span_schema["properties"]["compact"]["description"])
-    material_actions.insert(extract_idx + 2, compact_action)
+    material_actions.insert(extract_idx + 3, compact_action)
     # Step 1 (1.1): --text (reply) on inspect, material-span, resume; --lecture on inspect.
     inspect_schema = json.loads((REQUESTS_DIR / "inspect.schema.json").read_text(encoding="utf-8"))
     resume_schema = json.loads((REQUESTS_DIR / "resume.read.schema.json").read_text(encoding="utf-8"))
@@ -803,7 +807,7 @@ def test_corpus_parity():
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if argv and argv[0] == "material-span":
             if "namespace" in recorded:
-                recorded["namespace"].update(layout=False, compact=False, reply=None)
+                recorded["namespace"].update(layout=False, picture=False, compact=False, reply=None)
             elif "error" in recorded:
                 recorded = _normalize_error_usage(parser, copy.deepcopy(recorded), argv[0])
         if argv and argv[0] in ("inspect", "resume"):
@@ -866,7 +870,7 @@ def _normalize_claim_surface_observation(parser, argv, recorded):
     additions = {"goal": {"authorize": False, "audit_file": None},
                  "route-patch": {"claim_evidence": None},
                  "material-span": {"material": None, "file_sha256": None,
-                                   "layout": False, "compact": False, "reply": None},
+                                   "layout": False, "picture": False, "compact": False, "reply": None},
                  "inspect": {"reply": None, "lecture": None},
                  "resume": {"reply": None},
                  # Plan C: the hook-injected study scope.

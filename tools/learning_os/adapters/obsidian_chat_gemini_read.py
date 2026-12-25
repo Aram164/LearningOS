@@ -61,6 +61,7 @@ INPUT_SCHEMA: dict[str, object] = {
         "mode": {"type": "string", "enum": ["lexical", "hybrid"]},
         "pages": {"type": "string", "maxLength": 64},
         "layout": {"type": "boolean"},
+        "picture": {"type": "boolean"},
         "include": {"type": "string", "maxLength": 64},
         "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
         "expected_observations": {"type": "string", "maxLength": 64},
@@ -69,12 +70,15 @@ INPUT_SCHEMA: dict[str, object] = {
     "additionalProperties": False,
 }
 _ALLOWED_ARG_KEYS = frozenset({
-    "operation", "argument", "also", "mode", "pages", "layout", "include", "offset",
+    "operation", "argument", "also", "mode", "pages", "layout", "picture", "include", "offset",
     "expected_observations",
 })
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
 _MAX_REPLY = 65_536
+#: A page picture is 50 to 150 KB as a data URI.
+_MAX_PICTURE = 512 * 1024
+_PICTURE_PREFIX = "data:image/jpeg;base64,"
 _MAX_STDERR = 65_536
 _READ_TIMEOUT_S = 30.0
 _TERMINATE_GRACE_S = 1.0
@@ -277,7 +281,7 @@ class ReadEndpoint:
                     proc,
                     None,
                     timeout_s=self._timeout_s,
-                    max_stdout=_MAX_REPLY,
+                    max_stdout=_MAX_PICTURE if "--picture" in args else _MAX_REPLY,
                     max_stderr=_MAX_STDERR,
                 )
             except OutputLimitExceeded as exc:
@@ -340,6 +344,7 @@ class ReadEndpoint:
         mode = arguments.get("mode", "lexical")
         pages = arguments.get("pages")
         layout = arguments.get("layout", False)
+        picture = arguments.get("picture", False)
         include = arguments.get("include")
         offset = arguments.get("offset", 0)
         expected_observations = arguments.get("expected_observations")
@@ -365,6 +370,10 @@ class ReadEndpoint:
             raise ReadRefusal(f"{operation} does not accept also.")
         if type(layout) is not bool:
             raise ReadRefusal("layout must be a boolean.")
+        if type(picture) is not bool:
+            raise ReadRefusal("picture must be a boolean.")
+        if picture and (operation != "material-span" or layout or not _SPAN_HANDLE_RE.fullmatch(argument)):
+            raise ReadRefusal("picture shows one page: material-span with FILE:PAGE.")
         if type(offset) is not int or offset < 0 or offset > 500_000:
             raise ReadRefusal("offset must be an integer between 0 and 500000.")
         if pages is not None and (not isinstance(pages, str) or len(pages) > 64 or not _PAGES_RE.fullmatch(pages.strip())):
@@ -467,6 +476,8 @@ class ReadEndpoint:
                 cmd = ["material-span", "--text", argument, "--file-sha256", digest]
                 if layout:
                     cmd.append("--layout")
+                if picture:
+                    cmd.append("--picture")
                 return self._invoke(cmd, expect_json=False)
             if _ROUTE_ID_RE.fullmatch(argument):
                 cmd = ["material-span", "--text", argument]
@@ -579,7 +590,11 @@ class ReadEndpoint:
             text, is_error = str(exc), True
         except (OSError, ValueError):
             text, is_error = "The trusted read could not be completed.", True
-        return {"content": [{"type": "text", "text": text}], "isError": is_error}
+        content: dict[str, object] = {"type": "text", "text": text}
+        if not is_error and text.startswith(_PICTURE_PREFIX):
+            content = {"type": "image", "mimeType": "image/jpeg",
+                       "data": text.removeprefix(_PICTURE_PREFIX).strip()}
+        return {"content": [content], "isError": is_error}
 
 
 def serve(endpoint: ReadEndpoint, stdin: IO[bytes], stdout: IO[str]) -> None:

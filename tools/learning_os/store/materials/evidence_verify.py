@@ -414,6 +414,28 @@ def _pdftotext_range(
     return proc.stdout.decode("utf-8", errors="replace")
 
 
+#: Longest side of a page picture in pixels. Formulas stay readable, and one
+#: page costs a model about as much as 1,000 tokens of text.
+PICTURE_SIDE = 1000
+
+
+def pdf_page_picture(content: bytes, page: int) -> bytes | None:
+    """One physical page of pinned bytes as a JPEG; None when it cannot be drawn."""
+    try:
+        proc = subprocess.run(
+            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(PICTURE_SIDE),
+             "-jpeg", "-jpegopt", "quality=75", "-"],
+            input=content,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    drawn = proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8")
+    return proc.stdout if drawn else None
+
+
 def _extract_page_layout_fallback(content: bytes, page: int) -> str | None:
     """Optional single-page fallback for flattened evidence checks."""
     return _pdftotext_range(content, page, page)
