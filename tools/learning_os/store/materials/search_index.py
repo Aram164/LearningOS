@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -745,6 +746,9 @@ class SearchResult:
     # Internal to the request. Research context needs all registry owners of
     # each hit path, even when one exact-file owner supplies its bibliography.
     source_owners: dict[str, list[str]] = field(default_factory=dict)
+    # Internal: per hit how much of the question its page holds, and whether it
+    # holds all of it. Lets two phrasings of one question be ranked together.
+    matches: list[tuple[float, bool]] = field(default_factory=list)
     # Research-only projection. Never changes the material-search wire format.
     page_guide: list[PageGuide] = field(default_factory=list)
 
@@ -2361,6 +2365,8 @@ class _PageCandidate:
     rowid: int | None = None
     fts_expression: str | None = None
     dense: DensePage | None = None
+    #: The page holds the whole phrase or every word, not only some of them.
+    whole: bool = False
 
     @property
     def key(self) -> tuple[str, int]:
@@ -2401,10 +2407,13 @@ def _rank_lexical_pages(
 
     ranked: list[_PageCandidate] = []
     seen: set[tuple[str, int]] = set()
-    for _tier, expression in build_tiered_queries(clean_query, extra_names):
+    for tier, expression in build_tiered_queries(clean_query, extra_names):
         cur.execute(rank_sql, (expression, *filter_params, SCAN_PAGE_CAP + 1))
         for rowid, sha, page, score in cur.fetchall():
-            candidate = _PageCandidate(str(sha), int(page), float(score), int(rowid), expression)
+            candidate = _PageCandidate(
+                str(sha), int(page), float(score), int(rowid), expression,
+                whole=tier != "disjunction",
+            )
             if candidate.key in seen:
                 continue
             if len(ranked) == SCAN_PAGE_CAP:
@@ -2412,6 +2421,37 @@ def _rank_lexical_pages(
             seen.add(candidate.key)
             ranked.append(candidate)
     return ranked, False
+
+
+def _question_held(
+    cur: sqlite3.Cursor, clean_query: str, pages: Sequence[_PageCandidate], indexed: int
+) -> list[float]:
+    """How much of the question each page holds: the rarity of its words found there, summed.
+
+    Rarity is the inverse document frequency BM25 uses, over all *indexed* pages.
+    It makes pages comparable that two phrasings of one question found: "sampling
+    bias" held whole says more than one word of "verzerrte Stichprobe".
+    """
+    held = [0.0] * len(pages)
+    if not pages:
+        return held
+    rowids = [page.rowid for page in pages if page.rowid is not None]
+    marks = ", ".join("?" for _ in rowids)
+    for word in dict.fromkeys(content_words(normalize_query_terms(clean_query))):
+        term = f'"{sanitize_fts5_term(word)}"'
+        cur.execute("SELECT count(*) FROM material_fts WHERE material_fts MATCH ?;", (term,))
+        found = int(cur.fetchone()[0])
+        rarity = math.log(1 + (indexed - found + 0.5) / (found + 0.5))
+        cur.execute(
+            f"SELECT rowid FROM material_fts WHERE material_fts MATCH ? AND rowid IN ({marks});",
+            (term, *rowids),
+        )
+        on_page = {int(row[0]) for row in cur.fetchall()}
+        for position, page in enumerate(pages):
+            # A registered other name found whole stands for every word of the question.
+            if page.whole or page.rowid in on_page:
+                held[position] += rarity
+    return held
 
 
 def _normalized_channel(scores: dict[tuple[str, int], float]) -> dict[tuple[str, int], float]:
@@ -2532,7 +2572,7 @@ def _query_hits(
     fusion: Fusion,
     bibliography: Mapping[str, BibliographicIdentity] | None = None,
     page_guide: list[PageGuide] | None = None,
-) -> tuple[bool, bool, list[dict[str, object]], str]:
+) -> tuple[bool, bool, list[dict[str, object]], str, list[tuple[float, bool]]]:
     """Rank eligible pages, group by outline section, and page over groups.
 
     One scan of at most ``SCAN_PAGE_CAP`` candidate pages, whatever the
@@ -2540,7 +2580,8 @@ def _query_hits(
     is one document's section (or its explicit unsectioned group); it ranks at
     its best page, and the window is ``groups[offset : offset + limit]``.
 
-    Returns ``(has_more, scan_truncated, hits, grouping_digest)``. The grouping
+    Returns ``(has_more, scan_truncated, hits, grouping_digest, matches)``, the last
+    one naming for each hit how much of the question it holds. The grouping
     digest is the one part of the continuation state that can only be known
     after the scan: which sections own which candidate pages. Re-harvesting a
     document's outline changes that grouping without touching a single FTS row,
@@ -2603,7 +2644,11 @@ def _query_hits(
                 outline = load_outline(repo_root, sha)
                 outlines[sha] = outline
             index, reason = outline.locate(page_no)
-            group_key = (sha, -1 if index is None else index)
+            # A page outside every section stands for itself: one group for a
+            # whole document without bookmarks would hide all its pages but one.
+            # A page guide names the other pages of the group, so there it is one.
+            alone = -1 if page_guide is not None else -page_no
+            group_key = (sha, alone if index is None else index)
             if group_key not in groups:
                 groups[group_key] = []
                 located[group_key] = (index, reason)
@@ -2613,9 +2658,9 @@ def _query_hits(
         # so a re-harvest that keeps the index but moves a heading still
         # changes the binding) or by its unsectioned reason.
         grouping_rows: list[list[object]] = []
-        for (sha, _order), (index, reason) in located.items():
+        for (sha, order), (index, reason) in located.items():
             if index is None:
-                grouping_rows.append([sha, "unsectioned", reason or ""])
+                grouping_rows.append([sha, "unsectioned", reason or "", -order])
             else:
                 section = outlines[sha].sections[index]
                 grouping_rows.append([sha, "section", section.title,
@@ -2704,7 +2749,10 @@ def _query_hits(
                     rank=rank_idx, alternatives=alternatives,
                     omitted=len(members) - 1 - len(alternatives),
                 ))
-        return has_more, scan_truncated, hits, grouping_digest
+        leads = [groups[key][0] for key in ordered_keys[offset : offset + limit]]
+        held = _question_held(cur, clean_query, leads, int(reader.meta["pages_indexed"]))
+        matches = [(amount, lead.whole) for amount, lead in zip(held, leads, strict=True)]
+        return has_more, scan_truncated, hits, grouping_digest, matches
     except sqlite3.DatabaseError as exc:
         if budget_exceeded:
             raise WriteRefused(
@@ -2928,10 +2976,11 @@ def execute_search(
             has_more = False
             scan_truncated = False
             hits: list[dict[str, object]] = []
+            matches: list[tuple[float, bool]] = []
             grouping_digest = _observations_digest({"groups": []})
         else:
             try:
-                has_more, scan_truncated, hits, grouping_digest = _query_hits(
+                has_more, scan_truncated, hits, grouping_digest, matches = _query_hits(
                     reader=reader,
                     repo_root=repo_root,
                     clean_query=clean_query,
@@ -2974,6 +3023,7 @@ def execute_search(
             query=clean_query,
             has_more=has_more,
             hits=hits,
+            matches=matches,
             fingerprint=reader.meta["fingerprint"],
             freshness=freshness,
             coverage=coverage,

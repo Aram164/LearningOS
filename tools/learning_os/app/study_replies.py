@@ -486,7 +486,7 @@ def material_search_text(view: dict[str, object]) -> str:
     own_flag = (
         " Your slides first."
         if own_count
-        else (" Your slides do not contain these words." if lecture_id else "")
+        else (" No page of your slides holds all these words." if lecture_id else "")
     )
     lines = [
         f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "

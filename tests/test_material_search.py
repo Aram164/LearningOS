@@ -823,8 +823,8 @@ def test_query_names_expand_only_on_an_exact_concept_name() -> None:
 
 @needs_pdftotext
 def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: Path) -> None:
-    """One hit per section group; pages before the first heading and documents
-    without an outline land in explicit unsectioned groups with a reason."""
+    """One hit per section group; pages before the first heading and pages of
+    documents without an outline each stand for themselves, with a reason."""
     lecture = world.parent / "materials" / "source-demo-book" / "lecture-01.pdf"
     lecture_sha, pages = _cached_pdf(world, lecture)
     _write_outline(
@@ -847,13 +847,13 @@ def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: P
         )
         for h in res.hits
     ]
-    # Equal BM25 scores tie-break by page, so groups rank at their first page.
-    assert groups == [
-        (None, "before-first-heading", [1, 2], 2),
+    assert sorted(groups, key=lambda group: group[2]) == [
+        (None, "before-first-heading", [1], 1),
+        (None, "before-first-heading", [2], 1),
         ("1 Expectation", None, [3, 4, 5, 6, 7, 8, 9], 7),
         ("2 Tail bounds", None, list(range(10, 21)), 11),
     ]
-    assert [h["rank"] for h in res.hits] == [1, 2, 3]
+    assert [h["rank"] for h in res.hits] == [1, 2, 3, 4]
     for hit in res.hits:
         assert hit["page"] in hit["pages"]
         assert (hit["section"] is None) != (hit["unsectioned"] is None)
@@ -882,8 +882,10 @@ def test_hits_group_by_outline_section_with_explicit_unsectioned_groups(world: P
         "no-outline"
     }
     outline_file.unlink()
-    only = execute_search(world, "Expected", limit=5).hits
-    assert [(h["unsectioned"], h["pages_total"]) for h in only] == [("not-harvested", 20)]
+    # A book without bookmarks shows its pages, not one page for all of them.
+    only = execute_search(world, "Expected", limit=25).hits
+    assert [(h["unsectioned"], h["pages_total"]) for h in only] == [("not-harvested", 1)] * 20
+    assert sorted(h["page"] for h in only) == list(range(1, 21))
 
 
 @needs_pdftotext
@@ -2619,6 +2621,8 @@ def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
     class _Result:
         def __init__(self, payload: dict[str, object]) -> None:
             self._payload = payload
+            self.hits = payload["hits"]
+            self.matches = [(4.6, True)] * len(self.hits)
 
         def to_dict(self) -> dict[str, object]:
             return self._payload
@@ -2646,3 +2650,56 @@ def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
     )
     assert own_count == 3
     assert [row["page"] for row in rows] == [1, 2, 3, 4]
+
+
+@needs_pdftotext
+def test_two_languages_rank_by_how_much_of_the_question_a_page_holds(world: Path) -> None:
+    """The page that holds the question leads, whichever language found it."""
+    from learning_os.derive.search.two_languages import merged
+
+    _lab_pdf(world, "source-demo-book/deutsch.pdf",
+             [f"Stichprobe Nummer {n} ohne das andere Wort" for n in range(1, 5)])
+    _lab_pdf(world, "source-demo-book/english.pdf",
+             ["Asking one city only is a sampling bias", "Nothing about the topic here"])
+    _publish(world)
+    repo = load_repo(world)
+
+    def found(words: str, also: str | None = None) -> list[tuple[str, int]]:
+        rows, _own, _info, _digest = merged(world, repo, words, also)
+        return [(str(row["material"]).rsplit("/", 1)[-1], int(str(row["page"]))) for row in rows]
+
+    german = [("deutsch.pdf", n) for n in range(1, 5)]
+    assert found("verzerrte Stichprobe") == german
+    # Only one word of the German question is on its pages; the English one is held whole.
+    assert found("verzerrte Stichprobe", "sampling bias") == [("english.pdf", 1), *german]
+    # Swapping the languages changes nothing about which page answers.
+    assert found("sampling bias", "verzerrte Stichprobe")[0] == ("english.pdf", 1)
+    # Equally good pages take turns, the first language first.
+    assert found("Stichprobe", "Stichprobe Nummer")[:1] == german[:1]
+
+
+@needs_pdftotext
+def test_open_lecture_leads_only_with_slides_that_hold_the_whole_question(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A question about something else is not answered with three slides of the open lecture."""
+    from learning_os.derive.search import two_languages
+
+    _lab_pdf(world, "source-demo-book/slides.pdf",
+             ["Convergence of training", "Absolute error", "Absolute convergence of a series"])
+    _lab_pdf(world, "source-demo-book/analysis.pdf",
+             ["Conditional convergence theorem", "Conditional convergence example"])
+    _publish(world)
+    repo = load_repo(world)
+    monkeypatch.setattr(
+        two_languages, "own_files", lambda repo, uid, files: ["source-demo-book/slides.pdf"])
+
+    def found(words: str) -> tuple[list[str], int]:
+        rows, own, _info, _digest = two_languages.merged(world, repo, words, uid="unit-demo")
+        return [f'{str(row["material"]).rsplit("/", 1)[-1]}:{row["page"]}' for row in rows], own
+
+    rows, own = found("absolute convergence")
+    assert own == 1 and rows[0] == "slides.pdf:3"
+    rows, own = found("conditional convergence")
+    assert own == 0 and set(rows[:2]) == {"analysis.pdf:1", "analysis.pdf:2"}
+    assert any(row.startswith("slides.pdf") for row in rows)

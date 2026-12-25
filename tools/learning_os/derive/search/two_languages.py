@@ -22,6 +22,11 @@ LISTS = re.compile(
     re.I,
 )
 DEEP = 25
+#: What one place further down its own ranking costs a hit, in the units of
+#: `_question_held` (a word found on 1 page in 100 is worth 4.6).
+PLACE = 0.5
+#: A hit after how much of its question the page holds, and whether that is all of it.
+Found = tuple[tuple[float, bool], dict[str, object]]
 OWN = 3
 
 
@@ -121,15 +126,16 @@ def merged(
     material: str | None = None,
     mode: RetrievalMode | None = None,
 ) -> tuple[list[dict[str, object]], int, dict[str, object], str]:
-    """Search up to two languages: own slides first (at most 3), alternating hits, index pages last."""
+    """Search one question in up to two languages and rank all hits together.
+
+    Own slides that hold the whole question lead (at most 3), index pages come last.
+    """
     queries = [q for q in (words, also) if q]
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
-    top: list[dict[str, object]] = []
-    rest: list[dict[str, object]] = []
     digests: list[str] = []
 
-    def run(q: str, *, mat: str | None = None) -> dict[str, object]:
+    def run(q: str, *, mat: str | None = None) -> tuple[dict[str, object], list[Found]]:
         result = execute_search(
             repo_root,
             q,
@@ -143,7 +149,8 @@ def merged(
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
-        return as_dict
+        hits = [hit for hit in result.hits if isinstance(hit, dict)]
+        return as_dict, list(zip(result.matches, hits, strict=True))
 
     def fresh(hit: dict[str, object]) -> bool:
         """Whether *hit* is new; mutates nothing, so rejected hits stay candidates."""
@@ -161,47 +168,49 @@ def merged(
         seen.add(key)
         prints.add(fingerprint)
 
-    lists = [run(q) for q in queries]
-    info = lists[0]
-    if uid and material is None:
-        all_files = _material_pdf_files(repo)
-        for fname in own_files(repo, uid, all_files):
-            for q in queries:
-                raw_hits = run(q, mat=fname).get("hits")
-                hit_list = (
-                    [h for h in raw_hits if isinstance(h, dict)]
-                    if isinstance(raw_hits, list)
-                    else []
-                )
-                chosen = 0
-                for hit in hit_list:
-                    if chosen >= OWN:
-                        break
-                    if fresh(hit):
-                        accept(hit)
-                        top.append(hit)
-                        chosen += 1
-
-    for i in range(DEEP):
-        for res_dict in lists:
-            raw_hits = res_dict.get("hits")
-            if not isinstance(raw_hits, list) or i >= len(raw_hits):
-                continue
-            hit = raw_hits[i]
-            if isinstance(hit, dict) and fresh(hit):
+    def take(rankings: Sequence[Sequence[Found]], most: int) -> list[dict[str, object]]:
+        """Up to *most* new hits. Every ranking keeps its order; of their next hits the one
+        whose page holds more of its question goes first, and equals take turns."""
+        next_up = [0] * len(rankings)
+        taken: list[dict[str, object]] = []
+        while len(taken) < most:
+            waiting = [
+                (round(PLACE * turn - rankings[lane][turn][0][0], 1), turn, lane)
+                for lane, turn in enumerate(next_up)
+                if turn < len(rankings[lane])
+            ]
+            if not waiting:
+                break
+            _, turn, lane = min(waiting)
+            next_up[lane] += 1
+            hit = rankings[lane][turn][1]
+            if fresh(hit):
                 accept(hit)
-                rest.append(hit)
+                taken.append(hit)
+        return taken
 
     def is_list(hit: Mapping[str, object]) -> bool:
         section = hit.get("section")
         title = section.get("title") if isinstance(section, Mapping) else None
         return bool(LISTS.match(str(title or "").strip()))
 
-    top = [h for h in top if not is_list(h)]
-    rest = list(top[OWN:]) + rest
-    rows = top[:OWN] + [h for h in rest if not is_list(h)] + [h for h in rest if is_list(h)]
+    answers = [run(q) for q in queries]
+    info = answers[0][0]
+    own: list[dict[str, object]] = []
+    if uid and material is None:
+        own = take(
+            [
+                [((held, whole), hit) for (held, whole), hit in run(q, mat=name)[1]
+                 if whole and not is_list(hit)]
+                for name in own_files(repo, uid, _material_pdf_files(repo))
+                for q in queries
+            ],
+            OWN,
+        )
+    rest = take([ranking for _, ranking in answers], DEEP * len(queries))
+    rows = own + [h for h in rest if not is_list(h)] + [h for h in rest if is_list(h)]
     digest = hashlib.sha256("\n".join(digests).encode("utf-8")).hexdigest()
-    return rows, len(top[:OWN]), info, digest
+    return rows, len(own), info, digest
 
 
 def search_text_view(

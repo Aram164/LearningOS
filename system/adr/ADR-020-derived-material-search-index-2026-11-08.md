@@ -286,3 +286,18 @@ page ranges report the requested pages, pages outside the file and pages
 dropped at the 20-page ceiling. The full response retains its v1 schema.
 Layout is available on direct material-form spans outside the study-profile
 rewrite.
+
+## 2026-12-25: pages without a section, and one order for two languages
+
+**A page outside every section stands for itself.** Until now all such pages
+of a document formed one group. 319 of 537 PDFs have no bookmarks, so each of
+these books, 19,025 pages in all, could show one page per search.
+
+**Two phrasings of one question share one order.** The readable reply asks the
+question in two languages. It used to show the hits strictly in turn, and up to
+three slides of the open lecture first even when they held one word of it. Now
+each language keeps its own order, and of their next hits the one whose page
+holds more of its question goes first: the inverse document frequencies of the
+words found there, summed, less half a point per place. Slides of the open
+lecture lead only when a page holds the whole question. The amounts stay inside
+the request (`SearchResult.matches`); no response field changes.
