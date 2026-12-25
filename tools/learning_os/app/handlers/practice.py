@@ -42,6 +42,7 @@ from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.fingerprint import snapshot as _snapshot
+from learning_os.store.materials.page_tasks import ASKS, page_tasks
 from learning_os.store.practice import (
     ARTIFACT_ID,
     METHOD_FOR_STATUS,
@@ -239,6 +240,12 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
                 exit_code=2,
             )
         assert item_view is not None
+        if item_view.get("kind") == "practice_topic":
+            tasks = page_tasks(root, surroundings.index.patterns[str(item_view["id"])])
+            if tasks is not None:
+                found = {row["asks"] for row in tasks}
+                item_view = {**item_view, "page_tasks": tasks,
+                             "page_tasks_missing": [asks for asks in ASKS if asks not in found]}
         view: dict[str, object] = {
             "snapshot_id": snapshot,
             "reply": req.get("reply"),

@@ -20,6 +20,7 @@ delivery (ADR-024).
 - `tools/learning_os/store/practice_export.py::init_vault`
 - `tools/learning_os/store/practice_export.py::build_plan`
 - `tools/learning_os/store/practice_export.py::apply_plan`
+- `tools/learning_os/store/materials/page_tasks.py::page_tasks`
 
 ## Depends on and used by
 
@@ -32,6 +33,7 @@ Used by: `operation-handlers`, `projection`.
 ## Invariants
 
 - The sidecar never stores solution text; rows bind content digests and source bindings only (pinned by `tests/test_practice_verification.py`).
+- The exercise reply asks the page index for tasks in books and sheets each time and stores none; it names the kinds it did not find (pinned by `tests/test_material_search.py`).
 - Export is create-only and append-only; an existing reviewed card is never rewritten (pinned by `tests/test_practice_export.py`).
 
 ## Pinning tests

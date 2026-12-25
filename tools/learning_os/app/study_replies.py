@@ -382,6 +382,22 @@ def render_practice_topic(
         ) + (f"; +{len(whole) - 3}" if len(whole) > 3 else "")
         lines.append(f"Whole collections, not split into tasks: {whole_str}")
 
+    more = _mapping_list(view.get("page_tasks"))
+    missing = _str_list(view.get("page_tasks_missing"))
+    if more:
+        lines.append(
+            "More tasks in the books and sheets, found by their words. Read the page before you "
+            "offer one; it may show the solution too:"
+        )
+        for row in more:
+            name = str(row.get("material")).rsplit("/", 1)[-1].removesuffix(".pdf")
+            lines.append(
+                f"  {row.get('asks')}: {cut(row.get('task'), 90)} · {cut(name, 26)} "
+                f"p. {row.get('page')} · {row.get('handle')}"
+            )
+    if missing:
+        lines.append(f"No task found in the books and sheets that asks to {', '.join(missing)}.")
+
     next_span = format_command("material-span ROUTE-ID", ctx)
     lines.append(
         f"Next: a place `{next_span}`; a solution only when he asks: `note-read NOTE-ID`"

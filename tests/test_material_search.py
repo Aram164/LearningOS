@@ -1251,6 +1251,45 @@ def _lab_pdf(world: Path, relative: str, texts: list[str]) -> Path:
 
 
 @needs_pdftotext
+def test_a_topic_gets_the_tasks_of_books_and_sheets_by_what_they_ask_for(world: Path) -> None:
+    """Tasks on the topic are told from prose about it, and a changed file is not offered."""
+    from learning_os.app.study_replies import render_practice_topic
+    from learning_os.domain.topic_names import build_topic_index
+    from learning_os.store.materials.page_tasks import page_tasks
+
+    names = build_topic_index(
+        {"concept-entropy": {"label": "Entropy", "aliases": ["Entropie"]}}
+    ).patterns["concept-entropy"]
+    assert page_tasks(world.parent / "nowhere", names) is None  # no index, no claim
+
+    _lab_pdf(world, "books/information.pdf", [
+        "In this chapter we show that the entropy grows with every toss.",
+        "Exercises 3.1. Show that the entropy is positive. "
+        "3.2. Explain why. 3.3. The entropy of a die.",
+        "Exercises 4.1. Prove that the cross-entropy is not symmetric.",
+    ])
+    sheet = _lab_pdf(world, "course/blatt-03.pdf", [
+        "Hier berechnen Sie die Entropie der Verteilung. Solution: one bit"])
+    _publish(world)
+
+    rows = page_tasks(world, names)
+    assert rows is not None
+    assert [(row["asks"], row["material"], row["page"]) for row in rows] == [
+        ("prove", "books/information.pdf", 2), ("compute", "course/blatt-03.pdf", 1)]
+    assert rows[0]["task"] == "3.1. Show that the entropy is positive."
+    assert "Solution" not in str(rows[1]["task"])
+
+    reply = render_practice_topic(
+        {"kind": "practice_topic", "id": "concept-entropy", "label": "Entropy", "page_tasks": rows,
+         "page_tasks_missing": ["explain", "build"]}, {"reply": True})
+    assert f"information p. 2 · {rows[0]['handle']}" in reply
+    assert "No task found in the books and sheets that asks to explain, build." in reply
+
+    write_minimal_pdf(sheet, ["Another sheet."])
+    assert [row["asks"] for row in page_tasks(world, names) or []] == ["prove"]
+
+
+@needs_pdftotext
 def test_source_scope_comes_from_the_registry_not_from_routes(world: Path) -> None:
     """A source's scope is its declared material, never its route bindings."""
     unscoped = execute_search(world, "Chebyshev", limit=10)
