@@ -461,3 +461,121 @@ def test_exercise_history_unavailable_preserves_withdrawal(
     assert meta["state"] == "rough"
     kept = run_los(root, "study-kept", "--text")
     assert "history unavailable (kept)" in kept.stdout
+
+
+# ------------------------------------------------ a second page for a connection
+
+CONNECTION = "concept-variance.motivates.concept-expected-value"
+OTHER_PAGE = {"quote": "readable text on a page", "reason": "said again on another page"}
+
+
+def _connection(root: Path) -> dict:
+    rows = yaml.safe_load(
+        (root / "knowledge/concept-relations.yaml").read_text(encoding="utf-8")
+    )["relations"]
+    return next(r for r in rows if f"{r['from']}.{r['type']}.{r['to']}" == CONNECTION)
+
+
+def _keep_two_pages(root: Path, prefix: str, tmp_path: Path) -> tuple[dict, str]:
+    """The connection as its first run kept it, and the ID of the page a second run added."""
+    _save(root, {"run": "run-20261224-11111111", "items": [_connection_item(prefix)]},
+          "page-one", tmp_path)
+    first = _connection(root)
+    saved = _save(root, {"run": "run-20261224-22222222", "items": [
+        _connection_item(prefix, page=f"{prefix}:3", **OTHER_PAGE),
+    ]}, "page-two", tmp_path)
+    page_id = f"{CONNECTION}.{prefix}-p3"
+    assert page_id in saved["created_ids"]
+    return first, page_id
+
+
+def test_another_page_strengthens_a_connection_and_the_same_page_does_not(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    first, page_id = _keep_two_pages(root, prefix, tmp_path)
+    row = _connection(root)
+    assert [item["page"] for item in row["evidence"]] == [2, 3]
+    # Everything but the added page stays, the first reason included.
+    assert row["evidence"][0] == first["evidence"][0]
+    assert {k: v for k, v in row.items() if k != "evidence"} == {
+        k: v for k, v in first.items() if k != "evidence"
+    }
+    for page, words in ((2, "maximum likelihood with enough"), (3, "the reader can treat it")):
+        code, out, err = _seal_and_submit(root, {"items": [
+            _connection_item(prefix, page=f"{prefix}:{page}", quote=words),
+        ]}, f"page-again-{page}", tmp_path=tmp_path)
+        assert code != 0 and "exists already" in err, out + err
+    kept = run_los(root, "study-kept")
+    assert kept.returncode == 0, kept.stderr
+    assert page_id in kept.stdout and "one more page: pdf p. 3" in kept.stdout
+
+
+def test_take_back_of_a_page_removes_only_that_page(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    first, page_id = _keep_two_pages(root, prefix, tmp_path)
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-22222222", "run_id": "run-20261224-33333333"},
+        "page-back", tmp_path,
+    )
+    assert code == 0, out + err
+    assert _connection(root) == first
+    # A page does not come back by itself; the connection is saved with it again.
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-33333333"}, "page-undo", tmp_path,
+    )
+    assert code != 0 and "Save the connection with that page again." in err, out + err
+    _save(root, {"items": [_connection_item(prefix, page=f"{prefix}:3", **OTHER_PAGE)]},
+          "page-anew", tmp_path)
+    assert [item["page"] for item in _connection(root)["evidence"]] == [2, 3]
+    code, out, err = _takeback(root, {"ids": [page_id]}, "page-back-by-id", tmp_path)
+    assert code == 0, out + err
+    # With the later page gone the first run can be taken back as before.
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-11111111"}, "first-back", tmp_path,
+    )
+    assert code == 0, out + err
+    assert _connection(root)["status"] == "retracted"
+
+
+def test_a_page_he_threw_out_is_not_added_again(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    first, page_id = _keep_two_pages(root, prefix, tmp_path)
+    code, out, err = _takeback(
+        root, {"ids": [page_id], "rejected": True}, "page-out", tmp_path,
+    )
+    assert code == 0, out + err
+    assert _connection(root) == first
+    code, out, err = _seal_and_submit(root, {"items": [
+        _connection_item(prefix, page=f"{prefix}:3", **OTHER_PAGE),
+    ]}, "page-out-again", tmp_path=tmp_path)
+    assert code != 0 and "Aram threw this out on " in err, out + err
+
+
+def test_a_pinned_connection_takes_no_second_page(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    _save(root, {"items": [_connection_item(prefix)]}, "pin-save", tmp_path)
+    path = root / "knowledge/concept-relations.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for row in data["relations"]:
+        if f"{row['from']}.{row['type']}.{row['to']}" == CONNECTION:
+            row["pinned"] = True
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    code, out, err = _seal_and_submit(root, {"items": [
+        _connection_item(prefix, page=f"{prefix}:3", **OTHER_PAGE),
+    ]}, "pin-second", tmp_path=tmp_path)
+    assert code != 0 and "exists already" in err, out + err
+
+
+def test_his_guess_takes_no_page_from_an_agent(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    _save(root, {"items": [{
+        "type": "guess", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "seems connected",
+    }]}, "guess-save", tmp_path)
+    guess = _connection(root)
+    code, out, err = _seal_and_submit(
+        root, {"items": [_connection_item(prefix)]}, "guess-page", tmp_path=tmp_path,
+    )
+    assert code != 0 and "exists already" in err, out + err
+    assert _connection(root) == guess

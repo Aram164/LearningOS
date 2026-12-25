@@ -383,7 +383,7 @@ def test_study_save_refusals_word_for_word(mini_repo: Path, tmp_path: Path) -> N
         "to": "Expected value", "reason": "x", "page": f"{prefix}:2",
         "quote": "zebra quokka narwhal axolotl capybara",
     }]}, "bad-quote", tmp_path,
-        "these words are not on pdf p. 2 of Demo Book. Open the page and copy them exactly, at most 12 words.")
+        "these words are not on pdf p. 2 of Demo Book. Open the page and copy them exactly.")
     _refused(root, {"items": [{
         "type": "connection", "from": "Variance", "kind": "motivates",
         "to": "Expected value", "reason": "x", "page": f"{prefix}:4",
@@ -396,6 +396,54 @@ def test_study_save_refusals_word_for_word(mini_repo: Path, tmp_path: Path) -> N
         "place": "Sheet", "number": "1",
     }]}, "bad-origin", tmp_path,
         'who wrote this exercise? Say "aram", "agent", "official" or "other". Unknown counts as "other".')
+
+
+def test_study_save_quote_length_is_free_above_three_words(mini_repo: Path, tmp_path: Path) -> None:
+    root, _sha, prefix = _study_repo(mini_repo)
+    connection = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "variance uses the mean", "page": f"{prefix}:2",
+    }
+    _refused(root, {"items": [{**connection, "quote": "maximum likelihood"}]},
+             "quote-two-words", tmp_path,
+             "a quote has 2 words; use at least 3 words from the page.")
+    _refused(root, {"items": [{**connection, "quote": "conditional expectation " * 11}]},
+             "quote-too-long", tmp_path, "characters, at most 240 can be stored.")
+    whole = PAGE2.rstrip(".")
+    assert len(whole.split()) > 12
+    code, out, err = _seal_and_submit(
+        root, {"items": [{**connection, "quote": whole}]}, "quote-whole", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    rows = yaml.safe_load(
+        (root / "knowledge/concept-relations.yaml").read_text(encoding="utf-8")
+    )["relations"]
+    kept = next(row for row in rows if row.get("context") == "variance uses the mean")
+    assert kept["evidence"][0]["quote"] == whole
+
+
+def test_study_save_check_names_the_closest_kept_passage(mini_repo: Path, tmp_path: Path) -> None:
+    """The dry run names the same explanation under another title; it never blocks."""
+    root, _sha, prefix = _study_repo(mini_repo)
+    text = "A lottery ticket pays seldom, so its long-run average payoff stays below its price."
+    code, out, err = _seal_and_submit(
+        root, {"items": [_explanation_item(prefix, title="Lottery average", text=text)]},
+        "closest-first", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    first = json.loads(out)["result"]["notes"][0]
+    assert "closest_kept" not in first
+    again = {"items": [_explanation_item(
+        prefix, title="What a ticket is worth", text=text, pages=[f"{prefix}:3"],
+    )]}
+    code, out, err = _seal_and_submit(root, again, "closest-second", tmp_path=tmp_path)
+    assert code == 0, out + err
+    record = json.loads((tmp_path / "closest-second-record.json").read_text(encoding="utf-8"))
+    assert record["ok"] is True
+    assert record["closest_kept"] == [{
+        "for": "note-expected-value-what-a-ticket-is-worth",
+        "id": first["id"], "title": "Lottery average", "section": "Lottery average",
+    }]
 
 
 def test_study_save_quote_not_on_page_refuses_explanation_in_same_save(

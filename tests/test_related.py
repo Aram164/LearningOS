@@ -388,3 +388,36 @@ def test_retention_candidates_compare_bridge_evidence_and_sparse_empty(
     payload = _json.loads(cli.stdout)
     assert "retention" in payload
     assert isinstance(payload["retention"]["compare"], list)
+
+
+def test_the_closest_passage_is_found_and_shown_with_its_heading(mini_repo):
+    """A comparison shows the part that fits, not the first lines of a long note."""
+    from learning_os.derive.retention import closest_passage, retention_candidates
+    from learning_os.store.loader import load_repo
+
+    filler = "Plain words about nothing in particular fill this part of the note. " * 40
+    body = (
+        "# Long note\n\n## Opening\n\n" + filler
+        + "\n\n## Lottery tickets\n\n"
+        + "A lottery ticket pays seldom, so its long-run average payoff stays below its price. " * 4
+        + "\n\n## Sources\n\nlottery ticket lottery ticket lottery ticket\n"
+    )
+    (mini_repo / "knowledge/notes/mathematics/note-long.md").write_text(
+        "---\nid: note-long\ntype: note\nrole: synthesis\ntitle: Long note\n"
+        "created: '2026-12-24'\nstate: rough\nauthorship: operator-drafted\n"
+        "semantic_review: unreviewed\nconcepts: [concept-variance]\n---\n\n" + body,
+        encoding="utf-8",
+    )
+    repo = load_repo(mini_repo)
+    text = "Why does a lottery ticket have an average payoff below its price?"
+    named = closest_passage(repo, text)
+    assert named == {
+        "id": "note-long", "title": "Long note", "section": "Long note > Lottery tickets",
+    }
+    # Filed under another topic, it is still the first to compare with.
+    rows = retention_candidates(repo, "concept-expected-value", text)["compare"]
+    assert rows[0]["id"] == "note-long"
+    assert rows[0]["section"] == "Long note > Lottery tickets"
+    assert str(rows[0]["excerpt"]).startswith("A lottery ticket pays seldom")
+    assert len(str(rows[0]["excerpt"])) <= 1800
+    assert closest_passage(repo, "zebra quokka narwhal") is None
