@@ -676,6 +676,10 @@
               }
             }
           },
+          "machine_read": {
+            "const": true,
+            "description": "Present when the page has no text of its own and its words come from the operating system's text recogniser; such words help to find the page and are never quotable."
+          },
           "block_attribution": {
             "description": "layout-heuristic when blocks is non-empty, else null.",
             "enum": ["layout-heuristic", null]

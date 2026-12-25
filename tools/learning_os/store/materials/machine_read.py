@@ -1,0 +1,122 @@
+"""Pages without text, read by the recogniser that ships with macOS.
+
+A scanned page, or a slide that is one picture, holds no words, so no search can
+find it. This reads such pages once per file and keeps the words beside the cached
+page texts, in ``machine-read.json``. The words are a way to find the page and never
+its wording: ``material-span`` does not deliver them, so no quote can rest on them.
+
+Nothing is installed and nothing leaves the Mac. Where the recogniser or Poppler is
+missing, no page is read and the search stays as it was.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import shutil
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+from learning_os.store.contracts.write_scopes import scoped_write_target
+from learning_os.store.fs import atomic_write_text_exclusive
+from learning_os.store.materials.evidence_verify import pdf_page_picture
+
+FILE_NAME = "machine-read.json"
+_TOOL = "tools/build_material_search_index.py"
+_GENERATED = {"warning": f"GENERATED file - do not edit; rebuilt by python {_TOOL}", "generator": _TOOL}
+#: Changing the script or the picture size changes this name, and every page is read again.
+READER = "macos-vision-1"
+#: A page with fewer words than this is a scan, a picture or a divider slide.
+FEW_WORDS = 8
+#: Pages per run of the recogniser; each run is saved, so a stopped reading goes on where it was.
+BATCH = 20
+#: Seconds for one run, which takes 1 to 10. Now and then a run stands still inside
+#: macOS; the same pages go through on the second try.
+_PATIENCE = 60
+#: Longest side of the picture the recogniser gets: an A4 page at 144 dots per inch.
+_SIDE = 1684
+_RECOGNISE = """
+ObjC.import("Vision")
+function run() {
+  const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+  const pages = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js)
+  return JSON.stringify(pages.map(page => {
+    const request = $.VNRecognizeTextRequest.alloc.init
+    request.recognitionLevel = 0
+    request.usesLanguageCorrection = true
+    request.recognitionLanguages = $(["de-DE", "en-US"])
+    const picture = $.NSData.alloc.initWithBase64EncodedStringOptions(page, 0)
+    const reader = $.VNImageRequestHandler.alloc.initWithDataOptions(picture, $({}))
+    if (!reader.performRequestsError($([request]), null)) return ""
+    const lines = []
+    for (let i = 0; i < request.results.count; i++)
+      lines.push(request.results.objectAtIndex(i).topCandidates(1).objectAtIndex(0).string.js)
+    return lines.join("\\n")
+  }))
+}
+"""
+
+
+def available() -> bool:
+    return shutil.which("osascript") is not None and shutil.which("pdftoppm") is not None
+
+
+def readings(entry: Path) -> dict[int, str]:
+    """Page number -> recognised text of one cached document; empty when none was read."""
+    try:
+        record = json.loads((entry / FILE_NAME).read_text(encoding="utf-8"))
+        if record["reader"] != READER:
+            return {}
+        return {int(page): str(text) for page, text in record["pages"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def unread_pages(entry: Path) -> list[int]:
+    """The cached pages with almost no text that no reading covers yet."""
+    done = readings(entry)
+    return [page for path in sorted(entry.glob("pp-*.txt"))
+            if (page := int(path.stem[3:])) not in done
+            and len(path.read_text(encoding="utf-8").split()) < FEW_WORDS]
+
+
+def _recognise(pictures: Sequence[bytes]) -> list[str] | None:
+    """The text of each picture, top to bottom; None when the recogniser cannot run."""
+    pages = json.dumps([base64.b64encode(picture).decode("ascii") for picture in pictures])
+    for _ in range(2):
+        try:
+            done = subprocess.run(
+                ["osascript", "-l", "JavaScript", "-e", _RECOGNISE],
+                input=pages, capture_output=True, text=True, check=False, timeout=_PATIENCE)
+            texts = json.loads(done.stdout)
+        except subprocess.TimeoutExpired:
+            continue
+        except (OSError, ValueError):
+            return None
+        return [str(text) for text in texts] if len(texts) == len(pictures) else None
+    return None
+
+
+def read_document(repo_root: Path, digest: str, pdf: Path) -> int:
+    """Read the unread pages of one cached document, batch by batch; returns how many."""
+    entry = f"generated/.text-cache/{digest}"
+    target = scoped_write_target(
+        repo_root, f"{entry}/{FILE_NAME}", ("generated/.text-cache/*/machine-read.json",))
+    todo, content, count = unread_pages(target.parent), pdf.read_bytes(), 0
+    for start in range(0, len(todo), BATCH):
+        batch = todo[start : start + BATCH]
+        drawn = {page: picture for page in batch
+                 if (picture := pdf_page_picture(content, page, _SIDE)) is not None}
+        texts = _recognise(list(drawn.values())) if drawn else []
+        if texts is None:
+            break
+        # A page that cannot be drawn or holds nothing is kept as read, or it would be tried forever.
+        pages = readings(target.parent) | dict.fromkeys(batch, "") | dict(zip(drawn, texts, strict=True))
+        record = {"_generated": _GENERATED, "reader": READER, "sha256": digest,
+                  "pages": {str(page): pages[page] for page in sorted(pages)}}
+        atomic_write_text_exclusive(
+            target, json.dumps(record, ensure_ascii=False, indent=1) + "\n",
+            boundary=target.parent.resolve(), durable=False, error_factory=OSError)
+        count += len(batch)
+    return count

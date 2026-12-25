@@ -1024,6 +1024,11 @@ def _is_readonly_other_subprocess(
             and strs == ["pdftoppm", "-f", None, "-l", None, "-scale-to", None,
                          "-jpeg", "-jpegopt", "quality=75", "-"]:
         return True
+    # The Mac's text recogniser gets pictures on stdin and answers on stdout.
+    if rel == "tools/learning_os/store/materials/machine_read.py" \
+            and len(strs) == 5 and strs[:4] == ["osascript", "-l", "JavaScript", "-e"] \
+            and isinstance(elts[4], ast.Name) and elts[4].id == "_RECOGNISE":
+        return True
     # The confinement launcher lists a runtime file's linked libraries; otool -L writes nothing.
     if rel == "tools/learning_os/adapters/research_confinement.py" \
             and len(strs) == 3 and strs[:2] == ["/usr/bin/otool", "-L"]:
@@ -4289,6 +4294,13 @@ def test_page_picture_names_no_output_file():
     shape = [ast.Name(id="value") if arg in {"1", "9"} else ast.Constant(arg) for arg in draw]
     assert _is_readonly_other_subprocess(rel, shape, {})
     assert not _is_readonly_other_subprocess(rel, [*shape[:-1], ast.Constant("page")], {})
+
+
+def test_the_recogniser_names_no_output_file():
+    rel = "tools/learning_os/store/materials/machine_read.py"
+    ask = [ast.Constant(arg) for arg in ["osascript", "-l", "JavaScript", "-e"]]
+    assert _is_readonly_other_subprocess(rel, [*ask, ast.Name(id="_RECOGNISE")], {})
+    assert not _is_readonly_other_subprocess(rel, [*ask, ast.Name(id="other")], {})
 
 
 @pytest.mark.parametrize(("database", "writes"), [

@@ -269,6 +269,7 @@ def search_text_view(
                 if isinstance(sec_title, str) and sec_title
                 else None,
                 "handle": f"{sha[:12]}:{page_no}",
+                "machine_read": bool(hit.get("machine_read")),
                 "snippet": str(hit.get("snippet") or ""),
             }
         )

@@ -173,6 +173,12 @@
   contract: "tree-contract.yaml (workspace output bundles); tools/README.md (library reconciliation)"
   witness: runtime
 
+"tools/learning_os/store/materials/machine_read.py":
+  effect: cache
+  destinations: ["generated/.text-cache/*/machine-read.json"]
+  reason: "Keeps what the Mac's own recogniser read on pages without text, beside the cached page texts."
+  witness: static-only
+
 "tools/material_outline.py":
   effect: cache
   destinations: ["generated/material-outlines/**", "<EXPLICIT_OUT_DIR>/**"]

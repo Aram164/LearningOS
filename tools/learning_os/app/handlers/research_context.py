@@ -228,6 +228,8 @@ def _passages(
         material = str(hit["material"])
         section = cast("Mapping[str, object] | None", hit.get("section"))
         reference = cast("Mapping[str, object] | None", hit.get("material_reference"))
+        # Words of a scan help to find the page; they are never quoted as its text.
+        origin = "[read by machine] " if hit.get("machine_read") else ""
         items.append({
             "rank": hit["rank"],
             "source_ids": result.source_owners.get(material, []),
@@ -238,7 +240,7 @@ def _passages(
             "page": hit["page"],
             "span_pages": hit["span_pages"],
             "section_title": section.get("title") if section else None,
-            "snippet": str(hit["snippet"])[:_TEXT_CHARS],
+            "snippet": (origin + str(hit["snippet"]))[:_TEXT_CHARS],
             "blocks": hit["blocks"],
             "block_attribution": hit["block_attribution"],
             "follow_up": _passage_follow_up(reference) if reference else None,

@@ -687,6 +687,7 @@ class SearchHit:
     span_pages: str = ""
     blocks: list[dict[str, object]] = field(default_factory=list)
     channels: list[str] = field(default_factory=lambda: ["lexical"])
+    machine_read: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -713,6 +714,7 @@ class SearchHit:
             "channels": self.channels,
             "blocks": self.blocks,
             "block_attribution": BLOCK_ATTRIBUTION if self.blocks else None,
+            **({"machine_read": True} if self.machine_read else {}),
         }
 
 
@@ -1103,6 +1105,8 @@ class IndexReader:
         self.cache_records: dict[str, tuple[int, int]] = {}
         self.excluded: list[ExcludedRecord] = []
         self.layout: dict[str, str] = {}
+        #: Pages whose words the Mac's recogniser read (`store/materials/machine_read.py`).
+        self.machine_read: dict[str, list[int]] = {}
 
     def connect(self) -> sqlite3.Connection:
         if self._con is not None:
@@ -1228,6 +1232,7 @@ class IndexReader:
 
             self.meta = meta
             self.layout = layout
+            self.machine_read = json.loads(meta.get("machine_read", "{}"))
             self.docs = docs
             self.files = files
             self.cache_records = cache_records
@@ -2731,6 +2736,7 @@ def _query_hits(
                 span_pages=span_pages_for(page_no, listed),
                 blocks=hit_blocks(reader.page_blocks(sha, page_no), block_terms),
                 channels=best.channels,
+                machine_read=page_no in reader.machine_read.get(sha, ()),
             )
             hits.append(hit.to_dict())
             if page_guide is not None:

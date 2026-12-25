@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unicodedata
@@ -2703,3 +2704,81 @@ def test_open_lecture_leads_only_with_slides_that_hold_the_whole_question(
     rows, own = found("conditional convergence")
     assert own == 0 and set(rows[:2]) == {"analysis.pdf:1", "analysis.pdf:2"}
     assert any(row.startswith("slides.pdf") for row in rows)
+
+
+@needs_pdftotext
+def test_scanned_pages_are_found_by_their_machine_reading(world: Path, monkeypatch) -> None:
+    """A page without text is found by what the recogniser read, says so, and is never quotable."""
+    from learning_os.app.study_replies import material_search_text
+    from learning_os.derive.search.two_languages import search_text_view
+    from learning_os.store.materials import machine_read
+
+    own_text = "Bregman projection onto a convex set is a page that brings its own words"
+    _lab_pdf(world, "material-lab/scan.pdf", ["", own_text])
+    _publish(world)
+    assert execute_search(world, "Heine Borel compact", limit=5).hits == []
+
+    asked: list[int] = []
+
+    def recognise(pictures: list[bytes]) -> list[str]:
+        asked.append(len(pictures))
+        return ["2.41 Theorem Heine Borel: closed and bounded means compact" for _ in pictures]
+
+    monkeypatch.setattr(machine_read, "available", lambda: True)
+    monkeypatch.setattr(machine_read, "_recognise", recognise)
+    assert builder.read_scanned_pages(world) == sum(asked) > 0
+    kept = list((world / "generated/.text-cache").glob(f"*/{machine_read.FILE_NAME}"))
+    assert kept and all("_generated" in json.loads(one.read_text(encoding="utf-8")) for one in kept)
+    builder.build_index_generation(world)
+    asked.clear()
+    assert builder.read_scanned_pages(world) == 0 and asked == []
+
+    found = execute_search(world, "Heine Borel compact", limit=5, material="material-lab/scan.pdf")
+    _validate_response(found.to_dict())
+    assert [(hit["page"], hit["machine_read"]) for hit in found.hits] == [(1, True)]
+    own = execute_search(world, "Bregman", limit=5, material="material-lab/scan.pdf")
+    assert [(hit["page"], "machine_read" in hit) for hit in own.hits] == [(2, False)]
+
+    view, _ = search_text_view(world, load_repo(world), query="Heine Borel compact")
+    reply = material_search_text(view)
+    assert "· read by machine" in reply and "Look at it before you use it" in reply
+    page = run_los(world, "material-span", "--material", "material-lab/scan.pdf",
+                   "--pages", "pdf p. 1", "--extract", "--text")
+    assert "Heine" not in page.stdout
+
+
+def test_without_the_recogniser_the_search_stays_as_it_was(world: Path, monkeypatch) -> None:
+    from learning_os.store.materials import machine_read
+
+    monkeypatch.setattr(machine_read, "available", lambda: False)
+    assert builder.read_scanned_pages(world) == 0
+    assert not list((world / "generated/.text-cache").glob(f"*/{machine_read.FILE_NAME}"))
+
+
+def test_the_recogniser_of_this_mac_reads_a_page_picture(tmp_path: Path) -> None:
+    from learning_os.store.materials import machine_read
+    from learning_os.store.materials.evidence_verify import pdf_page_picture
+
+    if not machine_read.available():
+        pytest.skip("needs macOS and Poppler")
+    write_minimal_pdf(tmp_path / "page.pdf", ["Heine Borel", "Bregman projection"])
+    content = (tmp_path / "page.pdf").read_bytes()
+    texts = machine_read._recognise([pdf_page_picture(content, page) or b"" for page in (2, 1)])
+    assert texts is not None
+    assert "Bregman" in texts[0] and "Heine" in texts[1]
+
+
+def test_a_recogniser_that_stands_still_is_started_again(monkeypatch) -> None:
+    from learning_os.store.materials import machine_read
+
+    tries: list[float] = []
+
+    def run(*_args, timeout: float, **_kwargs) -> subprocess.CompletedProcess[str]:
+        tries.append(timeout)
+        if len(tries) == 1:
+            raise subprocess.TimeoutExpired("osascript", timeout)
+        return subprocess.CompletedProcess([], 0, stdout='["Heine Borel"]')
+
+    monkeypatch.setattr(machine_read.subprocess, "run", run)
+    assert machine_read._recognise([b"picture"]) == ["Heine Borel"]
+    assert len(tries) == 2

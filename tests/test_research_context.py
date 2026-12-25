@@ -797,6 +797,23 @@ def test_page_guide_is_ranked_scoped_and_budgeted(indexed_world):
     assert read()["page_guide"] == []
 
 
+def test_an_excerpt_the_machine_read_says_so(indexed_world, monkeypatch):
+    search = "learning_os.app.handlers.research_context.execute_search"
+    real = search_index.execute_search
+
+    def marked(*args, **kwargs):
+        result = real(*args, **kwargs)
+        result.hits[0]["machine_read"] = True
+        return result
+
+    monkeypatch.setattr(search, marked)
+    data = _direct(indexed_world, query="filler", include=["passages"])
+    validate_contract(ROOT, "research-context-v2.schema.json", data)
+    first, *others = data["primary_material_passages"]["items"]
+    assert first["snippet"].startswith("[read by machine] ")
+    assert others and not any(row["snippet"].startswith("[read") for row in others)
+
+
 def test_page_guide_keeps_owner_boundaries(indexed_world, monkeypatch):
     called = _spy_owners(monkeypatch)
     data = _direct(indexed_world, page_guide=True, include=["concepts"])

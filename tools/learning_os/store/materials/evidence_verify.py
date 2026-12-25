@@ -419,11 +419,11 @@ def _pdftotext_range(
 PICTURE_SIDE = 1000
 
 
-def pdf_page_picture(content: bytes, page: int) -> bytes | None:
+def pdf_page_picture(content: bytes, page: int, side: int = PICTURE_SIDE) -> bytes | None:
     """One physical page of pinned bytes as a JPEG; None when it cannot be drawn."""
     try:
         proc = subprocess.run(
-            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(PICTURE_SIDE),
+            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(side),
              "-jpeg", "-jpegopt", "quality=75", "-"],
             input=content,
             capture_output=True,

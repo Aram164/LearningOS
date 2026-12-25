@@ -28,6 +28,7 @@ import sqlite3
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -45,6 +46,7 @@ from learning_os.store.fs import (  # noqa: E402
     sync_directory,
     sync_fd,
 )
+from learning_os.store.materials import machine_read  # noqa: E402
 from learning_os.store.materials.document_blocks import (  # noqa: E402
     BLOCK_PARSER,
     Block,
@@ -402,6 +404,7 @@ def build_index_generation(
         still_valid_fp: list[tuple[str, int, str, list[str]]] = []
         fp_by_sha = {item[0]: item for item in valid_fp_inputs}
 
+        machine_pages: dict[str, list[int]] = {}
         total_pages_indexed = 0
         total_pages_without_text = 0
         documents_indexed = 0
@@ -410,6 +413,8 @@ def build_index_generation(
         for sha, material_rel, pages_total in valid_entries:
             entry_dir = cache_dir / sha
             entry_rows: list[tuple[str, str, int]] = []
+            read_by_machine = machine_read.readings(entry_dir)
+            added: list[int] = []
             doc_indexed = 0
             doc_without_text = 0
             decode_failed = False
@@ -421,6 +426,10 @@ def build_index_generation(
                 except (OSError, UnicodeDecodeError):
                     decode_failed = True
                     break
+                reading = read_by_machine.get(page_no, "")
+                if len(reading.split()) > len(body_text.split()):
+                    body_text = f"{body_text.strip()}\n{reading}".strip()
+                    added.append(page_no)
                 if body_text.strip():
                     entry_rows.append((body_text, sha, page_no))
                     doc_indexed += 1
@@ -437,6 +446,11 @@ def build_index_generation(
                 )
                 continue
 
+            if added:
+                machine_pages[sha] = added
+                _, pages_total_fp, extractor_fp, hashes = fp_by_sha[sha]
+                digest = hashlib.sha256((entry_dir / machine_read.FILE_NAME).read_bytes()).hexdigest()
+                fp_by_sha[sha] = (sha, pages_total_fp, extractor_fp, [*hashes, digest])
             still_valid_fp.append(fp_by_sha[sha])
             fts_rows.extend(entry_rows)
             total_pages_indexed += doc_indexed
@@ -697,6 +711,7 @@ def build_index_generation(
                 "block_parser": BLOCK_PARSER,
                 "structured_pages": str(structured_pages),
                 "fallback_pages": str(fallback_pages),
+                "machine_read": json.dumps(machine_pages),
             }
             cur.executemany(
                 "INSERT INTO meta (key, value) VALUES (?, ?);",
@@ -761,6 +776,25 @@ def build_index_generation(
         os.close(lock_fd)
 
 
+def read_scanned_pages(repo_root: Path) -> int:
+    """Let the Mac read the pages no text can be taken from; each page once."""
+    cache = get_text_cache_dir(repo_root)
+    if not machine_read.available() or not cache.is_dir():
+        return 0
+    open_entries = {entry.name for entry in cache.iterdir()
+                    if _HEX64_RE.match(entry.name) and machine_read.unread_pages(entry)}
+    memo: dict[Path, str] = {}
+    count = 0
+    for _, pdf in _inventory_pdf_paths(repo_root) if open_entries else []:
+        digest = sha256_file(pdf, memo).removeprefix("sha256:")
+        if digest in open_entries:
+            open_entries.remove(digest)
+            count += machine_read.read_document(repo_root, digest, pdf)
+    if count:
+        print(f"Read {count:,} pages without text; the search marks them as read by machine.")
+    return count
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The tool's CLI surface (SPEC §7.4, PLAN D11)."""
     parser = argparse.ArgumentParser(
@@ -804,6 +838,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     try:
+        # Minutes of work on a first run: never in the way of what he is doing.
+        with suppress(PermissionError):  # it already runs at the lowest priority
+            os.nice(15)
+        read_scanned_pages(repo_root)
         build_index_generation(repo_root, force=args.force)
     except SystemExit as exc:
         if isinstance(exc.code, int):

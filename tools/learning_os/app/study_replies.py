@@ -498,11 +498,15 @@ def material_search_text(view: dict[str, object]) -> str:
     for row in rows:
         sec = row.get("section_title")
         sec_part = f" · {cut(sec, 48)}" if sec else ""
+        if row.get("machine_read"):
+            sec_part += " · read by machine"
         lines.append(
             f"{row.get('rank')} {row.get('book')} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
         )
         snippet = re.sub(r"[\[\]]", "", str(row.get("snippet") or ""))
         lines.append("   " + cut(snippet, 110))
+    if any(row.get("machine_read") for row in rows):
+        lines.append("Read by machine: the page has no text of its own. Look at it before you use it.")
     if not also:
         lines.append(
             'Only one language searched. Add `--also "the same in the other language"`.'

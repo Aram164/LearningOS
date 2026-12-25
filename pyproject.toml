@@ -149,6 +149,7 @@ files = [
   "tools/learning_os/derive/projection/projection/records_aliases.py",
   "tools/learning_os/store/materials/evidence_verify.py",
   "tools/learning_os/store/materials/document_blocks.py",
+  "tools/learning_os/store/materials/machine_read.py",
   "tools/learning_os/store/materials/search_index.py",
   "tools/learning_os/store/materials/semantic_chunks.py",
   "tools/learning_os/store/materials/semantic_index.py",
