@@ -23,6 +23,13 @@ _DIAERESIS_BEFORE = re.compile(r"\u00a8([aeiouyAEIOUY])")
 _GERMAN = frozenset("der die das den dem des ein eine einer eines und oder ist sind wird werden für von mit auf im in zu zum zur dass nicht sich als auch bei aus durch eine einen einem dieser diese dieses wir man kann können sei seien gilt wenn dann".split())
 _ENGLISH = frozenset("the a an and or is are was were be been being for of with on in to that not as also by from through this these those we can may let if then which it its our has have".split())
 
+#: A boundary that existed as whitespace between two symbol-like tokens
+#: (single letters, or tokens containing digits) stays significant; whitespace
+#: around prose words is still ignored.  The private-use marker cannot occur in
+#: extracted prose and is not a digit, so the caller's length floor is stable.
+_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_BOUNDARY = "\u241f"
+
 
 class QuoteError(ValueError):
     """The declared excerpt or place is malformed."""
@@ -35,10 +42,48 @@ def _rejoin_diaeresis(text: str) -> str:
     return _DIAERESIS_BEFORE.sub(composed, _DIAERESIS_AFTER.sub(composed, text))
 
 
+def _is_symbol_token(token: str) -> bool:
+    """Single letters and tokens carrying digits keep case and boundaries."""
+    if len(token) == 1:
+        return True
+    return any(ch.isdigit() for ch in token)
+
+
+def _normalise_token(token: str) -> str:
+    if _is_symbol_token(token):
+        return unicodedata.normalize("NFC", token)
+    return unicodedata.normalize("NFC", token).casefold()
+
+
 def normalise(text: str) -> str:
-    repaired = _rejoin_diaeresis(text.translate(_CHARACTERS))
-    value = unicodedata.normalize("NFC", repaired).casefold()
-    return "".join(character for character in value if not character.isspace())
+    repaired = unicodedata.normalize(
+        "NFC", _rejoin_diaeresis(text.translate(_CHARACTERS)),
+    )
+    out: list[str] = []
+    last_token: str | None = None
+    last_end: int | None = None
+    for match in _TOKEN_RE.finditer(repaired):
+        token = match.group(0)
+        between = repaired[last_end:match.start()] if last_end is not None else ""
+        if last_token is not None:
+            separator = "".join(ch for ch in between if not ch.isspace())
+            out.append(separator)
+            if (
+                not separator
+                and between
+                and _is_symbol_token(last_token)
+                and _is_symbol_token(token)
+            ):
+                out.append(_BOUNDARY)
+        elif between:
+            out.append("".join(ch for ch in between if not ch.isspace()))
+        out.append(_normalise_token(token))
+        last_token = token
+        last_end = match.end()
+    if last_end is not None:
+        tail = repaired[last_end:]
+        out.append("".join(ch for ch in tail if not ch.isspace()))
+    return "".join(out)
 
 
 def matches(excerpt: str, observed_text: str) -> bool:
@@ -81,7 +126,9 @@ def quote_from_mapping(item: Mapping[str, object]) -> Quote:
     ref, text = item.get("ref"), item.get("text")
     if not isinstance(ref, str) or not ref.startswith("material://"):
         raise QuoteError("quote ref must name a material:// file")
-    if not isinstance(text, str) or len(text) > 300 or len(normalise(text)) < 40:
+    if not isinstance(text, str) or len(text) > 300 or len(
+        normalise(text).replace(_BOUNDARY, "")
+    ) < 40:
         raise QuoteError("quote text needs at least 40 normalized characters and at most 300 raw characters")
     page, page_end, window = item.get("page"), item.get("page_end"), item.get("window")
     line_start, line_end = item.get("line_start"), item.get("line_end")

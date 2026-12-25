@@ -69,6 +69,10 @@ from learning_os.store.contracts.gateway import (
     current_gateway_request,
 )
 from learning_os.store.contracts.json_schema import transaction_receipt_errors
+from learning_os.store.contracts.study_delegation import (
+    STUDY_DELEGATION,
+    parse_study_delegation,
+)
 from learning_os.store.contracts.write_scopes import (
     WriteScopeError,
     path_segment,
@@ -2312,6 +2316,21 @@ class TransactionService:
                     raise TransactionFailure(
                         "a study-chat receipt requires study.save or study.take-back "
                         "and its effective delegation digest")
+                delegation_path = self.root / STUDY_DELEGATION
+                raw: bytes | None = None
+                if not delegation_path.is_symlink() and delegation_path.is_file():
+                    try:
+                        raw = delegation_path.read_bytes()
+                    except OSError:
+                        raw = None
+                current = parse_study_delegation(raw, run.now.date())
+                if (
+                    not current.active
+                    or current.digest != receipt["metadata"].get("delegation_sha256")
+                ):
+                    raise TransactionFailure(
+                        "the study-agent permission changed or is not active at "
+                        "the transaction boundary")
             if run.request.ingress in (INGRESS_UI, INGRESS_KEEPER, INGRESS_STUDY_CHAT):
                 receipt["metadata"]["ingress"] = run.request.ingress
             receipt["authority"] = {

@@ -10,6 +10,7 @@ import re
 import sys
 from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
+from typing import cast
 
 import yaml
 
@@ -39,7 +40,6 @@ from learning_os.domain.curriculum.stages import stage_concepts
 from learning_os.domain.failures import NotFound, StaleSnapshot, WriteRefused, unreadable_refusal
 from learning_os.domain.material_inventory import (
     earlier_problems,
-    manifest_handle_lookup,
     render_manifest,
 )
 from learning_os.domain.material_refs import (
@@ -63,7 +63,7 @@ from learning_os.store.fingerprint import snapshot as _snapshot
 from learning_os.store.fs import note_bytes as _note_bytes
 from learning_os.store.material_analysis import observe_local_material
 from learning_os.store.materials.evidence_verify import pdf_layout_pages, pdf_layout_renderings
-from learning_os.store.materials.pdf_text import PDFTextError, pdf_reader
+from learning_os.store.materials.handles import MaterialResolver
 from learning_os.store.materials.presentation import (
     COMPACT_STUDY_SPAN_CONTRACT,
     compact_search_payload,
@@ -1170,43 +1170,45 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
             place_arg = req["unit_id"]
             handle_m = _SPAN_HANDLE_RE.fullmatch(place_arg)
             if handle_m is not None:
-                found_doc = _lookup_handle_doc(root, handle_m.group(1))
-                manifest_info: dict[str, object] | None = None
-                if found_doc is None:
-                    manifest_info = manifest_handle_lookup(root, handle_m.group(1))
-                    if manifest_info is None:
-                        raise WriteRefused(
-                            f"No file begins with {handle_m.group(1)}. The handles stand in the replies of `material-search` and `inspect`.",
-                            site=f"{ctx.operation}.material-missing",
-                        )
-                    rel = str(manifest_info["rel"])
-                    current_sha = str(manifest_info["current_sha256"])
-                    _physical, content = _read_material_pdf(
-                        ctx, ctx.repo().learningos_root / "materials", rel,
-                    )
-                    observed = hashlib.sha256(content).hexdigest()
-                    if observed != current_sha:
+                repo_now = ctx.repo()
+                resolver = MaterialResolver(root, repo_now)
+                handle, why, detail = resolver.resolve_detail(
+                    handle_m.group(1), allow_earlier=True,
+                )
+                if handle is None:
+                    if why == "file-changed":
+                        rel = str(detail.get("rel") or "")
+                        recorded = str(detail.get("recorded") or "")
+                        observed = str(detail.get("observed") or "")
                         raise WriteRefused(
                             f"the file {rel} changed since the materials record was captured "
-                            f"(recorded {current_sha[:12]}, now {observed[:12]})",
+                            f"(recorded {recorded[:12]}, now {observed[:12]})",
                             site=f"{ctx.operation}.file-changed",
                             prefixed=True,
                             exit_code=3,
                         )
-                    try:
-                        total = len(pdf_reader(content).pages)
-                    except PDFTextError as exc:
+                    if why == "bad-material":
+                        rel = str(detail.get("rel") or "")
                         raise WriteRefused(
-                            f"{rel} cannot be read as a PDF: {exc}",
+                            f"{rel} cannot be read as a PDF: {detail.get('error') or 'unreadable'}",
                             site=f"{ctx.operation}.bad-material",
-                        ) from exc
-                    full_sha = f"sha256:{current_sha}"
-                else:
-                    full_sha, rel, total = found_doc
+                        )
+                    if why in ("boundary", "unreadable"):
+                        # The shared reader names the exact refusal for this path.
+                        _read_material_pdf(
+                            ctx, repo_now.learningos_root / "materials", detail.get("rel"),
+                        )
+                    raise WriteRefused(
+                        f"No file begins with {handle_m.group(1)}. The handles stand in the replies of `material-search` and `inspect`.",
+                        site=f"{ctx.operation}.material-missing",
+                    )
+                rel = handle.material_path
+                total = handle.pages_total
+                full_sha = handle.digest
                 a = int(handle_m.group(2))
                 b = int(handle_m.group(3) or handle_m.group(2))
                 replaced: dict[str, object] | None = None
-                if manifest_info is not None and manifest_info.get("earlier") is True:
+                if handle.earlier:
                     if not 1 <= a <= b or b - a > 19:
                         range_str = f"{a}–{b}" if b != a else str(a)
                         raise _form_refusal(
@@ -1214,34 +1216,46 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                             f"{Path(rel).name} has {total} pages; at most 20 at once. "
                             f"You asked for {range_str}.",
                         )
-                    raw_pages = manifest_info.get("pages")
-                    page_map = raw_pages if isinstance(raw_pages, dict) else {}
+                    page_map = handle.pages_map
                     requested = list(range(a, b + 1))
                     targets: list[int] = []
-                    first_kind = "plain"
-                    first_page: int | None = None
+                    statuses: list[dict[str, object]] = []
                     for old_page in requested:
                         key = str(old_page)
-                        if key in page_map:
-                            mapped = page_map.get(key)
-                            if mapped is None:
-                                kind = "lost"
-                                target = min(old_page, total) if total >= 1 else old_page
-                            else:
+                        mapped: object = page_map.get(key) if key in page_map else None
+                        if key in page_map and mapped is None:
+                            kind = "lost"
+                            verified = False
+                            target = min(old_page, total) if total >= 1 else old_page
+                        elif isinstance(mapped, int) and not isinstance(mapped, bool):
+                            if 1 <= mapped <= total:
                                 kind = "found"
-                                target = min(int(mapped), total) if total >= 1 else int(mapped)
+                                verified = True
+                                target = mapped
+                            else:
+                                kind = "out-of-bounds"
+                                verified = False
+                                target = min(mapped, total) if total >= 1 else mapped
                         else:
                             kind = "plain"
+                            verified = False
                             target = min(old_page, total) if total >= 1 else old_page
                         targets.append(target)
-                        if old_page == a:
-                            first_kind = kind
-                            first_page = target if kind == "found" else None
+                        statuses.append({
+                            "old_page": old_page,
+                            "mapped_page": mapped if isinstance(mapped, int) and not isinstance(mapped, bool) else None,
+                            "page": target,
+                            "kind": kind,
+                            "verified": verified,
+                        })
                     pages_spec = _pages_spec(targets)
+                    first = statuses[0]
                     replaced = {
-                        "date": str(manifest_info.get("date") or ""),
-                        "kind": first_kind,
-                        "page": first_page,
+                        "date": str(handle.date or ""),
+                        "kind": first["kind"],
+                        "page": first["page"] if first["kind"] == "found" else None,
+                        "pages": statuses,
+                        "total_pages": total,
                     }
                 else:
                     if not 1 <= a <= b <= total or b - a > 19:
@@ -3249,8 +3263,59 @@ def _read_new_material_pages(root: Path, relative: str) -> tuple[list[str], str]
     return pages, digest
 
 
+def _recompute_earlier_rows(
+    root: Path,
+    entries: list[tuple[str, int, str]],
+    old_earlier_list: list[dict],
+    old_sha: str,
+    new_sha: str,
+    captured: str,
+    rel: str,
+    new_pages_cache: dict[str, list[str]],
+) -> list[dict]:
+    rows = [dict(row) for row in old_earlier_list]
+    if not any(row.get("sha256") == old_sha for row in rows):
+        rows = [*rows, {"sha256": old_sha, "date": captured, "pages": {}}]
+    if not entries:
+        for row in rows:
+            row["pages"] = {}
+        return rows
+    pages = new_pages_cache.get(rel)
+    if pages is None:
+        pages, observed = _read_new_material_pages(root, rel)
+        if observed != new_sha:
+            raise WriteRefused(
+                f"materials file {rel!r} on disk hashes to {observed}, "
+                f"not the listed {new_sha}",
+                site="materials.manifest.sync.file-changed",
+                prefixed=True,
+                exit_code=2,
+            )
+        new_pages_cache[rel] = pages
+    for row in rows:
+        version = str(row.get("sha256"))
+        version_entries = [entry for entry in entries if entry[0] == version]
+        pages_map: dict[str, int | None] = {}
+        if version_entries:
+            by_page: dict[int, set[str]] = {}
+            for _version, page, words in version_entries:
+                by_page.setdefault(page, set()).add(words)
+            for page in sorted(by_page):
+                placed = _relocated_page(by_page[page], pages)
+                if placed is not _OMIT_EARLIER_PAGE:
+                    pages_map[str(page)] = placed  # type: ignore[assignment]
+        row["pages"] = pages_map
+    return rows
+
+
 def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
-    """Keep and recompute manifest ``earlier`` relocation maps (STEP-3 decision 17)."""
+    """Keep and recompute manifest ``earlier`` relocation maps (STEP-3 decision 17).
+
+    A version carried across a same-path replacement is updated from its
+    stored words.  A pure move keeps its earlier maps, and a move combined
+    with a replacement (path changed and bytes changed in one sync) is
+    recognised from the stored words when exactly one new file carries them.
+    """
     manifest_path = root / "records" / "materials-manifest.yaml"
     old_files: dict[str, object] = {}
     try:
@@ -3260,26 +3325,32 @@ def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
                 old_files = old["files"]
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         old_files = {}
+    for rel, entry in old_files.items():
+        if not isinstance(entry, dict):
+            continue
+        old_earlier = entry.get("earlier")
+        if old_earlier is not None:
+            problems = earlier_problems(old_earlier)
+            if problems:
+                raise WriteRefused(
+                    f"stored materials manifest entry {rel!r} has invalid earlier data: "
+                    + "; ".join(problems),
+                    site="materials.manifest.sync.bad-existing",
+                    prefixed=True,
+                    exit_code=2,
+                )
     sources: dict[str, list[tuple[str, int, str]]] | None = None
     new_files: dict[str, object] = {}
+    new_pages_cache: dict[str, list[str]] = {}
+    consumed_old: set[str] = set()
     for rel, row in normalized["files"].items():
         new_row = dict(row)
         old_entry = old_files.get(rel)
         if isinstance(old_entry, dict):
-            old_earlier = old_entry.get("earlier")
-            if old_earlier is not None:
-                problems = earlier_problems(old_earlier)
-                if problems:
-                    raise WriteRefused(
-                        f"stored materials manifest entry {rel!r} has invalid earlier data: "
-                        + "; ".join(problems),
-                        site="materials.manifest.sync.bad-existing",
-                        prefixed=True,
-                        exit_code=2,
-                    )
+            consumed_old.add(rel)
             old_earlier_list = (
-                [dict(cast_earlier) for cast_earlier in old_earlier]
-                if isinstance(old_earlier, list) else []
+                [dict(cast_earlier) for cast_earlier in old_entry.get("earlier")]
+                if isinstance(old_entry.get("earlier"), list) else []
             )
             old_sha = old_entry.get("sha256")
             if (
@@ -3288,44 +3359,126 @@ def _with_earlier_fingerprints(root: Path, repo, normalized: dict) -> dict:
             ):
                 if sources is None:
                     sources = _stored_word_sources(repo)
-                rows = old_earlier_list
-                if not any(row.get("sha256") == old_sha for row in rows):
-                    rows = [*rows, {
-                        "sha256": old_sha,
-                        "date": normalized["captured"],
-                        "pages": {},
-                    }]
-                new_pages: list[str] | None = None
-                for row in rows:
-                    version = str(row.get("sha256"))
-                    entries = [
-                        entry for entry in sources.get(rel, ())
-                        if entry[0] == version
-                    ]
-                    pages_map: dict[str, int | None] = {}
-                    if entries:
-                        if new_pages is None:
-                            new_pages, observed = _read_new_material_pages(root, rel)
-                            if observed != new_row["sha256"]:
-                                raise WriteRefused(
-                                    f"materials file {rel!r} on disk hashes to {observed}, "
-                                    f"not the listed {new_row['sha256']}",
-                                    site="materials.manifest.sync.file-changed",
-                                    prefixed=True,
-                                    exit_code=2,
-                                )
-                        by_page: dict[int, set[str]] = {}
-                        for _version, page, words in entries:
-                            by_page.setdefault(page, set()).add(words)
-                        for page in sorted(by_page):
-                            placed = _relocated_page(by_page[page], new_pages)
-                            if placed is not _OMIT_EARLIER_PAGE:
-                                pages_map[str(page)] = placed  # type: ignore[assignment]
-                    row["pages"] = pages_map
-                new_row["earlier"] = rows
+                new_row["earlier"] = _recompute_earlier_rows(
+                    root, sources.get(rel, []), old_earlier_list,
+                    old_sha, str(new_row["sha256"]), normalized["captured"],
+                    rel, new_pages_cache,
+                )
             elif old_earlier_list:
                 new_row["earlier"] = old_earlier_list
         new_files[rel] = new_row
+
+    old_missing = sorted(
+        rel for rel, entry in old_files.items()
+        if rel not in normalized["files"] and isinstance(entry, dict)
+    )
+    new_unmatched = sorted(
+        rel for rel in normalized["files"] if rel not in old_files
+    )
+    # Pure moves: the unchanged digest identifies the moved file.
+    pure_moves: dict[str, str] = {}
+    for new_rel in new_unmatched:
+        new_sha = str((new_files[new_rel] or {}).get("sha256", ""))
+        matches = [
+            old_rel for old_rel in old_missing
+            if old_rel not in consumed_old
+            and isinstance(old_files.get(old_rel), dict)
+            and str((old_files[old_rel] or {}).get("sha256", "")) == new_sha
+            and _HEX_SHA256.fullmatch(new_sha)
+        ]
+        if len(matches) == 1:
+            pure_moves[new_rel] = matches[0]
+    for new_rel, old_rel in pure_moves.items():
+        old_entry = old_files.get(old_rel)
+        if not isinstance(old_entry, dict):
+            continue
+        old_earlier_list = old_entry.get("earlier")
+        if isinstance(old_earlier_list, list) and old_earlier_list:
+            new_row = dict(cast(dict[str, object], new_files[new_rel]))
+            new_row["earlier"] = [dict(row) for row in old_earlier_list]
+            new_files[new_rel] = new_row
+        consumed_old.add(old_rel)
+    # Move combined with a replacement: the stored words identify the moved
+    # file when exactly one new path carries them.
+    remaining_new = [
+        rel for rel in new_unmatched
+        if rel not in pure_moves
+    ]
+    remaining_old = [
+        rel for rel in old_missing
+        if rel not in consumed_old
+    ]
+    if remaining_new and remaining_old:
+        if sources is None:
+            sources = _stored_word_sources(repo)
+        pairs: list[tuple[str, str, list[str]]] = []
+        for new_rel in remaining_new:
+            new_sha = str((new_files[new_rel] or {}).get("sha256", ""))
+            candidates: list[tuple[str, list[str]]] = []
+            pages: list[str] | None = None
+            for old_rel in remaining_old:
+                old_entry = old_files.get(old_rel)
+                if not isinstance(old_entry, dict):
+                    continue
+                old_sha = str(old_entry.get("sha256", ""))
+                entries = [
+                    entry for entry in sources.get(old_rel, [])
+                    if entry[0] == old_sha
+                ]
+                if not entries:
+                    continue
+                if pages is None:
+                    try:
+                        pages, observed = _read_new_material_pages(root, new_rel)
+                    except WriteRefused:
+                        break
+                    if observed != new_sha:
+                        raise WriteRefused(
+                            f"materials file {new_rel!r} on disk hashes to {observed}, "
+                            f"not the listed {new_sha}",
+                            site="materials.manifest.sync.file-changed",
+                            prefixed=True,
+                            exit_code=2,
+                        )
+                by_page: dict[int, set[str]] = {}
+                for _version, page, words in entries:
+                    by_page.setdefault(page, set()).add(words)
+                found_any = False
+                for page_words in by_page.values():
+                    placed = _relocated_page(page_words, pages)
+                    if isinstance(placed, int):
+                        found_any = True
+                        break
+                if found_any:
+                    candidates.append((old_rel, pages))
+            if len(candidates) == 1:
+                old_rel, pages = candidates[0]
+                pairs.append((new_rel, old_rel, pages))
+        # Require one-to-one pairing: ambiguity keeps the old entry untouched.
+        old_counts: dict[str, int] = {}
+        for _new_rel, old_rel, _pages in pairs:
+            old_counts[old_rel] = old_counts.get(old_rel, 0) + 1
+        for new_rel, old_rel, pages in pairs:
+            if old_counts[old_rel] != 1:
+                continue
+            old_entry = old_files.get(old_rel)
+            if not isinstance(old_entry, dict):
+                continue
+            old_sha = old_entry.get("sha256")
+            if not isinstance(old_sha, str) or not _HEX_SHA256.fullmatch(old_sha):
+                continue
+            old_earlier_list = (
+                [dict(row) for row in old_entry.get("earlier")]
+                if isinstance(old_entry.get("earlier"), list) else []
+            )
+            new_row = dict(cast(dict[str, object], new_files[new_rel]))
+            entries = sources.get(old_rel, [])
+            new_row["earlier"] = _recompute_earlier_rows(
+                root, entries, old_earlier_list, old_sha,
+                str(new_row["sha256"]), normalized["captured"],
+                new_rel, {new_rel: pages},
+            )
+            new_files[new_rel] = new_row
     return {**normalized, "files": new_files}
 
 

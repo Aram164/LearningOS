@@ -94,3 +94,38 @@ def evidence_state(row: Mapping[str, object], binding_states: list[str] | None =
     if binding_states and any(state != "ok" for state in binding_states):
         return "stale"
     return "verified"
+
+
+def connection_row(
+    from_id: str, kind: str, to_id: str, reason: str, source: str,
+    evidence: list[EvidenceBinding],
+) -> RelationRow:
+    return {
+        "from": from_id, "type": kind, "to": to_id, "context": reason,
+        "source": source, "origin": "pilot", "evidence": evidence,
+    }
+
+
+def guess_row(from_id: str, kind: str, to_id: str, reason: str) -> RelationRow:
+    return {
+        "from": from_id, "type": kind, "to": to_id,
+        "context": "Guess: " + reason, "origin": "aram",
+    }
+
+
+def withdrawn_row(row: Mapping[str, object], action: str) -> dict[str, object]:
+    new_row = dict(row)
+    if action == "reject":
+        new_row["status"] = "vetoed"
+        new_row["status_reason"] = "rejected by Aram"
+    else:
+        new_row["status"] = "retracted"
+        new_row["status_reason"] = "taken back"
+    return new_row
+
+
+def restored_row(row: Mapping[str, object]) -> dict[str, object]:
+    return {
+        key: value for key, value in row.items()
+        if key not in ("status", "status_reason")
+    }

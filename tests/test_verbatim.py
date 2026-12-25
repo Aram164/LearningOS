@@ -96,7 +96,7 @@ def test_a_quote_is_found_with_pdf_tolerance_but_operators_stay_significant():
     from learning_os.domain.relations import quote_on_page
 
     page = "Der Beweis h\u00a8angt daran, daß die Funktion diffe-\nrenzierbar ist: \ufb01nite Summe, f(x) = 2x + 1."
-    for quote in ("Beweis hängt daran", "Funktion differenzierbar ist", "finite Summe", "F(X)  =  2x + 1"):
+    for quote in ("Beweis hängt daran", "Funktion differenzierbar ist", "finite Summe", "f(x)  =  2x + 1"):
         assert quote_on_page(quote, page), quote
     for quote in ("Beweis hinkt daran", "", " … ", "2x + 2"):
         assert not quote_on_page(quote, page), quote
@@ -119,6 +119,7 @@ def test_a_quote_is_found_with_pdf_tolerance_but_operators_stay_significant():
     # A changed operator or removed separator must never match.
     for quote, observed in (
         ("x + y", "x − y"),
+        ("F(X) = 2x + 1", "f(x) = 2x + 1"),
         ("x = 0", "x ≠ 0"),
         ("x < y", "x > y"),
         ("a / b", "ab"),
@@ -126,5 +127,11 @@ def test_a_quote_is_found_with_pdf_tolerance_but_operators_stay_significant():
         ("R", "ℝ"),
         ("x-y", "x+y"),
         ("Vollständig-keit", "Vollständigkeit"),
+        ("A", "a"),
+        ("x y", "xy"),
+        ("a b", "ab"),
     ):
         assert not quote_on_page(quote, observed), (quote, observed)
+    assert quote_on_page("x y", "x y")
+    assert quote_on_page("A and B", "A and B")
+    assert not quote_on_page("A and B", "a and b")

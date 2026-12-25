@@ -24,12 +24,12 @@
    ],
    "default": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
     "stderr": ""
    },
    "json": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"contract\":\"practice-context-v1\",\"note_id\":\"note-demo\",\"note_revision\":0,\"practice_index_revision\":0,\"diagnostics\":[],\"skipped\":[],\"items\":[]}\n",
     "stderr": ""
    }
   },
@@ -40,12 +40,12 @@
    ],
    "default": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"}\n",
+    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"}\n",
     "stderr": ""
    },
    "json": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"}\n",
+    "stdout": "{\"schema_version\":1,\"contract\":\"material-search-v1\",\"status\":\"unavailable\",\"query\":\"variance\",\"has_more\":false,\"hits\":[],\"reason\":\"index_missing\",\"message\":\"Search index has not been built. Run `python tools/build_material_search_index.py`.\",\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"}\n",
     "stderr": ""
    }
   },
@@ -57,12 +57,12 @@
    ],
    "default": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"}\n",
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"}\n",
     "stderr": ""
    },
    "json": {
     "returncode": 0,
-    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:899593c4fd12b362ca9630b828f23da629633d8f48db65f084f0df5d23b361e2\"}\n",
+    "stdout": "{\"schema_version\":1,\"snapshot_id\":\"sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"contract\":\"material-span-v1\",\"unit_id\":\"unit-demo-l01\",\"module_id\":\"module-demo\",\"route_id\":\"route-b2f1f80014860a929a3af0bc\",\"source_id\":\"source-demo-book\",\"locator\":\"lecture-01.pdf\",\"url\":null,\"availability\":\"local-unavailable\",\"next_action\":\"Restore the registered local file, run make inventory, then rerun material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract.\",\"analysis_refs\":{\"analysis_notes\":[],\"related_count\":0,\"related_expand\":\"plan-edit-context unit-demo-l01 --brief --include-related --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\",\"approved_assessment_routes\":[],\"stale_assessment_routes\":[],\"analysis_by_resolution\":{},\"analysis_notes_total\":0,\"analysis_notes_truncated\":false,\"expand\":\"plan-edit-context unit-demo-l01 --route-id route-b2f1f80014860a929a3af0bc --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"},\"spans\":[],\"expansion\":\"material-span unit-demo-l01 route-b2f1f80014860a929a3af0bc --extract --expected-snapshot sha256:776a444d51311209f1c565b30e9015883725bdccd371da9f665a18c8ea7d2d45\"}\n",
     "stderr": ""
    }
   },

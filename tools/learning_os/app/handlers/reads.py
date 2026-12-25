@@ -1224,19 +1224,32 @@ def related(ctx: OpContext, req: dict) -> Result:
                                tallies=_use_evidence_from_manifest(manifest))
         total = len(rows)
         items = rows[offset:offset + limit]
+        payload = {
+            "schema_version": 1,
+            "snapshot_id": snapshot,
+            "contract": "related-records",
+            "id": resolved_id,
+            "items": items,
+            "total": total,
+            "offset": offset,
+            "next_offset": offset + limit if offset + limit < total else None,
+        }
+        if by_id[resolved_id].get("type") in ("concept", "note"):
+            try:
+                from learning_os.derive.retention import retention_candidates
+
+                payload["retention"] = retention_candidates(ctx.repo(), resolved_id)
+            except Exception:
+                payload["retention"] = {
+                    "about": resolved_id,
+                    "compare": [],
+                    "bridge": [],
+                    "evidence": [],
+                    "empty_reason": "the comparison could not be computed; nothing was searched",
+                    "unavailable": True,
+                }
         _snapshot(root, snapshot)
-        return Result(
-            {
-                "schema_version": 1,
-                "snapshot_id": snapshot,
-                "contract": "related-records",
-                "id": resolved_id,
-                "items": items,
-                "total": total,
-                "offset": offset,
-                "next_offset": offset + limit if offset + limit < total else None,
-            }
-        )
+        return Result(payload)
     except StaleSnapshot as exc:
         raise StaleSnapshot(
             str(exc),

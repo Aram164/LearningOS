@@ -239,17 +239,69 @@ def note_revise(ctx: OpContext, req: dict) -> Result:
             and hashlib.sha256(written[-frozen_size:] if frozen_size else b"").hexdigest() == frozen_sha
         )
         if not still_describes:
-            # note.schema.json: the note body is exactly the file's last N
-            # bytes, and their sha256 is frozen. A revise that replaces those
-            # bytes leaves the binding false; re-analysis is a new
-            # note.analysis.save.
-            raise WriteRefused(
-                "note-revise cannot replace a reference note's frozen input "
-                "bytes (note.analysis.save owns re-analysis)",
-                site=f"{ctx.operation}.binding-change",
-                prefixed=True,
-                exit_code=2,
-            )
+            revised_binding = meta.get("material_analysis")
+            revised_ok = False
+            if note.meta.get("role") == "synthesis" and isinstance(revised_binding, dict):
+                evidence_keys = set(binding) - {
+                    "frozen_input_sha256", "frozen_input_bytes",
+                }
+                same_evidence = (
+                    set(revised_binding) == set(binding)
+                    and all(revised_binding.get(key) == binding.get(key)
+                            for key in evidence_keys)
+                )
+                new_size = revised_binding.get("frozen_input_bytes")
+                new_sha = str(
+                    revised_binding.get("frozen_input_sha256", "")
+                ).removeprefix("sha256:")
+                fresh = (
+                    type(new_size) is int and new_size >= 0
+                    and hashlib.sha256(written[-new_size:] if new_size else b"").hexdigest()
+                    == new_sha
+                    and new_sha != frozen_sha
+                )
+                original_fp = str(
+                    binding.get("frozen_input_sha256", "")
+                ).removeprefix("sha256:")
+                history_line = next(
+                    (line for line in (revised_body or "").splitlines()
+                     if line.strip().startswith("- **History:**")),
+                    "",
+                )
+                history_ok = (
+                    bool(original_fp)
+                    and original_fp in history_line
+                    and len(history_line) <= 260
+                )
+                authorship_ok = meta.get("authorship") in {"mixed", "user"}
+                if same_evidence and fresh and history_ok and authorship_ok:
+                    revised_ok = True
+            if not revised_ok:
+                # note.schema.json: the note body is exactly the file's last N
+                # bytes, and their sha256 is frozen. A revise that replaces
+                # those bytes leaves the binding false; re-analysis is a new
+                # note.analysis.save. A retained explanation may be revised
+                # in place only through the explicit procedure: same evidence
+                # fields, freshly re-frozen body bytes, authorship mixed/user,
+                # and a Sources History line naming the original agent
+                # fingerprint.
+                message = (
+                    "note-revise cannot replace a reference note's frozen input "
+                    "bytes (note.analysis.save owns re-analysis)"
+                )
+                if note.meta.get("role") == "synthesis":
+                    message += (
+                        "; a retained explanation revision keeps the same evidence "
+                        "fields, re-freezes the new body, sets authorship to mixed "
+                        "or user, and records the original agent fingerprint in a "
+                        "History line"
+                    )
+                raise WriteRefused(
+                    message,
+                    site=f"{ctx.operation}.binding-change",
+                    prefixed=True,
+                    exit_code=2,
+                )
     try:
         expected_revisions = parse_expected_revisions(req.get("expected_revision"))
     except ValueError as exc:

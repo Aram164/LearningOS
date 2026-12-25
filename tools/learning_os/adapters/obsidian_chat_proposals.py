@@ -92,6 +92,12 @@ from learning_os.domain.failures import (
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
 from learning_os.domain.snapshot import Program, Repo, Workspace
+from learning_os.domain.study_items import (
+    ITEM_FIELDS as _STUDY_ITEM_FIELDS,
+)
+from learning_os.domain.study_items import (
+    PROGRAM_WRITTEN_FIELDS as _STUDY_PROGRAM_FIELDS,
+)
 from learning_os.domain.topic_names import KIND as RELATION_KINDS
 from learning_os.domain.topic_names import find as find_topic
 from learning_os.domain.topic_names import language as message_language
@@ -126,46 +132,11 @@ ALLOWLIST = frozenset({
     "unit.plan.revise",
 })
 _STUDY_CAPABILITIES = frozenset({"study.save", "study.take-back"})
-_IMMEDIATE_UNDO_RE = re.compile(
-    r"(?i)(?:\bundo\b"
-    r"|\btake\b[^.!?\n]{0,24}\bback\b"
-    r"|\bbring\b[^.!?\n]{0,24}\bback\b"
-    r"|\breject\b"
-    r"|\bthrow\b[^.!?\n]{0,24}\bout\b"
-    r"|\brückgängig\b"
-    r"|\bnimm\b[^.!?\n]{0,36}\bzurück\b"
-    r"|\bhol\b[^.!?\n]{0,36}\bzurück\b"
-    r"|\bverwirf\b"
-    r"|\bwirf\b[^.!?\n]{0,36}\braus\b)"
-)
 _KEPT_REGISTER_FILES = (
     "operations/transactions/idempotency.yaml",
     "operations/transactions/revisions.yaml",
     "operations/transactions/lineage.yaml",
 )
-_STUDY_ITEM_FIELDS: dict[str, frozenset[str]] = {
-    "explanation": frozenset({
-        "type", "about", "also", "kind", "title", "shows", "needs",
-        "leaves_out", "text", "pages", "also_used",
-    }),
-    "connection": frozenset({
-        "type", "from", "kind", "to", "reason", "page", "quote",
-    }),
-    "guess": frozenset({"type", "from", "kind", "to", "reason"}),
-    "exercise": frozenset({
-        "type", "about", "task", "solution", "solution_by", "origin",
-        "place", "number",
-    }),
-}
-_STUDY_PROGRAM_FIELDS = frozenset({
-    "id", "created", "reviewed", "role", "state", "authorship",
-    "transcription", "semantic_review", "concepts", "sources", "attachments",
-    "contexts", "evidence", "supersedes", "atlas_question",
-    "material_analysis", "claims", "claim_refs", "path", "file", "file_name",
-    "links", "headings", "made_by", "sources_section", "source",
-    "file_sha256", "recorded_source_digest", "inspected_range",
-    "frozen_input_sha256", "frozen_input_bytes", "anchors", "run",
-})
 _ACADEMIC_RECORD_CAPABILITIES = frozenset({
     "module.attempt.record",
     "module.status.update",
@@ -586,13 +557,13 @@ def _check_study_program_fields(capability: str, payload: Mapping[str, object]) 
                 kind = item.get("type")
                 if not isinstance(kind, str) or kind not in _STUDY_ITEM_FIELDS:
                     continue
-                for field in item:
-                    if field in _STUDY_PROGRAM_FIELDS:
+                for field_name in item:
+                    if field_name in _STUDY_PROGRAM_FIELDS:
                         raise ChatRefusal(
-                            f'"{field}" is written by the program. Leave it out.'
+                            f'"{field_name}" is written by the program. Leave it out.'
                         )
-                    if field not in _STUDY_ITEM_FIELDS[kind]:
-                        raise ChatRefusal(f'"{field}" is not a field of a {kind} item.')
+                    if field_name not in _STUDY_ITEM_FIELDS[kind]:
+                        raise ChatRefusal(f'"{field_name}" is not a field of a {kind} item.')
     elif capability == "study.take-back" and "run_id" in payload:
         raise ChatRefusal('"run_id" is written by the program. Leave it out.')
 
@@ -1717,7 +1688,7 @@ def _pending_commit_path(state_dir: Path) -> Path:
     return state_dir / "kept-pending.json"
 
 
-def _read_pending_commits(state_dir: Path) -> list[str]:
+def _read_pending_receipts(state_dir: Path) -> list[str]:
     path = _pending_commit_path(state_dir)
     try:
         raw = loads_strict(read_verified_private_file(path).decode("utf-8"))
@@ -1725,62 +1696,412 @@ def _read_pending_commits(state_dir: Path) -> list[str]:
         return []
     if not isinstance(raw, list):
         return []
-    return [str(item) for item in raw if isinstance(item, str) and item]
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        if (
+            item.startswith("/")
+            or ".." in Path(item).parts
+            or not item.startswith("operations/transactions/transaction-")
+            or not item.endswith(".yaml")
+        ):
+            continue
+        out.append(item)
+    return out
 
 
-def _write_pending_commits(state_dir: Path, paths: list[str]) -> None:
+def _write_pending_receipts(state_dir: Path, receipts: list[str]) -> None:
     path = _pending_commit_path(state_dir)
-    if not paths:
+    if not receipts:
         remove_private_file(path)
         return
+    write_private(path, _json_bytes(sorted(set(receipts))))
+
+
+def _record_git_obligation(
+    state_dir: Path, chat_key: str, receipt_rel: str,
+) -> bool:
+    """Persist the Git commit obligation separately from announcement."""
+    if not isinstance(receipt_rel, str) or not receipt_rel:
+        return False
     try:
-        write_private(path, _json_bytes(sorted(set(paths))))
-    except (OSError, ValueError):
-        pass
+        pending = _read_pending_receipts(state_dir)
+        _write_pending_receipts(state_dir, [*pending, receipt_rel])
+        return True
+    except (OSError, ValueError) as exc:
+        message = (
+            "LearningOS: could not record the pending Git commit "
+            f"({exc}); the kept files stay in the working tree."
+        )
+        print(message, file=sys.stderr, flush=True)
+        try:
+            chat_event(state_dir, chat_key, "kept-obligation-failed", str(exc)[:300])
+        except OSError:
+            pass
+        return False
 
 
-def _commit_kept_proposal(root: Path, state_dir: Path, proposal: Proposal) -> None:
-    receipt = _load_committed_receipt(root, proposal)
-    if receipt is None:
-        return
-    meta = receipt.get("metadata")
-    run = meta.get("run") if isinstance(meta, Mapping) else None
-    run_id = str(run.get("id")) if isinstance(run, Mapping) and run.get("id") else str(
-        proposal.payload.get("run_id") or proposal.payload.get("run") or "study"
-    )
+def _load_receipt_by_rel(
+    root: Path, relative: str,
+) -> dict[str, object] | None:
+    if relative.startswith("/") or ".." in Path(relative).parts:
+        return None
+    path = root / relative
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _discover_kept_receipts(root: Path) -> list[str]:
+    """Committed study receipts whose files are still uncommitted in Git."""
+    try:
+        from learning_os.store.fs import clean_git_env
+
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "--", "operations/transactions"],
+            cwd=root, capture_output=True, timeout=30,
+            env=clean_git_env(extra={"GIT_OPTIONAL_LOCKS": "0"}),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    out: list[str] = []
+    for entry in proc.stdout.split(b"\0"):
+        if len(entry) < 4:
+            continue
+        relative = entry[3:].decode("utf-8", "replace")
+        if not re.fullmatch(
+            r"operations/transactions/transaction-[0-9]{8}-[0-9]{6}-[0-9]{3}\.yaml",
+            relative,
+        ):
+            continue
+        receipt = _load_receipt_by_rel(root, relative)
+        if (
+            receipt is not None
+            and receipt.get("capability") in _STUDY_CAPABILITIES
+            and receipt.get("status") == "committed"
+        ):
+            out.append(relative)
+    return out
+
+
+def _receipt_paths_for_commit(receipt: dict[str, object], receipt_rel: str) -> list[str]:
     paths: list[str] = []
     writes = receipt.get("writes")
     if isinstance(writes, list):
         for row in writes:
             if isinstance(row, Mapping) and isinstance(row.get("path"), str):
                 paths.append(str(row["path"]))
-    summary = proposal.receipt or {}
-    receipt_rel = summary.get("receipt_path")
-    if isinstance(receipt_rel, str):
-        paths.append(receipt_rel)
+    paths.append(receipt_rel)
     for register in _KEPT_REGISTER_FILES:
-        if (root / register).is_file():
-            paths.append(register)
-    pending = _read_pending_commits(state_dir)
-    all_paths = sorted({path for path in [*paths, *pending] if (root / path).is_file()})
-    if not all_paths:
-        return
+        paths.append(register)
+    return paths
+
+
+def _commit_run_id(receipts: list[dict[str, object]], fallback: object = None) -> str:
+    for receipt in reversed(receipts):
+        meta = receipt.get("metadata")
+        run = meta.get("run") if isinstance(meta, Mapping) else None
+        if isinstance(run, Mapping) and run.get("id"):
+            return str(run["id"])
+    return str(fallback or "study")
+
+
+def _attempt_pending_kept_commits(
+    root: Path, state_dir: Path, *, fallback_run_id: object = None,
+) -> str | None:
+    pending = _read_pending_receipts(state_dir)
+    discovered = _discover_kept_receipts(root)
+    receipt_rels = sorted({*pending, *discovered})
+    receipts: list[dict[str, object]] = []
+    valid_rels: list[str] = []
+    for rel in receipt_rels:
+        receipt = _load_receipt_by_rel(root, rel)
+        if receipt is None:
+            continue
+        receipts.append(receipt)
+        valid_rels.append(rel)
+    if not receipts:
+        if pending and discovered == []:
+            # Pending obligation names a receipt that no longer resolves:
+            # keep it visible instead of silently dropping the record.
+            return "a pending kept receipt could not be read"
+        return None
+    paths: list[str] = []
+    for receipt, rel in zip(receipts, valid_rels, strict=True):
+        paths.extend(_receipt_paths_for_commit(receipt, rel))
+    existing_paths = sorted({path for path in paths if (root / path).is_file()})
+    if not existing_paths:
+        return None
     from learning_os.app.session import commit_kept_paths
 
-    error = commit_kept_paths(root, all_paths, run_id)
+    error = commit_kept_paths(
+        root, existing_paths, _commit_run_id(receipts, fallback_run_id),
+    )
     if error is not None:
-        _write_pending_commits(state_dir, all_paths)
-        chat_event(state_dir, proposal.chat_key, "kept-commit-failed", error[:300])
+        try:
+            _write_pending_receipts(state_dir, valid_rels)
+        except (OSError, ValueError) as exc:
+            print(
+                f"LearningOS: could not record the pending Git commit ({exc}).",
+                file=sys.stderr, flush=True,
+            )
+        return error
+    try:
+        _write_pending_receipts(state_dir, [])
+    except (OSError, ValueError) as exc:
+        print(
+            f"LearningOS: could not clear the pending Git commit record ({exc}).",
+            file=sys.stderr, flush=True,
+        )
+    return None
+
+
+def _commit_kept_proposal(root: Path, state_dir: Path, proposal: Proposal) -> None:
+    summary = proposal.receipt or {}
+    receipt_rel = summary.get("receipt_path")
+    if not isinstance(receipt_rel, str):
         return
-    _write_pending_commits(state_dir, [])
+    receipt = _load_committed_receipt(root, proposal)
+    if receipt is None:
+        return
+    _record_git_obligation(state_dir, proposal.chat_key, receipt_rel)
+    error = _attempt_pending_kept_commits(
+        root, state_dir,
+        fallback_run_id=proposal.payload.get("run_id") or proposal.payload.get("run") or "study",
+    )
+    if error is not None:
+        chat_event(state_dir, proposal.chat_key, "kept-commit-failed", error[:300])
+
+
+def reconcile_pending_kept_commits(root: Path, state_dir: Path, chat_key: str) -> None:
+    """Retry every committed study receipt's unfinished local Git commit."""
+    error = _attempt_pending_kept_commits(root, state_dir)
+    if error is not None:
+        try:
+            chat_event(state_dir, chat_key, "kept-commit-pending", error[:300])
+        except OSError:
+            pass
 
 
 def _new_study_run_id() -> str:
     return f"run-{observations.today().strftime('%Y%m%d')}-{secrets.token_hex(4)}"
 
 
-def _message_asks_undo(message: str) -> bool:
-    return _IMMEDIATE_UNDO_RE.search(message) is not None
+#: A narrow, anchored command, never a keyword search.  Negation, questions,
+#: quotes and multi-clause messages are refused before any pattern applies.
+_UNDO_FORBIDDEN_RE = re.compile(
+    r"[?;\n\"'“”‘’]"
+    r"|\b(?:not|never|no|n't|don't|doesn't|isn't|won't|cannot|can't"
+    r"|nicht|kein|keine|keinen|keines|nichts|niemals"
+    r"|what|how|why|when|where|who|which|does|do|did|is|are|can|could"
+    r"|would|should|if|maybe|perhaps|explain|means?|mean"
+    r"|was|wie|warum|wieso|ob|wenn|erklär\w*|bedeutet)\b",
+    re.IGNORECASE,
+)
+_EN_TARGET = (
+    r"(?:(?:that|this|it)(?:\s+(?:last\s+)?"
+    r"(?:run|save|change|one|explanation|connection|exercise))?"
+    r"|(?:that\s+last|the\s+last)\s+"
+    r"(?:run|save|change|one|explanation|connection|exercise))"
+)
+_DE_TARGET = (
+    r"(?:(?:das|dies|es)(?:\s+(?:letzte\s+)?"
+    r"(?:Lauf|Save|Änderung|Erklärung|Verbindung|Aufgabe))?"
+    r"|(?:den|die|das)\s+letzten?\s+"
+    r"(?:Lauf|Save|Änderung|Erklärung|Verbindung|Aufgabe))"
+)
+_IMMEDIATE_UNDO_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("take-back", re.compile(rf"^(?:please\s+)?(?:undo|revert)\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("take-back", re.compile(rf"^(?:please\s+)?take\s+{_EN_TARGET}\s+back(?:\s+please)?$", re.I)),
+    ("take-back", re.compile(rf"^(?:please\s+)?take\s+back\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("restore", re.compile(rf"^(?:please\s+)?bring\s+{_EN_TARGET}\s+back(?:\s+please)?$", re.I)),
+    ("restore", re.compile(rf"^(?:please\s+)?bring\s+back\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("restore", re.compile(rf"^(?:please\s+)?restore\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("reject", re.compile(rf"^(?:please\s+)?reject\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("reject", re.compile(rf"^(?:please\s+)?throw\s+{_EN_TARGET}\s+out(?:\s+please)?$", re.I)),
+    ("reject", re.compile(rf"^(?:please\s+)?throw\s+out\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("take-back", re.compile(rf"^(?:bitte\s+)?mach\s+(?:{_DE_TARGET})\s+rückgängig(?:\s+bitte)?$", re.I)),
+    ("take-back", re.compile(r"^(?:bitte\s+)?rückgängig(?:\s+machen)?(?:\s+bitte)?$", re.I)),
+    ("take-back", re.compile(rf"^(?:bitte\s+)?nimm\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
+    ("restore", re.compile(rf"^(?:bitte\s+)?hol\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
+    ("restore", re.compile(rf"^(?:bitte\s+)?bring\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
+    ("reject", re.compile(rf"^(?:bitte\s+)?verwirf\s+{_DE_TARGET}(?:\s+bitte)?$", re.I)),
+    ("reject", re.compile(rf"^(?:bitte\s+)?wirf\s+{_DE_TARGET}\s+raus(?:\s+bitte)?$", re.I)),
+)
+
+
+def _immediate_undo_command(message: str) -> str | None:
+    """Return take-back/reject/restore only for a narrow, unambiguous command."""
+    text = " ".join(str(message or "").split())
+    if not text or _UNDO_FORBIDDEN_RE.search(text):
+        return None
+    stripped = text.rstrip(".!").strip()
+    for action, pattern in _IMMEDIATE_UNDO_PATTERNS:
+        if pattern.fullmatch(stripped):
+            return action
+    return None
+
+
+def _latest_committed_contribution(
+    root: Path, state_dir: Path, proposal: Proposal,
+) -> dict[str, object] | None:
+    """Controller-resolved most recent committed study contribution in this chat."""
+    proposals_dir = state_dir / "proposals"
+    if not proposals_dir.is_dir():
+        return None
+    ranked: list[tuple[tuple[str, str], Proposal, dict[str, object]]] = []
+    for path in sorted(proposals_dir.glob("prop-*.json")):
+        item = load_proposal(state_dir, path.stem)
+        if (
+            item is None
+            or item.chat_key != proposal.chat_key
+            or item.state != "committed"
+            or item.capability not in _STUDY_CAPABILITIES
+        ):
+            continue
+        receipt = _load_committed_receipt(root, item)
+        if receipt is None:
+            continue
+        order = (
+            str(receipt.get("committed_at") or ""),
+            str(receipt.get("id") or ""),
+        )
+        ranked.append((order, item, receipt))
+    if not ranked:
+        return None
+    ranked.sort(key=lambda row: row[0])
+    latest_order = ranked[-1][0]
+    latest = [row for row in ranked if row[0] == latest_order]
+    resolved: list[tuple[str, str, str]] = []
+    for _order, item, receipt in latest:
+        meta = receipt.get("metadata")
+        run = meta.get("run") if isinstance(meta, Mapping) else None
+        candidates = (
+            run.get("id") if isinstance(run, Mapping) else None,
+            item.payload.get("run"), item.payload.get("run_id"),
+        )
+        run_id = next(
+            (value for value in candidates if isinstance(value, str) and value), None,
+        )
+        if run_id is None:
+            return None
+        if item.capability == "study.save":
+            action = "save"
+        else:
+            raw_action = meta.get("study_action") if isinstance(meta, Mapping) else None
+            action = (
+                str(raw_action)
+                if isinstance(raw_action, str) and raw_action in {"take-back", "reject", "restore"}
+                else _takeback_action(root, item)
+            )
+        resolved.append((item.capability, run_id, action))
+    if len(set(resolved)) != 1:
+        return None
+    capability, run_id, action = resolved[0]
+    return {"capability": capability, "run_id": run_id, "action": action}
+
+
+def _immediate_undo_authorized(
+    root: Path, state_dir: Path, proposal: Proposal, message: str,
+) -> bool:
+    command = _immediate_undo_command(message)
+    if command is None:
+        return False
+    latest = _latest_committed_contribution(root, state_dir, proposal)
+    if latest is None:
+        return False
+    latest_capability = str(latest["capability"])
+    latest_action = str(latest["action"])
+    expected_run = str(latest["run_id"])
+    if latest_capability == "study.save":
+        if command == "restore":
+            return False
+        expected_action = "reject" if command == "reject" else "take-back"
+    elif latest_capability == "study.take-back" and latest_action in {"take-back", "reject"}:
+        if command == "reject":
+            return False
+        expected_action = "restore"
+    else:
+        return False
+    payload = proposal.payload
+    if proposal.capability != "study.take-back":
+        return False
+    if payload.get("run") != expected_run or payload.get("ids") is not None:
+        return False
+    rejected = payload.get("rejected") is True
+    restore = payload.get("restore") is True
+    if expected_action == "take-back":
+        return not rejected and not restore
+    if expected_action == "reject":
+        return rejected and not restore
+    return restore and not rejected
+
+
+_GUESS_USER_RE = re.compile(
+    r"\b(?:i\s+think|i\s+guess|i\s+suspect|my\s+guess|i\s+believe"
+    r"|ich\s+denke|ich\s+vermute|ich\s+glaube|meine\s+vermutung)\b",
+    re.I,
+)
+_AUTHORSHIP_USER_RE = re.compile(
+    r"\b(?:i\s+(?:wrote|made|authored|solved)|my\s+(?:own\s+)?"
+    r"(?:exercise|task|solution|answer|guess)"
+    r"|ich\s+habe\b[^.!?\n]{0,40}\b(?:geschrieben|gelöst|gemacht)"
+    r"|meine\s+(?:eigene\s+)?(?:aufgabe|lösung|übung|vermutung))\b",
+    re.I,
+)
+_RECORD_USER_RE = re.compile(
+    r"\b(?:note|save|keep|record|remember|store|write\s+down"
+    r"|notier\w*|merk\s+dir|speicher\w*|behalte\w*|schreib\w*)\b",
+    re.I,
+)
+
+
+def _user_authorized_guess(message: str) -> bool:
+    if _UNDO_FORBIDDEN_RE.search(message or ""):
+        return False
+    return bool(
+        _GUESS_USER_RE.search(message or "")
+        and _RECORD_USER_RE.search(message or "")
+    )
+
+
+def _user_authorized_authorship(message: str) -> bool:
+    if _UNDO_FORBIDDEN_RE.search(message or ""):
+        return False
+    return bool(
+        _AUTHORSHIP_USER_RE.search(message or "")
+        and _RECORD_USER_RE.search(message or "")
+    )
+
+
+def _needs_attribution_authorization(
+    payload: Mapping[str, object],
+) -> tuple[bool, bool]:
+    needs_guess = False
+    needs_authorship = False
+    for item in _study_items(payload):
+        kind = item.get("type")
+        if kind == "guess":
+            needs_guess = True
+        elif kind == "exercise" and (
+            item.get("origin") == "aram" or item.get("solution_by") == "aram"
+        ):
+            needs_authorship = True
+    return needs_guess, needs_authorship
+
+
+def _attribution_authorized(message: str, payload: Mapping[str, object]) -> bool:
+    needs_guess, needs_authorship = _needs_attribution_authorization(payload)
+    if needs_guess and not _user_authorized_guess(message):
+        return False
+    if needs_authorship and not _user_authorized_authorship(message):
+        return False
+    return True
 
 
 def _split_study_save_proposed(proposed: object) -> list[object]:
@@ -1881,7 +2202,8 @@ def _takeback_action(root: Path, proposal: Proposal) -> str:
         return "restore"
     run_value = payload.get("run")
     if isinstance(run_value, str):
-        from learning_os.app.handlers.study import receipt_documents, receipt_run
+        from learning_os.app.handlers.study import receipt_documents
+        from learning_os.store.receipt_chain import receipt_run
 
         for receipt in receipt_documents(root):
             if receipt.get("capability") != "study.take-back":
@@ -2018,6 +2340,10 @@ def _study_failure_message(root: Path, state_dir: Path, proposal: Proposal, lang
 def _announce_study_success(
     root: Path, state_dir: Path, proposal: Proposal, lang: str,
 ) -> None:
+    summary = proposal.receipt or {}
+    receipt_rel = summary.get("receipt_path")
+    if isinstance(receipt_rel, str):
+        _record_git_obligation(state_dir, proposal.chat_key, receipt_rel)
     for line in _study_success_lines(root, proposal, lang):
         print(line, flush=True)
     proposal.announced = True
@@ -2558,6 +2884,12 @@ def _process_study_validated(
             return chat
         if capability == "study.save":
             if active:
+                if not _attribution_authorized(request.user_message, proposal.payload):
+                    proposal.delegated = False
+                    return _present_study_pending(
+                        root, state_dir, request, chat, proposal, preview,
+                        permission_state=permission, lang=lang, takeback=False,
+                    )
                 proposal.save(state_dir, "approved")
                 submit(root, state_dir, proposal)
                 if proposal.state == "committed":
@@ -2582,7 +2914,9 @@ def _process_study_validated(
                 result = _study_check_result(root, proposal, state_dir)
                 stays_raw = result.get("stays")
                 untouched = isinstance(stays_raw, list) and not stays_raw
-                if untouched and _message_asks_undo(request.user_message):
+                if untouched and _immediate_undo_authorized(
+                    root, state_dir, proposal, request.user_message,
+                ):
                     proposal.save(state_dir, "approved")
                     submit(root, state_dir, proposal)
                     if proposal.state == "committed":
@@ -2657,6 +2991,10 @@ def announce_recovered_study(
     root: Path, state_dir: Path, proposal: Proposal, lang: str,
 ) -> str:
     """Print and persist the truth for a kept study save recovered after a crash."""
+    summary = proposal.receipt or {}
+    receipt_rel = summary.get("receipt_path")
+    if isinstance(receipt_rel, str):
+        _record_git_obligation(state_dir, proposal.chat_key, receipt_rel)
     titles = _study_recovered_titles(root, proposal)
     line = render_line(lang, "restored-after-crash", titles=titles)
     print(line, flush=True)

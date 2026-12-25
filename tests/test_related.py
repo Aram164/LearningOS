@@ -310,3 +310,81 @@ def test_cli_related_pages_with_snapshot_and_validates_window(mini_repo):
         "--offset", "2", "--expected-snapshot", "sha256:" + "0" * 64,
     )
     assert stale.returncode == 3
+
+
+def test_retention_candidates_compare_bridge_evidence_and_sparse_empty(
+    mini_repo,
+):
+    import json as _json
+
+    from learning_os.derive.retention import retention_candidates
+    from learning_os.store.loader import load_repo
+
+    # Sparse corpus: note-demo is a bridge through the existing graph, and an
+    # unknown/empty topic returns an honest empty result.
+    sparse = retention_candidates(load_repo(mini_repo), "concept-variance")
+    assert sparse["compare"] == [] and sparse["evidence"] == []
+    assert [row["id"] for row in sparse["bridge"]] == ["note-demo"]
+    empty = retention_candidates(load_repo(mini_repo), "concept-missing")
+    assert empty["compare"] == [] and empty["bridge"] == [] and empty["evidence"] == []
+    assert empty["empty_reason"] == "no comparable artifact found in searched scope"
+
+    # A note on the queried topic is a compare candidate with actual content.
+    compare = retention_candidates(load_repo(mini_repo), "concept-expected-value")
+    ids = [row["id"] for row in compare["compare"]]
+    assert "note-demo" in ids
+    row = next(r for r in compare["compare"] if r["id"] == "note-demo")
+    assert row["excerpt"] == "Body prose."
+    assert "same topic: Expected value" in row["reason"]
+
+    # Bridge via an existing graph neighbour and evidence via shared material pages.
+    import hashlib
+
+    import yaml
+
+    root = mini_repo
+    digest = "1" * 64
+
+    def plant(note_id: str, title: str, concept: str, body: str, binding: dict | None = None):
+        meta = {
+            "id": note_id, "type": "note", "role": "synthesis", "title": title,
+            "created": "2026-12-24", "state": "rough",
+            "authorship": "operator-drafted", "semantic_review": "unreviewed",
+            "concepts": [concept],
+        }
+        if binding is not None:
+            meta["material_analysis"] = {
+                "resolution": "resolved", "material": "source-demo-book/book.pdf",
+                "source_id": "source-demo-book",
+                "recorded_source_digest": digest,
+                "inspected_range": {"start": binding["start"], "end": binding["end"]},
+                "frozen_input_sha256": hashlib.sha256(body.encode()).hexdigest(),
+                "frozen_input_bytes": len(body.encode()),
+            }
+        path = root / "knowledge/notes/mathematics" / f"{note_id}.md"
+        path.write_text(
+            "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n\n" + body,
+            encoding="utf-8",
+        )
+
+    plant("note-material-a", "Material A", "concept-expected-value",
+          "lorem ipsum alpha uniqueword", {"start": 1, "end": 2})
+    plant("note-material-b", "Material B", "concept-variance",
+          "quux zeta entirely different prose", {"start": 2, "end": 3})
+    plant("note-bridge", "Neighbour note", "concept-variance",
+          "neighbour only body words", None)
+    result = retention_candidates(load_repo(mini_repo), "concept-expected-value")
+    assert [r["id"] for r in result["compare"]][:2]
+    assert any(r["id"] == "note-bridge" for r in result["bridge"]) or \
+        any(r["id"] == "note-material-b" for r in result["evidence"])
+    assert len(result["compare"]) <= 2
+    assert len(result["bridge"]) <= 2
+    assert len(result["evidence"]) <= 1
+    assert all(row["excerpt"] for lane in ("compare", "bridge", "evidence")
+               for row in result[lane])
+    # related CLI exposes the same retention candidates for a topic.
+    cli = run_los(mini_repo, "related", "concept-expected-value")
+    assert cli.returncode == 0, cli.stderr
+    payload = _json.loads(cli.stdout)
+    assert "retention" in payload
+    assert isinstance(payload["retention"]["compare"], list)

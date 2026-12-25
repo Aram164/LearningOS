@@ -577,3 +577,86 @@ def extract_items(note_id: str, role: str | None, body: str) -> Extraction:
     out.items.sort(key=lambda item: item.item_id.encode("utf-8"))
     out.diagnostics.sort(key=lambda d: (d.label or "", d.reason))
     return out
+
+
+# ------------------------------------------------- study-saved exercise helpers
+# Step 3 saves one-task exercise-bank notes.  Its provenance marker carries
+# only the structured facts the visible note form cannot express; the task
+# text has exactly one owner: the visible Markdown that ``extract_items``
+# reads.  Older exercise-bank notes without a marker participate in duplicate
+# and rejection checks through the same extractor.
+
+EXERCISE_MARKER_RE = re.compile(r"<!-- learningos-exercise: (\{.*?\}) -->")
+EXERCISE_PROVENANCE_KEYS = frozenset({"about", "place", "origin", "solution_by"})
+
+
+def exercise_label(number: object) -> str:
+    """Canonical label for a study-saved exercise (A1 when none fits)."""
+    if number is None:
+        return "A1"
+    value = str(number).strip()
+    if re.fullmatch(r"[A-Z]+[1-9][0-9]*", value):
+        return value
+    if re.fullmatch(r"[1-9][0-9]*", value):
+        return f"A{value}"
+    if re.fullmatch(r"[a-z]+[1-9][0-9]*", value):
+        return value.upper()
+    return "A1"
+
+
+def task_identity(text: str) -> str:
+    """Whitespace-collapsed task text used for duplicate/rejection identity."""
+    return " ".join(normalize_field(text).split())
+
+
+def _prompt_task_text(prompt: str, label: str) -> str:
+    """The extracted prompt without its leading **A7.** label markup."""
+    text = normalize_field(prompt)
+    text = re.sub(
+        rf"^\*\*{re.escape(label)}(?:[.)])?\*\*\s*|^\*{re.escape(label)}(?:[.)])?\*\s*",
+        "",
+        text,
+    )
+    text = re.sub(
+        rf"^{re.escape(label)}(?:[.)])\s*", "", text,
+    )
+    return text
+
+
+def exercise_provenance(body: str | None) -> dict[str, object]:
+    """The structured provenance stored beside a saved exercise, or {}."""
+    match = EXERCISE_MARKER_RE.search(body or "")
+    if match is None:
+        return {}
+    try:
+        data = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: data.get(key) for key in EXERCISE_PROVENANCE_KEYS if key in data}
+
+
+def exercise_marker(
+    *, about: object, place: object, origin: object, solution_by: object,
+) -> str:
+    payload = json.dumps(
+        {
+            "about": about,
+            "place": place,
+            "origin": origin,
+            "solution_by": solution_by,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return f"<!-- learningos-exercise: {payload} -->"
+
+
+def extracted_tasks(note_id: str, role: str | None, body: str) -> list[tuple[str, str]]:
+    """(label, whitespace-collapsed prompt) for every extracted practice item."""
+    return [
+        (item.label, task_identity(_prompt_task_text(item.prompt, item.label)))
+        for item in extract_items(note_id, role, body).items
+    ]

@@ -1130,3 +1130,300 @@ def test_chat_take_back_preview_names_edited_note_and_immediate_line(
     immediate = root / "knowledge/notes/mathematics/note-expected-value-immediate-one.md"
     meta, _ = parse_frontmatter(immediate.read_text(encoding="utf-8"), immediate)
     assert meta["state"] == "deprecated"
+
+
+@pytest.mark.parametrize("message,payload_extra", [
+    ("What does undo mean?", {}),
+    ("Don't undo anything.", {}),
+    ("Explain how to reject a connection.", {"rejected": True}),
+    ('Say "undo that".', {}),
+    ("Maybe undo that?", {}),
+    ("If I wanted, undo that.", {}),
+    ("Undo that. Also save this.", {}),
+])
+def test_undo_immediate_requires_narrow_command_and_controller_target(
+    mini_repo, tmp_path, capsys, message, payload_extra,
+):
+    from test_study_save import _explanation_item
+
+    from learning_os.store.loader import parse_frontmatter
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    _study_finish(root, state, "Save this", "study.save", {
+        "items": [_explanation_item(prefix, title="Undo target")],
+    })
+    capsys.readouterr()
+    run_id = _receipts(root)[0]["metadata"]["run"]["id"]
+    note = root / "knowledge/notes/mathematics/note-expected-value-undo-target.md"
+    _study_finish(root, state, message, "study.take-back", {
+        "run": run_id, **payload_extra,
+    })
+    out = capsys.readouterr().out
+    assert "Answer `yes " in out
+    assert "Taken back:" not in out and "Thrown out:" not in out
+    meta, _ = parse_frontmatter(note.read_text(encoding="utf-8"), note)
+    assert meta["state"] == "rough"
+    assert [row["capability"] for row in _receipts(root)] == ["study.save"]
+
+
+def test_undo_immediate_rejects_older_unrelated_run_and_accepts_latest(
+    mini_repo, tmp_path, capsys,
+):
+    from test_study_save import _explanation_item
+
+    from learning_os.store.loader import parse_frontmatter
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    _study_finish(root, state, "Save this", "study.save", {
+        "items": [_explanation_item(prefix, title="Older note")],
+    })
+    capsys.readouterr()
+    older_run = _receipts(root)[0]["metadata"]["run"]["id"]
+    _study_finish(root, state, "Save this", "study.save", {
+        "items": [_explanation_item(prefix, title="Newest note")],
+    })
+    capsys.readouterr()
+    newer_run = _receipts(root)[-1]["metadata"]["run"]["id"]
+    # Undo that aims at the newest contribution; an older run target needs a preview.
+    _study_finish(root, state, "Undo that", "study.take-back", {"run": older_run})
+    out = capsys.readouterr().out
+    assert "Answer `yes " in out and "Taken back:" not in out
+    assert [row["capability"] for row in _receipts(root)] == ["study.save", "study.save"]
+    # The exact newest target is authorized by the controller's own resolution.
+    _study_finish(root, state, "Undo that", "study.take-back", {"run": newer_run})
+    out2 = capsys.readouterr().out
+    assert "Taken back: Newest note" in out2
+    newest = root / "knowledge/notes/mathematics/note-expected-value-newest-note.md"
+    meta, _ = parse_frontmatter(newest.read_text(encoding="utf-8"), newest)
+    assert meta["state"] == "deprecated"
+    older = root / "knowledge/notes/mathematics/note-expected-value-older-note.md"
+    meta_older, _ = parse_frontmatter(older.read_text(encoding="utf-8"), older)
+    assert meta_older["state"] == "rough"
+
+
+def test_autonomous_save_cannot_manufacture_user_guess_or_authorship(
+    mini_repo, tmp_path, capsys,
+):
+    import yaml
+
+    from learning_os.store.loader import parse_frontmatter
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    guess = {"type": "guess", "from": "Expected value", "kind": "contrasts-with",
+             "to": "Variance", "reason": "agent invented"}
+    _study_finish(root, state, "Save this explanation", "study.save", {"items": [guess]})
+    out = capsys.readouterr().out
+    assert "LearningOS checked change" in out
+    assert "Noted as your guess" not in out
+    assert [row["capability"] for row in _receipts(root)] == []
+    relations = yaml.safe_load((root / "knowledge/concept-relations.yaml").read_text(encoding="utf-8"))
+    assert not any("agent invented" in str(row.get("context")) for row in relations["relations"])
+    # Explicit user word allows his guess to be kept.
+    _study_finish(
+        root, state,
+        "I think expected value contrasts variance, note it",
+        "study.save", {"items": [guess]},
+    )
+    out2 = capsys.readouterr().out
+    assert "Noted as your guess" in out2
+    assert [row["capability"] for row in _receipts(root)] == ["study.save"]
+
+    exercise = {
+        "type": "exercise", "about": "Expected value", "task": "Agent-written task.",
+        "solution": "Agent solution.", "solution_by": "agent", "origin": "aram",
+        "place": None, "number": None,
+    }
+    _study_finish(root, state, "Save this exercise", "study.save", {"items": [exercise]})
+    out3 = capsys.readouterr().out
+    assert "LearningOS checked change" in out3
+    assert len(list((root / "knowledge/notes/mathematics").glob("note-exercise-*"))) == 0
+    assert [row["capability"] for row in _receipts(root)] == ["study.save"]
+    _study_finish(root, state, "Save my exercise", "study.save", {"items": [exercise]})
+    out4 = capsys.readouterr().out
+    assert "Saved: exercise" in out4
+    exercise_note = next((root / "knowledge/notes/mathematics").glob("note-exercise-*"))
+    meta, body = parse_frontmatter(exercise_note.read_text(encoding="utf-8"), exercise_note)
+    assert meta["authorship"] == "mixed"
+    assert '"origin":"aram"' in body
+
+
+def test_unrelated_transaction_in_same_relation_registry_defers_auto_commit(
+    mini_repo, tmp_path, capsys,
+):
+    from gateway_helpers import approved_v2_call
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    conn_a = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "first connection",
+        "page": f"{prefix}:2", "quote": "conditional expectation and maximum likelihood",
+    }
+    _study_finish(root, state, "Save this connection", "study.save", {"items": [conn_a]})
+    capsys.readouterr()
+    rel = root / "knowledge/concept-relations.yaml"
+    rows = yaml.safe_load(rel.read_text(encoding="utf-8"))["relations"]
+    old = next(r for r in rows if r.get("context") == "first connection")
+    pinned = {**old, "pinned": True}
+    proc = approved_v2_call(
+        root, capability="concept.relations.change",
+        payload={"change": {"operations": [
+            {"action": "replace", "old": old, "new": pinned},
+        ]}},
+        artifact_ids=["registry-concept-relations"],
+        idempotency_key="unrelated-relation-transaction",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    conn_b = {
+        "type": "connection", "from": "Variance", "kind": "generalizes",
+        "to": "Expected value", "reason": "second connection",
+        "page": f"{prefix}:2", "quote": "conditional expectation and maximum likelihood",
+    }
+    _study_finish(root, state, "Save this connection", "study.save", {"items": [conn_b]})
+    out = capsys.readouterr().out
+    assert "Saved:" in out
+    first_run = _receipts(root)[0]["metadata"]["run"]["id"]
+    subject = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--pretty=%s"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert subject == f"kept: {first_run} [skip ci]"
+    assert (state / "kept-pending.json").is_file()
+    data = yaml.safe_load(rel.read_text(encoding="utf-8"))
+    assert any(r.get("context") == "second connection" for r in data["relations"])
+    assert any(r.get("pinned") is True for r in data["relations"])
+    committed = subprocess.run(
+        ["git", "-C", str(root), "show", "HEAD:knowledge/concept-relations.yaml"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert "second connection" not in committed
+
+
+def test_unrelated_manual_edit_after_crash_keeps_git_obligation_deferred(
+    mini_repo, tmp_path, capsys, monkeypatch,
+):
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    real_commit = obsidian_chat_proposals._commit_kept_proposal
+    monkeypatch.setattr(
+        obsidian_chat_proposals, "_commit_kept_proposal",
+        lambda *args, **kwargs: (_ for _ in ()).throw(SystemExit(99)),
+    )
+    conn = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "kept before edit",
+        "page": f"{prefix}:2", "quote": "conditional expectation and maximum likelihood",
+    }
+    with pytest.raises(SystemExit):
+        _study_finish(root, state, "Save this connection", "study.save", {"items": [conn]})
+    monkeypatch.setattr(obsidian_chat_proposals, "_commit_kept_proposal", real_commit)
+    rel = root / "knowledge/concept-relations.yaml"
+    rel.write_text("# unrelated manual line\n" + rel.read_text(encoding="utf-8"), encoding="utf-8")
+    capsys.readouterr()
+    chat_key = _request(root, "next message").key
+    obsidian_chat_proposals.reconcile_pending_kept_commits(root, state, chat_key)
+    assert (state / "kept-pending.json").is_file()
+    pending = [
+        json.loads(line)
+        for line in (state / "log.jsonl").read_text(encoding="utf-8").splitlines()
+        if json.loads(line)["event"] == "kept-commit-pending"
+    ]
+    assert [row["chat_key"] for row in pending] == [chat_key]
+    subject = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--pretty=%s"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert subject == "init"
+    committed = subprocess.run(
+        ["git", "-C", str(root), "show", "HEAD:knowledge/concept-relations.yaml"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert "kept before edit" not in committed
+
+
+def test_crash_after_announcement_before_git_commit_is_recovered(
+    mini_repo, tmp_path, capsys, monkeypatch,
+):
+    from test_study_save import _explanation_item
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    real_commit = obsidian_chat_proposals._commit_kept_proposal
+
+    def crash_commit(*args, **kwargs):
+        raise SystemExit(99)
+
+    monkeypatch.setattr(obsidian_chat_proposals, "_commit_kept_proposal", crash_commit)
+    with pytest.raises(SystemExit):
+        _study_finish(root, state, "Save this", "study.save", {
+            "items": [_explanation_item(prefix, title="Crash before git")],
+        })
+    assert len(_receipts(root)) == 1
+    assert (state / "kept-pending.json").is_file()
+    monkeypatch.setattr(obsidian_chat_proposals, "_commit_kept_proposal", real_commit)
+    capsys.readouterr()
+    req_key = _request(root, "next message").key
+    obsidian_chat_proposals.reconcile_pending_kept_commits(root, state, req_key)
+    subject = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--pretty=%s"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert subject.startswith("kept: run-")
+    assert not (state / "kept-pending.json").exists()
+    assert len(_receipts(root)) == 1
+    assert len(list((root / "knowledge/notes/mathematics").glob(
+        "note-expected-value-crash-before-git.md"))) == 1
+
+
+def test_crash_after_pending_before_announcement_save_is_recovered(
+    mini_repo, tmp_path, capsys, monkeypatch,
+):
+    from test_study_save import _explanation_item
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    real_save = Proposal.save
+
+    def crash_announced(self, directory, status):
+        if status == "committed" and self.capability == "study.save" and self.announced:
+            raise SystemExit(99)
+        real_save(self, directory, status)
+
+    monkeypatch.setattr(Proposal, "save", crash_announced)
+    with pytest.raises(SystemExit):
+        _study_finish(root, state, "Save this", "study.save", {
+            "items": [_explanation_item(prefix, title="Crash pending")],
+        })
+    assert len(_receipts(root)) == 1
+    assert (state / "kept-pending.json").is_file()
+    monkeypatch.setattr(Proposal, "save", real_save)
+    capsys.readouterr()
+    req_key = _request(root, "next message").key
+    reconciled = reconcile_all(root, state, req_key)
+    assert len(reconciled) == 1 and reconciled[0].announced is False
+    obsidian_chat_proposals.announce_recovered_study(root, state, reconciled[0], "en")
+    assert not (state / "kept-pending.json").exists()
+    assert len(_receipts(root)) == 1
+    subject = subprocess.run(
+        ["git", "-C", str(root), "log", "-1", "--pretty=%s"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert subject.startswith("kept: run-")
+
+
+def test_pending_record_write_failure_is_visible_not_silent(
+    mini_repo, tmp_path, capsys, monkeypatch,
+):
+    from test_study_save import _explanation_item
+
+    root, state, prefix = _study_chat_world(mini_repo, tmp_path)
+    real_write = obsidian_chat_proposals._write_pending_receipts
+
+    def refuse_nonempty(directory, receipts):
+        if receipts:
+            raise OSError("state dir read-only")
+        return real_write(directory, receipts)
+
+    monkeypatch.setattr(obsidian_chat_proposals, "_write_pending_receipts", refuse_nonempty)
+    _study_finish(root, state, "Save this", "study.save", {
+        "items": [_explanation_item(prefix, title="Pending failure visible")],
+    })
+    captured = capsys.readouterr()
+    assert "could not record the pending Git commit" in captured.err
