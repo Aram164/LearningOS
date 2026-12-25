@@ -7,13 +7,13 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.revise\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"los: note-revise cannot replace a reference note's frozen input bytes (note.analysis.save owns re-analysis)\",\"retryable\":false,\"details\":{}}}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.revise\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"los: note-revise cannot replace a reference note's frozen input bytes (note.analysis.save_batch owns re-analysis)\",\"retryable\":false,\"details\":{}}}\n",
   "stdout_json": {
     "capability": "note.revise",
     "error": {
       "code": "INVALID_REQUEST",
       "details": {},
-      "message": "los: note-revise cannot replace a reference note's frozen input bytes (note.analysis.save owns re-analysis)",
+      "message": "los: note-revise cannot replace a reference note's frozen input bytes (note.analysis.save_batch owns re-analysis)",
       "retryable": false
     },
     "idempotency_key": "KEY2",

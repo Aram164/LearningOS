@@ -7,13 +7,13 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.create\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"role 'reference' keeps its dedicated capability; use note.analysis.save\",\"retryable\":false,\"details\":{}}}\n",
+  "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"note.create\",\"ok\":false,\"replayed\":false,\"transaction_id\":null,\"receipt_path\":null,\"snapshot_after\":null,\"result\":{},\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"role 'reference' keeps its dedicated capability; use note.analysis.save_batch\",\"retryable\":false,\"details\":{}}}\n",
   "stdout_json": {
     "capability": "note.create",
     "error": {
       "code": "INVALID_REQUEST",
       "details": {},
-      "message": "role 'reference' keeps its dedicated capability; use note.analysis.save",
+      "message": "role 'reference' keeps its dedicated capability; use note.analysis.save_batch",
       "retryable": false
     },
     "idempotency_key": "KEY2",
