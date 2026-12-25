@@ -148,6 +148,58 @@ def with_unit_scope_targets(
     }
 
 
+def with_private_marks(root: Path, repo, payload: dict) -> dict:
+    """Attach private understood marks to inspected concepts/units from the reading-memory store."""
+    from learning_os.app.handlers.study import point_mark_date, study_marks
+
+    if not isinstance(payload, dict):
+        return payload
+    marks = study_marks(root)
+    if not marks:
+        return payload
+    kind = payload.get("type")
+    if kind == "concept":
+        mark = marks.get(str(payload.get("id")))
+        if isinstance(mark, dict) and isinstance(mark.get("understood_on"), str):
+            return {**payload, "understood_on": mark["understood_on"]}
+        return payload
+    if kind == "unit":
+        kmap = payload.get("knowledge_map")
+        nodes = kmap.get("nodes") if isinstance(kmap, dict) else None
+        point_marks: dict[str, str] = {}
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict) or not isinstance(node.get("id"), str):
+                continue
+            day = point_mark_date(repo, marks, str(node["id"]))
+            if day:
+                point_marks[str(node["id"])] = day
+        if point_marks:
+            return {**payload, "knowledge_point_marks": point_marks}
+    return payload
+
+
+def lecture_point_payload(root: Path, repo, point_id: str) -> dict | None:
+    """Resolve a lecture-point ID to a small inspect record carrying its private mark."""
+    from learning_os.app.handlers.study import point_lookup, point_mark_date, study_marks
+
+    found = point_lookup(repo, point_id)
+    if found is None:
+        return None
+    unit_id, node = found
+    concepts = node.get("concept_ids")
+    payload: dict[str, object] = {
+        "id": point_id,
+        "type": "lecture-point",
+        "unit_id": unit_id,
+        "title": str(node.get("title") or ""),
+        "concept_ids": [c for c in concepts if isinstance(c, str)] if isinstance(concepts, list) else [],
+    }
+    day = point_mark_date(repo, study_marks(root), point_id)
+    if day:
+        payload["understood_on"] = day
+    return payload
+
+
 def structural_payload(manifest: dict, record_id: str) -> dict | None:
     """Resolve a structural sub-id to its owner context, or None.
 
@@ -257,6 +309,8 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
             record = record_payload(manifest, record_id)
             if record is None:
                 record = structural_payload(manifest, record_id)
+            if record is None:
+                record = lecture_point_payload(root, repo, record_id)
             if record is not None:
                 record = with_coordination_digests(root, record)
                 record = with_unit_scope_targets(
@@ -265,6 +319,7 @@ def _inspect_batch(ctx: OpContext, req: dict) -> Result:
                     location_cache=location_cache,
                     route_index_cache=route_index_cache,
                 )
+                record = with_private_marks(root, repo, record)
             if record is None:
                 # The hint stays out of the refusal message: it is a
                 # separate stderr line (R2 extra_stderr), never part of
@@ -338,6 +393,9 @@ def _inspect_readable(ctx: OpContext, req: dict) -> Result:
             return Result(payload)
 
         surroundings = build_surroundings(repo)
+        from learning_os.app.handlers.study import study_marks
+
+        marks = study_marks(root)
         lecture_id = req.get("lecture")
         items: list[dict[str, object]] = []
         for item in queries:
@@ -358,6 +416,10 @@ def _inspect_readable(ctx: OpContext, req: dict) -> Result:
                     exit_code=2,
                 )
             assert item_view is not None
+            if item_view.get("kind") == "topic":
+                mark = marks.get(str(item_view.get("id")))
+                if isinstance(mark, dict) and isinstance(mark.get("understood_on"), str):
+                    item_view = {**item_view, "understood_on": mark["understood_on"]}
             items.append(item_view)
         _snapshot(root, snapshot)
     except StaleSnapshot as exc:
@@ -403,6 +465,8 @@ def inspect(ctx: OpContext, req: dict) -> Result:
     if payload is None:
         payload = structural_payload(manifest, req["id"])
     if payload is None:
+        payload = lecture_point_payload(root, repo, req["id"])
+    if payload is None:
         message = inspect_not_found(req["id"], _inspect_candidates(manifest))
         hint = describe_unresolved_reference(manifest, req["id"])
         extra = (f"los: hint: {hint}",) if hint else ()
@@ -417,6 +481,7 @@ def inspect(ctx: OpContext, req: dict) -> Result:
         )
     payload = with_coordination_digests(root, payload)
     payload = with_unit_scope_targets(repo, payload)
+    payload = with_private_marks(root, repo, payload)
     return Result(payload)
 
 

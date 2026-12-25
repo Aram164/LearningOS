@@ -159,7 +159,11 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
-  A13-request-schemas: []
+  A13-request-schemas:
+  - signature: understood.set::*::success
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Step 4 private part; scenario success recording follows with the final re-record pass."
   A5-suggestions:
   - signature: cli.ui-capability::*
     count: 1

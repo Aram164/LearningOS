@@ -126,6 +126,10 @@ UI_REVIEWED_ALLOWLIST = frozenset({
     # preview. It carries no evidence and never changes a reviewed bridge,
     # readiness or transfer; promotion to a bridge stays an operator review.
     "ability.candidate.append",
+    # Step 4: Aram's own "Understood" click on a topic or a lecture point,
+    # stored only in the private study folder beside Core. The handler also
+    # refuses every other door itself (only the app's UI ingress is admitted).
+    "understood.set",
 })
 
 

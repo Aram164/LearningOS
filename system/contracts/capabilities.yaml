@@ -1594,6 +1594,20 @@ domain_capabilities:
     - complete-current-route-coverage
     - approved-whole-unit-delivery
 private_commands:
+  understood.set:
+    handler: understood_set
+    cli_command: understood-set
+    kind: command
+    writes:
+    - ../reading-memory/study/marks/**
+    admission: direct-user-gesture
+    admission_channels:
+    - ui
+    invariants:
+    - only the app's own UI ingress may call it; every other door refuses in the handler itself
+    - sets or removes one private mark in LearningOS/reading-memory/study/marks/understood.json; no Core receipt, the private journal is the record
+    - the program fills the date and the lecture points shown; marking all points does not mark the whole, and a point added later stays open
+    - nothing private enters Core, a receipt, a log, a generated file or a search index
   research.capture:
     handler: research_capture
     cli_command: research-capture

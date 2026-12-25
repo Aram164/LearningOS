@@ -206,6 +206,23 @@ def load_capability_catalog(root: Path) -> dict:
                     raise CapabilityCatalogError(
                         f"private command {name} declares unknown admission {admission!r}"
                     )
+                channels = row.get("admission_channels")
+                if channels is not None:
+                    if admission is None:
+                        raise CapabilityCatalogError(
+                            f"private command {name} restricts admission channels "
+                            "without declaring an admission"
+                        )
+                    channels = _string_list(
+                        channels, label=f"private command {name} admission_channels",
+                        required=True,
+                    )
+                    unknown = sorted(set(channels) - GATEWAY_CHANNELS)
+                    if unknown:
+                        raise CapabilityCatalogError(
+                            f"private command {name} restricts admission to unknown "
+                            f"channel(s): {', '.join(unknown)}"
+                        )
                 cli_command = row.get("cli_command")
                 if not isinstance(cli_command, str) or not cli_command.strip():
                     raise CapabilityCatalogError(
@@ -328,6 +345,7 @@ def command_definitions(
     *,
     include_internal: bool = False,
     include_private: bool = False,
+    include_private_ui: bool = False,
 ) -> dict[str, CapabilityDefinition]:
     data = load_capability_catalog(root)
     definitions: dict[str, CapabilityDefinition] = {}
@@ -348,6 +366,22 @@ def command_definitions(
                 admission=row.get("admission"),
                 admission_channels=tuple(row.get("admission_channels") or ()),
             )
+    if include_private and include_private_ui:
+        raise CapabilityCatalogError("choose include_private or include_private_ui, not both")
+    if include_private_ui:
+        for name, row in (data.get("private_commands", {}) or {}).items():
+            if row.get("admission") != "direct-user-gesture":
+                continue
+            definitions[name] = CapabilityDefinition(
+                name=name,
+                handler=row["handler"],
+                cli_command=row.get("cli_command"),
+                writes=tuple(row.get("writes", []) or []),
+                invariants=tuple(row.get("invariants", []) or []),
+                internal=False,
+                admission=row.get("admission"),
+                admission_channels=tuple(row.get("admission_channels") or ()),
+            )
     return definitions
 
 
@@ -356,7 +390,7 @@ def gesture_admitted_capabilities(root: Path) -> frozenset[str]:
     return frozenset(
         name
         for name, definition in command_definitions(
-            root, include_internal=True
+            root, include_internal=True, include_private=True
         ).items()
         if definition.admission == "direct-user-gesture"
         and not definition.admission_channels
@@ -368,7 +402,7 @@ def ui_reviewed_capabilities(root: Path) -> frozenset[str]:
     return frozenset(
         name
         for name, definition in command_definitions(
-            root, include_internal=True
+            root, include_internal=True, include_private=True
         ).items()
         if definition.admission == "direct-user-gesture"
         and definition.admission_channels == ("ui",)

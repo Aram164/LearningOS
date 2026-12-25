@@ -42,6 +42,7 @@ from learning_os.store.codec import render_exact_note
 from learning_os.store.contracts.gateway import (
     INGRESS_CLI,
     INGRESS_STUDY_CHAT,
+    INGRESS_UI,
     current_gateway_request,
     request_artifact_id,
 )
@@ -56,6 +57,7 @@ from learning_os.store.materials.search_index import (
     resolve_doc_prefix,
 )
 from learning_os.store.practice import verified_binding, verified_page
+from learning_os.store.study_store import StudyStore, StudyStoreError
 from learning_os.store.transactions import parse_expected_revisions
 
 STUDY_DELEGATION = "system/contracts/delegations/study-agent.yaml"
@@ -2131,3 +2133,125 @@ def study_kept(ctx: OpContext, req: dict[str, object]) -> Result:
             text_view={"snapshot_id": snapshot, "lines": lines},
         )
     return Result(payload)
+
+
+# ----------------------------------------------------------- understood marks
+
+
+def study_marks(root: Path) -> dict[str, dict[str, object]]:
+    """All private marks by target; an absent or unreadable store reads as none."""
+    try:
+        return StudyStore(root).marks()
+    except StudyStoreError:
+        return {}
+
+
+def lecture_points_shown(repo: Repo, concept_id: str) -> list[str]:
+    """Lecture-point IDs that teach ``concept_id`` today, in unit/node order."""
+    out: list[str] = []
+    for uid in sorted(repo.units):
+        data = repo.units[uid].data
+        kmap = data.get("knowledge_map") if isinstance(data, dict) else None
+        nodes = kmap.get("nodes") if isinstance(kmap, dict) else None
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict):
+                continue
+            concepts = node.get("concept_ids")
+            if isinstance(concepts, list) and concept_id in concepts:
+                node_id = node.get("id")
+                if isinstance(node_id, str) and node_id and node_id not in out:
+                    out.append(node_id)
+    return out
+
+
+def point_lookup(repo: Repo, point_id: str) -> tuple[str, dict[str, object]] | None:
+    """Resolve a lecture-point ID to ``(unit_id, node)`` across the repository."""
+    for uid in sorted(repo.units):
+        data = repo.units[uid].data
+        kmap = data.get("knowledge_map") if isinstance(data, dict) else None
+        nodes = kmap.get("nodes") if isinstance(kmap, dict) else None
+        for node in nodes if isinstance(nodes, list) else []:
+            if isinstance(node, dict) and node.get("id") == point_id:
+                return uid, node
+    return None
+
+
+def point_mark_date(
+    repo: Repo, marks: Mapping[str, Mapping[str, object]], point_id: str,
+) -> str | None:
+    """The day a lecture point reads as understood: its own mark or a topic mark that showed it."""
+    direct = marks.get(point_id)
+    dates: list[str] = []
+    if isinstance(direct, Mapping) and isinstance(direct.get("understood_on"), str):
+        dates.append(str(direct["understood_on"]))
+    for target, mark in marks.items():
+        if target not in repo.concepts:
+            continue
+        points = mark.get("points_shown")
+        if isinstance(points, list) and point_id in points:
+            understood_on = mark.get("understood_on")
+            if isinstance(understood_on, str):
+                dates.append(understood_on)
+    return max(dates) if dates else None
+
+
+@register("understood.set", kind="command", lock="shared",
+          effects=OperationEffects.PRIVATE_MEMORY_WRITE)
+def understood_set(ctx: OpContext, req: dict[str, object]) -> Result:
+    """Set or remove one private mark; only the app's own UI ingress may call it."""
+    request = current_gateway_request()
+    if request is None or request.ingress != INGRESS_UI:
+        raise WriteRefused(
+            "Only your click in the LearningOS app can mark a topic or lecture point as understood.",
+            site="understood.set.wrong-entrance",
+            exit_code=2,
+        )
+    target = req.get("target")
+    understood = req.get("understood")
+    if not isinstance(target, str) or not target.strip():
+        raise WriteRefused(
+            "understood.set needs a topic or lecture-point target.",
+            site="understood.set.bad-target", exit_code=2,
+        )
+    if not isinstance(understood, bool):
+        raise WriteRefused(
+            "understood.set needs understood true or false.",
+            site="understood.set.bad-target", exit_code=2,
+        )
+    target = target.strip()
+    repo = ctx.repo()
+    today = observations.today().isoformat()
+    store = StudyStore(ctx.root)
+    try:
+        if target in repo.concepts:
+            points_shown = lecture_points_shown(repo, target)
+        elif point_lookup(repo, target) is not None:
+            points_shown = [target]
+        else:
+            raise WriteRefused(
+                f'No topic or lecture point has the ID "{target}".',
+                site="understood.set.unknown-target", exit_code=2,
+            )
+        if understood:
+            mark = store.set_mark(target, today, points_shown=points_shown)
+            return Result({
+                "ok": True,
+                "target": target,
+                "understood": True,
+                "understood_on": mark["understood_on"],
+                "points_shown": list(cast(Sequence[str], mark["points_shown"])),
+            })
+        removed = store.clear_mark(target)
+        return Result({
+            "ok": True,
+            "target": target,
+            "understood": False,
+            "understood_on": None,
+            "points_shown": [],
+            "removed": removed,
+        })
+    except StudyStoreError as exc:
+        raise WriteRefused(
+            f"The private study folder could not be written: {exc}",
+            site="understood.set.store-refused", exit_code=2,
+        ) from exc

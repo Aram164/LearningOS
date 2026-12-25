@@ -15,6 +15,27 @@ from learning_os.domain.topic_names import ANGLES, cut, fold
 
 TOPIC_BYTE_LIMIT = 4000
 LOOKUP_BYTE_LIMIT = 8000
+_LONG_MONTHS: tuple[str, ...] = (
+    "",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def long_day(iso: str) -> str:
+    """Turn an ISO date into the words a reader sees: ``23 December 2026``."""
+    parsed = _dt.date.fromisoformat(iso)
+    return f"{parsed.day} {_LONG_MONTHS[parsed.month]} {parsed.year}"
 LADDER: tuple[tuple[int, int, int], ...] = tuple(
     [(7, 90, two) for two in range(5, -1, -1)] + [(5, 90, 0), (5, 60, 0), (4, 40, 0)]
 )
@@ -83,6 +104,9 @@ def _render_topic_step(
 
     meaning = view.get("meaning")
     lines.append("Meaning: " + (cut(meaning, 300) if meaning else "not written yet."))
+    understood_on = view.get("understood_on")
+    if isinstance(understood_on, str) and understood_on:
+        lines.append(f"Aram marked this understood on {long_day(understood_on)}.")
 
     taught_in = _mapping_list(view.get("taught_in"))
     taught_parts: list[str] = []

@@ -57,6 +57,12 @@ facts:
   also: {note.analysis.save: closes in 6.1, note.analysis.save_batch: bulk, note.evidence.add: proof, claim.review.record: review, atlas.question.save: question, review.apply: review}
   follows: [short text in lists, replies, exercise reader, search]
   form: system/schema/note.schema.json
+- fact: mark
+  says: what he marked understood and which lecture points were shown that day
+  owner: ../reading-memory/study/marks/understood.json
+  doors: [understood.set]
+  follows: [replies, app data]
+  form: system/schema/study-marks.schema.json
 - fact: course
   says: status, exams, attempts
   owner: curriculum/modules/*/module.yaml
