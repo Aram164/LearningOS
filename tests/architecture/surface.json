@@ -398,7 +398,8 @@
     "writes": [
      "knowledge/notes/**",
      "knowledge/concept-relations.yaml",
-     "knowledge/concept-relations/**"
+     "knowledge/concept-relations/**",
+     "../reading-memory/study/exercises/**"
     ]
    },
    "study.take-back": {
@@ -408,7 +409,8 @@
     "writes": [
      "knowledge/notes/**",
      "knowledge/concept-relations.yaml",
-     "knowledge/concept-relations/**"
+     "knowledge/concept-relations/**",
+     "../reading-memory/study/exercises/**"
     ]
    },
    "unit.map.import": {
@@ -497,6 +499,14 @@
     "handler": "research_recover",
     "writes": [
      "../reading-memory/research/**"
+    ]
+   },
+   "understood.set": {
+    "admission": "direct-user-gesture",
+    "cli_command": "understood-set",
+    "handler": "understood_set",
+    "writes": [
+     "../reading-memory/study/marks/**"
     ]
    }
   },
@@ -10865,6 +10875,87 @@
     "type": null
    }
   ],
+  "understood-set": [
+   {
+    "action": "append",
+    "choices": null,
+    "default_repr": "[]",
+    "dest": "expected_revision",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-revision"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "expected_snapshot",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--expected-snapshot"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "target",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--target"
+    ],
+    "required": true,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "understood",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--understood"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "unit-list": [
    {
     "action": "store_true",
@@ -12125,6 +12216,7 @@
   "study.save.schema.json": "bbd250c05599752a0df102c2a5d2353e3cbd215fb38b691d970699f54871df04",
   "study.sequence.schema.json": "0b704bc9aff10f2f2d2453208d96f780bd62d7eeeca157675140cc5566443a05",
   "study.take-back.schema.json": "07f99fc07f9c33d3ef88453612782d4d9a4b6990a6e80c3b1d6ab59a3aaad408",
+  "understood.set.schema.json": "7130c7c2c63e787631ea7f08df2e66aa874b795158fbda61c9d059faef100ecc",
   "unit.list.schema.json": "28ed9af83321e0b9e995e9964b7bafeb83dd173fd54dac9b6cbfee6268745478",
   "unit.map.import.preview.schema.json": "a5283542913d5b117697e453614bae20403c456c4bcac051238ad5a359b039b1",
   "unit.map.import.schema.json": "3420133d42337c0de70c49e5a0a67fe94623b1ae214fd050147d9adaf1a9a697",

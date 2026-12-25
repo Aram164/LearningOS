@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 from datetime import UTC
+from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
 from learning_os.app.context import OpContext
@@ -28,8 +29,15 @@ from learning_os.domain.failures import (
     StaleSnapshot,
     WriteRefused,
 )
-from learning_os.domain.practice import content_sha256, extract_items
+from learning_os.domain.practice import (
+    content_sha256,
+    exercise_title,
+    extract_items,
+    private_practice_item,
+)
 from learning_os.domain.relations import EvidenceBinding
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.topic_names import names as concept_names
 from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.contracts.json_schema import validate_contract
@@ -49,6 +57,7 @@ from learning_os.store.practice import (
     verified_binding,
 )
 from learning_os.store.revisions import artifact_revision
+from learning_os.store.study_store import StudyStore, StudyStoreError
 from learning_os.store.transactions import parse_expected_revisions
 
 
@@ -89,6 +98,100 @@ def _redact_verification_row(row: PracticeRow | None) -> dict[str, object] | Non
     return cast(dict[str, object], _strip_quotes(row))
 
 
+def _private_exercises(root: Path) -> list[dict[str, object]]:
+    try:
+        return StudyStore(root).exercises(include_inactive=False)
+    except StudyStoreError as exc:
+        raise WriteRefused(
+            "The private study folder could not be read.",
+            site="practice.context.private-unreadable",
+            exit_code=2,
+        ) from exc
+
+
+def _private_about(repo: Repo, about: str) -> tuple[str, list[str]]:
+    if about in repo.concepts:
+        return concept_names(repo.concepts[about])[0], [about]
+    for unit in repo.units.values():
+        data = unit.data if isinstance(unit.data, dict) else {}
+        kmap = data.get("knowledge_map")
+        nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else []
+        for node in nodes if isinstance(nodes, list) else []:
+            if isinstance(node, Mapping) and node.get("id") == about:
+                raw = node.get("concept_ids")
+                concepts = (
+                    [str(x) for x in raw if isinstance(x, str)]
+                    if isinstance(raw, list) else []
+                )
+                return str(node.get("title") or about), concepts
+    if about in repo.units:
+        data = repo.units[about].data
+        return str(data.get("title") or about), []
+    return about, []
+
+
+def _private_practice_result(
+    root: Path,
+    repo: Repo,
+    snapshot: str,
+    req: dict[str, object],
+    record: Mapping[str, object],
+) -> Result:
+    item = private_practice_item(dict(record))
+    about = str(record.get("about") or "")
+    about_label, concept_ids = _private_about(repo, about)
+    if req.get("reply") and not req.get("json"):
+        view: dict[str, object] = {
+            "snapshot_id": snapshot,
+            "reply": req.get("reply"),
+            "item": {
+                "kind": "practice_private",
+                "id": item.item_id,
+                "label": item.label,
+                "title": exercise_title(record.get("number"), item.prompt),
+                "task": item.prompt,
+                "about": about,
+                "about_label": about_label,
+                "place": record.get("place"),
+                "number": record.get("number"),
+            },
+        }
+        if _snapshot(root) != snapshot:
+            raise WriteRefused(
+                "snapshot changed while reading practice context",
+                site="practice.context.snapshot-changed",
+            )
+        return Result(text_reply_payload(snapshot), text_view=view)
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "snapshot_id": snapshot,
+        "contract": "practice-context-v1",
+        "note_id": item.item_id,
+        "note_revision": 0,
+        "practice_index_revision": 0,
+        "diagnostics": [],
+        "skipped": [],
+        "items": [{
+            "item_id": item.item_id,
+            "label": item.label,
+            "kind": item.kind,
+            "prompt": item.prompt,
+            "line": None,
+            "status": "unverified",
+            "checked": False,
+            "ineligibility": ["solution unchecked"],
+            "content_sha256": str(
+                record.get("sha256")
+                or content_sha256(item.item_id, item.prompt, item.solution)
+            ),
+            "concept_ids": concept_ids,
+            "stored_row": None,
+        }],
+    }
+    validate_contract(root, "practice-context.schema.json", payload)
+    return Result(payload)
+
+
 @register("practice.context", kind="porcelain", text=practice_text, effects=OperationEffects.READ)
 def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
     """Prompt-safe practice summaries for one note, at one snapshot."""
@@ -97,12 +200,24 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
     snapshot = _snapshot(root, request.get("expected_snapshot"))
     repo = ctx.repo()
     note = repo.notes.get(request["note_id"])
+    if note is None and request["note_id"].startswith("exercise-"):
+        try:
+            record = StudyStore(root).exercise(request["note_id"])
+        except StudyStoreError as exc:
+            raise WriteRefused(
+                "The private study folder could not be read.",
+                site="practice.context.private-unreadable",
+                exit_code=2,
+            ) from exc
+        if record is not None and record.get("status") == "active":
+            return _private_practice_result(root, repo, snapshot, req, record)
     if note is None and req.get("reply") and not req.get("json"):
         surroundings = build_surroundings(repo)
         lecture_val = req.get("lecture")
         lecture_id = lecture_val if isinstance(lecture_val, str) else None
         item_view, refusal = ask_practice_view(
-            surroundings, request["note_id"], open_unit=lecture_id
+            surroundings, request["note_id"], open_unit=lecture_id,
+            private_exercises=_private_exercises(root),
         )
         if _snapshot(root) != snapshot:
             raise StaleSnapshot(

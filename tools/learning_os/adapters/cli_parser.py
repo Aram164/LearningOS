@@ -118,6 +118,7 @@ _SUBCOMMAND_ORDER = (
     "study-save",
     "study-take-back",
     "study-kept",
+    "understood-set",
     "observation-append",
     "stage-result",
     "ability-observation-append",

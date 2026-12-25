@@ -268,7 +268,12 @@ def _require_canonical_write_proposal(
     operation: str, entry: Operation, result: Result, *, checking: bool,
 ) -> None:
     """Fail closed when a CANONICAL_WRITE handler omits a commit proposal or dispatch."""
-    if entry.effects != OperationEffects.CANONICAL_WRITE or checking or result.proposal is not None:
+    if (
+        entry.effects != OperationEffects.CANONICAL_WRITE
+        or checking
+        or result.proposal is not None
+        or result.private_writes
+    ):
         return
     if (
         operation in _CONTENT_ADDRESSED_REPLAY_OPERATIONS

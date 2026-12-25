@@ -598,7 +598,7 @@ def test_a_checked_turn_links_delivered_pages_and_marks_the_rest(
     prompt = json.loads(log.read_text().splitlines()[-1])["prompt"]
     assert CITE_ALIASES in prompt and CITE_LINKS not in prompt
     events = [json.loads(line) for line in (state / "log.jsonl").read_text().splitlines()]
-    names = {event["event"]: event["detail"] for event in events}
+    names = {event["event"]: event["detail"] for event in events if "detail" in event}
     assert names["citations"] == "resolved=1 unverified=2"
     assert "validated=1" in names["citation-evidence"]
     assert "Managed research span evidence" not in (state / "log.jsonl").read_text()

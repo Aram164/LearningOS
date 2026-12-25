@@ -11,6 +11,8 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/material_observations.py`
 - `tools/learning_os/store/observations.py`
 - `tools/learning_os/store/private_journal.py`
+- `tools/learning_os/store/study_store.py`
+- `tools/learning_os/store/chat_questions.py`
 
 ## Entry points
 
@@ -18,6 +20,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/materials/slices.py::build_unit_slices`
 - `tools/learning_os/store/materials/search_index.py::execute_search`
 - `tools/learning_os/store/materials/reading_cards.py::ReadingStore`
+- `tools/learning_os/store/study_store.py::StudyStore`
 
 ## Depends on and used by
 
@@ -35,7 +38,6 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 - A generation is `verified` only while its sidecar's identity, verifier policy and every recorded filesystem stat field still match the file on disk; `--status` exits 1 unless the generation is current and verified. A normal build proves an `unverified` generation in place under the build lock before reporting it unchanged (`verified_on_reuse: true`) and falls through to a rebuild when that proof fails; the rebuild re-embeds only the documents whose rows `reusable_rows` rejects. Dense retrieval still scores an `unverified` generation and discloses it in `integrity.offline`, because every dense candidate page is re-checked against the text cache before use. Pinning: `tests/test_semantic_index.py`.
 - Verification proves SQLite integrity, table and row layout against the pinned text cache, document membership, vector length, finiteness and unit-length, and the recorded identity. It does not prove that each vector was embedded from the passage text it belongs to: rows reused from a previous generation keep their old vectors, and only documents a rebuild re-embeds are re-encoded. Pinning: `tests/test_semantic_index.py`.
 - The dense channel scores one fixed top-k candidate set, then drops every candidate page whose text-cache digest no longer matches its document; dropped pages are not replenished, and the answer discloses `candidates_checked`, `candidates_rejected` and `documents_rejected`. It stays conservative under a stale text cache rather than widening the scan. Pinning: `tests/test_semantic_index.py`.
-
 - A locator must bind its own source bytes; never widen an invalid requested window. Pinning: `tests/test_material_span.py`.
 - A PDF span reports fully delivered, partially delivered and unreadable pages for the flattened excerpt. Layout extraction renders the selected physical pages and verifies the form-feed page boundaries of every run. Its separate delivery lists are based on the layout text. Material and route spans disclose any part of an explicit or locator-derived request that exceeds the file or the page ceiling. Pinning: `tests/test_material_span.py`.
 - The page-text cache that `tools/material_text.py` writes lives in `generated/.text-cache/`, a dot-folder so Obsidian neither loads nor watches its page files (ADR-020, 2026-11-20). The writer, every reader, the search index, the study fence and the validation cache take the name from `TEXT_CACHE_TOP_DIR` (`learning_os.domain.validation`). Pinning: `tests/test_arch_caches.py`.
@@ -47,7 +49,7 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 - `--compact` selects the `material-search-compact-v1` presentation (`store/materials/presentation.py`): the same ordered hits, material identities and physical pages, without curriculum bindings, route references, matched-page lists or block annotations. Retrieval is untouched; the compact form is a re-shaping of one answer, and it never drops study cards or the study summary a session attached. Pinning: `tests/test_material_search.py`.
 - `material-span --compact` and `material-study-span --compact` keep pinned file identity, text and delivery disclosures for evidence reading. Study compacts the span after gating and any covered-text omission, and serves the full study block. Pinning: `tests/test_material_span.py` and `tests/test_material_reading_cards.py`.
 
-- The private reading memory (ADR-021) lives in `LearningOS/reading-memory/`, beside the checkout and outside Core Git, the materials inventory and the manifest. `reading_cards.py` owns it: owner-only files, every record validated against `system/schema/material-reading-card.schema.json`, every write under one lock and a journal. A study read persists an open entry before returning text for any PDF span no current card or settled dismissal of the same digest contains; a session holds at most four open entries, and overdue or adoptable entries refuse new spans while pending and covered spans stay readable. Pinning: `tests/test_material_reading_cards.py`, `tests/test_study_hooks.py`.
+- The private reading memory (ADR-021) lives in `LearningOS/reading-memory/`, beside the checkout and outside Core Git, the materials inventory and the manifest. `reading_cards.py` owns it: owner-only files, every record validated against `system/schema/material-reading-card.schema.json`, every write under one lock and a journal. A study read persists an open entry before returning text for any PDF span no current card or settled dismissal of the same digest contains; a session holds at most four open entries, and overdue or adoptable entries refuse new spans while pending and covered spans stay readable. `study_store.py` adds the private study folder (`study/marks/understood.json`, `study/exercises/<id>.json`, schemas `study-marks` and `study-exercise`) on the same journal and backup allowlist. Pinning: `tests/test_material_reading_cards.py`, `tests/test_study_hooks.py`, `tests/test_study_store.py`.
 
 Plain Markdown and text quotations use `line_start` and `line_end`, one-based
 and inclusive, on the exact `material://` file. A declared locator line span
@@ -68,8 +70,7 @@ For a stale generation, refresh the text cache if needed, then run the ordinary 
 - `tests/test_material_span.py`
 - `tests/test_material_search.py`
 - `tests/test_material_reading_cards.py`
-- `tests/test_study_hooks.py`
-- `tests/test_study_launch.py`
+- `tests/test_study_hooks.py`, `tests/test_study_launch.py`
 
 ## Binding ADRs
 

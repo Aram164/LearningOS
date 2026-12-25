@@ -214,6 +214,7 @@ def test_open_view_invalid_atlas_and_ignores_stale_note(
     )
     assert req_bad.context.open_view is None
     assert handle_chat(root, req_bad, lambda: "/fake/codex") == 0
+    (tmp_path / "chat-state" / "log.jsonl").unlink(missing_ok=True)
     assert handle_chat(root, req_none, lambda: "/fake/codex") == 0
     assert "ACTIVE-NOTE-BODY" in seen_prompts[0]
     assert seen_prompts[0] == seen_prompts[1]
@@ -280,9 +281,13 @@ def test_lookup_failure_logs_once_and_agent_still_runs(
     assert "## Looked up for you" not in prompts[0]
     log_text = (state / "log.jsonl").read_text(encoding="utf-8")
     events = [json.loads(line) for line in log_text.splitlines()]
-    assert [e for e in events if e["event"] == "lookup-failed"]
-    assert len([e for e in events if e["event"] == "lookup-failed"]) == 1
-    assert secret_msg not in log_text
+    lookup_events = [e for e in events if e["event"] == "lookup-failed"]
+    assert len(lookup_events) == 1
+    assert secret_msg not in json.dumps(lookup_events)
+    # Step 4: the question line keeps at most 200 characters of his words; other events do not.
+    question_events = [e for e in events if e["event"] == "question"]
+    assert len(question_events) == 1
+    assert question_events[0]["text"] == secret_msg
 
 
 def test_long_message_with_quotes_and_backticks_arrives_unchanged_and_lookup_bounded(

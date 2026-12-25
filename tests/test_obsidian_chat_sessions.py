@@ -179,7 +179,9 @@ def test_first_then_resumed_argv(vault, standin):
     assert b["argv"][-2:] == [chat["thread_id"], "-"]
     from learning_os.store.materials.semantic_model import model_dir
 
+    # Of the private folder only its study part is readable (STEP-4, decision 5).
     roots = {":minimal", str(vault), str(vault.parent / "materials"),
+             str(vault.parent / "reading-memory" / "study"),
              "/opt/homebrew", "/usr", "/System", "/Library", "/bin", "/dev"}
     semantic_dir = model_dir()
     if not semantic_dir.is_symlink() and semantic_dir.is_dir():

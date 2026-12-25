@@ -20,8 +20,8 @@
 #
 # Rebuild with: python tools/schema_contract.py --bump
 contract_version: 75
-schema_fingerprint: sha256:c3507b6f56c95b8f1ffec13aa1360d411913571aef297104e209aa8f53bc2895
-record_schemas: 43
+schema_fingerprint: sha256:aea5dcad315ef7e6b9123a212c6cc0e1aa3488a4363d851310fbc0a162ff0952
+record_schemas: 45
 history:
 - version: 1
   adopted: '2026-08-07'
@@ -534,9 +534,11 @@ history:
   fixture: tests/fixtures/formats/v74/
 - version: 75
   adopted: '2026-12-25'
-  note: 'Study saving (ADR-031): receipt metadata gains optional run (id and item
-    ids with fingerprints), created_ids, updated_ids and study_action (the explicit
-    take-back action); ingest value study-chat with its delegation digest; additive,
-    existing receipts remain valid'
+  note: 'Study saving and the private study folder (ADR-031, steps 3 and 4, landed
+    together): receipt metadata gains optional run (id and item ids with fingerprints),
+    created_ids, updated_ids and study_action (the explicit take-back action); ingest
+    value study-chat with its delegation digest; private study marks and foreign exercise
+    record schemas under LearningOS/reading-memory/study/ (marks/understood.json and
+    exercises/<id>.json); additive, existing records remain valid'
   migration: null
   fixture: tests/fixtures/formats/v75/

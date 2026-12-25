@@ -14,8 +14,6 @@ from typing import cast
 
 import yaml
 
-from learning_os.store.loading.yamlio import UniqueKeySafeLoader
-
 STUDY_DELEGATION = "system/contracts/delegations/study-agent.yaml"
 STUDY_DELEGATION_KEYS = frozenset({
     "schema_version", "delegate", "granted_by", "granted", "expires",
@@ -82,6 +80,10 @@ def parse_study_delegation(raw: bytes | None, today: _dt.date) -> StudyDelegatio
     """
     if raw is None:
         return StudyDelegation("missing", None, None, None, "it is missing")
+    # Imported here: transactions.py loads this module, and must not start the
+    # curriculum and knowledge loaders that live in the same package.
+    from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+
     try:
         text = raw.decode("utf-8")
         data = yaml.load(text, Loader=UniqueKeySafeLoader)

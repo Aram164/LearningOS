@@ -15,6 +15,27 @@ from learning_os.domain.topic_names import ANGLES, cut, fold
 
 TOPIC_BYTE_LIMIT = 4000
 LOOKUP_BYTE_LIMIT = 8000
+_LONG_MONTHS: tuple[str, ...] = (
+    "",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+
+def long_day(iso: str) -> str:
+    """Turn an ISO date into the words a reader sees: ``23 December 2026``."""
+    parsed = _dt.date.fromisoformat(iso)
+    return f"{parsed.day} {_LONG_MONTHS[parsed.month]} {parsed.year}"
 LADDER: tuple[tuple[int, int, int], ...] = tuple(
     [(7, 90, two) for two in range(5, -1, -1)] + [(5, 90, 0), (5, 60, 0), (4, 40, 0)]
 )
@@ -83,6 +104,9 @@ def _render_topic_step(
 
     meaning = view.get("meaning")
     lines.append("Meaning: " + (cut(meaning, 300) if meaning else "not written yet."))
+    understood_on = view.get("understood_on")
+    if isinstance(understood_on, str) and understood_on:
+        lines.append(f"Aram marked this understood on {long_day(understood_on)}.")
 
     taught_in = _mapping_list(view.get("taught_in"))
     taught_parts: list[str] = []
@@ -303,7 +327,10 @@ def render_practice_topic(
             )
             lines.append(f"  +{left} in other collections")
             break
-        lines.append(f"  {cut(block.get('title'), 60)} · {nid}")
+        title_text = cut(block.get("title"), 60)
+        if block.get("private"):
+            title_text += " · private"
+        lines.append(f"  {title_text} · {nid}")
         seen.add(nid)
         for item in items[:room]:
             lines.append(f"    {item['label']}: {item['line']}")
@@ -372,8 +399,11 @@ def render_practice_lecture(
     banks = _mapping_list(view.get("banks"))
     for bank in banks:
         items = _mapping_list(bank.get("items"))
+        bank_title = cut(bank.get("title"), 60)
+        if bank.get("private"):
+            bank_title += " · private"
         lines.append(
-            f"  {cut(bank.get('title'), 60)} · {bank.get('id')}"
+            f"  {bank_title} · {bank.get('id')}"
             + ("" if items else ": not split into tasks, read it as a whole")
         )
         avail = max(room, 0)
@@ -407,11 +437,40 @@ def render_practice_lecture(
     return "\n".join(lines)
 
 
+def render_practice_private(item: Mapping[str, object], context_view: Mapping[str, object] | None = None) -> str:
+    """Readable card for one private exercise from someone else's sheet."""
+    ctx = context_view if context_view is not None else item
+    label = str(item.get("label") or "")
+    lines = [f"Exercise {label} · {item.get('id')} · private"]
+    lines.append(f"Task: {cut(str(item.get('task') or ''), 800)}")
+    about = str(item.get("about_label") or item.get("about") or "")
+    if about:
+        lines.append(f"About: {about}")
+    place = str(item.get("place") or "").strip()
+    number = item.get("number")
+    where = " · ".join(
+        part for part in (
+            place,
+            f"number {number}" if number not in (None, "") else "",
+        ) if part
+    )
+    if where:
+        lines.append(f"Place: {where}")
+    lines.append("Solution unchecked: nobody checked it.")
+    next_read = format_command(
+        f"practice-context {item.get('id')} --text", ctx,
+    )
+    lines.append(f"Next: `{next_read}`; read the private record only when he asks for the solution")
+    return "\n".join(lines)
+
+
 def practice_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``practice.context`` for topic/lecture lists."""
     item = view.get("item")
     if not isinstance(item, Mapping):
         return ""
+    if item.get("kind") == "practice_private":
+        return render_practice_private(item, view)
     if item.get("kind") == "practice_lecture":
         return render_practice_lecture(item, view)
     return render_practice_topic(item, view)
@@ -783,6 +842,7 @@ LINES: dict[str, dict[str, str]] = {
         "saved-link": "Saved: {A} {phrase} {B}, because {reason} ({place}).",
         "saved-guess": "Noted as your guess: {A} and {B}.",
         "saved-task": "Saved: exercise {title} · {topics}.",
+        "saved-private": "Kept privately on your Mac: exercise {title}.",
         "already": "Already kept: {title} ({date}).",
         "not-saved": "Not saved: {reason}",
         "taken-back": 'Taken back: {titles}. "Bring it back" undoes this.',
@@ -839,6 +899,7 @@ LINES: dict[str, dict[str, str]] = {
         "saved-link": "Gespeichert: {A} {phrase} {B}, weil {reason} ({place}).",
         "saved-guess": "Als deine Vermutung notiert: {A} und {B}.",
         "saved-task": "Gespeichert: Aufgabe {title} · {topics}.",
+        "saved-private": "Nur auf deinem Mac aufgehoben: Aufgabe {title}.",
         "already": "Schon aufgehoben: {title} ({date}).",
         "not-saved": "Nicht gespeichert: {reason}",
         "taken-back": "Zurückgenommen: {titles}. „Hol es zurück“ macht das rückgängig.",

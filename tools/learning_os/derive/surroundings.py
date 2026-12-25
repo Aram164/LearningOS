@@ -15,7 +15,12 @@ from dataclasses import dataclass, field
 
 from learning_os.domain.curriculum.stages import stage_concepts, stage_node
 from learning_os.domain.material_refs import unit_routes
-from learning_os.domain.practice import PracticeItem, extract_items
+from learning_os.domain.practice import (
+    PracticeItem,
+    exercise_title,
+    extract_items,
+    private_practice_item,
+)
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import (
     ANGLES,
@@ -91,6 +96,74 @@ def task_line(prompt: str, label: str) -> str:
 def _task_sort_key(item: PracticeItem) -> tuple[str, int]:
     digits = re.sub(r"\D", "", item.label)
     return re.sub(r"\d", "", item.label), int(digits) if digits else 0
+
+
+def _private_practice_line(item: PracticeItem) -> str:
+    return f"{task_line(item.prompt, item.label)} · solution unchecked"
+
+
+def _private_record_topics(s: Surroundings, about: str) -> set[str]:
+    if about in s.concepts:
+        return {about}
+    for nodes in s.points.values():
+        for node in nodes:
+            if node.get("id") == about:
+                return set(_str_list(node.get("concept_ids")))
+    return set()
+
+
+def _private_record_lecture(s: Surroundings, record: Mapping[str, object], uid: str) -> bool:
+    about = str(record.get("about") or "")
+    if about == uid:
+        return True
+    unit = s.units.get(uid) or {}
+    kmap = unit.get("knowledge_map")
+    nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else []
+    node_ids: set[str] = set()
+    node_concepts: set[str] = set()
+    for node in nodes if isinstance(nodes, list) else []:
+        if not isinstance(node, Mapping):
+            continue
+        node_id = node.get("id")
+        if isinstance(node_id, str):
+            node_ids.add(node_id)
+        node_concepts.update(_str_list(node.get("concept_ids")))
+    if about in node_ids:
+        return True
+    return about in s.concepts and about in node_concepts
+
+
+def _private_practice_blocks(
+    s: Surroundings,
+    records: Sequence[Mapping[str, object]],
+    *,
+    topic: str | None = None,
+    lecture: str | None = None,
+) -> list[dict[str, object]]:
+    blocks: list[dict[str, object]] = []
+    for raw in sorted(records, key=lambda row: str(row.get("id") or "")):
+        record = dict(raw)
+        if record.get("status") != "active":
+            continue
+        about = str(record.get("about") or "")
+        if topic is not None and topic not in _private_record_topics(s, about):
+            continue
+        if lecture is not None and not _private_record_lecture(s, record, lecture):
+            continue
+        item = private_practice_item(record)
+        record_id = str(record.get("id") or "")
+        blocks.append({
+            "title": exercise_title(
+                record.get("number"), str(record.get("task") or ""),
+            ),
+            "private": True,
+            "id": record_id,
+            "items": [{
+                "label": item.label,
+                "line": _private_practice_line(item),
+            }],
+        })
+    return blocks
 
 
 @dataclass
@@ -602,7 +675,10 @@ def lecture_view(s: Surroundings, uid: str) -> dict[str, object]:
     }
 
 
-def practice_view(s: Surroundings, cid: str, *, open_unit: str | None = None) -> dict[str, object]:
+def practice_view(
+    s: Surroundings, cid: str, *, open_unit: str | None = None,
+    private_exercises: Sequence[Mapping[str, object]] = (),
+) -> dict[str, object]:
     """Build plain JSON-safe view data for exercises on a topic."""
     label = names(s.concepts[cid])[0]
     named = tasks_naming(s, cid)
@@ -625,6 +701,7 @@ def practice_view(s: Surroundings, cid: str, *, open_unit: str | None = None) ->
                 ],
             }
         )
+    named_blocks.extend(_private_practice_blocks(s, private_exercises, topic=cid))
 
     direct, _ = place_rows(s, cid, open_unit)
     pr_places = [
@@ -687,7 +764,10 @@ def practice_view(s: Surroundings, cid: str, *, open_unit: str | None = None) ->
     }
 
 
-def practice_lecture_view(s: Surroundings, uid: str, *, most: int = 40) -> dict[str, object]:
+def practice_lecture_view(
+    s: Surroundings, uid: str, *, most: int = 40,
+    private_exercises: Sequence[Mapping[str, object]] = (),
+) -> dict[str, object]:
     """Build plain JSON-safe view data for exercises owned by a lecture."""
     banks: list[dict[str, object]] = []
     for bid in banks_of(s, uid):
@@ -702,6 +782,7 @@ def practice_lecture_view(s: Surroundings, uid: str, *, most: int = 40) -> dict[
                 ],
             }
         )
+    banks.extend(_private_practice_blocks(s, private_exercises, lecture=uid))
 
     pr_raw = sorted(
         (
@@ -770,14 +851,20 @@ def ask_inspect_view(
 
 
 def ask_practice_view(
-    s: Surroundings, word: str, *, open_unit: str | None = None
+    s: Surroundings, word: str, *, open_unit: str | None = None,
+    private_exercises: Sequence[Mapping[str, object]] = (),
 ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     """Return readable practice ``(item_view, None)`` or ``(None, refusal_info)``."""
     kind, resolved_id, _lookup_word, near_labels = resolve_ask(s, word, open_unit=open_unit)
     if kind == "topic" and resolved_id is not None:
-        return practice_view(s, resolved_id, open_unit=open_unit), None
+        return practice_view(
+            s, resolved_id, open_unit=open_unit,
+            private_exercises=private_exercises,
+        ), None
     if kind == "lecture" and resolved_id is not None:
-        return practice_lecture_view(s, resolved_id), None
+        return practice_lecture_view(
+            s, resolved_id, private_exercises=private_exercises,
+        ), None
     return None, {"word": word, "nearest": near_labels}
 
 
@@ -820,6 +907,7 @@ def lookup(
         )
 
     recognised = recognise(message, s.concepts, taught=taught, index=s.index)
+    found = [cid for cid, _word in recognised]
     if recognised:
         candidates: list[tuple[str, str | None]] = list(recognised)
     elif isinstance(open_concept, str) and open_concept in s.concepts:
@@ -842,6 +930,7 @@ def lookup(
             else None
         ),
         "topics": topics,
+        "found": found,
     }
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only coverage, second-reading sheet and partner suggestions for one course.
+"""Read-only coverage, second-reading sheet, partner and question signals for one course.
 
 Usage:
     python tools/link_coverage.py [--root CORE] COURSE
@@ -23,12 +23,18 @@ import random
 import re
 import sqlite3
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from learning_os.derive.surroundings import Surroundings
+    from learning_os.domain.snapshot import Repo
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def _parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="link_coverage.py",
         description="Read-only topic-link coverage, second-reading samples and book-partner suggestions.",
@@ -37,7 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("course", nargs="?", help="module id, title or short label (for example M2, AML, Algo 2)")
     parser.add_argument("--sample", type=int, metavar="SEED", help="print the second-reading sheet for COURSE")
     parser.add_argument("--partners", action="store_true", help="print same-page partner suggestions")
-    parser.add_argument("--questions", action="store_true", help="print question-log curation signals (arrives with step 4)")
+    parser.add_argument("--questions", action="store_true", help="print topics and numbers from the private question log, never its words")
     return parser
 
 
@@ -45,7 +51,7 @@ def _normalise(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(text).casefold())
 
 
-def _course_aliases(repo) -> dict[str, str]:
+def _course_aliases(repo: Repo) -> dict[str, list[str]]:
     """Build deterministic short aliases from module ids/titles and parentheses."""
     aliases: dict[str, list[str]] = collections.defaultdict(list)
     for mid, module in sorted(repo.modules.items()):
@@ -70,7 +76,7 @@ def _course_aliases(repo) -> dict[str, str]:
     return aliases
 
 
-def resolve_course(repo, token: str) -> tuple[str, str, set[str], str]:
+def resolve_course(repo: Repo, token: str) -> tuple[str, str, set[str], str]:
     """Return (label, module_id, unit_ids, explanation) for a course token."""
     data = token.strip()
     if data in repo.modules:
@@ -100,14 +106,16 @@ def resolve_course(repo, token: str) -> tuple[str, str, set[str], str]:
     )
 
 
-def _selected_units(repo, course_token: str | None):
+def _selected_units(
+    repo: Repo, course_token: str | None,
+) -> tuple[str | None, str | None, set[str] | None, str | None]:
     if course_token is None:
         return None, None, None, None
     label, module_id, unit_ids, note = resolve_course(repo, course_token)
     return label, module_id, unit_ids, note
 
 
-def coverage_line(repo, surroundings, course_token: str | None) -> str:
+def coverage_line(repo: Repo, surroundings: Surroundings, course_token: str | None) -> str:
     from learning_os.derive.surroundings import named_places
 
     label, _mid, unit_ids, _note = _selected_units(repo, course_token)
@@ -116,19 +124,22 @@ def coverage_line(repo, surroundings, course_token: str | None) -> str:
         course_label = "All courses"
     else:
         units = unit_ids
-        course_label = label
+        course_label = str(label)
     points = {uid: [n for n in nodes if isinstance(n, dict)] for uid, nodes in surroundings.points.items() if uid in units}
     places = [p for p in surroundings.places.values() if p.get("unit") in units]
     linked = {
         str(n["id"]) for nodes in points.values() for n in nodes
         if n.get("concept_ids")
     }
-    def looked(node: dict) -> bool:
+    def looked(node: Mapping[str, object]) -> bool:
         return node.get("concept_ids") is not None
     named = set()
     for cid in surroundings.concepts:
         named.update(named_places(surroundings, cid))
-    a = [p for p in places if set(p.get("covers") or []) & linked]
+    def covers(place: Mapping[str, object]) -> set[str]:
+        raw = place.get("covers")
+        return {str(item) for item in raw} if isinstance(raw, list) else set()
+    a = [p for p in places if covers(p) & linked]
     b = [p for p in places if p not in a and p["id"] in named]
     c = [p for p in places if p not in a and p not in b]
     n_points = sum(len(nodes) for nodes in points.values())
@@ -140,8 +151,8 @@ def coverage_line(repo, surroundings, course_token: str | None) -> str:
     )
 
 
-def sample_sheet(repo, surroundings, course_token: str, seed: int) -> str:
-    label, _mid, unit_ids, _note = _selected_units(repo, course_token)
+def sample_sheet(repo: Repo, surroundings: Surroundings, course_token: str, seed: int) -> str:
+    label, _mid, unit_ids, _note = resolve_course(repo, course_token)
     units = [
         unit for uid, unit in sorted(
             surroundings.units.items(),
@@ -149,11 +160,12 @@ def sample_sheet(repo, surroundings, course_token: str, seed: int) -> str:
         )
         if uid in unit_ids
     ]
-    links: list[tuple[dict, dict, str | None]] = []
+    links: list[tuple[Mapping[str, object], Mapping[str, object], str | None]] = []
     seen: list[str] = []
     for unit in units:
-        nodes = ((unit.get("knowledge_map") or {}).get("nodes") or [])
-        for node in nodes:
+        kmap = unit.get("knowledge_map")
+        nodes = kmap.get("nodes") if isinstance(kmap, Mapping) else None
+        for node in nodes or []:
             if node.get("concept_ids") is None:
                 continue
             for cid in node.get("concept_ids") or [None]:
@@ -161,9 +173,9 @@ def sample_sheet(repo, surroundings, course_token: str, seed: int) -> str:
                 if cid and cid not in seen:
                     seen.append(cid)
     concepts = surroundings.concepts
-    def lbl(cid):
+    def lbl(cid: str) -> str:
         return str(concepts[cid].get("label", cid))
-    def words(value):
+    def words(value: object) -> str:
         return " ".join(str(value or "").split())
     rng = random.Random(seed)
     drawn = sorted(rng.sample(range(len(links)), min(60, len(links))))
@@ -187,11 +199,11 @@ def sample_sheet(repo, surroundings, course_token: str, seed: int) -> str:
         "Could a student answer a question about the topic after these slides alone? For `no topic`: is there really none in the list of topics?\n",
     ])
     for k, i in enumerate(drawn, 1):
-        unit, node, cid = links[i]
+        linked_unit, node, cid = links[i]
         out.append(
-            f"B{k}. {unit.get('title', '')} · *{node.get('title', '')}* → "
+            f"B{k}. {linked_unit.get('title', '')} · *{node.get('title', '')}* → "
             f"**{lbl(cid) if cid else 'no topic'}** · {words(node.get('summary'))[:200]} · "
-            f"slides: `los inspect {unit.get('id', '')} --text`"
+            f"slides: `los inspect {linked_unit.get('id', '')} --text`"
         )
     out.extend([
         "",
@@ -221,7 +233,7 @@ def sample_sheet(repo, surroundings, course_token: str, seed: int) -> str:
 TWO_MEANINGS = {"MLE", "conditioning", "ANN", "Vokabular", "frühes Stoppen", "Power function", "mean value", "CDF"}
 
 
-def _partner_names(repo) -> dict[str, list[str]]:
+def _partner_names(repo: Repo) -> dict[str, list[str]]:
     from learning_os.domain.topic_names import strong
     out: dict[str, list[str]] = {}
     for cid, concept in repo.concepts.items():
@@ -305,7 +317,7 @@ def partner_pairs(
         a: [c for s, c in sorted(((score(a, c), c) for c in topics if c != a), reverse=True) if s > 0]
         for a in topics
     }
-    connected_topics = set()
+    connected_topics: set[str] = set()
     for pair in excluded_pairs:
         connected_topics.update(pair)
     anchors = sorted(course_topics) if course_topics is not None else topics
@@ -327,7 +339,7 @@ def partner_pairs(
     return kept, len(suppressed), alone
 
 
-def partners_report(repo, root: Path, course_token: str | None) -> str:
+def partners_report(repo: Repo, root: Path, course_token: str | None) -> str:
     names = _partner_names(repo)
     db_path = _material_index(root)
     pages = _pages_of(db_path, names)
@@ -361,10 +373,15 @@ def partners_report(repo, root: Path, course_token: str | None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = _parser()
+    parser = build_parser()
     args = parser.parse_args(argv)
     if args.questions:
-        print("Question-log curation signals arrive with step 4; no question log exists yet.")
+        if args.course or args.partners or args.sample is not None:
+            parser.error("--questions stands alone; the question log is not kept per course")
+        sys.path.insert(0, str(Path(args.root) / "tools"))
+        from learning_os.store.chat_questions import question_log_report
+
+        print(question_log_report())
         return 0
     if not args.partners and not args.course:
         parser.error("COURSE is required (unless --partners or --questions is given)")

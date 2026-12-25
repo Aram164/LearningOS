@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -98,3 +101,39 @@ def test_link_coverage_prints_course_coverage_and_sample_sheet(repo_root: Path, 
     assert "## B · Links of lecture points" in sample.stdout
     assert "## C · Meanings" in sample.stdout
     assert "## D · Other connections of this course" in sample.stdout
+
+
+def test_questions_print_topics_and_numbers_and_never_his_words(
+    repo_root: Path, tmp_path: Path,
+) -> None:
+    state = tmp_path / "chat-state"
+    state.mkdir(mode=0o700)
+    secret = "MADE UP SENTENCE THAT IS NEVER PRINTED"
+    now = datetime.now(UTC).isoformat()
+    (state / "log.jsonl").write_text(
+        json.dumps({
+            "event": "question", "at": now, "chat_key": "a", "text": secret,
+            "topic": "concept-alpha", "found": [],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    tool = repo_root / "tools" / "link_coverage.py"
+    env = {**os.environ, "LEARNINGOS_CHAT_STATE_DIR": str(state)}
+    before = (state / "log.jsonl").read_bytes()
+    shown = subprocess.run(
+        [sys.executable, "-B", str(tool), "--root", str(repo_root), "--questions"],
+        cwd=repo_root, capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.splitlines() == [
+        "Question log: 1 question(s) in the last 180 days.",
+        "concept-alpha: 1 without a page, 1 whose topic was not recognised in the question",
+    ]
+    assert secret not in shown.stdout + shown.stderr
+    assert (state / "log.jsonl").read_bytes() == before
+    mixed = subprocess.run(
+        [sys.executable, "-B", str(tool), "--root", str(repo_root), "M2", "--questions"],
+        cwd=repo_root, capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert mixed.returncode == 2
+    assert "--questions stands alone" in mixed.stderr

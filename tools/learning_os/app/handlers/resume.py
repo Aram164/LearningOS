@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result
+from learning_os.app.question_lines import question_lines
 from learning_os.app.registry import OperationEffects, register
 from learning_os.app.study_replies import resume_text, text_reply_payload
 from learning_os.derive.learning_runtime import (
@@ -926,6 +927,9 @@ def resume(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     repo = ctx.repo()
     is_text = not req.get("study") and req.get("reply") in ("text", "chat") and not req.get("json")
+    questions = (
+        tuple(question_lines(root, today=observed_today())) if is_text else ()
+    )
     study_option = None
     if req.get("study"):
         resolved, study_option = _study_option(repo, unit_id=req.get("unit"))
@@ -968,6 +972,7 @@ def resume(ctx: OpContext, req: dict) -> Result:
                     today_iso=observed_today().isoformat(),
                     reply=req.get("reply"),
                     snapshot_id=_snapshot(root),
+                    questions=questions,
                 )
             # Recovery with selectable choices: the menu is the answer, and
             # it must reach JSON clients in the payload — the human view is
@@ -987,6 +992,7 @@ def resume(ctx: OpContext, req: dict) -> Result:
                 today_iso=observed_today().isoformat(),
                 reply=req.get("reply"),
                 snapshot_id=snap,
+                questions=questions,
             )
             return Result(text_reply_payload(snap), text_view=text_view)
         raise WriteRefused(
@@ -1115,5 +1121,6 @@ def resume(ctx: OpContext, req: dict) -> Result:
             today_iso=view["today_iso"],
             reply=req.get("reply"),
             snapshot_id=_snapshot(root),
+            questions=questions,
         )
     return Result(output,  human_view=view, text_view=text_view)

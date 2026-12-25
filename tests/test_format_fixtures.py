@@ -160,6 +160,14 @@ def test_frozen_reading_memory_still_validates(version, repo_root, tmp_path):
                 schema = RUNTIME_SCHEMA
             validate_contract(repo_root, schema, json.loads(path.read_text(encoding="utf-8")),
                               label=f"{version} {rel}")
+        elif rel.startswith("study/marks/"):
+            validate_contract(repo_root, "study-marks.schema.json",
+                              json.loads(path.read_text(encoding="utf-8")),
+                              label=f"{version} {rel}")
+        elif rel.startswith("study/exercises/"):
+            validate_contract(repo_root, "study-exercise.schema.json",
+                              json.loads(path.read_text(encoding="utf-8")),
+                              label=f"{version} {rel}")
         else:
             validate_contract(repo_root, SCHEMA_NAME, json.loads(path.read_text(encoding="utf-8")),
                               label=f"{version} {rel}")
@@ -184,6 +192,12 @@ def test_frozen_reading_memory_still_validates(version, repo_root, tmp_path):
         with research.locked(create=False, shared=True, recover=False):
             obs_list, _, _, unreadable = research.scan_observations()
         assert obs_list and unreadable == 0
+    if (store / "study").is_dir():
+        from learning_os.store.study_store import StudyStore
+
+        study = StudyStore(root)
+        assert study.marks()
+        assert study.exercises()
 
 
 def test_frozen_ui_and_keeper_receipts_accept_historical_and_current_evidence(repo_root):

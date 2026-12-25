@@ -6,7 +6,7 @@ boundary (``/usr/bin/sandbox-exec``) paired with an unsandboxed AF_UNIX broker
 (``tools/learning_os/adapters/study_broker.py``):
 
 - Read-denies ``LearningOS/.env``, ``LearningOS/materials/``,
-  ``LearningOS/reading-memory/``,
+  ``LearningOS/reading-memory/`` except its exact ``study/`` subtree,
   ``generated/{.text-cache,material-search,material-outlines,derived-state}/``,
   ``knowledge/summaries/``,
   and non-``.gitkeep`` children of ``operations/ai-actions/requests/``.
@@ -100,10 +100,12 @@ from learning_os.store.materials.reading_cards import (
     valid_session,
 )
 from learning_os.store.study_fence import (
+    is_study_read_exception,
     is_within,
     protected_read_literals,
     protected_read_targets,
     protected_reads,
+    study_read_exception,
 )
 
 SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
@@ -542,6 +544,11 @@ def build_seatbelt_profile(
     for closed in protected_reads(real_core):
         real_closed = Path(os.path.realpath(closed))
         lines.append(f'(deny file-read* (subpath "{_sbpl_quote(str(real_closed))}"))')
+    # Step 4: reading-memory stays closed except the exact study subtree.
+    study_exception = study_read_exception(real_core)
+    lines.append(
+        f'(allow file-read* (subpath "{_sbpl_quote(str(study_exception))}"))'
+    )
     lines.append(
         '(allow file-read* '
         f'(literal "{_sbpl_quote(str(real_req))}") '
@@ -761,7 +768,10 @@ def _resolve_caller_path(
         real_target = Path(os.path.realpath(caller_target))
     except OSError:
         return value
-    if any(is_within(real_target, closed) for closed in protected):
+    if (
+        any(is_within(real_target, closed) for closed in protected)
+        and not is_study_read_exception(real_target, real_core)
+    ):
         return value
     # Keep symlinks intact (e.g. .venv/bin/python -> homebrew python) while making the path absolute.
     return os.path.abspath(caller_target)

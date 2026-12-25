@@ -42,7 +42,7 @@ def cmd_capability(args: argparse.Namespace, *, ingress: str = INGRESS_CLI) -> i
     # are sink-gated no-ops by default; every return below closes the span.
     attempt = diag_tracer.begin_attempt(
         {"capability": getattr(args, "name", None)})
-    definitions = command_definitions(root)
+    definitions = command_definitions(root, include_private_ui=True)
     # Preserve the legacy no-I/O refusal for an unknown name when there is no
     # envelope to classify. If a real V2 envelope exists, read it so the same
     # unknown name receives the required typed GatewayResultV2 error.

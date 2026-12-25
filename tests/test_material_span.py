@@ -1979,7 +1979,7 @@ def test_readable_span_handles_routes_umlauts_thin_pages_and_pypdf_logger(
     write_minimal_pdf(pdf_path, [long_p1, "Replaced page two prose. " * 40])
     swapped = run_los(mini_repo, "material-span", f"{prefix}:2", "--text")
     assert swapped.returncode == 3
-    assert "changed since the reference" in swapped.stderr
+    assert "changed since the materials record was captured" in swapped.stderr
 
 
 @pytest.mark.full_repo

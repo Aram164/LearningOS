@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capabilities/understood.set.schema.json",
+  "title": "payload for capability understood.set",
+  "description": "Derived from the los CLI parser for this capability's named command. Do not hand-edit; regenerate with tools/generate_capability_schemas.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target",
+    "understood"
+  ],
+  "properties": {
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "description": "topic ID or lecture-point ID he marked understood"
+    },
+    "understood": {
+      "type": "boolean",
+      "description": "true marks it understood today; false removes the mark"
+    }
+  }
+}

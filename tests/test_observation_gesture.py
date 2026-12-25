@@ -207,7 +207,11 @@ def test_a_write_with_no_admission_at_all_is_refused_from_every_channel(
 def test_allowlist_matches_the_capability_contract(repo_root: Path):
     contract = yaml.safe_load(
         (repo_root / "system/contracts/capabilities.yaml").read_text(encoding="utf-8"))
-    rows = {**contract["commands"], **contract.get("internal_commands", {})}
+    rows = {
+        **contract["commands"],
+        **contract.get("internal_commands", {}),
+        **contract.get("private_commands", {}),
+    }
     admitted = {name for name, row in rows.items()
                 if row.get("admission") == "direct-user-gesture"
                 and not row.get("admission_channels")}
@@ -232,7 +236,9 @@ def test_allowlist_matches_the_capability_contract(repo_root: Path):
         # Aram's own ability claim and a tentative connection he noticed,
         # each recorded from Review after the exact record is on screen
         # (added 2026-09-23 with the app's Review loop).
-        "learner.ability-observation.append", "ability.candidate.append"}
+        "learner.ability-observation.append", "ability.candidate.append",
+        # Step 4: Aram's own "Understood" click, private study folder only.
+        "understood.set"}
 
 
 def test_contract_admission_is_readable_through_the_catalogue(repo_root: Path):

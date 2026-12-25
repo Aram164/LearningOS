@@ -32,6 +32,7 @@ STUDY_FENCE_CORE_ENV = "LOS_STUDY_FENCE_CORE"
 STUDY_FENCE_SCRATCH_ENV = "LOS_STUDY_FENCE_SCRATCH"
 STUDY_STAGED_MANIFEST_ENV = "LOS_STUDY_STAGED_MANIFEST"
 READING_MEMORY_DIRNAME = "reading-memory"
+STUDY_READ_SUBDIR = "study"
 
 # Bounded-read limits per input type. JSON envelopes/records align with the
 # broker request cap; the staged manifest is a small index; generic study
@@ -80,6 +81,19 @@ def protected_read_literals(core: Path) -> list[Path]:
 def protected_read_targets(core: Path) -> list[Path]:
     """Combined closed subtrees and sensitive literal files."""
     return [*protected_reads(core), *protected_read_literals(core)]
+
+
+def study_read_exception(core: Path) -> Path:
+    """The one private subtree the chat companies may read: ``reading-memory/study``."""
+    resolved = Path(os.path.realpath(Path(core).resolve()))
+    return resolved.parent / READING_MEMORY_DIRNAME / STUDY_READ_SUBDIR
+
+
+def is_study_read_exception(path: Path | str, core: Path) -> bool:
+    """True only for ``reading-memory/study`` itself or a descendant, never wider."""
+    candidate = Path(os.path.abspath(Path(path).expanduser()))
+    study = study_read_exception(core)
+    return candidate == study or study in candidate.parents
 
 
 def real_path(raw_path: Path | str, *, cwd: Path | None = None) -> Path:
@@ -245,8 +259,9 @@ def _match_study_anchor(
                     f"study mode blocks {label} inside protected LearningOS tree: {real_scratch}"
                 )
         candidates.append(real_scratch)
+    study_root = study_read_exception(real_core)
     if allow_core:
-        candidates.append(real_core)
+        candidates.extend((real_core, study_root))
 
     for candidate_root in candidates:
         matched = find_real_ancestor(lex, candidate_root)
@@ -256,9 +271,11 @@ def _match_study_anchor(
         if any(part in ("", ".", "..") for part in rel_parts):
             raise StudyFenceRefused(f"study mode blocks invalid path traversal for {label}: {lex}")
         anchored = candidate_root.joinpath(*rel_parts) if rel_parts else candidate_root
-        if candidate_root == real_core:
+        if candidate_root in (real_core, study_root):
             for closed in protected:
                 if anchored == closed or closed in anchored.parents:
+                    if is_study_read_exception(anchored, real_core):
+                        continue
                     raise StudyFenceRefused(
                         f"study mode blocks {label} inside protected LearningOS tree: {anchored}"
                     )
@@ -270,6 +287,8 @@ def _match_study_anchor(
         raise StudyFenceRefused(f"study mode cannot resolve {label} {raw_path!r}: {exc}") from exc
     for closed in protected:
         if real_target == closed or closed in real_target.parents:
+            if is_study_read_exception(real_target, real_core):
+                continue
             raise StudyFenceRefused(
                 f"study mode blocks {label} inside protected LearningOS tree: {real_target}"
             )

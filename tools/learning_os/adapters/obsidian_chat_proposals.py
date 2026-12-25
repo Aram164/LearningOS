@@ -32,6 +32,7 @@ from learning_os.adapters.obsidian_chat_core import (
     Scope,
     chat_event,
     chat_lock,
+    chat_question,
     core_settlement_state,
     gateway_result,
     matching_receipt,
@@ -91,6 +92,7 @@ from learning_os.domain.failures import (
     WriteRefused,
 )
 from learning_os.domain.note_claims import EDITABLE_CLAIM_ROLES
+from learning_os.domain.practice import exercise_title
 from learning_os.domain.snapshot import Program, Repo, Workspace
 from learning_os.domain.study_items import (
     ITEM_FIELDS as _STUDY_ITEM_FIELDS,
@@ -104,6 +106,7 @@ from learning_os.domain.topic_names import language as message_language
 from learning_os.domain.topic_names import names as concept_names
 from learning_os.domain.vocabulary import FRONTMATTER_RE
 from learning_os.store import observations
+from learning_os.store.chat_questions import first_page_mention
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
 from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
@@ -1309,9 +1312,15 @@ def _render_study_preview(
             elif kind == "exercise":
                 row = exercises[ex_i] if ex_i < len(exercises) else {}
                 ex_i += 1
-                lines.append(
-                    f"- Exercise: {row.get('title') or item.get('about', '')} → {row.get('id', '')}"
-                )
+                title = row.get("title") or item.get("about", "")
+                if row.get("private") or item.get("origin") not in ("aram", "agent"):
+                    lines.append(
+                        f"- Private exercise: {title} · solution unchecked → {row.get('id', '')}"
+                    )
+                else:
+                    lines.append(
+                        f"- Exercise: {title} → {row.get('id', '')}"
+                    )
             else:
                 row = connections[conn_i] if conn_i < len(connections) else {}
                 conn_i += 1
@@ -1947,14 +1956,28 @@ def _immediate_undo_command(message: str) -> str | None:
     return None
 
 
+def _settled_at(proposal: Proposal) -> str:
+    """When this proposal was confirmed as committed (UTC, the controller's clock)."""
+    return next(
+        (row.get("at", "") for row in reversed(proposal.history)
+         if row.get("state") == "committed"),
+        "",
+    )
+
+
 def _latest_committed_contribution(
     root: Path, state_dir: Path, proposal: Proposal,
 ) -> dict[str, object] | None:
-    """Controller-resolved most recent committed study contribution in this chat."""
+    """Controller-resolved most recent committed study contribution in this chat.
+
+    A private exercise has no receipt in Core, so its own proposal is the record.
+    Leaving it out would let "undo that" reach the older public save before it.
+    """
     proposals_dir = state_dir / "proposals"
     if not proposals_dir.is_dir():
         return None
     ranked: list[tuple[tuple[str, str], Proposal, dict[str, object]]] = []
+    private: list[tuple[str, Proposal]] = []
     for path in sorted(proposals_dir.glob("prop-*.json")):
         item = load_proposal(state_dir, path.stem)
         if (
@@ -1966,29 +1989,46 @@ def _latest_committed_contribution(
             continue
         receipt = _load_committed_receipt(root, item)
         if receipt is None:
+            if (item.receipt or {}).get("private_only") is True:
+                private.append((_settled_at(item), item))
             continue
         order = (
             str(receipt.get("committed_at") or ""),
             str(receipt.get("id") or ""),
         )
         ranked.append((order, item, receipt))
+    if private:
+        settled, item = max(private, key=lambda row: row[0])
+        if settled > max((_settled_at(row[1]) for row in ranked), default=""):
+            run = item.payload.get("run")
+            if not isinstance(run, str) or not run:
+                return None
+            return {
+                "capability": item.capability,
+                "run_ids": frozenset({run}),
+                "action": (
+                    "save" if item.capability == "study.save"
+                    else _takeback_action(root, item)
+                ),
+            }
     if not ranked:
         return None
     ranked.sort(key=lambda row: row[0])
     latest_order = ranked[-1][0]
     latest = [row for row in ranked if row[0] == latest_order]
-    resolved: list[tuple[str, str, str]] = []
+    resolved: list[tuple[str, frozenset[str], str]] = []
     for _order, item, receipt in latest:
         meta = receipt.get("metadata")
         run = meta.get("run") if isinstance(meta, Mapping) else None
-        candidates = (
-            run.get("id") if isinstance(run, Mapping) else None,
-            item.payload.get("run"), item.payload.get("run_id"),
+        # A take-back is named by its own run or by the run it took back:
+        # `study-kept` shows an agent only the second.
+        run_ids = frozenset(
+            value for value in (
+                run.get("id") if isinstance(run, Mapping) else None,
+                item.payload.get("run"), item.payload.get("run_id"),
+            ) if isinstance(value, str) and value
         )
-        run_id = next(
-            (value for value in candidates if isinstance(value, str) and value), None,
-        )
-        if run_id is None:
+        if not run_ids:
             return None
         if item.capability == "study.save":
             action = "save"
@@ -1999,11 +2039,11 @@ def _latest_committed_contribution(
                 if isinstance(raw_action, str) and raw_action in {"take-back", "reject", "restore"}
                 else _takeback_action(root, item)
             )
-        resolved.append((item.capability, run_id, action))
+        resolved.append((item.capability, run_ids, action))
     if len(set(resolved)) != 1:
         return None
-    capability, run_id, action = resolved[0]
-    return {"capability": capability, "run_id": run_id, "action": action}
+    capability, run_ids, action = resolved[0]
+    return {"capability": capability, "run_ids": run_ids, "action": action}
 
 
 def _immediate_undo_authorized(
@@ -2017,7 +2057,7 @@ def _immediate_undo_authorized(
         return False
     latest_capability = str(latest["capability"])
     latest_action = str(latest["action"])
-    expected_run = str(latest["run_id"])
+    expected_runs = cast(frozenset[str], latest["run_ids"])
     if latest_capability == "study.save":
         if command == "restore":
             return False
@@ -2031,7 +2071,7 @@ def _immediate_undo_authorized(
     payload = proposal.payload
     if proposal.capability != "study.take-back":
         return False
-    if payload.get("run") != expected_run or payload.get("ids") is not None:
+    if payload.get("run") not in expected_runs or payload.get("ids") is not None:
         return False
     rejected = payload.get("rejected") is True
     restore = payload.get("restore") is True
@@ -2138,7 +2178,7 @@ def _split_study_save_proposed(proposed: object) -> list[object]:
             **proposed,
             "payload_json": json.dumps({**base, "items": group}, ensure_ascii=False),
         }
-        for group in (public, private)
+        for group in (private, public)
     ]
 
 
@@ -2216,10 +2256,13 @@ def _takeback_action(root: Path, proposal: Proposal) -> str:
 
 def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]:
     receipt = _load_committed_receipt(root, proposal)
-    if receipt is None:
+    summary = proposal.receipt if isinstance(proposal.receipt, Mapping) else {}
+    domain_raw = summary.get("domain_result")
+    domain = domain_raw if isinstance(domain_raw, Mapping) else None
+    if receipt is None and domain is None:
         return []
     repo = load_repo(root)
-    meta_raw = receipt.get("metadata")
+    meta_raw = receipt.get("metadata") if receipt is not None else {}
     meta = cast("Mapping[str, object]", meta_raw) if isinstance(meta_raw, Mapping) else {}
     run_raw = meta.get("run")
     run = cast("Mapping[str, object]", run_raw) if isinstance(run_raw, Mapping) else {}
@@ -2230,10 +2273,25 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
     ] if isinstance(items_raw, list) else []
     if proposal.capability == "study.save":
         lines: list[str] = []
+        raw_notes = domain.get("notes") if domain is not None else []
+        private_rows = [
+            cast("Mapping[str, object]", row) for row in raw_notes
+            if isinstance(row, Mapping) and row.get("private")
+        ] if isinstance(raw_notes, list) else []
+        private_index = 0
         for index, item in enumerate(_study_items(proposal.payload)):
             run_item = run_items[index] if index < len(run_items) else {}
             item_id = str(run_item.get("id") or "")
             kind = str(item.get("type") or "")
+            if kind == "exercise" and item.get("origin") not in ("aram", "agent"):
+                row = private_rows[private_index] if private_index < len(private_rows) else {}
+                private_index += 1
+                title = str(
+                    row.get("title")
+                    or exercise_title(item.get("number"), str(item.get("task") or ""))
+                )
+                lines.append(render_line(lang, "saved-private", title=title))
+                continue
             if kind == "explanation":
                 note = repo.notes.get(item_id)
                 concepts = note.meta.get("concepts") if note is not None else None
@@ -2278,12 +2336,19 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
                 )
                 lines.append(render_line(lang, "saved-task", title=title, topics=topics))
         return lines
-    action = _takeback_action(root, proposal)
-    raw_changed = meta.get("updated_ids")
-    changed_ids = (
-        [str(item) for item in raw_changed] if isinstance(raw_changed, list)
-        else [str(row.get("id") or "") for row in run_items]
+    action = (
+        str(domain.get("action"))
+        if domain is not None and domain.get("action")
+        else _takeback_action(root, proposal)
     )
+    if domain is not None and isinstance(domain.get("changed_ids"), list):
+        changed_ids = [str(item) for item in cast(list[object], domain["changed_ids"])]
+    else:
+        raw_changed = meta.get("updated_ids")
+        changed_ids = (
+            [str(item) for item in raw_changed] if isinstance(raw_changed, list)
+            else [str(row.get("id") or "") for row in run_items]
+        )
     titles = [
         str(_kept_label(root, repo, item_id).get("title") or item_id)
         for item_id in changed_ids if item_id
@@ -2314,7 +2379,12 @@ def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
                     f"{_topic_label(repo, item.get('to'))}"
                 )
             elif kind == "exercise":
-                titles.append(str(item.get("about") or "exercise"))
+                if item.get("origin") not in ("aram", "agent"):
+                    titles.append(exercise_title(
+                        item.get("number"), str(item.get("task") or ""),
+                    ))
+                else:
+                    titles.append(str(item.get("about") or "exercise"))
         return ", ".join(titles) or "study item"
     receipt = _load_committed_receipt(root, proposal)
     titles = []
@@ -2732,7 +2802,34 @@ def submit(root: Path, state_dir: Path, proposal: Proposal) -> None:
         return
     receipt = matching_receipt(root, result, proposal.request_id, proposal.key)
     if code == 0 and receipt is not None:
-        proposal.receipt = receipt
+        domain_result = result.get("result")
+        proposal.receipt = (
+            {**receipt, "domain_result": domain_result}
+            if proposal.capability in _STUDY_CAPABILITIES
+            and isinstance(domain_result, dict)
+            else receipt
+        )
+        proposal.error = None
+        proposal.save(state_dir, "committed")
+        return
+    private_result = result.get("result")
+    if (
+        code == 0
+        and proposal.capability in _STUDY_CAPABILITIES
+        and result.get("ok") is True
+        and result.get("request_id") == proposal.request_id
+        and result.get("idempotency_key") == proposal.key
+        and result.get("capability") == proposal.capability
+        and result.get("transaction_id") is None
+        and result.get("receipt_path") is None
+        and isinstance(private_result, dict)
+        and private_result.get("ok") is True
+        and private_result.get("private_only") is True
+    ):
+        proposal.receipt = {
+            "private_only": True,
+            "domain_result": private_result,
+        }
         proposal.error = None
         proposal.save(state_dir, "committed")
         return
@@ -2791,6 +2888,8 @@ def receipt_label(proposal: Proposal) -> str:
     receipt = proposal.receipt or {}
     if "transaction_id" in receipt:
         return f"receipt {receipt['transaction_id']}"
+    if receipt.get("private_only") and proposal.capability in _STUDY_CAPABILITIES:
+        return "private study folder"
     if proposal.capability == "research.capture":
         results = receipt.get("results")
         if isinstance(results, list) and results:
@@ -3106,6 +3205,8 @@ def _print_answer_around(
     open_unit = turn.open_unit if turn is not None else scope.unit_id
     looked_topics = turn.looked_topics if turn is not None else ()
     lines_mode = turn.lines_mode if turn is not None else "once"
+    found_topics = turn.found if turn is not None else ()
+    page = first_page_mention(shown_answer)
     try:
         outcome = render_answer_around(
             root,
@@ -3119,6 +3220,17 @@ def _print_answer_around(
         )
     except Exception as exc:  # noqa: BLE001 - best-effort enrichment never blocks an answer
         chat_event(state_dir, request.key, "around-failed", type(exc).__name__)
+        fallback_topic = (
+            found_topics[0] if found_topics
+            else (looked_topics[0] if looked_topics else None)
+        )
+        try:
+            chat_question(
+                state_dir, request.key, request.user_message,
+                topic=fallback_topic, found=found_topics, page=page,
+            )
+        except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+            chat_event(state_dir, request.key, "question-log-failed")
         return chat
     if outcome.settled_reason == "invalid":
         chat_event(state_dir, request.key, "around-settled", "invalid")
@@ -3140,6 +3252,17 @@ def _print_answer_around(
         if updated_shown != (chat.shown or {}):
             chat = replace(chat, shown=updated_shown)
             save_map(state_dir, request.key, chat)
+    topic = outcome.question_topic or (
+        found_topics[0] if found_topics
+        else (looked_topics[0] if looked_topics else None)
+    )
+    try:
+        chat_question(
+            state_dir, request.key, request.user_message,
+            topic=topic, found=found_topics, page=page, ended=outcome.ended,
+        )
+    except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+        chat_event(state_dir, request.key, "question-log-failed")
     return chat
 
 

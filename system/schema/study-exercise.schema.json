@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/study-exercise.schema.json",
+  "title": "Private exercise from someone else's sheet",
+  "description": "An exercise written by someone other than Aram or the agent, kept only in LearningOS/reading-memory/study/exercises/<id>.json beside the Core repository. Never enters the public repositories, receipts, logs, generated files, search indexes or error messages. Private exercises have no proof record.",
+  "x-governs": "record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "about",
+    "task",
+    "solution",
+    "solution_by",
+    "origin",
+    "place",
+    "number",
+    "kept_on",
+    "run",
+    "status",
+    "sha256"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^exercise-[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "about": {
+      "description": "The resolved topic, lecture-point or lecture ID the task is about.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "task": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "solution": {"type": ["string", "null"], "maxLength": 8000},
+    "solution_by": {
+      "enum": ["aram", "agent", "official", "other", null]
+    },
+    "origin": {
+      "description": "Who wrote the exercise: official (a sheet or exam of his course) or other (someone else).",
+      "enum": ["official", "other"]
+    },
+    "place": {"type": ["string", "null"], "maxLength": 200},
+    "number": {"type": ["string", "integer", "null"]},
+    "kept_on": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "run": {
+      "description": "The chat run that kept this exercise; the same run ID as its public save in that message.",
+      "type": "string",
+      "pattern": "^run-[0-9]{8}-[0-9a-f]{8}$"
+    },
+    "status": {
+      "enum": ["active", "withdrawn", "rejected"]
+    },
+    "sha256": {
+      "description": "SHA-256 of the canonical JSON of about, task, solution, solution_by, origin, place and number.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

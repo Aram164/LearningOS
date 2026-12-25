@@ -104,6 +104,10 @@ checks:
     since: approved
     approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A3-prose-2:
+  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_immediate_undo_command::regex::[?;\\n\\\"'“”‘’]|\\b(?:not|never|no|n't|don'"
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it. The undo word he types is his own text, so it is read as words, not as a typed failure."
   - signature: tools/learning_os/store/derived/store.py::read_state::regex::[0-9a-f]{64}
     count: 1
     since: approved
@@ -129,6 +133,14 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-10-17: Approve the exact packet (6.1-DEBT-DISPOSITION-20261017.md)"
+  - signature: 'tools/learning_os/store/chat_questions.py::first_page_mention::regex::obsidian://learningos-material\?[^\s)\]]'
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Carry out step 4 from the first package that is not logged as finished."
+  - signature: 'tools/learning_os/store/chat_questions.py::first_page_mention::regex::\bpdf\s+pp?\.\s*(\d+)'
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Carry out step 4 from the first package that is not logged as finished."
   A4-plumbing: []
   A4-plumbing-2: []
   A8-transcripts:
@@ -155,7 +167,11 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
-  A13-request-schemas: []
+  A13-request-schemas:
+  - signature: understood.set::*::success
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Step 4 private part; scenario success recording follows with the final re-record pass."
   A5-suggestions:
   - signature: cli.ui-capability::*
     count: 1

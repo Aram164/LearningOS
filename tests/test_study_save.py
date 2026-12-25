@@ -392,15 +392,9 @@ def test_study_save_refusals_word_for_word(mini_repo: Path, tmp_path: Path) -> N
         "pdf p. 4 has no readable text, so the quote cannot be checked. Say the connection in the chat.")
     _refused(root, {"items": [{
         "type": "exercise", "about": "Expected value", "task": "Solve this.",
-        "solution": None, "solution_by": None, "origin": "official",
+        "solution": None, "solution_by": None, "origin": "someone",
         "place": "Sheet", "number": "1",
     }]}, "bad-origin", tmp_path,
-        "this exercise is from someone else and may not go into the public store. Name its place in your answer.")
-    _refused(root, {"items": [{
-        "type": "exercise", "about": "Expected value", "task": "Solve this.",
-        "solution": None, "solution_by": None, "origin": "unknown",
-        "place": "Sheet", "number": "1",
-    }]}, "bad-origin-unknown", tmp_path,
         'who wrote this exercise? Say "aram", "agent", "official" or "other". Unknown counts as "other".')
 
 
@@ -1110,7 +1104,8 @@ def test_study_item_contract_has_one_owner(mini_repo: Path, tmp_path: Path, repo
         (repo_root / "system/schema/concept-relations.schema.json").read_text(encoding="utf-8")
     )
     stored_kinds = relations["properties"]["relations"]["items"]["properties"]["type"]["enum"]
-    assert study_items.LOOSE_RELATION_KINDS | {"requires"} == set(stored_kinds)
+    # `equivalent-to` stays readable for old rows; FILING 6 offers it to nobody.
+    assert study_items.LOOSE_RELATION_KINDS | {"requires", "equivalent-to"} == set(stored_kinds)
 
     for field, head in (("shows", "Shows"), ("needs", "Needs"), ("leaves_out", "Leaves out")):
         assert study_items.LIMITS[field] == note_form.LIMIT[head]
