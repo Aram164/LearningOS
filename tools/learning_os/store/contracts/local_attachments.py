@@ -31,7 +31,8 @@ from pathlib import Path
 import yaml
 
 from learning_os.store.digests import file_sha256
-from learning_os.store.loading.yamlio import safe_load
+
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 LOCAL_ATTACHMENTS_RELATIVE = "system/contracts/local-attachments.yaml"
 CONTRACT_MARKER = "learningos-local-attachments"
@@ -69,7 +70,7 @@ def load(root: Path) -> dict[str, LocalAttachment]:
     if not path.is_file():
         return {}
     try:
-        data = safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_SAFE_LOADER)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise LocalAttachmentsError(f"cannot read {LOCAL_ATTACHMENTS_RELATIVE}: {exc}") from exc
     if not isinstance(data, dict) or data.get("contract") != CONTRACT_MARKER \

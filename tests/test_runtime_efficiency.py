@@ -138,9 +138,9 @@ def test_routes_resolve_once_per_build_and_refresh_material_existence(mini_repo,
     resolve = records_curriculum._project_material_resource
     resolved = []
 
-    def tracked_resolve(repo, resource):
+    def tracked_resolve(repo, resource, **kwargs):
         resolved.append(resource["id"])
-        return resolve(repo, resource)
+        return resolve(repo, resource, **kwargs)
 
     monkeypatch.setattr(records_curriculum, "_project_material_resource", tracked_resolve)
     for exists in (True, False):

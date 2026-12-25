@@ -39,7 +39,6 @@ from learning_os.store.contracts.json_schema import (
 )
 from learning_os.store.contracts.write_scopes import WriteScopeError, scope_matches, write_target
 from learning_os.store.layout import PathBoundaryError, read_text_inside
-from learning_os.store.loading.yamlio import fast_dump, parsed_yaml
 from learning_os.store.revisions import dump_revisions, load_revisions, revision_ledger_path
 
 
@@ -48,6 +47,10 @@ def idempotency_ledger_path(root: Path) -> Path:
 
 
 def dump_idempotency_entries(entries: Mapping[str, Mapping]) -> str:
+    # Keep the broad loading facade out of transaction startup; Python
+    # initialises a package before one of its submodules (see revisions.py).
+    from learning_os.store.loading.yamlio import fast_dump
+
     return fast_dump(
         {
             "schema_version": 1,
@@ -66,6 +69,8 @@ def load_idempotency_entries(root: Path) -> dict[str, dict]:
     if not path.exists() and not path.is_symlink():
         return {}
     try:
+        from learning_os.store.loading.yamlio import parsed_yaml
+
         data = parsed_yaml(read_text_inside(root, path))
     except (OSError, PathBoundaryError, yaml.YAMLError) as exc:
         raise TransactionFailure(f"idempotency ledger is unreadable: {path}: {exc}") from exc

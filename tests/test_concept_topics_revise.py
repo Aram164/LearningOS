@@ -784,7 +784,14 @@ def _ni_observe(root: Path) -> dict:
     context = _build_context(repo, manifest["indexes"].get("module_to_concepts", {}))
     concept = repo.concepts[NI_CID]
     generated, operations = root / "generated", root / "operations"
-    published = _ni_tree_digests(generated)
+    from learning_os.store.contracts.tree_contract import generated_keep_directories
+
+    keep_dirs = generated_keep_directories()
+    published = {
+        rel: digest
+        for rel, digest in _ni_tree_digests(generated).items()
+        if rel.split("/", 1)[0] not in keep_dirs
+    }
     # The stamp a transaction gave the files it published. A fresh build uses NI_AT.
     stamp = json.loads((generated / "manifest.json").read_text(encoding="utf-8"))["_generated"]["generated_at"]
     assert isinstance(stamp, str) and stamp, "the published manifest carries no generation stamp"
