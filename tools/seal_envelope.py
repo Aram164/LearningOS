@@ -383,7 +383,7 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
                     artifact: revisions.get(artifact, 0)
                     for artifact in artifacts
                 }
-            record = check_proposal(ctx, res.proposal)
+            record = check_proposal(ctx, res.proposal, include_impact=check_out is not None)
         if check_out is not None:
             from learning_os.app.gateway import issue_review_evidence
 

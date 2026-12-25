@@ -162,7 +162,7 @@ def _check_payload(
     ctx: OpContext, entry: Operation, proposal: TransactionProposal, payload: dict[str, object],
 ) -> dict[str, object]:
     """Validate once and pass the prepared data to the check renderer."""
-    record = check_proposal(ctx, proposal)
+    record = check_proposal(ctx, proposal, include_impact=True)
     if entry.render_check is None:
         return record
     prepared = payload.prepared if isinstance(payload, ResponsePayload) else payload

@@ -103,6 +103,7 @@ files = [
   "tools/learning_os/derive/retention.py",
   "tools/learning_os/derive/semantics/claim_status.py",
   "tools/learning_os/derive/semantics/claim_audits.py",
+  "tools/learning_os/derive/semantics/change_impact.py",
   "tools/learning_os/domain/verbatim.py",
   "tools/learning_os/store/materials/pdf_text.py",
   "tools/learning_os/store/materials/handles.py",

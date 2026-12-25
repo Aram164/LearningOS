@@ -218,14 +218,21 @@ def real_tree_errors(root: Path) -> list[str]:
     return [str(finding) for finding in _tree_findings(root)]
 
 
-def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
+def check_proposal(
+    ctx: OpContext,
+    proposal: TransactionProposal,
+    *,
+    include_impact: bool = False,
+) -> dict:
     """Stage the proposal on a shadow copy, validate once, return the record.
 
     The record carries the capability, the ok flag, the refusal list, the
     staged run's warning regressions against the real tree's baseline, the
     live snapshot, the current revisions for the proposal's artifacts, and
-    the sorted relative write/delete lists. Exactly one ``validate`` call;
-    the shadow is removed before returning.
+    the sorted relative write/delete lists. When ``include_impact=True``,
+    also attaches the learner-facing ``impact`` report computed against the
+    same staged snapshot. Exactly one ``validate`` call; the shadow is
+    removed before returning.
     """
     root = ctx.root
     write_rels: list[str] = []
@@ -244,6 +251,7 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
             raise ValueError(
                 f"planned delete escapes repository: {path}") from None
         delete_rels.append(rel)
+    impact_dict: dict[str, object] | None = None
     with staged_shadow(root, proposal.writes, proposal.deletes or ()) as shadow:
         staged_repo = load_repo(shadow)
         issues = validate(staged_repo, online=False, receipt_targets_root=root)
@@ -256,6 +264,24 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
         signatures, _ = signatures_from_issues(issues)
         baseline, _ = load_baseline(root)
         regressions, _repairs = delta(baseline, signatures)
+        if include_impact:
+            from learning_os.app.study_replies import (
+                render_lecture,
+                render_practice_lecture,
+                render_practice_topic,
+                render_topic,
+            )
+            from learning_os.derive.semantics.change_impact import analyze_change_impact
+
+            impact_report = analyze_change_impact(
+                ctx.repo(),
+                staged_repo,
+                topic_renderer=render_topic,
+                lecture_renderer=render_lecture,
+                practice_topic_renderer=render_practice_topic,
+                practice_lecture_renderer=render_practice_lecture,
+            )
+            impact_dict = impact_report.to_dict()
     # The two layers that describe the repository ON DISK cannot be answered
     # by the shadow; they are read from the real root, exactly as the live
     # transaction reads them. They stay in their own list so a refusal can say
@@ -283,7 +309,7 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
     artifacts = transaction_artifacts(
         root, proposal.artifact_ids, proposal.writes,
         proposal.deletes or ())
-    return {
+    record = {
         "schema": 1,
         "capability": proposal.capability,
         "ok": not errors,
@@ -305,6 +331,9 @@ def check_proposal(ctx: OpContext, proposal: TransactionProposal) -> dict:
         "writes": sorted(write_rels),
         "deletes": sorted(delete_rels),
     }
+    if impact_dict is not None:
+        record["impact"] = impact_dict
+    return record
 
 
 def environment_guidance(record: Mapping[str, object]) -> str:

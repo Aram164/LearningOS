@@ -17,6 +17,7 @@
       "tests/test_as_of.py",
       "tests/test_c1a_graded_attempt_dead_end.py",
       "tests/test_c1b_shelving_partial_apply.py",
+      "tests/test_change_impact.py",
       "tests/test_claim_provenance.py",
       "tests/test_claim_status_audits.py",
       "tests/test_code_reachability.py",

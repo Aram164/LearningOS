@@ -88,6 +88,7 @@ GROUPS: dict[str, list[str]] = {
         "test_abilities.py",
         "test_agent_tasks.py",
         "test_ai_actions.py",
+        "test_change_impact.py",
         "test_context_dossiers.py",
         "test_evidence_staleness.py",
         "test_goal_lifecycle_properties.py",

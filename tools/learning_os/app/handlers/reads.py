@@ -1248,6 +1248,18 @@ def related(ctx: OpContext, req: dict) -> Result:
                     "empty_reason": "the comparison could not be computed; nothing was searched",
                     "unavailable": True,
                 }
+        if by_id[resolved_id].get("type") == "source":
+            try:
+                from learning_os.derive.semantics.change_impact import what_rests_on
+
+                payload["rests_on"] = what_rests_on(ctx.repo(), resolved_id).to_dict()
+            except Exception:
+                payload["rests_on"] = {
+                    "target": resolved_id,
+                    "target_kind": "source",
+                    "summary": "reverse dependencies could not be computed",
+                    "unavailable": True,
+                }
         _snapshot(root, snapshot)
         return Result(payload)
     except StaleSnapshot as exc:

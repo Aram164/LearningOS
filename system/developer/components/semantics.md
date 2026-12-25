@@ -37,6 +37,7 @@ held-out material must never leak into an illustrated example.
 ## Pinning tests
 
 - `tests/test_semantic_contract.py`
+- `tests/test_change_impact.py`
 - `tests/test_semantic_lineage.py`
 - `tests/test_claim_status_audits.py`
 - `tests/test_agent_tasks.py`

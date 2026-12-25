@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
+from functools import lru_cache
 
 ANGLES: tuple[str, ...] = (
     "course-aligned",
@@ -274,6 +275,7 @@ def _word_pattern(word: str, last: bool) -> str:
     return re.escape(match.group(1) if match else word) + ENDING
 
 
+@lru_cache(maxsize=4096)
 def pattern(name: str) -> re.Pattern[str]:
     """Build whole-word/plural/inflected regex for a topic name."""
     plain = name.translate(PLAIN)
