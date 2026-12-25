@@ -226,6 +226,7 @@
    "tests/test_note_create.py",
    "tests/test_observation_gesture.py",
    "tests/test_observations.py",
+   "tests/test_chat_questions.py",
    "tests/test_obsidian_chat_academic.py",
    "tests/test_obsidian_chat_citations.py",
    "tests/test_obsidian_chat_claude.py",

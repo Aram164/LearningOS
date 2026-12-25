@@ -59,6 +59,7 @@ from learning_os.store.materials.search_index import (
 )
 from learning_os.store.practice import verified_binding, verified_page
 from learning_os.store.study_store import (
+    StudyExerciseExistsError,
     StudyStore,
     StudyStoreError,
     exercise_content_sha256,
@@ -1615,13 +1616,12 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 continue
             try:
                 saved = store.save_exercise(record, create_only=True)
-            except StudyStoreError as exc:
+            except StudyExerciseExistsError as exc:
                 existing = None
-                if "already exists" in str(exc):
-                    try:
-                        existing = store.exercise(str(record["id"]))
-                    except StudyStoreError:
-                        existing = None
+                try:
+                    existing = store.exercise(str(record["id"]))
+                except StudyStoreError:
+                    existing = None
                 if existing is not None and existing.get("sha256") == exercise_content_sha256(record):
                     private_applied = True
                     continue

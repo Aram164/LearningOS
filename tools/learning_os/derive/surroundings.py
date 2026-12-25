@@ -907,6 +907,7 @@ def lookup(
         )
 
     recognised = recognise(message, s.concepts, taught=taught, index=s.index)
+    found = [cid for cid, _word in recognised]
     if recognised:
         candidates: list[tuple[str, str | None]] = list(recognised)
     elif isinstance(open_concept, str) and open_concept in s.concepts:
@@ -929,6 +930,7 @@ def lookup(
             else None
         ),
         "topics": topics,
+        "found": found,
     }
 
 

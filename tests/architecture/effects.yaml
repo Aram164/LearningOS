@@ -430,6 +430,13 @@
   reason: "Shared authority-constrained atomic journal persistence for ../reading-memory/."
   witness: external
 
+"tools/learning_os/store/chat_questions.py":
+  effect: operational
+  destinations: ["~/.local/state/learningos/obsidian-chat/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Appends private chat events and the question log under one lock and drops question lines older than 180 days."
+  witness: external
+  contract: "Phase A, learningos-chat/1: model output carries no write authority."
+
 "tools/learning_os/store/materials/research_view.py":
   effect: operational
   destinations: ["~/.local/state/learningos/obsidian-chat/research-view/**", "<EXPLICIT_OUT_DIR>/**"]

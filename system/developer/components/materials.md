@@ -12,6 +12,7 @@ Resolve and observe registered material bytes, exact spans and evidence bindings
 - `tools/learning_os/store/observations.py`
 - `tools/learning_os/store/private_journal.py`
 - `tools/learning_os/store/study_store.py`
+- `tools/learning_os/store/chat_questions.py`
 
 ## Entry points
 
@@ -37,7 +38,6 @@ Used by: `ai-action-store`, `ai-delivery`, `backup`, `cli-adapter`, `contracts`,
 - A generation is `verified` only while its sidecar's identity, verifier policy and every recorded filesystem stat field still match the file on disk; `--status` exits 1 unless the generation is current and verified. A normal build proves an `unverified` generation in place under the build lock before reporting it unchanged (`verified_on_reuse: true`) and falls through to a rebuild when that proof fails; the rebuild re-embeds only the documents whose rows `reusable_rows` rejects. Dense retrieval still scores an `unverified` generation and discloses it in `integrity.offline`, because every dense candidate page is re-checked against the text cache before use. Pinning: `tests/test_semantic_index.py`.
 - Verification proves SQLite integrity, table and row layout against the pinned text cache, document membership, vector length, finiteness and unit-length, and the recorded identity. It does not prove that each vector was embedded from the passage text it belongs to: rows reused from a previous generation keep their old vectors, and only documents a rebuild re-embeds are re-encoded. Pinning: `tests/test_semantic_index.py`.
 - The dense channel scores one fixed top-k candidate set, then drops every candidate page whose text-cache digest no longer matches its document; dropped pages are not replenished, and the answer discloses `candidates_checked`, `candidates_rejected` and `documents_rejected`. It stays conservative under a stale text cache rather than widening the scan. Pinning: `tests/test_semantic_index.py`.
-
 - A locator must bind its own source bytes; never widen an invalid requested window. Pinning: `tests/test_material_span.py`.
 - A PDF span reports fully delivered, partially delivered and unreadable pages for the flattened excerpt. Layout extraction renders the selected physical pages and verifies the form-feed page boundaries of every run. Its separate delivery lists are based on the layout text. Material and route spans disclose any part of an explicit or locator-derived request that exceeds the file or the page ceiling. Pinning: `tests/test_material_span.py`.
 - The page-text cache that `tools/material_text.py` writes lives in `generated/.text-cache/`, a dot-folder so Obsidian neither loads nor watches its page files (ADR-020, 2026-11-20). The writer, every reader, the search index, the study fence and the validation cache take the name from `TEXT_CACHE_TOP_DIR` (`learning_os.domain.validation`). Pinning: `tests/test_arch_caches.py`.

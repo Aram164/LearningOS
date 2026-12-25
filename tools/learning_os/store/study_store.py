@@ -50,6 +50,14 @@ class StudyCorruptRecordError(StudyStoreError):
     """Raised when a stored study record is unreadable or invalid."""
 
 
+class StudyExerciseNotFoundError(StudyStoreError):
+    """Raised when a named private exercise file does not exist."""
+
+
+class StudyExerciseExistsError(StudyStoreError):
+    """Raised when a create-only exercise ID is already stored."""
+
+
 def _canonical(value: object) -> bytes:
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
@@ -255,7 +263,9 @@ class StudyStore:
         try:
             st = os.lstat(path)
         except FileNotFoundError as exc:
-            raise StudyCorruptRecordError(f"no such private exercise: {exercise_id}") from exc
+            raise StudyExerciseNotFoundError(
+                f"no such private exercise: {exercise_id}"
+            ) from exc
         except OSError as exc:
             raise StudyCorruptRecordError(f"unreadable private exercise: {exc}") from exc
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
@@ -307,18 +317,13 @@ class StudyStore:
             return rows
 
     def exercise(self, exercise_id: str) -> dict[str, object] | None:
-        try:
-            with self.locked(shared=True) as present:
-                if not present:
-                    return None
-                try:
-                    return self._read_exercise_unlocked(exercise_id)
-                except StudyCorruptRecordError as exc:
-                    if "no such private exercise" in str(exc):
-                        return None
-                    raise
-        except StudyStoreError:
-            raise
+        with self.locked(shared=True) as present:
+            if not present:
+                return None
+            try:
+                return self._read_exercise_unlocked(exercise_id)
+            except StudyExerciseNotFoundError:
+                return None
 
     def save_exercise(self, record: Mapping[str, object], *, create_only: bool = True) -> dict[str, object]:
         """Validate and store one exercise; the content digest is filled when absent."""
@@ -340,7 +345,9 @@ class StudyStore:
             if existing_path.exists():
                 existing = self._read_exercise_unlocked(str(checked["id"]))
                 if create_only:
-                    raise StudyStoreError(f"private exercise {checked['id']} already exists")
+                    raise StudyExerciseExistsError(
+                        f"private exercise {checked['id']} already exists"
+                    )
                 if exercise_content_sha256(existing) != exercise_content_sha256(checked):
                     raise StudyStoreError(f"private exercise {checked['id']} content is immutable")
             self._write_exercise_locked(checked, create_only=False)

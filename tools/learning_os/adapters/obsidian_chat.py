@@ -29,6 +29,7 @@ from learning_os.adapters.claude_token import inherited_token_fds
 from learning_os.adapters.obsidian_chat_around import (
     TURN_AROUND,
     AroundTurn,
+    question_context,
     render_last_topic_lines,
 )
 from learning_os.adapters.obsidian_chat_citations import (
@@ -56,6 +57,7 @@ from learning_os.adapters.obsidian_chat_core import (
     TreeState,
     chat_event,
     chat_lock,
+    chat_question,
     chat_state_dir,
     controller_message,
     dirty_paths,
@@ -195,10 +197,12 @@ from learning_os.app.lock import (
     LOS_PROJECTION_REFRESH_ENV,
     has_armed_inflight,
 )
+from learning_os.app.question_lines import last_time_block
 from learning_os.app.study_replies import render_line, render_lookup
 from learning_os.derive.surroundings import build_surroundings, lookup
 from learning_os.domain.snapshot import Repo, Unit
 from learning_os.domain.topic_names import language
+from learning_os.store.chat_questions import first_page_mention
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.fingerprint import DATA_ROOTS
 from learning_os.store.loader import LoaderError, load_repo
@@ -804,6 +808,7 @@ class LookupResult(NamedTuple):
     text: str
     lecture: str | None
     topics: tuple[str, ...]
+    found: tuple[str, ...] = ()
 
 
 def look_up(
@@ -867,7 +872,14 @@ def look_up(
     text, shown_topics = render_lookup(view)
     raw_lec = view.get("lecture_id")
     lec_id = raw_lec if isinstance(raw_lec, str) else None
-    return LookupResult(text=text, lecture=lec_id, topics=tuple(shown_topics))
+    raw_found = view.get("found")
+    found = (
+        tuple(str(item) for item in raw_found if isinstance(item, str))
+        if isinstance(raw_found, list) else ()
+    )
+    return LookupResult(
+        text=text, lecture=lec_id, topics=tuple(shown_topics), found=found,
+    )
 
 
 def _note_fingerprint(context: ChatContext) -> str | None:
@@ -898,6 +910,36 @@ def _codex_note_unchanged(chat: ChatMap, context: ChatContext) -> bool:
     if saved_turn <= 0:
         return False
     return (chat.turns + 1) - saved_turn < _NOTE_RESEND_TURNS
+
+
+def _record_failed_question(
+    root: Path,
+    state_dir: Path,
+    request: ChatRequest,
+    looked: LookupResult | None,
+    open_unit: str | None,
+    answer: str = "",
+) -> None:
+    found = looked.found if looked is not None else ()
+    looked_topics = looked.topics if looked is not None else ()
+    raw = answer if isinstance(answer, str) else ""
+    topic: str | None = None
+    ended: str | None = None
+    try:
+        topic, ended = question_context(
+            root, raw_answer=raw, open_unit=open_unit, looked_topics=looked_topics,
+        )
+    except Exception:  # noqa: BLE001 - the log line is best-effort and never blocks a reply
+        topic, ended = None, None
+    if topic is None:
+        topic = found[0] if found else (looked_topics[0] if looked_topics else None)
+    try:
+        chat_question(
+            state_dir, request.key, request.user_message,
+            topic=topic, found=found, page=first_page_mention(raw), ended=ended,
+        )
+    except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+        chat_event(state_dir, request.key, "question-log-failed")
 
 
 def model_prompt(
@@ -2155,6 +2197,13 @@ def handle_chat(
                 looked = None
             open_lecture = looked.lecture if (looked is not None and looked.lecture) else scope.unit_id
             looked_up_text = looked.text if looked is not None else ""
+            first_turn = saved is None or saved.state == "reset"
+            if first_turn:
+                last_time = last_time_block(root, state_dir=state_dir)
+                if last_time:
+                    looked_up_text = (
+                        f"{looked_up_text}\n\n{last_time}" if looked_up_text else last_time
+                    )
             inputs = _brief_inputs(scope, effective_context.active_file_path, web, preflight)
             if chat_config.codex_research and active_provider.name == "codex":
                 inputs["research"] = "1"
@@ -2536,19 +2585,31 @@ def handle_chat(
                     chat_event(state_dir, request.key, "turn-incomplete", outcome)
                 # The host appends stdout to the conversation. Show one local explanation
                 # even if the CLI exited zero without a usable result.
+                _record_failed_question(
+                    root, state_dir, request, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: {active_provider.failure_message(status, outcome)}", flush=True)
                 return status or 2
             if status != 0:
+                _record_failed_question(
+                    root, state_dir, request, looked, open_lecture, answer,
+                )
                 detail = provider_error_detail(stderr_path, turn_env)
                 print(f"LearningOS: the {active_provider.name} turn ended with exit {status}.\n{detail}", file=sys.stderr)
                 return status
             if not saw_thread:
+                _record_failed_question(
+                    root, state_dir, request, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: {active_provider.name.capitalize()} did not confirm the conversation id.")
                 return 2
             if outcome is not None and outcome != TURN_COMPLETED:
                 # #115: exit 0 is not completion. Without the provider's terminal event the
                 # answer may be partial, so none is shown and the brief does not advance.
                 chat_event(state_dir, request.key, "turn-incomplete", outcome)
+                _record_failed_question(
+                    root, state_dir, request, looked, open_lecture, answer,
+                )
                 print(f"LearningOS: the {active_provider.name} turn did not complete ({outcome}). "
                       "No answer was kept; send the message again.")
                 return 2
@@ -2602,6 +2663,7 @@ def handle_chat(
                     open_unit=open_lecture,
                     looked_topics=looked.topics if looked is not None else (),
                     lines_mode=chat_config.lines,
+                    found=looked.found if looked is not None else (),
                 )
             )
             try:

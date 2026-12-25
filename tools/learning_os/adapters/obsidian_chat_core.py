@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Literal
 
 from learning_os.app.lock import has_armed_inflight
+from learning_os.store import chat_questions
 from learning_os.store.contracts.write_scopes import guard_tool_output_path, path_segment
 from learning_os.store.diagnostics.resolver import matching_receipt as _resolver_matching_receipt
 from learning_os.store.fingerprint import DATA_ROOTS
@@ -327,11 +328,24 @@ def save_map(state_dir: Path, key: str, chat: ChatMap) -> None:
 
 def chat_event(state_dir: Path, key: str, event: str, detail: str = "") -> None:
     data = {"at": utc_now(), "chat_key": key, "event": event, "detail": detail}
-    path = guard_tool_output_path(state_dir / "log.jsonl")
-    private_directory(path.parent)
-    fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "ab") as stream:
-        stream.write((json.dumps(data, sort_keys=True) + "\n").encode())
+    chat_questions.append_event(state_dir, data)
+
+
+def chat_question(
+    state_dir: Path,
+    key: str,
+    message: str,
+    *,
+    topic: str | None,
+    found: tuple[str, ...] = (),
+    page: str | None = None,
+    ended: str | None = None,
+) -> None:
+    """Write one question line when a turn ends, also after a failed turn."""
+    chat_questions.append_question(
+        state_dir, key=key, message=message, topic=topic,
+        found=found, page=page, ended=ended, at=utc_now(),
+    )
 
 
 def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:

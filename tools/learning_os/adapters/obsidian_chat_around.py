@@ -14,10 +14,11 @@ from learning_os.derive.surroundings import (
     build_surroundings,
     four_lines_view,
     point_by_key,
+    point_for_about,
     resolve_four_lines_target,
     unit_is_academic,
 )
-from learning_os.domain.topic_names import language
+from learning_os.domain.topic_names import find, language
 from learning_os.store.loader import load_repo
 from learning_os.store.strict_json import loads_strict
 
@@ -39,6 +40,7 @@ class AroundTurn:
     open_unit: str | None = None
     looked_topics: tuple[str, ...] = ()
     lines_mode: Literal["once", "asked", "off"] = "once"
+    found: tuple[str, ...] = ()
 
 
 #: Per-turn controller metadata passed across the unchanged ``finish_answer`` signature.
@@ -52,6 +54,29 @@ class AroundRenderResult(NamedTuple):
     lang: str
     lines_printed: bool
     settled_reason: str | None
+    question_topic: str | None = None
+    ended: str | None = None
+
+
+def _question_topic(
+    surroundings,
+    around: AroundNote | None,
+    open_unit: str | None,
+    looked_topics: Sequence[str],
+) -> str | None:
+    about = around.about.strip() if around is not None and isinstance(around.about, str) else None
+    if about:
+        cid = find(about, surroundings.concepts, index=surroundings.index)
+        if cid is not None:
+            return cid
+        point = point_for_about(surroundings, about, open_unit)
+        if point is not None:
+            uid, node = point
+            return f"point:{uid}:{node['id']}"
+    for cid in looked_topics:
+        if cid in surroundings.concepts:
+            return cid
+    return None
 
 
 def _valid_around_dict(raw: object) -> AroundNote | None:
@@ -124,10 +149,12 @@ def render_answer_around(
 
     repo = load_repo(root)
     surroundings = build_surroundings(repo)
+    skip = around.skip if around is not None else None
+    question_topic = _question_topic(surroundings, around, open_unit, looked_topics)
     cid, point, is_academic, suppressed = resolve_four_lines_target(
         surroundings,
         about=around.about if around is not None else None,
-        skip=around.skip if around is not None else None,
+        skip=skip,
         open_unit=open_unit,
         looked_topics=looked_topics,
     )
@@ -139,6 +166,8 @@ def render_answer_around(
             lang=lang,
             lines_printed=False,
             settled_reason=raw_reason,
+            question_topic=question_topic,
+            ended="trying" if skip == "trying" else None,
         )
 
     view = four_lines_view(
@@ -162,6 +191,7 @@ def render_answer_around(
     if is_academic and not suppressed and _MATERIAL_LINK_PREFIX not in shown_answer:
         no_page_text = render_line(lang, "no-page")
 
+    ended = "trying" if skip == "trying" else ("no-page" if no_page_text else None)
     return AroundRenderResult(
         lines_text=lines_text,
         no_page_text=no_page_text,
@@ -169,7 +199,29 @@ def render_answer_around(
         lang=lang,
         lines_printed=lines_printed,
         settled_reason=raw_reason,
+        question_topic=question_topic,
+        ended=ended,
     )
+
+
+def question_context(
+    root: Path,
+    *,
+    raw_answer: str,
+    open_unit: str | None,
+    looked_topics: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """Best-effort topic/ended facts for a turn that ended without an answer."""
+    around, _reason = read_around(raw_answer or "")
+    repo = load_repo(root)
+    surroundings = build_surroundings(repo)
+    topic = _question_topic(surroundings, around, open_unit, looked_topics)
+    ended = (
+        "trying"
+        if around is not None and around.skip == "trying"
+        else None
+    )
+    return topic, ended
 
 
 def render_last_topic_lines(

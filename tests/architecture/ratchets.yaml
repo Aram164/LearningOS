@@ -133,6 +133,14 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
+  - signature: 'tools/learning_os/store/chat_questions.py::first_page_mention::regex::obsidian://learningos-material\?[^\s)\]]'
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Carry out step 4 from the first package that is not logged as finished."
+  - signature: 'tools/learning_os/store/chat_questions.py::first_page_mention::regex::\bpdf\s+pp?\.\s*(\d+)'
+    count: 1
+    since: approved
+    approved_by: "Aram 2026-12-23: Carry out step 4 from the first package that is not logged as finished."
   A4-plumbing: []
   A4-plumbing-2: []
   A8-transcripts:

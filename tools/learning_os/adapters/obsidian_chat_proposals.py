@@ -32,6 +32,7 @@ from learning_os.adapters.obsidian_chat_core import (
     Scope,
     chat_event,
     chat_lock,
+    chat_question,
     core_settlement_state,
     gateway_result,
     matching_receipt,
@@ -99,6 +100,7 @@ from learning_os.domain.topic_names import language as message_language
 from learning_os.domain.topic_names import names as concept_names
 from learning_os.domain.vocabulary import FRONTMATTER_RE
 from learning_os.store import observations
+from learning_os.store.chat_questions import first_page_mention
 from learning_os.store.contracts.json_schema import load_standalone_validator
 from learning_os.store.contracts.write_scopes import path_segment, write_target
 from learning_os.store.loader import LoaderError, load_repo, parse_frontmatter
@@ -2833,6 +2835,8 @@ def _print_answer_around(
     open_unit = turn.open_unit if turn is not None else scope.unit_id
     looked_topics = turn.looked_topics if turn is not None else ()
     lines_mode = turn.lines_mode if turn is not None else "once"
+    found_topics = turn.found if turn is not None else ()
+    page = first_page_mention(shown_answer)
     try:
         outcome = render_answer_around(
             root,
@@ -2846,6 +2850,17 @@ def _print_answer_around(
         )
     except Exception as exc:  # noqa: BLE001 - best-effort enrichment never blocks an answer
         chat_event(state_dir, request.key, "around-failed", type(exc).__name__)
+        fallback_topic = (
+            found_topics[0] if found_topics
+            else (looked_topics[0] if looked_topics else None)
+        )
+        try:
+            chat_question(
+                state_dir, request.key, request.user_message,
+                topic=fallback_topic, found=found_topics, page=page,
+            )
+        except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+            chat_event(state_dir, request.key, "question-log-failed")
         return chat
     if outcome.settled_reason == "invalid":
         chat_event(state_dir, request.key, "around-settled", "invalid")
@@ -2867,6 +2882,17 @@ def _print_answer_around(
         if updated_shown != (chat.shown or {}):
             chat = replace(chat, shown=updated_shown)
             save_map(state_dir, request.key, chat)
+    topic = outcome.question_topic or (
+        found_topics[0] if found_topics
+        else (looked_topics[0] if looked_topics else None)
+    )
+    try:
+        chat_question(
+            state_dir, request.key, request.user_message,
+            topic=topic, found=found_topics, page=page, ended=outcome.ended,
+        )
+    except Exception:  # noqa: BLE001 - never cost the answer because the log failed
+        chat_event(state_dir, request.key, "question-log-failed")
     return chat
 
 
