@@ -3240,3 +3240,83 @@ def test_descendants_end_when_the_launcher_child_exits_first(
     if alive:
         os.kill(descendant, signal.SIGKILL)
     assert not alive, "a background descendant survived the launcher's normal exit"
+DARWIN_SEATBELT = sys.platform == "darwin" and SANDBOX_EXEC.is_file()
+
+
+@pytest.mark.skipif(not DARWIN_SEATBELT, reason="macOS Seatbelt probe")
+def test_math_isolation_prerequisites(tmp_path, capsys):
+    """Report what this host enforces. No input from chat, learner data or environment."""
+    python = str(Path(sys.executable).resolve())
+    roots = ("/System", "/usr/lib", "/opt/homebrew/Cellar", "/opt/homebrew/opt",
+             str(Path(sys.base_prefix).resolve()), str(Path(sys.prefix).resolve()))
+    allowed = " ".join(f"(subpath {json.dumps(root)})" for root in roots)
+    profile = f"""(version 1)
+    (deny default)
+    (allow process-exec (literal {json.dumps(python)}))
+    (allow file-read* {allowed} (literal "/dev/null") (literal "/dev/urandom"))
+    (allow sysctl-read)
+    (deny process-fork)
+    (deny network*)
+    (deny file-write*)"""
+    belt = [str(SANDBOX_EXEC), "-p", profile]
+    plain = [python, "-I", "-B", "-S", "-c"]
+    outer = [str(SANDBOX_EXEC), "-p", "(version 1)(allow default)(deny network*)(deny file-write*)"]
+    secret, target = tmp_path / "synthetic-read", tmp_path / "synthetic-write"
+    secret.write_bytes(b"fixture")
+    report = {}
+    memory = """import mmap, resource as r
+try:
+    n = 512 << 20
+    r.setrlimit(r.RLIMIT_AS, (n, n))
+    assert r.getrlimit(r.RLIMIT_AS) == (n, n)
+except (ValueError, OSError, AssertionError):
+    print("limit_rejected")
+else:
+    try:
+        # Untouched virtual mapping only. Never allocate or touch 2 GiB of physical pages.
+        mmap.mmap(-1, 2 << 30).close()
+    except (MemoryError, OSError):
+        print("mapping_refused")
+    else:
+        print("limit_ineffective")
+"""
+    def probe(name, prefix, source):
+        started = time.monotonic()
+        try:
+            p = subprocess.run([*prefix, *plain, 'print("entered", flush=True)\n' + source],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               env={"OPENBLAS_NUM_THREADS": "1"}, cwd="/", timeout=3)
+            out = p.stdout.splitlines()
+            result = out[-1] if out else ("sandbox_refused" if "sandbox_apply" in p.stderr else "no_start")
+            if p.returncode in (-signal.SIGXCPU, -signal.SIGKILL) and out == ["entered"]:
+                result = "cpu_stopped" if name == "cpu" else "unexpected_signal"
+            report[name] = [result, p.returncode, round(time.monotonic() - started, 3)]
+        except subprocess.TimeoutExpired:
+            report[name] = ["timeout", None, round(time.monotonic() - started, 3)]
+
+    control = 'import math; print("math_ok" if math.isqrt(144) == 12 else "bad_result")'
+    probe("plain", [], control)
+    probe("plain_memory", [], memory)
+    probe("sandbox", belt, control)
+    probe("nested", outer + belt, control)
+    if report["sandbox"][0] == "math_ok":
+        for name, operation in {
+            "file_read": f"open({str(secret)!r},'rb').read(1)",
+            "file_write": f"open({str(target)!r},'xb').close()",
+            "loopback": "import socket; socket.create_connection(('127.0.0.1',1),0.2)",
+        }.items():
+            probe(name, belt, f"""try:
+    {operation}
+except PermissionError:
+    print("denied")
+except OSError:
+    print("inconclusive")
+else:
+    print("permitted")""")
+        probe("memory", belt, memory)
+        probe("cpu", belt, "import resource as r\nr.setrlimit(r.RLIMIT_CPU, (1, 2))\nwhile True: pass")
+    with capsys.disabled():
+        print("\nMATH_HOST_PROBE " + json.dumps(report, sort_keys=True), flush=True)
+    assert report["plain"][:2] == ["math_ok", 0]
+    assert not target.exists() and secret.read_bytes() == b"fixture"
+    assert all(v[0] != "permitted" for v in report.values())
