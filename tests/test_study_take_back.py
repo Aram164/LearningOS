@@ -301,3 +301,163 @@ def test_study_kept_lists_runs_paragraph_and_next(mini_repo: Path, tmp_path: Pat
     empty = run_los(root, "study-kept", "--text", "--before", "run-20261224-77777777")
     assert empty.returncode == 0
     assert empty.stdout.startswith("Kept by agents, newest first: none yet.")
+
+
+def test_restore_three_connections_in_one_transaction_with_split_registries(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+
+    from learning_os.app.handlers.study import _connection_fingerprint
+
+    root, _sha, prefix = _study_repo(mini_repo)
+    single = root / "knowledge/concept-relations.yaml"
+    folder = root / "knowledge/concept-relations"
+    folder.mkdir(parents=True, exist_ok=True)
+    single.unlink()
+    def _retracted(kind: str) -> dict:
+        return {
+            "from": "concept-variance", "type": kind, "to": "concept-expected-value",
+            "status": "retracted", "status_reason": "taken back",
+        }
+    (folder / "a.yaml").write_text(yaml.safe_dump({"relations": [
+        _retracted("motivates"),
+    ]}, sort_keys=False), encoding="utf-8")
+    (folder / "b.yaml").write_text(yaml.safe_dump({"relations": [
+        _retracted("derives"), _retracted("generalizes"),
+    ]}, sort_keys=False), encoding="utf-8")
+    items = [
+        {"type": "connection", "from": "Variance", "kind": kind, "to": "Expected value",
+         "reason": f"reason {kind}", "page": f"{prefix}:2",
+         "quote": "conditional expectation and maximum likelihood"}
+        for kind in ("motivates", "derives", "generalizes")
+    ]
+    saved = _save(root, {"run": "run-20261224-abcabcab", "items": items}, "split-save", tmp_path)
+    conn_names = [f"concept-variance.{kind}.concept-expected-value"
+                  for kind in ("motivates", "derives", "generalizes")]
+    assert sorted(saved["connections"][i]["id"] for i in range(3)) == sorted(conn_names)
+    original_rows = {}
+    for name in conn_names:
+        for path in (folder / "a.yaml", folder / "b.yaml"):
+            rows = yaml.safe_load(path.read_text(encoding="utf-8"))["relations"]
+            for row in rows:
+                if f"{row['from']}.{row['type']}.{row['to']}" == name:
+                    original_rows[name] = row
+    assert len(original_rows) == 3
+
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-abcabcab", "run_id": "run-20261224-defdefde"},
+        "split-take", tmp_path,
+    )
+    assert code == 0, out + err
+    for path in (folder / "a.yaml", folder / "b.yaml"):
+        for row in yaml.safe_load(path.read_text(encoding="utf-8"))["relations"]:
+            name = f"{row['from']}.{row['type']}.{row['to']}"
+            if name in conn_names:
+                assert row["status"] == "retracted"
+
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-defdefde", "run_id": "run-20261224-fefefefe"},
+        "split-restore", tmp_path,
+    )
+    assert code == 0, out + err
+    restored_rows = {}
+    for path in (folder / "a.yaml", folder / "b.yaml"):
+        for row in yaml.safe_load(path.read_text(encoding="utf-8"))["relations"]:
+            name = f"{row['from']}.{row['type']}.{row['to']}"
+            if name in conn_names:
+                restored_rows[name] = row
+    assert restored_rows == original_rows
+    assert len(restored_rows) == 3
+    # Every item reported in the restore receipt matches the final persisted row.
+    restored_receipt = [
+        row for row in _receipts_rows(root)
+        if row["capability"] == "study.take-back"
+        and row["metadata"]["run"]["id"] == "run-20261224-fefefefe"
+    ][0]
+    receipt_items = {
+        item["id"]: item["sha256"]
+        for item in restored_receipt["metadata"]["run"]["items"]
+    }
+    assert set(receipt_items) == set(conn_names)
+    for name in conn_names:
+        assert receipt_items[name] == _connection_fingerprint(restored_rows[name])
+    watched = {row["path"] for row in restored_receipt["writes"]}
+    assert "knowledge/concept-relations/a.yaml" in watched
+    assert "knowledge/concept-relations/b.yaml" in watched
+
+
+def _receipts_rows(root: Path) -> list[dict]:
+    return [
+        yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in sorted((root / "operations/transactions").glob("transaction-*.yaml"))
+    ]
+
+
+def test_contribution_history_save_takeback_restore_modify_and_kept_view(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    from learning_os.store.loader import parse_frontmatter
+
+    root, _sha, prefix = _study_repo(mini_repo)
+    saved = _save(root, {"run": "run-20261224-90909090", "items": [
+        _explanation_item(prefix),
+    ]}, "hist-save", tmp_path)
+    note_id = saved["notes"][0]["id"]
+    note_path = root / "knowledge/notes/mathematics" / f"{note_id}.md"
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-90909090", "run_id": "run-20261224-91919191"},
+        "hist-take", tmp_path,
+    )
+    assert code == 0, out + err
+    kept1 = run_los(root, "study-kept", "--text")
+    assert "taken back on " in kept1.stdout
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-91919191", "run_id": "run-20261224-92929292"},
+        "hist-restore", tmp_path,
+    )
+    assert code == 0, out + err
+    kept2 = run_los(root, "study-kept", "--text")
+    assert "taken back on " not in kept2.stdout
+    assert run_los(root, "inspect", "Expected value", "--text").returncode == 0
+    # Modify after restore; a later take-back must preserve the user's revision.
+    note_path.write_text(
+        note_path.read_text(encoding="utf-8") + "\nMy own revision.\n", encoding="utf-8",
+    )
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-90909090", "run_id": "run-20261224-93939393"},
+        "hist-retake", tmp_path,
+    )
+    assert code != 0 and "nothing to take back" in err, out + err
+    meta, _ = parse_frontmatter(note_path.read_text(encoding="utf-8"), note_path)
+    assert meta["state"] == "rough"
+    kept3 = run_los(root, "study-kept", "--text")
+    assert "Stays if taken back:" in kept3.stdout
+    assert note_id in kept3.stdout
+
+
+def test_exercise_history_unavailable_preserves_withdrawal(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    from learning_os.store.loader import parse_frontmatter
+
+    root, _sha, prefix = _study_repo(mini_repo)
+    exercise = {
+        "type": "exercise", "about": "Expected value", "task": "Keep me safe.",
+        "solution": None, "solution_by": None, "origin": "agent",
+        "place": "Sheet", "number": "1",
+    }
+    saved = _save(root, {"run": "run-20261224-a0a0a0a0", "items": [exercise]},
+                  "ex-hist-save", tmp_path)
+    note_id = saved["notes"][0]["id"]
+    note_path = root / "knowledge/notes/mathematics" / f"{note_id}.md"
+    sidecar = root / "knowledge/practice-index.yaml"
+    sidecar.write_text("items: [broken\n", encoding="utf-8")
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-a0a0a0a0", "run_id": "run-20261224-a1a1a1a1"},
+        "ex-hist-take", tmp_path,
+    )
+    assert code != 0 and "nothing to take back" in err, out + err
+    meta, _ = parse_frontmatter(note_path.read_text(encoding="utf-8"), note_path)
+    assert meta["state"] == "rough"
+    kept = run_los(root, "study-kept", "--text")
+    assert "history unavailable (kept)" in kept.stdout

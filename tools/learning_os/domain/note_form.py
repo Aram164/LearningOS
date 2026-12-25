@@ -96,8 +96,14 @@ def render(head: Mapping[str, object], body: str, foot: Mapping[str, object]) ->
         )
         if not pages:
             raise ValueError("a structured Sources footer needs at least one page")
+        pages = sorted(set(pages))
         first = pages[0]
-        span = "p. " + str(first) if len(pages) == 1 else f"pp. {first}–{pages[-1]}"
+        if len(pages) == 1:
+            span = f"p. {first}"
+        elif pages == list(range(first, pages[-1] + 1)):
+            span = f"pp. {first}–{pages[-1]}"
+        else:
+            span = "pp. " + ", ".join(str(page) for page in pages)
         sha = _text(foot.get("sha")).removeprefix("sha256:")
         link = f"obsidian://learningos-material?sha256={sha}&page={first}"
         raw_also = foot.get("also")
@@ -205,3 +211,26 @@ def lead(body: str) -> str | None:
         if joined and SENTENCE.match(joined) and len(joined) <= 400:
             return joined
     return None
+
+
+def render_exercise(
+    label: str, task: str, solution: object, solution_by: object, marker: str,
+) -> str:
+    """Render one study-saved exercise in FILING 2.2 form.
+
+    Only the visible Markdown owns the task and solution text; ``marker`` is
+    the closed provenance comment parsed by the practice domain.
+    """
+    if isinstance(solution, str) and solution.strip():
+        sol = solution.strip()
+        if solution_by == "agent" and not sol.startswith("Unchecked, by the agent."):
+            sol = "Unchecked, by the agent. " + sol
+        sol_lines = sol.splitlines()
+    else:
+        sol_lines = ["None recorded."]
+    quoted = "\n".join("> " + line if line else ">" for line in sol_lines)
+    return (
+        f"**{label}.** {task.strip()}\n\n"
+        f"> [!success]- Solution\n{quoted}\n\n"
+        f"{marker}\n"
+    )

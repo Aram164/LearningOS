@@ -114,6 +114,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     load_proposal,
     receipt_label,
     reconcile_all,
+    reconcile_pending_kept_commits,
 )
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
@@ -2000,6 +2001,7 @@ def handle_chat(
                 print(rendered or "No topic in this chat yet.", flush=True)
                 return 0
             reconciled = reconcile_all(root, state_dir, request.key)
+            reconcile_pending_kept_commits(root, state_dir, request.key)
             saved, recovered_log = _reconcile_pending_log(root, state_dir, request, saved)
             if normalize_user_message(request.user_message) == _RESET_COMMAND:
                 reset_chat(state_dir, request, saved)

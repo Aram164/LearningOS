@@ -1021,3 +1021,124 @@ def test_invented_deck_relocation_cases(mini_repo: Path, tmp_path: Path) -> None
     assert far.returncode == 0, far.stderr
     assert "the words this rested on were not found in it" in far.stdout
     assert "pdf p. 6 of 6" in far.stdout
+
+
+def test_per_page_relocation_reports_each_outcome_and_never_overstates_clamped(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from repo_builders import run_los
+    from test_study_save import _explanation_item, _seal_and_submit, _study_repo
+
+    root, _sha, _prefix = _study_repo(mini_repo)
+    pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    p1 = "relocate amber birch cedar delta ember fable grove hotel"
+    p2 = "moved quote conditional expectation maximum likelihood survives"
+    p3 = "filler page old version with enough readable letters here"
+    _write_short_pdf(pdf, [p1, p2, p3])
+    raw = pdf.read_bytes()
+    sha1 = hashlib.sha256(raw).hexdigest()
+    from learning_os.domain.material_inventory import render_manifest
+
+    manifest = {
+        "schema_version": 1, "captured": "2026-12-20",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {"source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha1}},
+    }
+    (root / "records/materials-manifest.yaml").write_text(render_manifest(manifest), encoding="utf-8")
+    prefix = sha1[:12]
+    explanation = _explanation_item(prefix, pages=[f"{prefix}:1"])
+    connection = {
+        "type": "connection", "from": "Variance", "kind": "motivates",
+        "to": "Expected value", "reason": "quote lost later",
+        "page": f"{prefix}:2",
+        "quote": "conditional expectation maximum likelihood",
+    }
+    code, out, err = _seal_and_submit(
+        root, {"items": [explanation, connection]}, "pagestat-save",
+        capability="study.save", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    # New version: old p1 moved to p3; old p2's words are gone; three pages.
+    _write_short_pdf(pdf, [
+        "new cover page unrelated enough readable letters here",
+        "new middle page unrelated enough readable letters here",
+        p1,
+    ])
+    result, sha2, _ = _sync_manifest(root, "2026-12-24", "pagestat-sync")
+    assert result.returncode == 0, result.stdout + result.stderr
+    both = run_los(root, "material-span", f"{prefix}:1-2", "--text")
+    assert both.returncode == 0, both.stderr
+    assert "the words from pdf p. 1 now stand on pdf p. 3" in both.stdout
+    assert "the words from pdf p. 2 were not found in it" in both.stdout
+    assert "same words now stand on pdf p. 2" not in both.stdout
+    # A mapped page beyond the current length is navigation only, not found.
+    stored = yaml.safe_load((root / "records/materials-manifest.yaml").read_text(encoding="utf-8"))
+    stored["files"]["source-demo-book/lecture-01.pdf"]["earlier"][0]["pages"]["1"] = 99
+    (root / "records/materials-manifest.yaml").write_text(render_manifest(stored), encoding="utf-8")
+    beyond = run_los(root, "material-span", f"{prefix}:1", "--text")
+    assert beyond.returncode == 0, beyond.stderr
+    assert "recorded on pdf p. 99, beyond the current file (3 pages)" in beyond.stdout
+    assert "only a possible location" in beyond.stdout
+    assert "same words now stand" not in beyond.stdout
+
+
+def test_move_and_replace_carries_earlier_history_and_relocates(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from gateway_helpers import approved_v2_call
+    from repo_builders import run_los
+    from test_study_save import _explanation_item, _seal_and_submit, _study_repo
+
+    from learning_os.domain.material_inventory import render_manifest
+
+    root, _sha, _prefix = _study_repo(mini_repo)
+    old_pdf = root.parent / "materials/source-demo-book/lecture-01.pdf"
+    p1 = "relocate amber birch cedar delta ember fable grove hotel"
+    _write_short_pdf(old_pdf, [p1, "old second page readable letters enough here"])
+    raw = old_pdf.read_bytes()
+    sha1 = hashlib.sha256(raw).hexdigest()
+    manifest = {
+        "schema_version": 1, "captured": "2026-12-20",
+        "totals": {"files": 1, "bytes": len(raw)},
+        "files": {"source-demo-book/lecture-01.pdf": {"size": len(raw), "sha256": sha1}},
+    }
+    (root / "records/materials-manifest.yaml").write_text(render_manifest(manifest), encoding="utf-8")
+    prefix = sha1[:12]
+    code, out, err = _seal_and_submit(
+        root, {"items": [_explanation_item(prefix, pages=[f"{prefix}:1"])]},
+        "move-replace-save", capability="study.save", tmp_path=tmp_path,
+    )
+    assert code == 0, out + err
+    # Move to another path and replace the bytes in the same manifest sync.
+    moved = root.parent / "materials/source-demo-book/lecture-01-moved.pdf"
+    old_pdf.unlink()
+    _write_short_pdf(moved, [
+        "new cover page unrelated enough readable letters here",
+        p1,
+    ])
+    raw2 = moved.read_bytes()
+    sha2 = hashlib.sha256(raw2).hexdigest()
+    record = {
+        "schema_version": 1, "captured": "2026-12-24",
+        "totals": {"files": 1, "bytes": len(raw2)},
+        "files": {"source-demo-book/lecture-01-moved.pdf": {"size": len(raw2), "sha256": sha2}},
+    }
+    proc = approved_v2_call(
+        root, capability="materials.manifest.sync", payload={"record": record},
+        artifact_ids=["file:records/materials-manifest.yaml"],
+        idempotency_key="move-replace-sync",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    stored = yaml.safe_load((root / "records/materials-manifest.yaml").read_text(encoding="utf-8"))
+    entry = stored["files"]["source-demo-book/lecture-01-moved.pdf"]
+    assert entry["earlier"][0]["sha256"] == sha1
+    assert entry["earlier"][0]["pages"] == {"1": 2}
+    assert "source-demo-book/lecture-01.pdf" not in stored["files"]
+    moved_span = run_los(root, "material-span", f"{prefix}:1", "--text")
+    assert moved_span.returncode == 0, moved_span.stderr
+    assert "the same words now stand on pdf p. 2." in moved_span.stdout
+    assert "lecture-01-moved" in moved_span.stdout

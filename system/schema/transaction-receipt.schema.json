@@ -111,6 +111,14 @@
               "type": "array",
               "uniqueItems": true,
               "items": {"$ref": "#/$defs/safeArtifactId"}
+            },
+            "study_action": {
+              "description": "The explicit action of a study.take-back receipt: take-back deprecates/retracts, reject also marks user-reviewed/vetoed, restore brings the item back. Written only by study.take-back; absent on every other receipt.",
+              "enum": [
+                "take-back",
+                "reject",
+                "restore"
+              ]
             }
           }
         },

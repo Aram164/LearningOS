@@ -129,10 +129,6 @@ checks:
     count: 1
     since: approved
     approved_by: "Aram 2026-10-17: Approve the exact packet (6.1-DEBT-DISPOSITION-20261017.md)"
-  - signature: "tools/learning_os/adapters/obsidian_chat_proposals.py::_message_asks_undo::regex::(?i)(?:\\bundo\\b|\\btake\\b[^.!?\\n]{0,24}\\b"
-    count: 1
-    since: approved
-    approved_by: "Aram 2026-12-23: Agents may save explanations, exercises and connections for one year without asking; one word in one file stops it."
   A4-plumbing: []
   A4-plumbing-2: []
   A8-transcripts:

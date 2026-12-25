@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -656,3 +656,142 @@ def has_unreceipted_history_or_drift(root: Path, receipts: list[dict[str, object
     if not analysis.baseline.valid:
         return True
     return bool(analysis.active_chain_breaks or analysis.unbaselined_drift)
+
+
+# ------------------------------------------------------- study contribution history
+# Step 3 receipt events are folded in receipt order rather than inferred from
+# the last receipt of a run (independent review #5).  Nothing is persisted for
+# this state: it is derived from the committed receipts each time.
+
+STUDY_CAPABILITIES = frozenset({"study.save", "study.take-back"})
+STUDY_ACTIONS = frozenset({"take-back", "reject", "restore"})
+
+
+def receipt_metadata(receipt: dict[str, object]) -> dict[str, object]:
+    raw = receipt.get("metadata")
+    return raw if isinstance(raw, dict) else {}
+
+
+def receipt_run(receipt: dict[str, object]) -> dict[str, object] | None:
+    raw = receipt_metadata(receipt).get("run")
+    return raw if isinstance(raw, dict) else None
+
+
+def receipt_run_items(receipt: dict[str, object]) -> list[dict[str, object]]:
+    run = receipt_run(receipt)
+    items = run.get("items") if run else None
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict)]
+
+
+def receipt_ids(receipt: dict[str, object]) -> set[str]:
+    meta = receipt_metadata(receipt)
+    out: set[str] = set()
+    for key in ("created_ids", "updated_ids"):
+        value = meta.get(key)
+        if isinstance(value, list):
+            out.update(str(item) for item in value)
+    for item in receipt_run_items(receipt):
+        if isinstance(item.get("id"), str):
+            out.add(str(item["id"]))
+    return out
+
+
+def study_action(receipt: dict[str, object]) -> str | None:
+    """The explicit study.take-back action, or None for non-study receipts."""
+    if receipt.get("capability") != "study.take-back":
+        return None
+    raw = receipt_metadata(receipt).get("study_action")
+    if isinstance(raw, str) and raw in STUDY_ACTIONS:
+        return raw
+    # Pre-fix receipts carry no action; take-back is the default withdrawal.
+    return "take-back"
+
+
+def _study_events(
+    receipts: list[dict[str, object]],
+) -> list[tuple[dict[str, object], str, list[tuple[str, object]]]]:
+    committed, _skipped = committed_receipts(receipts)
+    events: list[tuple[dict[str, object], str, list[tuple[str, object]]]] = []
+    for receipt in committed:
+        capability = receipt.get("capability")
+        if capability == "study.save":
+            items = [
+                (str(item["id"]), item.get("sha256"))
+                for item in receipt_run_items(receipt)
+                if isinstance(item.get("id"), str)
+            ]
+            events.append((receipt, "save", items))
+        elif capability == "study.take-back":
+            action = study_action(receipt) or "take-back"
+            touched: dict[str, object] = {}
+            for item in receipt_run_items(receipt):
+                if isinstance(item.get("id"), str):
+                    touched[str(item["id"])] = item.get("sha256")
+            raw_updated = receipt_metadata(receipt).get("updated_ids")
+            if isinstance(raw_updated, list):
+                for item_id in raw_updated:
+                    touched.setdefault(str(item_id), None)
+            events.append((receipt, action, list(touched.items())))
+    return events
+
+
+def fold_contribution_states(
+    receipts: list[dict[str, object]],
+) -> dict[str, dict[str, object]]:
+    """Fold committed study receipts in order into per-item current state."""
+    states: dict[str, dict[str, object]] = {}
+    for receipt, action, items in _study_events(receipts):
+        receipt_id = str(receipt.get("id", ""))
+        committed_at = str(receipt.get("committed_at") or "")
+        for item_id, fingerprint in items:
+            prior = states.get(item_id, {})
+            state = dict(prior)
+            state.setdefault("origin_receipt", receipt_id if action == "save" else None)
+            state["latest_receipt"] = receipt_id
+            state["latest_at"] = committed_at
+            state["fingerprint"] = fingerprint
+            state["latest_action"] = action
+            if action == "save":
+                state["state"] = "active"
+                state["origin_receipt"] = receipt_id
+                state["saved_at"] = committed_at
+                state["take_back_on"] = None
+                state["rejected_on"] = None
+            elif action == "restore":
+                state["state"] = "active"
+                state["take_back_on"] = None
+                state["rejected_on"] = None
+                state["restored_on"] = committed_at
+            elif action == "reject":
+                state["state"] = "rejected"
+                state["rejected_on"] = committed_at
+            else:
+                state["state"] = "taken-back"
+                state["take_back_on"] = committed_at
+            states[item_id] = state
+    return states
+
+
+def later_change(
+    receipts: Sequence[dict[str, object]], source_receipt: dict[str, object],
+    item_id: str, note_relative: str | None,
+) -> str | None:
+    """Latest committed receipt after ``source_receipt`` touching the item/path."""
+    source_id = str(source_receipt.get("id", ""))
+    later: str | None = None
+    for receipt in receipts:
+        if str(receipt.get("id", "")) <= source_id:
+            continue
+        writes = receipt.get("writes")
+        writes_path = (
+            isinstance(writes, list)
+            and any(isinstance(row, dict) and row.get("path") == note_relative
+                    for row in writes)
+        )
+        if item_id in receipt_ids(receipt) or (note_relative is not None and writes_path):
+            committed_at = receipt.get("committed_at")
+            if isinstance(committed_at, str):
+                later = committed_at
+    return later

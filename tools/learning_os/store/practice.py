@@ -541,3 +541,33 @@ def verified_page(repo: Repo, binding: Mapping[str, object]) -> tuple[str | None
     """
     page_text, problem = _verified_page(repo, binding, with_text=True)
     return (page_text, None) if problem is None else (None, problem)
+
+
+def note_protection(repo: Repo, note: Note) -> tuple[str, str | None]:
+    """Protected / unprotected / unknown protection for one exercise note.
+
+    Reuses the authoritative practice extraction and verification sidecar.
+    ``unknown`` is returned when history cannot be read or the note's markup
+    cannot be extracted: callers must preserve the contribution instead of
+    treating an error as "not solved".  ``protected`` means at least one task
+    carries a current checked status or a stored checked row; ``unprotected``
+    means the sidecar read cleanly and no task is protected.
+    """
+    if note.meta.get("role") != "exercise-bank":
+        return "unprotected", None
+    try:
+        extraction = extract_items(note.id, "exercise-bank", note.body or "")
+        if extraction.diagnostics or not extraction.items:
+            return "unknown", "exercise items cannot be read"
+        data = load_sidecar(repo.root)
+        by_id = {row["item_id"]: row for row in data.get("items", [])}
+        for item in extraction.items:
+            row = by_id.get(item.item_id)
+            if row is not None and row.get("status") in CHECKED_STATUSES:
+                return "protected", "verified"
+            effective = _effective_item(repo, data, item)
+            if effective.checked:
+                return "protected", "verified"
+        return "unprotected", None
+    except Exception:  # noqa: BLE001 - unreadable history is unknown, never unprotected
+        return "unknown", "practice history unavailable"

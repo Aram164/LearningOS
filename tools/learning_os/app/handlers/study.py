@@ -26,8 +26,35 @@ from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
 from learning_os.domain.failures import WriteRefused
-from learning_os.domain.relations import quote_on_page
+from learning_os.domain.practice import (
+    exercise_label,
+    exercise_marker,
+    exercise_provenance,
+    extracted_tasks,
+    task_identity,
+)
+from learning_os.domain.relations import (
+    EvidenceBinding,
+    connection_row,
+    guess_row,
+    quote_on_page,
+    restored_row,
+    withdrawn_row,
+)
 from learning_os.domain.snapshot import Note, Repo
+from learning_os.domain.study_items import (
+    EXERCISE_ORIGINS,
+    EXPLANATION_KINDS,
+    LOOSE_RELATION_KINDS,
+    MAX_ITEMS,
+    PROGRAM_WRITTEN_FIELDS,
+)
+from learning_os.domain.study_items import (
+    ITEM_FIELDS as _ITEM_FIELDS,
+)
+from learning_os.domain.study_items import (
+    LIMITS as _LIMITS,
+)
 from learning_os.domain.topic_names import (
     TopicNameIndex,
     build_topic_index,
@@ -46,79 +73,46 @@ from learning_os.store.contracts.gateway import (
     request_artifact_id,
 )
 from learning_os.store.contracts.json_schema import ContractValidationError, validate_contract
-from learning_os.store.loading.yamlio import UniqueKeySafeLoader
-from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
-from learning_os.store.materials.resolution import parse_material_uri, resolve_material_target
-from learning_os.store.materials.search_index import (
-    GenerationError,
-    material_source_index,
-    open_index,
-    resolve_doc_prefix,
+from learning_os.store.contracts.study_delegation import (
+    STUDY_DELEGATION,
+    delegation_problem,
+    parse_study_delegation,
 )
-from learning_os.store.practice import verified_binding, verified_page
+from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+from learning_os.store.materials.handles import MaterialResolver, source_relative_material_path
+from learning_os.store.practice import (
+    note_protection,
+    verified_binding,
+    verified_page,
+)
+from learning_os.store.receipt_chain import (
+    fold_contribution_states,
+    receipt_run,
+    study_action,
+)
+from learning_os.store.receipt_chain import (
+    later_change as _later_change,
+)
+from learning_os.store.receipt_chain import (
+    receipt_ids as _receipt_ids,
+)
+from learning_os.store.receipt_chain import (
+    receipt_run_items as _receipt_run_items,
+)
 from learning_os.store.transactions import parse_expected_revisions
 
-STUDY_DELEGATION = "system/contracts/delegations/study-agent.yaml"
 STUDY_CAPABILITIES = frozenset({"study.save", "study.take-back"})
 RELATION_ARTIFACT = "registry-concept-relations"
 NOTES_PREFIX = Path("knowledge/notes")
-
-_STUDY_DELEGATION_KEYS = frozenset({
-    "schema_version", "delegate", "granted_by", "granted", "expires",
-    "status", "capability", "channel", "max_operations",
-})
-
-EXPLANATION_KINDS = frozenset({
-    "derivation", "implementation", "intuition", "course-aligned",
-    "orientation", "advanced-reference",
-})
-LOOSE_RELATION_KINDS = frozenset({
-    "generalizes", "derives", "contrasts-with", "motivates",
-    "applies-in", "builds-on",
-})
-EXERCISE_ORIGINS = frozenset({"aram", "agent", "official", "other"})
 WRONG_ENTRANCE = (
     "study.save is only open to the study chat. In a work session use "
     "note.create or concept.relations.change."
 )
-PROGRAM_WRITTEN_FIELDS = frozenset({
-    "id", "created", "reviewed", "role", "state", "authorship",
-    "transcription", "semantic_review", "concepts", "sources", "attachments",
-    "contexts", "evidence", "supersedes", "atlas_question",
-    "material_analysis", "claims", "claim_refs", "path", "file", "file_name",
-    "links", "headings", "made_by", "sources_section", "source",
-    "file_sha256", "recorded_source_digest", "inspected_range",
-    "frozen_input_sha256", "frozen_input_bytes", "anchors", "run",
-})
-_LIMITS = {
-    "title": 60,
-    "shows": 200,
-    "needs": 120,
-    "leaves_out": 160,
-    "text": 1500,
-    "reason": 120,
-}
 _HANDLE_RE = re.compile(r"^([0-9a-f]{12}):([1-9][0-9]*)(?:-([1-9][0-9]*))?$")
 _RUN_RE = re.compile(r"^run-[0-9]{8}-[0-9a-f]{8}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-_EXERCISE_MARKER_RE = re.compile(r"<!-- learningos-exercise: (\{.*?\}) -->")
 _REJECTED_REASON = "rejected by Aram"
 _NOTE_ID_RE = re.compile(r"^note-[a-z0-9]+(?:-[a-z0-9]+)*$")
-
-_ITEM_FIELDS: dict[str, frozenset[str]] = {
-    "explanation": frozenset({
-        "type", "about", "also", "kind", "title", "shows", "needs",
-        "leaves_out", "text", "pages", "also_used",
-    }),
-    "connection": frozenset({
-        "type", "from", "kind", "to", "reason", "page", "quote",
-    }),
-    "guess": frozenset({"type", "from", "kind", "to", "reason"}),
-    "exercise": frozenset({
-        "type", "about", "task", "solution", "solution_by", "origin",
-        "place", "number",
-    }),
-}
 
 Item = TypedDict("Item", {
     "type": str, "about": str, "also": list[str], "kind": str,
@@ -199,76 +193,46 @@ def _note_id(prefix: str, repo: Repo, taken: set[str]) -> tuple[str, str]:
 def study_permission_state(root: Path) -> dict[str, object]:
     """The live state of study-agent.yaml for callers that only report it."""
     path = root / STUDY_DELEGATION
-    out: dict[str, object] = {"state": "missing", "expires": None, "today": observations.today().isoformat()}
-    if path.is_symlink() or not path.is_file():
-        return out
-    try:
-        raw = path.read_bytes()
-        data = yaml.load(raw.decode("utf-8"), Loader=UniqueKeySafeLoader)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        out["state"] = "malformed"
-        return out
-    if not isinstance(data, dict) or set(data) != _STUDY_DELEGATION_KEYS:
-        out["state"] = "malformed"
-        return out
-    expires = data.get("expires")
-    if isinstance(expires, _dt.date) and not isinstance(expires, _dt.datetime):
-        out["expires"] = expires.isoformat()
-    if data.get("status") != "active":
-        out["state"] = "suspended"
-        return out
-    granted = data.get("granted")
-    today = observations.today()
-    if type(granted) is not _dt.date or type(expires) is not _dt.date:
-        out["state"] = "malformed"
-        return out
-    if today < granted:
-        out["state"] = "not-yet"
-    elif today > expires:
-        out["state"] = "expired"
+    raw: bytes | None = None
+    if not path.is_symlink() and path.is_file():
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            raw = None
     else:
-        out["state"] = "active"
-    return out
+        raw = None
+    status = parse_study_delegation(raw, observations.now().date())
+    return {
+        "state": status.state,
+        "expires": status.expires,
+        "today": observations.today().isoformat(),
+    }
 
 
 def study_delegation(root: Path) -> tuple[dict[str, object], str]:
     """The active study-agent permission and SHA-256 of its exact bytes."""
     path = root / STUDY_DELEGATION
-
-    def refuse(why: str) -> WriteRefused:
-        return _item_refusal(
-            f"the study-agent permission is not active: {why}",
+    raw: bytes | None = None
+    problem = f"{STUDY_DELEGATION} is missing"
+    if path.is_symlink() or not path.is_file():
+        raise _item_refusal(
+            f"the study-agent permission is not active: {problem}",
             None, 1, "study.save.delegation",
         )
-
-    if path.is_symlink() or not path.is_file():
-        raise refuse(f"{STUDY_DELEGATION} is missing")
-    raw = path.read_bytes()
     try:
-        data = yaml.load(raw.decode("utf-8"), Loader=UniqueKeySafeLoader)
-    except (UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise refuse(f"{STUDY_DELEGATION} is unreadable ({exc})") from exc
-    if (
-        not isinstance(data, dict)
-        or set(data) != _STUDY_DELEGATION_KEYS
-        or type(data["schema_version"]) is not int
-        or data["schema_version"] != 1
-        or data["delegate"] != "study-agent"
-        or data["granted_by"] != "aram"
-        or data["capability"] != "study.save"
-        or data["channel"] != "codex"
-        or type(data["max_operations"]) is not int
-        or not 1 <= data["max_operations"] <= 50
-        or type(data["expires"]) is not _dt.date
-        or type(data["granted"]) is not _dt.date
-    ):
-        raise refuse(f"{STUDY_DELEGATION} does not have the declared shape")
-    if data["status"] != "active":
-        raise refuse(f"its status is {data['status']}")
-    today = observations.now().date()
-    if not data["granted"] <= today <= data["expires"]:
-        raise refuse(f"it covers {data['granted']} to {data['expires']}, not {today}")
-    return data, "sha256:" + hashlib.sha256(raw).hexdigest()
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise _item_refusal(
+            f"the study-agent permission is not active: {STUDY_DELEGATION} is unreadable ({exc})",
+            None, 1, "study.save.delegation",
+        ) from exc
+    status = parse_study_delegation(raw, observations.now().date())
+    if not status.active or status.data is None or status.digest is None:
+        raise _item_refusal(
+            f"the study-agent permission is not active: {delegation_problem(status)}",
+            None, 1, "study.save.delegation",
+        )
+    return dict(status.data), status.digest
 
 
 # ---------------------------------------------------------------- form checks
@@ -465,7 +429,7 @@ def _unknown_name_sentence(word: str, repo: Repo, index: TopicNameIndex | None) 
 
 
 def _material_file_info(
-    root: Path,
+    resolver: MaterialResolver,
     repo: Repo,
     prefix: str,
     page: int,
@@ -473,133 +437,57 @@ def _material_file_info(
     index: int,
     total: int,
 ) -> PageInfo:
-    found = resolve_doc_prefix(root, prefix)
-    if found is None:
-        found = _manifest_doc_prefix(root, prefix)
-    if found is None:
+    """Resolve one current handle through the shared material contract."""
+    handle, why, detail = resolver.resolve_detail(prefix)
+    if handle is None:
+        if why == "boundary":
+            raise WriteRefused(
+                "material path escapes materials/",
+                site="study.save.material-boundary",
+                exit_code=2,
+            )
+        if why == "file-changed":
+            raise _item_refusal(
+                f"the file for {prefix} changed since it was indexed; open it again.",
+                index, total, "study.save.stale-file",
+            )
+        if why in ("unreadable", "bad-material"):
+            raise _item_refusal(
+                f"the file for {prefix} cannot be read: {detail.get('error')}",
+                index, total, "study.save.page-missing",
+            )
         raise _item_refusal(
             f"No file begins with {prefix}. The handles stand in the replies of material-search and inspect.",
             index, total, "study.save.unknown-file",
         )
-    sha, material_path, pages_total = found
     bad = None
-    if page > pages_total:
+    if page > handle.pages_total:
         bad = page
-    elif end is not None and end > pages_total:
+    elif end is not None and end > handle.pages_total:
         bad = end
     if bad is not None:
         raise _item_refusal(
-            f"{Path(material_path).name} has {pages_total} pages, not {bad}.",
+            f"{Path(handle.material_path).name} has {handle.pages_total} pages, not {bad}.",
             index, total, "study.save.page-missing",
         )
-    live_path = _materials_file(repo, material_path)
-    try:
-        content = live_path.read_bytes()
-    except OSError as exc:
+    if len(handle.owners) != 1:
+        why = "belongs to more than one source" if handle.owners else "belongs to no registered source"
         raise _item_refusal(
-            f"the file for {prefix} cannot be read: {exc}", index, total,
-            "study.save.page-missing",
-        ) from exc
-    live_sha = hashlib.sha256(content).hexdigest()
-    if live_sha != sha:
-        raise _item_refusal(
-            f"the file for {prefix} changed since it was indexed; open it again.",
-            index, total, "study.save.stale-file",
+            f"the file for {prefix} {why}; it cannot be cited as one source's evidence.",
+            index, total, "study.save.ambiguous-source",
         )
-    owner = _owner_source(repo, material_path)
-    relpath = _material_relpath(repo, material_path, owner)
-    try:
-        reader = pdf_reader(content)
-        page_count = len(reader.pages)
-    except PDFTextError as exc:
-        raise _item_refusal(
-            f"the file for {prefix} cannot be read as a PDF: {exc}",
-            index, total, "study.save.page-missing",
-        ) from exc
-    if page > page_count or (end is not None and end > page_count):
-        raise _item_refusal(
-            f"{Path(material_path).name} has {page_count} pages, not {page if page > page_count else end}.",
-            index, total, "study.save.page-missing",
-        )
+    owner = handle.owners[0]
+    relpath = source_relative_material_path(repo, handle.material_path, owner)
+    resolver.register_content(handle.sha256, handle.content, handle.live_path)
     return {
-        "sha": sha,
-        "material_path": material_path,
+        "sha": handle.sha256,
+        "material_path": handle.material_path,
         "material_relpath": relpath,
-        "pages_total": pages_total,
-        "content": content,
+        "pages_total": handle.pages_total,
+        "content": handle.content,
         "owner": owner,
-        "live_path": live_path,
+        "live_path": handle.live_path,
     }
-
-
-def _manifest_doc_prefix(root: Path, prefix: str) -> tuple[str, str, int] | None:
-    manifest_path = root / "records" / "materials-manifest.yaml"
-    if not manifest_path.is_file():
-        return None
-    try:
-        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return None
-    files = manifest.get("files") if isinstance(manifest, dict) else None
-    if not isinstance(files, dict):
-        return None
-    matches = sorted(
-        (str(row.get("sha256")), rel)
-        for rel, row in files.items()
-        if isinstance(row, dict) and str(row.get("sha256", "")).startswith(prefix)
-    )
-    if not matches or len({sha for sha, _ in matches}) != 1:
-        return None
-    sha, rel = matches[0]
-    try:
-        content = (root.parent / "materials" / rel).read_bytes()
-        reader = pdf_reader(content)
-        pages_total = len(reader.pages)
-    except (OSError, PDFTextError):
-        return None
-    return sha, rel, pages_total
-
-
-def _materials_file(repo: Repo, relative: str) -> Path:
-    box = repo.learningos_root / "materials"
-    target = (box / relative).resolve()
-    try:
-        target.relative_to(box.resolve())
-    except ValueError:
-        raise WriteRefused(
-            "material path escapes materials/",
-            site="study.save.material-boundary",
-            exit_code=2,
-        ) from None
-    return target
-
-
-def _owner_source(repo: Repo, material_path: str) -> str | None:
-    owners = material_source_index(repo).get(material_path) or []
-    if len(owners) == 1:
-        return owners[0]
-    return owners[0] if owners else None
-
-
-def _material_relpath(repo: Repo, material_path: str, owner: str | None) -> str:
-    if owner is None or owner not in repo.sources:
-        return material_path
-    uri = repo.sources[owner].get("material")
-    parsed = parse_material_uri(uri)
-    if parsed is None:
-        return material_path
-    if parsed.path.lower().endswith(".pdf"):
-        return parsed.path
-    try:
-        folder = resolve_material_target(
-            str(uri), resolution_root=repo.materials_root,
-            boundary_root=repo.learningos_root / "materials",
-        ).resolve()
-        box = repo.learningos_root / "materials"
-        rel = (box / material_path).resolve().relative_to(folder).as_posix()
-    except (OSError, ValueError, RuntimeError):
-        return parsed.path
-    return f"{parsed.path.rstrip('/')}/{rel}"
 
 
 def _source_label(repo: Repo, owner: str | None, material_path: str) -> str:
@@ -614,126 +502,63 @@ def _readable(page_text: str) -> bool:
     return len(re.sub(r"\W", "", page_text)) >= 40
 
 
-def _text_cache_dir(root: Path, sha: str) -> Path:
-    return root / "generated" / ".text-cache" / sha
-
-
-def _page_text(root: Path, sha: str, content: bytes, page: int) -> str:
-    cached = _text_cache_dir(root, sha) / f"pp-{page:04d}.txt"
-    if cached.is_file():
-        try:
-            return cached.read_text(encoding="utf-8")
-        except OSError:
-            pass
-    try:
-        reader = open_index(root)
-        try:
-            rows = reader.connect().execute(
-                "select body from material_fts where sha256 = ? and page_no = ?",
-                (sha, page),
-            ).fetchall()
-        finally:
-            reader.close()
-        if rows:
-            return str(rows[0][0] or "")
-    except (GenerationError, Exception):
-        pass
-    try:
-        pdf = pdf_reader(content)
-        return pdf_page_text(pdf, page)
-    except PDFTextError:
-        return ""
-
-
-def _all_page_texts(root: Path, sha: str, content: bytes) -> dict[int, str]:
-    cache_dir = _text_cache_dir(root, sha)
-    if cache_dir.is_dir():
-        files = sorted(cache_dir.glob("pp-*.txt"))
-        if files:
-            texts: dict[int, str] = {}
-            for path in files:
-                match = re.fullmatch(r"pp-(\d+)\.txt", path.name)
-                if match:
-                    try:
-                        texts[int(match.group(1))] = path.read_text(encoding="utf-8")
-                    except OSError:
-                        pass
-            if texts:
-                return texts
-    try:
-        reader = open_index(root)
-        try:
-            rows = reader.connect().execute(
-                "select page_no, body from material_fts where sha256 = ?",
-                (sha,),
-            ).fetchall()
-        finally:
-            reader.close()
-        if rows:
-            return {int(page): str(body or "") for page, body in rows}
-    except (GenerationError, Exception):
-        pass
-    try:
-        pdf = pdf_reader(content)
-        return {
-            number: pdf_page_text(pdf, number)
-            for number in range(1, len(pdf.pages) + 1)
-        }
-    except PDFTextError:
-        return {}
-
-
 def _span_label(first: int, last: int) -> str:
-    return f"pdf p. {first}" if first == last else f"pdf pp. {first}\u2013{last}"
+    return f"pdf p. {first}" if first == last else f"pdf pp. {first}–{last}"
 
 
 def _locator(first: int, last: int) -> str:
-    return f"pdf p. {first}" if first == last else f"pdf pp. {first}\u2013{last}"
+    return f"pdf p. {first}" if first == last else f"pdf pp. {first}–{last}"
 
 
 # ------------------------------------------------------ rejection and duplicates
 
 
 def _receipt_day_for(root: Path, identifiers: Sequence[str]) -> str:
+    """The day of the newest receipt touching one of ``identifiers``.
+
+    Receipt names sort by time, so the first match from the end is the newest;
+    a file is parsed only when its text names an identifier at all.
+    """
     wanted = set(identifiers)
-    latest: str | None = None
     receipts = root / "operations" / "transactions"
-    if receipts.is_dir():
-        for path in sorted(receipts.glob("transaction-*.yaml")):
-            try:
-                data = yaml.safe_load(path.read_text(encoding="utf-8"))
-            except (OSError, yaml.YAMLError):
+    for path in sorted(receipts.glob("transaction-*.yaml"), reverse=True):
+        try:
+            text = path.read_text(encoding="utf-8")
+            if not any(identifier in text for identifier in wanted):
                 continue
-            if not isinstance(data, dict):
-                continue
-            metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-            touched: set[str] = set()
-            for key in ("created_ids", "updated_ids"):
-                value = metadata.get(key) if isinstance(metadata, dict) else None
-                if isinstance(value, list):
-                    touched.update(str(item) for item in value)
-            if wanted & touched:
-                committed = data.get("committed_at")
-                if isinstance(committed, str):
-                    day = committed[:10]
-                    if latest is None or day > latest:
-                        latest = day
-    return latest or observations.today().isoformat()
+            data = yaml.safe_load(text)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            continue
+        if not isinstance(data, dict) or not wanted & _receipt_ids(data):
+            continue
+        committed = data.get("committed_at")
+        if isinstance(committed, str):
+            return committed[:10]
+    return observations.today().isoformat()
 
 
-def _exercise_meta_from_note(note: Note) -> dict[str, object] | None:
-    body = note.body or ""
-    match = _EXERCISE_MARKER_RE.search(body)
-    if not match:
-        return None
-    try:
-        data = json.loads(match.group(1))
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+def _exercise_notes(repo: Repo) -> list[Note]:
+    return [
+        note for note in repo.notes.values()
+        if note.meta.get("role") in ("exercise-bank", "mock-exam")
+    ]
 
 
-def _rejected_explanation(repo: Repo, about_id: str, digest: str, start: int, end: int) -> Note | None:
+def _exercise_records(
+    repo: Repo,
+) -> list[tuple[Note, dict[str, object], list[tuple[str, str]]]]:
+    """Extract every exercise note once per save/take-back request."""
+    return [
+        (note, exercise_provenance(note.body), extracted_tasks(note.id, note.meta.get("role"), note.body or ""))
+        for note in _exercise_notes(repo)
+    ]
+
+
+def _rejected_explanation_records(
+    repo: Repo,
+) -> list[tuple[Note, str | None, str, set[int]]]:
+    """Index deprecated user-reviewed explanation bindings once per request."""
+    out: list[tuple[Note, str | None, str, set[int]]] = []
     for note in repo.notes.values():
         meta = note.meta
         if meta.get("state") != "deprecated" or meta.get("semantic_review") != "user-reviewed":
@@ -746,25 +571,24 @@ def _rejected_explanation(repo: Repo, about_id: str, digest: str, start: int, en
         if topic is None:
             concepts = meta.get("concepts") if isinstance(meta.get("concepts"), list) else []
             topic = concepts[0] if concepts else None
-        if topic != about_id:
-            continue
-        if str(binding.get("recorded_source_digest", "")) != digest:
-            continue
         raw_inspected = binding.get("inspected_range")
-        inspected: dict[str, object] = cast(dict[str, object], raw_inspected) if isinstance(raw_inspected, dict) else {}
+        inspected = raw_inspected if isinstance(raw_inspected, dict) else {}
         raw_start, raw_end = inspected.get("start"), inspected.get("end")
-        if not isinstance(raw_start, int) or not isinstance(raw_end, int):
+        if type(raw_start) is not int or type(raw_end) is not int:
             continue
-        old_start = raw_start
-        old_end = raw_end
-        if start <= old_end and old_start <= end:
-            return note
-    return None
+        out.append((
+            note, str(topic) if topic is not None else None,
+            str(binding.get("recorded_source_digest", "")),
+            set(range(raw_start, raw_end + 1)),
+        ))
+    return out
 
 
 def _check_rejected(
     root: Path, repo: Repo, item: Item, resolved: Resolved,
-    index: int, total: int,
+    index: int, total: int, *,
+    exercise_records: Sequence[tuple[Note, dict[str, object], list[tuple[str, str]]]] | None = None,
+    rejected_records: Sequence[tuple[Note, str | None, str, set[int]]] | None = None,
 ) -> None:
     kind = item["type"]
     if kind in ("connection", "guess"):
@@ -782,35 +606,41 @@ def _check_rejected(
             )
     elif kind == "explanation":
         page = resolved["page_info"]
-        bad = _rejected_explanation(
-            repo, resolved["about_id"], page["sha"], resolved["start"], resolved["end"],
-        )
-        if bad is not None:
-            day = _receipt_day_for(root, [bad.id])
-            raise _item_refusal(
-                f"Aram threw this out on {_day(day)}. It comes back only on his word.",
-                index, total, "study.save.rejected",
-            )
-    else:  # exercise
-        task = " ".join(str(item["task"]).split())
-        place = item.get("place")
-        number = item.get("number")
-        for note in repo.notes.values():
-            meta = note.meta
-            if meta.get("role") != "exercise-bank":
-                continue
-            if meta.get("state") != "deprecated" or meta.get("semantic_review") != "user-reviewed":
-                continue
-            stored = _exercise_meta_from_note(note)
-            if stored is None:
-                continue
-            if stored.get("place") == place and stored.get("number") == number and place is not None and number is not None:
+        wanted_pages = set(resolved["pages"])
+        records = rejected_records if rejected_records is not None else _rejected_explanation_records(repo)
+        for note, topic, digest, stored_pages in records:
+            if (
+                topic == resolved["about_id"]
+                and digest == page["sha"]
+                and wanted_pages & stored_pages
+            ):
                 day = _receipt_day_for(root, [note.id])
                 raise _item_refusal(
                     f"Aram threw this out on {_day(day)}. It comes back only on his word.",
                     index, total, "study.save.rejected",
                 )
-            if " ".join(str(stored.get("task") or "").split()) == task:
+    else:  # exercise
+        task = task_identity(str(item["task"]))
+        label = exercise_label(item.get("number"))
+        place = item.get("place")
+        exercises = exercise_records if exercise_records is not None else _exercise_records(repo)
+        for note, provenance, stored_tasks in exercises:
+            meta = note.meta
+            if meta.get("state") != "deprecated" or meta.get("semantic_review") != "user-reviewed":
+                continue
+            for _item_label, item_task in stored_tasks:
+                if item_task == task:
+                    day = _receipt_day_for(root, [note.id])
+                    raise _item_refusal(
+                        f"Aram threw this out on {_day(day)}. It comes back only on his word.",
+                        index, total, "study.save.rejected",
+                    )
+            if (
+                place is not None
+                and provenance.get("place") == place
+                and stored_tasks
+                and stored_tasks[0][0] == label
+            ):
                 day = _receipt_day_for(root, [note.id])
                 raise _item_refusal(
                     f"Aram threw this out on {_day(day)}. It comes back only on his word.",
@@ -820,11 +650,13 @@ def _check_rejected(
 
 def _check_exists(
     repo: Repo, item: Item, resolved: Resolved,
-    index: int, total: int, seen: set[tuple[object, ...]],
+    index: int, total: int, seen: set[tuple[object, ...]], *,
+    exercise_records: Sequence[tuple[Note, dict[str, object], list[tuple[str, str]]]] | None = None,
 ) -> None:
     kind = item["type"]
     if kind == "explanation":
         page = resolved["page_info"]
+        wanted_pages = list(resolved["pages"])
         for note in repo.notes.values():
             meta = note.meta
             if meta.get("state") == "deprecated":
@@ -836,13 +668,17 @@ def _check_exists(
             anchor = anchors[0] if anchors and isinstance(anchors[0], dict) else {}
             raw_inspected = binding.get("inspected_range")
             inspected: dict[str, object] = cast(dict[str, object], raw_inspected) if isinstance(raw_inspected, dict) else {}
+            raw_start, raw_end = inspected.get("start"), inspected.get("end")
+            stored_pages = (
+                list(range(raw_start, raw_end + 1))
+                if type(raw_start) is int and type(raw_end) is int else []
+            )
             if (
                 meta.get("title") == item["title"]
                 and anchor.get("topic") == resolved["about_id"]
                 and anchor.get("purpose") == item["kind"]
                 and str(binding.get("recorded_source_digest", "")) == page["sha"]
-                and inspected.get("start") == resolved["start"]
-                and inspected.get("end") == resolved["end"]
+                and stored_pages == wanted_pages
             ):
                 raise _item_refusal(
                     f'"{item["title"]}" exists already as {note.id}.',
@@ -850,7 +686,7 @@ def _check_exists(
                 )
         identity: tuple[object, ...] = (
             "explanation", resolved["about_id"], page["sha"],
-            tuple(resolved["pages"]), item["kind"], item["title"],
+            tuple(wanted_pages), item["kind"], item["title"],
         )
         if identity in seen:
             raise _item_refusal(
@@ -877,24 +713,27 @@ def _check_exists(
             )
         seen.add(identity)
     else:  # exercise
-        task = " ".join(str(item["task"]).split())
+        task = task_identity(str(item["task"]))
+        label = exercise_label(item.get("number"))
         place = item.get("place")
-        number = item.get("number")
-        for note in repo.notes.values():
+        records = exercise_records if exercise_records is not None else _exercise_records(repo)
+        for note, provenance, stored_tasks in records:
             meta = note.meta
-            if meta.get("role") != "exercise-bank" or meta.get("state") == "deprecated":
+            if meta.get("state") == "deprecated":
                 continue
-            stored = _exercise_meta_from_note(note)
-            if stored is None:
-                continue
-            same_place = place is not None and number is not None and stored.get("place") == place and str(stored.get("number")) == str(number)
-            same_text = " ".join(str(stored.get("task") or "").split()) == task
+            same_text = any(stored_task == task for _stored_label, stored_task in stored_tasks)
+            same_place = (
+                place is not None
+                and provenance.get("place") == place
+                and bool(stored_tasks)
+                and stored_tasks[0][0] == label
+            )
             if same_place or same_text:
                 raise _item_refusal(
                     f"this exercise exists already as {note.id}.",
                     index, total, "study.save.exists-already",
                 )
-        identity = ("exercise", task, place, number)
+        identity = ("exercise", task, place, label)
         if identity in seen:
             raise _item_refusal("this exercise exists already.", index, total, "study.save.exists-already")
         seen.add(identity)
@@ -946,7 +785,9 @@ def _source_url(sha: str, page: int) -> str:
     return f"obsidian://learningos-material?sha256={sha}&page={page}"
 
 
-def _format_also(repo: Repo, entry: str, index: int, total: int, root: Path) -> str:
+def _format_also(
+    resolver: MaterialResolver, repo: Repo, entry: str, index: int, total: int,
+) -> str:
     if _HANDLE_RE.fullmatch(entry):
         match = _HANDLE_RE.fullmatch(entry)
         assert match is not None
@@ -955,43 +796,10 @@ def _format_also(repo: Repo, entry: str, index: int, total: int, root: Path) -> 
         last = int(match.group(3) or match.group(2))
         if last < first:
             raise _item_refusal("a page range must run upward.", index, total, "study.save.bad-pages")
-        info = _material_file_info(root, repo, prefix, last, None, index, total)
+        info = _material_file_info(resolver, repo, prefix, last, None, index, total)
         label = _source_label(repo, info["owner"], info["material_path"])
         return f"{label}, {_locator(first, last)}"
     return entry
-
-
-def _exercise_label(number: object) -> str:
-    if number is None:
-        return "A1"
-    value = str(number).strip()
-    if re.fullmatch(r"[A-Z]+[1-9][0-9]*", value):
-        return value
-    if re.fullmatch(r"[1-9][0-9]*", value):
-        return f"A{value}"
-    if re.fullmatch(r"[a-z]+[1-9][0-9]*", value):
-        return value.upper()
-    return "A1"
-
-
-def _exercise_body(
-    label: str, task: str, solution: object, solution_by: object,
-    marker: dict[str, object],
-) -> str:
-    if isinstance(solution, str) and solution.strip():
-        sol = solution.strip()
-        if solution_by == "agent" and not sol.startswith("Unchecked, by the agent."):
-            sol = "Unchecked, by the agent. " + sol
-        sol_lines = sol.splitlines()
-    else:
-        sol_lines = ["None recorded."]
-    quoted = "\n".join("> " + line if line else ">" for line in sol_lines)
-    payload = json.dumps(marker, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return (
-        f"**{label}.** {task.strip()}\n\n"
-        f"> [!success]- Solution\n{quoted}\n\n"
-        f"<!-- learningos-exercise: {payload} -->\n"
-    )
 
 
 def _validate_note_meta(root: Path, meta: dict[str, object], index: int | None, total: int) -> None:
@@ -1019,7 +827,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             raise _refusal(WRONG_ENTRANCE, "study.save.wrong-entrance")
         if request is not None and request.channel != "codex":
             raise _refusal(WRONG_ENTRANCE, "study.save.wrong-entrance")
-        max_items = 8
+        max_items = MAX_ITEMS
     items_raw = req.get("items")
     if not isinstance(items_raw, list) or not 1 <= len(items_raw) <= max_items:
         raise _refusal(
@@ -1041,6 +849,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
 
     # 2. names resolved
     repo = ctx.repo()
+    material = MaterialResolver(root, repo)
     topic_index = build_topic_index(repo.concepts)
     resolved_all: list[Resolved] = []
     for i, item in enumerate(items, 1):
@@ -1090,7 +899,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 last = int(match.group(3) or match.group(2))
                 if last < first:
                     raise _item_refusal("a page range must run upward.", i, total, "study.save.bad-pages")
-                info = _material_file_info(root, repo, match.group(1), first, last, i, total)
+                info = _material_file_info(material, repo, match.group(1), first, last, i, total)
                 if seen_files is None:
                     seen_files = info
                 elif seen_files["sha"] != info["sha"]:
@@ -1104,13 +913,19 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 if first_page is None:
                     first_page = first
             assert seen_files is not None and first_page is not None
-            pages.sort()
+            pages = sorted(set(pages))
+            if pages != list(range(pages[0], pages[-1] + 1)):
+                raise _item_refusal(
+                    "an explanation rests on one continuous page range; cite a range "
+                    "or put the other pages in a separate explanation.",
+                    i, total, "study.save.pages-not-contiguous",
+                )
             resolved["page_info"] = seen_files
             resolved["pages"] = pages
             resolved["start"] = pages[0]
             resolved["end"] = pages[-1]
             resolved["also_texts"] = [
-                _format_also(repo, entry, i, total, root) for entry in item["also_used"]
+                _format_also(material, repo, entry, i, total) for entry in item["also_used"]
             ]
         elif kind == "connection":
             match = _HANDLE_RE.fullmatch(item["page"])
@@ -1120,7 +935,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                     i, total, "study.save.bad-page-handle",
                 )
             page_num = int(match.group(2))
-            info = _material_file_info(root, repo, match.group(1), page_num, None, i, total)
+            info = _material_file_info(material, repo, match.group(1), page_num, None, i, total)
             resolved["page_info"] = info
             resolved["page_num"] = page_num
 
@@ -1130,7 +945,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             continue
         info = resolved["page_info"]
         page_num = resolved["page_num"]
-        page_text = _page_text(root, info["sha"], info["content"], page_num)
+        page_text = material.page_text(info["sha"], page_num)
         if not _readable(page_text):
             raise _item_refusal(
                 f"pdf p. {page_num} has no readable text, so the quote cannot be checked. "
@@ -1162,13 +977,21 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
         resolved["admission_binding"] = admission_binding
 
     # 5. thrown out before
+    exercise_records = _exercise_records(repo)
+    rejected_records = _rejected_explanation_records(repo)
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
-        _check_rejected(root, repo, item, resolved, i, total)
+        _check_rejected(
+            root, repo, item, resolved, i, total,
+            exercise_records=exercise_records, rejected_records=rejected_records,
+        )
 
     # 6. exists already
     seen: set[tuple[object, ...]] = set()
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
-        _check_exists(repo, item, resolved, i, total, seen)
+        _check_exists(
+            repo, item, resolved, i, total, seen,
+            exercise_records=exercise_records,
+        )
 
     # 7. whole validation: an older error anywhere stops the save before writing.
     issues = validate(repo)
@@ -1211,20 +1034,23 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             note_id, _ = _note_id(prefix[:60], repo, taken_notes)
             taken_notes.add(note_id)
             source_label = _source_label(repo, info["owner"], info["material_path"])
-            page_texts = _all_page_texts(root, info["sha"], info["content"])
+            page_texts = material.all_page_texts(info["sha"])
             words = note_form.page_words(page_texts, resolved["start"]) if resolved["start"] in page_texts else ""
             verified_all = bool(info["owner"])
             if verified_all:
-                for page_number in resolved["pages"]:
-                    page_value, page_problem = verified_page(repo, {
-                        "source_id": info["owner"],
-                        "material_relpath": info["material_relpath"],
-                        "file_sha256": info["sha"],
-                        "page": page_number,
-                    })
-                    if page_problem is not None or page_value is None or not _readable(page_value):
-                        verified_all = False
-                        break
+                page_value, page_problem = verified_page(repo, {
+                    "source_id": info["owner"],
+                    "material_relpath": info["material_relpath"],
+                    "file_sha256": info["sha"],
+                    "page": resolved["pages"][0],
+                })
+                if page_problem is not None or page_value is None or not _readable(page_value):
+                    verified_all = False
+                else:
+                    for page_number in resolved["pages"][1:]:
+                        if not _readable(material.page_text(info["sha"], page_number)):
+                            verified_all = False
+                            break
             footer: dict[str, object] = {
                 "source": source_label,
                 "file": Path(info["material_relpath"]).name,
@@ -1234,7 +1060,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 "words": words,
             }
             if not verified_all:
-                first_text = _page_text(root, info["sha"], info["content"], resolved["start"])
+                first_text = material.page_text(info["sha"], resolved["start"])
                 if info["owner"] and not _readable(first_text):
                     footer["checked_text"] = (
                         f"the page exists, its text cannot be read, {note_form.day(today)}, "
@@ -1299,7 +1125,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             })
         elif kind == "exercise":
             about_id = resolved["about_id"]
-            label = _exercise_label(item.get("number"))
+            label = exercise_label(item.get("number"))
             about_label = names(repo.concepts[resolved["concept_id"]])[0] if resolved["concept_id"] else about_id
             prefix = f"note-exercise-{_slug(about_id.removeprefix('concept-'))}-{_slug(label)}"
             note_id, _ = _note_id(prefix[:60], repo, taken_notes)
@@ -1307,14 +1133,22 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             title = f"Exercise {label}: {about_label}"
             if len(title) > 60:
                 title = title[:59].rstrip() + "…"
-            marker: dict[str, object] = {
-                "about": about_id,
-                "place": item.get("place"),
-                "number": item.get("number"),
-                "task": item["task"],
-            }
-            body_text = _exercise_body(label, item["task"], item.get("solution"), item.get("solution_by"), marker)
+            marker = exercise_marker(
+                about=about_id, place=item.get("place"),
+                origin=item.get("origin"), solution_by=item.get("solution_by"),
+            )
+            body_text = note_form.render_exercise(
+                label, item["task"], item.get("solution"),
+                item.get("solution_by"), marker,
+            )
             body_bytes = body_text.encode("utf-8")
+            origin = item.get("origin")
+            solution_by = item.get("solution_by")
+            authorship = (
+                "user" if origin == "aram" and solution_by in (None, "aram")
+                else "mixed" if origin == "aram"
+                else "operator-drafted"
+            )
             meta = {
                 "id": note_id,
                 "type": "note",
@@ -1322,7 +1156,7 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                 "created": today,
                 "role": "exercise-bank",
                 "state": "rough",
-                "authorship": "operator-drafted",
+                "authorship": authorship,
                 "semantic_review": "unreviewed",
             }
             if resolved["concept_id"] is not None:
@@ -1349,8 +1183,8 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
             name = f"{from_id}.{item['kind']}.{to_id}"
             if kind == "connection":
                 info = resolved["page_info"]
-                evidence_binding = {
-                    "source_id": info["owner"],
+                evidence_binding: EvidenceBinding = {
+                    "source_id": cast(str, info["owner"]),
                     "material_relpath": info["material_relpath"],
                     "file_sha256": info["sha"],
                     "page": resolved["page_num"],
@@ -1364,23 +1198,12 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
                         "Open the page and copy them exactly, at most 12 words.",
                         None, 1, "study.save.quote-not-on-page",
                     )
-                row: dict[str, object] = {
-                    "from": from_id,
-                    "type": item["kind"],
-                    "to": to_id,
-                    "context": item["reason"],
-                    "source": info["owner"],
-                    "origin": "pilot",
-                    "evidence": [evidence_binding],
-                }
+                row: dict[str, object] = dict(connection_row(
+                    from_id, item["kind"], to_id, item["reason"],
+                    cast(str, info["owner"]), [evidence_binding],
+                ))
             else:
-                row = {
-                    "from": from_id,
-                    "type": item["kind"],
-                    "to": to_id,
-                    "context": "Guess: " + item["reason"],
-                    "origin": "aram",
-                }
+                row = dict(guess_row(from_id, item["kind"], to_id, item["reason"]))
             target_path: Path | None = None
             target_index: int | None = None
             for path, data in relations.items():
@@ -1486,51 +1309,19 @@ def receipt_documents(root: Path) -> list[dict[str, object]]:
     return [dict(row) for row in committed]
 
 
-def _receipt_meta(receipt: Mapping[str, object]) -> dict[str, object]:
-    raw = receipt.get("metadata")
-    return cast(dict[str, object], raw) if isinstance(raw, dict) else {}
-
-
-def receipt_run(receipt: Mapping[str, object]) -> dict[str, object] | None:
-    raw = _receipt_meta(receipt).get("run")
-    return cast(dict[str, object], raw) if isinstance(raw, dict) else None
-
-
-def _receipt_run_items(receipt: Mapping[str, object]) -> list[dict[str, object]]:
-    run = receipt_run(receipt)
-    items = run.get("items") if run else None
-    if not isinstance(items, list):
-        return []
-    return [cast(dict[str, object], item) for item in items if isinstance(item, dict)]
-
-
-def _receipt_ids(receipt: Mapping[str, object]) -> set[str]:
-    meta = _receipt_meta(receipt)
-    out: set[str] = set()
-    for key in ("created_ids", "updated_ids"):
-        value = meta.get(key)
-        if isinstance(value, list):
-            out.update(str(item) for item in value)
-    for item in _receipt_run_items(receipt):
-        if isinstance(item.get("id"), str):
-            out.add(str(item["id"]))
-    return out
-
-
 def _connection_fingerprint(row: Mapping[str, object]) -> str:
     return hashlib.sha256(
         json.dumps(dict(row), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
 
 
-def _find_connection(
-    root: Path, name: str,
-) -> tuple[dict[Path, RelationRegistry], Path, int, dict[str, object]] | None:
+def _find_connection_in(
+    registries: Mapping[Path, RelationRegistry], name: str,
+) -> tuple[Path, int, dict[str, object]] | None:
     parts = name.split(".")
     if len(parts) != 3:
         return None
     from_id, kind, to_id = parts
-    registries = _relation_registries(root)
     for path, data in registries.items():
         for index, row in enumerate(data["relations"]):
             if (
@@ -1538,8 +1329,19 @@ def _find_connection(
                 and row.get("type") == kind
                 and row.get("to") == to_id
             ):
-                return registries, path, index, row
+                return path, index, row
     return None
+
+
+def _find_connection(
+    root: Path, name: str,
+) -> tuple[dict[Path, RelationRegistry], Path, int, dict[str, object]] | None:
+    registries = _relation_registries(root)
+    found = _find_connection_in(registries, name)
+    if found is None:
+        return None
+    path, index, row = found
+    return registries, path, index, row
 
 
 def _local_day_time(iso: str) -> tuple[str, str]:
@@ -1557,56 +1359,49 @@ def _note_file_sha(note: Note) -> str | None:
         return None
 
 
-def _receipt_writes_path(receipt: Mapping[str, object], relative: str) -> bool:
-    writes = receipt.get("writes")
-    if not isinstance(writes, list):
-        return False
-    return any(
-        isinstance(row, dict) and row.get("path") == relative for row in writes
-    )
+def _exercise_history_state(
+    root: Path, repo: Repo, note: Note,
+) -> tuple[str, str | None]:
+    """Protected / unprotected / unknown protection for one exercise note.
 
-
-def _later_change(
-    receipts: Sequence[dict[str, object]], source_receipt: Mapping[str, object],
-    item_id: str, note_relative: str | None,
-) -> str | None:
-    source_id = str(source_receipt.get("id", ""))
-    later: str | None = None
-    for receipt in receipts:
-        if str(receipt.get("id", "")) <= source_id:
-            continue
-        if item_id in _receipt_ids(receipt) or (
-            note_relative is not None and _receipt_writes_path(receipt, note_relative)
-        ):
-            committed = receipt.get("committed_at")
-            if isinstance(committed, str):
-                later = committed
-    return later
-
-
-def _exercise_solved(root: Path, repo: Repo, note: Note) -> bool:
+    Reuses the practice verification sidecar first, then the authoritative
+    learner observation/stage-result readers for recorded attempts.  Any
+    failure to read history returns unknown so callers preserve the item.
+    """
     if note.meta.get("role") != "exercise-bank":
-        return False
+        return "unprotected", None
+    state, why = note_protection(repo, note)
+    if state != "unprotected":
+        return state, why
     try:
-        from learning_os.domain.practice import extract_items
-        from learning_os.store.practice import CHECKED_STATUSES, load_sidecar
-
-        extracted = extract_items(note.id, note.meta.get("role"), note.body or "")
-        if not extracted.items:
-            return False
-        sidecar = load_sidecar(root)
-        item_ids = {item.item_id for item in extracted.items}
-        return any(
-            row.get("item_id") in item_ids and row.get("status") in CHECKED_STATUSES
-            for row in sidecar.get("items", [])
+        from learning_os.derive.learning_runtime import (
+            collect_requirements,
+            read_observations,
+            read_stage_results,
         )
-    except Exception:
-        return False
+        from learning_os.domain.practice import extract_items
+
+        extracted = extract_items(note.id, "exercise-bank", note.body or "")
+        rows = read_stage_results(repo)
+        observations = read_observations(repo, collect_requirements(repo))
+    except Exception:  # noqa: BLE001 - unknown history must preserve
+        return "unknown", "learner history unavailable"
+    labels = [item.item_id for item in extracted.items]
+    labels.extend(item.label for item in extracted.items)
+    labels.append(note.id)
+    for row in [*rows, *observations]:
+        activity = " ".join(
+            str(row.get(key) or "") for key in ("activity", "note", "unit", "stage")
+        )
+        if any(identifier and identifier in activity for identifier in labels):
+            return "protected", "attempted"
+    return "unprotected", None
 
 
 def _item_state_for_save(
     root: Path, repo: Repo, receipts: Sequence[dict[str, object]],
     source_receipt: Mapping[str, object], item_id: str, fingerprint: object,
+    relation_registries: Mapping[Path, RelationRegistry] | None = None,
 ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     """Return (current descriptor, stay reason) for one saved item."""
     if item_id.startswith("note-"):
@@ -1624,30 +1419,36 @@ def _item_state_for_save(
                 "id": item_id, "reason": "changed", "date": changed,
                 "title": str(note.meta.get("title") or item_id),
             }
-        later = _later_change(receipts, source_receipt, item_id, relative)
+        later = _later_change(receipts, dict(source_receipt), item_id, relative)
         if later is not None:
             return {"kind": "note", "note": note, "relative": relative}, {
                 "id": item_id, "reason": "changed", "date": later[:10],
                 "title": str(note.meta.get("title") or item_id),
             }
-        if _exercise_solved(root, repo, note):
+        protection, why = _exercise_history_state(root, repo, note)
+        if protection == "protected":
             return {"kind": "note", "note": note, "relative": relative}, {
                 "id": item_id, "reason": "solved", "date": None,
             }
+        if protection == "unknown":
+            return {"kind": "note", "note": note, "relative": relative}, {
+                "id": item_id, "reason": "unknown", "date": None,
+            }
         return {"kind": "note", "note": note, "relative": relative}, None
-    found = _find_connection(root, item_id)
+    registries = relation_registries if relation_registries is not None else _relation_registries(root)
+    found = _find_connection_in(registries, item_id)
     if found is None:
         parts = item_id.split(".")
         if len(parts) == 3:
             from_id, _kind, to_id = parts
             candidates = []
-            for candidate_path, data in _relation_registries(root).items():
+            for candidate_path, data in registries.items():
                 for candidate_index, candidate in enumerate(data["relations"]):
                     if candidate.get("from") == from_id and candidate.get("to") == to_id:
                         candidates.append((candidate_path, candidate_index, candidate))
             if len(candidates) == 1:
                 candidate_path, candidate_index, candidate = candidates[0]
-                later = _later_change(receipts, source_receipt, item_id, None)
+                later = _later_change(receipts, dict(source_receipt), item_id, None)
                 try:
                     changed = _dt.date.fromtimestamp(candidate_path.stat().st_mtime).isoformat()
                 except OSError:
@@ -1657,13 +1458,13 @@ def _item_state_for_save(
                     "date": later[:10] if later else changed,
                 }
         return None, {"id": item_id, "reason": "the connection is missing"}
-    _registries, path, _index, row = found
+    path, _index, row = found
     if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
         return {"kind": "connection", "path": path, "row": row}, {
             "id": item_id, "reason": "guess", "date": None,
         }
     if _connection_fingerprint(row) != fingerprint:
-        later = _later_change(receipts, source_receipt, item_id, None)
+        later = _later_change(receipts, dict(source_receipt), item_id, None)
         try:
             changed = _dt.date.fromtimestamp(path.stat().st_mtime).isoformat()
         except OSError:
@@ -1671,7 +1472,7 @@ def _item_state_for_save(
         return {"kind": "connection", "path": path, "row": row}, {
             "id": item_id, "reason": "changed", "date": later[:10] if later else changed,
         }
-    later = _later_change(receipts, source_receipt, item_id, None)
+    later = _later_change(receipts, dict(source_receipt), item_id, None)
     if later is not None:
         return {"kind": "connection", "path": path, "row": row}, {
             "id": item_id, "reason": "changed", "date": later[:10],
@@ -1784,20 +1585,28 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
     targets, target_is_takeback = _takeback_targets(root, req, receipts)
     action = _takeback_action_name(req, target_is_takeback)
     repo = ctx.repo()
+    folded = fold_contribution_states(receipts)
     writes: dict[Path, bytes | str] = {}
     changed: list[str] = []
     stay_list: list[dict[str, object]] = []
     run_items: list[dict[str, str]] = []
     relation_registries: dict[Path, RelationRegistry] | None = None
+    if any(not item_id.startswith("note-") for item_id, _fp, _src in targets):
+        relation_registries = _relation_registries(root)
     touched_relation_files: set[Path] = set()
     note_results: list[dict[str, object]] = []
 
     for item_id, fingerprint, source_receipt in targets:
         if action == "restore":
+            state = folded.get(item_id)
+            if state is None or state.get("state") == "active":
+                stay_list.append({"id": item_id, "reason": "not taken back", "date": None})
+                continue
             takers = [
                 receipt for receipt in receipts
                 if receipt.get("capability") == "study.take-back"
                 and item_id in _receipt_ids(receipt)
+                and study_action(receipt) in ("take-back", "reject")
             ]
             if not takers:
                 stay_list.append({"id": item_id, "reason": "not taken back", "date": None})
@@ -1825,11 +1634,13 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                 run_items.append({"id": item_id, "sha256": hashlib.sha256(content).hexdigest()})
                 note_results.append({"id": item_id, "title": note.meta.get("title", item_id)})
             else:
-                found = _find_connection(root, item_id)
+                if relation_registries is None:
+                    relation_registries = _relation_registries(root)
+                found = _find_connection_in(relation_registries, item_id)
                 if found is None:
                     stay_list.append({"id": item_id, "reason": "missing", "date": None})
                     continue
-                registries, path, index, row = found
+                path, index, row = found
                 if row.get("origin") == "aram" and str(row.get("context", "")).startswith("Guess: "):
                     stay_list.append({"id": item_id, "reason": "guess", "date": None})
                     continue
@@ -1839,13 +1650,8 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
                     date = later[:10] if later else _dt.date.fromtimestamp(path.stat().st_mtime).isoformat()
                     stay_list.append({"id": item_id, "reason": "changed", "date": date})
                     continue
-                restored = {
-                    key: value for key, value in row.items()
-                    if key not in ("status", "status_reason")
-                }
-                if relation_registries is None:
-                    relation_registries = registries
-                registries[path]["relations"][index] = restored
+                restored = restored_row(row)
+                relation_registries[path]["relations"][index] = restored
                 touched_relation_files.add(path)
                 changed.append(item_id)
                 run_items.append({"id": item_id, "sha256": _connection_fingerprint(restored)})
@@ -1853,6 +1659,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
 
         descriptor, stay = _item_state_for_save(
             root, repo, receipts, source_receipt, item_id, fingerprint,
+            relation_registries=relation_registries,
         )
         if stay is not None:
             stay_list.append(stay)
@@ -1873,23 +1680,17 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
             run_items.append({"id": item_id, "sha256": hashlib.sha256(content).hexdigest()})
             note_results.append({"id": item_id, "title": note.meta.get("title", item_id)})
         else:
-            path = cast(Path, descriptor["path"])
-            row = cast(dict[str, object], descriptor["row"])
             if relation_registries is None:
                 relation_registries = _relation_registries(root)
+            path = cast(Path, descriptor["path"])
+            row = cast(dict[str, object], descriptor["row"])
             for index, existing in enumerate(relation_registries[path]["relations"]):
                 if (
                     existing.get("from") == row.get("from")
                     and existing.get("type") == row.get("type")
                     and existing.get("to") == row.get("to")
                 ):
-                    new_row = dict(row)
-                    if action == "reject":
-                        new_row["status"] = "vetoed"
-                        new_row["status_reason"] = "rejected by Aram"
-                    else:
-                        new_row["status"] = "retracted"
-                        new_row["status_reason"] = "taken back"
+                    new_row = withdrawn_row(row, action)
                     relation_registries[path]["relations"][index] = new_row
                     touched_relation_files.add(path)
                     changed.append(item_id)
@@ -1911,6 +1712,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
     metadata["run"] = {"id": run_id, "items": run_items}
     metadata["created_ids"] = []
     metadata["updated_ids"] = sorted(set(changed))
+    metadata["study_action"] = action
     try:
         expected_revisions = parse_expected_revisions(
             cast(Sequence[str] | None, req.get("expected_revision"))
@@ -1990,18 +1792,10 @@ def kept_label(repo: Repo, item_id: str) -> dict[str, object]:
 
 def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dict[str, object]:
     receipts = receipt_documents(root)
+    folded = fold_contribution_states(receipts)
     grouped: dict[str, dict[str, object]] = {}
-    takebacks: dict[str, str] = {}
     for receipt in receipts:
-        capability = receipt.get("capability")
-        if capability == "study.take-back":
-            meta = _receipt_meta(receipt)
-            updated = meta.get("updated_ids")
-            if isinstance(updated, list):
-                for item_id in updated:
-                    takebacks[str(item_id)] = str(receipt.get("committed_at") or "")
-            continue
-        if capability != "study.save":
+        if receipt.get("capability") != "study.save":
             continue
         run = receipt_run(receipt)
         if not run or not isinstance(run.get("id"), str):
@@ -2010,11 +1804,11 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
         grouped_entry = grouped.setdefault(run_id, {
             "run_id": run_id,
             "committed_at": str(receipt.get("committed_at") or ""),
-            "items": [],
-            "receipts": [],
+            "entries": [],
         })
-        cast(list[object], grouped_entry["items"]).extend(_receipt_run_items(receipt))
-        cast(list[object], grouped_entry["receipts"]).append(receipt)
+        run_entries = cast(list[object], grouped_entry["entries"])
+        for item in _receipt_run_items(receipt):
+            run_entries.append((item, receipt))
     ordered = sorted(
         grouped.values(),
         key=lambda row: (str(row["committed_at"]), str(row["run_id"])),
@@ -2027,22 +1821,27 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
         ordered = ordered[ids.index(before) + 1:]
     total = len(ordered)
     shown = ordered[:10]
+    relation_registries: dict[Path, RelationRegistry] | None = None
     runs_out: list[dict[str, object]] = []
     for row in shown:
-        receipts_for_run = cast(list[dict[str, object]], row["receipts"])
-        source_receipt = receipts_for_run[-1]
-        items = cast(list[dict[str, object]], row["items"])
+        entries = cast(list[tuple[dict[str, object], dict[str, object]]], row["entries"])
         item_rows: list[dict[str, object]] = []
         stays: list[dict[str, object]] = []
         taken_dates: list[str] = []
-        for item in items:
+        for item, source_receipt in entries:
             item_id = str(item.get("id"))
             label = kept_label(repo, item_id)
             item_rows.append(label)
-            if item_id in takebacks:
-                taken_dates.append(takebacks[item_id])
+            contribution = folded.get(item_id)
+            if contribution is not None and contribution.get("latest_action") == "take-back":
+                withdrawn_on = contribution.get("take_back_on")
+                if isinstance(withdrawn_on, str) and withdrawn_on:
+                    taken_dates.append(withdrawn_on)
+            if relation_registries is None and not item_id.startswith("note-"):
+                relation_registries = _relation_registries(root)
             descriptor, stay = _item_state_for_save(
                 root, repo, receipts, source_receipt, item_id, item.get("sha256"),
+                relation_registries=relation_registries,
             )
             if stay is not None:
                 stay_descriptor = {
@@ -2051,6 +1850,10 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
                 }
                 if stay.get("reason") == "changed" and stay_descriptor.get("title"):
                     stay_descriptor["text"] = f"{stay_descriptor['title']}, changed by you on {_day(str(stay.get('date')))}"
+                elif stay.get("reason") == "solved":
+                    stay_descriptor["text"] = f"{label.get('title') or item_id}, a task is recorded as solved or verified"
+                elif stay.get("reason") == "unknown":
+                    stay_descriptor["text"] = f"{label.get('title') or item_id}, history unavailable (kept)"
                 else:
                     stay_descriptor["text"] = str(item_id)
                 stays.append(stay_descriptor)

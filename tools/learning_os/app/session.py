@@ -1035,16 +1035,113 @@ def repair_replayed_session_ownership(root: Path,
         ) from exc
 
 
-def commit_kept_paths(root: Path, paths: list[str], run_id: str) -> str | None:
-    """Commit exactly the kept paths on ``main`` as ``kept: RUN [skip ci]``.
+_KEPT_REGISTER_PATHS = frozenset({
+    "operations/transactions/idempotency.yaml",
+    "operations/transactions/revisions.yaml",
+    "operations/transactions/lineage.yaml",
+})
+_KEPT_RECEIPT_RE = re.compile(r"^operations/transactions/transaction-[0-9]{8}-[0-9]{6}-[0-9]{3}\.yaml$")
 
-    Decision 15 of Step 3: after a study receipt the chat controller commits
-    the files the receipt names, the receipt and the register files beside it
-    on the live folder's main, leaving any other prepared change alone.  It
-    returns ``None`` on success (or when the paths are already clean) and a
-    short reason string when it did not commit; the controller logs that one
-    line and the next save commits the pending files too.
+
+def _git_head_blob_sha(root: Path, relative: str, env: dict[str, str]) -> str | None:
+    """Hex SHA-256 of the HEAD blob for one path, or None when absent/untracked."""
+    exists = subprocess.run(
+        ["git", "cat-file", "-e", f"HEAD:{relative}"],
+        cwd=root, capture_output=True, timeout=30, env=env,
+    )
+    if exists.returncode != 0:
+        return None
+    show = subprocess.run(
+        ["git", "show", f"HEAD:{relative}"],
+        cwd=root, capture_output=True, timeout=60, env=env,
+    )
+    if show.returncode != 0:
+        return None
+    return hashlib.sha256(show.stdout).hexdigest()
+
+
+def _dirty_receipt_paths(root: Path, env: dict[str, str]) -> set[str]:
+    proc = subprocess.run(
+        ["git", "status", "--porcelain=v1", "-z", "--", "operations/transactions"],
+        cwd=root, capture_output=True, timeout=30, env=env,
+    )
+    if proc.returncode != 0:
+        return set()
+    dirty: set[str] = set()
+    for entry in proc.stdout.split(b"\0"):
+        if len(entry) < 4:
+            continue
+        raw = entry[3:].decode("utf-8", "replace")
+        if _KEPT_RECEIPT_RE.fullmatch(raw):
+            dirty.add(raw)
+    return dirty
+
+
+def _kept_write_chain_problem(
+    root: Path,
+    relative: str,
+    receipts: list[dict[str, object]],
+    env: dict[str, str],
+) -> str | None:
+    """Prove current bytes equal a receipt chain starting at Git HEAD.
+
+    Returns None when safe (or the path is clean), else a short reason.
     """
+    path = root / relative
+    if path.is_symlink() or not path.is_file():
+        return f"{relative} is not a regular file"
+    try:
+        current = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as exc:
+        return f"{relative} cannot be read ({exc})"
+    head = _git_head_blob_sha(root, relative, env)
+    if current == head:
+        return None
+    relevant: list[tuple[dict[str, object], dict[str, object]]] = []
+    for receipt in receipts:
+        writes = receipt.get("writes")
+        if not isinstance(writes, list):
+            continue
+        for row in writes:
+            if isinstance(row, dict) and row.get("path") == relative:
+                relevant.append((receipt, row))
+    state: str | None = current
+    chain: list[dict[str, object]] = []
+    for receipt, row in reversed(relevant):
+        if row.get("sha256_after") != state:
+            continue
+        chain.append(receipt)
+        before = row.get("sha256_before")
+        state = str(before) if isinstance(before, str) else None
+        if state == head:
+            break
+    if state != head or not chain:
+        return (
+            f"{relative} has changes outside a complete receipt chain "
+            "(unrelated edit or missing/overlapping transaction)"
+        )
+    for receipt in chain:
+        capability = receipt.get("capability")
+        if capability not in ("study.save", "study.take-back"):
+            return (
+                f"{relative} was changed by an unrelated transaction "
+                f"({receipt.get('id')}, {capability})"
+            )
+    return None
+
+
+def commit_kept_paths(root: Path, paths: list[str], run_id: str) -> str | None:
+    """Commit exactly verified kept paths on ``main`` as ``kept: RUN [skip ci]``.
+
+    The receipt-owned paths must form a complete before/after chain from Git
+    HEAD to the current working-tree bytes, and no other committed
+    transaction may be pending; otherwise the automatic commit is deferred
+    (the canonical transaction already succeeded and the pending obligation
+    remains recoverable).  Returns None on success/clean and a short reason
+    otherwise.
+    """
+    from learning_os.store.receipt_chain import committed_receipts, load_receipts
+
     cleaned: list[str] = []
     for raw in paths:
         value = str(raw)
@@ -1078,6 +1175,23 @@ def commit_kept_paths(root: Path, paths: list[str], run_id: str) -> str | None:
         ):
             if (gitdir / marker).exists():
                 return f"{marker} is open"
+        loaded, _malformed = load_receipts(root)
+        receipts, _skipped = committed_receipts(loaded)
+        write_paths = [
+            path for path in cleaned
+            if path not in _KEPT_REGISTER_PATHS
+            and _KEPT_RECEIPT_RE.fullmatch(path) is None
+        ]
+        for path in write_paths:
+            problem = _kept_write_chain_problem(root, path, receipts, read_env)
+            if problem is not None:
+                return problem
+        # A dirty receipt file that is not part of this commit means another
+        # transaction or a manual edit shares these shared register files.
+        dirty_receipts = _dirty_receipt_paths(root, read_env)
+        outside = sorted(dirty_receipts - set(cleaned))
+        if outside:
+            return "another transaction's receipt is uncommitted: " + ", ".join(outside)
         status = subprocess.run(
             ["git", "status", "--porcelain=v1", "-z", "--", *cleaned],
             cwd=root, capture_output=True, timeout=30, env=read_env,

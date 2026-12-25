@@ -549,16 +549,66 @@ def material_span_text(view: dict[str, object]) -> str:
     if isinstance(replaced, Mapping):
         date_iso = str(replaced.get("date") or "")
         date_text = _format_day(date_iso) if date_iso else ""
-        kind = str(replaced.get("kind") or "plain")
-        key = (
-            "file-replaced-found" if kind == "found"
-            else "file-replaced-lost" if kind == "lost"
-            else "file-replaced"
-        )
-        prefix_lines.append(render_line(
-            "en", key, date=date_text,
-            n=replaced.get("page") if replaced.get("page") is not None else "",
-        ))
+        pages = _mapping_list(replaced.get("pages"))
+        if pages:
+            if len(pages) == 1:
+                status = pages[0]
+                old_page = status.get("old_page")
+                kind = str(status.get("kind") or "plain")
+                if kind == "found":
+                    line = render_line(
+                        "en", "file-replaced-found", date=date_text,
+                        n=status.get("page") if status.get("page") is not None else "",
+                    )
+                elif kind == "lost":
+                    line = render_line("en", "file-replaced-lost", date=date_text)
+                elif kind == "out-of-bounds":
+                    line = render_line(
+                        "en", "file-replaced-out-of-bounds", date=date_text,
+                        old=old_page,
+                        mapped=status.get("mapped_page") if status.get("mapped_page") is not None else status.get("page"),
+                        total=replaced.get("total_pages") or "",
+                    )
+                else:
+                    line = render_line("en", "file-replaced", date=date_text)
+                prefix_lines.append(line)
+            else:
+                for status in pages:
+                    old_page = status.get("old_page")
+                    kind = str(status.get("kind") or "plain")
+                    if kind == "found":
+                        prefix_lines.append(render_line(
+                            "en", "file-replaced-page-found", date=date_text,
+                            old=old_page, n=status.get("page") if status.get("page") is not None else "",
+                        ))
+                    elif kind == "lost":
+                        prefix_lines.append(render_line(
+                            "en", "file-replaced-page-lost", date=date_text,
+                            old=old_page,
+                        ))
+                    elif kind == "out-of-bounds":
+                        prefix_lines.append(render_line(
+                            "en", "file-replaced-page-out-of-bounds", date=date_text,
+                            old=old_page,
+                            mapped=status.get("mapped_page") if status.get("mapped_page") is not None else status.get("page"),
+                            total=replaced.get("total_pages") or "",
+                        ))
+                    else:
+                        prefix_lines.append(render_line(
+                            "en", "file-replaced-page-plain", date=date_text,
+                            old=old_page,
+                        ))
+        else:
+            kind = str(replaced.get("kind") or "plain")
+            key = (
+                "file-replaced-found" if kind == "found"
+                else "file-replaced-lost" if kind == "lost"
+                else "file-replaced"
+            )
+            prefix_lines.append(render_line(
+                "en", key, date=date_text,
+                n=replaced.get("page") if replaced.get("page") is not None else "",
+            ))
     if route is not None:
         prefix_lines.extend(
             [
@@ -751,6 +801,24 @@ LINES: dict[str, dict[str, str]] = {
         "file-replaced-lost": (
             "This file was replaced on {date}; the words this rested on were not found in it."
         ),
+        "file-replaced-out-of-bounds": (
+            "This file was replaced on {date}; the words from pdf p. {old} were recorded on "
+            "pdf p. {mapped}, beyond the current file ({total} pages), so this is only a "
+            "possible location."
+        ),
+        "file-replaced-page-found": (
+            "This file was replaced on {date}; the words from pdf p. {old} now stand on pdf p. {n}."
+        ),
+        "file-replaced-page-lost": (
+            "This file was replaced on {date}; the words from pdf p. {old} were not found in it."
+        ),
+        "file-replaced-page-plain": (
+            "This file was replaced on {date}; pdf p. {old} may have moved."
+        ),
+        "file-replaced-page-out-of-bounds": (
+            "This file was replaced on {date}; pdf p. {old} points to pdf p. {mapped}, beyond "
+            "the current file ({total} pages), and is not confirmed."
+        ),
         "restored-after-crash": "Kept from your last message: {titles}.",
     },
     "de": {
@@ -783,6 +851,11 @@ LINES: dict[str, dict[str, str]] = {
         "file-replaced": "Diese Datei wurde am {date} ersetzt; die Seite kann sich verschoben haben.",
         "file-replaced-found": "Diese Datei wurde am {date} ersetzt; dieselben Worte stehen jetzt auf pdf S. {n}.",
         "file-replaced-lost": "Diese Datei wurde am {date} ersetzt; die Worte, auf denen das beruhte, stehen nicht mehr darin.",
+        "file-replaced-out-of-bounds": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} wurden auf pdf S. {mapped} vermerkt, jenseits der jetzigen Datei ({total} Seiten), daher ist das nur eine mögliche Stelle.",
+        "file-replaced-page-found": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} stehen jetzt auf pdf S. {n}.",
+        "file-replaced-page-lost": "Diese Datei wurde am {date} ersetzt; die Worte von pdf S. {old} stehen nicht mehr darin.",
+        "file-replaced-page-plain": "Diese Datei wurde am {date} ersetzt; pdf S. {old} kann sich verschoben haben.",
+        "file-replaced-page-out-of-bounds": "Diese Datei wurde am {date} ersetzt; pdf S. {old} zeigt auf pdf S. {mapped}, jenseits der jetzigen Datei ({total} Seiten), und ist nicht bestätigt.",
         "restored-after-crash": "Aus deiner letzten Nachricht aufgehoben: {titles}.",
     },
 }
