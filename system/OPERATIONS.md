@@ -20,7 +20,6 @@ is rarely used.
 | Named in the "Next" line of a reply | any chat | T P N | `study.sequence`, `note.content`, `note.search`, `ability.context`, `operator.bootstrap`, `study.kept` |
 | His clicks in the app | Aram, in the app; the first two also from the chat with a code | T N B | `stage.progress.update`, `unit.note.append`, `stage.attachment.add`, `source.feedback.record`, `unit.source-selection.set`, `detour.create`, `detour.resolve`, `atlas.context`, `atlas.question.save`, `concept.relations.change`, `practice.verification.record`, `claim.review.record`, `review.prepare`, `review.apply`, `garden.seed.create`, `capture.create`, `ability.candidate.append`, `learner.ability-observation.append`, `learner.observation.append`, `workspace.complete`, `understood.set` |
 | Records on his word | the chat, with a code | B | `learner.stage-result.append`, `note.create`, `module.attempt.record`, `module.sitting.update`, `module.status.update`, `program.semester.update`, `workspace.next-action.update` |
-| Replaced | nobody new | B | `stage.note.write` |
 | Thesis | any chat | N B | `research.context`, `research.search`, `research.inspect`, `research.capture`, `research.recover`, `claim.check`, `note.evidence.add` |
 | Study in the terminal | terminal | T | `material.study-span`, `material.card.read`, `material.card.settle`, `runtime.session` |
 | Work on plans, sources, topics | a session he orders | P B | `plan.edit-context`, `plan.template`, `module.plan.import`, `module.create`, `unit.plan.revise`, `unit.map.import`, `unit.map.import.preview`, `route.patch`, `module.materials.compact`, `unit.material-synthesis.publish`, `source.intake.record`, `source.record.revise`, `source.topics.revise`, `collection.create`, `collection.entry.revise`, `materials.manifest.sync`, `inbox.list`, `inbox.content`, `inbox.resolve`, `note.revise`, `note.analysis.save_batch`, `concept.create`, `concept.topics.revise`, `lineage.restamp`, `coordination.section.revise`, `masters-planning.dashboard`, `masters-planning.catalog.update`, `masters-planning.comparison.publish` |
@@ -35,5 +34,4 @@ is rarely used.
 | `related --text` | `search` with the whole text as its question | 2026-12-25 |
 | `note.analysis.save` | `note.analysis.save_batch` (with one note); `study.save` for explanations | 2026-12-25 |
 | `material.context` | `practice-context` (for a topic); otherwise `inspect`, `material-search`, `material-span` | 2026-12-25 |
-
-Closing in this pass: `stage.note.write`.
+| `stage.note.write` | `unit.note.append` (with `stage_id` as a list); `study.save` for explanations | 2026-12-25 |

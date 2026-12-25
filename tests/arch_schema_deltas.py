@@ -289,12 +289,6 @@ BF_DESCRIPTION_POINTERS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("properties", "label"),
         ("properties", "expected_snapshot"),
     ),
-    "stage.note.write": (
-        ("properties", "unit_id"),
-        ("properties", "stage_id"),
-        ("properties", "text"),
-        ("properties", "expected_snapshot"),
-    ),
     "unit.note.append": (
         ("properties", "unit_id"),
         ("properties", "title"),

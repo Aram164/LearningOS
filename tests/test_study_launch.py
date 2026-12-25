@@ -1206,14 +1206,14 @@ if rg_bin:
     assert rg_raw.returncode != 0
     assert "CANARY_TEXT_CACHE" not in rg_raw.stdout
 
-# 6. stage.note.write sealed round-trip succeeds via LOS_GATE_SOCK despite write-denied LearningOS/.
+# 6. unit.note.append sealed round-trip succeeds via LOS_GATE_SOCK despite write-denied LearningOS/.
 py = str(core / ".venv/bin/python")
 seal_py = str(core / "tools/seal_envelope.py")
 check_rec = scratch / "check-rec.json"
 env_out = scratch / "sealed.json"
-payload = json.dumps({"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "sandbox note"})
+payload = json.dumps({"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "sandbox note"})
 c_proc = subprocess.run(
-    [py, seal_py, "--capability", "stage.note.write", "--payload", payload,
+    [py, seal_py, "--capability", "unit.note.append", "--payload", payload,
      "--key", "sb-k1", "--guards", "auto", "--check-out", str(check_rec), "--out", str(env_out)],
     cwd=str(core), capture_output=True, text=True,
 )
@@ -1921,8 +1921,8 @@ def test_study_launch_cwd_independence_from_core_parent_and_runtime_simulation(
         "except PermissionError:\n"
         "  pass\n"
         "' && "
-        ".venv/bin/python tools/seal_envelope.py --capability stage.note.write "
-        "--payload '{\"unit_id\":\"unit-demo-l01\",\"stage_id\":\"stage-demo\",\"text\":\"from parent cwd\"}' "
+        ".venv/bin/python tools/seal_envelope.py --capability unit.note.append "
+        "--payload '{\"unit_id\":\"unit-demo-l01\",\"stage_id\":[\"stage-demo\"],\"text\":\"from parent cwd\"}' "
         "--key parent-cwd-k1 --guards auto --submit >/dev/null"
     )
     flow_proc = subprocess.run(
@@ -2236,7 +2236,7 @@ def test_persistent_scratch_and_missing_guards_from_hint(
     core = _make_study_world(mini_repo)
     py = str(core / ".venv/bin/python")
     seal_py = str(core / "tools/seal_envelope.py")
-    payload = json.dumps({"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "persist"})
+    payload = json.dumps({"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "persist"})
 
     # 1. --persist-scratch keeps check.json across two launches with the same session UUID.
     write_script = tmp_path / "t1.py"
@@ -2246,7 +2246,7 @@ from pathlib import Path
 rec = Path(os.environ["LOS_SCRATCH_DIR"]) / "check.json"
 p = subprocess.run([
     {py!r}, {seal_py!r},
-    "--capability", "stage.note.write",
+    "--capability", "unit.note.append",
     "--payload", {payload!r},
     "--key", "persist-k1",
     "--guards", "auto",

@@ -30,12 +30,14 @@ class CapabilityCatalogError(Exception):
 CLOSED_OPERATIONS: dict[str, str] = {
     "note.analysis.save": "note.analysis.save_batch (with one note) or study.save (for explanations)",
     "material.context": "practice-context (for a topic), or inspect, material-search, and material-span",
+    "stage.note.write": "unit.note.append (with stage_id as a list) or study.save (for explanations)",
 }
 
 #: Retired CLI subcommands corresponding to ``CLOSED_OPERATIONS``.
 CLOSED_CLI_COMMANDS: dict[str, str] = {
     "note-analysis-save": "note-analysis-save-batch (or study-save for explanations)",
     "material-context": "practice-context (for a topic), or inspect, material-search, and material-span",
+    "stage-note": "unit-note (with --stage-id) or study-save (for explanations)",
 }
 
 

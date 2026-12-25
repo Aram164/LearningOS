@@ -47,7 +47,7 @@ facts:
   says: order, state and materials of the steps of a lecture
   owner: [curriculum/modules/*/units/*/study-map.yaml, curriculum/modules/*/units/*/stages/*/attachments/*]
   doors: [stage.progress.update, unit.map.import, unit.plan.revise]
-  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof, ai-action.delivery.apply: delivery, source.record.revise: proof, stage.note.write: closes in 6.1, unit.material-synthesis.publish: summary, unit.source-selection.set: selection}
+  also: {module.materials.compact: tidy, source.feedback.record: feedback, stage.attachment.add: attachment, detour.create: detour, detour.resolve: detour, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review, route.patch: proof, ai-action.delivery.apply: delivery, source.record.revise: proof, unit.material-synthesis.publish: summary, unit.source-selection.set: selection}
   follows: ["continue", status, app data]
   form: system/schema/study-map.schema.json
 - fact: note
@@ -85,7 +85,7 @@ facts:
   form: system/schema/sources.schema.json
 - {fact: programme, says: a study programme and its semesters, owner: curriculum/programs/*.yaml, doors: [program.semester.update], follows: [home page, course lists]}
 - {fact: continue, says: where he goes on, owner: curriculum/resume.yaml, doors: [stage.progress.update], follows: ["continue"]}
-- {fact: lecture-notes, says: his own notes on a lecture or a study step, owner: [curriculum/modules/*/units/*/notes.md, curriculum/modules/*/units/*/stages/*/notes.md], doors: [unit.note.append], also: {stage.note.write: closes in 6.1, unit.map.import: import, unit.plan.revise: import, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review}, follows: [lecture page]}
+- {fact: lecture-notes, says: his own notes on a lecture or a study step, owner: [curriculum/modules/*/units/*/notes.md, curriculum/modules/*/units/*/stages/*/notes.md], doors: [unit.note.append], also: {unit.map.import: import, unit.plan.revise: import, module.plan.import: import, module.create: new course, review.apply: review, review.prepare: review}, follows: [lecture page]}
 - {fact: reading-summary, says: what the materials of a lecture say together, owner: curriculum/modules/*/units/*/material-synthesis.yaml, doors: [unit.material-synthesis.publish], also: {source.record.revise: proof, unit.plan.revise: import, module.plan.import: import, unit.map.import: import, module.create: new course, ai-action.delivery.apply: delivery}, follows: [lecture page]}
 - {fact: collection, says: a curated list of sources, owner: sources/collections/*.yaml, doors: [collection.entry.revise, collection.create], follows: [library]}
 - {fact: checked-solution, says: whether the solution of an exercise was checked, owner: knowledge/practice-index.yaml, doors: [practice.verification.record], follows: [replies, exercise reader]}

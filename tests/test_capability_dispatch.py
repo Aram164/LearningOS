@@ -100,7 +100,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     from learning_os.store.contracts.payloads import all_payload_schemas
 
     published = sorted((repo_root / SCHEMA_DIR).glob("*.schema.json"))
-    assert len(published) == 57
+    assert len(published) == 56
     before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
               for path in published}
     work = tmp_path / "repo"
@@ -115,7 +115,7 @@ def test_a_corrupted_request_scalar_fails_the_schema_check(repo_root: Path,
     corrupted_path.write_text(json.dumps(corrupted), encoding="utf-8")
     drifted = all_payload_schemas(
         work, command_definitions(work, include_private=True), payload_records=resolve_all(work))
-    assert len(drifted) == 57
+    assert len(drifted) == 56
     on_disk = json.loads(
         (repo_root / SCHEMA_DIR / "capture.create.schema.json").read_text(
             encoding="utf-8"))
@@ -159,8 +159,8 @@ def _run_capability(repo_root: Path, tmp_path: Path, *, capability: str,
 
 def test_a_malformed_payload_is_refused_before_any_write(repo_root: Path, tmp_path: Path):
     result = _run_capability(repo_root, tmp_path,
-                             capability="stage.note.write",
-                             payload={"unit_id": "unit-x"},  # stage_id missing
+                             capability="unit.note.append",
+                             payload={"unit_id": "unit-x"},  # text missing
                              key="dispatch-bad-payload-001")
     assert result.returncode != 0
     body = json.loads(result.stdout)
@@ -171,8 +171,8 @@ def test_a_malformed_payload_is_refused_before_any_write(repo_root: Path, tmp_pa
 
 def test_an_undeclared_field_is_refused(repo_root: Path, tmp_path: Path):
     result = _run_capability(repo_root, tmp_path,
-                             capability="stage.note.write",
-                             payload={"unit_id": "u", "stage_id": "s",
+                             capability="unit.note.append",
+                             payload={"unit_id": "u", "text": "x",
                                       "not_a_real_field": "x"},
                              key="dispatch-extra-field-001")
     assert result.returncode != 0
@@ -185,12 +185,12 @@ def test_a_request_without_schema_version_is_refused_before_dispatch(
     payload_file = tmp_path / "envelope.json"
     payload_file.write_text(json.dumps({
         "request_id": "req-no-version",
-        "capability": "stage.note.write",
-        "payload": {"unit_id": "u", "stage_id": "s", "text": "x"},
+        "capability": "unit.note.append",
+        "payload": {"unit_id": "u", "stage_id": ["s"], "text": "x"},
     }), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(repo_root / "tools/los.py"), "capability",
-         "stage.note.write", "--payload-file", str(payload_file)],
+         "unit.note.append", "--payload-file", str(payload_file)],
         cwd=repo_root, text=True, capture_output=True,
     )
     assert result.returncode == 2
@@ -434,7 +434,6 @@ def test_gateway_carve_outs_stay_pinned_against_live_cli_parser(repo_root: Path)
 
     # 1. _GATEWAY_INLINE_REQUIRED must cover exact known inline overrides whose CLI args are optional.
     assert set(_GATEWAY_INLINE_REQUIRED) == {
-        "stage.note.write",
         "unit.note.append",
         "unit.plan.revise",
     }

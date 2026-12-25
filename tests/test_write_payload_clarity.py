@@ -321,15 +321,11 @@ def _seal(root: Path, out: Path, *, capability: str, payload: dict, key: str):
 
 def test_stage_writes_suggest_the_units_stage_ids(mini_repo):
     add_curriculum(mini_repo)
-    note = run_los(mini_repo, "stage-note", "unit-demo-l01", "stage-dem",
-                   "--text", "x")
-    assert note.returncode == 2
-    assert "stage not found: stage-dem" in note.stderr
-    assert "did you mean" in note.stderr
-    assert "stage-demo" in note.stderr
     progress = run_los(mini_repo, "stage-progress", "unit-demo-l01", "stage-dem",
                        "active")
     assert progress.returncode == 2
+    assert "stage not found: stage-dem" in progress.stderr
+    assert "did you mean" in progress.stderr
     assert "stage-demo" in progress.stderr
     feedback = run_los(mini_repo, "source-feedback", "unit-demo-l01", "stage-dem",
                        "source-demo-book", "helpful")
@@ -343,8 +339,7 @@ def test_stage_writes_suggest_the_units_stage_ids(mini_repo):
 
 def test_stage_writes_suggest_unit_ids(mini_repo):
     add_curriculum(mini_repo)
-    result = run_los(mini_repo, "stage-note", "unit-demo-l1", "stage-demo",
-                     "--text", "x")
+    result = run_los(mini_repo, "unit-note", "unit-demo-l1", "--text", "x")
     assert result.returncode == 2
     assert "unit not found: unit-demo-l1" in result.stderr
     assert "unit-demo-l01" in result.stderr
@@ -379,10 +374,10 @@ def test_seal_names_every_reason_the_command_names(mini_repo, tmp_path):
 def test_seal_with_a_bad_stage_id_says_fix_the_payload(mini_repo, tmp_path):
     add_curriculum(mini_repo)
     sealed = _seal(mini_repo, tmp_path / "sealed.json",
-                   capability="stage.note.write",
+                   capability="stage.progress.update",
                    payload={"unit_id": "unit-demo-l01",
                             "stage_id": "stage-dem-counting",
-                            "text": "mistyped stage"},
+                            "status": "active"},
                    key="clarity-seal-bad-stage-001")
     assert sealed.returncode == 2
     assert "stage not found: stage-dem-counting" in sealed.stderr
@@ -576,7 +571,7 @@ def test_generated_payloads_carry_no_transport_annotations(repo_root):
     schemas = all_payload_schemas(
         repo_root, command_definitions(repo_root),
         payload_records=resolve_all(repo_root))
-    assert len(schemas) == 54  # 55 prior - note.analysis.save (STEP-6 6.1)
+    assert len(schemas) == 53  # 54 prior - stage.note.write (STEP-6 6.1)
     for name, schema in schemas.items():
         assert list(_transport_keys(schema)) == [], name
     assert "x-los-id-kind" not in schemas["unit.note.append"][

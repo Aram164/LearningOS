@@ -183,8 +183,9 @@ def test_real_stage_log_preserves_text_and_receipt(mini_repo):
     result = _run({"steps": [{"id": "note", "kind": "log", "text": text,
         "key": "runner-stage", "unit_id": "unit-demo-l01", "stage_id": "stage-demo"}]}, mini_repo)
     assert result["totals"]["ok"] == 1, result
-    note = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
+    note = mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01/notes.md"
     assert text in note.read_text()
+    assert "stage-demo" in note.read_text()
     assert (mini_repo / result["steps"][0]["output"]["receipt_path"]).is_file()
 
 

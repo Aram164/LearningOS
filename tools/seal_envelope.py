@@ -69,8 +69,8 @@ REQUEST_ID_MAX = 128
 
 # Replacement, import, and revision capabilities must pass a reviewed preflight
 # record (`--check-out REC` or `--check --report-out REC`) via `--guards-from`
-# rather than one-call `--submit` (D-13). Declared in study_policies; a
-# capability that replaces only in one mode (`stage.note.write --replace`)
+# rather than one-call `--submit` (D-13). Declared in study_policies; any
+# capability that replaces only in one mode (`REVIEWED_SEALING_MODES`)
 # is decided per payload by `requires_reviewed_seal`.
 REVIEW_REQUIRED_CAPABILITIES = REVIEWED_SEALING_CAPABILITIES
 
@@ -892,8 +892,8 @@ def main(argv: list[str] | None = None, *, ingress: str = INGRESS_CLI) -> int:
     if (args.submit and not args.guards_from
             and args.capability not in REVIEW_REQUIRED_CAPABILITIES
             and requires_reviewed_seal(args.capability, payload)):
-        # The same rule as above, for a write that replaces only in one mode:
-        # `stage.note.write --replace` overwrites the note it read earlier.
+        # The same rule as above, for any write that replaces only in one mode
+        # (declared in REVIEWED_SEALING_MODES).
         print(
             f"seal_envelope: {args.capability!r} with this payload replaces an "
             "existing record and refuses one-call --submit without --guards-from; "

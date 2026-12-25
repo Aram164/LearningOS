@@ -504,17 +504,18 @@ def test_out_of_scope_write_records_a_scope_refusal(mini_repo: Path):
 
 
 def test_resume_next_line_without_requirement_names_the_envelope_path():
-    """F10: the Next line seals and submits instead of bare stage-note."""
+    """F10: the Next line seals and submits instead of bare unit-note."""
     dossier = SimpleNamespace(unit_id="unit-demo-l01", stage_id="stage-demo")
     rendered = _render_resume(
         dossier, None, [], [], [],
         {"module": "Demo Module", "unit": "Expected value"}, "test-detail",
     )
     assert "los stage-note" not in rendered
-    assert ".venv/bin/python tools/seal_envelope.py --capability stage.note.write" in rendered
-    assert "{unit_id, stage_id, text}" in rendered
+    assert "los unit-note" not in rendered
+    assert ".venv/bin/python tools/seal_envelope.py --capability unit.note.append" in rendered
+    assert "{unit_id, stage_id: [...], text}" in rendered
     assert "--guards auto" in rendered
-    assert "los capability stage.note.write --payload-file ENVELOPE.json" in rendered
+    assert "los capability unit.note.append --payload-file ENVELOPE.json" in rendered
 
 
 def test_resume_next_line_with_requirement_still_names_observe():

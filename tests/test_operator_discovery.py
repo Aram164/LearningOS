@@ -332,7 +332,7 @@ def test_the_log_task_read_carries_the_one_call_write():
     assert result.returncode == 0, result.stderr
     text = "".join(row["text"] for row in json.loads(result.stdout)["read"])
     assert "--submit" in text
-    assert "stage.note.write" in text and "capture.create" in text
+    assert "unit.note.append" in text and "capture.create" in text
 
 
 def test_a_scoped_section_must_exist(mini_repo):

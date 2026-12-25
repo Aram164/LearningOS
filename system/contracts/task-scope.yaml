@@ -27,10 +27,10 @@ tasks:
 
   - id: log-a-line
     task: Log a line (`log:`)
-    entry_read: '`capabilities capture.create --json`, or `capabilities stage.note.write --json` for an identified stage'
+    entry_read: '`capabilities capture.create --json`, or `capabilities unit.note.append --json` for an identified stage'
     procedures:
-      - label: Log to the stage
-        target: system/procedures/capture-routing.md#a-logged-line-for-an-identified-stage-is-one-stage-note-write
+      - label: Log to the unit note
+        target: system/procedures/capture-routing.md#a-logged-line-for-an-identified-stage-is-one-unit-note-append
       - label: log to the inbox
         target: system/procedures/capture-routing.md#a-logged-line-with-no-stage-is-one-inbox-capture
     scope:

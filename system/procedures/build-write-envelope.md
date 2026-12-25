@@ -70,7 +70,7 @@ $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H
    `capture-request:<idempotency-key>`, `garden.seed.create` takes
    `garden-request:<idempotency-key>`, both at revision 0 for a fresh
    key (`--guards auto` derives these from the sealing key). Common
-   shapes: `stage.note.write` guards its unit;
+   shapes: `unit.note.append` guards its unit;
    `stage.progress.update` and `stage.attachment.add` guard the unit and
    that unit's study map. A refusal names the exact expected set
    (`artifacts=[...]`) — copy it, re-read revisions, and re-seal. That

@@ -510,8 +510,8 @@ def _cli_executor_factory(root: Path, *, session_id=None, write_commands=None):
 
 def _expand_log_step(step: dict, session_id=None) -> list[str]:
     if step.get("stage_id"):
-        capability = "stage.note.write"
-        payload = {"unit_id": step["unit_id"], "stage_id": step["stage_id"], "text": step["text"]}
+        capability = "unit.note.append"
+        payload = {"unit_id": step["unit_id"], "stage_id": [step["stage_id"]], "text": step["text"]}
     else:
         capability, payload = "capture.create", {"text": step["text"]}
     return ["__seal_submit__", capability, _json(payload), step["key"],

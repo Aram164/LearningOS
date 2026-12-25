@@ -154,10 +154,6 @@ GESTURE_REFUSAL_RECOVERY: dict[str, str] = {
         "revising a note body is a semantic edit: it needs an explicit "
         "request and a reviewable diff, not a gesture"
     ),
-    "stage.note.write": (
-        "this is a retired compatibility surface; save the note against the "
-        "unit with unit.note.append instead"
-    ),
 }
 
 
@@ -189,13 +185,10 @@ REVIEWED_SEALING_CAPABILITIES: frozenset[str] = frozenset({
 
 #: Capabilities that replace an existing record only in one mode. When the
 #: payload flag named here is true, the write falls under the same reviewed
-#: check-record rule as REVIEWED_SEALING_CAPABILITIES. Added 2026-11-20 for
-#: the S1 closure check's D-13 residual: ``stage.note.write --replace``
-#: overwrote a stage note with guards derived from the live tree at seal
-#: time, so an edit made after the agent read the note was lost unseen.
-#: (``masters-planning.catalog.update`` needs no entry: its record carries
-#: its own revision, and the handler refuses anything but current + 1.)
-REVIEWED_SEALING_MODES: dict[str, str] = {"stage.note.write": "replace"}
+#: check-record rule as REVIEWED_SEALING_CAPABILITIES. (Empty since
+#: ``stage.note.write`` closed in STEP-6.1; kept for future mode-gated
+#: replacement capabilities.)
+REVIEWED_SEALING_MODES: dict[str, str] = {}
 
 
 def requires_reviewed_seal(capability: object, payload: object) -> bool:

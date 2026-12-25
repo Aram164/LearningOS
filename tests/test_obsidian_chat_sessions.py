@@ -962,11 +962,11 @@ def test_unreceipted_turn_changes_excuses_two_saves_to_the_same_file(
     for number in (1, 2):
         result = approved_v2_call(
             root,
-            capability="stage.note.write",
+            capability="unit.note.append",
             payload={
                 "unit_id": "unit-demo-l01",
-                "stage_id": "stage-demo",
-                "text": f"Stage note save {number}.",
+                "stage_id": ["stage-demo"],
+                "text": f"Unit note save {number}.",
             },
             artifact_ids=["unit-demo-l01"],
             idempotency_key=f"idem-same-file-{number}",

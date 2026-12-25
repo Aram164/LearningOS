@@ -1193,15 +1193,6 @@ commands:
           The accepted fields are the full comparison record governed by
           system/schema/candidate-source-comparison.schema.json.
         record_schema: system/schema/candidate-source-comparison.schema.json
-  stage.note.write:
-    handler: stage_note
-    cli_command: stage-note
-    kind: command
-    writes:
-    - curriculum/modules/**/units/**/stages/**
-    invariants:
-    - "one stage's working note; OPERATOR \"Capture routing\" uses it for log: captures"
-    - GatewayEnvelopeV2 carries note text inline and never reads it from stdin
   stage.progress.update:
     handler: stage_progress
     cli_command: stage-progress

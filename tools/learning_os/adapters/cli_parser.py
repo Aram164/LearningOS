@@ -124,7 +124,6 @@ _SUBCOMMAND_ORDER = (
     "observe",
     "unit-note",
     "unit-source-selection",
-    "stage-note",
     "stage-progress",
     "stage-attach",
     "source-feedback",

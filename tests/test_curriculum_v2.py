@@ -794,26 +794,44 @@ def test_stage_progress_refuses_on_legacy_maps(mini_repo):
     assert "progress" in legacy.stdout + legacy.stderr
 
 
-def test_stage_note_snapshot_guard_and_german_search(mini_repo):
+def test_unit_note_snapshot_guard_and_german_search(mini_repo):
     add_curriculum(mini_repo)
     write_outputs(load_repo(mini_repo), generate_all(load_repo(mini_repo), "T1"))
     manifest = json.loads((mini_repo / "generated/manifest.json").read_text(encoding="utf-8"))
     snapshot = manifest["_generated"]["snapshot_id"]
     saved = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo", "--replace",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
         "--text", "Meine Herleitung.", artifact_ids=["unit-demo-l01"],
-        idempotency_key="curriculum-stage-note-save", expected_snapshot=snapshot,
+        idempotency_key="curriculum-unit-note-save", expected_snapshot=snapshot,
     )
     assert saved.returncode == 0, saved.stderr
     stale = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo", "--replace",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
         "--text", "Would overwrite.", artifact_ids=["unit-demo-l01"],
-        idempotency_key="curriculum-stage-note-stale", expected_snapshot=snapshot,
+        idempotency_key="curriculum-unit-note-stale", expected_snapshot=snapshot,
     )
     assert stale.returncode == 3
     search = run_los(mini_repo, "search", "Erwartungswert")
     assert search.returncode == 0
     assert "concept-expected-value" in search.stdout
+
+
+def test_stage_note_is_closed_and_names_unit_note(mini_repo):
+    """STEP-6 6.1: stage.note.write / stage-note is closed and refuses naming its replacement."""
+    add_curriculum(mini_repo)
+    cli_refused = run_los(mini_repo, "stage-note", "unit-demo-l01", "stage-demo", "--text", "x")
+    assert cli_refused.returncode == 2
+    assert "stage-note" in cli_refused.stderr and "unit-note" in cli_refused.stderr
+    env = approved_v2_envelope(
+        mini_repo, capability="stage.note.write",
+        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "x"},
+        artifact_ids=["unit-demo-l01"], idempotency_key="closed-stage-note-001",
+    )
+    cap_refused = run_v2_capability(mini_repo, env)
+    assert cap_refused.returncode == 2
+    combined = cap_refused.stdout + cap_refused.stderr
+    assert "stage.note.write is closed" in combined
+    assert "unit.note.append" in combined
 
 
 def test_stage_attachment_copies_the_exact_approved_bytes(mini_repo, tmp_path):
@@ -1270,8 +1288,8 @@ def test_session_end_reports_canvas_as_unrelated_and_never_session_owned(mini_re
     subprocess.run(["git", "add", "."], cwd=mini_repo, check=True)
     subprocess.run(["git", "commit", "-qm", "fixture"], cwd=mini_repo, check=True)
     saved = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
-        "--replace", "--text", "Session-owned note.",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
+        "--text", "Session-owned note.",
         artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-session-owned-note",
     )
@@ -1280,7 +1298,7 @@ def test_session_end_reports_canvas_as_unrelated_and_never_session_owned(mini_re
     ended = run_los(mini_repo, "session-end")
     assert ended.returncode == 0, ended.stderr
     payload = json.loads(ended.stdout)
-    assert any("stage-demo/notes.md" in path for path in payload["touched"])
+    assert any("unit-demo-l01/notes.md" in path for path in payload["touched"])
     assert "Untitled 37.canvas" not in payload["touched"]
     assert any("Untitled 37.canvas" in line for line in payload["unrelated_changes"])
     # session-end gates on validation, and validate.py resolves its repository
@@ -1293,14 +1311,14 @@ def test_session_end_reports_canvas_as_unrelated_and_never_session_owned(mini_re
 
 
 # ------------------------------------------- write-path robustness (red-team)
-NOTE_REL = "curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"
+NOTE_REL = "curriculum/modules/module-demo/units/unit-demo-l01/notes.md"
 
 
 def test_empty_note_text_is_refused_instead_of_truncating(mini_repo):
     add_curriculum(mini_repo)
     saved = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
-        "--replace", "--text", "Real content worth keeping.",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
+        "--text", "Real content worth keeping.",
         artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-nonempty-note",
     )
@@ -1308,31 +1326,31 @@ def test_empty_note_text_is_refused_instead_of_truncating(mini_repo):
     note = mini_repo / NOTE_REL
     before = note.read_text(encoding="utf-8")
     for empty in ("", "   \n\t "):
-        wiped = run_los(mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
-                        "--replace", "--text", empty)
+        wiped = run_los(mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
+                        "--text", empty)
         assert wiped.returncode == 2
-        assert "empty note" in wiped.stderr
+        assert "empty" in wiped.stderr
     assert note.read_text(encoding="utf-8") == before
 
 
 def test_empty_snapshot_token_is_refused_not_read_as_unguarded(mini_repo):
     add_curriculum(mini_repo)
     # Direct CLI refuses regardless of --expected-snapshot (GatewayEnvelopeV2 only).
-    probe = run_los(mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
+    probe = run_los(mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
                     "--text", "probe", "--expected-snapshot", "")
     assert probe.returncode == 2
     assert "GatewayEnvelopeV2" in probe.stderr
     # Empty expected_snapshot on the V2 envelope is also refused.
     empty_env = approved_v2_envelope(
-        mini_repo, capability="stage.note.write",
-        payload={"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "probe"},
+        mini_repo, capability="unit.note.append",
+        payload={"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "probe"},
         artifact_ids=["study-map-demo-l01"], idempotency_key="empty-snap-probe",
         expected_snapshot="",
     )
     empty_v2 = run_v2_capability(mini_repo, empty_env)
     assert empty_v2.returncode != 0
     # Omitting the flag cannot bypass the V2 envelope authority.
-    unguarded = run_los(mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
+    unguarded = run_los(mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
                         "--text", "probe")
     assert unguarded.returncode == 2
     assert "GatewayEnvelopeV2" in unguarded.stderr
@@ -1366,10 +1384,11 @@ def test_two_captures_with_one_title_in_one_second_keep_both(mini_repo):
 def test_unwritable_note_target_refuses_cleanly_without_debris(mini_repo):
     add_curriculum(mini_repo)
     note = mini_repo / NOTE_REL
-    note.unlink()
+    if note.exists():
+        note.unlink()
     note.mkdir()  # the target is now a directory: an ordinary filesystem mishap
     proc = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo", "--text", "probe",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo", "--text", "probe",
         artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-unwritable-note",
     )
@@ -1486,8 +1505,8 @@ def test_session_end_reports_warnings_without_blocking(mini_repo):
     data["sources"][0]["material"] = "material://source-demo-book-offline"
     write_yaml(registry, data)
     saved = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo",
-        "--replace", "--text", "Session-owned note.",
+        mini_repo, "unit-note", "unit-demo-l01", "--stage-id", "stage-demo",
+        "--text", "Session-owned note.",
         artifact_ids=["unit-demo-l01"],
         idempotency_key="curriculum-warning-session-note",
     )

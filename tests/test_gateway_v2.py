@@ -988,7 +988,7 @@ def test_request_scoped_guard_is_derived_from_one_production_helper():
     assert request_artifact_id("garden.seed.create", "key-001") \
         == "garden-request:key-001"
     with pytest.raises(ValueError, match="request-scoped"):
-        request_artifact_id("stage.note.write", "key-001")
+        request_artifact_id("unit.note.append", "key-001")
     with pytest.raises(ValueError, match="idempotency key"):
         request_artifact_id("capture.create", "   ")
 

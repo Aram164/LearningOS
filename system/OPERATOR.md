@@ -70,7 +70,7 @@ always names its file. Fix the defect; do not route around the guard.
 | Task | Entry read | Executable procedure |
 |---|---|---|
 | Discover capabilities | `capabilities --compact --json`, then `capabilities NAME --json` | [Discover and expand](procedures/start-here.md#discover-the-capability-index) |
-| Log a line (`log:`) | `capabilities capture.create --json`, or `capabilities stage.note.write --json` for an identified stage | [Log to the stage](procedures/capture-routing.md#a-logged-line-for-an-identified-stage-is-one-stage-note-write), [log to the inbox](procedures/capture-routing.md#a-logged-line-with-no-stage-is-one-inbox-capture) |
+| Log a line (`log:`) | `capabilities capture.create --json`, or `capabilities unit.note.append --json` for an identified stage | [Log to the unit note](procedures/capture-routing.md#a-logged-line-for-an-identified-stage-is-one-unit-note-append), [log to the inbox](procedures/capture-routing.md#a-logged-line-with-no-stage-is-one-inbox-capture) |
 | Record stage progress or end a session | `capabilities stage.progress.update --json` | [Read the stage-progress payload](procedures/end-a-session.md#read-the-stage-progress-payload-contract), [review the session](procedures/end-a-session.md#step-3-review-the-session) |
 | Record a result the learner reports | `capabilities learner.stage-result.append --json`, or `capabilities learner.observation.append --json` when the stage has a requirement | [Record without credit](procedures/record-evidence.md#the-untargeted-ledger-needs-an-envelope), [record against a requirement](procedures/record-evidence.md#the-direct-path-needs-no-envelope) |
 | Temporary study order for one Unit | `study-sequence UNIT_ID --stage-ids-json JSON_LIST` | [Preview a temporary order](procedures/start-here.md#preview-a-temporary-study-order) |
@@ -329,9 +329,8 @@ Procedure: [the governed stage write](procedures/end-a-session.md#read-the-stage
 that unit. It changes the learner's choice list, not the source map or the
 complete menu. Removing a choice already wired into a study path is refused.
 
-`unit-note` appends one session-level section after the learner finishes the
-relevant stages. `stage-note` remains a compatibility command for existing
-stage-owned scratch files.
+`unit-note` appends one session-level section to the unit's working note,
+optionally naming the relevant stages with `--stage-id`.
 
 An explicitly reviewed semantic replacement of one existing durable note uses
 the `note.revise` capability. Running `note-revise NOTE_ID --file REVISED.md`
@@ -381,9 +380,9 @@ submit. Never chain check and submit in one invocation, and never treat a
 successful check exit as approval.
 When Aram starts a message with `log:`, treat the following text as an explicit
 request to capture it verbatim. If the stage was explicitly identified in the
-current conversation, append it to that stage's working note through
-`stage.note.write`; otherwise use `capture.create` for the inbox. Report the
-destination and receipt. The capture does not imply progress or mastery and
+current conversation, append it to the unit's working note with that stage id
+through `unit.note.append`; otherwise use `capture.create` for the inbox. Report
+the destination and receipt. The capture does not imply progress or mastery and
 does not move the resume pointer.
 
 Agent friction — an agent's own observation about navigating or changing

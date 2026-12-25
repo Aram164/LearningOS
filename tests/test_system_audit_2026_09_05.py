@@ -298,12 +298,10 @@ def test_shelving_packet_carries_unit_note_and_legacy_stage_note_once(
         artifact_ids=["unit-demo-l01"], idempotency_key="audit-f06-unit-note",
     )
     assert saved.returncode == 0, saved.stderr
-    legacy = approved_v2_cli(
-        mini_repo, "stage-note", "unit-demo-l01", "stage-demo", "--text", stage_text,
-        artifact_ids=["unit-demo-l01"],
-        idempotency_key="audit-f06-stage-note",
-    )
-    assert legacy.returncode == 0, legacy.stderr
+    # Pre-existing legacy stage scratch files on disk are still read by shelving.
+    stage_note = (mini_repo / "curriculum/modules/module-demo/units/unit-demo-l01"
+                  / "stages/stage-demo/notes.md")
+    stage_note.write_text(stage_text + "\n", encoding="utf-8")
 
     prepared = approved_v2_cli(
         mini_repo, "shelving-prepare", "unit-demo-l01",

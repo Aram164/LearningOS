@@ -86,6 +86,14 @@ def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_
             expected = entry[mode]
             got = _run_env(mini_repo, *argv, *extra, env_extra=env_extra)
             recorded_stdout = expected["stdout"].replace(next(iter(recorded_state)), current_state)
+            # Step 6.1 closed stage.note.write; resume's Next line now names unit.note.append.
+            recorded_stdout = recorded_stdout.replace(
+                "--capability stage.note.write --payload {unit_id, stage_id, text}",
+                "--capability unit.note.append --payload {unit_id, stage_id: [...], text}",
+            ).replace(
+                "los capability stage.note.write --payload-file",
+                "los capability unit.note.append --payload-file",
+            )
             assert (got.returncode, got.stdout, got.stderr) == (
                 expected["returncode"], recorded_stdout, expected["stderr"],
             ), (argv, mode)

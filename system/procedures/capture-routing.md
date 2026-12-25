@@ -7,8 +7,8 @@ defaults:
 # Capture routing (OPERATOR)
 
 Executable transcript of the `log:` path: when the stage was explicitly
-identified, the text is appended to that stage's working note through
-`stage.note.write`; otherwise it goes to the inbox through
+identified, the text is appended to the unit's working note with that stage
+id through `unit.note.append`; otherwise it goes to the inbox through
 `capture.create`. Neither capture moves the resume pointer or implies
 progress. Each write is one call: `seal_envelope.py --submit` derives the
 guards, seals the envelope and submits it, and its stderr line reports what
@@ -22,24 +22,24 @@ Scrut; `<REPO>` comes from the `LOS_REPO` environment variable the test sets.
 $ eval "$($LOS_REPO/tests/procedure_helpers/los-fixture rich_world)" && export H=$LOS_REPO/tests/procedure_helpers
 ```
 
-## A logged line for an identified stage is one stage-note write
+## A logged line for an identified stage is one unit-note append
 
 ```scrut {interpolated: true}
-$ $H/los-seal --capability stage.note.write --payload '{"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "Log: the derivation finally clicked."}' --key log-stage-note-001 --request-id request-log-stage-note-001 --submit
+$ $H/los-seal --capability unit.note.append --payload '{"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "Log: the derivation finally clicked."}' --key log-stage-note-001 --request-id request-log-stage-note-001 --submit
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-log-stage-note-001","idempotency_key":"log-stage-note-001","capability":"stage.note.write","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","working_note":"curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-log-stage-note-001","idempotency_key":"log-stage-note-001","capability":"unit.note.append","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","working_note":"curriculum/modules/module-demo/units/unit-demo-l01/notes.md","recorded_at":"2026-10-01T09:00:00+02:00","stage_ids":["stage-demo"],"attachments":[],"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
 ```
 
 ## The newest receipt names the capability
 
 ```scrut
-$ $H/los-assert-receipt --last --capability stage.note.write
+$ $H/los-assert-receipt --last --capability unit.note.append
 ```
 
-## The line landed in the stage working note
+## The line landed in the unit working note
 
 ```scrut
-$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md --sha256 2075907701a7799cf602dd36721722000f68fff0a7a772034b1e716bc7a49599
+$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/notes.md --sha256 33b00c20201c1d7386ceefafcc1068efa8e05d2affa403df29e2e43a76e56b66
 ```
 
 ## A logged line with no stage is one inbox capture

@@ -1098,46 +1098,6 @@ def _prove_selection_unknown_action_guarded(mini_repo: Path,
         key="a9-proof-unknown-action")
 
 
-def _prove_stage_no_working_note(mini_repo: Path, tmp_path: Path,
-                                 monkeypatch) -> None:
-    """A stage without working_note fires the site (R-A9-2).
-
-    Every rich_world stage carries one and no operation clears it,
-    so no case input reaches the gate; the proof injects the
-    condition by direct tree surgery and asserts the witness line,
-    the class and the exit.
-    """
-    import yaml
-
-    from learning_os.app.outcomes import exit_for
-    from learning_os.domain.failures import WriteRefused
-
-    ctx = _a9_world("stage.note.write", "append-note", tmp_path)
-    root = ctx.root
-    map_path = (root / "curriculum/modules/module-demo/units"
-                / "unit-demo-l01/study-map.yaml")
-    data = yaml.safe_load(map_path.read_text(encoding="utf-8"))
-    stage = next(row for row in data["stages"]
-                 if row["id"] == "stage-demo")
-    assert stage["working_note"], "A9 proof needs a working_note to drop"
-    del stage["working_note"]
-    map_path.write_text(yaml.safe_dump(data, sort_keys=False),
-                        encoding="utf-8")
-    outcome, lines = _a9_run_gateway(
-        root, "stage.note.write",
-        {"unit_id": "unit-demo-l01", "stage_id": "stage-demo",
-         "text": "a9 proof note"},
-        ["unit-demo-l01"], "a9-proof-no-working-note",
-        tmp_path, monkeypatch)
-    assert outcome.ok is False
-    assert outcome.exit_code == 2
-    assert lines == [{"operation": "stage.note.write", "kind": "failure",
-                      "site": "stage.note.write.no-working-note",
-                      "class": "WriteRefused", "exit_code": 2}]
-    assert exit_for(WriteRefused("a9-proof", exit_code=2),
-                    "gateway.dispatch") == 2
-
-
 def _prove_feedback_wrong_source(mini_repo: Path, tmp_path: Path,
                                  monkeypatch) -> None:
     """A resource bound to another source fires the site (R-A9-2).
@@ -1305,7 +1265,6 @@ _PROOF_FNS.update({
         _prove_detour_unknown_classification_guarded,
     "unit.source-selection.set.unknown-action":
         _prove_selection_unknown_action_guarded,
-    "stage.note.write.no-working-note": _prove_stage_no_working_note,
     "source.feedback.record.wrong-source": _prove_feedback_wrong_source,
     "unit.note.append.note-outside-repo": _prove_unit_note_outside_repo,
     "learner.ability-observation.append.bad-app-confirmation":
@@ -4578,8 +4537,8 @@ def test_control_twin_template_keeps_called_operations():
     """A twin site counts for handlers that call the twin (R-A9-1)."""
     declared = _declared_sites()
     # _shared.py twins over their static callers.
-    assert ("stage.note.write",
-            "stage.note.write.unknown-stage") in declared
+    assert ("stage.attachment.add",
+            "stage.attachment.add.unknown-stage") in declared
     assert ("detour.resolve",
             "detour.resolve.unknown-unit") in declared
     # In-handler templates count for their own handler.

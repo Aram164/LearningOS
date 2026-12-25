@@ -31,12 +31,13 @@ los: INVALID_REQUEST: canonical writes must use GatewayEnvelopeV2; direct CLI ap
 
 ## Record the reasoning to shelve
 
-Shelving reads selected stage notes and attachments, preserves uncertainty and
-wrong turns, proposes durable notes/Garden items and diffs, and waits for
-explicit selected-item approval. After application, validate and regenerate.
+Shelving reads selected unit and legacy stage notes and attachments, preserves
+uncertainty and wrong turns, proposes durable notes/Garden items and diffs, and
+waits for explicit selected-item approval. After application, validate and
+regenerate.
 
 ```scrut {output_stream: stderr}
-$ $H/los-seal --capability stage.note.write --payload '{"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "Log: the derivation finally clicked."}' --key shelve-note-001 --request-id request-shelve-note-001 --guards auto --out "$TMPDIR/shelve-note.json"
+$ $H/los-seal --capability unit.note.append --payload '{"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "Log: the derivation finally clicked."}' --key shelve-note-001 --request-id request-shelve-note-001 --guards auto --out "$TMPDIR/shelve-note.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
 seal_envelope: guards auto: unit-demo-l01=3
 ```
@@ -44,9 +45,9 @@ seal_envelope: guards auto: unit-demo-l01=3
 ## Submit the envelope
 
 ```scrut {interpolated: true}
-$ los capability stage.note.write --payload-file "$TMPDIR/shelve-note.json"
+$ los capability unit.note.append --payload-file "$TMPDIR/shelve-note.json"
 > los_snapshot_status=$?; eval "$(los_fixture_values)"; (exit "$los_snapshot_status")
-{"schema_version":2,"request_id":"request-shelve-note-001","idempotency_key":"shelve-note-001","capability":"stage.note.write","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","stage_id":"stage-demo","working_note":"curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md","transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
+{"schema_version":2,"request_id":"request-shelve-note-001","idempotency_key":"shelve-note-001","capability":"unit.note.append","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","result":{"ok":true,"unit_id":"unit-demo-l01","working_note":"curriculum/modules/module-demo/units/unit-demo-l01/notes.md","recorded_at":"2026-10-01T09:00:00+02:00","stage_ids":["stage-demo"],"attachments":[],"transaction_id":"transaction-20261001-090000-001","receipt_path":"operations/transactions/transaction-20261001-090000-001.yaml","artifact_revisions":{"unit-demo-l01":4},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_2","replayed":false},"error":null}
 ```
 
 ## Stage the explicit proposal items outside the repo
@@ -81,10 +82,10 @@ $ los capability review.prepare --payload-file "$TMPDIR/shelve-prepare.json"
 {"schema_version":2,"request_id":"request-shelve-prepare-001","idempotency_key":"shelve-prepare-001","capability":"review.prepare","ok":true,"replayed":false,"transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","result":{"ok":true,"unit_id":"unit-demo-l01","proposal_path":"curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","state":"proposed","transaction_id":"transaction-20261001-090000-002","receipt_path":"operations/transactions/transaction-20261001-090000-002.yaml","artifact_revisions":{"study-map-demo-l01":1,"unit-demo-l01":5},"snapshot_after":"$LOS_FIXTURE_SNAPSHOT_3","replayed":false},"error":null}
 ```
 
-## The proposal packet names the stage note
+## The proposal packet names the unit note
 
 ```scrut
-$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md --sha256 ee4fb744c4e5891f1207f883447c8695e234326585986d403483ef8436ca1559
+$ $H/los-assert-file curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md --sha256 8597023a5d4b8a32544c853004fc3e426d148a8634398c9afa39726a552bf167
 ```
 
 ## The bare apply refuses without approval
@@ -147,14 +148,14 @@ published generated/manifest.json (atomic contract snapshot)
 
 ```scrut
 $ los session-end
-{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","knowledge/notes/mathematics/note-shelved-derivation.md","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml","operations/transactions/transaction-20261001-090000-002.yaml","operations/transactions/transaction-20261001-090000-003.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"," M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","?? knowledge/notes/mathematics/note-shelved-derivation.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml","?? operations/transactions/transaction-20261001-090000-002.yaml","?? operations/transactions/transaction-20261001-090000-003.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
+{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","knowledge/notes/mathematics/note-shelved-derivation.md","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml","operations/transactions/transaction-20261001-090000-002.yaml","operations/transactions/transaction-20261001-090000-003.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/notes.md","?? curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","?? knowledge/notes/mathematics/note-shelved-derivation.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml","?? operations/transactions/transaction-20261001-090000-002.yaml","?? operations/transactions/transaction-20261001-090000-003.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":false}
 ```
 
 ## Close the ownership window without committing
 
 ```scrut
 $ los session-end --close
-{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","knowledge/notes/mathematics/note-shelved-derivation.md","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml","operations/transactions/transaction-20261001-090000-002.yaml","operations/transactions/transaction-20261001-090000-003.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/stages/stage-demo/notes.md"," M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","?? knowledge/notes/mathematics/note-shelved-derivation.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml","?? operations/transactions/transaction-20261001-090000-002.yaml","?? operations/transactions/transaction-20261001-090000-003.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":true}
+{"ok":true,"touched":["curriculum/modules/module-demo/units/unit-demo-l01/notes.md","curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml","curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml","knowledge/notes/mathematics/note-shelved-derivation.md","operations/transactions/idempotency.yaml","operations/transactions/revisions.yaml","operations/transactions/transaction-20261001-090000-001.yaml","operations/transactions/transaction-20261001-090000-002.yaml","operations/transactions/transaction-20261001-090000-003.yaml"],"owned_changes":[" M curriculum/modules/module-demo/units/unit-demo-l01/study-map.yaml"," M curriculum/modules/module-demo/units/unit-demo-l01/unit.yaml"," M operations/transactions/revisions.yaml","?? curriculum/modules/module-demo/units/unit-demo-l01/notes.md","?? curriculum/modules/module-demo/units/unit-demo-l01/shelving-proposal.md","?? knowledge/notes/mathematics/note-shelved-derivation.md","?? operations/transactions/idempotency.yaml","?? operations/transactions/transaction-20261001-090000-001.yaml","?? operations/transactions/transaction-20261001-090000-002.yaml","?? operations/transactions/transaction-20261001-090000-003.yaml"],"unrelated_changes":["?? operations/diagnostics/traces.jsonl"],"committed":false,"pushed":false,"validation":"0 error(s), 12 warning(s) — OK; warning list: generated/reports/validation-report.md","ownership_conflicts":[],"session_id":"channel:operator","client":null,"stale_paths":[],"stale_hours":24,"other_sessions":{},"session_closed":true}
 ```
 
 ## The session ledger is gone

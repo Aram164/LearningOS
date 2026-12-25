@@ -79,12 +79,6 @@ checks:
     count: 3
     since: approved
     approved_by: 'Aram 2026-10-10: you take open desicions'
-  - signature: 'tools/learning_os/app/handlers/materials.py::_explanation_snippets::method::
-
-      '
-    count: 3
-    since: approved
-    approved_by: 'Aram 2026-10-10: you take open desicions'
   - signature: 'tools/learning_os/store/contracts/task_scope.py::task_reading::method::
 
       '

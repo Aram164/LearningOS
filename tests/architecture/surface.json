@@ -366,14 +366,6 @@
      "curriculum/modules/**/units/**"
     ]
    },
-   "stage.note.write": {
-    "admission": null,
-    "cli_command": "stage-note",
-    "handler": "stage_note",
-    "writes": [
-     "curriculum/modules/**/units/**/stages/**"
-    ]
-   },
    "stage.progress.update": {
     "admission": "direct-user-gesture",
     "cli_command": "stage-progress",
@@ -9782,109 +9774,6 @@
     "type": null
    }
   ],
-  "stage-note": [
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "stage_id",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [],
-    "required": true,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "unit_id",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [],
-    "required": true,
-    "type": null
-   },
-   {
-    "action": "append",
-    "choices": null,
-    "default_repr": "[]",
-    "dest": "expected_revision",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-revision"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "expected_snapshot",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--expected-snapshot"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "help",
-    "choices": null,
-    "default_repr": "'==SUPPRESS=='",
-    "dest": "help",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--help",
-     "-h"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "json",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--json"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store_true",
-    "choices": null,
-    "default_repr": "False",
-    "dest": "replace",
-    "metavar": null,
-    "nargs": 0,
-    "option_strings": [
-     "--replace"
-    ],
-    "required": false,
-    "type": null
-   },
-   {
-    "action": "store",
-    "choices": null,
-    "default_repr": "None",
-    "dest": "text",
-    "metavar": null,
-    "nargs": null,
-    "option_strings": [
-     "--text"
-    ],
-    "required": false,
-    "type": null
-   }
-  ],
   "stage-progress": [
    {
     "action": "store",
@@ -11944,7 +11833,6 @@
   "source.record.revise.schema.json": "7132ed2287f0289eaa7d5ad956e60db1ac255f08460fa4cd42477a3ee330877b",
   "source.topics.revise.schema.json": "8af1c34cb61f1a4a9bc8fd9a328f888808caafa7ef219c7daa63cb60ed362850",
   "stage.attachment.add.schema.json": "28246abedd3841ddc70899cc1742e698f95a5318a9cbbf39245f4b218eec3419",
-  "stage.note.write.schema.json": "83f18cb5fb35af4a4674021a33f343d013b0252f00deaad8874415ae9beeb0fc",
   "stage.progress.update.schema.json": "50f7d840666f6c5db501fe23c239bf7ce20d7883e0b9d2888bbb44b954c61c2f",
   "status.read.schema.json": "3583d0fb76db5a39f2c7818a9844eb5b8ac1471ad409788db38fb4e6590d3ff2",
   "study.kept.schema.json": "35b209ea49783265e606240114d9226689b368627bc64a30308100a1a6505fb8",

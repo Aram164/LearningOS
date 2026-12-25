@@ -1133,10 +1133,6 @@ POINTER_SITE_CASE: dict[tuple[str, str], tuple[str, str]] = {
         ("stage.attachment.add.unknown-stage", "unknown-stage"),
     ("stage.attachment.add", "/properties/unit_id"):
         ("stage.attachment.add.unknown-unit", "unknown-unit"),
-    ("stage.note.write", "/properties/stage_id"):
-        ("stage.note.write.unknown-stage", "unknown-stage"),
-    ("stage.note.write", "/properties/unit_id"):
-        ("stage.note.write.unknown-unit", "unknown-unit"),
     ("unit.note.append", "/properties/stage_id/items"):
         ("unit.note.append.unknown-stage", "unknown-stage-id"),
     ("unit.note.append", "/properties/unit_id"):
@@ -1294,8 +1290,6 @@ MESSAGE_FORM: dict[tuple[str, str], tuple[str, str]] = {
         ("prefixed", "stage"),
     ("stage.attachment.add", "/properties/unit_id"):
         ("prefixed", "unit"),
-    ("stage.note.write", "/properties/stage_id"): ("prefixed", "stage"),
-    ("stage.note.write", "/properties/unit_id"): ("prefixed", "unit"),
     ("unit.note.append", "/properties/unit_id"): ("prefixed", "unit"),
     ("unit.note.append", "/properties/stage_id/items"):
         ("legacy-lines",
@@ -1776,10 +1770,10 @@ def test_message_form_wrong_form_fails(tmp_path):
         f"A5 route.patch route as template still rebuilds "
         f"{recorded!r} — {FIX}")
     rebuilt, recorded = _mutant_rebuild(
-        tmp_path, "stage.note.write", "/properties/stage_id",
+        tmp_path, "stage.attachment.add", "/properties/stage_id",
         ("legacy-verbatim", "stage not found: {miss}"))
     assert rebuilt != recorded, (
-        f"A5 stage.note.write stage as legacy-verbatim still rebuilds "
+        f"A5 stage.attachment.add stage as legacy-verbatim still rebuilds "
         f"{recorded!r} — {FIX}")
 
 

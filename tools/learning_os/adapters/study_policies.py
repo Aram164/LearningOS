@@ -77,7 +77,6 @@ SESSION_COMMANDS: frozenset[str] = frozenset({
 STUDY_WRITE_CAPABILITIES: frozenset[str] = frozenset({
     "capture.create",
     "inbox.resolve",
-    "stage.note.write",
     "stage.progress.update",
     "stage.attachment.add",
     "unit.note.append",

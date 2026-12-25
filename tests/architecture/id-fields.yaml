@@ -454,14 +454,6 @@ fields:
   pointer: /properties/unit_id
   kind: unit
   lookup: true
-- operation: stage.note.write
-  pointer: /properties/stage_id
-  kind: stage
-  lookup: true
-- operation: stage.note.write
-  pointer: /properties/unit_id
-  kind: unit
-  lookup: true
 - operation: stage.progress.update
   pointer: /properties/stage_id
   kind: stage

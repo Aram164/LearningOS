@@ -335,7 +335,7 @@ def test_allowlist_counts_and_sets_match_plan_d() -> None:
         | ALLOWED_STUDY_COMMANDS
         | frozenset({"capability", *ALLOWED_PREFLIGHT_COMMANDS})
     )
-    assert len(ALLOWED_CAPABILITIES) == 15
+    assert len(ALLOWED_CAPABILITIES) == 14
 
 
 def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
@@ -346,20 +346,20 @@ def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
     broker = StudyBroker(core, SESSION, scratch_dir=scratch, runner=runner)
 
     bad_envelopes: list[dict[str, object]] = [
-        {"capability": "stage.note.write", "channel": "ui", "approval": {"kind": "operator-approval"}, "payload": {}},
-        {"capability": "stage.note.write", "channel": "system-task", "approval": {"kind": "operator-approval"}, "payload": {}},
-        {"capability": "stage.note.write", "approval": {"kind": "operator-approval"}, "payload": {}},
-        {"capability": "stage.note.write", "channel": "", "approval": {"kind": "operator-approval"}, "payload": {}},
-        {"capability": "stage.note.write", "channel": "operator", "approval": {"kind": "direct-user-gesture"}, "payload": {}},
-        {"capability": "stage.note.write", "channel": "operator", "approval": {"kind": "approved-delivery"}, "payload": {}},
-        {"capability": "stage.note.write", "channel": "operator", "payload": {}},
+        {"capability": "unit.note.append", "channel": "ui", "approval": {"kind": "operator-approval"}, "payload": {}},
+        {"capability": "unit.note.append", "channel": "system-task", "approval": {"kind": "operator-approval"}, "payload": {}},
+        {"capability": "unit.note.append", "approval": {"kind": "operator-approval"}, "payload": {}},
+        {"capability": "unit.note.append", "channel": "", "approval": {"kind": "operator-approval"}, "payload": {}},
+        {"capability": "unit.note.append", "channel": "operator", "approval": {"kind": "direct-user-gesture"}, "payload": {}},
+        {"capability": "unit.note.append", "channel": "operator", "approval": {"kind": "approved-delivery"}, "payload": {}},
+        {"capability": "unit.note.append", "channel": "operator", "payload": {}},
     ]
     for idx, env_obj in enumerate(bad_envelopes):
         env_path = scratch / f"bad-origin-{idx}.json"
         env_path.write_text(json.dumps(env_obj), encoding="utf-8")
         res = broker.handle_request({
             "tool": "los",
-            "argv": ["capability", "stage.note.write", "--payload-file", str(env_path)],
+            "argv": ["capability", "unit.note.append", "--payload-file", str(env_path)],
             "cwd": str(core),
         })
         assert res.exit_code == 2, env_obj
@@ -374,8 +374,8 @@ def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
         res = broker.handle_request({
             "tool": "seal_envelope",
             "argv": [
-                "--capability", "stage.note.write",
-                "--payload", json.dumps({"unit_id": "u", "stage_id": "s", "text": "x"}),
+                "--capability", "unit.note.append",
+                "--payload", json.dumps({"unit_id": "u", "stage_id": ["s"], "text": "x"}),
                 "--key", "k1",
                 *seal_flags,
             ],
@@ -388,7 +388,7 @@ def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
     outside_env = tmp_path / "outside-env.json"
     outside_env.write_text(
         json.dumps({
-            "capability": "stage.note.write",
+            "capability": "unit.note.append",
             "channel": "operator",
             "approval": {"kind": "operator-approval"},
             "payload": {},
@@ -397,7 +397,7 @@ def test_study_broker_refuses_ui_and_non_operator_approval_across_both_paths(
     )
     res_outside_pf = broker.handle_request({
         "tool": "los",
-        "argv": ["capability", "stage.note.write", "--payload-file", str(outside_env)],
+        "argv": ["capability", "unit.note.append", "--payload-file", str(outside_env)],
         "stdin_text": outside_env.read_text(encoding="utf-8"),
         "cwd": str(core),
     })
@@ -480,8 +480,8 @@ def test_material_span_rewrite_session_pinning_and_adopt(tmp_path: Path) -> None
     denied_seal = broker.handle_request({
         "tool": "seal_envelope",
         "argv": [
-            "--capability", "stage.note.write",
-            "--payload", json.dumps({"unit_id": "u", "stage_id": "s", "text": "x"}),
+            "--capability", "unit.note.append",
+            "--payload", json.dumps({"unit_id": "u", "stage_id": ["s"], "text": "x"}),
             "--key", "k1",
             "--session-id", OTHER_SESSION,
         ],
@@ -866,13 +866,13 @@ def test_live_unix_socket_end_to_end_round_trip_and_fail_closed(
         # 5. seal_envelope --guards auto --check-out and --guards-from --submit round-trip.
         check_rec = scratch / "check-rec.json"
         env_out = scratch / "sealed-env.json"
-        note_payload = {"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "studied p.1"}
+        note_payload = {"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "studied p.1"}
         seal_check = subprocess.run(
             [
                 py,
                 seal_py,
                 "--capability",
-                "stage.note.write",
+                "unit.note.append",
                 "--payload",
                 json.dumps(note_payload),
                 "--key",
@@ -892,7 +892,7 @@ def test_live_unix_socket_end_to_end_round_trip_and_fail_closed(
         )
         assert seal_check.returncode == 0, seal_check.stderr
         assert check_rec.is_file() and json.loads(check_rec.read_text())["ok"] is True
-        assert env_out.is_file() and json.loads(env_out.read_text())["capability"] == "stage.note.write"
+        assert env_out.is_file() and json.loads(env_out.read_text())["capability"] == "unit.note.append"
 
         # 6. --guards-from --submit commits cleanly via broker.
         seal_submit = subprocess.run(
@@ -1614,7 +1614,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
         # 3. seal_envelope --check-out and --out reject symlinks, hardlinks, dangling symlinks,
         #    parent symlinks (existing-sub + nested), outside-scratch, and protected paths
         #    across CLI shim and direct socket RPC.
-        payload_json = json.dumps({"unit_id": "unit-demo-l01", "stage_id": "stage-demo", "text": "x"})
+        payload_json = json.dumps({"unit_id": "unit-demo-l01", "stage_id": ["stage-demo"], "text": "x"})
         bad_seal_targets = [
             (str(sym_to_outside), ("study mode blocks symlink",)),
             (str(sym_dir_to_outside / "leak.json"), ("study mode blocks symlink",)),
@@ -1636,7 +1636,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
                         py,
                         seal_py,
                         "--capability",
-                        "stage.note.write",
+                        "unit.note.append",
                         "--payload",
                         payload_json,
                         "--key",
@@ -1711,7 +1711,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
                             "tool": "seal_envelope",
                             "argv": [
                                 "--capability",
-                                "stage.note.write",
+                                "unit.note.append",
                                 "--payload",
                                 payload_json,
                                 "--key",
@@ -1743,7 +1743,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
                 py,
                 seal_py,
                 "--capability",
-                "stage.note.write",
+                "unit.note.append",
                 "--payload",
                 payload_json,
                 "--key",
@@ -1767,7 +1767,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
                 py,
                 seal_py,
                 "--capability",
-                "stage.note.write",
+                "unit.note.append",
                 "--payload",
                 payload_json,
                 "--key",
@@ -1784,7 +1784,7 @@ def test_privileged_output_paths_cannot_overwrite_or_escape_via_symlinks(
             timeout=60,
         )
         assert seal_out_ok.returncode == 0, seal_out_ok.stderr
-        assert json.loads(valid_env.read_text(encoding="utf-8"))["capability"] == "stage.note.write"
+        assert json.loads(valid_env.read_text(encoding="utf-8"))["capability"] == "unit.note.append"
 
         # Client-side local output helper refuses symlinks, hardlinks, parent symlinks, and outside-scratch targets.
         for bad_local, expected_errnos in (
@@ -1965,13 +1965,13 @@ def test_seal_payload_is_staged_not_expanded_into_argv(tmp_path: Path) -> None:
     big_text = "x" * 200_000
     payload_file = scratch / "payload.json"
     payload_file.write_text(
-        json.dumps({"unit_id": "u", "stage_id": "s", "text": big_text}),
+        json.dumps({"unit_id": "u", "stage_id": ["s"], "text": big_text}),
         encoding="utf-8",
     )
     res = broker.handle_request({
         "tool": "seal_envelope",
         "argv": [
-            "--capability", "stage.note.write",
+            "--capability", "unit.note.append",
             "--payload", f"@{payload_file}",
             "--key", "k-hardening-1", "--guards", "auto",
         ],

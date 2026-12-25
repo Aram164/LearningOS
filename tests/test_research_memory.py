@@ -1005,7 +1005,7 @@ def test_r1_w17_broker_research_profile_policy_and_ingress_validation(
         res = broker.handle_request({"tool": "los", "argv": blocked, "cwd": str(world)})
         assert res.exit_code == 2 and "not allowed" in res.stderr
 
-    seal_res = broker.handle_request({"tool": "seal_envelope", "argv": ["--capability", "stage.note.write"], "cwd": str(world)})
+    seal_res = broker.handle_request({"tool": "seal_envelope", "argv": ["--capability", "unit.note.append"], "cwd": str(world)})
     assert seal_res.exit_code == 2 and "not allowed" in seal_res.stderr
 
     hook_res = broker.handle_request({"tool": "hook", "event": "session-start", "cwd": str(world)})

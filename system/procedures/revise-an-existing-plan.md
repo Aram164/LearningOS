@@ -252,7 +252,7 @@ Reference: [plan-creation SOP](../PLAN-CREATION-SOP.md).
    preflight then reconciles rows against observed bytes and binds the set
    to the saved report (PLAN-CREATION-SOP.md Gate 1).
 
-   For work *inside* a stage — `stage-progress`, `stage-note`,
+   For work *inside* a stage — `stage-progress`, `unit-note`,
    `source-feedback`, `detour-create` — this section does not apply; that is
    not a plan revision.
 

@@ -35,7 +35,7 @@ FIX = "Generated parser drifted from the recorded CLI surface (PLAN D2)."
 # old corpus bytes and keep parity for every remaining verb and argument.
 RETIRED_PROJECT_COMMANDS = {"project-create", "project-update"}
 RETIRED_G11_COMMANDS = {"path-attach", "path-note", "path-progress", "project-list"}
-RETIRED_STEP6_COMMANDS = {"note-analysis-save", "material-context"}
+RETIRED_STEP6_COMMANDS = {"note-analysis-save", "material-context", "stage-note"}
 
 
 def _retired_choice_text(text: str) -> str:
@@ -295,7 +295,6 @@ BF_HELP_PAIRS: dict[str, set[str]] = {
                         "note", "expected_snapshot"},
     "stage-attach": {"unit_id", "stage_id", "label",
                      "expected_snapshot"},
-    "stage-note": {"unit_id", "stage_id", "text", "expected_snapshot"},
     "unit-note": {"unit_id", "title", "text", "expected_snapshot"},
     "unit-source-selection": {"unit_id", "source_id", "locator",
                               "action", "purpose", "expected_snapshot"},
@@ -371,7 +370,6 @@ _BF_HELP_OPERATIONS: dict[str, str] = {
     "note-revise": "note.revise",
     "source-feedback": "source.feedback.record",
     "stage-attach": "stage.attachment.add",
-    "stage-note": "stage.note.write",
     "unit-note": "unit.note.append",
     "unit-source-selection": "unit.source-selection.set",
     "ability-candidate-append": "ability.candidate.append",
@@ -729,7 +727,7 @@ def test_bf_help_normalization_touches_only_the_listed_pairs():
     assert sorted(changed) == sorted(
         (sub, dest) for sub, dests in BF_HELP_PAIRS.items()
         for dest in dests), changed
-    assert len(changed) == 12 + 83 + 122 - 3 - 9 - 2 - 3, changed  # minus 9 G11 + 5 Step 6.1 retired pairs
+    assert len(changed) == 12 + 83 + 122 - 3 - 9 - 2 - 3 - 4, changed  # minus 9 G11 + 9 Step 6.1 retired pairs
     # Control: a baseline whose listed help is already a real string —
     # not the placeholder's None — must fail normalization.
     poisoned = copy.deepcopy(baseline)
