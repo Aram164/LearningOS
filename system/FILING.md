@@ -178,7 +178,7 @@ Then **two second readings in all**, one after M2 and one after the other course
 3. If it does not pass, that sort is read again for these courses, and a new sample is drawn.
 
 **When Aram orders a curating session,** three replies show where to look. None of them is a list for him, and none runs by itself:
-- `tools/link_coverage.py --partners`: topics that stand on the same pages of his books and have no connection (`tools/link_coverage.py --root CORE COURSE --partners` limits suggestions to a course); connected, vetoed and retracted pairs are left out and counted; suggestions are never stored.
+- `tools/link_coverage.py --partners`: the 100 best pairs of topics without a connection, judged by three signs: shared book pages (counts three times), shared words in names and meaning, neighbouring lectures; about four of five are worth a connection (`tools/link_coverage.py --root CORE COURSE --partners` limits suggestions to a course); connected, vetoed and retracted pairs are left out and counted; suggestions are never stored.
 - `tools/link_coverage.py --questions`: topics he asked about without a page in the answer, and answers about a topic that nobody recognised in his question, so a name may be missing. Topics and numbers only, never his words, and it goes into no file.
 - `study-kept` (from step 3): what agents kept. Two explanations of one topic that show the same: propose to take back the weaker one.
 

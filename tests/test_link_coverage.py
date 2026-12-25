@@ -22,13 +22,12 @@ def test_partner_pairs_exclude_connected_rejected_and_withdrawn_with_sparse_book
         "eta": {("sha-eta", 4)},
         "theta": {("sha-eta", 4)},
     }
-    names = {topic: [topic] for topic in pages}
     excluded = {
         frozenset(("alpha", "beta")),      # connected active
         frozenset(("gamma", "delta")),     # rejected / vetoed
         frozenset(("epsilon", "zeta")),    # withdrawn / retracted
     }
-    kept, suppressed, alone = link_coverage.partner_pairs(names, pages, excluded)
+    kept, suppressed, alone = link_coverage.partner_pairs(pages, excluded)
     kept_pairs = {frozenset((a, b)) for a, b, _books, _score in kept}
     assert suppressed == 3
     assert kept_pairs == {frozenset(("eta", "theta"))}
@@ -137,3 +136,28 @@ def test_questions_print_topics_and_numbers_and_never_his_words(
     )
     assert mixed.returncode == 2
     assert "--questions stands alone" in mixed.stderr
+
+
+def test_partner_pairs_join_pages_words_and_lectures() -> None:
+    """Pages count most; words and neighbouring lectures find partners no book page shows."""
+    pages = {
+        "gradient": {("book", 1), ("book", 2)}, "slope": {("book", 1), ("book", 2)},
+        "entropy": {("book", 9)}, "surprise": set(), "heap": set(), "queue": set(),
+        "island": set(),
+    }
+    texts = {
+        "gradient": "direction of steepest ascent", "entropy": "average information of an outcome",
+        "surprise": "information one outcome carries", "island": "nothing shared here",
+    }
+    lectures = [{1: {"heap"}, 2: {"queue"}, 9: {"gradient"}}]
+    kept, _left_out, alone = link_coverage.partner_pairs(
+        pages, set(), texts=texts, lectures=lectures,
+    )
+    assert [(a, b, books) for a, b, books, _score in kept] == [
+        ("gradient", "slope", 1), ("entropy", "surprise", 0), ("heap", "queue", 0),
+    ]
+    assert alone == set(pages)
+    course, _left_out, _alone = link_coverage.partner_pairs(
+        pages, set(), texts=texts, lectures=lectures, course_topics={"queue"},
+    )
+    assert [(a, b) for a, b, _books, _score in course] == [("heap", "queue")]

@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import argparse
 import collections
+import itertools
 import math
 import random
 import re
 import sqlite3
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -230,9 +231,6 @@ def sample_sheet(repo: Repo, surroundings: Surroundings, course_token: str, seed
     return "\n".join(out)
 
 
-TWO_MEANINGS = {"MLE", "conditioning", "ANN", "Vokabular", "frühes Stoppen", "Power function", "mean value", "CDF"}
-
-
 def _partner_names(repo: Repo) -> dict[str, list[str]]:
     from learning_os.domain.topic_names import strong
     out: dict[str, list[str]] = {}
@@ -240,10 +238,7 @@ def _partner_names(repo: Repo) -> dict[str, list[str]]:
         if concept.get("deprecated"):
             continue
         key = str(cid).removeprefix("concept-")
-        out[key] = [
-            name for name, guarded in strong(concept).items()
-            if not guarded and name not in TWO_MEANINGS
-        ]
+        out[key] = [name for name, guarded in strong(concept).items() if not guarded]
     return out
 
 
@@ -291,52 +286,141 @@ def _pages_of(db_path: Path, all_names: dict[str, list[str]]) -> dict[str, set[t
         db.close()
 
 
+Pair = frozenset[str]
+#: How much each sign counts, and how many suggestions are worth reading. Measured by hiding
+#: each stored connection once and by judging the first suggestions blind.
+SHARED_PAGES, SHARED_WORDS, SAME_LECTURES = 3, 1, 1
+SHOWN_PAIRS = 100
+
+
+def _shared_pages(pages: Mapping[str, set[tuple[str, int]]]) -> dict[Pair, float]:
+    out: dict[Pair, float] = {}
+    for a, b in itertools.combinations(sorted(pages), 2):
+        common = pages[a] & pages[b]
+        if common:
+            books = len({sha for sha, _page in common})
+            out[frozenset((a, b))] = (
+                len(common) / math.sqrt(len(pages[a]) * len(pages[b])) * math.log2(1 + books)
+            )
+    return out
+
+
+def _shared_words(texts: Mapping[str, str]) -> dict[Pair, float]:
+    """Words that names and descriptions of two topics have in common; a rare word counts more."""
+    from learning_os.derive.retention import STOPWORDS
+    counts = {
+        topic: collections.Counter(
+            word for word in re.findall(r"[^\W\d_]{3,}", text.casefold()) if word not in STOPWORDS
+        )
+        for topic, text in texts.items()
+    }
+    holders: dict[str, list[str]] = {}
+    for topic in sorted(counts):
+        for word in counts[topic]:
+            holders.setdefault(word, []).append(topic)
+    weight = {
+        (topic, word): (1 + math.log(count)) * math.log(1 + len(texts) / len(holders[word]))
+        for topic, words in counts.items() for word, count in words.items()
+    }
+    length = {
+        topic: math.sqrt(sum(weight[topic, word] ** 2 for word in sorted(words)))
+        for topic, words in counts.items()
+    }
+    out: dict[Pair, float] = {}
+    for word in sorted(holders):
+        for a, b in itertools.combinations(holders[word], 2):
+            pair = frozenset((a, b))
+            out[pair] = out.get(pair, 0.0) + weight[a, word] * weight[b, word] / (length[a] * length[b])
+    return out
+
+
+def _same_lectures(lectures: Iterable[Mapping[int, set[str]]]) -> dict[Pair, float]:
+    """Topics of one lecture, or of lectures one or two apart, for each course."""
+    out: dict[Pair, float] = {}
+    for course in lectures:
+        for order, here in course.items():
+            for step, value in ((0, 1.0), (1, 0.5), (2, 0.25)):
+                there = course.get(order + step, set())
+                for pair in {frozenset((a, b)) for a in here for b in there if a != b}:
+                    out[pair] = out.get(pair, 0.0) + value / math.log2(2 + len(here) + len(there))
+    return out
+
+
+def _places(sign: Mapping[Pair, float]) -> dict[Pair, float]:
+    """How high two topics stand in each other's list: 1/10 for the first place, then less."""
+    lists: dict[str, list[tuple[float, str]]] = {}
+    for pair, value in sign.items():
+        a, b = sorted(pair)
+        lists.setdefault(a, []).append((-value, b))
+        lists.setdefault(b, []).append((-value, a))
+    out: dict[Pair, float] = {}
+    for a, row in lists.items():
+        for place, (_value, b) in enumerate(sorted(row)):
+            pair = frozenset((a, b))
+            out[pair] = out.get(pair, 0.0) + 1 / (10 + place)
+    return out
+
+
 def partner_pairs(
-    names: dict[str, list[str]],
     pages: dict[str, set[tuple[str, int]]],
-    excluded_pairs: set[frozenset[str]],
+    excluded_pairs: set[Pair],
     *,
+    texts: Mapping[str, str] | None = None,
+    lectures: Iterable[Mapping[int, set[str]]] = (),
     course_topics: set[str] | None = None,
 ) -> tuple[list[tuple[str, str, int, float]], int, set[str]]:
-    """Pure ranking and exclusion over precomputed page sets.
+    """Pure ranking and exclusion over precomputed page sets, topic texts and lectures.
 
-    Returns (suggestions, suppressed_count, topics_without_any_connection).
+    Returns (suggestions, best first; how many were left out; topics without any connection).
     """
-    topics = sorted(pages)
-
-    def books(a: str, b: str) -> int:
-        return len({sha for sha, _ in pages[a] & pages[b]})
-
-    def score(a: str, b: str) -> float:
-        common = pages[a] & pages[b]
-        if not common:
-            return 0.0
-        n = books(a, b)
-        return len(common) / math.sqrt(len(pages[a]) * len(pages[b])) * math.log2(1 + n)
-    near = {
-        a: [c for s, c in sorted(((score(a, c), c) for c in topics if c != a), reverse=True) if s > 0]
-        for a in topics
-    }
-    connected_topics: set[str] = set()
-    for pair in excluded_pairs:
-        connected_topics.update(pair)
-    anchors = sorted(course_topics) if course_topics is not None else topics
-    candidates: dict[frozenset[str], tuple[str, str]] = {}
-    for a in anchors:
-        if a not in pages:
+    score: dict[Pair, float] = {}
+    for weight, sign in (
+        (SHARED_PAGES, _shared_pages(pages)),
+        (SHARED_WORDS, _shared_words({topic: (texts or {}).get(topic, "") for topic in pages})),
+        (SAME_LECTURES, _same_lectures(lectures)),
+    ):
+        for pair, value in _places(sign).items():
+            score[pair] = score.get(pair, 0.0) + weight * value
+    ranked: list[tuple[float, str, str]] = []
+    for pair, value in score.items():
+        if pair <= pages.keys() and (course_topics is None or pair & course_topics):
+            a, b = sorted(pair)
+            ranked.append((-value, a, b))
+    best: list[tuple[str, str, int, float]] = []
+    suppressed = 0
+    for minus, a, b in sorted(ranked):
+        if len(best) == SHOWN_PAIRS:
+            break
+        if frozenset((a, b)) in excluded_pairs:
+            suppressed += 1
             continue
-        for c in near.get(a, [])[:3]:
-            pair = frozenset((a, c))
-            if pair in candidates:
-                continue
-            if books(a, c) < 1:
-                continue
-            candidates[pair] = (a, c)
-    suppressed = [pair for pair in candidates if pair in excluded_pairs]
-    kept = [(a, c, books(a, c), score(a, c)) for pair, (a, c) in candidates.items() if pair not in excluded_pairs]
-    kept.sort(key=lambda row: (-row[3], row[0], row[1]))
-    alone = {t for t in topics if t not in connected_topics}
-    return kept, len(suppressed), alone
+        best.append((a, b, len({sha for sha, _page in pages[a] & pages[b]}), -minus))
+    return best, suppressed, set(pages) - {topic for pair in excluded_pairs for topic in pair}
+
+
+def _topic_texts(repo: Repo) -> dict[str, str]:
+    from learning_os.domain.topic_names import names as topic_names
+    out: dict[str, str] = {}
+    for cid, concept in repo.concepts.items():
+        label, second, others = topic_names(concept)
+        out[str(cid).removeprefix("concept-")] = " ".join(
+            [label, second or "", *others, str(concept.get("description") or "")]
+        )
+    return out
+
+
+def _lecture_topics(repo: Repo) -> list[dict[int, set[str]]]:
+    courses: dict[str, dict[int, set[str]]] = {}
+    for unit in repo.units.values():
+        found = {
+            str(cid).removeprefix("concept-")
+            for node in ((unit.data.get("knowledge_map") or {}).get("nodes") or [])
+            for cid in node.get("concept_ids") or []
+        }
+        if found:
+            course = courses.setdefault(str(unit.data.get("module_id")), {})
+            course.setdefault(int(unit.data.get("order") or 0), set()).update(found)
+    return list(courses.values())
 
 
 def partners_report(repo: Repo, root: Path, course_token: str | None) -> str:
@@ -358,13 +442,14 @@ def partners_report(repo: Repo, root: Path, course_token: str | None) -> str:
         if a and b:
             excluded_pairs.add(frozenset((a, b)))
     kept, suppressed, alone = partner_pairs(
-        names, pages, excluded_pairs, course_topics=course_topics,
+        pages, excluded_pairs, texts=_topic_texts(repo), lectures=_lecture_topics(repo),
+        course_topics=course_topics,
     )
     lines = [
         f"{len(excluded_pairs)} stored relation pair(s) are connected, rejected or withdrawn; "
         f"{suppressed} partner suggestion(s) left out.",
         f"{len(alone)} topics without any connection: {', '.join(sorted(alone))}",
-        f"{len(kept)} pairs to look at (° touches a topic without connection; number of books):",
+        f"{len(kept)} pairs to look at, best first (° touches a topic without connection; number of books):",
     ]
     for a, c, n_books, _score in kept:
         mark = "" if a not in alone and c not in alone else " °"
