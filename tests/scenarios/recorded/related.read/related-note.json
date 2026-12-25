@@ -7,7 +7,7 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "",
-  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"related-records\",\"id\":\"note-demo\",\"items\":[{\"id\":\"concept-expected-value\",\"type\":\"concept\",\"title\":\"Expected value\",\"path\":\"knowledge/concepts.yaml\",\"via\":[\"concepts\",\"inverse:concept_to_notes\"]},{\"id\":\"source-demo-book\",\"type\":\"source\",\"title\":\"Demo Book\",\"path\":\"sources/sources.yaml\",\"via\":[\"inverse:source_to_notes\",\"sources\"]},{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"via\":[\"inverse:workspace_to_notes\"]},{\"id\":\"workspace-second\",\"type\":\"workspace\",\"title\":\"Second workspace\",\"path\":\"work/active/workspace-second/CONTEXT.md\",\"via\":[\"inverse:workspace_to_notes\"]}],\"total\":4,\"offset\":0,\"next_offset\":null}\n",
+  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"related-records\",\"id\":\"note-demo\",\"items\":[{\"id\":\"concept-expected-value\",\"type\":\"concept\",\"title\":\"Expected value\",\"path\":\"knowledge/concepts.yaml\",\"via\":[\"concepts\",\"inverse:concept_to_notes\"]},{\"id\":\"source-demo-book\",\"type\":\"source\",\"title\":\"Demo Book\",\"path\":\"sources/sources.yaml\",\"via\":[\"inverse:source_to_notes\",\"sources\"]},{\"id\":\"workspace-demo\",\"type\":\"workspace\",\"title\":\"Demo workspace\",\"path\":\"work/active/workspace-demo/CONTEXT.md\",\"via\":[\"inverse:workspace_to_notes\"]},{\"id\":\"workspace-second\",\"type\":\"workspace\",\"title\":\"Second workspace\",\"path\":\"work/active/workspace-second/CONTEXT.md\",\"via\":[\"inverse:workspace_to_notes\"]}],\"total\":4,\"offset\":0,\"next_offset\":null,\"retention\":{\"about\":\"note-demo\",\"lane_limits\":{\"compare\":2,\"bridge\":2,\"evidence\":1},\"compare\":[{\"id\":\"note-demo-analysis\",\"type\":\"note\",\"title\":\"Expected value — analysis of Demo Book §1\",\"shows\":\"\",\"needs\":\"\",\"leaves_out\":\"\",\"authorship\":null,\"role\":\"reference\",\"concepts\":[\"concept-expected-value\"],\"section\":\"Expected value — analysis of Demo Book §1\",\"excerpt\":\"The derivation weights every outcome by its probability.\",\"lane\":\"compare\",\"reason\":\"same topic: Expected value; shares terms: analysis, book, demo, expected; same source source-demo-book/book.pdf pages 1\",\"via\":[\"topic:concept-expected-value\",\"term:analysis\",\"term:book\",\"term:demo\",\"term:expected\",\"material\"],\"material\":{\"material\":\"source-demo-book/book.pdf\",\"recorded_source_digest\":\"61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6\",\"inspected_range\":{\"start\":1,\"end\":1}}}],\"bridge\":[],\"evidence\":[],\"searched\":{\"notes\":1,\"topics\":1,\"neighbours\":1},\"empty_reason\":null}}\n",
   "stdout_json": {
     "contract": "related-records",
     "id": "note-demo",
@@ -53,6 +53,57 @@
     ],
     "next_offset": null,
     "offset": 0,
+    "retention": {
+      "about": "note-demo",
+      "bridge": [],
+      "compare": [
+        {
+          "authorship": null,
+          "concepts": [
+            "concept-expected-value"
+          ],
+          "excerpt": "The derivation weights every outcome by its probability.",
+          "id": "note-demo-analysis",
+          "lane": "compare",
+          "leaves_out": "",
+          "material": {
+            "inspected_range": {
+              "end": 1,
+              "start": 1
+            },
+            "material": "source-demo-book/book.pdf",
+            "recorded_source_digest": "61b4d4e33f928a4f6801ae74b3e940e0cfac1285aa4a958d46ce0ae142b49ed6"
+          },
+          "needs": "",
+          "reason": "same topic: Expected value; shares terms: analysis, book, demo, expected; same source source-demo-book/book.pdf pages 1",
+          "role": "reference",
+          "section": "Expected value — analysis of Demo Book §1",
+          "shows": "",
+          "title": "Expected value — analysis of Demo Book §1",
+          "type": "note",
+          "via": [
+            "topic:concept-expected-value",
+            "term:analysis",
+            "term:book",
+            "term:demo",
+            "term:expected",
+            "material"
+          ]
+        }
+      ],
+      "empty_reason": null,
+      "evidence": [],
+      "lane_limits": {
+        "bridge": 2,
+        "compare": 2,
+        "evidence": 1
+      },
+      "searched": {
+        "neighbours": 1,
+        "notes": 1,
+        "topics": 1
+      }
+    },
     "schema_version": 1,
     "snapshot_id": "<FIXTURE_SNAPSHOT>",
     "total": 4

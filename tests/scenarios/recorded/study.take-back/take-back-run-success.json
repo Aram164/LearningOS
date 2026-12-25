@@ -51,7 +51,8 @@
                 "declared_writes": [
                   "knowledge/notes/**",
                   "knowledge/concept-relations.yaml",
-                  "knowledge/concept-relations/**"
+                  "knowledge/concept-relations/**",
+                  "../reading-memory/study/exercises/**"
                 ]
               }
             ]
@@ -124,7 +125,7 @@
       },
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"study.save\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-1a2b3c4d\",\"created_ids\":[\"note-expected-value-why-expectation-sums\"],\"updated_ids\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\",\"type\":\"explanation\",\"concepts\":[\"concept-expected-value\",\"concept-variance\"],\"path\":\"knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md\"}],\"connections\":[],\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"note-expected-value-why-expectation-sums\":1,\"study-request:KEY2\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY1\",\"idempotency_key\":\"KEY2\",\"capability\":\"study.save\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"snapshot_after\":\"SNAP1\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-1a2b3c4d\",\"created_ids\":[\"note-expected-value-why-expectation-sums\"],\"updated_ids\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\",\"type\":\"explanation\",\"concepts\":[\"concept-expected-value\",\"concept-variance\"],\"path\":\"knowledge/notes/cross-domain/note-expected-value-why-expectation-sums.md\"}],\"private_exercises\":[],\"private_only\":false,\"connections\":[],\"transaction_id\":\"TX1\",\"receipt_path\":\"operations/transactions/TX1.yaml\",\"artifact_revisions\":{\"note-expected-value-why-expectation-sums\":1,\"study-request:KEY2\":1},\"snapshot_after\":\"SNAP1\",\"replayed\":false},\"error\":null}\n",
       "stdout_json": {
         "capability": "study.save",
         "error": null,
@@ -155,6 +156,8 @@
             }
           ],
           "ok": true,
+          "private_exercises": [],
+          "private_only": false,
           "receipt_path": "operations/transactions/TX1.yaml",
           "replayed": false,
           "run_id": "run-20261001-1a2b3c4d",
@@ -248,7 +251,8 @@
                 "declared_writes": [
                   "knowledge/notes/**",
                   "knowledge/concept-relations.yaml",
-                  "knowledge/concept-relations/**"
+                  "knowledge/concept-relations/**",
+                  "../reading-memory/study/exercises/**"
                 ]
               }
             ]
@@ -272,6 +276,7 @@
                 }
               ]
             },
+            "study_action": "take-back",
             "updated_ids": [
               "note-expected-value-why-expectation-sums"
             ]
@@ -324,7 +329,7 @@
       },
       "session_ledger_changed": null,
       "stderr": "",
-      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY3\",\"idempotency_key\":\"KEY4\",\"capability\":\"study.take-back\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"snapshot_after\":\"SNAP2\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-2b3c4d5e\",\"action\":\"take-back\",\"changed_ids\":[\"note-expected-value-why-expectation-sums\"],\"stays\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\"}],\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"artifact_revisions\":{\"study-request:KEY4\":1},\"snapshot_after\":\"SNAP2\",\"replayed\":false},\"error\":null}\n",
+      "stdout": "{\"schema_version\":2,\"request_id\":\"KEY3\",\"idempotency_key\":\"KEY4\",\"capability\":\"study.take-back\",\"ok\":true,\"replayed\":false,\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"snapshot_after\":\"SNAP2\",\"result\":{\"ok\":true,\"run_id\":\"run-20261001-2b3c4d5e\",\"action\":\"take-back\",\"changed_ids\":[\"note-expected-value-why-expectation-sums\"],\"stays\":[],\"notes\":[{\"id\":\"note-expected-value-why-expectation-sums\",\"title\":\"Why expectation sums\"}],\"private_only\":false,\"transaction_id\":\"TX2\",\"receipt_path\":\"operations/transactions/TX2.yaml\",\"artifact_revisions\":{\"study-request:KEY4\":1},\"snapshot_after\":\"SNAP2\",\"replayed\":false},\"error\":null}\n",
       "stdout_json": {
         "capability": "study.take-back",
         "error": null,
@@ -348,6 +353,7 @@
             }
           ],
           "ok": true,
+          "private_only": false,
           "receipt_path": "operations/transactions/TX2.yaml",
           "replayed": false,
           "run_id": "run-20261001-2b3c4d5e",
