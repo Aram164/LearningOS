@@ -36,6 +36,34 @@ historical page gains no authority by being useful to a developer.
 | Run development and release gates | `Makefile`, `tests/architecture/`, [changing contracts](developer/changing-contracts.md) | focused pytest file or `make test-group G=<area>`, `make commit-check` locally; upstream GitHub Actions `validate` (`.github/workflows/validate.yml`), `UI CI` (`../obsidian-ui/.github/workflows/ui-ci.yml`) and exact-SHA `release-pair` (`.github/workflows/release-pair.yml`) close the change |
 | Plan an architecture or contract change | `system/ARCHITECTURE.md`, the owning ADR in `system/adr/`, and `system/contracts/`. An open point in `system/CRITIQUE-POINTS.md` is acted on only on Aram's word. | a plan reviewed against the workspace `AGENTS.md` at the `semestercontext/` root, plus an ADR when a binding contract changes |
 
+## What a good change looks like
+
+1. Run the closest existing command first and write down what came back. Extend it;
+   build something new only when that shows why extending cannot work.
+2. One door for each job. [OPERATIONS.md](OPERATIONS.md) lists them all. An old one closes
+   when every caller has moved, never because it is rarely used.
+3. One fact, one place: `system/developer/facts.yaml` says which file owns which kind of
+   fact and which operation may write it. A change is made where the fact lives and a
+   program spreads it. A new kind of fact or a new operation gets its row in the same
+   commit. A new stored field only when no existing one can hold the fact.
+4. An ordinary change stays ordinary: one operation, one stored file, at most 30 seconds,
+   nothing left to repair by hand.
+5. What matters is enforced by the program, not asked of the agent. An error costs Aram a
+   sentence, never his answer.
+6. Nothing asks him to sort, check or confirm lists. What he sees is short and plain,
+   without internal words.
+7. His messages, his question log, his "understood" marks, reading memory and other
+   people's texts stay private. His notes, his own exercises and kept explanations are public.
+8. A chat's start text stays under 5,200 bytes. The rest goes into a reply.
+
+A wish that comes later passes the same list, and before it one question: which moment of
+his studying gets better? If none does, it is not built. The yes-or-no test is written
+before the code.
+
+Work in steps with one purpose each: its own tests, one commit in Core and, if needed, one
+in the app. `.venv/bin/python -B tools/system_map.py --after` reads the open change and
+names what usually follows it and is still missing.
+
 ## Local resource management (mandatory)
 
 A diagnostic on 29 November 2026 captured ~3.39 million filesystem events —
@@ -101,6 +129,23 @@ optimisation.
    including Stratum, as part of LearningOS resource management. Resource
    efficiency never overrides correctness, reproducibility, evidence
    preservation, repository integrity or the execution plan.
+
+## Landing
+
+The live folders hold more than GitHub knows: his clicks and notes, and what agents kept.
+
+1. That goes first. Look at `git status --porcelain` and
+   `git rev-list --count origin/main..HEAD` in both live folders, commit the files a receipt
+   names, push them, and rebase the change on top. Ask him about anything else that is open;
+   never stash it or throw it away.
+2. Upload the branch of both repositories after his yes. `validate`, `UI CI` and
+   `release-pair` must be green on exactly these commits.
+3. Move `main` and the live folders forward only with a fast-forward (`--ff-only`). Never
+   `git reset --hard` or `git checkout -B` there: it takes saved notes away without a word.
+4. A stored form that has been used is never taken away. If something is wrong, switch the
+   function off and repair forward.
+5. Before stored data is changed on a large scale, there is a copy outside this Mac that is
+   at most 14 days old.
 
 ## Before calling a change complete
 

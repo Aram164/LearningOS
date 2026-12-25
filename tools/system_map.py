@@ -34,6 +34,7 @@ HEADINGS = ("Purpose", "Owned paths", "Entry points", "Depends on and used by",
 BLOCK = re.compile(r"<!-- system-map:begin name=([\w-]+) -->\n(.*?)"
                    r"<!-- system-map:end -->", re.S)
 FACTS_RELATIVE = "system/developer/facts.yaml"
+OPERATIONS_RELATIVE = "system/OPERATIONS.md"
 STORED_PREFIXES = ("knowledge/", "sources/", "curriculum/", "work/", "projects/", "records/")
 WIDE_LIMIT = 8
 
@@ -403,6 +404,27 @@ def facts_check(root: Path) -> list[str]:
     return errors
 
 
+def operations_page_check(root: Path) -> list[str]:
+    """Every operation stands once under "Open" on the page of all operations, and no other."""
+    catalog_path = root / "system/contracts/capabilities.yaml"
+    if not catalog_path.is_file():
+        return []
+    page = root / OPERATIONS_RELATIVE
+    if not page.is_file():
+        return [f"{OPERATIONS_RELATIVE}: missing page of all operations"]
+    catalog = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
+    real = {name for part in ("queries", "private_queries", "commands", "internal_commands", "private_commands")
+            for name in (catalog.get(part) or {})}
+    rows = [line for line in sections(page.read_text(encoding="utf-8")).get("Open", "").splitlines()
+            if line.startswith("| ")]
+    named = [name for row in rows for name in re.findall(r"`([^`]+)`", row)]
+    return [
+        *(f"{OPERATIONS_RELATIVE}: {name} is not on the page" for name in sorted(real - set(named))),
+        *(f"{OPERATIONS_RELATIVE}: {name} is on the page, but no operation" for name in sorted(set(named) - real)),
+        *(f"{OPERATIONS_RELATIVE}: {name} stands there twice" for name in sorted(set(named)) if named.count(name) > 1),
+    ]
+
+
 def facts_summary(root: Path) -> str | None:
     """One-line count for a clean fact-table check, matching the table program."""
     table = _facts_table(root)
@@ -659,6 +681,7 @@ def check(root: Path, *, write: bool = False) -> list[str]:
                     and not (root / relative).exists():
                 errors.append(f"{path.name}: missing named path {relative}")
     errors.extend(facts_check(root))
+    errors.extend(operations_page_check(root))
     return errors
 
 

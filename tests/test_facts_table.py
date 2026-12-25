@@ -75,6 +75,7 @@ drags:
     writes:
     - knowledge/widgets.yaml
 """)
+    put("system/OPERATIONS.md", "## Open\n\n| Where | Operations |\n|---|---|\n| app | `widget.change` |\n")
     put("operations/transactions/transaction-0001.yaml", """capability: widget.change
 writes:
 - path: knowledge/widgets.yaml
@@ -279,3 +280,18 @@ def test_open_capability_change_reminds_of_the_schema_and_recordings(tmp_path):
     assert "usually also, not touched yet: system/schema/capabilities/*, tests/scenarios/recorded/**" in proc.stdout
     assert "make it with: tools/generate_capability_schemas.py" in proc.stdout
     assert "prove it with: tests/test_capability_catalog.py tests/test_scenarios_effects.py" in proc.stdout
+
+
+def test_every_operation_stands_once_on_the_page(tmp_path):
+    """A door nobody listed, a door that is gone and a door listed twice stop the check."""
+    (tmp_path / "system/contracts").mkdir(parents=True)
+    (tmp_path / "system/contracts/capabilities.yaml").write_text(
+        "queries: {note.search: {}}\ncommands: {note.create: {}, note.revise: {}}\n", encoding="utf-8")
+    page = tmp_path / "system/OPERATIONS.md"
+    assert sm.operations_page_check(tmp_path) == ["system/OPERATIONS.md: missing page of all operations"]
+    page.write_text("## Open\n\n| Where | Operations |\n|---|---|\n| chat | `note.search`, `note.create` |\n"
+                    "| app | `note.create`, `note.old` |\n\n## Closed\n\n| `note.gone` | `note.create` |\n",
+                    encoding="utf-8")
+    assert [line.split(": ")[1] for line in sm.operations_page_check(tmp_path)] == [
+        "note.revise is not on the page", "note.old is on the page, but no operation",
+        "note.create stands there twice"]

@@ -234,6 +234,17 @@ documents:
     summary: >-
       Developer architecture documentation for C4.
 
+  - path: system/OPERATIONS.md
+    audience: both
+    applies_to: []
+    class: reference
+    status: current
+    authority: informative
+    owner: system-map
+    summary: >-
+      Every operation once: where it is named, who uses it, for which job, and
+      which old doors are closed.
+
   - path: system/developer/CODEMAP.md
     audience: developer
     applies_to: []
