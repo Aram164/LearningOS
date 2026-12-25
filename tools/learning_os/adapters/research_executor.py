@@ -14,6 +14,7 @@ property the reasoning model must not have to reconstruct.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import math
 import os
@@ -55,6 +56,10 @@ DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_MAX_STDOUT = 256 * 1024
 DEFAULT_MAX_STDERR = 32 * 1024
 
+#: A page picture is 50 to 150 KB as a data URI, a photographed page more.
+MAX_PICTURE_STDOUT = 512 * 1024
+PICTURE_PREFIX = "data:image/jpeg;base64,"
+
 MATERIAL_SPAN_COMPACT_SCHEMA = "material-span-compact.schema.json"
 MATERIAL_SPAN_SCHEMA = "material-span.schema.json"
 
@@ -62,7 +67,7 @@ _DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PLACE_HANDLE_RE = re.compile(r"([0-9a-f]{12}):(\d+)(?:-(\d+))?")
 _PLACE_ROUTE_RE = re.compile(r"^route-[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ALLOWED_FIELDS = frozenset(
-    {"place", "material", "unit", "route", "pages", "file_sha256", "compact"}
+    {"place", "material", "unit", "route", "pages", "file_sha256", "compact", "picture"}
 )
 _ENV_EXACT = frozenset({
     "PATH", "HOME", "LANG", "LANGUAGE", "TMPDIR", "USER", "LOGNAME", "SHELL", "TERM", "TZ",
@@ -132,6 +137,7 @@ class MaterialSpanRequest:
     pages: str | None = None
     file_sha256: str | None = None
     compact: bool = True
+    picture: bool = False
 
     def as_dict(self) -> dict[str, object]:
         out: dict[str, object] = {
@@ -144,6 +150,8 @@ class MaterialSpanRequest:
         }
         if self.place is not None:
             out["place"] = self.place
+        if self.picture:
+            out["picture"] = True
         return out
 
 
@@ -185,8 +193,12 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
     compact = known.get("compact", True)
     if not isinstance(compact, bool):
         raise RequestRefused("compact", "not_a_boolean")
+    picture = known.get("picture", False)
+    if not isinstance(picture, bool):
+        raise RequestRefused("picture", "not_a_boolean")
     if digest is not None and _DIGEST_RE.fullmatch(digest) is None:
         raise RequestRefused("file_sha256", "invalid_digest")
+    one_page = False
     if place is not None:
         if material is not None or unit is not None or route is not None:
             raise RequestRefused("place", "conflicting_form")
@@ -197,6 +209,7 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
             a, b = int(handle_m.group(2)), int(handle_m.group(3) or handle_m.group(2))
             if not 1 <= a <= b:
                 raise RequestRefused("place", "invalid_format")
+            one_page = a == b
         elif _PLACE_ROUTE_RE.fullmatch(place) is None:
             raise RequestRefused("place", "invalid_format")
     elif material is not None:
@@ -210,6 +223,8 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
             raise RequestRefused("unit", "required")
         if route is None:
             raise RequestRefused("route", "required")
+    if picture and not one_page:
+        raise RequestRefused("picture", "needs_one_page")
     return MaterialSpanRequest(
         place=place,
         material=material,
@@ -218,6 +233,7 @@ def parse_material_span_request(payload: object) -> MaterialSpanRequest:
         pages=pages,
         file_sha256=digest,
         compact=compact,
+        picture=picture,
     )
 
 
@@ -250,7 +266,9 @@ def material_span_argv(
             argv.extend(("--pages", request.pages))
     if request.file_sha256 is not None:
         argv.extend(("--file-sha256", request.file_sha256))
-    if request.compact:
+    if request.picture:
+        argv.extend(("--picture", "--text"))
+    elif request.compact:
         argv.append("--compact")
     return argv
 
@@ -646,6 +664,14 @@ class ResearchExecutor:
         raw: bytes,
         request: MaterialSpanRequest,
     ) -> tuple[dict[str, object] | None, FailureKind | None, str | None]:
+        if request.picture:
+            # The reply is the picture and nothing else; it delivers no page text.
+            data = raw.decode("ascii", "replace").strip().removeprefix(PICTURE_PREFIX)
+            try:
+                drawn = base64.b64decode(data, validate=True).startswith(b"\xff\xd8")
+            except ValueError:
+                drawn = False
+            return ({"picture": data}, None, None) if drawn else (None, FailureKind.MALFORMED_RESULT, "picture")
         try:
             parsed = loads_strict(raw)
         except StrictJSONError:
@@ -736,7 +762,7 @@ class ResearchExecutor:
                         proc,
                         None,
                         timeout_s=max(0.0, deadline - time.monotonic()),
-                        max_stdout=self.limits.max_stdout,
+                        max_stdout=max(self.limits.max_stdout, MAX_PICTURE_STDOUT if request.picture else 0),
                         max_stderr=self.limits.max_stderr,
                     )
                 except subprocess.TimeoutExpired:

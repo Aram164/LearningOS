@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -309,7 +311,7 @@ def test_protocol_lists_only_material_span_and_runs_real_capability(
         assert schema["type"] == "object"
         assert schema["additionalProperties"] is False
         assert set(schema["properties"]) == {
-            "material", "unit", "route", "pages", "file_sha256", "place", "compact",
+            "material", "unit", "route", "pages", "file_sha256", "place", "compact", "picture",
         }
 
         input_stream.send({
@@ -1653,3 +1655,64 @@ def test_place_argument_schema_argv_and_conflicting_forms():
     ):
         with pytest.raises(RequestRefused):
             parse_material_span_request(bad)
+
+
+@pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="needs pdftoppm")
+def test_a_page_picture_is_one_image_item(mini_repo: Path) -> None:
+    """Codex sees the page itself, never 170 KB of letters; anything but one page is refused."""
+    _setup_demo_material(mini_repo)
+    handle = "0123456789ab"
+
+    class ByPath(ResearchExecutor):
+        """The small world has no page index, so the handle is opened by its path."""
+
+        def build_argv(self, request: MaterialSpanRequest) -> list[str]:
+            argv = super().build_argv(request)
+            at = argv.index(str(request.place))
+            page = str(request.place).split(":")[1]
+            return [*argv[:at], "--material", "demo/lecture-01.pdf", "--pages", f"pdf p. {page}", *argv[at + 1:]]
+
+    executor = ByPath(
+        mini_repo, core_root=REPO_ROOT, python=Path(sys.executable),
+        limits=ExecutionLimits(timeout_s=30.0, max_stdout=1024), budget=ExecutionBudget(5),
+    )
+    input_stream, output, thread = _start_server(executor, response_format=RESPONSE_FORMAT_EVIDENCE_V1)
+    asked = {
+        "one": {"place": f"{handle}:1", "picture": True},
+        "two pages": {"place": f"{handle}:1-2", "picture": True},
+        "a route": {"place": _demo_route(mini_repo), "picture": True},
+        "no such page": {"place": f"{handle}:9", "picture": True},
+        "not a boolean": {"place": f"{handle}:1", "picture": "yes"},
+    }
+    try:
+        for name, arguments in asked.items():
+            input_stream.send({"jsonrpc": "2.0", "id": name, "method": "tools/call",
+                               "params": {"name": "material_span", "arguments": arguments}})
+        answers = {name: output.wait_for_id(name, timeout=40.0) for name in asked}
+        assert not [answer["error"] for answer in answers.values() if "error" in answer]
+        answers = {name: answer["result"] for name, answer in answers.items()}
+    finally:
+        _stop_server(input_stream, thread)
+    drawn = answers.pop("one")
+    assert drawn["isError"] is False, drawn
+    assert [item["type"] for item in drawn["content"]] == ["image"]
+    assert drawn["content"][0]["mimeType"] == "image/jpeg"
+    assert base64.b64decode(drawn["content"][0]["data"]).startswith(b"\xff\xd8")
+    said = {name: json.loads(answer["content"][0]["text"]) for name, answer in answers.items()}
+    assert all(answer["isError"] for answer in answers.values())
+    assert said["two pages"]["reason"] == said["a route"]["reason"] == "picture:needs_one_page"
+    assert said["not a boolean"]["reason"] == "picture:not_a_boolean"
+    assert said["no such page"]["failure"] == "exit_nonzero"
+
+
+def test_every_reason_the_page_tool_can_give_fits_the_reply_schema() -> None:
+    """A reason missing there reached Codex as "internal error": seen for page handles."""
+    from learning_os.adapters.research_tool_server import _EVIDENCE_REASONS
+    from learning_os.store.contracts.json_schema import validate_contract
+
+    for failure, reasons in _EVIDENCE_REASONS.items():
+        state = "cancelled" if failure.value == "cancelled" else "failed"
+        for reason in sorted(reasons):
+            validate_contract(REPO_ROOT, "research-evidence-v1.schema.json", {
+                "format": "evidence-v1", "state": state, "failure": failure.value, "reason": reason,
+            })

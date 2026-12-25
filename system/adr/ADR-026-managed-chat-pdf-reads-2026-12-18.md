@@ -71,6 +71,10 @@ a materials-relative PDF path in `material` with explicit `pages` (for example
 `file_sha256` pins one file. `compact` defaults to true. There is no shell,
 layout, session or write parameter. The server starts a direct, read-only
 `material-span --extract` child without the chat shell marker.
+With `picture` and one `FILE:PAGE` in `place` (2026-12-25) the answer is that page as
+one MCP image item. It delivers no text, so it proves no quote. The box stays closed:
+no program starts, macOS draws the page inside Python
+([page_drawing.py](../../tools/learning_os/store/materials/page_drawing.py)).
 The study broker retains its own rewriting and reading memory.
 
 For `--response-format evidence-v1`, decode the JSON in MCP `content[0].text`

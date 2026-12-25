@@ -640,6 +640,42 @@ def test_confined_probe_denies_reads_writes_network_shell_and_descendants(
     assert not list(mini_repo.rglob("__pycache__"))
 
 
+@pytest.mark.skipif(not DARWIN_SEATBELT, reason="needs macOS Seatbelt")
+def test_a_page_is_drawn_where_no_program_may_start(mini_repo: Path, tmp_path: Path) -> None:
+    """Poppler is refused in the page tool's box; the Mac's own library draws the page there."""
+    pdf = mini_repo / "two-pages.pdf"
+    write_minimal_pdf(pdf, ["First page", "Second page"])
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    probe = mini_repo / "_draw.py"
+    probe.write_text(
+        "import json, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "from learning_os.store.materials.evidence_verify import pdf_page_picture\n"
+        "try:\n"
+        "    started = subprocess.run(['pdftoppm', '-v'], capture_output=True).returncode\n"
+        "except OSError:\n"
+        "    started = 'refused'\n"
+        "content = Path(sys.argv[2]).read_bytes()\n"
+        "drawn = [pdf_page_picture(content, page, 300) or b'' for page in (1, 2, 3)]\n"
+        "print(json.dumps([started, [one[:2].hex() for one in drawn], drawn[0] != drawn[1]]))\n",
+        encoding="utf-8",
+    )
+    profile = build_research_sandbox_profile(
+        core_root=REPO_ROOT, data_root=mini_repo, scratch_dir=scratch,
+        python=Path(sys.executable), runtime_read_roots=_runtime_read_roots(),
+    )
+    done = subprocess.run(
+        [str(SANDBOX_EXEC), "-p", profile, sys.executable, "-I", "-B", str(probe),
+         str(REPO_ROOT / "tools"), str(pdf)],
+        capture_output=True, text=True, timeout=60, cwd=str(REPO_ROOT),
+        env=confined_server_env(scratch_dir=scratch, data_root=mini_repo),
+    )
+    assert done.returncode == 0, done.stderr[-1000:]
+    assert json.loads(done.stdout) == ["refused", ["ffd8", "ffd8", ""], True]
+
+
 def test_launcher_response_format_parser_parity(tmp_path: Path) -> None:
     assert RESPONSE_FORMATS == SERVER_RESPONSE_FORMATS == ("legacy", "evidence-v1")
     parser = build_parser()

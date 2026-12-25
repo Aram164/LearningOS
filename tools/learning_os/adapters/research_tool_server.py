@@ -67,7 +67,8 @@ TOOL_DESCRIPTION = (
     "no shell command to write. Returns JSON: state completed with result "
     "(material-span-compact-v1 unless compact=false), or state failed/cancelled "
     "with failure, reason and bounded diagnostics. Supply place, material + pages, "
-    "or unit + route."
+    "or unit + route. With picture=true and one FILE:PAGE the answer is the page itself "
+    "as an image."
 )
 
 EVIDENCE_V1_TOOL_DESCRIPTION = (
@@ -78,7 +79,8 @@ EVIDENCE_V1_TOOL_DESCRIPTION = (
     "\"evidence-v1\": state completed carries exactly format, state and result "
     "(material-span-compact-v1 unless compact=false); state failed or cancelled "
     "carries exactly format, state, failure and reason (a bounded machine reason "
-    "string or null). Supply place, material + pages, or unit + route."
+    "string or null). Supply place, material + pages, or unit + route. With picture=true "
+    "and one FILE:PAGE the answer is the page itself as an image instead."
 )
 
 TOOL_DESCRIPTIONS = {
@@ -131,6 +133,15 @@ TOOL_INPUT_SCHEMA: dict[str, object] = {
             "default": True,
             "description": "Return the compact evidence-reading projection (default true).",
         },
+        "picture": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "True where a reply says `material-span FILE:PAGE --picture`: the page as an image, "
+                "for a scan, a figure or a formula its text lost. Needs place = FILE:PAGE. It "
+                "delivers no text, so quote only what a text read shows."
+            ),
+        },
     },
     "additionalProperties": False,
 }
@@ -169,6 +180,7 @@ _EVIDENCE_REASONS: dict[FailureKind, frozenset[str]] = {
         "pages:required_with_material", "pages:conflicting_form",
         "place:conflicting_form", "place:invalid_format",
         "unit:required", "route:required",
+        "picture:not_a_boolean", "picture:needs_one_page",
     }) | frozenset(
         f"{field}:{reason}"
         for field in ("place", "material", "pages", "unit", "route", "file_sha256")
@@ -176,7 +188,7 @@ _EVIDENCE_REASONS: dict[FailureKind, frozenset[str]] = {
     ),
     FailureKind.SPAWN_FAILED: frozenset({"oserror"}),
     FailureKind.OUTPUT_LIMIT: frozenset({"stdout", "stderr"}),
-    FailureKind.MALFORMED_RESULT: frozenset({"json", "not_an_object"}),
+    FailureKind.MALFORMED_RESULT: frozenset({"json", "not_an_object", "picture"}),
     FailureKind.CONTRACT_MISMATCH: frozenset({
         "material-span.schema.json", "material-span-compact.schema.json",
     }),
@@ -380,6 +392,13 @@ class ResearchToolServer:
                 if self._shutdown.is_set():
                     cancel_event.set()
                 outcome = self.executor.execute(arguments, cancel_event=cancel_event)
+                picture = (outcome.result or {}).get("picture")
+                if picture is not None:
+                    self._send(_jsonrpc_result(request_id, {
+                        "content": [{"type": "image", "mimeType": "image/jpeg", "data": picture}],
+                        "isError": False,
+                    }))
+                    return
                 if self.response_format == RESPONSE_FORMAT_EVIDENCE_V1:
                     payload_dict, is_error = render_evidence_v1(outcome)
                     validate_contract(

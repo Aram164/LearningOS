@@ -40,14 +40,14 @@ queries:
     - the PDF-only material form (--material RELPATH --pages --extract) reads a regular PDF below the resolved materials root, including _unsorted/, with no unit or route; absolute paths, traversal, symlink components below the root and the reserved .flat directory refuse; the digest check and the extraction use the bytes of one opened file, under the same page and excerpt limits
     - the material form reports the routes whose resolved files are that exact file, and a null source id unless they name exactly one source
     - --file-sha256 refuses with exit 3 when the opened file's bytes no longer hash to the pinned digest; the route form pins only a single-file route
-    - --picture (FILE:PAGE, readable reply only) returns one page as a JPEG data URI and nothing else, drawn by pdftoppm from the same opened bytes, or refuses with picture-unavailable; it delivers no text, so nothing in it is a quotable page
+    - --picture (FILE:PAGE, readable reply only) returns one page as a JPEG data URI and nothing else, drawn by pdftoppm (by macOS itself where no program may start) from the same opened bytes, or refuses with picture-unavailable; it delivers no text, so nothing in it is a quotable page
     - --layout (material form only) adds a layout-preserving view of the same pages from the same opened bytes, or says it is unavailable; it never substitutes flattened text for it
     - --layout renders exactly the selected physical pages, one pdftotext call per contiguous run when it can be attributed; every run and single-page retry must return one form-feed-terminated rendering per requested page, and a timeout or unattributable retry makes the layout view unavailable
     - pages_delivered, pages_partially_delivered, pages_unreadable and excerpt_complete describe the flattened excerpt; full and partial deliveries are disjoint, and blank page chunks consume the excerpt budget
     - layout_pages_delivered, layout_pages_partially_delivered and layout_pages_unreadable describe layout_text under its own 6,000-character budget
     - both material and route extracts with an explicit or locator-derived PDF range report requested_pages, pages_outside_file and pages_unselected; next_action discloses pages beyond the file or the 20-page ceiling
     - --compact selects the material-span-compact-v1 evidence-reading projection (system/schema/material-span-compact.schema.json), keeping file identity, delivered text and extraction disclosures
-    - the opt-in macOS Codex chat material_span tool wraps this read in system/schema/research-evidence-v1.schema.json (ADR-026), with compact output by default and no study or write authority
+    - the opt-in macOS Codex chat material_span tool wraps this read in system/schema/research-evidence-v1.schema.json (ADR-026), with compact output by default, one page as an MCP image item with picture=true, and no study or write authority
   material.study-span:
     handler: material_study_span
     cli_command: material-study-span

@@ -28,6 +28,7 @@ from learning_os.domain.relations import normalize_quote
 from learning_os.domain.snapshot import Repo
 from learning_os.store.layout import PathBoundaryError, resolve_symlinks_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
+from learning_os.store.materials.page_drawing import page_jpeg
 from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
 from learning_os.store.materials.resolution import (
     material_uri_authority,
@@ -420,7 +421,10 @@ PICTURE_SIDE = 1000
 
 
 def pdf_page_picture(content: bytes, page: int, side: int = PICTURE_SIDE) -> bytes | None:
-    """One physical page of pinned bytes as a JPEG; None when it cannot be drawn."""
+    """One physical page of pinned bytes as a JPEG; None when it cannot be drawn.
+
+    Where Poppler may not start, as in the Codex page tool, macOS draws it.
+    """
     try:
         proc = subprocess.run(
             ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(side),
@@ -430,7 +434,9 @@ def pdf_page_picture(content: bytes, page: int, side: int = PICTURE_SIDE) -> byt
             timeout=15,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
+        return page_jpeg(content, page, side)
+    except subprocess.TimeoutExpired:
         return None
     drawn = proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8")
     return proc.stdout if drawn else None
