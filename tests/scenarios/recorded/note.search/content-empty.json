@@ -7,8 +7,9 @@
   "revisions_changed": {},
   "session_ledger_changed": null,
   "stderr": "los: no note matches all 1 term; per-term note hits: zzz-no-such-term=0\n",
-  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"note-content-search\",\"items\":[],\"total\":0,\"next_offset\":null}\n",
+  "stdout": "{\"schema_version\":1,\"snapshot_id\":\"<FIXTURE_SNAPSHOT>\",\"contract\":\"note-content-search\",\"items\":[],\"total\":0,\"next_offset\":null,\"closest\":[]}\n",
   "stdout_json": {
+    "closest": [],
     "contract": "note-content-search",
     "items": [],
     "next_offset": null,
