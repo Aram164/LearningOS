@@ -37,6 +37,7 @@ ENTRYPOINTS = (
     "code_reachability.py",
     "codex_obsidian.py",
     "obsidian_chat_plugin.py",
+    "compare_states.py",
     "compare_world.py",
     "contract_bundle.py",
     "diagnostics_prune.py",

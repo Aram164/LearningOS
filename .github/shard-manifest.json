@@ -68,6 +68,7 @@
       "tests/test_session_compiler.py",
       "tests/test_session_counts.py",
       "tests/test_source_intake.py",
+      "tests/test_state_diff.py",
       "tests/test_structural_inspect.py",
       "tests/test_study_broker.py",
       "tests/test_study_candidates.py",

@@ -50,6 +50,12 @@
   reason: "Re-executes only this controller script through the repository virtual environment before Core imports."
   witness: external
 
+"tools/compare_states.py":
+  effect: tooling
+  destinations: ["<TMPDIR>/**"]
+  reason: "Extracts historical Git refs into an ephemeral TemporaryDirectory to compare two repository states read-only."
+  witness: external
+
 "tools/learning_os/adapters/agent_admission.py":
   effect: operational
   destinations: ["~/.config/learningos/**", "<TMPDIR>/**", "<DELEGATED_GATEWAY_LAUNCHER>"]

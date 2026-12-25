@@ -87,6 +87,8 @@ files = [
   "tools/learning_os/domain/topic_names.py",
   "tools/learning_os/domain/note_form.py",
   "tools/learning_os/domain/study_items.py",
+  "tools/learning_os/domain/state_diff.py",
+  "tools/compare_states.py",
   "tools/learning_os/app/claim_admission.py",
   "tools/learning_os/app/handlers/claims.py",
   "tools/learning_os/app/handlers/study.py",
