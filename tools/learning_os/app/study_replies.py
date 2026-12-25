@@ -7,9 +7,11 @@ access, no clock reads, and no input mutation, verified by ``app/render.py``.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from learning_os.domain.topic_names import ANGLES, cut, fold
 
@@ -399,8 +401,10 @@ def render_practice_topic(
         lines.append(f"No task found in the books and sheets that asks to {', '.join(missing)}.")
 
     next_span = format_command("material-span ROUTE-ID", ctx)
+    papers = format_command("practice-context ROUTE-ID", ctx)
     lines.append(
-        f"Next: a place `{next_span}`; a solution only when he asks: `note-read NOTE-ID`"
+        f"Next: a place `{next_span}`; what a collection of old exams asks, paper by paper: "
+        f"`{papers}`; a solution only when he asks: `note-read NOTE-ID`"
     )
     return "\n".join(lines)
 
@@ -448,8 +452,10 @@ def render_practice_lecture(
         lines.append(f"  +{len(pr_places) - 6} more")
 
     next_span = format_command("material-span ROUTE-ID", ctx)
+    papers = format_command("practice-context ROUTE-ID", ctx)
     lines.append(
-        f"Next: a place `{next_span}`; a solution only when he asks: `note-read NOTE-ID`"
+        f"Next: a place `{next_span}`; what a collection of old exams asks, paper by paper: "
+        f"`{papers}`; a solution only when he asks: `note-read NOTE-ID`"
     )
     return "\n".join(lines)
 
@@ -481,6 +487,26 @@ def render_practice_private(item: Mapping[str, object], context_view: Mapping[st
     return "\n".join(lines)
 
 
+def render_papers(view: Mapping[str, object], context_view: Mapping[str, object]) -> str:
+    """Render what each old paper of one collection asks (`practice-context ROUTE-ID --text`)."""
+    papers = _mapping_list(view.get("papers"))
+    listed = [cast(Sequence[tuple[int, str]], paper["tasks"]) for paper in papers]
+    room = TOPIC_BYTE_LIMIT - 700 - sum(len(str(paper["title"])) + 20 for paper in papers)
+    width = max(16, min(60, room // max(1, sum(map(len, listed))) - 6))
+    span = format_command(f"material-span {json.dumps(papers[0]['material'])}:1", context_view)
+    return "\n".join([
+        f"What {len(papers)} papers ask · {view['title']} · {view['id']}",
+        "Each task by its number and first words:",
+        *(f"  {cut(paper['title'], 40)} ({paper['pages']} pp.): "
+          + " · ".join(f"{number} {cut(words, width)}" for number, words in tasks)
+          for paper, tasks in zip(papers, listed, strict=True)),
+        "Say from how many papers you know something, and from which university and years. Papers of "
+        "another course only tell him something about topics his own lecture has: name those, and "
+        "name what his lecture has and these papers never ask.",
+        f"Next: a paper `{span}`",
+    ])
+
+
 def practice_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``practice.context`` for topic/lecture lists."""
     item = view.get("item")
@@ -490,6 +516,8 @@ def practice_text(view: dict[str, object]) -> str:
         return render_practice_private(item, view)
     if item.get("kind") == "practice_lecture":
         return render_practice_lecture(item, view)
+    if item.get("kind") == "papers":
+        return render_papers(item, view)
     return render_practice_topic(item, view)
 
 

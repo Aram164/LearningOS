@@ -42,7 +42,7 @@ from learning_os.store import observations
 from learning_os.store.contracts.gateway import current_gateway_request
 from learning_os.store.contracts.json_schema import validate_contract
 from learning_os.store.fingerprint import snapshot as _snapshot
-from learning_os.store.materials.page_tasks import ASKS, page_tasks
+from learning_os.store.materials.page_tasks import ASKS, page_tasks, paper_tasks
 from learning_os.store.practice import (
     ARTIFACT_ID,
     METHOD_FOR_STATUS,
@@ -220,6 +220,14 @@ def practice_context(ctx: OpContext, req: dict[str, object]) -> Result:
             surroundings, request["note_id"], open_unit=lecture_id,
             private_exercises=_private_exercises(root),
         )
+        place = surroundings.places.get(request["note_id"])
+        source_id = str(place.get("source_id")) if place else request["note_id"]
+        if refusal is not None and source_id in repo.sources:
+            papers = paper_tasks(root, repo, source_id)
+            if papers:
+                refusal, item_view = None, {
+                    "kind": "papers", "id": source_id, "papers": papers,
+                    "title": str(repo.sources[source_id].get("title") or source_id)}
         if _snapshot(root) != snapshot:
             raise StaleSnapshot(
                 "snapshot changed while reading practice context",

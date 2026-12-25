@@ -1290,6 +1290,34 @@ def test_a_topic_gets_the_tasks_of_books_and_sheets_by_what_they_ask_for(world: 
 
 
 @needs_pdftotext
+def test_an_exam_collection_says_what_each_paper_asks(world: Path) -> None:
+    """The papers of a mixed folder, by their own numbering, without points and solved copies."""
+    from learning_os.app.study_replies import practice_text
+    from learning_os.store.materials.page_tasks import paper_tasks
+
+    paper = ["Aufgabe 1 2 3 Erreicht", "Aufgabe 1: Fluss 1 + 7 = 8 Punkte in G.",
+             "Aufgabe 2: Sortieren 7 Punkte", "Aufgabe 3: Sprachen und Automaten"]
+    _lab_pdf(world, "exam-bank/Klausur-2021.pdf", paper)
+    _lab_pdf(world, "exam-bank/Klausur-2021-loesung.pdf", [*paper, "Solution 1: 4"])
+    _lab_pdf(world, "exam-bank/script.pdf", ["Aufgabe 1: a. Aufgabe 2: b. Aufgabe 3: c."])
+    _publish(world)
+    repo = load_repo(world)
+    repo.sources["source-exams"] = {"title": "Exams", "material": "material://exam-bank"}
+
+    papers = paper_tasks(world, repo, "source-exams")
+    assert [(row["title"], row["pages"]) for row in papers] == [("Klausur-2021", 4)]
+    assert [words.split()[0] for _, words in papers[0]["tasks"]] == [
+        "Fluss", "Sortieren", "Sprachen"]
+    reply = practice_text({"reply": True, "item": {
+        "kind": "papers", "id": "source-exams", "title": "Exams", "papers": papers}})
+    assert "Klausur-2021 (4 pp.): 1 Fluss in G." in reply
+    assert 'material-span "exam-bank/Klausur-2021.pdf":1' in reply
+
+    repo.sources["source-gone"] = {"title": "Gone", "material": "material://nowhere"}
+    assert paper_tasks(world, repo, "source-gone") == []
+
+
+@needs_pdftotext
 def test_source_scope_comes_from_the_registry_not_from_routes(world: Path) -> None:
     """A source's scope is its declared material, never its route bindings."""
     unscoped = execute_search(world, "Chebyshev", limit=10)
