@@ -368,6 +368,18 @@ _FORBIDDEN_EXTRA_READ_ROOTS = frozenset({
 })
 
 
+def chat_write_paths(root: Path) -> list[str]:
+    """What a look-up in the chat may write: ``generated/`` and the lock file.
+
+    A look-up rebuilds what is out of date. With both closed, looking up a topic failed as
+    soon as a note had just been edited, and looking up exercises always failed. Notes,
+    records, materials and the sealed approvals beside the lock stay closed.
+    """
+    resolved = root.resolve()
+    lock = resolved / ".git/learningos/operator.lock"
+    return [str(resolved / "generated"), *([str(lock)] if lock.is_file() else [])]
+
+
 def extra_read_paths(extra_read_roots: Sequence[Path], existing_roots: tuple[str, ...]) -> list[str]:
     """Validate and deduplicate additional Seatbelt read-only directories."""
     seen = set(existing_roots)
@@ -443,7 +455,10 @@ def codex_argv(
     mre_scratch: Path | None = None,
     open_lecture: str | None = None,
 ) -> list[str]:
-    """Build read-only Codex exec / exec resume argv with disabled deputy features."""
+    """Build Codex exec / exec resume argv with disabled deputy features.
+
+    Everything is read-only except ``chat_write_paths``.
+    """
     resolved = load_codex_config(root) if config is None else config
     web_mode = "live" if web else "disabled"
     roots = (":minimal", str(root.resolve()), str((root.parent / "materials").resolve()),
@@ -452,6 +467,7 @@ def codex_argv(
     denied = ("/private/tmp", "/private/var/tmp")
     entries = (
         [(path, "read") for path in (*roots, *extra_paths)]
+        + [(path, "write") for path in chat_write_paths(root)]
         + [(path, "none") for path in denied]
     )
     reads = ", ".join(

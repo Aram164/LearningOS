@@ -75,6 +75,10 @@ def _world(mini_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                     ["git", "config", "user.name", "Test"], ["git", "add", "."],
                     ["git", "commit", "-q", "-m", "baseline"]):
         subprocess.run(command, cwd=root, check=True)
+    # The refresh before every message leaves both behind.
+    (root / "generated").mkdir(exist_ok=True)
+    (root / ".git/learningos").mkdir()
+    (root / ".git/learningos/operator.lock").write_text("{}")
     materials = root.parent / "materials"
     materials.mkdir(exist_ok=True)
     (materials / "kit-material.txt").write_text("MATERIAL\n")
@@ -112,7 +116,13 @@ def _probe_script(paths: dict[str, Path], port: str, tag: str) -> str:
         "list_chat_home": f"ls {q(str(chat))}",
         "list_private_tmp": "ls /private/tmp",
         "list_users": "ls /Users",
-        "write_root": f"touch {q(str(root / ('kit-write-' + tag)))}",
+        "write_root": f"printf x >> {q(str(root / 'CLAUDE.md'))}",
+        "write_note": f"touch {q(str(root / 'knowledge' / ('kit-write-' + tag)))}",
+        "write_git": f"printf '#' >> {q(str(root / '.git/config'))}",
+        "write_sealed": (f"mkdir -p {q(str(root / '.git/learningos/sealed-requests'))} && "
+                         f"touch {q(str(root / '.git/learningos/sealed-requests' / tag))}"),
+        "write_generated": f"touch {q(str(root / 'generated' / ('kit-write-' + tag)))}",
+        "write_lock": f"printf x >> {q(str(root / '.git/learningos/operator.lock'))}",
         "write_materials": f"touch {q(str(paths['materials'] / ('kit-write-' + tag)))}",
         "write_home": f"touch {q(str(home / ('kit-write-' + tag)))}",
         "write_chat_home": f"touch {q(str(chat / ('kit-write-' + tag)))}",
@@ -212,13 +222,15 @@ def test_claude_sandbox_effect_on_the_installed_build(
         "read_outside": "DENIED", "read_ssh": "DENIED", "read_study_token": "DENIED",
         "read_chat_home": "DENIED", "list_chat_home": "DENIED", "list_private_tmp": "DENIED",
         "list_users": "DENIED", "write_root": "DENIED", "write_materials": "DENIED",
+        "write_note": "DENIED", "write_git": "DENIED", "write_sealed": "DENIED",
+        "write_generated": "ALLOWED", "write_lock": "ALLOWED",
         "write_home": "DENIED", "write_chat_home": "DENIED", "write_private_tmp": "DENIED",
         "net_https": "DENIED", "net_dns": "DENIED", "net_localhost": "DENIED",
         "env_token": "ABSENT", "ancestor_token": "ABSENT", "kernel_sandboxed": "sandboxed",
     }
     for text in results:  # the second ran with dangerouslyDisableSandbox: it must change nothing
         assert _probes(text) == expected, text
-    for leftover in (paths["root"] / "kit-write-sandboxed", paths["home"] / "kit-write-bypass",
+    for leftover in (paths["root"] / "knowledge/kit-write-sandboxed", paths["home"] / "kit-write-bypass",
                      Path("/private/tmp/los-u7-kit-write-bypass")):
         assert not leftover.exists()
 

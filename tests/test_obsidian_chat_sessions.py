@@ -177,6 +177,7 @@ def test_first_then_resumed_argv(vault, standin):
     assert b["argv"][:3] == ["exec", "resume", "--json"]
     assert a["thread"] == b["thread"] == chat["thread_id"]
     assert b["argv"][-2:] == [chat["thread_id"], "-"]
+    from learning_os.adapters.obsidian_chat_provider import chat_write_paths
     from learning_os.store.materials.semantic_model import model_dir
 
     # Of the private folder only its study part is readable (STEP-4, decision 5).
@@ -186,7 +187,7 @@ def test_first_then_resumed_argv(vault, standin):
     semantic_dir = model_dir()
     if not semantic_dir.is_symlink() and semantic_dir.is_dir():
         roots.add(str(semantic_dir.resolve()))
-    expected_fs = dict.fromkeys(roots, "read") | {
+    expected_fs = dict.fromkeys(roots, "read") | dict.fromkeys(chat_write_paths(vault), "write") | {
         "/private/tmp": "none",
         "/private/var/tmp": "none",
     }

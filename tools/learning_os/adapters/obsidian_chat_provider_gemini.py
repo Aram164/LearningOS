@@ -10,7 +10,8 @@ under LearningOS's own deny-default macOS Seatbelt profile:
 
 - reads: allowed only for Core repository, ``../materials``, the turn's research-view leaf,
   the semantic model directory, system runtime roots, and the worker's scratch directory;
-- writes: allowed only for the worker's scratch directory and ``/dev/null``;
+- writes: allowed only for the worker's scratch directory, ``/dev/null`` and what a look-up
+  refreshes (``chat_write_paths``: ``generated/`` and the lock file);
 - network: ``(deny network*)`` (no TCP, UDP/DNS, or UNIX socket egress);
 - credentials: stripped via ``env -i`` and excluded from Seatbelt read roots (both the
   dedicated Gemini chat home and the real user home are outside allowed read roots).
@@ -57,6 +58,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfigError,
     TurnRecorder,
     UsageScope,
+    chat_write_paths,
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
@@ -401,7 +403,10 @@ def endpoint_profile(
     roots = (*base, *extra, str(scratch.resolve()))
     ancestors = " ".join(f"(path-ancestors {json.dumps(path, ensure_ascii=False)})" for path in roots)
     reads = " ".join(f"(subpath {json.dumps(path, ensure_ascii=False)})" for path in roots)
-    writable = json.dumps(str(scratch.resolve()), ensure_ascii=False)
+    writable = " ".join(
+        f"(subpath {json.dumps(path, ensure_ascii=False)})"
+        for path in (str(scratch.resolve()), *chat_write_paths(root))
+    )
     return (
         "(version 1)\n"
         "(deny default)\n"
@@ -411,7 +416,7 @@ def endpoint_profile(
         f"(allow file-read-metadata file-test-existence {ancestors})\n"
         f"(allow file-map-executable {reads})\n"
         f'(allow file-read* file-test-existence {reads} (literal "/dev/null") (literal "/dev/urandom"))\n'
-        f'(allow file-write* (subpath {writable}) (literal "/dev/null"))\n'
+        f'(allow file-write* {writable} (literal "/dev/null"))\n'
         "(deny network*)\n"
     )
 

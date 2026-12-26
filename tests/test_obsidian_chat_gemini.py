@@ -827,6 +827,29 @@ def test_worker_strict_json_utf8_harvesting_and_isolated_startup(
         assert sb_proc.stdout.decode("utf-8").splitlines() == ['{"jsonrpc": "2.0", "id": 1, "result": {}}']
 
 
+@pytest.mark.skipif(not Path("/usr/bin/sandbox-exec").is_file(), reason="needs macOS Seatbelt")
+def test_read_worker_may_refresh_generated_and_the_lock_only(tmp_path: Path) -> None:
+    root = tmp_path / "repository"
+    for folder in ("generated", "knowledge", ".git/learningos/sealed-requests"):
+        (root / folder).mkdir(parents=True)
+    lock = root / ".git/learningos/operator.lock"
+    lock.write_text("{}")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    profile = tmp_path / "read.sb"
+    profile.write_text(endpoint_profile(root, (), scratch), encoding="utf-8")
+    script = '''for f in "$@"; do if (printf x >> "$f") 2>/dev/null; then echo "$f"; fi; done'''
+    inside = [root / "generated/index.json", lock]
+    outside = [root / "knowledge/note.md", root / "new.txt", root / ".git/config",
+               root / ".git/learningos/sealed-requests/a.json"]
+    done = subprocess.run(
+        ["/usr/bin/sandbox-exec", "-f", str(profile), "/bin/bash", "-c", script, "sh",
+         *(str(path.resolve()) for path in (*inside, *outside))],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert done.stdout.splitlines() == [str(path.resolve()) for path in inside], done.stderr
+
+
 def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)

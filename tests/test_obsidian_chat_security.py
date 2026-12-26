@@ -103,7 +103,9 @@ def _assert_read_only(argv):
     fs = profile["filesystem"]
     assert fs["/private/tmp"] == "none"
     assert fs["/private/var/tmp"] == "none"
-    assert set(fs.values()) == {"read", "none"}
+    assert {path for path, mode in fs.items() if mode == "write"} == {
+        path for path in fs if path.endswith(("/generated", "/.git/learningos/operator.lock"))}
+    assert set(fs.values()) == {"read", "write", "none"}
     assert profile["network"] == {"enabled": False}
     assert config["approval_policy"] == "never" and config["web_search"] == "disabled"
     assert not {"--sandbox", "workspace-write", "danger-full-access", "--add-dir", "--last",
@@ -463,6 +465,10 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
     (vault / ".codex" / "config.toml").write_text('model = "test"\nmodel_reasoning_effort = "high"\n')
     (vault / "authorized.txt").write_text("vault-ok", encoding="utf-8")
     (materials / "book.txt").write_text("material-ok", encoding="utf-8")
+    (vault / "generated").mkdir()
+    (vault / "knowledge").mkdir()
+    (vault / ".git/learningos/sealed-requests").mkdir(parents=True)
+    (vault / ".git/learningos/operator.lock").write_text("{}", encoding="utf-8")
 
     priv_tmp_dir = Path(tempfile.mkdtemp(dir="/private/tmp", prefix="los-d14-ptmp-"))
     priv_var_dir = Path(tempfile.mkdtemp(dir="/private/var/tmp", prefix="los-d14-pvtmp-"))
@@ -482,6 +488,9 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
             "    try:\n"
             "        if kind == 'read':\n"
             "            res[label] = 'READ:' + open(target, encoding='utf-8').read()\n"
+            "        elif kind == 'write':\n"
+            "            open(target, 'a', encoding='utf-8').write('x')\n"
+            "            res[label] = 'WRITE-OK'\n"
             "        elif kind == 'list':\n"
             "            os.listdir(target)\n"
             "            res[label] = 'LIST-OK'\n"
@@ -507,6 +516,12 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
                 ("slash_tmp_file", "read", str(tmp_file)),
                 ("private_var_tmp_file", "read", str(pvtmp_file)),
                 ("var_tmp_file", "read", str(vtmp_file)),
+                ("write_generated", "write", str(vault / "generated" / "index.json")),
+                ("write_lock", "write", str(vault / ".git/learningos/operator.lock")),
+                ("write_sealed", "write", str(vault / ".git/learningos/sealed-requests/a.json")),
+                ("write_note", "write", str(vault / "knowledge" / "note.md")),
+                ("write_top", "write", str(vault / "new.txt")),
+                ("write_material", "write", str(materials / "new.txt")),
                 ("private_tmp_list", "list", "/private/tmp"),
                 ("slash_tmp_list", "list", "/tmp"),
                 ("private_var_tmp_list", "list", "/private/var/tmp"),
@@ -540,6 +555,8 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
             assert host_res["var_tmp_list"] == "LIST-OK"
             assert host_res["localhost_tcp"] == "NET-OK"
 
+            assert host_res["write_note"] == host_res["write_sealed"] == "WRITE-OK"
+
             # Production codex_argv profile under real codex sandbox
             argv = obsidian_chat_provider.codex_argv(codex_bin, vault, None, tmp_path / "schema.json", False)
             c_flags: list[str] = []
@@ -559,7 +576,9 @@ def test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots(tmp_path):
             sb_res = json.loads(sb_proc.stdout)
             assert sb_res["vault_file"] == "READ:vault-ok"
             assert sb_res["material_file"] == "READ:material-ok"
+            assert sb_res["write_generated"] == sb_res["write_lock"] == "WRITE-OK"
             for denied_key in (
+                "write_sealed", "write_note", "write_top", "write_material",
                 "private_tmp_file", "slash_tmp_file", "private_var_tmp_file", "var_tmp_file",
                 "private_tmp_list", "slash_tmp_list", "private_var_tmp_list", "var_tmp_list",
                 "localhost_tcp",

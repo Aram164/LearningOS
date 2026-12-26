@@ -7,7 +7,9 @@ sandbox, configured inline with ``--settings`` (``claude_settings``):
 
 - reads: denied from ``/``, re-allowed for the repository, ``../materials``, the system runtime
   roots, the turn's research-view leaf and semantic model folder, and the turn's own scratch;
-- writes: only the turn's scratch folder; the repository and materials are write-denied;
+- writes: only the turn's scratch folder and what a look-up refreshes (``chat_write_paths``:
+  ``generated/`` and the lock file); every other entry of the repository and materials is
+  write-denied;
 - network: no allowed domain, so none (local sockets included);
 - ``allowUnsandboxedCommands: false`` (``dangerouslyDisableSandbox`` is ignored) and
   ``failIfUnavailable: true`` (no unsandboxed fallback);
@@ -66,6 +68,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfigError,
     TurnRecorder,
     UsageScope,
+    chat_write_paths,
     extra_read_paths,
     normalize_structured_answer,
     note_progress,
@@ -163,6 +166,8 @@ def _base_env() -> dict[str, str]:
         # Git inside the sandbox may not read ~/.gitconfig or /etc/gitconfig; skip both.
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
+        # A stopped `git status` must not leave a lock in the vault.
+        "GIT_OPTIONAL_LOCKS": "0",
     }
 
 
@@ -246,6 +251,25 @@ def remove_turn_scratch(scratch: Path) -> None:
     shutil.rmtree(_SCRATCH_PARENT / name, ignore_errors=True)
 
 
+def _closed_to_writing(root: Path, opened: Sequence[str]) -> list[str]:
+    """Every entry of the repository except ``opened``, by name.
+
+    Claude Code opens its working folder for writing, lets no opening count inside a closed
+    folder, and reads ``folder/*`` as the whole folder. So the folders around an opening stay
+    unnamed: a new file beside the closed entries is possible, changing one of them is not.
+    """
+    around = {str(parent) for path in opened for parent in Path(path).parents}
+    closed = [str(root / ".git/learningos/sealed-requests")]  # no approval of the chat's own
+    folders = [root]
+    while folders:
+        for entry in sorted(folders.pop().iterdir()):
+            if str(entry) in around:
+                folders.append(entry)
+            elif str(entry) not in (*opened, *closed):
+                closed.append(str(entry))
+    return closed
+
+
 def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path | None) -> dict[str, object]:
     """The inline ``--settings`` document: permissions and Claude Code's Bash sandbox."""
     resolved_root = root.resolve()
@@ -253,7 +277,8 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
     base = (str(resolved_root), str(materials), *_SYSTEM_READ_ROOTS)
     extra = extra_read_paths(extra_read_roots, base)
     allow_read = [*base, *extra]
-    allow_write: list[str] = []
+    allow_write = chat_write_paths(resolved_root)
+    deny_write = [*_closed_to_writing(resolved_root, allow_write), str(materials)]
     if scratch is not None:
         rendered = str(scratch.resolve())
         allow_read.append(rendered)
@@ -273,7 +298,7 @@ def claude_settings(root: Path, extra_read_roots: Sequence[Path], scratch: Path 
                 "denyRead": ["/"],
                 "allowRead": allow_read,
                 "allowWrite": allow_write,
-                "denyWrite": [str(resolved_root), str(materials)],
+                "denyWrite": deny_write,
             },
             "credentials": {"envVars": [{"name": name, "mode": "deny"} for name in _DENIED_CREDENTIAL_ENV]},
         },

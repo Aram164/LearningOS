@@ -276,6 +276,16 @@ release certification.
      | Chat, Codex sandbox flags | 0.177.4 (`CODEX_VERIFIED_VERSIONS`) | `tests/test_obsidian_chat_security.py::test_d14_codex_sandbox_effect_denies_tmp_and_network_allows_roots` | Darwin 27.2.0, 2026-12-14; hosted `macos-15` from #114 |
      | Study launch, agy and Gemini CLI | any | none: no test runs either binary | unproven (experimental, §4) |
 
+   - **The chat may refresh what it reads (amended 2026-12-26).** The commands of
+     all three chat programs may write `generated/` and
+     `.git/learningos/operator.lock` (`chat_write_paths`). With both closed, the
+     exercise look-up and `study-kept` never ran in the chat, the note search a
+     save depends on failed on a stale index, and a topic look-up failed while a
+     note was being edited. Notes, records, materials and the sealed approvals
+     beside the lock stay closed. Claude Code reads `folder/*` as the whole folder,
+     so there the closed entries are named one by one and a new file at the top of
+     the vault stays possible. Reason: the content is learning material, so a
+     closed door that stops learning is the worse outcome (Aram, 2026-12-26).
    - **Residual boundaries (amended 2026-12-14, #127).** These are accepted
      under single-user host trust. Revisit them if that trust model changes.
      - H-03: the launcher ends the child's whole process group, including

@@ -34,6 +34,7 @@ from learning_os.adapters.obsidian_chat_provider import (
     ProviderConfig,
     ProviderConfigError,
     TurnRecorder,
+    chat_write_paths,
     get_provider,
 )
 from learning_os.adapters.obsidian_chat_provider_claude import (
@@ -152,8 +153,8 @@ def test_first_turn_argv_offers_only_bash_and_the_sandbox(tmp_path: Path) -> Non
     assert files["denyRead"] == ["/"]
     assert files["allowRead"] == [root, materials, "/opt/homebrew", "/usr", "/System", "/Library", "/bin",
                                   "/dev", "/private/var/select/sh", str(leaf.resolve()), scratch]
-    assert files["allowWrite"] == [scratch]
-    assert files["denyWrite"] == [root, materials]
+    assert files["allowWrite"] == [f"{root}/generated", scratch]
+    assert files["denyWrite"][-1] == materials and root not in files["denyWrite"]
     # D-14: no temp root, home or the chat's own home is readable.
     home = str(Path.home().resolve())
     for path in files["allowRead"]:
@@ -187,9 +188,26 @@ def test_claude_argv_refuses_a_bad_session_id_and_a_missing_schema(tmp_path: Pat
         claude_argv("/usr/bin/true", tmp_path, None, None, turn_scratch=tmp_path)
 
 
-def test_settings_without_scratch_allow_no_write(tmp_path: Path) -> None:
-    files = claude_settings(tmp_path, (), None)["sandbox"]["filesystem"]  # type: ignore[index]
-    assert files["allowWrite"] == []  # type: ignore[index]
+def test_settings_open_only_generated_and_the_lock_in_the_vault(tmp_path: Path) -> None:
+    from learning_os.app.lock import _operator_lock_path as operator_lock_path
+
+    root = (tmp_path / "repository").resolve()
+    for folder in ("generated", "knowledge", "sources"):
+        (root / folder).mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / ".git/learningos").mkdir()
+    for file in ("AGENTS.md", ".git/learningos/operator.lock", ".git/learningos/a-touched.json"):
+        (root / file).write_text("{}")
+    files = claude_settings(root, (), None)["sandbox"]["filesystem"]  # type: ignore[index]
+    opened = [str(root / "generated"), str(operator_lock_path(root))]
+    assert files["allowWrite"] == opened  # type: ignore[index]
+    # Claude Code lets no opening count inside a closed folder, so none of these may contain one.
+    closed = files["denyWrite"]  # type: ignore[index]
+    assert not [path for path in closed if "*" in path or any(item == path or item.startswith(path + "/") for item in opened)]
+    assert {str(root / name) for name in (
+        "knowledge", "sources", "AGENTS.md", ".git/hooks", ".git/config",
+        ".git/learningos/sealed-requests", ".git/learningos/a-touched.json",
+    )} <= set(closed)
 
 
 def test_env_carries_no_token_and_refuses_unverified_builds(
@@ -406,8 +424,9 @@ def test_controller_runs_confined_claude_turns_and_keeps_the_token_out_of_its_pr
         assert launch["config_dir"].endswith(".local/state/learningos/chat-runtimes/claude")
         assert not Path(launch["scratch"]).exists(), "the turn folder is removed after the turn"
         files = json.loads(launch["argv"][launch["argv"].index("--settings") + 1])["sandbox"]["filesystem"]
-        assert files["allowWrite"] == [str(Path(launch["scratch"]).resolve())]
-        assert files["denyWrite"][0] == str(world)
+        assert files["allowWrite"][-1] == str(Path(launch["scratch"]).resolve())
+        assert set(files["allowWrite"][:-1]) == set(chat_write_paths(world))
+        assert str(world / "knowledge") in files["denyWrite"]
         assert "## Aram's message" in launch["stdin"]
     assert first["scratch"] != second["scratch"]
     assert preflight_envs and all("CLAUDE_CODE_OAUTH_TOKEN" not in env for env in preflight_envs)
