@@ -1915,8 +1915,8 @@ def _registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
     for unit in repo.units.values():
         source_map = repo.module_source_maps.get(unit.module_id, {})
         for route in unit_routes(source_map, unit.module_id, unit.id):
-            source_id = route.get("source_id")
-            if not isinstance(source_id, str) or source_id not in repo.sources:
+            route_source = route.get("source_id")
+            if not isinstance(route_source, str) or route_source not in repo.sources:
                 continue
             for resolved_file in resolve_route_material_files(
                 repo, route, location_cache=location_cache,
@@ -1926,7 +1926,7 @@ def _registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
                     continue
                 relative = _relative_materials_path(materials_root, path)
                 if relative is not None and relative not in claims:
-                    route_claims.setdefault(relative, set()).add(source_id)
+                    route_claims.setdefault(relative, set()).add(route_source)
     for relative, owners in route_claims.items():
         claims[relative] = [(sid, "folder") for sid in sorted(owners)]
 

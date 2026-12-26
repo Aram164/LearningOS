@@ -485,11 +485,12 @@ def _verified_page(
     if not isinstance(relative, str) or PurePosixPath(relative).suffix.lower() != ".pdf":
         return None, "binding must name a material PDF"
     registered = parse_material_uri(repo.sources[source_id].get("material"))
-    is_single_file = registered is not None and _registered_is_file(repo, registered.path)
+    registered_path = registered.path if registered else source_id
+    is_single_file = registered is not None and _registered_is_file(repo, registered_path)
     direct_ok = (
-        (relative == registered.path)
+        relative == registered_path
         if is_single_file
-        else relative.startswith((registered.path if registered else source_id).rstrip("/") + "/")
+        else relative.startswith(registered_path.rstrip("/") + "/")
     )
     if not direct_ok:
         from learning_os.store.materials.handles import material_owners
