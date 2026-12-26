@@ -1873,11 +1873,12 @@ def _source_identity(
 
 
 def _registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
-    """Observe the source registry's exact-file and folder claims once."""
+    """Observe the source registry's exact-file, folder, route, and source-root claims once."""
     boundary = repo.learningos_root / "materials"
     materials_root = boundary.resolve()
     resolution_root = repo.materials_root
     claims: dict[str, list[tuple[str, str]]] = {}
+    subfolder_roots: list[tuple[str, Path]] = []
     for source_id, source in sorted(repo.sources.items()):
         material = source.get("material")
         if not isinstance(material, str) or not material.strip():
@@ -1896,6 +1897,51 @@ def _registered_pdf_claims(repo: Repo) -> dict[str, list[tuple[str, str]]]:
                 relative = _relative_materials_path(materials_root, path)
                 if relative is not None:
                     claims.setdefault(relative, []).append((source_id, binding))
+        if is_folder and material.startswith(f"material://{source_id}/"):
+            try:
+                source_root = resolve_material_target(
+                    f"material://{source_id}",
+                    resolution_root=resolution_root,
+                    boundary_root=boundary,
+                ).resolve(strict=True)
+            except (OSError, ValueError):
+                source_root = None
+            if source_root is not None and source_root.is_dir() and source_root != target:
+                subfolder_roots.append((source_id, source_root))
+
+    # Pass 2a: PDFs explicitly routed under a registered source (matching verify_source_membership).
+    route_claims: dict[str, set[str]] = {}
+    location_cache: dict[str, object] = {}
+    for unit in repo.units.values():
+        source_map = repo.module_source_maps.get(unit.module_id, {})
+        for route in unit_routes(source_map, unit.module_id, unit.id):
+            source_id = route.get("source_id")
+            if not isinstance(source_id, str) or source_id not in repo.sources:
+                continue
+            for resolved_file in resolve_route_material_files(
+                repo, route, location_cache=location_cache,
+            ):
+                path = resolved_file.path.resolve()
+                if path.suffix.lower() != ".pdf" or not path.is_file():
+                    continue
+                relative = _relative_materials_path(materials_root, path)
+                if relative is not None and relative not in claims:
+                    route_claims.setdefault(relative, set()).add(source_id)
+    for relative, owners in route_claims.items():
+        claims[relative] = [(sid, "folder") for sid in sorted(owners)]
+
+    # Pass 2b: unclaimed sibling PDFs under a subfolder-registered directory source's own root
+    # (e.g. exercise-slides/ and bonus-exercises/ beside lecture-slides/ for the same course).
+    fallback_claims: dict[str, set[str]] = {}
+    for source_id, source_root in subfolder_roots:
+        for path in iter_non_symlink_files(source_root):
+            if path.suffix.lower() != ".pdf" or not path.is_file():
+                continue
+            relative = _relative_materials_path(materials_root, path)
+            if relative is not None and relative not in claims:
+                fallback_claims.setdefault(relative, set()).add(source_id)
+    for relative, owners in fallback_claims.items():
+        claims[relative] = [(sid, "folder") for sid in sorted(owners)]
     return claims
 
 

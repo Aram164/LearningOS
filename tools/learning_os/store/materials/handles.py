@@ -70,18 +70,36 @@ def source_relative_material_path(
     parsed = parse_material_uri(uri)
     if parsed is None:
         return material_path
-    if parsed.path.lower().endswith(".pdf"):
-        return parsed.path
+    box = repo.learningos_root / "materials"
     try:
-        folder = resolve_material_target(
+        physical = (box / material_path).resolve()
+    except (OSError, RuntimeError):
+        return parsed.path if parsed.path.lower().endswith(".pdf") else material_path
+    try:
+        target = resolve_material_target(
             str(uri), resolution_root=repo.materials_root,
-            boundary_root=repo.learningos_root / "materials",
+            boundary_root=box,
         ).resolve()
-        box = repo.learningos_root / "materials"
-        rel = (box / material_path).resolve().relative_to(folder).as_posix()
     except (OSError, ValueError, RuntimeError):
-        return parsed.path
-    return f"{parsed.path.rstrip('/')}/{rel}"
+        target = None
+    if parsed.path.lower().endswith(".pdf"):
+        if target is None or physical == target:
+            return parsed.path
+    elif target is not None:
+        try:
+            rel = physical.relative_to(target).as_posix()
+            return f"{parsed.path.rstrip('/')}/{rel}"
+        except ValueError:
+            pass
+    try:
+        owner_root = resolve_material_target(
+            f"material://{owner}", resolution_root=repo.materials_root,
+            boundary_root=box,
+        ).resolve()
+        rel = physical.relative_to(owner_root).as_posix()
+        return f"{owner}/{rel}"
+    except (OSError, ValueError, RuntimeError):
+        return material_path
 
 
 def material_owners(repo: Repo) -> dict[str, tuple[str, ...]]:

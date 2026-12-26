@@ -1212,6 +1212,78 @@ def test_study_item_contract_has_one_owner(mini_repo: Path, tmp_path: Path, repo
     )
 
 
+def test_study_save_cites_sibling_folder_pdf_of_subfolder_registered_source(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """A directory source registered at material://<id>/lecture-slides also owns
+    unclaimed sibling PDFs under material://<id>/ (such as exercise-slides/), while
+    another source's explicitly registered subfolder stays owned by that source."""
+    root, _sha, _prefix = _study_repo(mini_repo)
+    materials = root.parent / "materials"
+    src_dir = materials / "source-demo-book"
+    (src_dir / "lecture-slides").mkdir(parents=True, exist_ok=True)
+    (src_dir / "exercise-slides").mkdir(parents=True, exist_ok=True)
+    (src_dir / "other-slides").mkdir(parents=True, exist_ok=True)
+    pdf_bytes = (src_dir / "lecture-01.pdf").read_bytes()
+    (src_dir / "lecture-slides" / "vl01.pdf").write_bytes(pdf_bytes)
+    uebung = src_dir / "exercise-slides" / "Uebung10.pdf"
+    uebung.write_bytes(pdf_bytes + b"\n% sibling exercise slide\n")
+    uebung_sha = hashlib.sha256(uebung.read_bytes()).hexdigest()
+    uebung_prefix = uebung_sha[:12]
+    other_pdf = src_dir / "other-slides" / "extra.pdf"
+    other_pdf.write_bytes(pdf_bytes + b"\n% explicitly owned by other source\n")
+
+    sources_path = root / "sources/sources.yaml"
+    sources_data = yaml.safe_load(sources_path.read_text(encoding="utf-8"))
+    for row in sources_data["sources"]:
+        if row.get("id") == "source-demo-book":
+            row["material"] = "material://source-demo-book/lecture-slides"
+    other_source = dict(sources_data["sources"][0])
+    other_source.update({
+        "id": "source-other-slides",
+        "title": "Other Slides",
+        "type": "lecture",
+        "material": "material://source-demo-book/other-slides",
+    })
+    sources_data["sources"].append(other_source)
+    sources_path.write_text(yaml.safe_dump(sources_data, sort_keys=False), encoding="utf-8")
+
+    manifest_path = root / "records/materials-manifest.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"]["source-demo-book/exercise-slides/Uebung10.pdf"] = {
+        "sha256": uebung_sha,
+        "size": uebung.stat().st_size,
+    }
+    manifest["files"]["source-demo-book/other-slides/extra.pdf"] = {
+        "sha256": hashlib.sha256(other_pdf.read_bytes()).hexdigest(),
+        "size": other_pdf.stat().st_size,
+    }
+    manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials.handles import material_owners
+
+    owners = material_owners(load_repo(root))
+    assert owners["source-demo-book/exercise-slides/Uebung10.pdf"] == ("source-demo-book",)
+    assert owners["source-demo-book/other-slides/extra.pdf"] == ("source-other-slides",)
+
+    expl = _explanation_item(uebung_prefix, pages=[f"{uebung_prefix}:2"], also_used=[f"{uebung_prefix}:3"])
+    conn = {
+        "type": "connection",
+        "from": "Expected value",
+        "kind": "motivates",
+        "to": "Variance",
+        "reason": "Conditional expectation motivates variance on the exercise slide.",
+        "page": f"{uebung_prefix}:2",
+        "quote": "conditional expectation and maximum likelihood",
+    }
+    code, out, err = _seal_and_submit(root, {"items": [expl, conn]}, "sibling-pdf-save", tmp_path=tmp_path)
+    assert code == 0, out + err
+    result = json.loads(out)["result"]
+    assert any(n["type"] == "explanation" for n in result["notes"])
+    assert len(result["connections"]) == 1
+
+
 def test_rejection_day_reads_the_newest_matching_receipt_only(tmp_path: Path, monkeypatch) -> None:
     from learning_os.app.handlers import study
 

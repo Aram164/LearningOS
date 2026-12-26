@@ -485,11 +485,29 @@ def _verified_page(
     if not isinstance(relative, str) or PurePosixPath(relative).suffix.lower() != ".pdf":
         return None, "binding must name a material PDF"
     registered = parse_material_uri(repo.sources[source_id].get("material"))
-    if registered is not None and _registered_is_file(repo, registered.path):
-        if relative != registered.path:
-            return None, "binding PDF does not match the registered source file"
-    elif not relative.startswith((registered.path if registered else source_id).rstrip("/") + "/"):
-        return None, "binding PDF is outside the registered source"
+    is_single_file = registered is not None and _registered_is_file(repo, registered.path)
+    direct_ok = (
+        (relative == registered.path)
+        if is_single_file
+        else relative.startswith((registered.path if registered else source_id).rstrip("/") + "/")
+    )
+    if not direct_ok:
+        from learning_os.store.materials.handles import material_owners
+
+        physical = material_file(repo, relative)
+        materials_root = (repo.learningos_root / "materials").resolve()
+        owned_elsewhere = True
+        if physical is not None:
+            try:
+                canonical = physical.resolve().relative_to(materials_root).as_posix()
+            except (OSError, ValueError):
+                canonical = ""
+            if canonical and material_owners(repo).get(canonical) == (source_id,):
+                owned_elsewhere = False
+        if owned_elsewhere:
+            if is_single_file:
+                return None, "binding PDF does not match the registered source file"
+            return None, "binding PDF is outside the registered source"
     page = binding.get("page")
     quote = binding.get("quote", "")
     if type(page) is not int or page < 1 or not isinstance(quote, str):
