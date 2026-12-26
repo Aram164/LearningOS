@@ -122,6 +122,16 @@ def test_topic_names_everyday_words_and_languages():
     assert language("Why does this hold?") == "en"
     assert language("Backprop MLE", last="de") == "de"
     assert language("Backprop MLE", last="en") == "en"
+    # Common German study commands without umlauts stay German; English equivalents stay English.
+    assert language("Merk dir diese fremde Aufgabe") == "de"
+    assert language("Merk dir diese Aufgabe") == "de"
+    assert language("Merk dir diese falsche Verbindung") == "de"
+    assert language("Wirf das weg") == "de"
+    assert language("Lass mich probieren") == "de"
+    assert language("Gib mir einen Tipp") == "de"
+    assert language("Where was I?") == "en"
+    assert language("Throw that out for good") == "en"
+    assert language("Save this exercise") == "en"
 
 
 def test_stable_stage_node_keeps_projection_materials_and_surroundings_consistent(mini_repo):
