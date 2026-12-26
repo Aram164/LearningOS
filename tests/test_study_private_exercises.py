@@ -257,3 +257,49 @@ def test_private_save_still_needs_a_gateway_envelope_and_public_only_keeps_recei
     assert public_exercise["transaction_id"] is not None
     assert _private_files(root) == []
     assert list((root / "knowledge/notes/mathematics").glob("note-exercise-*"))
+
+
+def test_study_kept_orders_same_day_private_and_public_runs_chronologically(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """An older private exercise from today must not sort ahead of a newer public save."""
+    import time
+
+    root, _sha, prefix = _study_repo(mini_repo)
+    first_run = "run-20261226-11111111"
+    second_run = "run-20261226-22222222"
+    third_run = "run-20261226-33333333"
+
+    saved_private = _save_private(
+        root, {"run": first_run, "items": [_exercise()]}, "order-priv-1", tmp_path,
+    )
+    exercise_id = saved_private["result"]["notes"][0]["id"]
+    time.sleep(0.05)
+    _save_private(
+        root, {"run": second_run, "items": [_explanation_item(prefix)]}, "order-pub-2", tmp_path,
+    )
+    kept = run_los(root, "study-kept", "--json")
+    assert kept.returncode == 0, kept.stderr
+    runs = [row["run_id"] for row in json.loads(kept.stdout)["runs"]]
+    assert runs[:2] == [second_run, first_run]
+
+    # Taking back the older private exercise must preserve its original creation order.
+    code, out, err = _takeback(
+        root, {"ids": [exercise_id], "run_id": "run-20261226-44444444"}, "order-withdraw", tmp_path,
+    )
+    assert code == 0, out + err
+    kept_after_withdraw = run_los(root, "study-kept", "--json")
+    assert kept_after_withdraw.returncode == 0, kept_after_withdraw.stderr
+    runs_after = [row["run_id"] for row in json.loads(kept_after_withdraw.stdout)["runs"]]
+    assert runs_after[:2] == [second_run, first_run]
+
+    # A newer private exercise saved after the public run sorts first.
+    time.sleep(0.05)
+    _save_private(
+        root, {"run": third_run, "items": [_exercise(task="Newer private task zxqv.", number="9")]},
+        "order-priv-3", tmp_path,
+    )
+    kept_newest = run_los(root, "study-kept", "--json")
+    assert kept_newest.returncode == 0, kept_newest.stderr
+    runs_newest = [row["run_id"] for row in json.loads(kept_newest.stdout)["runs"]]
+    assert runs_newest[:3] == [third_run, second_run, first_run]

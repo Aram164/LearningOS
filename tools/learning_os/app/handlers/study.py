@@ -2352,6 +2352,25 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
     receipts = receipt_documents(root)
     folded = fold_contribution_states(receipts)
     grouped: dict[str, dict[str, object]] = {}
+
+    def _public_sort_key(receipt: Mapping[str, object]) -> tuple[str, int, float]:
+        moment_raw = str(receipt.get("committed_at") or "")
+        try:
+            parsed = _dt.datetime.fromisoformat(moment_raw)
+        except ValueError:
+            return (moment_raw[:10], 0, 0.0)
+        day = parsed.astimezone().date().isoformat()
+        epoch = parsed.timestamp()
+        tx_id = str(receipt.get("id") or "")
+        if tx_id:
+            try:
+                st = (root / "operations" / "transactions" / f"{tx_id}.yaml").stat()
+                if abs(st.st_mtime - epoch) < 2.0:
+                    epoch = float(st.st_mtime)
+            except OSError:
+                pass
+        return (day, 0, epoch)
+
     for receipt in receipts:
         if receipt.get("capability") != "study.save":
             continue
@@ -2359,31 +2378,47 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
         if not run or not isinstance(run.get("id"), str):
             continue
         run_id = str(run["id"])
+        sort_key = _public_sort_key(receipt)
         grouped_entry = grouped.setdefault(run_id, {
             "run_id": run_id,
             "committed_at": str(receipt.get("committed_at") or ""),
+            "sort_key": sort_key,
             "entries": [],
         })
+        if sort_key > cast(tuple[str, int, float], grouped_entry["sort_key"]):
+            grouped_entry["sort_key"] = sort_key
         run_entries = cast(list[object], grouped_entry["entries"])
         for item in _receipt_run_items(receipt):
             run_entries.append((item, receipt))
     private_by_run: dict[str, list[dict[str, object]]] = {}
     private_unreadable = False
+    store = StudyStore(root)
     try:
-        private_records = StudyStore(root).exercises(include_inactive=True)
+        private_records = store.exercises(include_inactive=True)
     except StudyStoreError:
         private_records, private_unreadable = [], True
     for record in private_records:
         run_id = str(record["run"])
+        kept_on = str(record["kept_on"])
         private_by_run.setdefault(run_id, []).append(_private_kept_label(repo, record))
-        grouped.setdefault(run_id, {
-            "run_id": run_id, "committed_at": str(record["kept_on"]), "entries": [],
+        mtime = store.exercise_mtime(str(record["id"]))
+        if mtime is not None and _dt.date.fromtimestamp(mtime).isoformat() == kept_on:
+            private_sort: tuple[str, int, float] = (kept_on, 0, mtime)
+        else:
+            # Only the day is known: such a run leads its day instead of hiding below it.
+            private_sort = (kept_on, 1, 0.0)
+        entry = grouped.setdefault(run_id, {
+            "run_id": run_id,
+            "committed_at": kept_on,
+            "sort_key": private_sort,
+            "entries": [],
         })
+        if not entry["entries"] and private_sort > cast(tuple[str, int, float], entry["sort_key"]):
+            entry["sort_key"] = private_sort
 
-    def newest_first(row: Mapping[str, object]) -> tuple[str, str]:
-        moment = str(row["committed_at"])
-        # Only the day is known: such a run leads its day instead of hiding below it.
-        return (moment if "T" in moment else moment + "T99", str(row["run_id"]))
+    def newest_first(row: Mapping[str, object]) -> tuple[str, int, float, str]:
+        day, fallback, ts = cast(tuple[str, int, float], row["sort_key"])
+        return (day, fallback, ts, str(row["run_id"]))
 
     ordered = sorted(grouped.values(), key=newest_first, reverse=True)
     if before is not None:
