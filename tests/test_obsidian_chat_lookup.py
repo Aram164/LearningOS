@@ -5,10 +5,12 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
@@ -42,6 +44,8 @@ from learning_os.adapters.obsidian_chat_provider_claude import (
     compose_claude_prompt,
 )
 from learning_os.adapters.obsidian_chat_provider_gemini import GEMINI_PROVIDER
+from learning_os.derive.surroundings import build_surroundings, relations
+from learning_os.store.loader import load_repo
 
 LOS = REPO_ROOT / "tools/los.py"
 NONCE = "k" * 43
@@ -106,6 +110,39 @@ def _wire_request(root: Path, message: str, *, open_view: object = None, **extra
     return read_request(io.BytesIO((json.dumps(payload) + "\n").encode("utf-8")), root=root)
 
 
+#: One bracket group at the end of a connection line: the page it stands on.
+CITATION = re.compile(r" \[([^\[\]]+)\]$")
+
+
+def _connection_pages(text: str) -> tuple[str, list[tuple[str, str | None]]]:
+    """``text`` without its connection citations, and each connection line with its citation.
+
+    A connection line is one of the indented lines under ``Connections:``, before
+    the ``+N more`` count.
+    """
+    lines = text.split("\n")
+    rendered: list[tuple[str, str | None]] = []
+    for index in range(lines.index("Connections:") + 1, len(lines)):
+        if not lines[index].startswith("  ") or lines[index].startswith("  +"):
+            break
+        found = CITATION.search(lines[index])
+        rendered.append((CITATION.sub("", lines[index]), found.group(1) if found else None))
+        lines[index] = rendered[-1][0]
+    return "\n".join(lines), rendered
+
+
+def _page_it_stands_on(relation: Mapping[str, object]) -> str | None:
+    """The citation a connection earns from its stored evidence: FILE:PAGE, several are counted."""
+    evidence = [e for e in relation.get("evidence") or [] if isinstance(e, Mapping)]
+    pages = list(dict.fromkeys(f"{str(e.get('file_sha256') or '')[:12]}:{e.get('page')}" for e in evidence))
+    if not pages:
+        return None
+    if len(pages) == 1:
+        return pages[0]
+    books = len({e.get("source_id") for e in evidence})
+    return f"{len(pages)} pages, {books} book{'s' if books > 1 else ''}, first {pages[0]}"
+
+
 @pytest.mark.full_repo
 def test_real_repo_lookup_parity_and_recognition_rules():
     proto = next(
@@ -127,10 +164,34 @@ def test_real_repo_lookup_parity_and_recognition_rules():
         capture_output=True, text=True, check=True, cwd=REPO_ROOT,
     )
     expected = proc.stdout.rsplit("\n\n-- ", 1)[0]
-    assert res1.text == expected
+    # Core ends a connection line with the page that connection stands on; the
+    # prototype predates that. Everything else is still the prototype's text.
+    without_pages, rendered = _connection_pages(res1.text)
+    assert without_pages == expected
     assert len(res1.text.encode("utf-8")) <= 8000
     assert res1.lecture == "unit-aml-l09"
     assert res1.topics == ("concept-backpropagation",)
+
+    # Each citation is what the stored evidence of its own connection earns.
+    surroundings = build_surroundings(load_repo(REPO_ROOT))
+    connections = relations(surroundings, "concept-backpropagation", "unit-aml-l09")
+    # The renderer may stop early and count the rest, so the shorter list decides.
+    assert len(rendered) <= len(connections)
+    cited = 0
+    for (line, citation), (phrase, other, context, _origin, _shown) in zip(
+        rendered, connections, strict=False,
+    ):
+        assert line.startswith(f"  {phrase} {other}: "), line
+        stored = [
+            rel for rel in surroundings.repo.relations
+            if "concept-backpropagation" in (rel.get("from"), rel.get("to"))
+            and rel.get("status", "active") not in ("retracted", "vetoed")
+            and rel.get("context") == context
+        ]
+        assert len(stored) == 1, line
+        assert citation == _page_it_stands_on(stored[0]), line
+        cited += citation is not None
+    assert cited, "a connection of the real registry stands on a page"
 
     # Same lecture and topic in the same chat: not shown again.
     again = look_up(
