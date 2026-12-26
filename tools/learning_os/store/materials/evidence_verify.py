@@ -441,7 +441,8 @@ def pdf_page_picture(
     Where Poppler may not start, as in the Codex page tool, macOS draws it.
     """
     normalized = parse_picture_region(region)
-    target, crop = side, []
+    # Poppler's own defaults: a cut of width and height 0 is the whole page.
+    target, left, top, width, height = side, 0, 0, 0, 0
     if normalized is not None:
         if page < 1:
             return None
@@ -453,10 +454,10 @@ def pdf_page_picture(
             target, left, top, width, height = region_pixels(wide, high, side, normalized)
         except (PDFTextError, IndexError, TypeError, ValueError, ArithmeticError):
             return None
-        crop = ["-singlefile", "-x", str(left), "-y", str(top), "-W", str(width), "-H", str(height)]
     try:
         proc = subprocess.run(
-            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(target), *crop,
+            ["pdftoppm", "-f", str(page), "-l", str(page), "-scale-to", str(target),
+             "-x", str(left), "-y", str(top), "-W", str(width), "-H", str(height),
              "-jpeg", "-jpegopt", "quality=75", "-"],
             input=content,
             capture_output=True,
