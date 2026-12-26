@@ -1774,10 +1774,69 @@ def _page_state(
     return descriptor, None
 
 
+def _effective_baseline_for_save(
+    receipts: Sequence[dict[str, object]],
+    source_receipt: Mapping[str, object],
+    item_id: str,
+    fingerprint: object,
+    note_relative: str | None,
+    *,
+    action: str = "take-back",
+) -> tuple[Mapping[str, object], object]:
+    """Return the baseline (receipt, fingerprint) for checking untouchedness.
+
+    A prior ``take-back`` followed by ``restore`` returns an untouched item to
+    its active state, so later take-back or rejection checks against the restore
+    receipt instead of mistaking the take-back/restore pair for an external edit.
+    An item that was explicitly rejected and then restored stays protected from
+    plain run take-back, while an explicit ``reject`` may also finalize an
+    untouched taken-back item.
+    """
+    source_id = str(source_receipt.get("id", ""))
+    after: list[dict[str, object]] = []
+    for receipt in receipts:
+        if str(receipt.get("id", "")) <= source_id:
+            continue
+        writes = receipt.get("writes")
+        writes_path = (
+            note_relative is not None
+            and isinstance(writes, list)
+            and any(isinstance(row, dict) and row.get("path") == note_relative for row in writes)
+        )
+        if item_id in _receipt_ids(receipt) or writes_path:
+            after.append(receipt)
+    if not after:
+        return source_receipt, fingerprint
+    if any(r.get("capability") != "study.take-back" for r in after):
+        return source_receipt, fingerprint
+    actions = [study_action(r) for r in after]
+    last = after[-1]
+    last_action = actions[-1]
+    if last_action == "restore":
+        if action != "reject" and "reject" in actions[:-1]:
+            return source_receipt, fingerprint
+        last_fp = next(
+            (item.get("sha256") for item in _receipt_run_items(last) if item.get("id") == item_id),
+            None,
+        )
+        if last_fp is not None:
+            return last, last_fp
+    elif action == "reject" and last_action == "take-back":
+        last_fp = next(
+            (item.get("sha256") for item in _receipt_run_items(last) if item.get("id") == item_id),
+            None,
+        )
+        if last_fp is not None:
+            return last, last_fp
+    return source_receipt, fingerprint
+
+
 def _item_state_for_save(
     root: Path, repo: Repo, receipts: Sequence[dict[str, object]],
     source_receipt: Mapping[str, object], item_id: str, fingerprint: object,
     relation_registries: Mapping[Path, RelationRegistry] | None = None,
+    *,
+    action: str = "take-back",
 ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     """Return (current descriptor, stay reason) for one saved item."""
     if item_id.startswith("note-"):
@@ -1785,6 +1844,9 @@ def _item_state_for_save(
         if note is None:
             return None, {"id": item_id, "reason": "the note is missing"}
         relative = note.path.relative_to(root).as_posix()
+        source_receipt, fingerprint = _effective_baseline_for_save(
+            receipts, source_receipt, item_id, fingerprint, relative, action=action,
+        )
         current = _note_file_sha(note)
         if current != fingerprint:
             try:
@@ -1815,6 +1877,9 @@ def _item_state_for_save(
     strengthened = connection_of_evidence_item(item_id)
     if strengthened is not None:
         return _page_state(registries, receipts, source_receipt, strengthened, item_id, fingerprint)
+    source_receipt, fingerprint = _effective_baseline_for_save(
+        receipts, source_receipt, item_id, fingerprint, None, action=action,
+    )
     found = _find_connection_in(registries, item_id)
     if found is None:
         parts = item_id.split(".")
@@ -2090,7 +2155,7 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
         assert source_receipt is not None
         descriptor, stay = _item_state_for_save(
             root, repo, receipts, source_receipt, item_id, fingerprint,
-            relation_registries=relation_registries,
+            relation_registries=relation_registries, action=action,
         )
         if stay is not None:
             stay_list.append(stay)

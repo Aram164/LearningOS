@@ -597,3 +597,62 @@ def test_a_side_taken_back_ends_the_disagreement(mini_repo: Path, tmp_path: Path
     code, out, err = _takeback(root, {"ids": [first]}, "one-side-back", tmp_path)
     assert code == 0, out + err
     assert "The other side" in shown() and "Disagree:" not in shown()
+
+
+def test_take_back_bring_back_then_retake_and_reject_works_on_same_run(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """After take-back -> bring-back of an untouched run, study-kept shows no false edit
+    and both a second take-back and throwing it out for good succeed."""
+    root, _sha, prefix = _study_repo(mini_repo)
+    saved = _save(root, {"run": "run-20261224-c0c0c0c0", "items": [
+        _explanation_item(prefix),
+        _connection_item(prefix),
+    ]}, "cycle-save", tmp_path)
+    note_id = saved["notes"][0]["id"]
+    note_path = root / "knowledge/notes/mathematics" / f"{note_id}.md"
+    conn_name = "concept-variance.motivates.concept-expected-value"
+
+    # 1. Take back
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-c0c0c0c0", "run_id": "run-20261224-c1c1c1c1"},
+        "cycle-take-1", tmp_path,
+    )
+    assert code == 0, out + err
+    # 2. Bring back
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-c0c0c0c0", "restore": True, "run_id": "run-20261224-c2c2c2c2"},
+        "cycle-restore-1", tmp_path,
+    )
+    assert code == 0, out + err
+    # study-kept must not falsely claim Aram edited the untouched restored items.
+    kept = run_los(root, "study-kept", "--text")
+    assert kept.returncode == 0, kept.stderr
+    assert "Stays if taken back:" not in kept.stdout
+
+    # 3. Take back a second time works cleanly.
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-c0c0c0c0", "run_id": "run-20261224-c3c3c3c3"},
+        "cycle-take-2", tmp_path,
+    )
+    assert code == 0, out + err
+    # 4. Bring back again, then throw out for good (reject).
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-c0c0c0c0", "restore": True, "run_id": "run-20261224-c4c4c4c4"},
+        "cycle-restore-2", tmp_path,
+    )
+    assert code == 0, out + err
+    code, out, err = _takeback(
+        root, {"run": "run-20261224-c0c0c0c0", "rejected": True, "run_id": "run-20261224-c5c5c5c5"},
+        "cycle-reject", tmp_path,
+    )
+    assert code == 0, out + err
+    meta, _ = parse_frontmatter(note_path.read_text(encoding="utf-8"), note_path)
+    assert meta["state"] == "deprecated"
+    assert meta["semantic_review"] == "user-reviewed"
+    rel_path = root / "knowledge/concept-relations.yaml"
+    row = next(
+        r for r in yaml.safe_load(rel_path.read_text(encoding="utf-8"))["relations"]
+        if f"{r['from']}.{r['type']}.{r['to']}" == conn_name
+    )
+    assert row["status"] == "vetoed" and row["status_reason"] == "rejected by Aram"

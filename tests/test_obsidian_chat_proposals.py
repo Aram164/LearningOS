@@ -821,6 +821,14 @@ def test_bring_it_back_works_with_the_run_that_study_kept_shows(
     assert "Answer `yes " not in back and "Taken back:" not in back
     note = root / "knowledge/notes/mathematics/note-expected-value-there-and-back.md"
     assert parse_frontmatter(note.read_text(encoding="utf-8"), note)[0]["state"] == "rough"
+    # Throwing out for good after bring-back works immediately too.
+    _study_finish(root, state, "Throw that out", "study.take-back",
+                  {"run": run_id, "rejected": True})
+    out_rej = capsys.readouterr().out
+    assert "Thrown out: There and back." in out_rej
+    assert "Answer `yes " not in out_rej
+    meta = parse_frontmatter(note.read_text(encoding="utf-8"), note)[0]
+    assert meta["state"] == "deprecated" and meta["semantic_review"] == "user-reviewed"
 
 
 @pytest.mark.parametrize("mode", ["suspended", "expired"])

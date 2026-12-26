@@ -2064,9 +2064,16 @@ def _immediate_undo_authorized(
             return False
         expected_action = "reject" if command == "reject" else "take-back"
     elif latest_capability == "study.take-back" and latest_action in {"take-back", "reject"}:
-        if command == "reject":
+        if command == "reject" and latest_action == "take-back":
+            expected_action = "reject"
+        elif command == "reject":
             return False
-        expected_action = "restore"
+        else:
+            expected_action = "restore"
+    elif latest_capability == "study.take-back" and latest_action == "restore":
+        if command == "restore":
+            return False
+        expected_action = "reject" if command == "reject" else "take-back"
     else:
         return False
     payload = proposal.payload
