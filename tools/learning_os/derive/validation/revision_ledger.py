@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from learning_os.domain.failures import TransactionFailure
+from learning_os.domain.relations import connection_of_evidence_item
 from learning_os.store.layout import PathBoundaryError, read_text_inside
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 from learning_os.store.revisions import load_revisions
@@ -63,9 +64,18 @@ _ENTITY_REVISION_PREFIXES = (
 
 def _live_entity_ids(validator: ReceiptValidator) -> set[str]:
     repo = validator.repo
+    relation_ids = {
+        f"{row['from']}.{row['type']}.{row['to']}"
+        for row in repo.relations
+        if isinstance(row, dict)
+        and isinstance(row.get("from"), str)
+        and isinstance(row.get("type"), str)
+        and isinstance(row.get("to"), str)
+    }
     return (
         set(repo.notes)
         | set(repo.concepts)
+        | relation_ids
         | set(repo.abilities)
         | set(repo.sources)
         | set(repo.workspaces)
@@ -88,6 +98,9 @@ def _orphan_ledger_warnings(
         if not artifact.startswith(_ENTITY_REVISION_PREFIXES):
             continue
         if artifact in known:
+            continue
+        evidence_conn = connection_of_evidence_item(artifact)
+        if evidence_conn is not None and evidence_conn in known:
             continue
         validator.warn(
             "TRANSACTION-REVISION-ORPHAN",

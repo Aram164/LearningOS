@@ -260,3 +260,37 @@ def test_orphan_entity_ledger_key_warns_without_failing(mini_repo: Path):
     assert "source-map-retired-mod" not in orphan_messages
     assert "stage-old-stage" not in orphan_messages
     assert "capture:work/inbox/dropped.md" not in orphan_messages
+
+
+def test_relation_and_evidence_ledger_keys_do_not_warn_as_orphan(mini_repo: Path):
+    """study.save records concept-relation and relation-page keys in revisions.yaml."""
+    rel_path = mini_repo / "knowledge/concept-relations.yaml"
+    rel_data = yaml.safe_load(rel_path.read_text(encoding="utf-8"))
+    rel_data.setdefault("relations", []).extend([
+        {
+            "from": "concept-variance",
+            "type": "motivates",
+            "to": "concept-expected-value",
+            "context": "active saved connection",
+        },
+        {
+            "from": "concept-expected-value",
+            "type": "contrasts-with",
+            "to": "concept-variance",
+            "status": "retracted",
+            "status_reason": "taken back",
+        },
+    ])
+    rel_path.write_text(yaml.safe_dump(rel_data, sort_keys=False), encoding="utf-8")
+    ledger_path = mini_repo / LEDGERS[0]
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path.write_text(dump_revisions({
+        "concept-variance.motivates.concept-expected-value": 2,
+        "concept-variance.motivates.concept-expected-value.abcdef012345-p3": 1,
+        "concept-expected-value.contrasts-with.concept-variance": 2,
+        "concept-missing.motivates.concept-expected-value": 1,
+    }), encoding="utf-8")
+    issues = validate(load_repo(mini_repo), online=False)
+    orphans = [i for i in issues if i.code == "TRANSACTION-REVISION-ORPHAN"]
+    assert len(orphans) == 1
+    assert "concept-missing.motivates.concept-expected-value" in orphans[0].message
