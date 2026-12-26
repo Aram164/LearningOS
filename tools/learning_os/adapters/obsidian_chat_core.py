@@ -112,6 +112,7 @@ class ChatMap:
     research_workspaces: list[str] | None = None
     shown: dict[str, list[str]] | None = None
     schema: str = _MAP_SCHEMA
+    study_feedback: str | None = None
 
     @classmethod
     def new(cls, request: ChatRequest, *, provider: str | None = None) -> ChatMap:
@@ -377,6 +378,10 @@ def load_map(state_dir: Path, request: ChatRequest) -> ChatMap | None:
             or any(not isinstance(value, str) for value in chat.last_brief_inputs.values())
         ):
             raise ValueError("invalid saved brief")
+        if chat.study_feedback is not None and (
+            not isinstance(chat.study_feedback, str) or len(chat.study_feedback) > 1024
+        ):
+            raise ValueError("invalid study feedback")
         if chat.pending_proposal_id is not None and (
             not isinstance(chat.pending_proposal_id, str)
             or not re.fullmatch(r"prop-[a-zA-Z0-9-]{1,100}", chat.pending_proposal_id)

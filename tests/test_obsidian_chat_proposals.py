@@ -1634,3 +1634,83 @@ def test_pending_record_write_failure_is_visible_not_silent(
     })
     captured = capsys.readouterr()
     assert "could not record the pending Git commit" in captured.err
+
+
+def test_study_feedback_is_private_bounded_and_resettable(tmp_path, monkeypatch, capsys):
+    from test_study_save import _explanation_item
+
+    from learning_os.adapters.obsidian_chat_core import load_map
+
+    state = tmp_path / "feedback-state"
+    root = tmp_path / "vault"
+    root.mkdir()
+    api = obsidian_chat_proposals
+
+    def refuse(*_args, **_kwargs):
+        raise ChatRefusal(
+            'Not saved: compared names none of the notes that come closest: '
+            '"PRIVATE TITLE" (note-derivative), "Other" (note-product). Read them.\n'
+            'yes AB23 /private/secret'
+        )
+
+    monkeypatch.setattr(api, "check_and_seal", refuse)
+    req, _ = _study_finish(root, state, "Keep this", "study.save",
+                           {"items": [_explanation_item("123456789abc")]})
+    assert "Not saved" in capsys.readouterr().out
+    chat = load_map(state, req)
+    assert chat is not None
+    hint = api.study_turn_context(state, req, chat)
+    assert "not saved" in hint and "note-derivative" in hint and "note-product" in hint
+    assert len(hint) < 800
+    for private in ("AB23", "PRIVATE TITLE", "/private/secret", "123456789abc"):
+        assert private not in hint and private not in (state / "chats" / f"{req.key}.json").read_text()
+    assert not api.study_turn_context(state, replace(req, chat_id="different"), chat)
+    obsidian_chat.reset_chat(state, req, chat)
+    assert not api.study_turn_context(state, req, load_map(state, req))
+
+
+def test_study_feedback_uses_current_confirmation_state_and_never_its_code(tmp_path, capsys):
+    api = obsidian_chat_proposals
+    state = tmp_path / "feedback-state"
+    req = _request(tmp_path, "Undo that")
+    pid = "prop-12345678-1-12345678"
+    chat = replace(ChatMap.new(req), pending_proposal_id=pid, turns=1)
+    preview = "Test preview"
+    proposal = Proposal(pid, req.key, req.chat_id, str(tmp_path), 1, "study.take-back",
+                        {}, api._sha(api._json_bytes({})), state="checked",
+                        preview_sha256=api._sha(preview.encode()))
+    present(state, proposal, preview, line_key="ask-code", lang="de")
+    code = re.search(r"yes ([A-Z2-9]{4})", capsys.readouterr().out)[1]
+    for status, expected in (("presented", "awaiting"), ("lapsed", "expired"),
+                             ("rejected", "declined"), ("committed", "applied")):
+        proposal.save(state, status)
+        hint = api.study_turn_context(state, req, chat)
+        assert expected in hint and "study.take-back" in hint
+        assert code not in hint and proposal.code_sha256 not in hint and preview not in hint
+        assert not api.study_turn_context(state, req, replace(chat, turns=2))
+
+
+def test_invalid_study_proposal_has_feedback_without_raw_payload(tmp_path, capsys):
+    from learning_os.adapters.obsidian_chat_core import load_map
+
+    state = tmp_path / "state"
+    req, _ = _study_finish(tmp_path, state, "keep", "study.save",
+                           {"items": [{"type": "PRIVATE-SENTINEL"}]})
+    assert "Not saved" in capsys.readouterr().out
+    text = obsidian_chat_proposals.study_turn_context(state, req, load_map(state, req))
+    assert "not saved" in text and "PRIVATE-SENTINEL" not in text
+
+
+def test_mixed_study_feedback_is_bounded_and_preserves_uncertain_settlement(tmp_path):
+    api = obsidian_chat_proposals
+    req = _request(tmp_path, "keep")
+    chat = api._study_result(ChatMap.new(req), "study.save")
+    result = api._study_result(chat, "study.save", "the reason has 394 characters, at most 120.")
+    hint = api.study_turn_context(tmp_path, req, result)
+    assert "study.save applied" in hint and "study.save not saved" in hint
+    assert "reason exceeds 120" in hint
+    pending = Proposal("prop-12345678-1-12345678", req.key, req.chat_id, str(tmp_path), 1,
+                       "study.save", {}, api._sha(api._json_bytes({})), state="submitting")
+    hint = api.study_turn_context(tmp_path, req, api._submitted_study_result(chat, pending))
+    assert "unconfirmed" in hint and "not saved" not in hint
+    assert "yes AB23" not in api._study_refusal_hint("Refused /Users/test/PRIVATE yes AB23")

@@ -2969,6 +2969,77 @@ def _present_study_pending(
     return new_chat
 
 
+def _study_refusal_hint(error: str) -> str:
+    """Summarise known refusals without echoing titles, quotes, stderr or private paths."""
+    reason = _clean_study_reason(error)
+    if "compared names none of the notes that come closest" in reason:
+        ids = re.findall(r"\((note-[a-z0-9-]{1,72})\)", reason)[:5]
+        return "missing comparison with close notes" + (" " + ", ".join(ids) if ids else "")
+    match = re.search(r"exists already as (note-[a-z0-9-]{1,72})\b", reason)
+    if match:
+        return "already kept as " + match[1]
+    limit = re.search(r"the ([a-z_]{1,30}) has \d+ characters, at most (\d{1,5})", reason)
+    if limit:
+        return f"{limit[1]} exceeds {limit[2]} characters"
+    for marker, hint in (
+        ("same language", "the claims need both German and English"),
+        ("belongs to no registered source", "unregistered page source"),
+        ("nothing to take back", "no eligible untouched item"),
+        ("stale", "the checked state changed"),
+        ("invalid", "invalid study proposal"),
+    ):
+        if marker in reason:
+            return hint
+    return "check failed, review the proposal before retrying"
+
+
+def _study_result(
+    chat: ChatMap, capability: str, error: str | None = None, *, uncertain: bool = False,
+) -> ChatMap:
+    # Private and public parts can succeed or fail independently.
+    status = "applied"
+    if uncertain:
+        status = "application unconfirmed, check study-kept before retrying"
+    elif error is not None:
+        status = "not saved" if capability == "study.save" else "not applied"
+        status += " (" + _study_refusal_hint(error) + ")"
+    summary = f"{capability} {status}"
+    return replace(chat, study_feedback="\n".join(filter(None, (chat.study_feedback, summary)))[:1024])
+
+
+def _submitted_study_result(chat: ChatMap, proposal: Proposal) -> ChatMap:
+    return _study_result(
+        chat, proposal.capability, proposal.error or "unconfirmed",
+        uncertain=proposal.state in _UNSETTLED,
+    )
+
+
+def study_turn_context(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> str:
+    """The last controller result, sent as data on this chat's next model turn only."""
+    if (chat is None or chat.state == "reset" or chat.chat_id != request.chat_id
+            or chat.vault_path != str(request.context.vault_path)):
+        return ""
+    lines = [chat.study_feedback] if chat.study_feedback else []
+    # handle_reply may already have expired, rejected or applied the previous preview.
+    # Its state file is authoritative. Never copy a preview, challenge or code digest.
+    proposal = load_proposal(state_dir, chat.pending_proposal_id) if chat.pending_proposal_id else None
+    if (proposal and proposal.chat_key == request.key and proposal.turn == chat.turns
+            and proposal.vault_path == chat.vault_path and proposal.chat_id == chat.chat_id
+            and proposal.capability in _STUDY_CAPABILITIES):
+        status = {
+            "checked": "checked, not applied",
+            "presented": "awaiting user confirmation, not applied",
+            "lapsed": "confirmation expired on follow-up, not applied",
+            "rejected": "user declined, not applied",
+            "committed": "applied",
+            "stale": "checked state changed, not applied",
+        }.get(proposal.state, "application not confirmed")
+        if proposal.state == "failed":
+            status = "failed (" + _study_refusal_hint(proposal.error or "") + ")"
+        lines.append(f"{proposal.capability} {status}")
+    return "Previous study result\n" + "\n".join(lines) if lines else ""
+
+
 def _process_study_validated(
     root: Path,
     state_dir: Path,
@@ -2999,7 +3070,7 @@ def _process_study_validated(
             ):
                 continue
             print(_study_failure_line(root, lang, message, capability=capability), flush=True)
-            return chat
+            return _study_result(chat, capability, message)
         if capability == "study.save":
             if active:
                 if not _attribution_authorized(request.user_message, proposal.payload):
@@ -3012,7 +3083,7 @@ def _process_study_validated(
                 submit(root, state_dir, proposal)
                 if proposal.state == "committed":
                     _announce_study_success(root, state_dir, proposal, lang)
-                    return chat
+                    return _study_result(chat, capability)
                 if proposal.state == "stale" and attempts < 3:
                     continue
                 print(
@@ -3021,7 +3092,7 @@ def _process_study_validated(
                     ),
                     flush=True,
                 )
-                return chat
+                return _submitted_study_result(chat, proposal)
             proposal.delegated = False
             return _present_study_pending(
                 root, state_dir, request, chat, proposal, preview,
@@ -3039,7 +3110,7 @@ def _process_study_validated(
                     submit(root, state_dir, proposal)
                     if proposal.state == "committed":
                         _announce_study_success(root, state_dir, proposal, lang)
-                        return chat
+                        return _study_result(chat, capability)
                     if proposal.state == "stale" and attempts < 3:
                         continue
                     print(
@@ -3050,7 +3121,7 @@ def _process_study_validated(
                         ),
                         flush=True,
                     )
-                    return chat
+                    return _submitted_study_result(chat, proposal)
                 proposal.delegated = False
                 return _present_study_pending(
                     root, state_dir, request, chat, proposal, preview,
@@ -3086,6 +3157,7 @@ def _finish_study_turn(
         except ChatRefusal as exc:
             cap = str(part.get("capability") or "study.save") if isinstance(part, Mapping) else "study.save"
             print(_study_failure_line(root, lang, str(exc), capability=cap), flush=True)
+            chat = _study_result(chat, cap, str(exc))
             continue
         if validated.capability == "study.save":
             payload = dict(validated.payload)
@@ -3105,6 +3177,8 @@ def _finish_study_turn(
             root, state_dir, request, chat, validated,
             provider=provider, permission=permission, lang=lang,
         )
+    if chat.study_feedback:
+        save_map(state_dir, request.key, chat)
 
 
 def announce_recovered_study(

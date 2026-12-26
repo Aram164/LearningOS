@@ -117,6 +117,7 @@ from learning_os.adapters.obsidian_chat_proposals import (
     receipt_label,
     reconcile_all,
     reconcile_pending_kept_commits,
+    study_turn_context,
 )
 from learning_os.adapters.obsidian_chat_provider import (
     CODEX_PROVIDER,
@@ -348,7 +349,7 @@ def reset_chat(state_dir: Path, request: ChatRequest, chat: ChatMap | None) -> N
     save_map(state_dir, request.key, replace(
         current, state="reset", thread_id=None, updated_at=utc_now(), brief_sha256=None,
         last_brief_inputs=None, pending_proposal_id=None, provider=None, pending_log=None,
-        research_workspaces=None, shown=None,
+        research_workspaces=None, shown=None, study_feedback=None,
     ))
     _forget_claude_session(state_dir, request.key)
     _forget_gemini_session(state_dir, request.key)
@@ -2198,7 +2199,9 @@ def handle_chat(
                 chat_event(state_dir, request.key, "lookup-failed")
                 looked = None
             open_lecture = looked.lecture if (looked is not None and looked.lecture) else scope.unit_id
-            looked_up_text = looked.text if looked is not None else ""
+            looked_up_text = "\n\n".join(filter(None, (
+                study_turn_context(state_dir, request, chat), looked.text if looked is not None else "",
+            )))
             first_turn = saved is None or saved.state == "reset"
             if first_turn:
                 last_time = last_time_block(root, state_dir=state_dir, unit_id=open_lecture)
@@ -2482,7 +2485,7 @@ def handle_chat(
                     raise ChatRefusal(str(exc)) from exc
                 grew = recorded != (chat.research_workspaces or [])
                 chat = replace(chat, turns=chat.turns + 1, updated_at=utc_now(),
-                               research_workspaces=recorded)
+                               research_workspaces=recorded, study_feedback=None)
                 if expected_thread is None or grew:
                     # Recorded before the model runs: an interrupted turn may still have read them.
                     save_map(state_dir, request.key, chat)
