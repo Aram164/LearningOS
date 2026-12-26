@@ -905,8 +905,10 @@ def _knowledge_band(units: list[Unit], board_concepts: set[str], x0: int,
                         seen_edge_ids.add(eid)
                         edges.append({
                             "id": eid,
-                            "fromNode": f"los-concept-{nid}",
-                            "toNode": f"los-concept-{cid}",
+                            # The band stands right of every concept card. Without sides
+                            # Obsidian cannot draw the small preview of this board.
+                            "fromNode": f"los-concept-{nid}", "fromSide": "left",
+                            "toNode": f"los-concept-{cid}", "toSide": "right",
                             "label": "Lecture map · Atlas concept",
                         })
         for row in rows:

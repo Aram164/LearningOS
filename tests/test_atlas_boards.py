@@ -1532,6 +1532,7 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
         ids = [obj["id"] for obj in board["nodes"] + board["edges"]]
         assert len(ids) == len(set(ids)), entry["id"]
         node_ids = {node["id"] for node in board["nodes"]}
+        by_id = {node["id"]: node for node in board["nodes"]}
         scoped_concepts = concept_nodes(board)
 
         # Verify internal relation count, external neighbour ranking & overflow card.
@@ -1611,6 +1612,9 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
 
         for edge in board["edges"]:
             assert edge["fromNode"] in node_ids and edge["toNode"] in node_ids, edge["id"]
+            # Obsidian draws a board inside a board as a small preview, and that
+            # preview stays empty as soon as one line does not say its sides.
+            assert {edge.get("fromSide"), edge.get("toSide")} == {"left", "right"}, edge["id"]
             match = re.fullmatch(r"los-rel-(.+)--(.+)--(.+)", edge["id"])
             assert match, edge["id"]
             source, relation_type, target = match.groups()
@@ -1619,6 +1623,9 @@ def test_real_atlas_projection_matches_independent_population_oracle(real_repo, 
                     assert edge["fromNode"] == f"los-concept-{source}"
                     assert edge["toNode"] == f"los-concept-{target}"
                     assert target in scoped_concepts
+                    lecture_card, topic_card = by_id[edge["fromNode"]], by_id[edge["toNode"]]
+                    assert topic_card["x"] + topic_card["width"] < lecture_card["x"], edge["id"]
+                    assert (edge["fromSide"], edge["toSide"]) == ("left", "right"), edge["id"]
                     seen_kn_maps.add((source, target))
                     continue
                 assert relation_type == "builds-on"
