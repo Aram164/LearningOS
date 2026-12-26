@@ -902,10 +902,11 @@ LINES: dict[str, dict[str, str]] = {
         "saved-private": "Kept privately on your Mac: exercise {title}.",
         "already": "Already kept: {title} ({date}).",
         "not-saved": "Not saved: {reason}",
+        "not-taken-back": "Nothing changed: {reason}",
         "taken-back": 'Taken back: {titles}. "Bring it back" undoes this.',
         "brought-back": "Back again: {titles}.",
         "thrown-out": "Thrown out: {title}. No agent keeps it again unless you ask.",
-        "ask-code": "{preview} Answer `yes {CODE}` to do it.",
+        "ask-code": "{preview}\nAnswer `yes {CODE}` to do it.",
         "switched-off": (
             "Keeping without asking is switched off. This would be saved: {preview}"
         ),
@@ -960,10 +961,11 @@ LINES: dict[str, dict[str, str]] = {
         "saved-private": "Nur auf deinem Mac aufgehoben: Aufgabe {title}.",
         "already": "Schon aufgehoben: {title} ({date}).",
         "not-saved": "Nicht gespeichert: {reason}",
+        "not-taken-back": "Nichts geändert: {reason}",
         "taken-back": "Zurückgenommen: {titles}. „Hol es zurück“ macht das rückgängig.",
         "brought-back": "Wieder da: {titles}.",
         "thrown-out": "Verworfen: {title}. Kein Agent hebt es wieder auf, außer du willst es.",
-        "ask-code": "{preview} Antworte `yes {CODE}`, dann geschieht es.",
+        "ask-code": "{preview}\nAntworte `yes {CODE}`, dann geschieht es.",
         "switched-off": (
             "Speichern ohne Nachfrage ist abgeschaltet. Das würde gespeichert: {preview}"
         ),

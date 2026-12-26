@@ -2212,6 +2212,31 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
             "study.take-back.nothing",
         )
     if not writes and not private_changes:
+        details: list[str] = []
+        for stay in stay_list:
+            sid = str(stay.get("id") or "")
+            label = str(stay.get("title") or kept_label(repo, sid).get("title") or sid)
+            reason = str(stay.get("reason") or "")
+            date_raw = stay.get("date")
+            date_text = _day(str(date_raw)[:10]) if isinstance(date_raw, str) and len(date_raw) >= 10 else ""
+            if reason == "changed":
+                details.append(f"{label} was changed by you on {date_text}" if date_text else f"{label} was changed by you")
+            elif reason == "solved":
+                details.append(f"{label} has a solved or verified task")
+            elif reason == "pinned":
+                details.append(f"{label} is pinned")
+            elif reason == "guess":
+                details.append(f"{label} is your guess")
+            elif reason == "unknown":
+                details.append(f"{label} has unavailable learner history")
+            elif reason == "rejected":
+                details.append(f"{label} was already thrown out")
+            elif reason == "not taken back":
+                details.append(f"{label} is not taken back")
+            elif reason:
+                details.append(f"{label} ({reason})")
+        if details:
+            raise _refusal(f"nothing to take back: {'; '.join(details)}.", "study.take-back.nothing")
         raise _refusal("nothing to take back: every item stays.", "study.take-back.nothing")
     run_id_raw = req.get("run_id")
     if run_id_raw is None:

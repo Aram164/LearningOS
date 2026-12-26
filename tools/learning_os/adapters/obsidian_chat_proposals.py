@@ -1177,8 +1177,14 @@ def _preview_core_line(record: Mapping[str, object]) -> str:
     warnings = record.get("warnings_delta")
     paths = [str(path) for path in writes] if isinstance(writes, list) else []
     warning_count = len(warnings) if isinstance(warnings, (list, dict)) else 0
+    if not paths:
+        writes_text = "writes 0 files"
+    elif len(paths) == 1:
+        writes_text = f"writes 1 file: {paths[0]}"
+    else:
+        writes_text = f"writes {len(paths)} files: {', '.join(paths)}"
     return (
-        f"Core check: passed · writes {len(paths)} files: {', '.join(paths)} · "
+        f"Core check: passed · {writes_text} · "
         f"new warnings: {warning_count or 'none'}"
     )
 
@@ -1345,7 +1351,7 @@ def _render_study_preview(
         "reject": "Reject study items",
         "restore": "Bring back study items",
     }.get(action, "Take back study items")
-    done = "Back again" if action == "restore" else "Withdrawn"
+    done = {"restore": "Back again", "reject": "Rejected"}.get(action, "Withdrawn")
     lines = [heading]
     changed_raw = result_payload.get("changed_ids")
     changed = [str(x) for x in changed_raw] if isinstance(changed_raw, list) else []
@@ -1933,15 +1939,15 @@ _IMMEDIATE_UNDO_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("restore", re.compile(rf"^(?:please\s+)?bring\s+back\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
     ("restore", re.compile(rf"^(?:please\s+)?restore\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
     ("reject", re.compile(rf"^(?:please\s+)?reject\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
-    ("reject", re.compile(rf"^(?:please\s+)?throw\s+{_EN_TARGET}\s+out(?:\s+please)?$", re.I)),
-    ("reject", re.compile(rf"^(?:please\s+)?throw\s+out\s+{_EN_TARGET}(?:\s+please)?$", re.I)),
+    ("reject", re.compile(rf"^(?:please\s+)?throw\s+{_EN_TARGET}\s+out(?:\s+for\s+good)?(?:\s+please)?$", re.I)),
+    ("reject", re.compile(rf"^(?:please\s+)?throw\s+out\s+{_EN_TARGET}(?:\s+for\s+good)?(?:\s+please)?$", re.I)),
     ("take-back", re.compile(rf"^(?:bitte\s+)?mach\s+(?:{_DE_TARGET})\s+rückgängig(?:\s+bitte)?$", re.I)),
     ("take-back", re.compile(r"^(?:bitte\s+)?rückgängig(?:\s+machen)?(?:\s+bitte)?$", re.I)),
     ("take-back", re.compile(rf"^(?:bitte\s+)?nimm\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
     ("restore", re.compile(rf"^(?:bitte\s+)?hol\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
     ("restore", re.compile(rf"^(?:bitte\s+)?bring\s+{_DE_TARGET}\s+zurück(?:\s+bitte)?$", re.I)),
     ("reject", re.compile(rf"^(?:bitte\s+)?verwirf\s+{_DE_TARGET}(?:\s+bitte)?$", re.I)),
-    ("reject", re.compile(rf"^(?:bitte\s+)?wirf\s+{_DE_TARGET}\s+raus(?:\s+bitte)?$", re.I)),
+    ("reject", re.compile(rf"^(?:bitte\s+)?wirf\s+{_DE_TARGET}(?:\s+(?:endgültig|für\s+immer))?\s+(?:raus|weg)(?:\s+bitte)?$", re.I)),
 )
 
 
@@ -2203,8 +2209,12 @@ def _clean_study_reason(message: str) -> str:
     return text
 
 
-def _study_failure_line(root: Path, lang: str, message: str) -> str:
+def _study_failure_line(
+    root: Path, lang: str, message: str, *, capability: str = "study.save",
+) -> str:
     reason = _clean_study_reason(message)
+    if capability == "study.take-back":
+        return render_line(lang, "not-taken-back", reason=reason)
     match = re.search(r"exists already as ([a-z0-9][a-z0-9-]*)", reason)
     if match is not None:
         repo = load_repo(root)
@@ -2410,8 +2420,10 @@ def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
 
 
 def _study_failure_message(root: Path, state_dir: Path, proposal: Proposal, lang: str) -> None:
-    print(_study_failure_line(root, lang, proposal.error or "Core did not confirm the change."),
-          flush=True)
+    print(_study_failure_line(
+        root, lang, proposal.error or "Core did not confirm the change.",
+        capability=proposal.capability,
+    ), flush=True)
 
 
 def _announce_study_success(
@@ -2986,7 +2998,7 @@ def _process_study_validated(
                 "snapshot changed" in lowered or "stale" in lowered
             ):
                 continue
-            print(_study_failure_line(root, lang, message), flush=True)
+            print(_study_failure_line(root, lang, message, capability=capability), flush=True)
             return chat
         if capability == "study.save":
             if active:
@@ -3034,6 +3046,7 @@ def _process_study_validated(
                         _study_failure_line(
                             root, lang,
                             proposal.error or "Core did not confirm the take-back.",
+                            capability=capability,
                         ),
                         flush=True,
                     )
@@ -3071,7 +3084,8 @@ def _finish_study_turn(
         try:
             validated = validate_proposal(root, part, scope, request.user_message)
         except ChatRefusal as exc:
-            print(_study_failure_line(root, lang, str(exc)), flush=True)
+            cap = str(part.get("capability") or "study.save") if isinstance(part, Mapping) else "study.save"
+            print(_study_failure_line(root, lang, str(exc), capability=cap), flush=True)
             continue
         if validated.capability == "study.save":
             payload = dict(validated.payload)
@@ -3158,6 +3172,7 @@ def handle_reply(
                     _study_failure_line(
                         root, lang,
                         proposal.error or "Core has yet to confirm the approved change.",
+                        capability=proposal.capability,
                     ),
                     flush=True,
                 )

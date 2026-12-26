@@ -789,8 +789,16 @@ def test_undo_that_reaches_a_private_exercise_and_never_the_older_public_save(
     # Without a narrow command of his own, it waits for his yes.
     _study_finish(root, state, "Explain how to throw that out", "study.take-back",
                   {"run": run_id, "rejected": True})
-    assert "Answer `yes " in capsys.readouterr().out and status() == "active"
+    reject_preview = capsys.readouterr().out
+    assert "\nAnswer `yes " in reject_preview and status() == "active"
+    assert "- Rejected:" in reject_preview and "writes 0 files ·" in reject_preview
     assert len(_receipts(root)) == receipts_before
+    # Natural phrasings like "throw that out for good" and "wirf das endgültig weg" work immediately.
+    from learning_os.adapters.obsidian_chat_proposals import _immediate_undo_command
+    assert _immediate_undo_command("Throw that out for good") == "reject"
+    assert _immediate_undo_command("Wirf das weg") == "reject"
+    assert _immediate_undo_command("Wirf das endgültig weg") == "reject"
+    assert _immediate_undo_command("Wirf das für immer raus") == "reject"
 
 
 def test_bring_it_back_works_with_the_run_that_study_kept_shows(
@@ -1282,6 +1290,8 @@ def test_chat_take_back_preview_names_edited_note_and_immediate_line(
     assert "Withdrawn: Untouched one" in preview_out
     assert "Stays: Edited one" in preview_out
     assert "changed by you on" in preview_out
+    assert "writes 1 file: " in preview_out
+    assert "\nAnswer `yes " in preview_out
     match = re.search(r"Answer `yes ([A-Z2-9]{4})` to do it\.", preview_out)
     assert match, preview_out
     meta, _ = parse_frontmatter(edited.read_text(encoding="utf-8"), edited)
@@ -1318,6 +1328,11 @@ def test_chat_take_back_preview_names_edited_note_and_immediate_line(
     immediate = root / "knowledge/notes/mathematics/note-expected-value-immediate-one.md"
     meta, _ = parse_frontmatter(immediate.read_text(encoding="utf-8"), immediate)
     assert meta["state"] == "deprecated"
+    # A take-back where every item stays names why and never says "Not saved".
+    _study_finish(root, state, "Mach das rückgängig", "study.take-back", {"ids": ["note-expected-value-edited-one"]})
+    refused_de = capsys.readouterr().out
+    assert "Nichts geändert:" in refused_de and "Nicht gespeichert:" not in refused_de
+    assert "Edited one was changed by you on " in refused_de
 
 
 @pytest.mark.parametrize("message,payload_extra", [

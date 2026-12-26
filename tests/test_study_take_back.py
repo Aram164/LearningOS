@@ -275,6 +275,7 @@ def test_hand_edit_and_reclassified_connection_stay_and_are_named(
         root, {"run": "run-20261224-66666666"}, "edit-take", tmp_path,
     )
     assert code != 0 and "nothing to take back" in err, out + err
+    assert "Why two paths add was changed by you on " in err, err
     # Both stay, named in the kept preview.
     kept = run_los(root, "study-kept", "--text")
     assert kept.returncode == 0, kept.stderr
