@@ -1175,6 +1175,11 @@ def test_study_item_contract_has_one_owner(mini_repo: Path, tmp_path: Path, repo
         assert not fields & study_items.PROGRAM_WRITTEN_FIELDS
     listed = re.search(r"explanation kind one of ([^;]+);", form["description"])
     assert listed and frozenset(listed.group(1).split(", ")) == study_items.EXPLANATION_KINDS
+    loose_listed = re.search(r"connection kind one of ([^(]+)\(loose only", form["description"])
+    assert loose_listed and frozenset(loose_listed.group(1).strip().split(", ")) == study_items.LOOSE_RELATION_KINDS
+    from learning_os.domain.relations import MAX_QUOTE_CHARS
+    for field_name, limit_val in (*study_items.LIMITS.items(), ("quote", MAX_QUOTE_CHARS)):
+        assert f"{field_name} {limit_val}" in form["description"]
 
     request = json.loads(
         (repo_root / "system/schema/requests/study.save.schema.json").read_text(encoding="utf-8")

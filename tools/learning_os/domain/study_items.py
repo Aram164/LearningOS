@@ -86,7 +86,11 @@ SAVE_FORM_DESCRIPTION = (
     "solution_by aram also only on his explicit note/save word. Own words; "
     "pages of one file and one continuous range; explanation kind one of "
     "derivation, implementation, intuition, course-aligned, orientation, "
-    "advanced-reference; connection kind loose only, never requires. Do not "
+    "advanced-reference; connection kind one of generalizes, derives, "
+    "contrasts-with, motivates, applies-in, builds-on (loose only, never "
+    "requires); max lengths (chars): title 60, shows 200, needs 120, "
+    "leaves_out 160, text 1500, other_language 400, why 160, reason 120, "
+    "quote 240 (at least 3 verbatim words from the page). Do not "
     "write fields the program writes (id, created, links, run, ...). One "
     "wrong item keeps nothing."
 )
