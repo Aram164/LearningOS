@@ -903,6 +903,7 @@ LINES: dict[str, dict[str, str]] = {
         "already": "Already kept: {title} ({date}).",
         "not-saved": "Not saved: {reason}",
         "taken-back": 'Taken back: {titles}. "Bring it back" undoes this.',
+        "brought-back": "Back again: {titles}.",
         "thrown-out": "Thrown out: {title}. No agent keeps it again unless you ask.",
         "ask-code": "{preview} Answer `yes {CODE}` to do it.",
         "switched-off": (
@@ -960,6 +961,7 @@ LINES: dict[str, dict[str, str]] = {
         "already": "Schon aufgehoben: {title} ({date}).",
         "not-saved": "Nicht gespeichert: {reason}",
         "taken-back": "Zurückgenommen: {titles}. „Hol es zurück“ macht das rückgängig.",
+        "brought-back": "Wieder da: {titles}.",
         "thrown-out": "Verworfen: {title}. Kein Agent hebt es wieder auf, außer du willst es.",
         "ask-code": "{preview} Antworte `yes {CODE}`, dann geschieht es.",
         "switched-off": (

@@ -781,7 +781,9 @@ def test_undo_that_reaches_a_private_exercise_and_never_the_older_public_save(
 
     _study_finish(root, state, "Bring it back", "study.take-back",
                   {"run": run_id, "restore": True})
-    assert "Answer `yes " not in capsys.readouterr().out
+    back = capsys.readouterr().out
+    assert f"Back again: {title}." in back
+    assert "Answer `yes " not in back and "Taken back:" not in back
     assert status() == "active"
 
     # Without a narrow command of his own, it waits for his yes.
@@ -806,9 +808,17 @@ def test_bring_it_back_works_with_the_run_that_study_kept_shows(
     run_id = _receipts(root)[0]["metadata"]["run"]["id"]
     _study_finish(root, state, "Undo that", "study.take-back", {"run": run_id})
     assert "Taken back: There and back" in capsys.readouterr().out
+    # Asked first, the preview says what comes back, not that something goes.
+    _study_finish(root, state, "Explain what bringing it back does", "study.take-back",
+                  {"run": run_id, "restore": True})
+    asked = capsys.readouterr().out
+    assert "Bring back study items\n- Back again: There and back" in asked
+    assert "Answer `yes " in asked and "Withdrawn:" not in asked
     _study_finish(root, state, "Bring it back", "study.take-back",
                   {"run": run_id, "restore": True})
-    assert "Answer `yes " not in capsys.readouterr().out
+    back = capsys.readouterr().out
+    assert "Back again: There and back." in back
+    assert "Answer `yes " not in back and "Taken back:" not in back
     note = root / "knowledge/notes/mathematics/note-expected-value-there-and-back.md"
     assert parse_frontmatter(note.read_text(encoding="utf-8"), note)[0]["state"] == "rough"
 

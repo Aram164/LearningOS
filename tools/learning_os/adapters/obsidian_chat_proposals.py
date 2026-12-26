@@ -1345,12 +1345,13 @@ def _render_study_preview(
         "reject": "Reject study items",
         "restore": "Bring back study items",
     }.get(action, "Take back study items")
+    done = "Back again" if action == "restore" else "Withdrawn"
     lines = [heading]
     changed_raw = result_payload.get("changed_ids")
     changed = [str(x) for x in changed_raw] if isinstance(changed_raw, list) else []
     for item_id in changed:
         label = _kept_label(root, repo, item_id)
-        lines.append(f"- Withdrawn: {label.get('title', item_id)} ({item_id})")
+        lines.append(f"- {done}: {label.get('title', item_id)} ({item_id})")
     stays_raw = result_payload.get("stays")
     stays = [cast("Mapping[str, object]", row) for row in stays_raw
              if isinstance(row, Mapping)] if isinstance(stays_raw, list) else []
@@ -2356,9 +2357,8 @@ def _study_success_lines(root: Path, proposal: Proposal, lang: str) -> list[str]
     joined = ", ".join(titles) if titles else str(proposal.payload.get("run") or "it")
     if action == "reject":
         return [render_line(lang, "thrown-out", title=title) for title in (titles or [joined])]
-    if action == "take-back":
-        return [render_line(lang, "taken-back", titles=joined)]
-    return [render_line(lang, "taken-back", titles=joined)]
+    key = "brought-back" if action == "restore" else "taken-back"
+    return [render_line(lang, key, titles=joined)]
 
 
 def _study_recovered_titles(root: Path, proposal: Proposal) -> str:
