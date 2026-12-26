@@ -1320,3 +1320,46 @@ def test_study_save_names_a_changed_or_missing_evidence_file(mini_repo: Path, tm
     _refused(root, payload, "changed-file", tmp_path, "changed since it was indexed; open it again.")
     book.unlink()
     _refused(root, payload, "gone-file", tmp_path, f"the file for {prefix} cannot be read")
+
+
+def test_comparison_accepts_topic_match_hidden_by_unrelated_paths(tmp_path: Path) -> None:
+    """A cross-domain word collision must neither bury the requested topic nor waive comparison."""
+    import pytest
+
+    from learning_os.app.handlers.study import _check_compared
+    from learning_os.derive.retention import closest_passages, comparable_notes
+    from learning_os.domain.failures import WriteRefused
+    from learning_os.domain.snapshot import Note, Repo
+
+    repo = Repo(root=tmp_path)
+    for i in range(7):
+        key = f"note-graph-{i}"
+        repo.notes[key] = Note(key, tmp_path, {"concepts": ["concept-graphs"]},
+                               "Pfade addieren Wege Kettenregel paths add parallel contributions.")
+    repo.notes["note-other"] = Note("note-other", tmp_path, {}, "Weather forecast.")
+    item = _explanation_item(
+        "123456789abc", title="Pfade addieren", shows="Die Kettenregel addiert parallele Pfade.",
+        other_language="The contributions of parallel paths add.", text="Pfade addieren.",
+    )
+    for meta in ({"concepts": ["concept-calculus"]},
+                 {"material_analysis": {"anchors": [{"topic": "concept-calculus"}]}}):
+        repo.notes["note-rule"] = Note("note-rule", tmp_path, meta, "Kettenregel and derivatives.")
+        claim = "\n".join((item["title"], item["shows"], item["other_language"]))
+        assert all(p["id"].startswith("note-graph") for p in closest_passages(comparable_notes(repo), claim))
+
+        def check(note, topic="concept-calculus"):
+            item["compared"] = [{"with": note, "says": "adds"}] if note else []
+            return _check_compared(repo, None, item, 1, 1, about=topic)
+
+        for note in (None, "note-other"):
+            with pytest.raises(WriteRefused) as refused:
+                check(note)
+            reason = str(refused.value)
+            assert reason.index("note-rule") < reason.index("note-graph")
+        assert check("note-rule") == []
+        assert check("note-graph-0") == []
+        with pytest.raises(WriteRefused, match="compared names none"):
+            check("note-rule", "concept-unrelated")
+        meta["state"] = "deprecated"
+        with pytest.raises(WriteRefused, match="compared names none"):
+            check("note-rule")

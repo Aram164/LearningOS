@@ -317,11 +317,12 @@ def _compared_rows(raw: object, index: int, total: int) -> list[dict[str, str]]:
 
 
 def _check_compared(
-    repo: Repo, material: MaterialResolver, item: Item, index: int, total: int,
+    repo: Repo, material: MaterialResolver, item: Item, index: int, total: int, *, about: str,
 ) -> list[tuple[str, str]]:
     """Refuse a text that nobody compared with the notes that come closest to it.
 
-    Whoever looked first knows them; an honest look was refused in 0 of 118 trials. Returns the disagreements as (place, sentence): a place is a note ID or a page label.
+    Accept either a close passage on the resolved topic or a global match.
+    Return disagreements as (note ID or page label, sentence).
     """
     out: list[tuple[str, str]] = []
     for row in item["compared"]:
@@ -345,10 +346,13 @@ def _check_compared(
             index, total, "study.save.same-language",
         )
     claim = "\n".join((item["title"], item["shows"], item["other_language"]))
-    notes = comparable_notes(repo)
+    # A shared term (e.g. paths) can fill the global list with another subject.
+    # Require positive text overlap even on topic. Keep both global searches.
+    texts = (claim, f"{claim}\n{item['text']}")
     near = {
         row["id"]: row["title"]
-        for text in (claim, f"{claim}\n{item['text']}") for row in closest_passages(notes, text)
+        for notes, limit in ((comparable_notes(repo, about=about), 3), (comparable_notes(repo), 5))
+        for text in texts for row in closest_passages(notes, text, limit=limit)
     }
     if near and near.keys().isdisjoint(row["with"] for row in item["compared"]):
         closest = ", ".join(f'"{title}" ({nid})' for nid, title in list(near.items())[:5])
@@ -1232,7 +1236,9 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
     # 7. compared with what he has
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
         if item["type"] == "explanation":
-            resolved["disagrees"] = _check_compared(repo, material, item, i, total)
+            resolved["disagrees"] = _check_compared(
+                repo, material, item, i, total, about=resolved["about_id"],
+            )
 
     # 8. whole validation: an older error anywhere stops the save before writing.
     issues = validate(repo)

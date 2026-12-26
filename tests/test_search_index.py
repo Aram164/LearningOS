@@ -856,3 +856,18 @@ def test_few_words_that_stand_in_a_note_stay_a_plain_search(tmp_path: Path):
     _compared_corpus(tmp_path)
     payload = json.loads(_run_search(tmp_path, "learning rate")[1])
     assert payload["items"] and "closest" not in payload
+
+
+def test_medium_content_queries_keep_exact_hits_and_surface_comparisons(tmp_path: Path):
+    import json
+
+    _compared_corpus(tmp_path)
+    for count in (4, 5, 7, 8, 9):
+        query = " ".join("learning rate decides how far one step goes small".split()[:count])
+        code, out, err = _run_search(tmp_path, query)
+        payload = json.loads(out)
+        assert code == 0 and payload["items"], err
+        if count == 4:
+            assert "closest" not in payload
+        else:
+            assert payload["closest"][0]["id"] == "note-steps"

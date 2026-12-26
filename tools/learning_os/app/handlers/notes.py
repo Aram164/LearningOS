@@ -1190,7 +1190,7 @@ def _note_collection(root):
 
 
 #: From here on the words are a text to compare, not a few words to look up.
-_SENTENCE_WORDS = 8
+_SENTENCE_WORDS = 4
 
 
 def _content_search(ctx: OpContext, req: dict) -> Result:

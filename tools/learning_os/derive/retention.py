@@ -254,13 +254,14 @@ def _label(repo: Repo, topic_id: str) -> str:
     return topic_id
 
 
-def comparable_notes(repo: Repo) -> list[Note]:
-    """The notes a new text is compared with: everything current except practice."""
+def comparable_notes(repo: Repo, *, about: str | None = None) -> list[Note]:
+    """Current non-practice notes, optionally restricted to a resolved topic or anchor."""
     return [
         note
         for note in sorted(repo.notes.values(), key=lambda row: row.id)
         if note.meta.get("state") != "deprecated"
         and note.meta.get("role") not in PRACTICE_ROLES
+        and (about is None or about in _note_topics(note))
     ]
 
 
