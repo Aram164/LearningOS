@@ -16,6 +16,7 @@ from learning_os.domain.note_claims import claim_anchors, claim_digest
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import cut, names
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
+from learning_os.store.materials.record_sections import enhanced_card_sections
 from learning_os.store.materials.search_index import load_outline
 
 Documents = Mapping[str, tuple[str, int]]
@@ -76,8 +77,14 @@ def card_leads(repo: Repo, documents: Documents) -> Iterator[Lead]:
             f"p.{p['page']} {p['kind']} {p['label']}" for p in list_of_rows(served.get("pointers"))
         )
         label = f"{row['card']} v{row['version']}"
+        # The optional v2 card fields are indexed through the one owned
+        # record-section builder (II-2A eight-field triggers).
+        enhanced = " ".join(
+            section.text for section in enhanced_card_sections(row)
+        )
         yield Lead("private card", digest, start, end,
-                   f"{row['paraphrase']} {pointers}", topics, label)
+                   f"{row['paraphrase']} {pointers} {enhanced}".strip(),
+                   topics, label)
 
 
 def list_of_rows(value: object) -> list[dict[str, object]]:

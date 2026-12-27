@@ -90,6 +90,7 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
+from learning_os.store.materials.retrieval_state import timed_phase
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     resolve_doc_prefix,
@@ -2299,19 +2300,23 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         return Result(text_reply_payload(snapshot_val), text_view=view)
 
     try:
-        search_res = execute_search(
-            repo_root=root,
-            query=clean_query,
-            limit=limit,
-            offset=offset,
-            unit_id=unit_filter,
-            module_id=module_filter,
-            repo=repo,
-            source_id=source_filter,
-            material=material_filter,
-            expected_observations_arg=expected_raw,
-            mode=req.get("mode"),
-        )
+        with timed_phase("ranking/primary_retrieval"):
+            search_res = execute_search(
+                repo_root=root,
+                query=clean_query,
+                limit=limit,
+                offset=offset,
+                unit_id=unit_filter,
+                module_id=module_filter,
+                repo=repo,
+                source_id=source_filter,
+                material=material_filter,
+                expected_observations_arg=expected_raw,
+                mode=req.get("mode"),
+                hygiene=not any(
+                    (unit_filter, module_filter, source_filter, material_filter)
+                ),
+            )
     except ObservationsChanged as exc:
         # The store owns the observation; the operation owns the refusal site,
         # exactly as it does for every other refusal raised from that module.

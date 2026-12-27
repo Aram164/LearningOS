@@ -10,6 +10,7 @@ from pathlib import Path
 
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import cut
+from learning_os.store.materials.record_sections import apply_hygiene
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     RetrievalMode,
@@ -233,7 +234,17 @@ def merged(
                 OWN,
             )
     rest = take([ranking for _, ranking in answers], DEEP * len(queries))
-    rows = own + [h for h in rest if not is_list(h)] + [h for h in rest if is_list(h)]
+    # Shared upstream hygiene (II-2A) runs before pagination/truncation so a
+    # bounded window never underfills after suppressing index/TOC pages.
+    hygienic = list(apply_hygiene(
+        repo_root, " ".join(filter(None, (words, also))), rest,
+        limit=len(rest), cap=2,
+    ))
+    rows = (
+        own
+        + [h for h in hygienic if not is_list(h)]
+        + [h for h in hygienic if is_list(h)]
+    )
     digest = hashlib.sha256("\n".join(digests).encode("utf-8")).hexdigest()
     return rows, len(own), info, digest
 

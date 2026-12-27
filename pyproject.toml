@@ -171,6 +171,8 @@ files = [
   "tools/learning_os/store/materials/embedding_cache.py",
   "tools/learning_os/store/materials/semantic_verify.py",
   "tools/learning_os/store/materials/presentation.py",
+  "tools/learning_os/store/materials/record_sections.py",
+  "tools/learning_os/store/materials/retrieval_state.py",
   "tools/learning_os/store/materials/reading_cards.py",
   "tools/learning_os/store/materials/research_store.py",
   "tools/learning_os/store/materials/research_view.py",

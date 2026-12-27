@@ -454,6 +454,12 @@
   reason: "Persists bounded owner-only content-addressed private embedding vectors under the reading-memory derived area; no canonical data or prose."
   witness: external
 
+"tools/learning_os/store/materials/retrieval_state.py":
+  effect: cache
+  destinations: ["../reading-memory/derived/**", "<EXPLICIT_OUT_DIR>/**"]
+  reason: "Publishes owner-only partitioned atomic prepared retrieval state under the reading-memory derived area (or an explicit redirected root); disposable derived data, never canonical."
+  witness: external
+
 "tools/learning_os/store/private_journal.py":
   effect: operational
   destinations: ["../reading-memory/**"]

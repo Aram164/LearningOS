@@ -52,6 +52,7 @@ from learning_os.store.materials.document_blocks import (
     hit_blocks,
 )
 from learning_os.store.materials.embedding_cache import EmbeddingRequestError
+from learning_os.store.materials.record_sections import apply_hygiene
 from learning_os.store.materials.registry import (
     material_source_index as material_source_index,
 )
@@ -2555,6 +2556,8 @@ def _query_hits(
     bibliography: Mapping[str, BibliographicIdentity] | None = None,
     page_guide: list[PageGuide] | None = None,
     ranked: dict[tuple[str, int], list[int]] | None = None,
+    hygiene: bool = False,
+    hygiene_query: str = "",
 ) -> tuple[bool, bool, list[dict[str, object]], str, list[tuple[float, bool]]]:
     """Rank eligible pages, group by outline section, and page over groups.
 
@@ -2653,6 +2656,43 @@ def _query_hits(
         )
 
         ordered_keys = list(groups)
+        if hygiene and ordered_keys:
+            # Shared upstream hygiene (II-2A): reorder whole groups before
+            # any window slice so paging stays stable and no bounded window
+            # underfills after suppressing index/TOC/catalog pages.
+            meta_by_id: dict[int, tuple[str, int]] = {}
+            metadata: list[dict[str, object]] = []
+            for group_key in ordered_keys:
+                members = groups[group_key]
+                best = members[0]
+                sha, page_no = best.key
+                doc_rec = reader.docs.get(sha)
+                material_rel = (
+                    (preferred_paths or {}).get(sha)
+                    or (doc_rec.material if doc_rec is not None and doc_rec.material else "")
+                    or route_sha_to_path.get(sha, "")
+                )
+                index, reason = located[group_key]
+                section_title = (
+                    outlines[sha].sections[index].title
+                    if index is not None else (reason or "")
+                )
+                row: dict[str, object] = {
+                    "sha256": sha,
+                    "page": page_no,
+                    "material": material_rel,
+                    "section": {"title": section_title},
+                    "snippet": "",
+                }
+                meta_by_id[id(row)] = group_key
+                metadata.append(row)
+            reordered = apply_hygiene(
+                repo_root, hygiene_query or clean_query, metadata,
+                limit=None, cap=2,
+            )
+            ordered_keys = [
+                meta_by_id[id(row)] for row in reordered if id(row) in meta_by_id
+            ]
         has_more = len(ordered_keys) > (offset + limit)
         hits: list[dict[str, object]] = []
         for rank_idx, group_key in enumerate(
@@ -2790,6 +2830,7 @@ def execute_search(
     fusion: Fusion | None = None,
     page_guide: bool = False,
     batch: SearchBatch | None = None,
+    hygiene: bool = False,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -3046,6 +3087,8 @@ def execute_search(
                     bibliography=bibliography,
                     page_guide=guide if page_guide else None,
                     ranked=batch.alternatives if batch is not None else None,
+                    hygiene=hygiene,
+                    hygiene_query=clean_query,
                 )
             except GenerationError as err:
                 return SearchResult(
