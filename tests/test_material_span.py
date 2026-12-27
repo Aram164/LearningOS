@@ -2069,3 +2069,30 @@ def test_a_page_without_text_offers_its_picture() -> None:
     thin = material_span_text({"reply": "text", "route": None, "spans": [
         {**span, "pages_delivered": [49], "excerpt": "--- PDF p.49 ---\nx"}]})
     assert "a picture or a scan" in thin and see in thin and "cannot read it" not in thin
+
+
+def test_navigation_accepts_internal_destinations_and_never_opens_external_links():
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+    from pypdf.annotations import Link
+    from pypdf.generic import NameObject, TextStringObject
+
+    from learning_os.store.materials.pdf_text import internal_references
+
+    doc = PdfWriter()
+    for _ in range(4):
+        doc.add_blank_page(100, 100)
+    doc.add_named_destination("equation.3", 2)
+    doc.add_annotation(0, Link(rect=(1, 2, 3, 4), target_page_index=1))
+    row = doc.add_annotation(0, Link(rect=(5, 6, 7, 8), target_page_index=2))
+    row[NameObject("/Dest")] = TextStringObject("equation.3")
+    doc.add_annotation(0, Link(rect=(1, 2, 3, 4), url="https://example.org"))
+    doc.add_annotation(3, Link(rect=(1, 2, 3, 4), target_page_index=0))
+    stream = BytesIO()
+    doc.write(stream)
+    paths = internal_references(stream.getvalue(), [1])
+    assert len(paths) == 3
+    assert paths[0].endswith("p.2 [direct]")
+    assert paths[1].endswith("p.3 [equation.3]")
+    assert paths[2].startswith("p.4") and "→ p.1" in paths[2]

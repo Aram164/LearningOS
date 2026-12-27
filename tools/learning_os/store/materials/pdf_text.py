@@ -100,3 +100,80 @@ def pdf_page_text(reader: PdfReader, page: int) -> str:
     if text is None:
         return ""
     return text
+
+
+def internal_references(content: bytes, pages: list[int]) -> list[str]:
+    """Navigate the exact observed bytes, never execute a PDF action or open another file.
+
+    Look for links on up to four inspected pages and backlinks in the next 24.
+    The invoking position and named destination are leads, not an interpretation.
+    A broken optional annotation must not take away the primary extraction.
+    """
+    if not pages or len(content) > 64 * 1024 * 1024:
+        return []
+    outgoing: list[str] = []
+    incoming: list[str] = []
+    seen: set[tuple[int, int, str]] = set()
+    try:
+        reader = pdf_reader(content)
+        count = len(reader.pages)
+        if count > 3000:
+            return []
+        numbers = {
+            (ref.idnum, ref.generation): i for i, page in enumerate(reader.pages, 1)
+            if (ref := page.indirect_reference) is not None
+        }
+        inspected = {n for n in pages[:4] if 1 <= n <= count}
+        if not inspected:
+            return []
+        end = max(pages)
+        following = range(end + 1, min(count, end + 24) + 1)
+        for source in [*sorted(inspected), *following]:
+            ahead = source > end
+            if ahead and len(incoming) >= 3:
+                break
+            for annotation in (reader.pages[source - 1].annotations or [])[:80]:
+                try:
+                    link = annotation.get_object()
+                    if link.get("/Subtype") != "/Link":
+                        continue
+                    dest = link.get("/Dest")
+                    if dest is None:
+                        action = link.get("/A")
+                        if action is None or action.get_object().get("/S") != "/GoTo":
+                            continue
+                        dest = action.get_object().get("/D")
+                    if hasattr(dest, "get_object"):
+                        dest = dest.get_object()
+                    if isinstance(dest, str):
+                        named = reader.named_destinations.get(dest)
+                        if named is None:
+                            continue
+                        ref = named.page
+                        label = "".join(c for c in dest[:64] if c.isalnum() or c in ".:-_")
+                    elif isinstance(dest, list) and dest:
+                        ref = dest[0]
+                        label = "direct"
+                    else:
+                        continue
+                    target = numbers.get((ref.idnum, ref.generation))
+                    if target is None or target == source or (ahead and target not in inspected):
+                        continue
+                    rect = link.get("/Rect")
+                    pos = ""
+                    if isinstance(rect, list) and len(rect) == 4:
+                        pos = f" at ({float(rect[0]):.0f},{float(rect[1]):.0f})"
+                    text = f"p.{source}{pos} → p.{target} [{label}]"
+                    rows = incoming if ahead else outgoing
+                    if (source, target, label) not in seen:
+                        rows.append(text)
+                        seen.add((source, target, label))
+                    if ahead and len(incoming) >= 3:
+                        break
+                except (KeyError, AttributeError, IndexError, TypeError, ValueError, OverflowError):
+                    continue
+    except Exception:  # noqa: BLE001 - malformed PDF navigation is optional
+        return []
+    # Bibliographies often monopolize the first annotations.
+    outgoing.sort(key=lambda line: "[cite." in line)
+    return outgoing[:8] + incoming[:3]

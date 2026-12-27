@@ -744,6 +744,12 @@ def material_span_text(view: dict[str, object]) -> str:
     if spans and spans[0].get("format") == "pdf":
         body = _render_pdf_span_text(spans[0], view)
         lines = [*prefix_lines, body] if prefix_lines else [body]
+        links = view.get("references")
+        if isinstance(links, list) and links:
+            sha = str(spans[0].get("file_sha256") or "").removeprefix("sha256:")
+            lines.append(f"PDF links · {sha[:12]} · inspected pages and up to 24 later pages. "
+                         "Check both contexts before inferring a relationship.")
+            lines.extend(str(link) for link in links[:11])
         if len(spans) > 1:
             more_cmds: list[str] = []
             for extra in spans[1:]:

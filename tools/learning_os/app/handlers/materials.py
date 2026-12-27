@@ -1034,7 +1034,9 @@ def _material_form_span(
         entry["open_url"] = material_open_url(digest, entry["pages"][0])
     if is_text:
         from learning_os.derive.search.two_languages import book_name
+        from learning_os.store.materials.pdf_text import internal_references
 
+        references = internal_references(content, list(entry.get("pages_delivered") or []))
         _snapshot(root, snapshot)
         book_title = book_name(
             repo.sources, relative, [source_id] if source_id else ()
@@ -1058,6 +1060,7 @@ def _material_form_span(
             "route": None,
             "url": None,
             "spans": [text_span],
+            "references": references,
         }
         return Result(text_reply_payload(snapshot), text_view=view)
     if req.get("layout") and entry.get("pages"):
