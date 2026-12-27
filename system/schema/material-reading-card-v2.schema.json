@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/material-reading-card-v2.schema.json",
+  "title": "Private reading memory card record, version 2",
+  "description": "Additive version-2 private reading card (ADR-021): the version-1 card fields plus optional structured enhanced fields (when_useful, logical_direction, mechanisms, assumptions, distinctions, common_traps, equation_sketches and inline claims with source provenance). Existing version-1 cards remain readable and are never rewritten in place; new saves write version 2 records.",
+  "x-governs": "record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record", "schema_version", "card", "version", "material",
+    "recorded_source_digest", "inspected_range", "paraphrase", "kinds",
+    "pointers", "concepts", "review", "written", "supersedes"
+  ],
+  "properties": {
+    "record": {"const": "card"},
+    "schema_version": {"const": 2},
+    "card": {"$ref": "#/$defs/card_handle"},
+    "version": {"type": "integer", "minimum": 1},
+    "material": {"$ref": "#/$defs/material"},
+    "recorded_source_digest": {"$ref": "#/$defs/digest"},
+    "inspected_range": {"$ref": "#/$defs/range"},
+    "paraphrase": {"type": "string", "minLength": 20, "maxLength": 800},
+    "kinds": {
+      "type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/kind"}
+    },
+    "pointers": {
+      "type": "array", "minItems": 1, "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["page", "kind", "label"],
+        "properties": {
+          "page": {"type": "integer", "minimum": 1},
+          "kind": {"$ref": "#/$defs/kind"},
+          "label": {"type": "string", "minLength": 1, "maxLength": 160}
+        }
+      }
+    },
+    "concepts": {
+      "type": "array", "maxItems": 12, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^concept-[a-z0-9]+(?:-[a-z0-9]+)*$"}
+    },
+    "review": {"const": "unreviewed"},
+    "written": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session", "entry", "at"],
+      "properties": {
+        "session": {"$ref": "#/$defs/session_id"},
+        "entry": {"$ref": "#/$defs/entry_handle"},
+        "at": {"$ref": "#/$defs/time"}
+      }
+    },
+    "supersedes": {"type": ["integer", "null"], "minimum": 1},
+    "when_useful": {"$ref": "#/$defs/line"},
+    "logical_direction": {"$ref": "#/$defs/line"},
+    "mechanisms": {"$ref": "#/$defs/line_array"},
+    "assumptions": {"$ref": "#/$defs/line_array"},
+    "distinctions": {"$ref": "#/$defs/line_array"},
+    "common_traps": {"$ref": "#/$defs/line_array"},
+    "equation_sketches": {"$ref": "#/$defs/line_array"},
+    "claims": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"$ref": "#/$defs/claim"}
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "session_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "entry_handle": {"type": "string", "pattern": "^rd-[0-9a-f]{16}$"},
+    "card_handle": {"type": "string", "pattern": "^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$"},
+    "time": {"type": "string", "format": "date-time"},
+    "line": {"type": "string", "minLength": 1, "maxLength": 700},
+    "line_array": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/line"},
+      "minItems": 1,
+      "maxItems": 8
+    },
+    "material": {
+      "description": "Materials-relative path where the bytes were last seen; never the card key.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!materials/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "range": {
+      "description": "Inclusive physical PDF pages (cover = 1), as in material_analysis.inspected_range.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {"type": "integer", "minimum": 1},
+        "end": {"type": "integer", "minimum": 1}
+      }
+    },
+    "kind": {
+      "enum": ["intuition", "visual", "statement", "derivation", "proof",
+               "worked-example", "exercises", "solutions", "application", "overview"]
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_id", "note_id", "logical_direction", "conclusion",
+        "equation_sketch", "objects", "assumptions", "quantifiers"
+      ],
+      "properties": {
+        "claim_id": {"$ref": "#/$defs/line"},
+        "note_id": {"$ref": "#/$defs/line"},
+        "logical_direction": {"$ref": "#/$defs/line"},
+        "conclusion": {"$ref": "#/$defs/line"},
+        "equation_sketch": {"$ref": "#/$defs/line"},
+        "objects": {"$ref": "#/$defs/line_array"},
+        "assumptions": {"$ref": "#/$defs/line_array"},
+        "quantifiers": {
+          "oneOf": [
+            {"$ref": "#/$defs/line"},
+            {"$ref": "#/$defs/line_array"}
+          ]
+        },
+        "source_sha256": {"$ref": "#/$defs/line"}
+      }
+    }
+  }
+}

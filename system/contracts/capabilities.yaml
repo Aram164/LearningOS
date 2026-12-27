@@ -75,6 +75,7 @@ queries:
     - reads one unreviewed private reading card in full by card handle from the private reading store beside the repository (LearningOS/reading-memory/, ADR-021); never creates a store or writes canonical files
     - requires the hook-injected --session; a missing or malformed session refuses and unknown card handles refuse with near-miss suggestions
     - serves the full paraphrase, all page pointers with kind and label, write provenance, and concepts checked against the repository (dangling concepts marked); never coverage evidence
+    - version 2 cards include their present structured fields and supersedes lineage in the same full card payload; compact study previews keep the same structured fields and never become coverage evidence
     - --version and --file-sha256 select one exact stored version — a handle prefix matching several stored digests refuses until the full SHA-256 names one, a version that is not stored refuses instead of substituting a newer one, and the served card carries record_sha256 (the exact stored bytes), the settlement that named that version (null while none has), and the live source observation
   material.card.settle:
     handler: material_card_settle
@@ -85,6 +86,7 @@ queries:
     invariants:
     - effects derived-write to the private reading store only; no receipt, the store's own append-only log records each save, dismissal and adoption
     - a save admits a card only with every page pointer inside the entry's recorded pages and every treatment kind backed by a pointer; a re-save of a card writes a new version and keeps the old one
+    - new card saves write the additive immutable schema_version 2 record (optional when_useful, logical_direction, mechanisms, assumptions, distinctions, common_traps, equation_sketches and inline claims with source provenance); version 1 cards remain readable and are never rewritten in place, and revisions keep every older version with supersedes lineage
     - dismissals are irrelevant with a reason, or redundant with a current card of the same digest that contains every page of the entry
     - --source-changed and --source-gone close an entry only after the gateway observes the changed digest or the absence
     - one atomic update writes the card version, closes the entry and appends the log line; retries replay idempotently and a refused settlement leaves the entry open

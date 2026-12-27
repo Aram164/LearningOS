@@ -20,8 +20,8 @@
 #
 # Rebuild with: python tools/schema_contract.py --bump
 contract_version: 76
-schema_fingerprint: sha256:6ee990d4659e9dad5e0c61ff65aa4893ccfc213043f7d6ebcbec51c1778138cc
-record_schemas: 45
+schema_fingerprint: sha256:e17a209d18a8f103fced82f08c63b0cd40e9e97b31f903bd1c2ffea26d925fe0
+record_schemas: 46
 history:
 - version: 1
   adopted: '2026-08-07'
@@ -545,7 +545,8 @@ history:
   fixture: tests/fixtures/formats/v75/
 - version: 76
   adopted: '2026-12-27'
-  note: 'Additive: material-navigation-v1 response schema for deterministic indexed
-    PDF link/chapter/orientation navigation; existing records unchanged, no migration'
+  note: 'Additive: material-reading-card-v2.schema.json for immutable v2 private reading
+    cards with optional structured enhanced fields and inline claims, existing v1
+    cards remain valid; plus material-navigation-v1 response schema; no migration'
   migration: null
   fixture: tests/fixtures/formats/v75/

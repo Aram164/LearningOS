@@ -155,18 +155,40 @@
         },
         "settlement": {
           "description": "the settled entry's settlement that named this exact card version, or null while no settled entry does",
-          "type": ["object", "null"]
+          "type": [
+            "object",
+            "null"
+          ]
         },
         "source": {
           "description": "live observation of the material the card was written from",
           "type": "object",
           "additionalProperties": false,
-          "required": ["status", "material"],
+          "required": [
+            "status",
+            "material"
+          ],
           "properties": {
-            "status": {"enum": ["current", "stale", "missing", "outside-boundary"]},
-            "material": {"type": "string", "minLength": 1},
-            "live_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-            "path": {"description": "the observed file's materials-relative path", "type": "string"}
+            "status": {
+              "enum": [
+                "current",
+                "stale",
+                "missing",
+                "outside-boundary"
+              ]
+            },
+            "material": {
+              "type": "string",
+              "minLength": 1
+            },
+            "live_digest": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "path": {
+              "description": "the observed file's materials-relative path",
+              "type": "string"
+            }
           }
         },
         "written": {
@@ -191,6 +213,162 @@
               "format": "date-time"
             }
           }
+        },
+        "mechanisms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "distinctions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "common_traps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "equation_sketches": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "when_useful": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700
+        },
+        "logical_direction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700
+        },
+        "claims": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "claim_id",
+              "note_id",
+              "logical_direction",
+              "conclusion",
+              "equation_sketch",
+              "objects",
+              "assumptions",
+              "quantifiers"
+            ],
+            "properties": {
+              "claim_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              },
+              "note_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              },
+              "logical_direction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              },
+              "conclusion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              },
+              "equation_sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              },
+              "objects": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 700
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "assumptions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 700
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "quantifiers": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 700
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 700
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  }
+                ]
+              },
+              "source_sha256": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 700
+              }
+            }
+          }
+        },
+        "supersedes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         }
       }
     }

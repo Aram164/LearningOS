@@ -1521,3 +1521,125 @@ def test_the_read_reports_the_live_source_observation(world):
     assert stale["card"]["source"]["status"] == "stale"
     assert stale["card"]["source"]["live_digest"] != \
         stale["card"]["file_sha256"].removeprefix("sha256:")
+
+
+# ---- additive v2 cards (II-1) ----------------------------------------------------------
+
+
+def _v2_card(start: int = 2, end: int = 3, **extra: object) -> dict[str, object]:
+    value: dict[str, object] = {
+        "paraphrase": f"Restates the result of pages {start} to {end} in plain words.",
+        "kinds": ["statement"],
+        "pointers": [{"page": start, "kind": "statement", "label": "the main claim"}],
+        "concepts": ["concept-variance"],
+        "when_useful": "Use when a tail bound is needed from a second moment.",
+        "logical_direction": "finite variance implies a tail bound",
+        "mechanisms": ["squaring the distance from the mean"],
+        "assumptions": ["finite second moment"],
+        "distinctions": ["statement versus proof"],
+        "common_traps": ["forgetting the variance bound"],
+        "equation_sketches": ["P(|X|>=t) <= Var(X)/t^2"],
+        "claims": [{
+            "claim_id": "claim-v2-demo",
+            "note_id": "note-demo",
+            "logical_direction": "finite variance implies a tail bound",
+            "conclusion": "Chebyshev bounds deviations",
+            "equation_sketch": "P(|X|>=t) <= Var(X)/t^2",
+            "objects": ["random variable", "tail"],
+            "assumptions": ["finite variance"],
+            "quantifiers": "for all t > 0",
+            "source_sha256": "sha256:" + "a" * 64,
+        }],
+    }
+    value.update(extra)
+    return value
+
+
+def test_v2_cards_are_additive_immutable_and_keep_v1_readable(world, tmp_path):
+    entry = _entry(_ok(_read(world, A, "pdf pp. 2-3")))
+    saved = _ok(_settle(world, A, entry, "--card", json.dumps(_v2_card())))
+    assert saved["outcome"] == "saved"
+    handle = saved["card"]["card"]
+    store = _store(world)
+    row, raw = store.card_version_stored(handle, version=1)
+    assert row["schema_version"] == 2
+    assert row["when_useful"] == _v2_card()["when_useful"]
+    assert row["claims"][0]["claim_id"] == "claim-v2-demo"
+    assert row["supersedes"] is None
+    validate_contract(Path(__file__).resolve().parents[1],
+                      "material-reading-card-v2.schema.json", row)
+    served = store.served_card(row, {"concept-variance"})
+    assert served["when_useful"] == _v2_card()["when_useful"]
+    assert served["claims"][0]["claim_id"] == "claim-v2-demo"
+    assert served["supersedes"] is None
+    full = _ok(_los(world, "material-card", handle, "--session", B))
+    validate_contract(Path(__file__).resolve().parents[1],
+                      "material-card-read.schema.json", full)
+    assert full["card"]["mechanisms"] == ["squaring the distance from the mean"]
+    assert full["card"]["supersedes"] is None
+    v1_path = next((store_root(world) / "cards").rglob("v1.json"))
+    v1_bytes = v1_path.read_bytes()
+    # A revision writes a new version and leaves the old file byte-identical.
+    entry_a = _entry(_ok(_read(world, A, "pdf p. 1")))
+    entry_b = _entry(_ok(_read(world, B, "pdf p. 1")))
+    first_card = _ok(_settle(world, A, entry_a, "--card", json.dumps(_v2_card(1, 1))))
+    first_handle = first_card["card"]["card"]
+    first_store = _store(world)
+    first_v1_bytes = first_store.card_version_stored(first_handle, version=1)[1]
+    revised = _ok(_settle(world, B, entry_b, "--card", json.dumps(_v2_card(1, 1))))
+    assert revised["card"]["version"] == 2
+    revised_row, _raw = _store(world).card_version_stored(first_handle, version=2)
+    assert revised_row["supersedes"] == 1
+    assert _store(world).card_version_stored(first_handle, version=1)[1] == first_v1_bytes
+    # v1 card records remain readable and are never rewritten.
+    digest = row["recorded_source_digest"]
+    legacy_dir = store_root(world) / "cards" / digest / "p5-5"
+    legacy_dir.mkdir(parents=True, mode=0o700)
+    legacy = {
+        "record": "card", "schema_version": 1, "card": f"card-{digest[:16]}-p5-5",
+        "version": 1, "material": row["material"], "recorded_source_digest": digest,
+        "inspected_range": {"start": 5, "end": 5},
+        "paraphrase": "Legacy version one card remains readable without any rewrite.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 5, "kind": "statement", "label": "old claim"}],
+        "concepts": [], "review": "unreviewed",
+        "written": {"session": A, "entry": "rd-0000000000000000",
+                    "at": "2026-11-12T10:00:00+01:00"},
+        "supersedes": None,
+    }
+    legacy_path = legacy_dir / "v1.json"
+    legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+    legacy_path.chmod(0o600)
+    legacy_row, legacy_raw = store.card_version_stored(legacy["card"], version=1)
+    assert legacy_row["schema_version"] == 1 and legacy_raw == legacy_path.read_bytes()
+    assert "when_useful" not in store.served_card(legacy_row, set())
+    assert v1_path.read_bytes() == v1_bytes
+
+
+def test_v2_card_admission_refuses_malformed_without_partial_write(world):
+    from learning_os.store.materials.reading_cards import SettleRefusal
+
+    rng = {"start": 2, "end": 3}
+    good = _v2_card()
+    assert "when_useful" in admit_card(good, rng)
+    bad_cases = [
+        ({"when_useful": ""}, "when_useful"),
+        ({"when_useful": "x" * 701}, "when_useful"),
+        ({"mechanisms": []}, "mechanisms"),
+        ({"mechanisms": ["ok"] * 9}, "mechanisms"),
+        ({"assumptions": [1]}, "assumptions"),
+        ({"claims": [{**good["claims"][0], "extra": 1}]}, "unknown fields"),
+        ({"claims": [{**good["claims"][0], "claim_id": ""}]}, "claim_id"),
+        ({"claims": [{k: v for k, v in good["claims"][0].items() if k != "conclusion"}]},
+         "missing fields"),
+        ({"claims": [{**good["claims"][0], "quantifiers": 5}]}, "quantifiers"),
+        ({"claims": [good["claims"][0]] * 6}, "claims"),
+    ]
+    for change, needle in bad_cases:
+        with pytest.raises(SettleRefusal, match=needle):
+            admit_card({**good, **change}, rng)
+    entry = _entry(_ok(_read(world, A, "pdf pp. 2-3")))
+    result = _settle(world, A, entry, "--card", json.dumps({**good, "mechanisms": []}))
+    assert result.returncode != 0 and "mechanisms" in result.stderr
+    assert not list((store_root(world) / "cards").rglob("v*.json"))
+    assert _store(world).entries(session=A)[0]["state"] == "open"

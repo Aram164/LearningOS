@@ -15,7 +15,9 @@ Nothing here is canonical Core data: it is private, owner-only (directories
 the published manifest. Records keep the ``material_analysis`` binding concepts
 (materials-relative ``material``, bare-hex ``recorded_source_digest``, physical
 PDF ``inspected_range``) and validate against
-``system/schema/material-reading-card.schema.json`` before they are written.
+``system/schema/material-reading-card.schema.json`` (version 1, kept readable)
+or ``system/schema/material-reading-card-v2.schema.json`` (version 2, additive
+enhanced fields; new saves write version 2) before they are written.
 
 A card is keyed by file digest and page range; the path is only where the
 bytes were last seen, so moving a file keeps its cards. A range is covered when
@@ -38,13 +40,14 @@ import datetime as dt
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard, cast
 
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import path_segment
+from learning_os.store.materials.record_sections import ENHANCED_CARD_FIELDS
 from learning_os.store.private_journal import (
     PrivateJournalError,
     PrivateJournalStore,
@@ -53,6 +56,8 @@ from learning_os.store.study_fence import READING_MEMORY_DIRNAME as STORE_DIRNAM
 
 #: The stored-data schema every record validates against before it is written (C6).
 SCHEMA_NAME = "material-reading-card.schema.json"
+#: Additive version-2 card record schema (v1 cards remain readable unchanged).
+SCHEMA_V2_NAME = "material-reading-card-v2.schema.json"
 
 #: A session may hold this many open entries within one turn (C1.2).
 MAX_OPEN_ENTRIES = 4
@@ -84,6 +89,13 @@ LABEL_MAX = 160
 REASON_MIN, REASON_MAX = 5, 300
 MAX_POINTERS = 20
 MAX_CONCEPTS = 12
+ENHANCED_LINE_MAX = 700
+ENHANCED_ARRAY_MAX = 8
+MAX_CLAIMS = 5
+_ENHANCED_LINE_FIELDS = ("when_useful", "logical_direction")
+_ENHANCED_ARRAY_FIELDS = (
+    "mechanisms", "assumptions", "distinctions", "common_traps", "equation_sketches",
+)
 
 
 class ReadingStoreError(Exception):
@@ -430,8 +442,13 @@ class ReadingStore:
     def _validate_record(self, record: dict[str, object]) -> None:
         from learning_os.store.contracts.json_schema import validate_contract
 
+        schema = (
+            SCHEMA_V2_NAME
+            if record.get("record") == "card" and record.get("schema_version") == 2
+            else SCHEMA_NAME
+        )
         try:
-            validate_contract(self.core_root, SCHEMA_NAME, record)
+            validate_contract(self.core_root, schema, record)
         except ValueError as exc:
             raise ReadingStoreError(str(exc)) from exc
 
@@ -740,6 +757,11 @@ class ReadingStore:
             "concepts": concepts, "dangling_concepts": dangling,
             "review": "unreviewed", "coverage_evidence": False,
         }
+        for name in ENHANCED_CARD_FIELDS:
+            if name in card and card[name] not in (None, "", [], {}):
+                value[name] = card[name]
+        if "supersedes" in card:
+            value["supersedes"] = card["supersedes"]
         if compact:
             value["paraphrase_truncated"] = paraphrase_truncated
             value["pointers_total"] = len(pointers)
@@ -1054,7 +1076,7 @@ class ReadingStore:
                               if (match := _VERSION_RE.fullmatch(path.name)))
             version = (existing[-1] + 1) if existing else 1
             card = {
-                "record": "card", "schema_version": 1, "card": handle, "version": version,
+                "record": "card", "schema_version": 2, "card": handle, "version": version,
                 "material": row["material"], "recorded_source_digest": digest,
                 "inspected_range": dict(rng), **card_fields, "review": "unreviewed",
                 "written": {"session": session, "entry": name, "at": _iso(moment)},
@@ -1288,6 +1310,67 @@ class ReadingStore:
             self._commit([self._write_op(f"sessions/{name}.json", record)])
 
 
+def _admitted_line(bad: Callable[[str], SettleRefusal], value: object, label: str) -> str:
+    if not isinstance(value, str):
+        raise bad(f"{label} must be 1-{ENHANCED_LINE_MAX} characters")
+    stripped = value.strip()
+    if not 1 <= len(stripped) <= ENHANCED_LINE_MAX:
+        raise bad(f"{label} must be 1-{ENHANCED_LINE_MAX} characters")
+    return stripped
+
+
+def _admitted_line_array(
+    bad: Callable[[str], SettleRefusal], value: object, label: str,
+) -> list[str]:
+    if (not isinstance(value, list) or not 1 <= len(value) <= ENHANCED_ARRAY_MAX):
+        raise bad(f"{label} must be a list of 1-{ENHANCED_ARRAY_MAX} strings")
+    return [
+        _admitted_line(bad, item, f"{label}[{index}]")
+        for index, item in enumerate(value)
+    ]
+
+
+def _admitted_claim(
+    bad: Callable[[str], SettleRefusal], value: object, index: int,
+) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise bad(f"claims[{index}] must be one JSON object")
+    required = {
+        "claim_id", "note_id", "logical_direction", "conclusion",
+        "equation_sketch", "objects", "assumptions", "quantifiers",
+    }
+    allowed = required | {"source_sha256"}
+    extra = sorted(set(value) - allowed)
+    if extra:
+        raise bad(f"claims[{index}] has unknown fields {', '.join(extra)}")
+    missing = sorted(required - set(value))
+    if missing:
+        raise bad(f"claims[{index}] is missing fields {', '.join(missing)}")
+    out: dict[str, object] = {}
+    for key in (
+        "claim_id", "note_id", "logical_direction", "conclusion", "equation_sketch",
+    ):
+        out[key] = _admitted_line(bad, value[key], f"claims[{index}].{key}")
+    for key in ("objects", "assumptions"):
+        out[key] = _admitted_line_array(
+            bad, value[key], f"claims[{index}].{key}")
+    quantifiers = value["quantifiers"]
+    if isinstance(quantifiers, str):
+        out["quantifiers"] = _admitted_line(
+            bad, quantifiers, f"claims[{index}].quantifiers")
+    elif isinstance(quantifiers, list):
+        out["quantifiers"] = _admitted_line_array(
+            bad, quantifiers, f"claims[{index}].quantifiers")
+    else:
+        raise bad(
+            f"claims[{index}].quantifiers must be a string or a list of 1-{ENHANCED_ARRAY_MAX} strings"
+        )
+    if "source_sha256" in value:
+        out["source_sha256"] = _admitted_line(
+            bad, value["source_sha256"], f"claims[{index}].source_sha256")
+    return out
+
+
 def admit_card(value: object, rng: dict[str, int]) -> dict[str, object]:
     """The admitted card fields, or a refusal naming the first structural defect (step 3)."""
     def bad(message: str) -> SettleRefusal:
@@ -1295,7 +1378,7 @@ def admit_card(value: object, rng: dict[str, int]) -> dict[str, object]:
 
     if not isinstance(value, dict):
         raise bad("--card must be one JSON object")
-    allowed = {"paraphrase", "kinds", "pointers", "concepts"}
+    allowed = {"paraphrase", "kinds", "pointers", "concepts"} | set(ENHANCED_CARD_FIELDS)
     extra = sorted(set(value) - allowed)
     if extra:
         raise bad(f"unknown fields {', '.join(extra)}; allowed: {', '.join(sorted(allowed))}")
@@ -1336,8 +1419,24 @@ def admit_card(value: object, rng: dict[str, int]) -> dict[str, object]:
             or any(not isinstance(name, str) or CONCEPT_RE.fullmatch(name) is None for name in concepts)
             or len(set(concepts)) != len(concepts)):
         raise bad(f"concepts must be a list of at most {MAX_CONCEPTS} distinct concept ids")
-    return {"paraphrase": paraphrase.strip(), "kinds": list(kinds), "pointers": kept,
-            "concepts": list(concepts)}
+    admitted: dict[str, object] = {
+        "paraphrase": paraphrase.strip(), "kinds": list(kinds), "pointers": kept,
+        "concepts": list(concepts),
+    }
+    for name in _ENHANCED_LINE_FIELDS:
+        if name in value:
+            admitted[name] = _admitted_line(bad, value[name], name)
+    for name in _ENHANCED_ARRAY_FIELDS:
+        if name in value:
+            admitted[name] = _admitted_line_array(bad, value[name], name)
+    if "claims" in value:
+        claims = value["claims"]
+        if not isinstance(claims, list) or len(claims) > MAX_CLAIMS:
+            raise bad(f"claims must be a list of at most {MAX_CLAIMS} claim objects")
+        admitted["claims"] = [
+            _admitted_claim(bad, claim, index) for index, claim in enumerate(claims)
+        ]
+    return admitted
 
 
 def entry_view(row: dict[str, object]) -> dict[str, object]:
@@ -1349,8 +1448,9 @@ def entry_view(row: dict[str, object]) -> dict[str, object]:
 
 
 __all__ = [
-    "ADOPT_IDLE", "LOS_COMMAND", "MAX_OPEN_ENTRIES", "STOP_ASKS", "STORE_DIRNAME",
-    "TREATMENT_KINDS", "Admission", "Read", "ReadingStore", "ReadingStoreError",
+    "ADOPT_IDLE", "LOS_COMMAND", "MAX_OPEN_ENTRIES", "SCHEMA_V2_NAME", "STOP_ASKS",
+    "STORE_DIRNAME", "TREATMENT_KINDS", "Admission", "Read", "ReadingStore",
+    "ReadingStoreError",
     "SettleRefusal", "Settlement", "StopDecision", "adopt_command", "admit_card",
     "card_name", "entry_view", "join_adopt_commands", "join_settle_commands",
     "pages_label", "settle_command", "store_root", "treatment_kinds_hint", "valid_session",
