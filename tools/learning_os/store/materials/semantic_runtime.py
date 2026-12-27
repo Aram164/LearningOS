@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import importlib
+import os
+import threading
+import weakref
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from learning_os.store.materials.embedding_cache import (
+    Embedder,
+    EmbeddingItem,
+    EmbeddingOutcome,
+    VectorLRU,
+    default_identity,
+    embed_items,
+    embed_texts,
+    open_private_cache,
+)
 from learning_os.store.materials.semantic_model import (
     DIM,
     MAX_TOKENS,
@@ -128,3 +141,72 @@ def _runtime(directory: Path) -> OnnxE5Embedder:
 def query_embedder(directory: Path) -> OnnxE5Embedder:
     verify_model_dir(directory)
     return _runtime(directory.resolve())
+
+
+_EMBEDDER_CACHES: weakref.WeakKeyDictionary[object, VectorLRU] = weakref.WeakKeyDictionary()
+_EMBEDDER_CACHES_LOCK = threading.Lock()
+
+
+def _embedder_cache(embedder: Embedder) -> VectorLRU:
+    key = cast("object", embedder)
+    with _EMBEDDER_CACHES_LOCK:
+        cache = _EMBEDDER_CACHES.get(key)
+        if cache is None:
+            cache = VectorLRU()
+            _EMBEDDER_CACHES[key] = cache
+        return cache
+
+
+def clear_embedding_cache() -> None:
+    """Testing/diagnostic hook: forget process-local request caches."""
+    with _EMBEDDER_CACHES_LOCK:
+        _EMBEDDER_CACHES.clear()
+
+
+def embed_batch(
+    embedder: Embedder,
+    texts: Sequence[str],
+    *,
+    field: str = "query",
+    no_cache: bool | None = None,
+) -> NDArray[np.float32]:
+    """Owned in-process batch path with request-local LRU correctness."""
+    outcome = embed_texts(
+        embedder,
+        texts,
+        cache=_embedder_cache(embedder),
+        identity=default_identity(),
+        field=field,
+        no_cache=no_cache,
+    )
+    return outcome.vectors
+
+
+def embed_private_records(
+    embedder: Embedder,
+    items: Sequence[EmbeddingItem],
+    *,
+    core_root: Path,
+    profile: str = "default",
+    no_cache: bool | None = None,
+) -> EmbeddingOutcome:
+    """Embed private record texts through the owner-only persistent vector cache.
+
+    A permission/path failure fails closed to memory-only with a non-prose
+    diagnostic; it never falls back to a shared public directory.
+    """
+    bypass = os.environ.get("LOS_NO_CACHE") == "1" or bool(no_cache)
+    if bypass:
+        persistent, diagnostic = None, None
+    else:
+        persistent, diagnostic = open_private_cache(core_root, profile=profile)
+    return embed_items(
+        embedder,
+        items,
+        identity=default_identity(),
+        memory_cache=_embedder_cache(embedder),
+        persistent_cache=persistent,
+        persist=persistent is not None,
+        no_cache=no_cache,
+        diagnostic=diagnostic,
+    )

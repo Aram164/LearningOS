@@ -51,6 +51,7 @@ from learning_os.store.materials.document_blocks import (
     Block,
     hit_blocks,
 )
+from learning_os.store.materials.embedding_cache import EmbeddingRequestError
 from learning_os.store.materials.registry import (
     material_source_index as material_source_index,
 )
@@ -81,7 +82,11 @@ from learning_os.store.materials.semantic_model import (
     ModelUnavailable,
     model_dir,
 )
-from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
+from learning_os.store.materials.semantic_runtime import (
+    RuntimeUnavailable,
+    embed_batch,
+    query_embedder,
+)
 
 RetrievalMode = Literal["lexical", "semantic", "hybrid"]
 Fusion = tuple[Literal["rrf", "convex"], float]
@@ -2484,8 +2489,12 @@ def _dense_candidates(
             if eligible & index.docs.keys():
                 import numpy as np
 
-                encoded = embedder.embed([QUERY_PREFIX + query])
-                if (not isinstance(encoded, np.ndarray) or encoded.shape != (1, DIM)
+                try:
+                    encoded = embed_batch(embedder, [QUERY_PREFIX + query], field="query")
+                except EmbeddingRequestError:
+                    encoded = None
+                if (encoded is None or not isinstance(encoded, np.ndarray)
+                        or encoded.shape != (1, DIM)
                         or not np.issubdtype(encoded.dtype, np.floating)
                         or not np.isfinite(encoded).all()):
                     fallback_reason = "invalid-query-embedding"

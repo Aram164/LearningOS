@@ -56,6 +56,7 @@ and inclusive, on the exact `material://` file. A declared locator line span
 also bounds the quote. PDF evidence keeps its page fields; timestamped
 transcripts keep their window, video identity and grid checks and cannot use
 line ranges. All forms bind the registered digest and reject changed bytes.
+- The owned embedding batch path (`tools/learning_os/store/materials/embedding_cache.py`, consumed by query embedding and private record embedding) validates bounded requests (`MAX_CHARS=8192`, `2048`-row/`4 MiB` client splits, `4096`-row server cap), deduplicates content keys, snapshots cache hits before any mutation, assembles output in request order with duplicates preserved, and updates the bounded LRU only afterwards; `LOS_NO_CACHE=1` bypasses cache reads/writes with numerically equal vectors. Private record vectors persist only under the owner-only `reading-memory/derived/embeddings/` boundary partitioned by store root and profile, store only digests/policy/shape/counters/float32 bytes (never prose), verify `0700`/`0600` and symlink safety on open with fail-closed memory-only fallback, bind model/encoder/schema/representation/semantic-generation/record digests into keys, remain bounded by entries/bytes, and are excluded from backups. Pinning: `tests/test_embedding_cache.py`.
 
 **Semantic index maintenance**
 
@@ -64,7 +65,6 @@ Use `.venv/bin/python tools/build_material_semantic_index.py --status` to see th
 Run `--verify` to check the newest generation against the verified page-text cache with the pinned tokenizer. It checks SQLite integrity, model and chunk identity, document membership, chunk layout, orphan rows, counts and vector validity without ONNX inference. Verification holds the build lock through sidecar publication and returns 3 when another operation holds it. The sidecar records the database SHA-256, verifier-policy version, Core SHA, generation identity, filesystem device and inode, file size, and modification and change times. Status reports the prior verification while the file stats and policy still match. Run `--verify` again to check the current database bytes.
 
 For a stale generation, refresh the text cache if needed, then run the ordinary build to reuse valid rows and embed changed documents. A build that finds an unchanged but unverified generation proves it in place under the build lock before reusing it, and rebuilds only when that proof fails; `--verify` remains the explicit check. `--force` republishes even when the generation is current and still reuses verified rows. Use `--clean` when you need to re-embed every document. Every new generation must pass verification before publication. Search never rebuilds an index automatically.
-
 ## Pinning tests
 
 - `tests/test_material_span.py`

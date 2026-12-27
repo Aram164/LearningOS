@@ -187,16 +187,23 @@ def _canonical(repo: Repo, documents: Documents, wanted: set[str], unit: str | N
 
 
 def _semantic(query: str, leads: list[Lead]) -> list[float]:
+    from learning_os.store.materials.embedding_cache import EmbeddingRequestError
     from learning_os.store.materials.semantic_model import ModelUnavailable, model_dir
-    from learning_os.store.materials.semantic_runtime import RuntimeUnavailable, query_embedder
+    from learning_os.store.materials.semantic_runtime import (
+        RuntimeUnavailable,
+        embed_batch,
+        query_embedder,
+    )
 
     try:
         encoder = query_embedder(model_dir())
-        vectors = encoder.embed(["query: " + query] + [
-            "passage: " + lead.text[:480] for lead in leads
-        ])
+        vectors = embed_batch(
+            encoder,
+            ["query: " + query] + ["passage: " + lead.text[:480] for lead in leads],
+            field="signpost",
+        )
         return [float(vector @ vectors[0]) for vector in vectors[1:]]
-    except (OSError, ModelUnavailable, RuntimeUnavailable, ImportError):
+    except (OSError, ModelUnavailable, RuntimeUnavailable, ImportError, EmbeddingRequestError):
         return []
 
 
