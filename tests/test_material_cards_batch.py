@@ -155,7 +155,8 @@ def test_batch_mixed_unknown_refusal_and_compact_projection(world: Path):
     unknown = "card-0000000000000000-p1-1"
     before = {
         path.relative_to(store_root(root)).as_posix(): path.read_bytes()
-        for path in sorted(store_root(root).rglob("*")) if path.is_file()
+        for path in sorted(store_root(root).rglob("*"))
+        if path.is_file() and not path.relative_to(store_root(root)).as_posix().startswith("derived/")
     }
     refused = _batch(root, A, "--json", "--selectors",
                      json.dumps([{"card": card_a}, {"card": unknown}]))
@@ -164,7 +165,8 @@ def test_batch_mixed_unknown_refusal_and_compact_projection(world: Path):
     # No partial output and no writes to the private store.
     assert before == {
         path.relative_to(store_root(root)).as_posix(): path.read_bytes()
-        for path in sorted(store_root(root).rglob("*")) if path.is_file()
+        for path in sorted(store_root(root).rglob("*"))
+        if path.is_file() and not path.relative_to(store_root(root)).as_posix().startswith("derived/")
     }
     compact = _ok(_batch(root, A, "--json", "--projection", "compact",
                          "--selectors", json.dumps([

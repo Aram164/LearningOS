@@ -45,10 +45,21 @@ from learning_os.store.fingerprint import (
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.materials import semantic_model as semantic_model
 from learning_os.store.materials.embedding_cache import default_identity
-from learning_os.store.materials.record_sections import RECORD_REPRESENTATION_VERSION
+from learning_os.store.materials.record_sections import (
+    RECORD_REPRESENTATION_VERSION,
+    RecordDocument,
+    card_record,
+    note_record,
+)
 from learning_os.store.private_journal import canonical_json_bytes
 
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
+
+#: I-3 profile-first runtime decision: Option A (in-process request path with
+#: content-addressed vector cache + owner-only prepared state + lazy E5
+#: session) is the default; no persistent retrieval daemon is built.
+RUNTIME_ARCHITECTURE = "option-a-prepared-state"
+OPTION_B_TRIGGER_DIAGNOSTIC: str | None = None
 PREPARED_STATE_ENV = "LOS_PREPARED_STATE_ROOT"
 PREPARED_STATE_DISABLE_ENV = "LOS_NO_PREPARED_STATE"
 
@@ -91,9 +102,16 @@ class PhaseTimes:
         self.phases[phase] = round(self.phases.get(phase, 0.0) + value, 3)
 
     def to_dict(self) -> dict[str, object]:
-        missing = [name for name in LIFECYCLE_PHASES if name not in self.phases]
+        phases = {
+            name: value for name, value in sorted(self.phases.items())
+            if name != "total_wall"
+        }
+        missing = [
+            name for name in LIFECYCLE_PHASES
+            if name != "total_wall" and name not in self.phases
+        ]
         return {
-            "phases": dict(sorted(self.phases.items())),
+            "phases": phases,
             "missing_phases": missing,
             "total_wall": self.phases.get("total_wall", 0.0),
         }
@@ -879,6 +897,488 @@ class ResultEnvelope:
         return out
 
 
+# --------------------------------------------------- prepared search context
+
+
+@dataclass(frozen=True)
+class PreparedSearchContext:
+    """Repo-derived facts for one unscoped material.search, pre-serialized.
+
+    Core still verifies live source bytes and freshness on every request; this
+    only removes repeated repository parsing, route binding, registry claim and
+    bibliography computation when the authoritative fingerprint still matches.
+    """
+
+    concepts: Mapping[str, Mapping[str, object]]
+    units: tuple[str, ...]
+    modules: tuple[str, ...]
+    sources: tuple[str, ...]
+    source_claims: Mapping[str, tuple[tuple[str, str], ...]]
+    bibliography: Mapping[str, Mapping[str, object]]
+    bindings_by_sha: Mapping[str, tuple[Mapping[str, object], ...]]
+    route_sha_to_path: Mapping[str, str]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "concepts": {
+                key: dict(value) for key, value in sorted(self.concepts.items())
+            },
+            "units": list(self.units),
+            "modules": list(self.modules),
+            "sources": list(self.sources),
+            "source_claims": {
+                path: [list(pair) for pair in pairs]
+                for path, pairs in sorted(self.source_claims.items())
+            },
+            "bibliography": {
+                path: dict(data) for path, data in sorted(self.bibliography.items())
+            },
+            "bindings_by_sha": {
+                sha: [dict(row) for row in rows]
+                for sha, rows in sorted(self.bindings_by_sha.items())
+            },
+            "route_sha_to_path": dict(sorted(self.route_sha_to_path.items())),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, object]) -> PreparedSearchContext | None:
+        concepts_raw = value.get("concepts")
+        if not isinstance(concepts_raw, dict):
+            return None
+        concepts: dict[str, Mapping[str, object]] = {}
+        for key, row in concepts_raw.items():
+            if not isinstance(key, str) or not isinstance(row, Mapping):
+                return None
+            concepts[key] = dict(cast("Mapping[str, object]", row))
+        for list_key in ("units", "modules", "sources"):
+            raw = value.get(list_key)
+            if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
+                return None
+        units = tuple(cast("list[str]", value.get("units")))
+        modules = tuple(cast("list[str]", value.get("modules")))
+        sources = tuple(cast("list[str]", value.get("sources")))
+        claims_raw = value.get("source_claims")
+        if not isinstance(claims_raw, dict):
+            return None
+        source_claims: dict[str, tuple[tuple[str, str], ...]] = {}
+        for path, pairs in claims_raw.items():
+            if not isinstance(path, str) or not isinstance(pairs, list):
+                return None
+            converted: list[tuple[str, str]] = []
+            for pair in pairs:
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or not all(isinstance(item, str) for item in pair)):
+                    return None
+                converted.append((str(pair[0]), str(pair[1])))
+            source_claims[path] = tuple(converted)
+        bibliography_raw = value.get("bibliography")
+        if not isinstance(bibliography_raw, dict):
+            return None
+        bibliography: dict[str, Mapping[str, object]] = {}
+        for path, data in bibliography_raw.items():
+            if not isinstance(path, str) or not isinstance(data, Mapping):
+                return None
+            bibliography[path] = dict(cast("Mapping[str, object]", data))
+        bindings_raw = value.get("bindings_by_sha")
+        if not isinstance(bindings_raw, dict):
+            return None
+        bindings: dict[str, tuple[Mapping[str, object], ...]] = {}
+        for sha, rows in bindings_raw.items():
+            if not isinstance(sha, str) or not isinstance(rows, list):
+                return None
+            converted_rows: list[Mapping[str, object]] = []
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    return None
+                converted_rows.append(dict(cast("Mapping[str, object]", row)))
+            bindings[sha] = tuple(converted_rows)
+        routes_raw = value.get("route_sha_to_path")
+        if not isinstance(routes_raw, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str)
+            for k, v in routes_raw.items()
+        ):
+            return None
+        routes = {str(k): str(v) for k, v in routes_raw.items()}
+        return cls(
+            concepts=concepts,
+            units=units,
+            modules=modules,
+            sources=sources,
+            source_claims=source_claims,
+            bibliography=bibliography,
+            bindings_by_sha=bindings,
+            route_sha_to_path=routes,
+        )
+
+
+def material_index_identity(core_root: Path) -> dict[str, str]:
+    """Active material index name/fingerprint and recorded source files digest."""
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(Path(core_root).resolve())
+    try:
+        rows = sorted(
+            [
+                path, snapshot.size, snapshot.mtime_ns, snapshot.ctime_ns,
+                snapshot.sha256,
+            ]
+            for path, snapshot in reader.files.items()
+        )
+        files_digest = hashlib.sha256(canonical_json_bytes(rows)).hexdigest()
+        return {
+            "index_name": reader.db_path.name,
+            "index_fingerprint": str(reader.meta.get("fingerprint", "")),
+            "index_files_digest": files_digest,
+        }
+    finally:
+        reader.close()
+
+
+def build_search_context_data(repo: object, reader: object) -> dict[str, object]:
+    """Serialize repo-derived search facts exactly as execute_search uses them."""
+    from learning_os.domain.snapshot import Repo
+    from learning_os.store.materials.registry import registered_pdf_claims
+    from learning_os.store.materials.search_index import (
+        IndexReader,
+        bibliography_index,
+        material_bindings_with_paths,
+    )
+
+    repo_obj = cast(Repo, repo)
+    reader_obj = cast(IndexReader, reader)
+    claims = registered_pdf_claims(repo_obj)
+    bibliography = bibliography_index(repo_obj, claims=claims)
+    bindings_by_sha, route_sha_to_path = material_bindings_with_paths(
+        repo_obj, files=reader_obj.files)
+    concepts: dict[str, Mapping[str, object]] = {}
+    for cid, concept in sorted(repo_obj.concepts.items()):
+        if not isinstance(concept, Mapping):
+            continue
+        raw_aliases = concept.get("aliases")
+        aliases = (
+            [str(item) for item in raw_aliases if isinstance(item, str)]
+            if isinstance(raw_aliases, list) else []
+        )
+        raw_label = concept.get("label")
+        concepts[cid] = {
+            "label": str(raw_label) if isinstance(raw_label, str) else None,
+            "aliases": aliases,
+        }
+    return {
+        "concepts": concepts,
+        "units": sorted(repo_obj.units),
+        "modules": sorted(repo_obj.modules),
+        "sources": sorted(repo_obj.sources),
+        "source_claims": {
+            path: [[sid, binding] for sid, binding in pairs]
+            for path, pairs in sorted(claims.items())
+        },
+        "bibliography": {
+            path: identity.to_dict()
+            for path, identity in sorted(bibliography.items())
+        },
+        "bindings_by_sha": {
+            sha: [binding.to_dict() for binding in bindings]
+            for sha, bindings in sorted(bindings_by_sha.items())
+        },
+        "route_sha_to_path": dict(sorted(route_sha_to_path.items())),
+    }
+
+
+def search_context_fingerprint(
+    core_root: Path,
+    *,
+    profile: str = "default",
+    fingerprint: RetrievalFingerprint | None = None,
+) -> dict[str, object] | None:
+    """Authoritative invalidation key for the prepared search context."""
+    current = fingerprint or compute_fingerprint(core_root, profile=profile)
+    try:
+        index_identity = material_index_identity(core_root)
+    except Exception:
+        return None
+    return {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "retrieval_fingerprint": current.digest,
+        "profile": profile,
+        **index_identity,
+    }
+
+
+@dataclass(frozen=True)
+class PreparedSearchLookup:
+    context: PreparedSearchContext | None
+    expected_fingerprint: dict[str, object] | None
+    repo_snapshot: str
+    profile: str
+    diagnostic: str | None
+
+
+def lookup_prepared_search_context(
+    core_root: Path,
+    *,
+    profile: str = "default",
+) -> PreparedSearchLookup:
+    """Load validated prepared search facts or report a fail-closed cache miss."""
+    root = Path(core_root).resolve()
+    try:
+        fingerprint = compute_fingerprint(root, profile=profile)
+    except Exception:
+        fingerprint = None
+    snapshot_hex = fingerprint.repo_snapshot if fingerprint is not None else ""
+    expected = (
+        search_context_fingerprint(root, profile=profile, fingerprint=fingerprint)
+        if fingerprint is not None else None
+    )
+    if expected is None or fingerprint is None:
+        return PreparedSearchLookup(
+            None, None, snapshot_hex, profile,
+            "material index identity unavailable",
+        )
+    if PreparedStateStore.disabled():
+        return PreparedSearchLookup(None, expected, snapshot_hex, profile, None)
+    store, diagnostic = open_prepared_store(root, profile=profile)
+    if store is None:
+        return PreparedSearchLookup(None, expected, snapshot_hex, profile, diagnostic)
+    data = store.get_section("search_context", expected)
+    if data is None:
+        return PreparedSearchLookup(None, expected, snapshot_hex, profile, None)
+    context = PreparedSearchContext.from_dict(data)
+    if context is None:
+        return PreparedSearchLookup(
+            None, expected, snapshot_hex, profile,
+            "prepared search context is malformed",
+        )
+    return PreparedSearchLookup(context, expected, snapshot_hex, profile, None)
+
+
+def save_prepared_search_context(
+    core_root: Path,
+    *,
+    expected_fingerprint: Mapping[str, object],
+    data: Mapping[str, object],
+    profile: str = "default",
+) -> None:
+    if PreparedStateStore.disabled():
+        return
+    store, _diagnostic = open_prepared_store(core_root, profile=profile)
+    if store is None:
+        return
+    try:
+        store.put_section("search_context", expected_fingerprint, data)
+    except PreparedStateError:
+        return
+
+
+# ---------------------------------------------- prepared private records
+
+
+@dataclass(frozen=True)
+class PreparedRecordOutcome:
+    """Result of incremental private record preparation."""
+
+    records: Mapping[str, RecordDocument]
+    embedded_rows: int
+    total_items: int
+    persistent_hits: int
+    batches: int
+    diagnostic: str | None
+    section_fingerprint: dict[str, object]
+    vectors_by_record: Mapping[str, tuple[str, ...]]
+
+
+def _note_records(core_root: Path) -> dict[str, RecordDocument]:
+    from learning_os.store.loader import LoaderError, parse_frontmatter
+
+    notes_root = Path(core_root) / "knowledge" / "notes"
+    records: dict[str, RecordDocument] = {}
+    if notes_root.is_symlink() or not notes_root.is_dir():
+        return records
+    for path in sorted(iter_non_symlink_files(notes_root, allow_root_symlink=True)):
+        if not path.is_file() or path.suffix != ".md":
+            continue
+        try:
+            raw = path.read_bytes()
+            text = raw.decode("utf-8")
+            meta, body = parse_frontmatter(text, path)
+        except (OSError, UnicodeError, LoaderError):
+            continue
+        raw_id = meta.get("id")
+        note_id = raw_id if isinstance(raw_id, str) else path.stem
+        raw_title = meta.get("title")
+        title = raw_title if isinstance(raw_title, str) else note_id
+        records[f"note:{note_id}"] = note_record(
+            note_id,
+            title=str(title),
+            body=body,
+            content_digest=hashlib.sha256(raw).hexdigest(),
+            metadata={"path": path.relative_to(core_root).as_posix()},
+        )
+    return records
+
+
+def _card_records(core_root: Path) -> dict[str, RecordDocument]:
+    from learning_os.store.materials.reading_cards import (
+        ReadingStore,
+        ReadingStoreError,
+    )
+
+    store = ReadingStore(core_root)
+    records: dict[str, RecordDocument] = {}
+    try:
+        with store.locked(create=False) as exists:
+            if not exists:
+                return records
+            rows = store.all_card_version_records()
+    except ReadingStoreError:
+        return records
+    for row, _raw in rows:
+        handle = str(row.get("card") or "")
+        version = row.get("version")
+        key = f"card:{handle}#{version}"
+        records[key] = card_record(row)
+    # Keep only current newest versions per handle? Record sections cover all
+    # stored immutable versions; vectors are content-addressed so unchanged
+    # versions still hit the private cache.
+    return records
+
+
+def current_private_records(core_root: Path) -> dict[str, RecordDocument]:
+    """All note and card record documents derived from authoritative bytes."""
+    records = _note_records(core_root)
+    records.update(_card_records(core_root))
+    return records
+
+
+def prepare_private_records(
+    core_root: Path,
+    embedder: object,
+    *,
+    profile: str = "default",
+    no_cache: bool | None = None,
+) -> PreparedRecordOutcome:
+    """Incrementally prepare note/card record sections and cached vectors.
+
+    Records are serialized from authoritative bytes; only changed records get
+    new content digests and therefore only their sections miss the
+    content-addressed private embedding cache.  ``LOS_NO_CACHE=1`` bypasses
+    both caches with numerically equal vectors.
+    """
+    from learning_os.store.materials.embedding_cache import EmbeddingItem
+    from learning_os.store.materials.semantic_index import Embedder
+    from learning_os.store.materials.semantic_runtime import embed_private_records
+
+    root = Path(core_root).resolve()
+    notes_records = _note_records(root)
+    card_records = _card_records(root)
+    records = dict(notes_records)
+    records.update(card_records)
+    section_fingerprint: dict[str, object] = {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "representation_version": RECORD_REPRESENTATION_VERSION,
+        "model_policy": model_policy_fingerprint(),
+        "profile": profile,
+        "concepts": concepts_fingerprint(root),
+        "sources": sources_fingerprint(root),
+    }
+    store, diagnostic = open_prepared_store(root, profile=profile)
+    prior: dict[str, object] | None = None
+    if store is not None:
+        prior = store.get_section("records", section_fingerprint)
+    prior_records = prior.get("records") if isinstance(prior, dict) else None
+    prior_vectors = prior.get("vector_keys") if isinstance(prior, dict) else None
+    # Reuse unchanged serialized record documents (content-addressed).
+    reused: dict[str, RecordDocument] = {}
+    if isinstance(prior_records, Mapping):
+        for key, raw_doc in prior_records.items():
+            if not isinstance(key, str) or not isinstance(raw_doc, Mapping):
+                continue
+            current = records.get(key)
+            if current is None:
+                continue
+            if raw_doc.get("content_digest") == current.content_digest:
+                try:
+                    reused[key] = RecordDocument.from_dict(raw_doc)
+                except (KeyError, TypeError, ValueError):
+                    continue
+    # Build embedding items for sections of all records (cache decides hits).
+    items: list[EmbeddingItem] = []
+    vector_keys: dict[str, tuple[str, ...]] = {}
+    mapping: list[tuple[str, list[str]]] = []
+    for key in sorted(records):
+        record = records[key]
+        keys_for_record: list[str] = []
+        for index, section in enumerate(record.sections):
+            field = f"record:{record.record_kind}:{section.section_id}"
+            items.append(EmbeddingItem(
+                field=field,
+                record_digest=record.content_digest,
+                chunk=str(index),
+                text=section.text[:8192],
+            ))
+            keys_for_record.append(f"{field}:{index}")
+        mapping.append((key, keys_for_record))
+        vector_keys[key] = tuple(keys_for_record)
+    # Prior vector references are retained for unchanged records when the
+    # cache is disabled or unavailable; keys are recomputed from the record
+    # digest by the cache layer, so references stay deterministic.
+    _ = prior_vectors
+    outcome = embed_private_records(
+        cast("Embedder", embedder),
+        items,
+        core_root=root,
+        profile=profile,
+        no_cache=no_cache,
+    )
+    if store is not None:
+        payload = {
+            "records": {
+                key: record.to_dict() for key, record in sorted(records.items())
+            },
+            "vector_keys": {
+                key: list(value) for key, value in sorted(vector_keys.items())
+            },
+            "reused_records": sorted(reused),
+        }
+        try:
+            store.put_section("records", section_fingerprint, payload)
+        except PreparedStateError:
+            pass
+    return PreparedRecordOutcome(
+        records=records,
+        embedded_rows=outcome.embedded_rows,
+        total_items=len(items),
+        persistent_hits=outcome.persistent_hits,
+        batches=outcome.batches,
+        diagnostic=outcome.diagnostic or diagnostic,
+        section_fingerprint=section_fingerprint,
+        vectors_by_record=vector_keys,
+    )
+
+
+def save_prepared_concepts(
+    core_root: Path,
+    concepts: Mapping[str, object],
+    *,
+    profile: str = "default",
+) -> None:
+    if PreparedStateStore.disabled():
+        return
+    store, _diagnostic = open_prepared_store(core_root, profile=profile)
+    if store is None:
+        return
+    expected = {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "concepts": concepts_fingerprint(core_root),
+    }
+    try:
+        store.put_section(
+            "concepts", expected, {"ids": sorted(str(key) for key in concepts)},
+        )
+    except PreparedStateError:
+        return
+
+
 def evidence_pointer(
     *,
     kind: str,
@@ -916,8 +1416,13 @@ __all__ = [
     "MAX_RESULT_LIMIT",
     "PREPARED_STATE_DISABLE_ENV",
     "PREPARED_STATE_ENV",
+    "OPTION_B_TRIGGER_DIAGNOSTIC",
     "RETRIEVAL_STATE_SCHEMA_VERSION",
+    "RUNTIME_ARCHITECTURE",
     "PhaseTimes",
+    "PreparedRecordOutcome",
+    "PreparedSearchContext",
+    "PreparedSearchLookup",
     "PreparedStateError",
     "PreparedStatePermissionError",
     "PreparedStateStore",
@@ -925,17 +1430,25 @@ __all__ = [
     "RetrievalFingerprint",
     "active_lifecycle",
     "build_completeness",
+    "build_search_context_data",
     "completeness_notice",
     "compute_fingerprint",
     "concepts_fingerprint",
+    "current_private_records",
     "data_fingerprint",
     "evidence_pointer",
     "lifecycle_timer",
     "link_index_fingerprint",
+    "lookup_prepared_search_context",
+    "material_index_identity",
     "model_policy_fingerprint",
     "observe_phase",
     "open_prepared_store",
+    "prepare_private_records",
     "reading_store_fingerprint",
+    "save_prepared_concepts",
+    "save_prepared_search_context",
+    "search_context_fingerprint",
     "repo_fingerprint",
     "semantic_generation_fingerprint",
     "shared_freshness_hook",

@@ -90,7 +90,19 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
-from learning_os.store.materials.retrieval_state import timed_phase
+from learning_os.store.materials.retrieval_state import (
+    RETRIEVAL_STATE_SCHEMA_VERSION,
+    PreparedSearchContext,
+    PreparedStateStore,
+    build_search_context_data,
+    concepts_fingerprint,
+    lookup_prepared_search_context,
+    open_prepared_store,
+    reading_store_fingerprint,
+    save_prepared_concepts,
+    save_prepared_search_context,
+    timed_phase,
+)
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     resolve_doc_prefix,
@@ -1615,6 +1627,48 @@ def _study_session(ctx, req, *, required: bool):
     return session
 
 
+def _prepared_reading_index(
+    ctx: OpContext, store: ReadingStore, exists: bool,
+) -> tuple[dict[str, object] | None, set[str] | None]:
+    """Validated prepared reading index and concept ids, else ``(None, None)``."""
+    if not exists or PreparedStateStore.disabled():
+        return None, None
+    try:
+        with timed_phase("prepared_state_load"):
+            prepared_store, _diagnostic = open_prepared_store(ctx.root)
+            if prepared_store is None:
+                return None, None
+            reading_fp = reading_store_fingerprint(store.root)
+            expected: dict[str, object] = {
+                "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+                "reading_store": reading_fp,
+            }
+            index_data = prepared_store.get_section("reading_index", expected)
+            concept_fp = concepts_fingerprint(ctx.root)
+            concept_expected: dict[str, object] = {
+                "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+                "concepts": concept_fp,
+            }
+            concept_data = prepared_store.get_section("concepts", concept_expected)
+        if index_data is None:
+            with timed_phase("record_construction/serialization"):
+                payload = store.prepared_index_payload()
+            prepared_store.put_section("reading_index", expected, payload)
+            index_data = payload
+        if concept_data is None:
+            with timed_phase("repo/reading_store_load"):
+                ids = sorted(str(key) for key in ctx.repo().concepts)
+            concept_data = {"ids": ids}
+            prepared_store.put_section("concepts", concept_expected, concept_data)
+        raw_ids = concept_data.get("ids")
+        known = {
+            str(item) for item in raw_ids if isinstance(item, str)
+        } if isinstance(raw_ids, list) else set()
+        return index_data, known
+    except Exception:
+        return None, None
+
+
 def _span_runs(pages) -> list[tuple[int, int]]:
     """Contiguous inclusive runs of the physical pages an extraction returned."""
     runs: list[tuple[int, int]] = []
@@ -1991,18 +2045,62 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
     digest = str(req.get("file_sha256") or "").removeprefix("sha256:") or None
     store = ReadingStore(ctx.root)
     exact = version is not None or digest is not None
+    row: dict[str, object] | None = None
+    raw: bytes | None = None
+    settlement: dict[str, object] | None = None
+    candidates: list[str] = []
+    used_prepared = False
+    known_prepared: set[str] | None = None
     try:
         with store.locked(create=False) as exists:
-            row = (store.card_version(card_name, version=version, digest=digest)
-                   if exists and exact else
-                   store.card(card_name) if exists else None)
-            candidates = (
-                sorted(str(item["card"]) for item in store.all_cards())
-                if row is None and exists
-                else []
-            )
-            settlement = (store.settlement(str(row.get("card")), int(row["version"]))
-                          if row is not None else None)
+            prepared_index: dict[str, object] | None = None
+            if exists:
+                prepared_index, known_prepared = _prepared_reading_index(
+                    ctx, store, exists)
+            if prepared_index is not None:
+                used_prepared = True
+                if exists and exact:
+                    resolved = store.resolve_card_from_prepared(
+                        prepared_index, card_name,
+                        version=cast("int | None", version), digest=digest)
+                elif exists:
+                    resolved = store.resolve_card_from_prepared_newest(
+                        prepared_index, card_name)
+                else:
+                    resolved = None
+                if resolved is not None:
+                    row, raw = resolved
+                    refs = prepared_index.get("settlements")
+                    ref = (
+                        refs.get(f"{row['card']}#{int(cast(int, row['version']))}")
+                        if isinstance(refs, Mapping) else None
+                    )
+                    if isinstance(ref, str):
+                        entry_row, settled = store.entry(ref)
+                        if entry_row is not None and settled:
+                            settlement = cast(
+                                "dict[str, object] | None",
+                                entry_row.get("settlement"),
+                            )
+                else:
+                    raw_candidates = prepared_index.get("candidate_cards")
+                    candidates = (
+                        [str(item) for item in raw_candidates
+                         if isinstance(item, str)]
+                        if isinstance(raw_candidates, list) else []
+                    )
+            else:
+                with timed_phase("repo/reading_store_load"):
+                    row = (store.card_version(card_name, version=version, digest=digest)
+                           if exists and exact else
+                           store.card(card_name) if exists else None)
+                    candidates = (
+                        sorted(str(item["card"]) for item in store.all_cards())
+                        if row is None and exists
+                        else []
+                    )
+                    settlement = (store.settlement(str(row.get("card")), int(row["version"]))
+                                  if row is not None else None)
     except ReadingStoreError as exc:
         if exact:
             # An exact request that cannot be resolved refuses by name; the
@@ -2027,9 +2125,16 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
-    known = set(ctx.repo().concepts)
+    known = (
+        known_prepared
+        if used_prepared and known_prepared is not None
+        else set(ctx.repo().concepts)
+    )
     served = store.served_card(row, known)
-    served["record_sha256"] = _card_record_sha256(store, row)
+    served["record_sha256"] = (
+        "sha256:" + hashlib.sha256(raw).hexdigest()
+        if used_prepared and raw is not None else _card_record_sha256(store, row)
+    )
     served["settlement"] = settlement
     served["source"] = observe_local_material(
         ctx.root.parent / "materials", str(row.get("material") or ""),
@@ -2129,21 +2234,57 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
             site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
         )
     store = ReadingStore(ctx.root)
-    resolved: list[tuple[int, dict[str, object], dict[str, object], bytes]] = []
-    settlements: dict[tuple[str, int], dict[str, object]] = {}
+    resolved: list[
+        tuple[int, dict[str, object], dict[str, object], bytes,
+              dict[str, object] | None]
+    ] = []
+    used_prepared = False
+    known_prepared: set[str] | None = None
     try:
         with store.locked(create=False) as exists:
-            settlements = store.settlement_map() if exists else {}
+            prepared_index: dict[str, object] | None = None
+            if exists:
+                prepared_index, known_prepared = _prepared_reading_index(
+                    ctx, store, exists)
+            used_prepared = prepared_index is not None
+            settlements: dict[tuple[str, int], dict[str, object]] | None = None
+            if not used_prepared:
+                settlements = store.settlement_map() if exists else {}
             candidates: list[str] | None = None
+            prepared_candidates: list[str] = []
+            if prepared_index is not None:
+                raw_candidates = prepared_index.get("candidate_cards")
+                prepared_candidates = (
+                    [str(item) for item in raw_candidates
+                     if isinstance(item, str)]
+                    if isinstance(raw_candidates, list) else []
+                )
             for index, selector in enumerate(selectors):
                 card_name = str(selector["card"])
                 version = selector.get("version")
-                digest = str(selector.get("file_sha256") or "").removeprefix("sha256:") or None
+                digest = (
+                    str(selector.get("file_sha256") or "").removeprefix("sha256:")
+                    or None
+                )
                 exact = version is not None or digest is not None
                 row: dict[str, object] | None = None
                 raw = b""
                 try:
-                    if exists and exact:
+                    if prepared_index is not None:
+                        if exists and exact:
+                            stored = store.resolve_card_from_prepared(
+                                prepared_index, card_name,
+                                version=cast("int | None", version),
+                                digest=digest,
+                            )
+                        elif exists:
+                            stored = store.resolve_card_from_prepared_newest(
+                                prepared_index, card_name)
+                        else:
+                            stored = None
+                        if stored is not None:
+                            row, raw = stored
+                    elif exists and exact:
                         stored = store.card_version_stored(
                             card_name,
                             version=cast(int, version) if version is not None else None,
@@ -2178,7 +2319,9 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
                         prefixed=True, exit_code=2,
                     ) from exc
                 if row is None:
-                    if candidates is None:
+                    if prepared_index is not None:
+                        candidates = prepared_candidates
+                    elif candidates is None:
                         candidates = (
                             sorted(str(item["card"]) for item in store.all_cards())
                             if exists else []
@@ -2191,21 +2334,42 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
                         gateway_message=f"los: {complaint}",
                         exit_code=2,
                     )
-                resolved.append((index, selector, row, raw))
+                settlement: dict[str, object] | None = None
+                if prepared_index is not None:
+                    refs = prepared_index.get("settlements")
+                    ref = (
+                        refs.get(
+                            f"{row['card']}#{int(cast(int, row['version']))}")
+                        if isinstance(refs, Mapping) else None
+                    )
+                    if isinstance(ref, str):
+                        entry_row, settled = store.entry(ref)
+                        if entry_row is not None and settled:
+                            settlement = cast(
+                                "dict[str, object] | None",
+                                entry_row.get("settlement"),
+                            )
+                elif settlements is not None:
+                    settlement = settlements.get(
+                        (str(row["card"]), int(cast(int, row["version"]))))
+                resolved.append((index, selector, row, raw, settlement))
     except ReadingStoreError as exc:
         raise WriteRefused(
             f"the reading store cannot be read: {exc}",
             site=f"{ctx.operation}.store-unavailable",
             prefixed=True, exit_code=2,
         ) from exc
-    known = set(ctx.repo().concepts)
+    known = (
+        known_prepared
+        if used_prepared and known_prepared is not None
+        else set(ctx.repo().concepts)
+    )
     materials_root = ctx.root.parent / "materials"
     results: list[dict[str, object]] = []
-    for index, selector, row, raw in resolved:
+    for index, selector, row, raw, settlement in resolved:
         record_sha = "sha256:" + hashlib.sha256(raw).hexdigest()
         card_name = str(row["card"])
         version_int = int(cast(int, row["version"]))
-        settlement = settlements.get((card_name, version_int))
         source = observe_local_material(
             materials_root, str(row.get("material") or ""),
             str(row.get("recorded_source_digest") or ""))
@@ -2467,9 +2631,49 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     module_filter = req.get("module")
     source_filter = req.get("source")
     material_filter = req.get("material")
-    repo = ctx.repo()
+    prepared_eligible = (
+        session is None
+        and not any((unit_filter, module_filter, source_filter, material_filter))
+        and not (req.get("reply") and not req.get("json"))
+    )
+    repo = None
+    prepared_context: PreparedSearchContext | None = None
+    prepared_snapshot: str | None = None
+    if prepared_eligible:
+        with timed_phase("prepared_state_load"):
+            lookup = lookup_prepared_search_context(root)
+        if lookup.repo_snapshot:
+            prepared_snapshot = "sha256:" + lookup.repo_snapshot
+        if lookup.context is not None:
+            prepared_context = lookup.context
+        else:
+            with timed_phase("repo/reading_store_load"):
+                repo = ctx.repo()
+            if lookup.expected_fingerprint is not None:
+                try:
+                    from learning_os.store.materials.search_index import open_index
 
-    if unit_filter and unit_filter not in repo.units:
+                    with timed_phase("record_construction/serialization"):
+                        index_reader = open_index(root)
+                        try:
+                            context_data = build_search_context_data(repo, index_reader)
+                        finally:
+                            index_reader.close()
+                        prepared_context = PreparedSearchContext.from_dict(context_data)
+                    if prepared_context is not None:
+                        save_prepared_search_context(
+                            root,
+                            expected_fingerprint=lookup.expected_fingerprint,
+                            data=context_data,
+                        )
+                    save_prepared_concepts(root, repo.concepts)
+                except Exception:
+                    prepared_context = None
+    else:
+        with timed_phase("repo/reading_store_load"):
+            repo = ctx.repo()
+
+    if repo is not None and unit_filter and unit_filter not in repo.units:
         complaint = with_suggestions(
             f"unknown unit: {unit_filter!r}", unit_filter, repo.units
         )
@@ -2482,7 +2686,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
-    if module_filter and module_filter not in repo.modules:
+    if repo is not None and module_filter and module_filter not in repo.modules:
         complaint = with_suggestions(
             f"unknown module: {module_filter!r}", module_filter, repo.modules
         )
@@ -2495,7 +2699,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
-    if source_filter and source_filter not in repo.sources:
+    if repo is not None and source_filter and source_filter not in repo.sources:
         complaint = with_suggestions(
             f"unknown source: {source_filter!r}", source_filter, repo.sources
         )
@@ -2510,6 +2714,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         )
 
     if req.get("reply") and not req.get("json"):
+        assert repo is not None
         lecture_raw = req.get("lecture")
         lecture_id: str | None = None
         if isinstance(lecture_raw, str) and lecture_raw.strip():
@@ -2584,6 +2789,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
                 hygiene=not any(
                     (unit_filter, module_filter, source_filter, material_filter)
                 ),
+                prepared_context=prepared_context,
             )
     except ObservationsChanged as exc:
         # The store owns the observation; the operation owns the refusal site,
@@ -2591,10 +2797,15 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         exc.site = f"{ctx.operation}.observations-changed"
         raise
 
-    snapshot_val = _snapshot(root)
-    payload = search_res.to_dict()
-    payload["snapshot_id"] = snapshot_val
+    if prepared_context is not None and prepared_snapshot is not None:
+        snapshot_val = prepared_snapshot
+    else:
+        snapshot_val = _snapshot(root)
+    with timed_phase("response_serialization"):
+        payload = search_res.to_dict()
+        payload["snapshot_id"] = snapshot_val
     if session is not None:
+        assert repo is not None
         _study_hit_cards(ctx, repo, session, payload, query_terms=terms)
     if req.get("compact"):
         # R3E-01: the same answer in the research-facing presentation; cards

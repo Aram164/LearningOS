@@ -1,0 +1,447 @@
+"""I-3 prepared retrieval state, lifecycle instrumentation, invalidation and Option A."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import shutil
+import sqlite3
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import build_material_search_index as builder  # noqa: E402
+import material_text  # noqa: E402
+import materials_manifest  # noqa: E402
+import pytest
+from conftest import build_mini_repo  # noqa: E402
+from scenario_fixtures import FIXED_DAY, rich_world
+
+from learning_os.domain.material_inventory import render_manifest  # noqa: E402
+from learning_os.store.materials import (
+    record_sections,
+    retrieval_state,
+)
+from learning_os.store.materials.reading_cards import Read, ReadingStore, store_root
+from learning_os.store.materials.retrieval_state import (
+    RUNTIME_ARCHITECTURE,
+    build_completeness,
+    lifecycle_timer,
+    lookup_prepared_search_context,
+    prepare_private_records,
+)
+from learning_os.store.materials.semantic_runtime import clear_embedding_cache
+
+
+def _refresh_world(root: Path) -> None:
+    materials_dir = root.parent / "materials"
+    manifest = materials_manifest.build(materials_dir)
+    manifest["captured"] = FIXED_DAY
+    manifest_path = root / "records" / "materials-manifest.yaml"
+    manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+    cache_dir = root / "generated" / ".text-cache"
+    rc = material_text.main([
+        "--cache-dir", str(cache_dir),
+        "--manifest", str(manifest_path),
+        "--materials-root", str(materials_dir),
+    ])
+    assert rc == 0
+    builder.build_index_generation(root)
+
+
+@pytest.fixture(scope="module")
+def _template_world() -> Path:
+    container = Path(tempfile.mkdtemp(prefix="los-retrieval-lifecycle-"))
+    root = build_mini_repo(container)
+    rich_world(root)
+    if shutil.which("pdftotext") is not None:
+        _refresh_world(root)
+    yield root
+    shutil.rmtree(container, ignore_errors=True)
+
+
+@pytest.fixture
+def world(tmp_path: Path, _template_world: Path) -> Path:
+    dest = tmp_path / "LearningOS"
+    shutil.copytree(_template_world.parent, dest)
+    root = dest / "repository"
+    (dest / "reading-memory").mkdir(mode=0o700, exist_ok=True)
+    return root
+
+
+def _search_req(query: str = "Chebyshev", limit: int = 5) -> dict[str, object]:
+    return {"query": query, "limit": limit, "json": True}
+
+
+def _search(root: Path) -> dict[str, object]:
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_search
+
+    ctx = OpContext(root=root, operation="material.search", channel="operator",
+                    invocation="query", gateway=None)
+    result = material_search(ctx, _search_req())
+    return dict(result.payload)
+
+
+def _save_cards(root: Path) -> list[str]:
+    store = ReadingStore(root)
+    session_a = "aaaaaaaa-1111-4111-8111-111111111111"
+    session_b = "bbbbbbbb-2222-4222-8222-222222222222"
+    session_c = "cccccccc-3333-4333-8333-333333333333"
+    now = dt.datetime(2026, 11, 12, 10, 0, tzinfo=dt.UTC)
+    entries = store.admit(session_a, [Read(
+        digest="1" * 64, material="source/book.pdf", start=2, end=3,
+        text_sha256="a" * 64)])
+    assert entries.refusal is None
+    entry_a = entries.opened[0]["entry"]
+    entries_b = store.admit(session_b, [Read(
+        digest="1" * 64, material="source/book.pdf", start=2, end=3,
+        text_sha256="a" * 64)])
+    entry_b = entries_b.opened[0]["entry"]
+    entries_c = store.admit(session_c, [Read(
+        digest="2" * 64, material="source/book.pdf", start=5, end=5,
+        text_sha256="b" * 64)])
+    entry_c = entries_c.opened[0]["entry"]
+    card = {
+        "paraphrase": "Restates the result of pages two and three in plain words.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 2, "kind": "statement", "label": "first claim"}],
+        "concepts": ["concept-variance"],
+        "when_useful": "Use when a tail bound is needed from variance.",
+    }
+    saved_a = store.save(session_a, entry_a, card, now=now)
+    store.save(session_c, entry_c, {
+        "paraphrase": "Restates the result of page five in plain words.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 5, "kind": "statement", "label": "fifth claim"}],
+        "concepts": ["concept-variance"],
+    }, now=now)
+    return [saved_a.card["card"], entry_b, session_b]
+
+
+def _card_read(root: Path, card_name: str, session: str = "aaaaaaaa-1111-4111-8111-111111111111") -> dict[str, object]:
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_card_read
+
+    ctx = OpContext(root=root, operation="material.card.read", channel="operator",
+                    invocation="query", gateway=None)
+    return dict(material_card_read(ctx, {"card": card_name, "session": session}).payload)
+
+
+def _cards_read(root: Path, cards: list[str],
+                session: str = "aaaaaaaa-1111-4111-8111-111111111111") -> dict[str, object]:
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_cards_read
+
+    ctx = OpContext(root=root, operation="material.cards.read", channel="operator",
+                    invocation="query", gateway=None)
+    return dict(material_cards_read(ctx, {
+        "cards": cards, "session": session, "projection": "full",
+    }).payload)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_search_context_parity_spy_and_cache_disabled(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _search(world)
+    state_files = list((store_root(world) / "derived" / "prepared").rglob("state.json"))
+    assert len(state_files) == 1
+    assert oct(state_files[0].stat().st_mode & 0o777) == "0o600"
+    assert state_files[0].parent.stat().st_mode & 0o077 == 0
+    # Warm prepared request does not reload the repo, recompute claims/bindings,
+    # or re-fingerprint the snapshot through _snapshot.
+    monkeypatch.setattr("learning_os.store.loading.load_repo",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
+    monkeypatch.setattr("learning_os.store.materials.search_index.material_bindings_with_paths",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("bindings")))
+    monkeypatch.setattr("learning_os.store.materials.search_index._registered_pdf_claims",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("claims")))
+    monkeypatch.setattr("learning_os.store.materials.search_index.bibliography_index",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("bib")))
+    monkeypatch.setattr("learning_os.app.handlers.materials._snapshot",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("snapshot")))
+    warm = _search(world)
+    assert warm == first
+    # Cache-disabled parity with the exact same result and observations digest.
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    fresh = _search(world)
+    assert fresh == first
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+    # Prepared state contains no private card/note prose and validates fingerprint.
+    state_text = state_files[0].read_text(encoding="utf-8")
+    assert "Restates the result" not in state_text
+    assert "Chebyshev" not in state_text
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_search_invalidation_matrix(world: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _search(world)
+    assert lookup_prepared_search_context(world).context is not None
+    # Note content change invalidates repository snapshot.
+    note = next((world / "knowledge" / "notes").rglob("*.md"))
+    original_note = note.read_bytes()
+    note.write_bytes(original_note + b"\nchanged\n")
+    assert lookup_prepared_search_context(world).context is None
+    note.write_bytes(original_note)
+    _search(world)
+    assert lookup_prepared_search_context(world).context is not None
+    # Source registry edit invalidates the fingerprint.
+    sources_file = world / "sources" / "sources.yaml"
+    original_sources = sources_file.read_bytes()
+    sources_file.write_bytes(original_sources + b"\n# changed\n")
+    assert lookup_prepared_search_context(world).context is None
+    sources_file.write_bytes(original_sources)
+    _search(world)
+    # Model/encoder policy change.
+    original_policy = retrieval_state.model_policy_fingerprint()
+    monkeypatch.setattr(retrieval_state, "model_policy_fingerprint", lambda: "changed-policy")
+    assert lookup_prepared_search_context(world).context is None
+    monkeypatch.setattr(retrieval_state, "model_policy_fingerprint", lambda: original_policy)
+    _search(world)
+    # Schema/record-representation version change.
+    original_rep = retrieval_state.RECORD_REPRESENTATION_VERSION
+    monkeypatch.setattr(retrieval_state, "RECORD_REPRESENTATION_VERSION", original_rep + 1)
+    assert lookup_prepared_search_context(world).context is None
+    monkeypatch.setattr(retrieval_state, "RECORD_REPRESENTATION_VERSION", original_rep)
+    _search(world)
+    # Profile/authorization isolation.
+    other_profile = lookup_prepared_search_context(world, profile="research")
+    assert other_profile.context is None
+    # Semantic generation stat change.
+    gen_dir = world / "generated" / "material-semantic"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    gen_file = gen_dir / "vec-e5small-614241f6-fixture.sqlite3"
+    gen_file.write_bytes(b"generation")
+    assert lookup_prepared_search_context(world).context is None
+    gen_file.unlink()
+    _search(world)
+    # T4 link-index build change.
+    ref_path = world / "generated" / "material-search" / "references.sqlite3"
+    con = sqlite3.connect(str(ref_path))
+    con.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('schema_version', '1')")
+    con.commit()
+    con.close()
+    assert lookup_prepared_search_context(world).context is None
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_card_read_and_batch_parity_spy(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handles = _save_cards(world)
+    card_a, _entry_b, _session_b = handles
+    cards = store_root(world) / "cards"
+    handles_all = sorted({
+        f"card-{path.parent.parent.name[:16]}-{path.parent.name}"
+        for path in cards.rglob("v*.json")
+        if path.parent.name.startswith("p")
+    })
+    assert len(handles_all) == 2
+    first_single = _card_read(world, card_a)
+    first_batch = _cards_read(world, handles_all)
+    # Warm prepared path skips repo load, full settlement scan and full card index.
+    monkeypatch.setattr("learning_os.store.loading.load_repo",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
+    monkeypatch.setattr(ReadingStore, "settlement_map",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("settlement_map")))
+    monkeypatch.setattr(ReadingStore, "all_cards",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("all_cards")))
+    monkeypatch.setattr(ReadingStore, "card_version_stored",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("stored")))
+    warm_single = _card_read(world, card_a)
+    warm_batch = _cards_read(world, handles_all)
+    assert warm_single == first_single
+    assert warm_batch == first_batch
+    # Cache-disabled parity.
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    fresh_single = _card_read(world, card_a)
+    fresh_batch = _cards_read(world, handles_all)
+    assert fresh_single == first_single
+    assert fresh_batch == first_batch
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+    # Prepared state is owner-only and the prose-free reading index carries no paraphrase.
+    prepared_files = list((store_root(world) / "derived" / "prepared").rglob("state.json"))
+    assert prepared_files
+    payload = json.loads(prepared_files[0].read_text(encoding="utf-8"))
+    reading_section = payload["sections"]["reading_index"]["data"]
+    assert "Restates the result" not in json.dumps(reading_section)
+    assert "first claim" not in json.dumps(reading_section)
+
+
+def _counting_embedder() -> object:
+    from learning_os.store.materials.semantic_index import HashEmbedder
+
+    class CountingEmbedder:
+        def __init__(self) -> None:
+            self.inner = HashEmbedder()
+            self.rows = 0
+
+        def encode(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
+            return self.inner.encode(text)
+
+        def embed(self, texts: list[str]):
+            self.rows += len(texts)
+            return self.inner.embed(texts)
+
+    return CountingEmbedder()
+
+
+def test_incremental_private_records_only_reembed_changed_records(tmp_path: Path) -> None:
+    root = tmp_path / "LearningOS" / "repository"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "system" / "schema",
+                    root / "system" / "schema")
+    (root / "knowledge" / "notes").mkdir(parents=True)
+    (root / "knowledge" / "concepts.yaml").write_text("concepts: []\n", encoding="utf-8")
+    (root / "sources").mkdir()
+    (root / "sources" / "sources.yaml").write_text("sources: []\n", encoding="utf-8")
+    (root / "knowledge" / "notes" / "note-demo.md").write_text(
+        "---\nid: note-demo\ntitle: Demo\n---\n\n# Demo\n\nA note body.\n",
+        encoding="utf-8")
+    (root.parent / "reading-memory").mkdir(mode=0o700)
+    handles = _save_cards(root)
+    card_a, entry_b, session_b = handles
+    store = ReadingStore(root)
+    embedder1 = _counting_embedder()
+    first = prepare_private_records(root, embedder1)
+    assert first.embedded_rows == first.total_items > 0
+    clear_embedding_cache()
+    embedder2 = _counting_embedder()
+    second = prepare_private_records(root, embedder2)
+    assert second.embedded_rows == 0
+    assert second.persistent_hits == second.total_items
+    # Single-card revision: only the changed card's record sections re-embed,
+    # while the old immutable version, the other card and the note stay cached.
+    revised = store.save(session_b, entry_b, {
+        "paraphrase": "A revised card paraphrase for pages two and three in plain words.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 3, "kind": "statement", "label": "revised claim"}],
+        "concepts": ["concept-variance"],
+        "when_useful": "Revised trigger when a tail bound is needed.",
+    }, now=dt.datetime(2026, 11, 13, 10, 0, tzinfo=dt.UTC))
+    assert revised.card["version"] == 2
+    revised_record = record_sections.card_record(revised.card)
+    clear_embedding_cache()
+    embedder_rev = _counting_embedder()
+    after_revision = prepare_private_records(root, embedder_rev)
+    assert after_revision.embedded_rows == len(revised_record.sections)
+    assert any(key.endswith("#2") for key in after_revision.records)
+    assert any(key.endswith("#1") for key in after_revision.records)
+    # Add one new card range and check only the affected record embeds.
+    session_d = "dddddddd-4444-4444-8444-444444444444"
+    entries = store.admit(session_d, [Read(
+        digest="3" * 64, material="source/book.pdf", start=8, end=8,
+        text_sha256="c" * 64)])
+    entry_d = entries.opened[0]["entry"]
+    new_save = store.save(session_d, entry_d, {
+        "paraphrase": "A fresh new card for page eight in plain words.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 8, "kind": "statement", "label": "new claim"}],
+        "concepts": [],
+    })
+    new_record = record_sections.card_record(new_save.card)
+    affected_sections = len(new_record.sections)
+    clear_embedding_cache()
+    embedder3 = _counting_embedder()
+    third = prepare_private_records(root, embedder3)
+    assert third.embedded_rows == affected_sections
+    assert third.total_items == after_revision.total_items + affected_sections
+    # No-cache bypass computes all rows but never changes the persistent cache.
+    from learning_os.store.materials.embedding_cache import open_private_cache
+
+    cache, _diag = open_private_cache(root)
+    assert cache is not None
+    before_stats = cache.stats()
+    clear_embedding_cache()
+    embedder4 = _counting_embedder()
+    no_cache = prepare_private_records(root, embedder4, no_cache=True)
+    assert no_cache.embedded_rows == no_cache.total_items
+    assert cache.stats() == before_stats
+    # Removing a card version updates membership.
+    version_file = (store_root(root) / "cards" / ("1" * 64) / "p2-3" / "v2.json")
+    version_file.unlink()
+    clear_embedding_cache()
+    embedder5 = _counting_embedder()
+    removed = prepare_private_records(root, embedder5)
+    assert removed.embedded_rows == 0
+    assert not any("#2" in key for key in removed.records)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_lifecycle_marks_are_emitted_and_sum_consistently(world: Path) -> None:
+    with lifecycle_timer() as cold:
+        _search(world)
+    cold_dict = cold.to_dict()
+    phases = cold_dict["phases"]
+    assert isinstance(phases, dict)
+    assert "prepared_state_load" in phases
+    assert "ranking/primary_retrieval" in phases
+    assert "response_serialization" in phases
+    assert sum(float(value) for value in phases.values()) <= float(
+        cold_dict["total_wall"]) + 1.0
+    with lifecycle_timer() as warm:
+        _search(world)
+    warm_dict = warm.to_dict()
+    warm_phases = warm_dict["phases"]
+    assert isinstance(warm_phases, dict)
+    assert "prepared_state_load" in warm_phases
+    assert "ranking/primary_retrieval" in warm_phases
+    assert sum(float(value) for value in warm_phases.values()) <= float(
+        warm_dict["total_wall"]) + 1.0
+
+
+def test_metadata_capabilities_never_init_model_or_block_on_cold_init(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.reads import capabilities
+    from learning_os.store.materials import semantic_runtime
+
+    def _no_model(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("capabilities/help initialized the embedding model")
+
+    monkeypatch.setattr(semantic_runtime.OnnxE5Embedder, "__init__", _no_model)
+    monkeypatch.setattr(semantic_runtime, "query_embedder", _no_model)
+    started = time.perf_counter()
+    ctx = OpContext(root=world, operation="capabilities.read", channel="operator",
+                    invocation="query", gateway=None)
+    result = capabilities(ctx, {"compact": True, "json": True})
+    elapsed = time.perf_counter() - started
+    assert elapsed < 0.5
+    assert result.payload
+    # A concurrent simulated cold initialization in another thread does not
+    # block a metadata call.
+    blocker = threading.Event()
+    release = threading.Event()
+
+    def cold_init() -> None:
+        blocker.set()
+        release.wait(timeout=2.0)
+
+    thread = threading.Thread(target=cold_init)
+    thread.start()
+    assert blocker.wait(timeout=1.0)
+    started = time.perf_counter()
+    ctx2 = OpContext(root=world, operation="capabilities.read", channel="operator",
+                     invocation="query", gateway=None)
+    capabilities(ctx2, {"compact": True, "json": True})
+    assert time.perf_counter() - started < 0.5
+    release.set()
+    thread.join(timeout=2.0)
+    assert RUNTIME_ARCHITECTURE == "option-a-prepared-state"
+    assert not (Path(__file__).resolve().parents[1] / "tools" / "learning_os"
+                / "adapters" / "retrieval_service.py").exists()
+
+
+def test_prepared_completeness_builder_shared_vocabulary() -> None:
+    result = build_completeness(
+        offset=0, limit=10, returned=10, has_more=True,
+        total_hits=37, total_hits_known=True,
+        coverage={"documents_indexed": 2, "documents_total": 2, "scope_complete": True},
+    )
+    assert result["scope"] == "bounded-window"
+    assert result["continuation"]["next_offset"] == 10

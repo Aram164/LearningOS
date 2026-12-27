@@ -69,6 +69,7 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
+from learning_os.store.materials.retrieval_state import PreparedSearchContext
 from learning_os.store.materials.semantic_index import (
     DensePage,
     GenerationStat,
@@ -1669,14 +1670,39 @@ def _load_and_validate_repo(
     module_id: str | None,
     *,
     source_id: str | None = None,
+    prepared: PreparedSearchContext | None = None,
 ) -> Repo | None:
     """Load the Repo if needed and refuse unknown unit/module/source filters."""
     loaded_repo = repo
-    if loaded_repo is None and (repo_root / "curriculum").is_dir():
+    if loaded_repo is None and prepared is None and (repo_root / "curriculum").is_dir():
         try:
             loaded_repo = load_repo(repo_root)
         except Exception:
             loaded_repo = None
+
+    if loaded_repo is None and prepared is not None:
+        if unit_id is not None and unit_id not in prepared.units:
+            complaint = with_suggestions(
+                f"unknown unit: {unit_id!r}", unit_id, prepared.units)
+            raise NotFound(
+                "unit", unit_id, prepared.units, message=complaint,
+                site="material.search.unknown-unit",
+                gateway_message=f"los: {complaint}", exit_code=2)
+        if module_id is not None and module_id not in prepared.modules:
+            complaint = with_suggestions(
+                f"unknown module: {module_id!r}", module_id, prepared.modules)
+            raise NotFound(
+                "module", module_id, prepared.modules, message=complaint,
+                site="material.search.unknown-module",
+                gateway_message=f"los: {complaint}", exit_code=2)
+        if source_id is not None and source_id not in prepared.sources:
+            complaint = with_suggestions(
+                f"unknown source: {source_id!r}", source_id, prepared.sources)
+            raise NotFound(
+                "source", source_id, prepared.sources, message=complaint,
+                site="material.search.unknown-source",
+                gateway_message=f"los: {complaint}", exit_code=2)
+        return None
 
     if loaded_repo is not None:
         if unit_id is not None and unit_id not in loaded_repo.units:
@@ -1751,6 +1777,8 @@ def _resolve_live_state(
     reader: IndexReader,
     unit_id: str | None,
     module_id: str | None,
+    *,
+    prepared: PreparedSearchContext | None = None,
 ) -> _LiveState:
     """Compute live route bindings, dead SHAs, optional scope filter SHAs, and
     the physical materials path whose bytes this call verified for each SHA."""
@@ -1792,6 +1820,19 @@ def _resolve_live_state(
         bindings_by_sha, route_sha_to_path = material_bindings_with_paths(
             loaded_repo, files=reader.files, memo=memo
         )
+    elif prepared is not None:
+        for sha, rows in prepared.bindings_by_sha.items():
+            bindings_by_sha[sha] = [
+                MaterialBinding(
+                    module=str(row.get("module") or ""),
+                    unit=str(row.get("unit") or ""),
+                    route=str(row.get("route") or ""),
+                    single_file=bool(row.get("single_file")),
+                    path=str(row.get("path") or ""),
+                )
+                for row in rows
+            ]
+        route_sha_to_path = dict(prepared.route_sha_to_path)
 
     dead_shas: set[str] = set()
     if materials_mounted and (reader.files or bindings_by_sha):
@@ -1852,6 +1893,32 @@ class BibliographicIdentity:
             "year": self.year,
             "organization": self.organization,
         }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, object]) -> BibliographicIdentity:
+        raw_sources = value.get("source_ids")
+        raw_authors = value.get("authors")
+        raw_year = value.get("year")
+        raw_title = value.get("title")
+        raw_org = value.get("organization")
+        return cls(
+            source_ids=tuple(
+                str(item) for item in (raw_sources if isinstance(raw_sources, list) else [])
+                if isinstance(item, str)
+            ),
+            material_binding=str(value.get("material_binding") or "folder"),
+            title=str(raw_title) if isinstance(raw_title, str) else None,
+            authors=tuple(
+                str(item) for item in (raw_authors if isinstance(raw_authors, list) else [])
+                if isinstance(item, str)
+            ),
+            year=(
+                raw_year if isinstance(raw_year, int) and not isinstance(raw_year, bool)
+                else None
+            ),
+            organization=str(raw_org) if isinstance(raw_org, str) else None,
+            metadata_basis=str(value.get("metadata_basis") or "registered-source"),
+        )
 
 
 def _source_identity(
@@ -2831,6 +2898,7 @@ def execute_search(
     page_guide: bool = False,
     batch: SearchBatch | None = None,
     hygiene: bool = False,
+    prepared_context: PreparedSearchContext | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -2869,8 +2937,13 @@ def execute_search(
                 exit_code=2,
             )
         expected_observations = raw_expected.strip()
+    prepared = (
+        prepared_context
+        if prepared_context is not None and source_id is None and material is None
+        else None
+    )
     loaded_repo = _load_and_validate_repo(
-        repo_root, repo, unit_id, module_id, source_id=source_id
+        repo_root, repo, unit_id, module_id, source_id=source_id, prepared=prepared
     )
     if batch is not None:
         key = (repo_root, id(loaded_repo), index_path, unit_id, module_id, source_id)
@@ -2879,6 +2952,16 @@ def execute_search(
         batch.key = key
     if batch is not None and batch.claims is not None and batch.bibliography is not None:
         source_claims, bibliography = batch.claims, batch.bibliography
+    elif prepared is not None and loaded_repo is None:
+        source_claims = {
+            path: list(pairs) for path, pairs in prepared.source_claims.items()
+        }
+        bibliography = {
+            path: BibliographicIdentity.from_dict(data)
+            for path, data in prepared.bibliography.items()
+        }
+        if batch is not None:
+            batch.claims, batch.bibliography = source_claims, bibliography
     else:
         source_claims = _registered_pdf_claims(loaded_repo) if loaded_repo is not None else {}
         bibliography = (
@@ -2888,9 +2971,12 @@ def execute_search(
             batch.claims, batch.bibliography = source_claims, bibliography
     if material is not None:
         _verify_material_present(repo_root.parent / "materials", material)
-    names, expanded_concepts = expand_query_names(
-        clean_query, loaded_repo.concepts if loaded_repo is not None else None
-    )
+    expansion_concepts: Mapping[str, object] | None = None
+    if prepared is not None and loaded_repo is None:
+        expansion_concepts = prepared.concepts
+    elif loaded_repo is not None:
+        expansion_concepts = loaded_repo.concepts
+    names, expanded_concepts = expand_query_names(clean_query, expansion_concepts)
     expansion: dict[str, object] | None = (
         {"concepts": expanded_concepts, "names": names} if expanded_concepts else None
     )
@@ -2915,7 +3001,10 @@ def execute_search(
         if batch is not None and batch.live is not None:
             live = batch.live
         else:
-            live = _resolve_live_state(repo_root, loaded_repo, reader, unit_id, module_id)
+            live = _resolve_live_state(
+                repo_root, loaded_repo, reader, unit_id, module_id,
+                prepared=prepared,
+            )
             if batch is not None:
                 batch.live = live
         # A scoped query may prefer an alias. Do not contaminate its siblings.

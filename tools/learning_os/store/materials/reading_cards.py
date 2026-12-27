@@ -523,6 +523,223 @@ class ReadingStore:
                     return row
         return None
 
+    def all_card_version_records(
+        self,
+    ) -> list[tuple[dict[str, object], bytes]]:
+        """Every stored card version as ``(validated record, exact bytes)``."""
+        directory = self.root / "cards"
+        if directory.is_symlink():
+            raise ReadingStoreError(f"reading-store cards root is a symlink: {directory}")
+        if not directory.is_dir():
+            return []
+        rows: list[tuple[dict[str, object], bytes]] = []
+        for digest_dir in sorted(directory.iterdir()):
+            if digest_dir.is_symlink():
+                raise ReadingStoreError(
+                    f"reading-store card directory is a symlink: {digest_dir}")
+            if DIGEST_RE.fullmatch(digest_dir.name) is None or not digest_dir.is_dir():
+                continue
+            for range_dir in sorted(digest_dir.iterdir()):
+                if range_dir.is_symlink():
+                    raise ReadingStoreError(
+                        f"reading-store range directory is a symlink: {range_dir}")
+                if _RANGE_DIR_RE.fullmatch(range_dir.name) is None or not range_dir.is_dir():
+                    continue
+                versions = sorted(
+                    (int(match.group(1)), path)
+                    for path in range_dir.iterdir()
+                    if (match := _VERSION_RE.fullmatch(path.name))
+                )
+                for _number, path in versions:
+                    raw = self._stored_bytes(path)
+                    rows.append((self._parse_stored(path, raw), raw))
+        return rows
+
+    def prepared_index_payload(self) -> dict[str, object]:
+        """Prose-free metadata index of every stored card version and settlement.
+
+        Built once from authoritative files under the store lock; served only
+        from the owner-only prepared state after content-fingerprint validation.
+        """
+        entries: list[dict[str, object]] = []
+        newest: dict[tuple[str, str], tuple[int, str]] = {}
+        for row, _raw in self.all_card_version_records():
+            digest = str(row["recorded_source_digest"])
+            rng = cast("dict[str, object]", row["inspected_range"])
+            start, end = int(cast(int, rng["start"])), int(cast(int, rng["end"]))
+            card = str(row["card"])
+            version = int(cast(int, row["version"]))
+            range_dir = f"p{start}-{end}"
+            entries.append({
+                "card": card,
+                "version": version,
+                "digest": digest,
+                "start": start,
+                "end": end,
+                "range_dir": range_dir,
+                "material": str(row.get("material") or ""),
+                "file": f"cards/{digest}/{range_dir}/v{version}.json",
+            })
+            key = (digest, range_dir)
+            previous = newest.get(key)
+            if previous is None or version > previous[0]:
+                newest[key] = (version, card)
+        entries.sort(key=lambda item: (
+            str(item["digest"]), str(item["range_dir"]), int(cast(int, item["version"])),
+        ))
+        settlements: dict[str, str] = {}
+        for entry in self.entries(settled=True):
+            settlement = entry.get("settlement") or {}
+            if not isinstance(settlement, dict):
+                continue
+            card_ref = settlement.get("card") or {}
+            if (isinstance(card_ref, dict) and isinstance(card_ref.get("card"), str)
+                    and isinstance(card_ref.get("version"), int)
+                    and not isinstance(card_ref.get("version"), bool)):
+                settlements[
+                    f"{card_ref['card']}#{card_ref['version']}"
+                ] = str(entry["entry"])
+        return {
+            "schema": 1,
+            "cards": entries,
+            "candidate_cards": sorted({card for _version, card in newest.values()}),
+            "settlements": settlements,
+        }
+
+    @staticmethod
+    def _prepared_entries(
+        index: Mapping[str, object],
+    ) -> list[dict[str, object]]:
+        raw_cards = index.get("cards")
+        if not isinstance(raw_cards, list):
+            raise ReadingStoreError("prepared reading index has no card list")
+        entries: list[dict[str, object]] = []
+        for raw in raw_cards:
+            if not isinstance(raw, dict):
+                raise ReadingStoreError("prepared reading index has a malformed card row")
+            row = cast("dict[str, object]", raw)
+            try:
+                digest = str(row["digest"])
+                start = int(cast(int, row["start"]))
+                end = int(cast(int, row["end"]))
+                version = int(cast(int, row["version"]))
+                card = str(row["card"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ReadingStoreError(
+                    "prepared reading index has a malformed card row") from exc
+            if DIGEST_RE.fullmatch(digest) is None:
+                raise ReadingStoreError("prepared reading index has an invalid digest")
+            entries.append({
+                "card": card, "version": version, "digest": digest,
+                "start": start, "end": end,
+                "range_dir": f"p{start}-{end}",
+            })
+        return entries
+
+    def _load_prepared_entry(
+        self, entry: Mapping[str, object],
+    ) -> tuple[dict[str, object], bytes]:
+        digest = str(entry["digest"])
+        range_dir = str(entry["range_dir"])
+        version = int(cast(int, entry["version"]))
+        path = self.root / "cards" / digest / range_dir / f"v{version}.json"
+        raw = self._stored_bytes(path)
+        return self._parse_stored(path, raw), raw
+
+    def resolve_card_from_prepared_newest(
+        self,
+        index: Mapping[str, object],
+        name: str,
+    ) -> tuple[dict[str, object], bytes] | None:
+        """Mirror ``card(name)`` against a prepared metadata index."""
+        match = CARD_RE.fullmatch(name or "")
+        if match is None:
+            return None
+        prefix, start, end = match.group(1), int(match.group(2)), int(match.group(3))
+        entries = self._prepared_entries(index)
+        digests = sorted({
+            str(entry["digest"]) for entry in entries
+            if str(entry["digest"]).startswith(prefix)
+            and entry["start"] == start and entry["end"] == end
+        })
+        if not digests:
+            return None
+        chosen_digest = digests[0]
+        candidates = [
+            entry for entry in entries
+            if entry["digest"] == chosen_digest
+            and entry["start"] == start and entry["end"] == end
+        ]
+        if not candidates:
+            return None
+        newest = max(candidates, key=lambda entry: int(cast(int, entry["version"])))
+        return self._load_prepared_entry(newest)
+
+    def resolve_card_from_prepared(
+        self,
+        index: Mapping[str, object],
+        name: str,
+        *,
+        version: int | None = None,
+        digest: str | None = None,
+    ) -> tuple[dict[str, object], bytes] | None:
+        """Mirror ``card_version_stored`` exact-version semantics from prepared data."""
+        match = CARD_RE.fullmatch(name or "")
+        if match is None:
+            return None
+        prefix, start, end = match.group(1), int(match.group(2)), int(match.group(3))
+        entries = self._prepared_entries(index)
+        if digest is not None:
+            if DIGEST_RE.fullmatch(digest) is None:
+                raise ReadingStoreError(
+                    f"not a material digest: {digest!r} (expected 64 hex characters)")
+            if not digest.startswith(prefix):
+                raise ReadingStoreError(
+                    f"card handle {name} names digest prefix {prefix!r}, "
+                    f"not {digest[:16]!r}")
+            candidate_digests = [digest]
+        else:
+            candidate_digests = sorted({
+                str(entry["digest"]) for entry in entries
+                if str(entry["digest"]).startswith(prefix)
+            })
+        matching: list[str] = []
+        for candidate in candidate_digests:
+            if any(
+                entry["digest"] == candidate
+                and entry["start"] == start and entry["end"] == end
+                for entry in entries
+            ):
+                matching.append(candidate)
+        if not matching:
+            return None
+        if len(matching) > 1:
+            raise ReadingStoreError(
+                f"card handle {name} matches {len(matching)} stored digests "
+                f"({', '.join(candidate[:16] for candidate in matching)}); "
+                "pass --file-sha256 to name the exact material")
+        chosen_digest = matching[0]
+        range_entries = [
+            entry for entry in entries
+            if entry["digest"] == chosen_digest
+            and entry["start"] == start and entry["end"] == end
+        ]
+        versions = sorted(int(cast(int, entry["version"])) for entry in range_entries)
+        if version is None:
+            selected_version = versions[-1]
+        elif version not in versions:
+            raise ReadingStoreError(
+                f"card {name} has no stored version {version} for digest "
+                f"{chosen_digest[:16]} (stored: "
+                f"{', '.join(str(number) for number in versions)})")
+        else:
+            selected_version = version
+        selected = next(
+            entry for entry in range_entries
+            if int(cast(int, entry["version"])) == selected_version
+        )
+        return self._load_prepared_entry(selected)
+
     def card_version_path(self, name: str, *, version: int | None = None,
                           digest: str | None = None) -> Path | None:
         """The stored file of one exact card version, never a newer substitute.

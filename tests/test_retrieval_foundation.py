@@ -8,6 +8,7 @@ index/TOC/catalog pages suppressed unless explicitly requested.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from learning_os.store.materials import record_sections
@@ -252,8 +253,10 @@ def test_lifecycle_timer_collects_known_phases() -> None:
     assert isinstance(phases, dict)
     assert "repo/reading_store_load" in phases
     assert "ranking/primary_retrieval" in phases
-    assert "total_wall" in phases
-    assert set(snapshot["missing_phases"]) == set(LIFECYCLE_PHASES) - set(phases)
+    assert "total_wall" not in phases
+    assert float(snapshot["total_wall"]) >= 0.0
+    expected_missing = set(LIFECYCLE_PHASES) - set(phases) - {"total_wall"}
+    assert set(snapshot["missing_phases"]) == expected_missing
 
 
 def test_prepared_state_store_is_owner_only_partitioned_and_atomic(
@@ -336,7 +339,7 @@ def test_only_one_owned_hygiene_and_trigger_definition() -> None:
         text = path.read_text(encoding="utf-8")
         if "def apply_hygiene(" in text:
             hygiene_definitions.append(path.relative_to(tools).as_posix())
-        if "ENHANCED_CARD_FIELDS" in text and "=" in text:
+        if re.search(r"^ENHANCED_CARD_FIELDS\s*[:=]", text, re.M):
             trigger_definitions.append(path.relative_to(tools).as_posix())
     assert hygiene_definitions == ["learning_os/store/materials/record_sections.py"]
     assert trigger_definitions == ["learning_os/store/materials/record_sections.py"]
