@@ -2106,6 +2106,40 @@ def material_search(ctx: OpContext, req: dict) -> Result:
             prefixed=True,
             exit_code=2,
         )
+    navigation = req.get("navigation")
+    if navigation is not None:
+        if navigation not in ("links", "chapters", "orientation"):
+            raise WriteRefused(
+                "--navigation must be one of links, chapters, orientation",
+                site=f"{ctx.operation}.bad-navigation",
+                prefixed=True,
+                exit_code=2,
+            )
+        from learning_os.store.materials import pdf_links
+
+        try:
+            handles = pdf_links.parse_navigation_handles(raw_query)
+            navigation_cards: list[dict[str, object]] = []
+            if session is not None:
+                try:
+                    nav_store = ReadingStore(root)
+                    with nav_store.locked(create=False) as exists:
+                        if exists:
+                            navigation_cards = list(nav_store.all_cards())
+                except ReadingStoreError:
+                    navigation_cards = []
+            nav_payload = pdf_links.navigation_payload(
+                root, handles, navigation, cards=navigation_cards,
+            )
+        except pdf_links.NavigationError as exc:
+            raise WriteRefused(
+                str(exc),
+                site=f"{ctx.operation}.navigation-{exc.reason}",
+                prefixed=True,
+                exit_code=2,
+            ) from exc
+        nav_payload["snapshot_id"] = _snapshot(root)
+        return Result(nav_payload)
     if len(raw_query) > MAX_QUERY_LENGTH:
         raise WriteRefused(
             f"query length {len(raw_query)} exceeds maximum of {MAX_QUERY_LENGTH} characters",

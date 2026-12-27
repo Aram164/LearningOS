@@ -79,6 +79,36 @@
         "hybrid"
       ]
     },
+    "navigation": {
+      "type": "string",
+      "enum": [
+        "links",
+        "chapters",
+        "orientation"
+      ],
+      "description": "deterministic navigation over one or more FILE12:PAGE handles (space or comma separated, max 8): links reads indexed PDF destinations and reverse references, chapters reports outline coverage and page gaps, orientation combines both; falls back to a bounded 24-page scan with an explicit non-exhaustive scope notice when the link index is missing or stale",
+      "x-los-cli": {
+        "flags": [
+          "--navigation"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": [
+          "links",
+          "chapters",
+          "orientation"
+        ],
+        "metavar": "MODE",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,

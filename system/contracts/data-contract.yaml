@@ -19,7 +19,7 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 75
+contract_version: 76
 schema_fingerprint: sha256:6ee990d4659e9dad5e0c61ff65aa4893ccfc213043f7d6ebcbec51c1778138cc
 record_schemas: 45
 history:
@@ -541,5 +541,11 @@ history:
     record schemas under LearningOS/reading-memory/study/ (marks/understood.json and
     exercises/<id>.json, with optional kept_at_ns recording original save time across
     status changes); additive, existing records remain valid'
+  migration: null
+  fixture: tests/fixtures/formats/v75/
+- version: 76
+  adopted: '2026-12-27'
+  note: 'Additive: material-navigation-v1 response schema for deterministic indexed
+    PDF link/chapter/orientation navigation; existing records unchanged, no migration'
   migration: null
   fixture: tests/fixtures/formats/v75/

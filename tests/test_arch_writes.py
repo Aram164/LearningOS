@@ -1030,6 +1030,15 @@ def _is_readonly_other_subprocess(
             and len(strs) == 5 and strs[:4] == ["osascript", "-l", "JavaScript", "-e"] \
             and isinstance(elts[4], ast.Name) and elts[4].id == "_RECOGNISE":
         return True
+    # PDF link extraction isolated for large PDFs and bbox sentence extraction
+    # read the observed PDF and answer on stdout, with no file destination.
+    if rel == "tools/learning_os/store/materials/pdf_links.py" \
+            and strs == [None, "-B", "-m", "learning_os.store.materials.pdf_links",
+                         "--extract-one", None, "--timeout", None]:
+        return True
+    if rel == "tools/learning_os/store/materials/pdf_links.py" \
+            and strs == ["pdftotext", "-f", None, "-l", None, "-bbox", None, "-"]:
+        return True
     # The confinement launcher lists a runtime file's linked libraries; otool -L writes nothing.
     if rel == "tools/learning_os/adapters/research_confinement.py" \
             and len(strs) == 3 and strs[:2] == ["/usr/bin/otool", "-L"]:

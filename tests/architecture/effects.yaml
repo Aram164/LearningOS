@@ -454,6 +454,12 @@
   reason: "Persists bounded owner-only content-addressed private embedding vectors under the reading-memory derived area; no canonical data or prose."
   witness: external
 
+"tools/learning_os/store/materials/pdf_links.py":
+  effect: cache
+  destinations: ["generated/material-search/**"]
+  reason: "Builds and atomically swaps the disposable compact indexed PDF links database under generated/material-search/; no canonical data or private prose."
+  witness: static-only
+
 "tools/learning_os/store/materials/retrieval_state.py":
   effect: cache
   destinations: ["../reading-memory/derived/**", "<EXPLICIT_OUT_DIR>/**"]

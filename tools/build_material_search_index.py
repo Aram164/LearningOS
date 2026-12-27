@@ -728,7 +728,9 @@ def build_index_generation(
 
             # Step 4.4 (8): Prune older files (and any pre-redesign sidecars)
             for existing in base_dir.iterdir():
-                if existing.name == ".build.lock":
+                if existing.name in (".build.lock", ".references.lock", "references.sqlite3"):
+                    continue
+                if existing.name.startswith(".references.") and existing.name.endswith(".sqlite3"):
                     continue
                 if existing.resolve() == target_path.resolve():
                     continue
@@ -816,6 +818,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=REPO_ROOT,
         help="repository root (default: parent of tools/)",
     )
+    parser.add_argument(
+        "--skip-links",
+        action="store_true",
+        help="do not refresh generated/material-search/references.sqlite3 after the index build",
+    )
     return parser
 
 
@@ -843,6 +850,22 @@ def main(argv: list[str] | None = None) -> int:
             os.nice(15)
         read_scanned_pages(repo_root)
         build_index_generation(repo_root, force=args.force)
+        if not args.skip_links:
+            from learning_os.store.materials import pdf_links
+
+            try:
+                link_result = pdf_links.build_link_index(repo_root, force=args.force)
+            except pdf_links.LinkIndexBusy as exc:
+                print(f"Link index busy: {exc}", file=sys.stderr)
+                return 3
+            except pdf_links.LinkIndexError as exc:
+                print(f"Link index unavailable: {exc.reason} - {exc.message}", file=sys.stderr)
+                return 1
+            if link_result.get("status") == "built":
+                print(
+                    f"Published references.sqlite3 "
+                    f"({link_result.get('anchors')} anchors, {link_result.get('links')} links)."
+                )
     except SystemExit as exc:
         if isinstance(exc.code, int):
             return exc.code
