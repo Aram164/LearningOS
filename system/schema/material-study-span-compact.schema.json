@@ -6,12 +6,195 @@
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "snapshot_id", "contract", "span", "study"],
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "contract",
+    "span",
+    "study"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-    "contract": {"const": "material-study-span-compact-v1"},
-    "span": {"$ref": "https://learningos.local/schema/material-span-compact.schema.json"},
-    "study": {"$ref": "https://learningos.local/schema/material-study-span.schema.json#/properties/study"}
+    "schema_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "contract": {
+      "const": "material-study-span-compact-v1"
+    },
+    "span": {
+      "$ref": "https://learningos.local/schema/material-span-compact.schema.json"
+    },
+    "study": {
+      "$ref": "https://learningos.local/schema/material-study-span.schema.json#/properties/study"
+    },
+    "completeness": {
+      "description": "Same shared completeness object as span.completeness (I-7): bounded excerpt/page windows stay explicit under the study read contract; bounded open-entry limit stays in study.limit. Additive; absent on pre-I-7 payloads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation",
+        "coverage",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            null
+          ]
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "documents_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope_complete": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "documents_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_cache_entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unindexed_route_materials": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
+        }
+      }
+    }
   }
 }

@@ -69,7 +69,10 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
-from learning_os.store.materials.retrieval_state import PreparedSearchContext
+from learning_os.store.materials.retrieval_state import (
+    PreparedSearchContext,
+    build_completeness,
+)
 from learning_os.store.materials.semantic_index import (
     DensePage,
     GenerationStat,
@@ -758,6 +761,9 @@ class SearchResult:
     scope: dict[str, object] | None = None
     observations_sha256: str | None = None
     structure_coverage: dict[str, object] | None = None
+    completeness: dict[str, object] | None = None
+    total_hits: int | None = None
+    total_hits_known: bool = False
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = "lexical"
     semantic_index_status: SemanticStatus | Literal["not-requested"] = "not-requested"
     semantic: dict[str, object] | None = None
@@ -796,9 +802,13 @@ class SearchResult:
                 out["structure_coverage"] = self.structure_coverage
             if self.observations_sha256 is not None:
                 out["observations_sha256"] = self.observations_sha256
+            if self.completeness is not None:
+                out["completeness"] = self.completeness
         else:
             out["reason"] = self.reason
             out["message"] = self.message
+            if self.completeness is not None:
+                out["completeness"] = self.completeness
         if self.semantic is not None:
             out["semantic"] = self.semantic
         return out
@@ -2625,7 +2635,9 @@ def _query_hits(
     ranked: dict[tuple[str, int], list[int]] | None = None,
     hygiene: bool = False,
     hygiene_query: str = "",
-) -> tuple[bool, bool, list[dict[str, object]], str, list[tuple[float, bool]]]:
+) -> tuple[
+    bool, bool, list[dict[str, object]], str, list[tuple[float, bool]], int | None
+]:
     """Rank eligible pages, group by outline section, and page over groups.
 
     One scan of at most ``SCAN_PAGE_CAP`` candidate pages, whatever the
@@ -2633,8 +2645,11 @@ def _query_hits(
     is one document's section (or its explicit unsectioned group); it ranks at
     its best page, and the window is ``groups[offset : offset + limit]``.
 
-    Returns ``(has_more, scan_truncated, hits, grouping_digest, matches)``, the last
-    one naming for each hit how much of the question it holds. The grouping
+    Returns ``(has_more, scan_truncated, hits, grouping_digest, matches,
+    total_hits)``: ``total_hits`` is the exact matched group count only when the
+    scan was exhaustive under its budget and the result set has a complete
+    matching semantics (lexical); otherwise it is ``None`` with explicit
+    unknown/continuation semantics. The grouping
     digest is the one part of the continuation state that can only be known
     after the scan: which sections own which candidate pages. Re-harvesting a
     document's outline changes that grouping without touching a single FTS row,
@@ -2845,7 +2860,12 @@ def _query_hits(
         leads = [groups[key][0] for key in ordered_keys[offset : offset + limit]]
         held = _question_held(cur, clean_query, leads, int(reader.meta["pages_indexed"]))
         matches = [(amount, lead.whole) for amount, lead in zip(held, leads, strict=True)]
-        return has_more, scan_truncated, hits, grouping_digest, matches
+        total_hits = (
+            len(ordered_keys)
+            if not scan_truncated and retrieval_mode == "lexical"
+            else None
+        )
+        return has_more, scan_truncated, hits, grouping_digest, matches, total_hits
     except sqlite3.DatabaseError as exc:
         if budget_exceeded:
             raise WriteRefused(
@@ -2995,6 +3015,10 @@ def execute_search(
             message=err.message,
             query=clean_query,
             semantic=semantic if requested_mode != "lexical" else None,
+            completeness=build_completeness(
+                status="unavailable", offset=offset, limit=limit,
+                returned=0, has_more=False,
+            ),
         )
 
     try:
@@ -3150,10 +3174,18 @@ def execute_search(
             scan_truncated = False
             hits: list[dict[str, object]] = []
             matches: list[tuple[float, bool]] = []
+            total_hits: int | None = 0
             grouping_digest = _observations_digest({"groups": []})
         else:
             try:
-                has_more, scan_truncated, hits, grouping_digest, matches = _query_hits(
+                (
+                    has_more,
+                    scan_truncated,
+                    hits,
+                    grouping_digest,
+                    matches,
+                    total_hits,
+                ) = _query_hits(
                     reader=reader,
                     repo_root=repo_root,
                     clean_query=clean_query,
@@ -3186,6 +3218,10 @@ def execute_search(
                     message=err.message,
                     query=clean_query,
                     semantic={"requested_mode": requested_mode} if requested_mode != "lexical" else None,
+                    completeness=build_completeness(
+                        status="unavailable", offset=offset, limit=limit,
+                        returned=0, has_more=False,
+                    ),
                 )
 
         observations["grouping"] = grouping_digest
@@ -3194,6 +3230,19 @@ def execute_search(
             raise ObservationsChanged(
                 "material, filters or section grouping observed by this query "
                 "changed between pages; re-run from offset 0")
+        completeness = build_completeness(
+            status="ok",
+            offset=offset,
+            limit=limit,
+            returned=len(hits),
+            has_more=has_more,
+            scan_truncated=scan_truncated,
+            total_hits=total_hits,
+            total_hits_known=total_hits is not None,
+            coverage=coverage,
+            continuation_supported=True,
+            exhaustive=retrieval_mode == "lexical" and not scan_truncated,
+        )
         return SearchResult(
             status="ok",
             query=clean_query,
@@ -3207,6 +3256,9 @@ def execute_search(
             scan_truncated=scan_truncated,
             scope=scope_block,
             observations_sha256=observed_digest,
+            completeness=completeness,
+            total_hits=total_hits,
+            total_hits_known=total_hits is not None,
             retrieval_mode=retrieval_mode,
             semantic_index_status=semantic_status,
             semantic=semantic if requested_mode != "lexical" else None,

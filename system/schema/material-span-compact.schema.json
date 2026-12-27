@@ -6,40 +6,151 @@
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "snapshot_id", "contract", "unit_id", "module_id", "route_id", "source_id", "locator", "url", "availability", "next_action", "spans"],
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "contract",
+    "unit_id",
+    "module_id",
+    "route_id",
+    "source_id",
+    "locator",
+    "url",
+    "availability",
+    "next_action",
+    "spans"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-    "contract": {"const": "material-span-compact-v1"},
-    "unit_id": {"type": ["string", "null"]},
-    "module_id": {"type": ["string", "null"]},
-    "route_id": {"type": ["string", "null"]},
-    "source_id": {"type": ["string", "null"]},
-    "material": {"type": "string", "minLength": 1},
-    "locator": {"type": ["string", "null"]},
-    "url": {"type": ["string", "null"]},
-    "availability": {"enum": ["local-observed", "local-unavailable", "remote-unobserved", "unavailable"]},
-    "next_action": {"type": ["string", "null"]},
+    "schema_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "contract": {
+      "const": "material-span-compact-v1"
+    },
+    "unit_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "module_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "route_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "material": {
+      "type": "string",
+      "minLength": 1
+    },
+    "locator": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "availability": {
+      "enum": [
+        "local-observed",
+        "local-unavailable",
+        "remote-unobserved",
+        "unavailable"
+      ]
+    },
+    "next_action": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "spans": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["material", "format", "file_sha256", "extraction"],
+        "required": [
+          "material",
+          "format",
+          "file_sha256",
+          "extraction"
+        ],
         "properties": {
-          "material": {"type": "string", "minLength": 1},
-          "format": {"type": "string", "minLength": 1},
-          "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-          "extraction": {"enum": ["not-requested", "unreadable", "complete", "truncated", "range-truncated"]},
-          "reason": {"type": "string"},
-          "excerpt": {"type": "string", "maxLength": 6000},
-          "excerpt_truncated": {"type": "boolean"},
-          "excerpt_omitted": {"const": "covered"},
-          "pages": {"$ref": "#/$defs/page_list"},
-          "page_total": {"type": ["integer", "null"], "minimum": 0},
-          "pages_delivered": {"$ref": "#/$defs/page_list"},
-          "pages_partially_delivered": {"$ref": "#/$defs/page_list", "maxItems": 1},
-          "pages_unreadable": {"$ref": "#/$defs/page_list"},
+          "material": {
+            "type": "string",
+            "minLength": 1
+          },
+          "format": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file_sha256": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "extraction": {
+            "enum": [
+              "not-requested",
+              "unreadable",
+              "complete",
+              "truncated",
+              "range-truncated"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 6000
+          },
+          "excerpt_truncated": {
+            "type": "boolean"
+          },
+          "excerpt_omitted": {
+            "const": "covered"
+          },
+          "pages": {
+            "$ref": "#/$defs/page_list"
+          },
+          "page_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "pages_delivered": {
+            "$ref": "#/$defs/page_list"
+          },
+          "pages_partially_delivered": {
+            "$ref": "#/$defs/page_list",
+            "maxItems": 1
+          },
+          "pages_unreadable": {
+            "$ref": "#/$defs/page_list"
+          },
           "pages_undecoded": {
             "$ref": "#/$defs/page_list",
             "description": "Physical PDF pages excluded from excerpt because extracted pypdf text was dominated by undecoded glyph codes (/xNN)."
@@ -51,74 +162,361 @@
           "cached_text_fallback": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["extractor", "file_sha256", "pages", "text", "truncated"],
+            "required": [
+              "extractor",
+              "file_sha256",
+              "pages",
+              "text",
+              "truncated"
+            ],
             "properties": {
-              "extractor": {"const": "pdftotext+pypdf"},
-              "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-              "pages": {"$ref": "#/$defs/page_list"},
-              "text": {"type": "string", "maxLength": 6000},
-              "truncated": {"type": "boolean"}
+              "extractor": {
+                "const": "pdftotext+pypdf"
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "pages": {
+                "$ref": "#/$defs/page_list"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 6000
+              },
+              "truncated": {
+                "type": "boolean"
+              }
             }
           },
-          "requested_pages": {"$ref": "#/$defs/page_request"},
-          "pages_outside_file": {"$ref": "#/$defs/page_request"},
-          "pages_unselected": {"type": "integer", "minimum": 0},
-          "layout_extraction": {"enum": ["pdftotext-layout", "unavailable"]},
-          "layout_text": {"type": "string", "maxLength": 6000},
-          "layout_truncated": {"type": "boolean"},
-          "layout_pages_delivered": {"$ref": "#/$defs/page_list"},
-          "layout_pages_partially_delivered": {"$ref": "#/$defs/page_list", "maxItems": 1},
-          "layout_pages_unreadable": {"$ref": "#/$defs/page_list"},
+          "requested_pages": {
+            "$ref": "#/$defs/page_request"
+          },
+          "pages_outside_file": {
+            "$ref": "#/$defs/page_request"
+          },
+          "pages_unselected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "layout_extraction": {
+            "enum": [
+              "pdftotext-layout",
+              "unavailable"
+            ]
+          },
+          "layout_text": {
+            "type": "string",
+            "maxLength": 6000
+          },
+          "layout_truncated": {
+            "type": "boolean"
+          },
+          "layout_pages_delivered": {
+            "$ref": "#/$defs/page_list"
+          },
+          "layout_pages_partially_delivered": {
+            "$ref": "#/$defs/page_list",
+            "maxItems": 1
+          },
+          "layout_pages_unreadable": {
+            "$ref": "#/$defs/page_list"
+          },
           "inspected_range": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["start", "end"],
+            "required": [
+              "start",
+              "end"
+            ],
             "properties": {
-              "start": {"type": "integer", "minimum": 1},
-              "end": {"type": "integer", "minimum": 1}
+              "start": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1
+              }
             }
           },
-          "inspected_range_unit": {"const": "line"},
+          "inspected_range_unit": {
+            "const": "line"
+          },
           "open_url": {
             "type": "string",
             "pattern": "^obsidian://learningos-material\\?sha256=[0-9a-f]{64}&page=[1-9][0-9]*$"
           }
         },
-        "if": {"required": ["excerpt_omitted"]},
+        "if": {
+          "required": [
+            "excerpt_omitted"
+          ]
+        },
         "then": {
-          "not": {"required": ["excerpt"]},
-          "required": ["pages_delivered", "pages_partially_delivered", "excerpt_complete"],
+          "not": {
+            "required": [
+              "excerpt"
+            ]
+          },
+          "required": [
+            "pages_delivered",
+            "pages_partially_delivered",
+            "excerpt_complete"
+          ],
           "properties": {
-            "pages_delivered": {"const": []},
-            "pages_partially_delivered": {"const": []},
-            "excerpt_complete": {"const": false}
+            "pages_delivered": {
+              "const": []
+            },
+            "pages_partially_delivered": {
+              "const": []
+            },
+            "excerpt_complete": {
+              "const": false
+            }
           }
+        }
+      }
+    },
+    "completeness": {
+      "description": "Shared bounded-window completeness (I-7): selected/delivered pages and excerpt truncation are aligned with the search vocabulary; a capped or cut span is never presented as exhaustive. Additive; absent on pre-I-7 payloads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation",
+        "coverage",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            null
+          ]
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "documents_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope_complete": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "documents_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_cache_entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unindexed_route_materials": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
         }
       }
     }
   },
   "allOf": [
-    {"if": {"required": ["material"]},
-     "then": {"properties": {"unit_id": {"const": null}, "module_id": {"const": null}, "route_id": {"const": null}}},
-     "else": {"properties": {"unit_id": {"type": "string"}, "module_id": {"type": "string"}, "route_id": {"type": "string"}, "source_id": {"type": "string"}}}}
+    {
+      "if": {
+        "required": [
+          "material"
+        ]
+      },
+      "then": {
+        "properties": {
+          "unit_id": {
+            "const": null
+          },
+          "module_id": {
+            "const": null
+          },
+          "route_id": {
+            "const": null
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "unit_id": {
+            "type": "string"
+          },
+          "module_id": {
+            "type": "string"
+          },
+          "route_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
   ],
   "$defs": {
     "page_list": {
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
-      "items": {"type": "integer", "minimum": 1}
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
     },
     "page_request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ranges", "count"],
+      "required": [
+        "ranges",
+        "count"
+      ],
       "properties": {
         "ranges": {
           "type": "array",
-          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}}
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         },
-        "count": {"type": "integer", "minimum": 0}
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     }
   }

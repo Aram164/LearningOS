@@ -94,7 +94,9 @@ from learning_os.store.materials.retrieval_state import (
     RETRIEVAL_STATE_SCHEMA_VERSION,
     PreparedSearchContext,
     PreparedStateStore,
+    build_completeness,
     build_search_context_data,
+    completeness_notice,
     concepts_fingerprint,
     lookup_prepared_search_context,
     open_prepared_store,
@@ -980,7 +982,95 @@ def _partial_span_notice(entry: dict) -> str:
     return " ".join(notes)
 
 
+def _span_window_completeness(spans: list[dict]) -> dict[str, object]:
+    """Shared I-7 completeness for one bounded PDF/text span response."""
+    if not spans:
+        return build_completeness(
+            status="unavailable", offset=0, limit=0, returned=0, has_more=False,
+            continuation_supported=False,
+        )
+    selected_total = 0
+    delivered_total = 0
+    requested_total = 0
+    has_more = False
+    scan_truncated = False
+    unavailable_count = 0
+    default_capped = False
+    for span in spans:
+        extraction = str(span.get("extraction") or "")
+        pages = span.get("pages")
+        selected = len(pages) if isinstance(pages, list) else 0
+        selected_total += selected
+        delivered_list = span.get("pages_delivered")
+        partial_list = span.get("pages_partially_delivered")
+        if isinstance(delivered_list, list):
+            delivered_total += len(delivered_list)
+            if isinstance(partial_list, list):
+                delivered_total += len(partial_list)
+        elif span.get("excerpt") is not None:
+            delivered_total += selected
+        requested = span.get("requested_pages")
+        req_count = requested.get("count") if isinstance(requested, Mapping) else None
+        if isinstance(req_count, int) and not isinstance(req_count, bool):
+            requested_total += req_count
+        else:
+            requested_total += selected
+            page_total = span.get("page_total")
+            if (extraction in ("truncated", "range-truncated")
+                    and isinstance(page_total, int) and page_total > selected):
+                default_capped = True
+        unselected = span.get("pages_unselected")
+        if isinstance(unselected, int) and unselected > 0:
+            has_more = True
+        page_total = span.get("page_total")
+        if extraction in ("truncated", "range-truncated"):
+            if isinstance(page_total, int) and (
+                    page_total > selected or extraction == "range-truncated"):
+                has_more = True
+            elif not isinstance(pages, list):
+                scan_truncated = True
+        if span.get("excerpt_truncated") or span.get("layout_truncated"):
+            scan_truncated = True
+        if extraction == "unreadable":
+            unavailable_count += 1
+    status = "unavailable" if unavailable_count == len(spans) else "ok"
+    total_known = (
+        status == "ok"
+        and not default_capped
+        and not (selected_total == 0 and scan_truncated)
+    )
+    limit = max(selected_total, MAX_SLICE_PAGES if has_more else selected_total)
+    returned = delivered_total if status == "ok" else 0
+    return build_completeness(
+        status=status,
+        offset=0,
+        limit=limit,
+        returned=returned,
+        has_more=has_more,
+        scan_truncated=scan_truncated,
+        total_hits=requested_total if total_known else None,
+        total_hits_known=total_known,
+        continuation_supported=False,
+        exhaustive=total_known and not has_more and not scan_truncated,
+        narrow_hint="narrow the page range or retry with fewer pages",
+    )
+
+
 def _span_result(payload: dict, snapshot: str, *, compact: bool) -> Result:
+    if "completeness" not in payload:
+        spans = payload.get("spans")
+        payload["completeness"] = _span_window_completeness(
+            list(spans) if isinstance(spans, list) else []
+        )
+    completeness = payload["completeness"]
+    if isinstance(completeness, Mapping):
+        notice = completeness_notice(completeness)
+        if notice:
+            prior = payload.get("next_action")
+            if not isinstance(prior, str) or notice not in prior:
+                payload["next_action"] = (
+                    f"{prior} {notice}" if prior else notice
+                )
     answer = {"schema_version": 1, "snapshot_id": snapshot, **payload}
     return Result(compact_span_payload(answer) if compact else answer)
 
@@ -1074,6 +1164,7 @@ def _material_form_span(
             "url": None,
             "spans": [text_span],
             "references": references,
+            "completeness": _span_window_completeness([entry]),
         }
         return Result(text_reply_payload(snapshot), text_view=view)
     if req.get("layout") and entry.get("pages"):
@@ -1586,6 +1677,7 @@ def _material_span_impl(ctx: OpContext, req: dict, *, allow_cached_fallback: boo
                 "route": route_view,
                 "url": payload.get("url"),
                 "spans": text_spans,
+                "completeness": _span_window_completeness(spans),
             }
             return Result(text_reply_payload(snapshot), text_view=view)
         return _span_result(payload, snapshot, compact=bool(req.get("compact")))
@@ -1906,6 +1998,7 @@ def material_study_span(ctx: OpContext, req: dict) -> Result:
     return Result({
         "schema_version": 1, "snapshot_id": payload["snapshot_id"],
         "contract": COMPACT_STUDY_SPAN_CONTRACT if compact else "material-study-span-v1",
+        "completeness": payload.get("completeness"),
         "span": compact_span_payload(payload) if compact else payload,
         "study": {"session": session, "reads": rows, "memory": memory,
                   "open_entries": open_rows, "limit": MAX_OPEN_ENTRIES,

@@ -4,26 +4,340 @@
   "title": "Material span response",
   "x-governs": "artifact",
   "type": "object",
-  "required": ["schema_version", "snapshot_id", "contract", "unit_id", "module_id", "route_id", "source_id", "availability", "analysis_refs", "spans"],
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "contract",
+    "unit_id",
+    "module_id",
+    "route_id",
+    "source_id",
+    "availability",
+    "analysis_refs",
+    "spans"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-    "contract": {"const": "material-span-v1"},
-    "unit_id": {"type": ["string", "null"]}, "module_id": {"type": ["string", "null"]},
-    "route_id": {"type": ["string", "null"]}, "source_id": {"type": ["string", "null"]},
-    "material": {"type": "string", "minLength": 1},
-    "bindings": {"type": "array", "maxItems": 10, "items": {"type": "object", "additionalProperties": false, "required": ["module", "unit", "route", "source_id"], "properties": {"module": {"type": "string"}, "unit": {"type": "string"}, "route": {"type": "string"}, "source_id": {"type": ["string", "null"]}}}},
-    "bindings_total": {"type": "integer", "minimum": 0},
-    "locator": {"type": ["string", "null"]}, "url": {"type": ["string", "null"]},
-    "availability": {"enum": ["local-observed", "local-unavailable", "remote-unobserved", "unavailable"]},
-    "next_action": {"type": ["string", "null"]},
-    "analysis_refs": {"type": "object"},
-    "spans": {"type": "array", "items": {"type": "object"}},
-    "expansion": {"type": ["string", "null"]}
+    "schema_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "contract": {
+      "const": "material-span-v1"
+    },
+    "unit_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "module_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "route_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "material": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "module",
+          "unit",
+          "route",
+          "source_id"
+        ],
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "bindings_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "locator": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "availability": {
+      "enum": [
+        "local-observed",
+        "local-unavailable",
+        "remote-unobserved",
+        "unavailable"
+      ]
+    },
+    "next_action": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "analysis_refs": {
+      "type": "object"
+    },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "expansion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "completeness": {
+      "description": "Shared bounded-window completeness (I-7): selected/delivered pages and excerpt truncation are aligned with the search vocabulary; a capped or cut span is never presented as exhaustive. Additive; absent on pre-I-7 payloads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation",
+        "coverage",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            null
+          ]
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "documents_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope_complete": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "documents_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_cache_entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unindexed_route_materials": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
+        }
+      }
+    }
   },
   "allOf": [
-    {"if": {"required": ["material"]},
-     "then": {"required": ["bindings", "bindings_total"], "properties": {"unit_id": {"const": null}, "module_id": {"const": null}, "route_id": {"const": null}}},
-     "else": {"properties": {"unit_id": {"type": "string"}, "module_id": {"type": "string"}, "route_id": {"type": "string"}, "source_id": {"type": "string"}}}}
+    {
+      "if": {
+        "required": [
+          "material"
+        ]
+      },
+      "then": {
+        "required": [
+          "bindings",
+          "bindings_total"
+        ],
+        "properties": {
+          "unit_id": {
+            "const": null
+          },
+          "module_id": {
+            "const": null
+          },
+          "route_id": {
+            "const": null
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "unit_id": {
+            "type": "string"
+          },
+          "module_id": {
+            "type": "string"
+          },
+          "route_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
   ]
 }

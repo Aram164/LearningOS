@@ -765,8 +765,16 @@ def build_completeness(
     total_hits_known: bool = False,
     coverage: Mapping[str, object] | None = None,
     continuation_supported: bool = True,
+    exhaustive: bool = True,
+    narrow_hint: str | None = None,
 ) -> dict[str, object]:
-    """One shared evidentiary completeness object for every surface."""
+    """One shared evidentiary completeness object for every surface.
+
+    ``exhaustive`` is false for a bounded channel whose matched set cannot be
+    claimed complete (for example a ranked semantic top-k window past its
+    budget). ``total_hits`` is emitted only when ``total_hits_known`` is true;
+    otherwise it is null with explicit unknown/continuation semantics.
+    """
     coverage_summary = summarize_coverage(coverage)
     if status != "ok":
         return {
@@ -786,6 +794,7 @@ def build_completeness(
                 "hint": None,
             },
             "coverage": coverage_summary,
+            "notice": None,
         }
     known_total = int(total_hits) if total_hits_known and total_hits is not None else None
     known_excess = known_total is not None and known_total > offset + returned
@@ -807,15 +816,17 @@ def build_completeness(
                 "--expected-observations <observations_sha256>"
             )
         else:
-            hint = "scan truncated; narrow the query or filters for a complete answer"
+            hint = narrow_hint or (
+                "scan truncated; narrow the query or filters for a complete answer"
+            )
     elif continuation_required:
-        hint = "the answer is incomplete; narrow the query or filters"
+        hint = narrow_hint or "the answer is incomplete; narrow the query or filters"
     scope = (
         "partial-scan" if scan_truncated
-        else "bounded-window" if continuation_required
+        else "bounded-window" if continuation_required or not exhaustive
         else "complete-matched-set"
     )
-    return {
+    result: dict[str, object] = {
         "scope": scope,
         "window": {"offset": offset, "limit": limit, "returned": returned},
         "has_more": bool(has_more),
@@ -833,10 +844,12 @@ def build_completeness(
         },
         "coverage": coverage_summary,
     }
+    result["notice"] = _completeness_notice(result)
+    return result
 
 
-def completeness_notice(completeness: Mapping[str, object]) -> str | None:
-    """One prominent, concise continuation notice for text/UI surfaces."""
+def _completeness_notice(completeness: Mapping[str, object]) -> str | None:
+    """Derive the one prominent, concise continuation notice."""
     if completeness.get("scope") == "unavailable":
         return None
     if not completeness.get("continuation_required"):
@@ -850,6 +863,7 @@ def completeness_notice(completeness: Mapping[str, object]) -> str | None:
     continuation = completeness.get("continuation")
     c_map = continuation if isinstance(continuation, Mapping) else {}
     next_offset = c_map.get("next_offset")
+    hint = c_map.get("hint")
     if known and isinstance(total, int):
         head = f"Showing {returned} of {total} matches."
     elif isinstance(returned, int) and isinstance(limit, int) and returned >= limit:
@@ -857,15 +871,30 @@ def completeness_notice(completeness: Mapping[str, object]) -> str | None:
     else:
         head = f"Showing {returned} results."
     if completeness.get("continuation_reason") == "scan-truncated":
-        tail = "The scan was capped; the result is incomplete—narrow the query or filters."
+        if isinstance(hint, str) and hint and not hint.startswith("scan truncated"):
+            tail = f"The scan was capped; the result is incomplete—{hint}."
+        else:
+            tail = "The scan was capped; the result is incomplete—narrow the query or filters."
     elif isinstance(next_offset, int):
         tail = (
             "More results exist. Continue with `--offset "
             f"{next_offset} --expected-observations <observations_sha256>`."
         )
+    elif isinstance(hint, str) and hint:
+        tail = f"The result is incomplete—{hint}."
     else:
         tail = "The result is incomplete; narrow the query or filters."
     return f"{head} {tail}"
+
+
+def completeness_notice(completeness: Mapping[str, object]) -> str | None:
+    """One prominent, concise continuation notice for text/UI surfaces."""
+    if completeness.get("scope") == "unavailable":
+        return None
+    cached = completeness.get("notice")
+    if isinstance(cached, str):
+        return cached
+    return _completeness_notice(completeness)
 
 
 @dataclass(frozen=True)

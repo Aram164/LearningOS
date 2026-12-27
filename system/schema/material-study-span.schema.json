@@ -6,16 +6,38 @@
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "snapshot_id", "contract", "span", "study"],
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "contract",
+    "span",
+    "study"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "snapshot_id": {"type": "string", "minLength": 1},
-    "contract": {"const": "material-study-span-v1"},
-    "span": {"$ref": "https://learningos.local/schema/material-span.schema.json"},
+    "schema_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contract": {
+      "const": "material-study-span-v1"
+    },
+    "span": {
+      "$ref": "https://learningos.local/schema/material-span.schema.json"
+    },
     "study": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["session", "reads", "memory", "open_entries", "limit", "next_action"],
+      "required": [
+        "session",
+        "reads",
+        "memory",
+        "open_entries",
+        "limit",
+        "next_action"
+      ],
       "properties": {
         "session": {
           "type": "string",
@@ -26,14 +48,48 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["material", "file_sha256", "pages", "state", "entry", "covered_by"],
+            "required": [
+              "material",
+              "file_sha256",
+              "pages",
+              "state",
+              "entry",
+              "covered_by"
+            ],
             "properties": {
-              "material": {"type": "string", "minLength": 1},
-              "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-              "pages": {"type": "string", "minLength": 1},
-              "state": {"enum": ["covered", "pending", "opened"]},
-              "entry": {"type": ["string", "null"], "pattern": "^rd-[0-9a-f]{16}$"},
-              "covered_by": {"type": "array", "items": {"type": "string", "minLength": 1}}
+              "material": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "pages": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "covered",
+                  "pending",
+                  "opened"
+                ]
+              },
+              "entry": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^rd-[0-9a-f]{16}$"
+              },
+              "covered_by": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
             }
           }
         },
@@ -42,9 +98,19 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["kind"],
-            "properties": {"kind": {"enum": ["analysis-note", "card", "dismissal",
-                                             "prior-dismissal"]}}
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "analysis-note",
+                  "card",
+                  "dismissal",
+                  "prior-dismissal"
+                ]
+              }
+            }
           }
         },
         "open_entries": {
@@ -52,19 +118,220 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["entry", "state", "material", "file_sha256", "pages", "session"],
+            "required": [
+              "entry",
+              "state",
+              "material",
+              "file_sha256",
+              "pages",
+              "session"
+            ],
             "properties": {
-              "entry": {"type": "string", "pattern": "^rd-[0-9a-f]{16}$"},
-              "state": {"enum": ["open", "overdue"]},
-              "material": {"type": "string", "minLength": 1},
-              "file_sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-              "pages": {"type": "string", "minLength": 1},
-              "session": {"type": "string", "minLength": 1}
+              "entry": {
+                "type": "string",
+                "pattern": "^rd-[0-9a-f]{16}$"
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "overdue"
+                ]
+              },
+              "material": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "pages": {
+                "type": "string",
+                "minLength": 1
+              },
+              "session": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         },
-        "limit": {"type": "integer", "minimum": 1},
-        "next_action": {"type": ["string", "null"]}
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "next_action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "completeness": {
+      "description": "Same shared completeness object as span.completeness (I-7): bounded excerpt/page windows stay explicit under the study read contract; bounded open-entry limit stays in study.limit. Additive; absent on pre-I-7 payloads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation",
+        "coverage",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            null
+          ]
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "documents_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope_complete": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "documents_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_cache_entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unindexed_route_materials": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
+        }
       }
     }
   }

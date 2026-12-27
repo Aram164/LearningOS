@@ -7,10 +7,12 @@ import re
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
+from typing import cast
 
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import cut
 from learning_os.store.materials.record_sections import apply_hygiene
+from learning_os.store.materials.retrieval_state import build_completeness
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     RetrievalMode,
@@ -152,6 +154,7 @@ def merged(
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
     digests: list[str] = []
+    main_completeness: list[object] = []
 
     def run(q: str, *, mat: str | None = None) -> tuple[dict[str, object], list[Found]]:
         result = execute_search(
@@ -170,6 +173,7 @@ def merged(
         digests.append(str(as_dict.get("observations_sha256") or ""))
         hits = [hit for hit in result.hits if isinstance(hit, dict)]
         if mat is None:
+            main_completeness.append(as_dict.get("completeness"))
             as_dict["_documents"] = batch.documents
         for hit in hits:
             hit["_alternatives"] = batch.alternatives.get(
@@ -222,6 +226,26 @@ def merged(
     with closing(batch):
         answers = [run(q) for q in queries]
         info = answers[0][0]
+        completeness_objs = [
+            c for c in main_completeness if isinstance(c, Mapping)
+        ]
+        complete_results = (
+            len(completeness_objs) == len(queries)
+            and all(
+                c.get("total_hits_known") is True
+                and c.get("has_more") is False
+                and c.get("scan_truncated") is False
+                and c.get("scope") != "unavailable"
+                for c in completeness_objs
+            )
+        )
+        info["_results_complete"] = complete_results
+        info["_results_scan_truncated"] = any(
+            bool(c.get("scan_truncated")) for c in completeness_objs
+        )
+        info["_results_bounded"] = any(
+            bool(c.get("has_more")) for c in completeness_objs
+        )
         own: list[dict[str, object]] = []
         if uid and material is None:
             own = take(
@@ -236,10 +260,10 @@ def merged(
     rest = take([ranking for _, ranking in answers], DEEP * len(queries))
     # Shared upstream hygiene (II-2A) runs before pagination/truncation so a
     # bounded window never underfills after suppressing index/TOC pages.
-    hygienic = list(apply_hygiene(
+    hygienic = cast("list[dict[str, object]]", list(apply_hygiene(
         repo_root, " ".join(filter(None, (words, also))), rest,
         limit=len(rest), cap=2,
-    ))
+    )))
     rows = (
         own
         + [h for h in hygienic if not is_list(h)]
@@ -316,6 +340,27 @@ def search_text_view(
         if page_rows
         else None
     )
+    complete = bool(info.get("_results_complete"))
+    scan_truncated = bool(info.get("_results_scan_truncated"))
+    has_more = len(rows) > offset + limit
+    if (not complete and info.get("_results_bounded")
+            and offset + limit >= len(rows)):
+        # The merged window stopped at its per-query depth while the source
+        # still had more hits: never present that tail as the complete set.
+        scan_truncated = True
+    completeness = build_completeness(
+        status="ok",
+        offset=offset,
+        limit=limit,
+        returned=len(page_rows),
+        has_more=has_more,
+        scan_truncated=scan_truncated,
+        total_hits=len(rows) if complete else None,
+        total_hits_known=complete,
+        coverage=cov_map if isinstance(cov_map, Mapping) else None,
+        continuation_supported=True,
+        exhaustive=complete,
+    )
     view: dict[str, object] = {
         "snapshot_id": "",
         "reply": reply,
@@ -331,6 +376,7 @@ def search_text_view(
         "digest16": digest16,
         "next_example": next_example,
         "rows": view_rows,
+        "completeness": completeness,
         "_documents": info.get("_documents", {}),
     }
     return view, digest

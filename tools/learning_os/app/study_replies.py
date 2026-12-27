@@ -538,6 +538,11 @@ def material_search_text(view: dict[str, object]) -> str:
         f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "
         f"documents for {said}.{own_flag}"
     ]
+    completeness = view.get("completeness")
+    comp_map = completeness if isinstance(completeness, Mapping) else {}
+    notice = comp_map.get("notice")
+    if isinstance(notice, str) and notice:
+        lines.append(notice)
     leads = view.get("leads")
     if isinstance(leads, list) and leads:
         lines.append("Navigation only · private cards unreviewed · verify claims against the cited pages")
@@ -567,12 +572,21 @@ def material_search_text(view: dict[str, object]) -> str:
     offset = _as_int(view.get("offset"))
     limit = _as_int(view.get("limit")) or 10
     total_rows = _as_int(view.get("total_rows"))
-    more = (
-        f"; more: the same call with `--offset {offset + limit} "
-        f"--expected-observations {view.get('digest16')}`"
-        if total_rows > offset + limit
-        else ""
-    )
+    continuation = comp_map.get("continuation")
+    cont_map = continuation if isinstance(continuation, Mapping) else {}
+    next_offset = cont_map.get("next_offset")
+    if isinstance(next_offset, int):
+        more = (
+            f"; more: the same call with `--offset {next_offset} "
+            f"--expected-observations {view.get('digest16')}`"
+        )
+    elif not comp_map and total_rows > offset + limit:
+        more = (
+            f"; more: the same call with `--offset {offset + limit} "
+            f"--expected-observations {view.get('digest16')}`"
+        )
+    else:
+        more = ""
     example = view.get("next_example") or "…"
     span_cmd = format_command("material-span FILE:PAGE", view)
     ex_cmd = format_command(f"material-span {example}", view)
@@ -743,9 +757,16 @@ def material_span_text(view: dict[str, object]) -> str:
             ]
         )
 
+    span_completeness = view.get("completeness")
+    span_notice = (
+        span_completeness.get("notice")
+        if isinstance(span_completeness, Mapping)
+        else None
+    )
     if spans and spans[0].get("format") == "pdf":
         body = _render_pdf_span_text(spans[0], view)
-        lines = [*prefix_lines, body] if prefix_lines else [body]
+        notice_lines = [span_notice] if isinstance(span_notice, str) and span_notice else []
+        lines = [*prefix_lines, *notice_lines, body] if (prefix_lines or notice_lines) else [body]
         links = view.get("references")
         if isinstance(links, list) and links:
             sha = str(spans[0].get("file_sha256") or "").removeprefix("sha256:")
@@ -767,7 +788,10 @@ def material_span_text(view: dict[str, object]) -> str:
     if spans:
         span0 = spans[0]
         excerpt = str(span0.get("excerpt") or "").strip()
-        lines = [*prefix_lines, f"File: {span0.get('material')}", excerpt]
+        notice_lines = [span_notice] if isinstance(span_notice, str) and span_notice else []
+        lines = [
+            *prefix_lines, *notice_lines, f"File: {span0.get('material')}", excerpt,
+        ]
         return "\n".join(lines)
 
     url = view.get("url") or "none recorded"

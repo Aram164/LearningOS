@@ -26,6 +26,7 @@ COMPACT_STUDY_SPAN_CONTRACT = "material-study-span-compact-v1"
 _SPAN_FIELDS = (
     "schema_version", "snapshot_id", "unit_id", "module_id", "route_id", "source_id",
     "material", "locator", "url", "availability", "next_action",
+    "completeness",
 )
 _SPAN_ITEM_FIELDS = (
     "format", "file_sha256", "extraction", "reason",
@@ -129,6 +130,11 @@ def compact_search_payload(payload: Mapping[str, object]) -> dict[str, object]:
     out["hits"] = [compact_hit(hit) for hit in hits]
     if "study" in payload:
         out["study"] = payload["study"]
+    completeness = payload.get("completeness")
+    if isinstance(completeness, Mapping):
+        # The shared builder's object travels verbatim: every property and
+        # UI projection must agree on scope/window/truncation/continuation.
+        out["completeness"] = dict(completeness)
     semantic = payload.get("semantic")
     if status != "ok":
         out["reason"] = payload.get("reason")

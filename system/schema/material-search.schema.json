@@ -37,13 +37,193 @@
     "has_more": {
       "type": "boolean"
     },
+    "completeness": {
+      "description": "Shared evidentiary completeness (I-7): scope, bounded window, has_more/truncation, exact total_hits only when known, continuation and prominent notice. Additive; absent on pre-I-7 payloads and legacy fixtures.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation",
+        "coverage",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            null
+          ]
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "documents_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope_complete": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "documents_without_text": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excluded_cache_entries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unindexed_route_materials": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
+        }
+      }
+    },
     "retrieval_mode": {
-      "enum": ["lexical", "semantic", "hybrid", "lexical-fallback"]
+      "enum": [
+        "lexical",
+        "semantic",
+        "hybrid",
+        "lexical-fallback"
+      ]
     },
     "semantic_index_status": {
-      "enum": ["not-requested", "current", "missing", "stale", "model-missing", "runtime-missing"]
+      "enum": [
+        "not-requested",
+        "current",
+        "missing",
+        "stale",
+        "model-missing",
+        "runtime-missing"
+      ]
     },
-    "semantic": {"$ref": "#/$defs/semantic"},
+    "semantic": {
+      "$ref": "#/$defs/semantic"
+    },
     "fingerprint": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
@@ -215,7 +395,7 @@
                     "unit",
                     "route",
                     "single_file",
-                  "path"
+                    "path"
                   ],
                   "properties": {
                     "module": {
@@ -321,7 +501,7 @@
                   "missing-local-file",
                   "unreadable",
                   "cache-entry-invalid",
-                  "legacy \u2014 run --refresh",
+                  "legacy — run --refresh",
                   "outside-filter"
                 ]
               }
@@ -380,23 +560,51 @@
       "description": "R3.1: pages of the searched documents whose layout was parsed into blocks (structured) versus searched as plain page text (fallback). Block labels are layout heuristics.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["structured_pages", "fallback_pages", "parser", "attribution"],
+      "required": [
+        "structured_pages",
+        "fallback_pages",
+        "parser",
+        "attribution"
+      ],
       "properties": {
-        "structured_pages": {"type": "integer", "minimum": 0},
-        "fallback_pages": {"type": "integer", "minimum": 0},
-        "parser": {"type": "string"},
-        "attribution": {"const": "layout-heuristic"}
+        "structured_pages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fallback_pages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parser": {
+          "type": "string"
+        },
+        "attribution": {
+          "const": "layout-heuristic"
+        }
       }
     },
     "study": {
       "description": "Present only with --session (study scope, ADR-021): how many private cards the hits carry.",
       "type": "object",
-      "required": ["session", "cards", "review"],
+      "required": [
+        "session",
+        "cards",
+        "review"
+      ],
       "properties": {
-        "session": {"type": "string"},
-        "cards": {"type": "integer", "minimum": 0},
-        "review": {"type": "string"},
-        "cards_unavailable": {"type": "string"}
+        "session": {
+          "type": "string"
+        },
+        "cards": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "string"
+        },
+        "cards_unavailable": {
+          "type": "string"
+        }
       }
     },
     "hits": {
@@ -452,7 +660,10 @@
             "type": "string"
           },
           "bibliographic": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "Registered source identity for the physical PDF verified for this hit digest. A single exact-file owner supplies title, authors, year and organization. A folder claim or several owners disclose source_ids with no bibliographic metadata. Null when there is no verified PDF owner.",
             "additionalProperties": false,
             "required": [
@@ -468,22 +679,50 @@
               "source_ids": {
                 "type": "array",
                 "maxItems": 10,
-                "items": {"type": "string", "minLength": 1}
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               },
               "material_binding": {
-                "enum": ["exact-file", "folder", "multiple-sources"]
+                "enum": [
+                  "exact-file",
+                  "folder",
+                  "multiple-sources"
+                ]
               },
               "metadata_basis": {
-                "enum": ["registered-source"]
+                "enum": [
+                  "registered-source"
+                ]
               },
-              "title": {"type": ["string", "null"]},
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "authors": {
                 "type": "array",
                 "maxItems": 20,
-                "items": {"type": "string"}
+                "items": {
+                  "type": "string"
+                }
               },
-              "year": {"type": ["integer", "null"], "minimum": 1800, "maximum": 2100},
-              "organization": {"type": ["string", "null"]}
+              "year": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1800,
+                "maximum": 2100
+              },
+              "organization": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
           "is_mapped": {
@@ -500,7 +739,7 @@
                 "unit",
                 "route",
                 "single_file",
-              "path"
+                "path"
               ],
               "properties": {
                 "module": {
@@ -659,7 +898,12 @@
             "uniqueItems": true,
             "minItems": 1,
             "maxItems": 2,
-            "items": {"enum": ["lexical", "semantic"]}
+            "items": {
+              "enum": [
+                "lexical",
+                "semantic"
+              ]
+            }
           },
           "blocks": {
             "description": "R3.1 / D-R3-5: at most three layout blocks (caption, numbered statement or heading) on the hit's best page that hold a query word. A label says where it is printed, never which values belong to it; never input to claim admission or evidence status.",
@@ -668,11 +912,29 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["block_id", "kind", "label"],
+              "required": [
+                "block_id",
+                "kind",
+                "label"
+              ],
               "properties": {
-                "block_id": {"type": "string", "pattern": "^p[0-9]+-b[0-9]{2}$"},
-                "kind": {"enum": ["table", "figure", "algorithm", "statement", "heading"]},
-                "label": {"type": "string", "minLength": 1}
+                "block_id": {
+                  "type": "string",
+                  "pattern": "^p[0-9]+-b[0-9]{2}$"
+                },
+                "kind": {
+                  "enum": [
+                    "table",
+                    "figure",
+                    "algorithm",
+                    "statement",
+                    "heading"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             }
           },
@@ -682,7 +944,10 @@
           },
           "block_attribution": {
             "description": "layout-heuristic when blocks is non-empty, else null.",
-            "enum": ["layout-heuristic", null]
+            "enum": [
+              "layout-heuristic",
+              null
+            ]
           },
           "cards": {
             "description": "Study scope only (--session, ADR-021): at most three current private reading cards of this file whose pages overlap span_pages. Bounded compact preview (paraphrase clipped to 300 chars with paraphrase_truncated, plus pointers_total and up to three query-ranked pointer_labels); full details require material-card. Unreviewed, never coverage evidence.",
@@ -690,17 +955,38 @@
             "maxItems": 3,
             "items": {
               "type": "object",
-              "required": ["card", "version", "pages", "kinds", "paraphrase", "review", "coverage_evidence"],
+              "required": [
+                "card",
+                "version",
+                "pages",
+                "kinds",
+                "paraphrase",
+                "review",
+                "coverage_evidence"
+              ],
               "properties": {
-                "paraphrase_truncated": {"type": "boolean"},
-                "pointers_total": {"type": "integer", "minimum": 1},
+                "paraphrase_truncated": {
+                  "type": "boolean"
+                },
+                "pointers_total": {
+                  "type": "integer",
+                  "minimum": 1
+                },
                 "pointer_labels": {
                   "type": "array",
                   "maxItems": 3,
-                  "items": {"type": "string", "minLength": 1, "maxLength": 160}
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
                 },
-                "review": {"const": "unreviewed"},
-                "coverage_evidence": {"const": false}
+                "review": {
+                  "const": "unreviewed"
+                },
+                "coverage_evidence": {
+                  "const": false
+                }
               }
             }
           }
@@ -710,44 +996,107 @@
   },
   "allOf": [
     {
-      "if": {"properties": {"status": {"const": "ok"}}},
-      "then": {"required": ["retrieval_mode", "semantic_index_status"]}
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "retrieval_mode",
+          "semantic_index_status"
+        ]
+      }
     },
-    {"$ref": "#/$defs/semanticAnswer"}
+    {
+      "$ref": "#/$defs/semanticAnswer"
+    }
   ],
   "$defs": {
     "semantic": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["requested_mode"],
+      "required": [
+        "requested_mode"
+      ],
       "properties": {
-        "requested_mode": {"enum": ["semantic", "hybrid"]},
+        "requested_mode": {
+          "enum": [
+            "semantic",
+            "hybrid"
+          ]
+        },
         "fallback_reason": {
-          "enum": ["verification-failed", "invalid-query-embedding"],
+          "enum": [
+            "verification-failed",
+            "invalid-query-embedding"
+          ],
           "description": "Why dense retrieval was excluded despite an available generation."
         },
         "coverage": {
           "type": "object",
           "description": "Nominal generation coverage over live lexical-indexed documents in scope. It includes documents whose candidates were rejected. Short pages normally have no vectors.",
           "additionalProperties": false,
-          "required": ["documents_in_scope", "documents_embedded", "pages_in_scope", "pages_embedded"],
+          "required": [
+            "documents_in_scope",
+            "documents_embedded",
+            "pages_in_scope",
+            "pages_embedded"
+          ],
           "properties": {
-            "documents_in_scope": {"type": "integer", "minimum": 0},
-            "documents_embedded": {"type": "integer", "minimum": 0},
-            "pages_in_scope": {"type": "integer", "minimum": 0},
-            "pages_embedded": {"type": "integer", "minimum": 0}
+            "documents_in_scope": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documents_embedded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_in_scope": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pages_embedded": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "integrity": {
           "type": "object",
           "description": "Dense candidate pages checked before fusion, pages and documents rejected by those checks, and previous offline verification of this generation.",
           "additionalProperties": false,
-          "required": ["candidates_checked", "candidates_rejected", "documents_rejected", "offline"],
+          "required": [
+            "candidates_checked",
+            "candidates_rejected",
+            "documents_rejected",
+            "offline"
+          ],
           "properties": {
-            "candidates_checked": {"type": "integer", "minimum": 0, "maximum": 50},
-            "candidates_rejected": {"type": "integer", "minimum": 0, "maximum": 50},
-            "documents_rejected": {"type": "integer", "minimum": 0, "maximum": 50},
-            "offline": {"enum": ["verified", "unverified", "failed"]}
+            "candidates_checked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "candidates_rejected": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "documents_rejected": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "offline": {
+              "enum": [
+                "verified",
+                "unverified",
+                "failed"
+              ]
+            }
           }
         }
       }
@@ -756,23 +1105,67 @@
       "allOf": [
         {
           "if": {
-            "required": ["retrieval_mode"],
-            "properties": {"retrieval_mode": {"enum": ["semantic", "hybrid", "lexical-fallback"]}}
+            "required": [
+              "retrieval_mode"
+            ],
+            "properties": {
+              "retrieval_mode": {
+                "enum": [
+                  "semantic",
+                  "hybrid",
+                  "lexical-fallback"
+                ]
+              }
+            }
           },
-          "then": {"required": ["semantic"]}
+          "then": {
+            "required": [
+              "semantic"
+            ]
+          }
         },
         {
           "if": {
-            "required": ["semantic_index_status"],
-            "properties": {"semantic_index_status": {"const": "current"}}
+            "required": [
+              "semantic_index_status"
+            ],
+            "properties": {
+              "semantic_index_status": {
+                "const": "current"
+              }
+            }
           },
           "then": {
-            "required": ["semantic"],
-            "properties": {"semantic": {"required": ["coverage", "integrity"]}}
+            "required": [
+              "semantic"
+            ],
+            "properties": {
+              "semantic": {
+                "required": [
+                  "coverage",
+                  "integrity"
+                ]
+              }
+            }
           },
           "else": {
             "properties": {
-              "semantic": {"not": {"anyOf": [{"required": ["coverage"]}, {"required": ["integrity"]}]}}
+              "semantic": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "coverage"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "integrity"
+                      ]
+                    }
+                  ]
+                }
+              }
             }
           }
         }
