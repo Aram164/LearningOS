@@ -256,7 +256,7 @@ def _binding(note: Note) -> _Binding | None:
     }
 
 
-def _beliefs(body: str) -> tuple[str, str, str]:
+def note_beliefs(body: str) -> tuple[str, str, str]:
     """The note's own four-line facts where present."""
     shows = needs = leaves_out = ""
     for line in (body or "").splitlines():
@@ -311,7 +311,7 @@ def _candidate_row(
     repo: Repo, note: Note, *, lane: str, reason: str,
     via: Sequence[str], topics: set[str], piece: _Piece,
 ) -> dict[str, object]:
-    shows, needs, leaves_out = _beliefs(note.body or "")
+    shows, needs, leaves_out = note_beliefs(note.body or "")
     # What he may already have is read whole; a neighbour only has to be recognised.
     longest = _PIECE_CHARS if lane == "compare" else _EXCERPT_CHARS
     excerpt = piece["text"]
@@ -378,7 +378,7 @@ def retention_candidates(
         if binding is not None:
             seed_bindings.append(binding)
         query = f"{seed_note.meta.get('title') or ''} {seed_note.body or ''}"
-        shows, needs, leaves_out = _beliefs(seed_note.body or "")
+        shows, needs, leaves_out = note_beliefs(seed_note.body or "")
         seed_terms |= _terms(str(seed_note.meta.get("title") or ""))
         seed_terms |= _terms(f"{shows} {needs} {leaves_out}")
         seed_terms |= _terms(seed_note.body or "")
@@ -390,7 +390,7 @@ def retention_candidates(
             binding = _binding(note)
             if binding is not None:
                 seed_bindings.append(binding)
-            shows, needs, leaves_out = _beliefs(note.body or "")
+            shows, needs, leaves_out = note_beliefs(note.body or "")
             seed_terms |= _terms(f"{shows} {needs} {leaves_out}")
             seed_terms |= _terms(str(note.meta.get("title") or ""))
 

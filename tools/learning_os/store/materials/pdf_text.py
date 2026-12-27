@@ -115,6 +115,8 @@ def internal_references(content: bytes, pages: list[int]) -> list[str]:
     incoming: list[str] = []
     seen: set[tuple[int, int, str]] = set()
     try:
+        from pypdf.generic import IndirectObject
+
         reader = pdf_reader(content)
         count = len(reader.pages)
         if count > 3000:
@@ -149,16 +151,16 @@ def internal_references(content: bytes, pages: list[int]) -> list[str]:
                         named = reader.named_destinations.get(dest)
                         if named is None:
                             continue
-                        ref = named.page
+                        target_ref = named.page
                         label = "".join(c for c in dest[:64] if c.isalnum() or c in ".:-_")
                     elif isinstance(dest, list) and dest:
-                        ref = dest[0]
+                        target_ref = dest[0]
                         label = "direct"
                     else:
                         continue
-                    if ref is None:
+                    if not isinstance(target_ref, IndirectObject):
                         continue
-                    target = numbers.get((ref.idnum, ref.generation))
+                    target = numbers.get((target_ref.idnum, target_ref.generation))
                     if target is None or target == source or (ahead and target not in inspected):
                         continue
                     rect = link.get("/Rect")

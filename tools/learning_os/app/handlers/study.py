@@ -24,7 +24,12 @@ from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic_domains
-from learning_os.derive.retention import PassageIndex, closest_passages, comparable_notes
+from learning_os.derive.retention import (
+    PassageIndex,
+    closest_passages,
+    comparable_notes,
+    note_beliefs,
+)
 from learning_os.derive.surroundings import nearest_topics
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
@@ -729,9 +734,9 @@ def _same_rejected_claim(note: Note, item: Item) -> bool:
     def clean(value: str) -> str:
         # Keep symbol case, inequalities, signs and logical qualifiers.
         return " ".join(value.split()).strip(" .")
-    body = clean(note.body)
-    parts = [clean(str(item[key])) for key in ("shows", "needs", "leaves_out")]
-    return all(part and part in body for part in parts)
+    saved = tuple(map(clean, note_beliefs(note.body)))
+    parts = tuple(clean(str(item[key])) for key in ("shows", "needs", "leaves_out"))
+    return all(parts) and parts == saved
 
 
 def _check_rejected(

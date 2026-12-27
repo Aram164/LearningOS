@@ -672,3 +672,15 @@ def test_id_does_not_authorize_duplicate_withdrawal_or_rejected_work(mini_repo: 
             changed = dict(item, about="Variance", also=[], title="Other title")
             code, out, err = _seal_and_submit(root, {"items": [changed]}, "relabel", tmp_path=tmp_path)
             assert code and "threw this out" in err, out + err
+
+
+def test_rejection_matches_complete_fields_and_keeps_negations_and_bounds() -> None:
+    from types import SimpleNamespace
+
+    from learning_os.app.handlers.study import _same_rejected_claim
+
+    saved = SimpleNamespace(body="- **Shows:** not continuous.\n- **Needs:** x > 10.\n- **Leaves out:** endpoints.")
+    statement = {"shows": "not  continuous", "needs": "x > 10", "leaves_out": "endpoints"}
+    assert _same_rejected_claim(saved, statement)
+    assert not _same_rejected_claim(saved, dict(statement, shows="continuous"))
+    assert not _same_rejected_claim(saved, dict(statement, needs="x > 1"))
