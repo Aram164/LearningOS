@@ -2623,6 +2623,7 @@ def _query_hits(
     fusion: Fusion,
     bibliography: Mapping[str, BibliographicIdentity] | None = None,
     page_guide: list[PageGuide] | None = None,
+    ranked: dict[tuple[str, int], list[int]] | None = None,
 ) -> tuple[bool, bool, list[dict[str, object]], str, list[tuple[float, bool]]]:
     """Rank eligible pages, group by outline section, and page over groups.
 
@@ -2785,6 +2786,8 @@ def _query_hits(
                 machine_read=page_no in reader.machine_read.get(sha, ()),
             )
             hits.append(hit.to_dict())
+            if ranked is not None:
+                ranked[sha, page_no] = [row.page_no for row in members[1:4]]
             if page_guide is not None:
                 # The public matched-page list is sorted by page number. Only the
                 # group members here still preserve the original retrieval rank.
@@ -2818,6 +2821,26 @@ def _query_hits(
         ) from exc
 
 
+@dataclass
+class SearchBatch:
+    """One immutable index and material observation for one merged request only."""
+
+    reader: IndexReader | None = None
+    key: tuple[object, ...] | None = None
+    live: _LiveState | None = None
+    claims: dict[str, list[tuple[str, str]]] | None = None
+    bibliography: dict[str, BibliographicIdentity] | None = None
+    freshness: dict[str, object] | None = None
+    documents: dict[str, tuple[str, int]] = field(default_factory=dict)
+    alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
+
+    def close(self) -> None:
+        if self.reader is not None:
+            self.reader.close()
+        self.reader = None
+        self.key = ("closed",)
+
+
 def execute_search(
     repo_root: Path,
     query: str,
@@ -2835,6 +2858,7 @@ def execute_search(
     mode: RetrievalMode | None = None,
     fusion: Fusion | None = None,
     page_guide: bool = False,
+    batch: SearchBatch | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -2876,10 +2900,20 @@ def execute_search(
     loaded_repo = _load_and_validate_repo(
         repo_root, repo, unit_id, module_id, source_id=source_id
     )
-    source_claims = _registered_pdf_claims(loaded_repo) if loaded_repo is not None else {}
-    bibliography = (
-        bibliography_index(loaded_repo, claims=source_claims) if loaded_repo is not None else {}
-    )
+    if batch is not None:
+        key = (repo_root, id(loaded_repo), index_path, unit_id, module_id, source_id)
+        if batch.key is not None and batch.key != key:
+            raise ValueError("search batch crossed a request boundary")
+        batch.key = key
+    if batch is not None and batch.claims is not None and batch.bibliography is not None:
+        source_claims, bibliography = batch.claims, batch.bibliography
+    else:
+        source_claims = _registered_pdf_claims(loaded_repo) if loaded_repo is not None else {}
+        bibliography = (
+            bibliography_index(loaded_repo, claims=source_claims) if loaded_repo is not None else {}
+        )
+        if batch is not None:
+            batch.claims, batch.bibliography = source_claims, bibliography
     if material is not None:
         _verify_material_present(repo_root.parent / "materials", material)
     names, expanded_concepts = expand_query_names(
@@ -2890,7 +2924,12 @@ def execute_search(
     )
 
     try:
-        reader = open_index(repo_root, index_path=index_path)
+        if batch is not None and batch.reader is not None:
+            reader = batch.reader
+        else:
+            reader = open_index(repo_root, index_path=index_path)
+            if batch is not None:
+                batch.reader = reader
     except GenerationError as err:
         return SearchResult(
             status="unavailable",
@@ -2901,7 +2940,16 @@ def execute_search(
         )
 
     try:
-        live = _resolve_live_state(repo_root, loaded_repo, reader, unit_id, module_id)
+        if batch is not None and batch.live is not None:
+            live = batch.live
+        else:
+            live = _resolve_live_state(repo_root, loaded_repo, reader, unit_id, module_id)
+            if batch is not None:
+                batch.live = live
+        # A scoped query may prefer an alias. Do not contaminate its siblings.
+        if batch is not None:
+            live = replace(live, live_paths=dict(live.live_paths), memo=dict(live.memo),
+                           verified=dict(live.verified))
         scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
         # A digest is dead only when no live file holds it. A scope that just
         # verified one of its own members holds these bytes right now, so its
@@ -3012,7 +3060,19 @@ def execute_search(
                 for page in dense
             ]
 
-        freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
+        if batch is not None and batch.freshness is not None:
+            freshness = batch.freshness
+        else:
+            freshness = _compute_text_cache_freshness(repo_root, reader.cache_records)
+            if batch is not None:
+                batch.freshness = freshness
+        if batch is not None:
+            batch.documents = {
+                sha: (path, reader.docs[sha].pages_total) for sha, path in live.live_paths.items()
+                if sha in reader.docs and sha not in effective_dead
+                and (allowed_shas is None or sha in allowed_shas)
+                and (scope_paths is None or path in scope_paths)
+            }
         coverage = _build_coverage_block(
             reader=reader,
             bindings_by_sha=live.bindings_by_sha,
@@ -3054,6 +3114,7 @@ def execute_search(
                     fusion=fusion,
                     bibliography=bibliography,
                     page_guide=guide if page_guide else None,
+                    ranked=batch.alternatives if batch is not None else None,
                 )
             except GenerationError as err:
                 return SearchResult(
@@ -3100,4 +3161,5 @@ def execute_search(
             ),
         )
     finally:
-        reader.close()
+        if batch is None:
+            reader.close()

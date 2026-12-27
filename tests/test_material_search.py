@@ -2849,3 +2849,11 @@ def test_a_recogniser_that_stands_still_is_started_again(monkeypatch) -> None:
     monkeypatch.setattr(machine_read.subprocess, "run", run)
     assert machine_read._recognise([b"picture"]) == ["Heine Borel"]
     assert len(tries) == 2
+
+
+def test_preserve_qualifiers_when_trimming_question_frames():
+    from learning_os.derive.search.two_languages import search_words
+
+    assert search_words("Was ist die Kettenregel ohne Stetigkeit?") == "Kettenregel ohne Stetigkeit?"
+    assert search_words("what is not sufficient if x ≤ 0") == "not sufficient if x ≤ 0"
+    assert search_words("if and only if") == "if and only if"

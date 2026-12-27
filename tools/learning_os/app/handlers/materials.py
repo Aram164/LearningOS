@@ -2279,6 +2279,7 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         except ObservationsChanged as exc:
             exc.site = f"{ctx.operation}.observations-changed"
             raise
+        view.pop("_documents", None)
         snapshot_val = _snapshot(root)
         view["snapshot_id"] = snapshot_val
         return Result(text_reply_payload(snapshot_val), text_view=view)

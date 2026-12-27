@@ -547,6 +547,9 @@ def material_search_text(view: dict[str, object]) -> str:
         lines.append(
             f"{row.get('rank')} {row.get('book')} · pdf p. {row.get('page')}{sec_part} · {row.get('handle')}"
         )
+        alternatives = row.get("alternatives")
+        if isinstance(alternatives, list) and alternatives:
+            lines[-1] += " · same section by rank " + ", ".join(map(str, alternatives[:3]))
         snippet = re.sub(r"[\[\]]", "", str(row.get("snippet") or ""))
         lines.append("   " + cut(snippet, 110))
     if any(row.get("machine_read") for row in rows):

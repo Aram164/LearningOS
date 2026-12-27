@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
+from contextlib import closing
 from pathlib import Path
 
 from learning_os.domain.snapshot import Repo
@@ -12,6 +13,7 @@ from learning_os.domain.topic_names import cut
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
     RetrievalMode,
+    SearchBatch,
     execute_search,
 )
 
@@ -113,6 +115,20 @@ def _material_pdf_files(repo: Repo) -> list[str]:
     return sorted(p.relative_to(resolved).as_posix() for p in resolved.rglob("*.pdf"))
 
 
+_QUESTION = re.compile(
+    r"^(?:what (?:is|are)|how (?:does|do)|please explain|was (?:ist|sind)|"
+    r"wie (?:funktioniert|funktionieren)|erkläre (?:mir )?(?:bitte )?)(?:\s+|$)", re.I,
+)
+
+
+def search_words(query: str) -> str:
+    """Only strip question introductions. Preserve operators and conditions verbatim."""
+    stripped = _QUESTION.sub("", query.strip(), count=1)
+    if stripped != query.strip():
+        stripped = re.sub(r"^(?:the|der|die|das)\s+", "", stripped, flags=re.I)
+    return stripped if re.search(r"\w", stripped) else query
+
+
 def merged(
     repo_root: Path,
     repo: Repo,
@@ -130,7 +146,8 @@ def merged(
 
     Own slides that hold the whole question lead (at most 3), index pages come last.
     """
-    queries = [q for q in (words, also) if q]
+    queries = list(dict.fromkeys(search_words(q) for q in (words, also) if q))
+    batch = SearchBatch()
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
     digests: list[str] = []
@@ -146,10 +163,17 @@ def merged(
             source_id=source_id,
             material=mat if mat is not None else material,
             mode=mode,
+            batch=batch,
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
         hits = [hit for hit in result.hits if isinstance(hit, dict)]
+        if mat is None:
+            as_dict["_documents"] = batch.documents
+        for hit in hits:
+            hit["_alternatives"] = batch.alternatives.get(
+                (str(hit["sha256"]), int(str(hit["page"]))), [],
+            )
         return as_dict, list(zip(result.matches, hits, strict=True))
 
     def fresh(hit: dict[str, object]) -> bool:
@@ -194,19 +218,20 @@ def merged(
         title = section.get("title") if isinstance(section, Mapping) else None
         return bool(LISTS.match(str(title or "").strip()))
 
-    answers = [run(q) for q in queries]
-    info = answers[0][0]
-    own: list[dict[str, object]] = []
-    if uid and material is None:
-        own = take(
-            [
-                [((held, whole), hit) for (held, whole), hit in run(q, mat=name)[1]
-                 if whole and not is_list(hit)]
-                for name in own_files(repo, uid, _material_pdf_files(repo))
-                for q in queries
-            ],
-            OWN,
-        )
+    with closing(batch):
+        answers = [run(q) for q in queries]
+        info = answers[0][0]
+        own: list[dict[str, object]] = []
+        if uid and material is None:
+            own = take(
+                [
+                    [((held, whole), hit) for (held, whole), hit in run(q, mat=name)[1]
+                     if whole and not is_list(hit)]
+                    for name in own_files(repo, uid, _material_pdf_files(repo))
+                    for q in queries
+                ],
+                OWN,
+            )
     rest = take([ranking for _, ranking in answers], DEEP * len(queries))
     rows = own + [h for h in rest if not is_list(h)] + [h for h in rest if is_list(h)]
     digest = hashlib.sha256("\n".join(digests).encode("utf-8")).hexdigest()
@@ -263,6 +288,7 @@ def search_text_view(
         view_rows.append(
             {
                 "rank": rank,
+                "alternatives": hit.get("_alternatives", []),
                 "book": book(repo, hit),
                 "page": page_no,
                 "section_title": str(sec_title)
@@ -294,5 +320,6 @@ def search_text_view(
         "digest16": digest16,
         "next_example": next_example,
         "rows": view_rows,
+        "_documents": info.get("_documents", {}),
     }
     return view, digest
