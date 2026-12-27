@@ -50,6 +50,7 @@ from learning_os.store.contracts.gateway import (
     GATEWAY_SCHEMA_VERSION,
     INGRESS_CLI,
     INGRESS_KEEPER,
+    INGRESS_STUDY_CHAT,
     KEEPER_CAPABILITY,
     intent_sha256,
 )
@@ -413,7 +414,13 @@ def _derive_registered_guards(root: Path, *, capability: str, payload: dict,
         target = guard_tool_output_path(check_out, repo_root=root)
         target.parent.mkdir(parents=True, exist_ok=True)
         record_text = json.dumps(record_out, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-        write_file_create_only(target, record_text.encode("utf-8"), mode=0o644)
+        if ingress == INGRESS_STUDY_CHAT:
+            # The broker owns this private check file. Never publish this
+            # controller-only preview to a receipt or the model.
+            record_out["study_preview"] = res.payload
+            record_text = json.dumps(record_out, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        write_file_create_only(target, record_text.encode("utf-8"),
+                               mode=0o600 if ingress == INGRESS_STUDY_CHAT else 0o644)
     if record["ok"] is not True:
         # The refusal names its category: a payload failure keeps the
         # historical sentence (the procedure transcripts quote it), while an
@@ -949,6 +956,16 @@ def main(argv: list[str] | None = None, *, ingress: str = INGRESS_CLI) -> int:
         except (ValueError, OSError) as exc:
             print(f"seal_envelope: {exc}", file=sys.stderr)
             return 2
+        if ingress == INGRESS_STUDY_CHAT and args.check_out and args.out:
+            try:
+                checked = json.loads(Path(args.check_out).read_text(encoding="utf-8"))
+                guards = _guards_from_record(checked, args.capability, payload, root=root)
+                if (guards != (snapshot, derived) or checked.get("idempotency_key") != args.key
+                        or revisions or requires_reviewed_seal(args.capability, payload)):
+                    raise ValueError("the checked study guards changed")
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"seal_envelope: {exc}", file=sys.stderr)
+                return 2
         revisions = {**derived, **revisions}
         print("seal_envelope: guards auto: "
               + ", ".join(f"{artifact}={revisions[artifact]}"

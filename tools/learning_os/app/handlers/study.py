@@ -24,7 +24,7 @@ from learning_os.app.context import OpContext
 from learning_os.app.proposal import Result, TransactionProposal
 from learning_os.app.registry import OperationEffects, register
 from learning_os.derive.projection.atlas import resolve_domain_id, resolve_topic_domains
-from learning_os.derive.retention import closest_passages, comparable_notes
+from learning_os.derive.retention import PassageIndex, closest_passages, comparable_notes
 from learning_os.derive.surroundings import nearest_topics
 from learning_os.derive.validation import validate
 from learning_os.domain import note_form
@@ -318,6 +318,7 @@ def _compared_rows(raw: object, index: int, total: int) -> list[dict[str, str]]:
 
 def _check_compared(
     repo: Repo, material: MaterialResolver, item: Item, index: int, total: int, *, about: str,
+    indexes: dict[str | None, PassageIndex] | None = None,
 ) -> list[tuple[str, str]]:
     """Refuse a text that nobody compared with the notes that come closest to it.
 
@@ -349,9 +350,13 @@ def _check_compared(
     # A shared term (e.g. paths) can fill the global list with another subject.
     # Require positive text overlap even on topic. Keep both global searches.
     texts = (claim, f"{claim}\n{item['text']}")
+    indexes = {} if indexes is None else indexes
+    for topic in (about, None):
+        if topic not in indexes:
+            indexes[topic] = PassageIndex(comparable_notes(repo, about=topic), repo.root)
     near = {
         row["id"]: row["title"]
-        for notes, limit in ((comparable_notes(repo, about=about), 3), (comparable_notes(repo), 5))
+        for notes, limit in ((indexes[about], 3), (indexes[None], 5))
         for text in texts for row in closest_passages(notes, text, limit=limit)
     }
     if near and near.keys().isdisjoint(row["with"] for row in item["compared"]):
@@ -1243,10 +1248,11 @@ def study_save(ctx: OpContext, req: dict[str, object]) -> Result:
         )
 
     # 7. compared with what he has
+    indexes: dict[str | None, PassageIndex] = {}
     for i, (item, resolved) in enumerate(zip(items, resolved_all, strict=True), 1):
         if item["type"] == "explanation":
             resolved["disagrees"] = _check_compared(
-                repo, material, item, i, total, about=resolved["about_id"],
+                repo, material, item, i, total, about=resolved["about_id"], indexes=indexes,
             )
 
     # 8. whole validation: an older error anywhere stops the save before writing.

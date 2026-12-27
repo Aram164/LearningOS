@@ -13,6 +13,7 @@ from learning_os.derive.projection.common import strip_headings as _strip_headin
 from learning_os.domain import note_claims as claim_rules
 from learning_os.domain.note_form import lead as _note_lead
 from learning_os.domain.snapshot import Repo
+from learning_os.store.derived.remembered import content_key, remembered
 from learning_os.store.loading.yamlio import UniqueKeySafeLoader
 
 
@@ -96,10 +97,18 @@ def _project_claim_refs(repo: Repo, meta: Mapping[str, object]) -> list[dict]:
 
 def project_notes(repo: Repo) -> list[dict]:
     notes_dir = repo.root / "knowledge" / "notes"
-    inventory = _inventory(repo)
+    # No inventory observation is used by a claim-free projection. Keep the
+    # mutable status dimensions and cross-note references outside the cache.
+    inventory = _inventory(repo) if any(n.meta.get("claims") for n in repo.notes.values()) else {}
+    leads = remembered("note-leads", repo.root)
     records = []
     for note in sorted(repo.notes.values(), key=lambda n: n.id):
         rel = note.path.relative_to(repo.root)
+        key = content_key(note.body)
+        summary = leads.get(key)
+        if not isinstance(summary, str):
+            summary = (_note_lead(note.body) or _first_para(_strip_headings(note.body)))[:400]
+            leads.put(key, summary)
         records.append({
             "id": note.id, "type": "note",
             "title": note.meta.get("title", ""),
@@ -110,8 +119,7 @@ def project_notes(repo: Repo) -> list[dict]:
             # catalog, so no interface re-derives it from the path. The
             # deeper-subject ``domain`` above keeps its own semantics.
             "domain_bucket": note_domain_bucket(note.path, notes_dir),
-            "summary": (_note_lead(note.body)
-                        or _first_para(_strip_headings(note.body)))[:400],
+            "summary": summary,
             "role": note.meta.get("role", "synthesis"),
             "state": note.meta.get("state"),
             "authorship": note.meta.get("authorship"),

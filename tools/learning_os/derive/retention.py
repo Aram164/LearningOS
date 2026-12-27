@@ -13,12 +13,14 @@ import collections
 import math
 import re
 from collections.abc import Mapping, Sequence
-from typing import TypedDict
+from pathlib import Path
+from typing import TypedDict, cast
 
 from learning_os.domain import note_form
 from learning_os.domain.practice import PRACTICE_ROLES
 from learning_os.domain.snapshot import Note, Repo
 from learning_os.domain.topic_names import names as concept_names
+from learning_os.store.derived.remembered import content_key, remembered
 
 STOPWORDS = frozenset("""
 a an and are as at be been being but by can could did do does for from had has
@@ -38,7 +40,7 @@ sind so soll sollen sowie statt über um und uns unter vom von vor war waren
 warum was weil welche welchem welchen welcher welches wenig weniger wenn wer
 werden wie wieso wir wird wo wobei worden wurde wurden zu zum zur zwei
 zwischen
-""".split())
+""".split()) - {"not", "if", "only", "kein", "keine", "keinen", "keiner", "nicht", "nur", "ohne", "wenn"}
 _TERM_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+")
 _LIMITS = {"compare": 2, "bridge": 2, "evidence": 1}
 _EXCERPT_CHARS = 900
@@ -114,20 +116,40 @@ def _pieces(note: Note) -> list[_Piece]:
     return out
 
 
+class PassageIndex:
+    """A single comparison population. Topic and global rarity stay independent."""
+
+    def __init__(self, notes: Sequence[Note], root: Path | None = None) -> None:
+        self.pieces: list[_Piece] = []
+        self.counts: list[collections.Counter[str]] = []
+        memory = remembered("passage-terms", root) if root is not None else None
+        for note in notes:
+            title = str(note.meta.get("title") or "")
+            key = content_key(title, note.body)
+            rows = memory.get(key) if memory is not None else None
+            if not isinstance(rows, list):
+                rows = [
+                    [p["heading"], p["text"], dict(collections.Counter(
+                        _words(f"{title} {p['heading']} {p['text']}")))]
+                    for p in _pieces(note)
+                ]
+                if memory is not None:
+                    memory.put(key, rows)
+            for heading, text, counts in rows:
+                self.pieces.append({"note": note, "heading": heading, "text": text})
+                self.counts.append(collections.Counter(cast(dict[str, int], counts)))
+        self.lengths = [count.total() for count in self.counts]
+        self.average = max(1.0, sum(self.lengths) / max(1, len(self.lengths)))
+        self.holders = collections.Counter(word for count in self.counts for word in count)
+
+
 def _scored_pieces(
-    notes: Sequence[Note], text: str,
+    notes: Sequence[Note] | PassageIndex, text: str,
 ) -> tuple[list[tuple[float, _Piece]], dict[str, float]]:
-    """Every piece with what it shares with ``text`` (BM25), and how rare each word is."""
-    pieces = [piece for note in notes for piece in _pieces(note)]
-    counts = [
-        collections.Counter(_words(
-            f"{piece['note'].meta.get('title') or ''} {piece['heading']} {piece['text']}"
-        ))
-        for piece in pieces
-    ]
-    lengths = [count.total() for count in counts]
-    average = max(1.0, sum(lengths) / max(1, len(lengths)))
-    holders = collections.Counter(word for count in counts for word in count)
+    """Every piece with what it shares with text (BM25), and how rare each word is."""
+    index = notes if isinstance(notes, PassageIndex) else PassageIndex(notes)
+    pieces, counts, lengths = index.pieces, index.counts, index.lengths
+    average, holders = index.average, index.holders
     # Sorted, so that the same words always add up in the same order.
     rare = {
         word: math.log(1 + (len(pieces) - holders[word] + 0.5) / (holders[word] + 0.5))
@@ -164,7 +186,7 @@ def _window(text: str, rare: Mapping[str, float], size: int) -> str:
     return flat[start:start + size].strip()
 
 
-def closest_passages(notes: Sequence[Note], text: str, limit: int = 5) -> list[dict[str, str]]:
+def closest_passages(notes: Sequence[Note] | PassageIndex, text: str, limit: int = 5) -> list[dict[str, str]]:
     """Where a text comes closest to something already kept: shown, not judged.
 
     Plain word search needs no model. Notes are mostly English, so a German text finds its

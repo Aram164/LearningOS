@@ -1408,6 +1408,9 @@ def render_preview(
     if not isinstance(snapshot, str):
         raise ChatRefusal("Core did not return a checked snapshot.")
     capability = proposal.capability
+    checked = record.get("study_preview")
+    if capability in _STUDY_CAPABILITIES and proposal.delegated and isinstance(checked, dict):
+        return _render_study_preview(root, proposal, checked, record)
     result_payload, result_writes = preview_registered_operation(
         root,
         capability,
@@ -2517,8 +2520,8 @@ def check_and_seal(
             "--capability", validated.capability, "--payload", f"@{payload_path}", "--key", proposal.key,
             *common, "--guards", "auto", "--check-out", str(check_path),
         ]
-        if delegated and validated.capability in _STUDY_CAPABILITIES:
-            checked = _run_study_tool(root, "seal", check_args, timeout=120)
+        if proposal.delegated:
+            checked = _run_study_tool(root, "seal", [*check_args, "--out", str(envelope_path)], timeout=120)
         else:
             checked = run_core(root, "seal_envelope.py", check_args, timeout=120)
         if not check_path.is_file():
@@ -2529,9 +2532,10 @@ def check_and_seal(
         preview = render_preview(root, proposal, validated, record, provider=provider)
         format_approval_message(proposal, preview, "AAAA")
         seal_args = ["--guards-from", str(check_path), *common, "--out", str(envelope_path)]
-        if delegated and validated.capability in _STUDY_CAPABILITIES:
-            seal_args = ["--capability", validated.capability, *seal_args]
-            sealed = _run_study_tool(root, "seal", seal_args, timeout=120)
+        if proposal.delegated:
+            # The broker checked and sealed the same operation under one request.
+            # Approval and the gateway's fresh guarded submit remain separate.
+            sealed = checked
         else:
             sealed = run_core(root, "seal_envelope.py", seal_args, timeout=120)
         if sealed.returncode or envelope_path.is_symlink() or not envelope_path.is_file():
@@ -2542,7 +2546,8 @@ def check_and_seal(
         snapshot = envelope.get("expected_snapshot")
         if (envelope.get("payload") != validated.payload or envelope.get("request_id") != proposal.request_id
                 or envelope.get("idempotency_key") != proposal.key or not isinstance(snapshot, str)
-                or snapshot != record.get("expected_snapshot")):
+                or snapshot != record.get("expected_snapshot")
+                or envelope.get("expected_revisions") != record.get("expected_revisions")):
             raise ChatRefusal("The sealed envelope does not match the reviewed change.")
         proposal.check_sha256 = _sha(check_path.read_bytes())
         proposal.expected_snapshot = snapshot

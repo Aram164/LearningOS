@@ -414,3 +414,27 @@ def test_the_closest_passage_is_found_and_shown_with_its_heading(mini_repo):
     assert (first["id"], first["section"]) == ("note-long", "Long note > Lottery tickets")
     assert first["text"].startswith("A lottery ticket pays seldom") and len(first["text"]) <= 600
     assert closest_passages(notes, "zebra quokka narwhal") == []
+
+
+def test_incremental_passages_and_note_projection_match_clean_rebuild(mini_repo, monkeypatch):
+    from learning_os.derive.projection.projection.records_knowledge import project_notes
+    from learning_os.derive.retention import PassageIndex, closest_passages, comparable_notes
+    from learning_os.domain.snapshot import Note
+    from learning_os.store.loader import load_repo
+
+    repo = load_repo(mini_repo)
+    note = Note("note-parity", mini_repo / "knowledge/notes/parity.md", {"title": "Chain rule"},
+                "# Local argument\n\nNeeds differentiability, not continuity.\n\n" + "gradient " * 60
+                + "\n## Details\n\nThe gradient has two contributions. " + "second argument " * 22)
+    repo.notes[note.id] = note
+    for word in ("gradient", "variance"):
+        note.body = note.body.replace("gradient", word)
+        notes = comparable_notes(repo)
+        index = PassageIndex(notes, repo.root)
+        results = closest_passages(index, word)
+        assert [p["id"] for p in results].count(note.id) >= 2
+        projection = project_notes(repo)
+        with monkeypatch.context() as fresh:
+            fresh.setenv("LOS_NO_CACHE", "1")
+            assert results == closest_passages(notes, word)
+            assert projection == project_notes(repo)

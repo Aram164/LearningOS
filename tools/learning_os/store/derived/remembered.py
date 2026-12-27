@@ -141,6 +141,8 @@ _OPEN: dict[str, Remembered] = {}
 _ANSWERED_BY = {
     "clean-receipts": ("derive/validation/core.py",),
     "ledger-text": ("derive/semantics/lineage.py",),
+    "passage-terms": ("derive/retention.py",),
+    "note-leads": ("derive/projection/projection/records_knowledge.py",),
     "material-names": ("derive/validation/materials.py",),
     "parsed-yaml": ("store/loading/yamlio.py",),
     "satisfied": ("store/contracts/by_parts.py", "store/contracts/json_schema.py"),

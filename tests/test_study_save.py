@@ -1363,3 +1363,41 @@ def test_comparison_accepts_topic_match_hidden_by_unrelated_paths(tmp_path: Path
         meta["state"] = "deprecated"
         with pytest.raises(WriteRefused, match="compared names none"):
             check("note-rule")
+
+
+def test_study_preview_and_envelope_share_one_guarded_check(mini_repo: Path, tmp_path: Path) -> None:
+    import time
+
+    root, _, prefix = _study_repo(mini_repo)
+    spec = {"items": [_explanation_item(prefix)], "run": "run-20261227-00000001"}
+    path = tmp_path / "items.json"
+    path.write_text(json.dumps(spec))
+    record, envelope = tmp_path / "checked.json", tmp_path / "sealed.json"
+    start = time.perf_counter()
+    outcome = _study_chat_seal(root, [
+        "--capability", "study.save", "--payload", f"@{path}",
+        "--key", "single-pass", "--channel", "codex", "--approval-kind", "operator-approval",
+        "--guards", "auto", "--check-out", str(record), "--out", str(envelope),
+    ])
+    assert outcome.returncode == 0, outcome.stdout + outcome.stderr
+    checked = json.loads(record.read_text())
+    sealed = json.loads(envelope.read_text())
+    assert checked["study_preview"]["notes"][0]["id"]
+    assert checked["expected_snapshot"] == sealed["expected_snapshot"]
+    assert checked["expected_revisions"] == sealed["expected_revisions"]
+    assert sealed["payload"] == spec and "study_preview" not in sealed
+    assert record.stat().st_mode & 0o077 == 0
+    before_submit = time.perf_counter()
+    token, digest = study_ingress.new_handshake()
+    saved = subprocess.run(
+        [sys.executable, "-I", "-m", study_ingress.MODULE],
+        input=study_ingress.request_text(token, "capability", [
+            "--root", str(root), "capability", "study.save", "--payload-file", "-",
+        ], envelope.read_text()),
+        capture_output=True, text=True, cwd=root,
+        env={**os.environ, study_ingress.HANDSHAKE_ENV: digest}, timeout=120,
+    )
+    end = time.perf_counter()
+    assert saved.returncode == 0, saved.stdout + saved.stderr
+    assert checked["study_preview"]["notes"][0]["id"] in saved.stdout
+    print(f"mini study.save check+seal {before_submit-start:.3f}s submit {end-before_submit:.3f}s total {end-start:.3f}s")
