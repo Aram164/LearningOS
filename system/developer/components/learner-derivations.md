@@ -15,6 +15,7 @@ Derive learner runtime, ability, route, semester and freshness context.
 - `tools/learning_os/derive/semesters.py`
 - `tools/learning_os/derive/surroundings.py`
 - `tools/learning_os/derive/retention.py`
+- `tools/learning_os/derive/witnesses.py`
 - `tools/learning_os/derive/health.py`
 - `tools/learning_os/derive/garden.py`
 - `tools/learning_os/derive/masters_catalog.py`

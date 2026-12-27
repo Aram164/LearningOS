@@ -431,3 +431,13 @@ def test_real_repo_topics_under_4000_git_and_refusal_parity(real_repo):
     plain = run_los(REPO_ROOT, "inspect", "Kettenregel")
     assert plain.returncode == 2
     assert plain.stderr.startswith("los: INVALID_REQUEST: record not found: Kettenregel")
+
+
+def test_advisory_witnesses_are_finite_and_never_award_truth():
+    from learning_os.derive.witnesses import witness
+
+    for topic in ("jensen", "quantifiers", "pooling", "transpose", "covariance"):
+        assert "Counterexample" in witness("witness-" + topic)
+    for topic in ("convex", "converse"):
+        assert "not a proof" in witness("witness-" + topic)
+    assert witness("witness-arbitrary") is None

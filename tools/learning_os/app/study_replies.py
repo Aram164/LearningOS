@@ -299,7 +299,9 @@ def inspect_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``inspect`` for topic and lecture replies."""
     blocks: list[str] = []
     for item in _mapping_list(view.get("items")):
-        if item.get("kind") == "lecture":
+        if item.get("kind") == "witness":
+            blocks.append(str(item.get("text")))
+        elif item.get("kind") == "lecture":
             blocks.append(render_lecture(item, view))
         else:
             blocks.append(render_topic(item, view))

@@ -1728,6 +1728,7 @@ def record_turn_usage(
     *,
     scope: str = "conversation",
     incomplete: bool = False,
+    lookup_bytes: int = 0,
 ) -> None:
     """Keep the provider's last reported usage, and the one before it in the same conversation.
 
@@ -1748,6 +1749,7 @@ def record_turn_usage(
                     "reported": usage,
                     "scope": scope,
                     "incomplete": incomplete,
+                    "lookup_bytes": lookup_bytes,
                     "previous": prior if isinstance(prior, dict) else None,
                     "at": utc_now(),
                 },
@@ -1980,6 +1982,8 @@ def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) 
     ):
         return "none reported yet for this conversation"
     prefix = "incomplete turn, last known usage — " if data.get("incomplete") else ""
+    if type(data.get("lookup_bytes")) is int:
+        prefix += f"pre-turn lookup {data['lookup_bytes']} bytes · "
     if not isinstance(reported, dict):
         return prefix + "unavailable"
     fields = ", ".join(
@@ -2595,6 +2599,7 @@ def handle_chat(
                         usage,
                         scope=active_provider.usage_scope,
                         incomplete=not complete,
+                        lookup_bytes=len(looked_up_text.encode("utf-8")),
                     )
             finally:
                 # Each cleanup runs even if an earlier one fails: a scratch folder that cannot be

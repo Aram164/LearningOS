@@ -398,7 +398,13 @@ def _inspect_readable(ctx: OpContext, req: dict) -> Result:
         marks = study_marks(root)
         lecture_id = req.get("lecture")
         items: list[dict[str, object]] = []
+        from learning_os.derive.witnesses import witness
+
         for item in queries:
+            advisory = witness(item) if isinstance(item, str) else None
+            if advisory is not None:
+                items.append({"kind": "witness", "text": advisory})
+                continue
             item_view, refusal = ask_inspect_view(
                 surroundings, item, open_unit=lecture_id
             )
