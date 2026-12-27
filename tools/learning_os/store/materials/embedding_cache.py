@@ -28,6 +28,7 @@ generation machinery and are not duplicated here.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -36,13 +37,18 @@ import sqlite3
 import stat
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, TypeVar, cast
 
+from learning_os.store.contracts.gateway import (
+    current_gateway_request,
+    current_research_broker,
+)
 from learning_os.store.materials import semantic_chunks as chunks
 from learning_os.store.materials import semantic_model as model
+from learning_os.store.materials.record_sections import RECORD_REPRESENTATION_VERSION
 
 if TYPE_CHECKING:
     import numpy as np
@@ -61,9 +67,19 @@ DEFAULT_PERSISTENT_MAX_BYTES = 64 * 1024 * 1024
 NO_CACHE_ENV = "LOS_NO_CACHE"
 PERSISTENT_MAX_ENTRIES_ENV = "LOS_EMBEDDING_CACHE_MAX_ENTRIES"
 PERSISTENT_MAX_BYTES_ENV = "LOS_EMBEDDING_CACHE_MAX_BYTES"
+PERSISTENT_MAX_DB_BYTES_ENV = "LOS_EMBEDDING_CACHE_MAX_DB_BYTES"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ENVELOPE_BYTES = 128
 _DB_FILENAME = "vectors.sqlite3"
+_RECOVERY_LOCK_NAME = ".recovery.lock"
+_DEFAULT_MAX_DB_OVERHEAD = 2 * 1024 * 1024
+_DEFAULT_FREE_PAGE_THRESHOLD = 256
+_SEMANTIC_GENERATION = (
+    f"{model.MODEL_ID}:{model.MODEL_REVISION[:8]}:v{chunks.CHUNK_POLICY_VERSION}"
+)
+_REPRESENTATION_VERSION = f"record-sections-v{RECORD_REPRESENTATION_VERSION}"
+
+_T = TypeVar("_T")
 
 
 class EmbeddingRequestError(ValueError):
@@ -100,15 +116,52 @@ class EmbeddingIdentity:
     chunk_stride: int = chunks.STRIDE
     chunk_min_page_tokens: int = chunks.MIN_PAGE_TOKENS
     chunk_whitespace: str = chunks.WHITESPACE
-    representation_version: str = "embedding-v1"
-    semantic_generation: str = ""
+    representation_version: str = _REPRESENTATION_VERSION
+    semantic_generation: str = _SEMANTIC_GENERATION
     cache_schema_version: int = CACHE_SCHEMA_VERSION
 
     def policy_digest(self) -> str:
+        validate_identity(self)
         raw = json.dumps(
             asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
+
+
+def validate_identity(identity: EmbeddingIdentity) -> EmbeddingIdentity:
+    """Reject an incomplete or malformed embedding identity before use."""
+    if not isinstance(identity, EmbeddingIdentity):
+        raise EmbeddingRequestError("embedding identity must be an EmbeddingIdentity")
+    for label, value in (
+        ("model_id", identity.model_id),
+        ("model_sha256", identity.model_sha256),
+        ("model_revision", identity.model_revision),
+        ("tokenizer_sha256", identity.tokenizer_sha256),
+        ("pooling", identity.pooling),
+        ("normalization", identity.normalization),
+        ("truncation", identity.truncation),
+        ("chunk_whitespace", identity.chunk_whitespace),
+        ("representation_version", identity.representation_version),
+        ("semantic_generation", identity.semantic_generation),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise EmbeddingRequestError(f"embedding identity {label} must be nonempty text")
+    for numeric_label, number in (
+        ("dimension", identity.dimension),
+        ("max_tokens", identity.max_tokens),
+        ("chunk_policy_version", identity.chunk_policy_version),
+        ("chunk_window", identity.chunk_window),
+        ("chunk_stride", identity.chunk_stride),
+        ("chunk_min_page_tokens", identity.chunk_min_page_tokens),
+        ("cache_schema_version", identity.cache_schema_version),
+    ):
+        if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+            raise EmbeddingRequestError(
+                f"embedding identity {numeric_label} must be a positive integer"
+            )
+    if identity.chunk_window < identity.chunk_stride:
+        raise EmbeddingRequestError("embedding identity chunk_window must cover chunk_stride")
+    return identity
 
 
 def default_identity() -> EmbeddingIdentity:
@@ -138,6 +191,29 @@ class EmbeddingOutcome:
     diagnostic: str | None = None
 
 
+SESSION_ID_ENV = "LOS_SESSION_ID"
+
+
+def authorization_scope() -> str:
+    """Trusted dispatch-context identity for private memory partitions.
+
+    Derived from the existing ingress/dispatch contracts (research broker
+    context, gateway request context, or the broker-exported session marker),
+    never from an arbitrary caller-supplied session/profile claim.  It names
+    the authorization class, not a fresh UUID, so deliberate ADR-021 reuse
+    across study sessions of the same learner/profile stays permitted.
+    """
+    broker = current_research_broker()
+    if broker is not None:
+        return f"research-broker:{broker.broker_profile}"
+    request = current_gateway_request()
+    if request is not None:
+        return f"gateway:{request.ingress or 'unknown'}:{request.channel}"
+    if os.environ.get(SESSION_ID_ENV, "").strip():
+        return "study-session"
+    return "operator"
+
+
 def _text_digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -157,8 +233,11 @@ def embedding_key(
     text: str,
 ) -> str:
     """Content/identity-addressed key: no raw prose is part of the key."""
+    validate_identity(identity)
     if not isinstance(field, str) or not field:
         raise EmbeddingRequestError("embedding field identity must be nonempty")
+    if not isinstance(text, str):
+        raise EmbeddingRequestError("embedding text must be text")
     if len(text) > MAX_CHARS:
         raise EmbeddingRequestError(
             f"embedding text has {len(text)} characters (maximum is {MAX_CHARS})"
@@ -299,16 +378,24 @@ class VectorLRU:
         keys: Sequence[str],
         fresh: Mapping[str, NDArray[np.float32]],
     ) -> None:
+        """Apply one request in deterministic request order after assembly.
+
+        Pre-existing hits are promoted and fresh vectors stored in the exact
+        order the caller requested them (duplicates collapse to the last
+        occurrence's position), then eviction runs once against the configured
+        bounds.  The last requested row is therefore the most recently used.
+        """
         with self._lock:
-            for key in dict.fromkeys(keys):
-                if key in self._entries:
-                    self._entries.move_to_end(key)
-            for key in dict.fromkeys(keys):
+            # Last-occurrence order: repeated access refreshes recency, so the
+            # final position of each unique key follows its last request use.
+            ordered = list(reversed(dict.fromkeys(reversed(keys))))
+            for key in ordered:
                 value = fresh.get(key)
-                if value is None:
-                    continue
-                self._store_locked(key, value)
-                self.misses += 1
+                if value is not None:
+                    self._store_locked(key, value)
+                    self.misses += 1
+                elif key in self._entries:
+                    self._entries.move_to_end(key)
             self._evict_locked()
 
     def _store_locked(self, key: str, value: NDArray[np.float32]) -> None:
@@ -452,24 +539,48 @@ class PersistentEmbeddingCache:
         core_root: Path,
         *,
         profile: str = "default",
+        authorization: str | None = None,
         max_entries: int | None = None,
         max_bytes: int | None = None,
+        max_db_bytes: int | None = None,
     ) -> None:
+        if authorization is None:
+            authorization = authorization_scope()
+        if not isinstance(profile, str) or not profile.strip() or len(profile) > 200:
+            raise ValueError("cache profile must be nonempty text (at most 200 characters)")
+        if (not isinstance(authorization, str) or not authorization.strip()
+                or len(authorization) > 200):
+            raise ValueError(
+                "cache authorization must be nonempty text (at most 200 characters)"
+            )
         self.core_root = Path(core_root).resolve()
         self.store_root = self.core_root.parent / "reading-memory"
         self.derived_root = self.store_root / "derived" / "embeddings"
         partition_payload = json.dumps(
-            {"store_root": str(self.store_root), "profile": profile},
+            {
+                "store_root": str(self.store_root),
+                "profile": profile,
+                "authorization": authorization,
+            },
             sort_keys=True, separators=(",", ":"),
         ).encode("utf-8")
         self.profile = profile
+        self.authorization = authorization
         self.partition = self.derived_root / hashlib.sha256(partition_payload).hexdigest()
         self.db_path = self.partition / _DB_FILENAME
+        self.recovery_lock_path = self.partition / _RECOVERY_LOCK_NAME
         self.max_entries = self._bound(max_entries, PERSISTENT_MAX_ENTRIES_ENV,
                                        DEFAULT_PERSISTENT_MAX_ENTRIES)
         self.max_bytes = self._bound(max_bytes, PERSISTENT_MAX_BYTES_ENV,
                                      DEFAULT_PERSISTENT_MAX_BYTES)
-        if self.max_entries < 1 or self.max_bytes < 1:
+        default_db = max(
+            8 * 1024 * 1024,
+            self.max_bytes * 4 + _DEFAULT_MAX_DB_OVERHEAD,
+        )
+        self.max_db_bytes = self._bound(
+            max_db_bytes, PERSISTENT_MAX_DB_BYTES_ENV, default_db
+        )
+        if self.max_entries < 1 or self.max_bytes < 1 or self.max_db_bytes < 1:
             raise ValueError("cache bounds must be positive")
 
     @staticmethod
@@ -498,6 +609,8 @@ class PersistentEmbeddingCache:
             ) from exc
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
             raise EmbeddingCachePermissionError(f"private cache {label} is not a real directory")
+        if status.st_uid != os.getuid():
+            raise EmbeddingCachePermissionError(f"private cache {label} is not owned by this user")
         if stat.S_IMODE(status.st_mode) & 0o077:
             raise EmbeddingCachePermissionError(
                 f"private cache {label} is not owner-only (mode {oct(stat.S_IMODE(status.st_mode))})"
@@ -523,38 +636,86 @@ class PersistentEmbeddingCache:
             ) from exc
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
             raise EmbeddingCachePermissionError(f"private cache {label} is not a real directory")
+        if status.st_uid != os.getuid():
+            raise EmbeddingCachePermissionError(f"private cache {label} is not owned by this user")
         if stat.S_IMODE(status.st_mode) & 0o077:
             raise EmbeddingCachePermissionError(
                 f"private cache {label} is not owner-only (mode {oct(stat.S_IMODE(status.st_mode))})"
             )
 
-    def _prepare(self) -> None:
+    def _prepare_dirs(self) -> None:
         self._verify_owner_dir(self.store_root, "reading-memory root")
         self._ensure_owner_dir(self.derived_root.parent, "derived root")
         self._ensure_owner_dir(self.derived_root, "embeddings root")
         self._ensure_owner_dir(self.partition, "profile partition")
-        try:
-            status = os.lstat(self.db_path)
-        except FileNotFoundError:
+
+    def _prepare(self) -> None:
+        self._prepare_dirs()
+        self._prepare_db()
+
+    def _prepare_db(self) -> None:
+        for attempt in range(2):
             try:
-                descriptor = os.open(
-                    self.db_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
-                )
-                os.close(descriptor)
+                status = os.lstat(self.db_path)
+                break
+            except FileNotFoundError:
+                try:
+                    descriptor = os.open(
+                        self.db_path,
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                        0o600,
+                    )
+                    os.close(descriptor)
+                except FileExistsError:
+                    # Another process created it between lstat and open.
+                    if attempt == 1:
+                        raise EmbeddingCacheError(
+                            "cannot create cache database: concurrent creation race"
+                        ) from None
+                    continue
+                except OSError as exc:
+                    raise EmbeddingCacheError(f"cannot create cache database: {exc}") from exc
+                try:
+                    status = os.lstat(self.db_path)
+                except OSError as exc:
+                    raise EmbeddingCachePermissionError(
+                        f"cache database is unreadable: {exc}"
+                    ) from exc
+                break
             except OSError as exc:
-                raise EmbeddingCacheError(f"cannot create cache database: {exc}") from exc
-            status = os.lstat(self.db_path)
-        except OSError as exc:
-            raise EmbeddingCachePermissionError(f"cache database is unreadable: {exc}") from exc
+                raise EmbeddingCachePermissionError(
+                    f"cache database is unreadable: {exc}"
+                ) from exc
+        else:  # pragma: no cover - defensive
+            raise EmbeddingCacheError("cannot create cache database")
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
             raise EmbeddingCachePermissionError("cache database must be a regular file")
+        if status.st_uid != os.getuid():
+            raise EmbeddingCachePermissionError("cache database is not owned by this user")
+        if status.st_nlink != 1:
+            raise EmbeddingCachePermissionError(
+                "cache database must not be a hardlink to another file"
+            )
         if stat.S_IMODE(status.st_mode) & 0o077:
             raise EmbeddingCachePermissionError(
                 f"cache database is not owner-only (mode {oct(stat.S_IMODE(status.st_mode))})"
             )
 
     @staticmethod
-    def _schema(con: sqlite3.Connection) -> None:
+    def _columns(con: sqlite3.Connection, table: str) -> tuple[str, ...]:
+        rows = con.execute(f"PRAGMA table_info({table})").fetchall()
+        return tuple(str(row[1]) for row in rows)
+
+    @classmethod
+    def _schema(cls, con: sqlite3.Connection) -> None:
+        meta_columns = cls._columns(con, "meta")
+        vector_columns = cls._columns(con, "vectors")
+        if meta_columns and meta_columns != ("key", "value"):
+            con.execute("DROP TABLE IF EXISTS meta")
+        if vector_columns and vector_columns != (
+            "key", "policy", "dim", "dtype", "vector", "nbytes", "last_used",
+        ):
+            con.execute("DROP TABLE IF EXISTS vectors")
         con.execute(
             "CREATE TABLE IF NOT EXISTS meta ("
             "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
@@ -565,7 +726,12 @@ class PersistentEmbeddingCache:
             "dtype TEXT NOT NULL, vector BLOB NOT NULL, nbytes INTEGER NOT NULL, "
             "last_used INTEGER NOT NULL)"
         )
-        row = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        try:
+            row = con.execute(
+                "SELECT value FROM meta WHERE key='schema_version'"
+            ).fetchone()
+        except sqlite3.DatabaseError as exc:
+            raise sqlite3.DatabaseError(f"unreadable cache metadata: {exc}") from exc
         if row is None or row[0] != str(CACHE_SCHEMA_VERSION):
             con.execute("DROP TABLE IF EXISTS vectors")
             con.execute(
@@ -585,85 +751,156 @@ class PersistentEmbeddingCache:
             con.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES('clock', '0')"
             )
+        # Validate the mutable counter; malformed metadata is repaired, never trusted.
+        clock_row = con.execute(
+            "SELECT value FROM meta WHERE key='clock'"
+        ).fetchone()
+        if clock_row is not None:
+            try:
+                clock_value = int(clock_row[0])
+            except (TypeError, ValueError):
+                clock_value = -1
+            if isinstance(clock_row[0], bool) or clock_value < 0:
+                con.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', '0')"
+                )
 
     def _discard(self) -> None:
-        with contextlib.suppress(FileNotFoundError):
-            self.db_path.unlink()
-        with contextlib.suppress(FileNotFoundError):
-            (self.partition / "vectors.sqlite3-journal").unlink()
-        with contextlib.suppress(FileNotFoundError):
-            (self.partition / "vectors.sqlite3-wal").unlink()
-        with contextlib.suppress(FileNotFoundError):
-            (self.partition / "vectors.sqlite3-shm").unlink()
+        for name in (
+            _DB_FILENAME,
+            f"{_DB_FILENAME}-journal",
+            f"{_DB_FILENAME}-wal",
+            f"{_DB_FILENAME}-shm",
+        ):
+            with contextlib.suppress(FileNotFoundError):
+                (self.partition / name).unlink()
+        for path in self.partition.glob(".vectors.*.tmp"):
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+    @contextlib.contextmanager
+    def _partition_lock(self, *, shared: bool) -> Iterator[None]:
+        self._prepare_dirs()
+        try:
+            descriptor = os.open(
+                self.recovery_lock_path,
+                os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                0o600,
+            )
+        except OSError as exc:
+            raise EmbeddingCachePermissionError(
+                f"cannot open private cache lock: {exc}"
+            ) from exc
+        try:
+            status = os.lstat(self.recovery_lock_path)
+            if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
+                raise EmbeddingCachePermissionError("private cache lock is not a regular file")
+            if status.st_uid != os.getuid() or status.st_nlink != 1:
+                raise EmbeddingCachePermissionError("private cache lock is not owned solely by this user")
+            if stat.S_IMODE(status.st_mode) & 0o077:
+                raise EmbeddingCachePermissionError("private cache lock is not owner-only")
+            fcntl.flock(descriptor, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
 
     @contextlib.contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
-        self._prepare()
-        for attempt in range(2):
+        """Single-yield transaction context.
+
+        The body is never retried inside this generator: one yield is the
+        contract.  Recovery around *whole idempotent cache operations* lives
+        in ``_run_operation``; a body exception (including
+        ``sqlite3.DatabaseError``) rolls back, closes, and propagates cleanly.
+        All database preparation happens under the shared partition lock so a
+        concurrent recovery cannot unlink the file while it is being verified.
+        """
+        with self._partition_lock(shared=True):
+            self._prepare_db()
             con: sqlite3.Connection | None = None
             try:
-                con = sqlite3.connect(self.db_path, timeout=5.0, isolation_level=None)
+                con = sqlite3.connect(
+                    self.db_path, timeout=5.0, isolation_level=None
+                )
                 con.execute("PRAGMA journal_mode=DELETE")
                 con.execute("PRAGMA synchronous=FULL")
+                con.execute("PRAGMA busy_timeout=5000")
                 con.execute("BEGIN IMMEDIATE")
                 self._schema(con)
-                yield con
+                try:
+                    yield con
+                except BaseException:
+                    with contextlib.suppress(sqlite3.Error):
+                        con.execute("ROLLBACK")
+                    raise
                 con.execute("COMMIT")
-                return
-            except sqlite3.OperationalError as exc:
-                if con is not None:
-                    with contextlib.suppress(sqlite3.Error):
-                        con.execute("ROLLBACK")
-                        con.close()
-                    con = None
-                text = str(exc).lower()
-                if "locked" in text or "busy" in text:
-                    raise EmbeddingCacheError(f"cache database is busy: {exc}") from exc
-                if attempt == 0:
-                    self._discard()
-                    self._prepare()
-                    continue
-                raise EmbeddingCacheError(f"cache database cannot be read: {exc}") from exc
-            except sqlite3.DatabaseError as exc:
-                if con is not None:
-                    with contextlib.suppress(sqlite3.Error):
-                        con.execute("ROLLBACK")
-                        con.close()
-                    con = None
-                if attempt == 0:
-                    self._discard()
-                    self._prepare()
-                    continue
-                raise EmbeddingCacheError(f"cache database cannot be read: {exc}") from exc
-            except EmbeddingCacheError:
-                if con is not None:
-                    with contextlib.suppress(sqlite3.Error):
-                        con.execute("ROLLBACK")
-                        con.close()
-                    con = None
-                raise
-            except BaseException:
-                if con is not None:
-                    with contextlib.suppress(sqlite3.Error):
-                        con.execute("ROLLBACK")
-                        con.close()
-                raise
             finally:
                 if con is not None:
-                    con.close()
+                    with contextlib.suppress(sqlite3.Error):
+                        con.close()
+
+    def _recover_corrupt(self) -> None:
+        """Discard and recreate the derived DB under an exclusive partition lock.
+
+        The exclusive lock coordinates concurrent processes: no live connection
+        is reading the old file while it is unlinked and replaced.
+        """
+        with self._partition_lock(shared=False):
+            self._discard()
+            self._prepare_db()
+
+    def _run_operation(
+        self,
+        operation: Callable[[sqlite3.Connection], _T],
+    ) -> _T:
+        """Run one idempotent cache operation with bounded corruption recovery."""
+        for attempt in range(2):
+            try:
+                with self._transaction() as con:
+                    return operation(con)
+            except sqlite3.OperationalError as exc:
+                text = str(exc).lower()
+                if "locked" in text or "busy" in text:
+                    raise EmbeddingCacheError(
+                        f"cache database is busy: {exc}"
+                    ) from exc
+                if attempt == 0:
+                    self._recover_corrupt()
+                    continue
+                raise EmbeddingCacheError(
+                    f"cache database cannot be read: {exc}"
+                ) from exc
+            except sqlite3.DatabaseError as exc:
+                if attempt == 0:
+                    self._recover_corrupt()
+                    continue
+                raise EmbeddingCacheError(
+                    f"cache database cannot be read: {exc}"
+                ) from exc
+        raise EmbeddingCacheError("cache database cannot be opened")  # pragma: no cover
 
     @staticmethod
     def _clock(con: sqlite3.Connection) -> int:
-        row = con.execute("SELECT value FROM meta WHERE key='clock'").fetchone()
-        if row is None:
+        try:
+            row = con.execute("SELECT value FROM meta WHERE key='clock'").fetchone()
+        except sqlite3.DatabaseError:
+            return 0
+        if row is None or isinstance(row[0], bool):
             return 0
         try:
-            return int(row[0])
+            value = int(row[0])
         except (TypeError, ValueError):
             return 0
+        return value if value >= 0 else 0
 
     @staticmethod
     def _set_clock(con: sqlite3.Connection, value: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            value = 0
         con.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', ?)",
             (str(value),),
@@ -674,56 +911,92 @@ class PersistentEmbeddingCache:
         keys: Sequence[str],
         *,
         dimension: int = model.DIM,
+        policy: str | None = None,
     ) -> dict[str, NDArray[np.float32]]:
         import numpy as np
 
-        unique = list(dict.fromkeys(keys))
+        if not isinstance(dimension, int) or isinstance(dimension, bool) or dimension < 1:
+            raise EmbeddingRequestError("dimension must be a positive integer")
+        if policy is not None:
+            _check_digest(policy, "policy")
+        unique: list[str] = []
+        for key in keys:
+            if not isinstance(key, str):
+                raise EmbeddingRequestError("embedding key must be text")
+            if _SHA256_RE.fullmatch(key) is not None:
+                unique.append(key)
+        unique = list(dict.fromkeys(unique))
         if not unique:
             return {}
-        found: dict[str, NDArray[np.float32]] = {}
-        with self._transaction() as con:
+        expected_nbytes = dimension * 4
+
+        def operation(con: sqlite3.Connection) -> dict[str, NDArray[np.float32]]:
+            found: dict[str, NDArray[np.float32]] = {}
             clock = self._clock(con)
             invalid: list[str] = []
             for start in range(0, len(unique), 900):
                 chunk = unique[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
                 rows = con.execute(
-                    f"SELECT key, dim, dtype, vector, nbytes FROM vectors "
+                    f"SELECT key, policy, dim, dtype, vector, nbytes FROM vectors "
                     f"WHERE key IN ({marks})",
                     tuple(chunk),
                 ).fetchall()
-                for raw_key, dim, dtype, blob, nbytes in rows:
-                    key = str(raw_key)
+                for raw_key, row_policy, dim_value, dtype, blob, nbytes in rows:
+                    key = raw_key if isinstance(raw_key, str) else ""
                     valid = (
-                        dtype == "float32"
-                        and int(dim) == dimension
-                        and int(nbytes) == dimension * 4
+                        bool(key)
+                        and _SHA256_RE.fullmatch(key) is not None
+                        and isinstance(row_policy, str)
+                        and (policy is None or row_policy == policy)
+                        and isinstance(dim_value, int)
+                        and not isinstance(dim_value, bool)
+                        and dim_value == dimension
+                        and dtype == "float32"
+                        and isinstance(nbytes, int)
+                        and not isinstance(nbytes, bool)
+                        and nbytes == expected_nbytes
                         and isinstance(blob, (bytes, bytearray, memoryview))
-                        and len(blob) == int(nbytes)
+                        and len(blob) == expected_nbytes
                     )
                     if not valid:
+                        invalid.append(key or str(raw_key))
+                        continue
+                    try:
+                        vector = np.frombuffer(
+                            bytes(blob), dtype="<f4"
+                        ).astype(np.float32, copy=True)
+                    except (TypeError, ValueError):
                         invalid.append(key)
                         continue
-                    vector = np.frombuffer(bytes(blob), dtype="<f4").astype(np.float32, copy=True)
                     if vector.shape != (dimension,) or not np.isfinite(vector).all():
                         invalid.append(key)
                         continue
                     found[key] = vector
                     clock += 1
-                    con.execute("UPDATE vectors SET last_used=? WHERE key=?", (clock, key))
-            for key in invalid:
+                    con.execute(
+                        "UPDATE vectors SET last_used=? WHERE key=?", (clock, key)
+                    )
+            for key in sorted(set(invalid)):
                 con.execute("DELETE FROM vectors WHERE key=?", (key,))
             self._set_clock(con, clock)
-        return found
+            return found
+
+        return self._run_operation(operation)
 
     def put_many(
         self,
         vectors: Mapping[str, NDArray[np.float32]] | Sequence[tuple[str, NDArray[np.float32]]],
         *,
         policy: str,
+        dimension: int | None = None,
     ) -> None:
         import numpy as np
 
+        if dimension is not None and (
+            not isinstance(dimension, int) or isinstance(dimension, bool) or dimension < 1
+        ):
+            raise EmbeddingRequestError("dimension must be a positive integer")
         items = list(vectors.items()) if isinstance(vectors, Mapping) else list(vectors)
         if not items:
             return
@@ -731,7 +1004,15 @@ class PersistentEmbeddingCache:
         prepared: list[tuple[str, int, bytes, int]] = []
         for key, raw in items:
             _check_digest(key, "embedding key")
-            vector = np.asarray(raw, dtype="<f4").reshape(-1)
+            matrix = np.asarray(raw)
+            if matrix.dtype.kind not in ("f", "i", "u"):
+                raise EmbeddingRequestError("embedding vector must be numeric")
+            vector = matrix.astype("<f4", copy=False).reshape(-1)
+            if dimension is not None and int(vector.size) != dimension:
+                raise EmbeddingRequestError(
+                    f"embedding vector has dimension {int(vector.size)}, "
+                    f"expected {dimension}"
+                )
             nbytes = int(vector.nbytes)
             if nbytes < 4 or nbytes > self.max_bytes:
                 continue
@@ -740,7 +1021,8 @@ class PersistentEmbeddingCache:
             prepared.append((key, int(vector.size), vector.tobytes(), nbytes))
         if not prepared:
             return
-        with self._transaction() as con:
+
+        def operation(con: sqlite3.Connection) -> None:
             clock = self._clock(con)
             for key, dim, blob, nbytes in prepared:
                 clock += 1
@@ -766,12 +1048,48 @@ class PersistentEmbeddingCache:
                 total_bytes -= int(oldest[1])
             self._set_clock(con, clock)
 
+        self._run_operation(operation)
+        self._maybe_compact()
+
+    def _maybe_compact(self) -> None:
+        """Reclaim free pages only past a threshold, never on every operation."""
+        try:
+            with self._partition_lock(shared=False):
+                con = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
+                try:
+                    con.execute("PRAGMA busy_timeout=1000")
+                    page_count = int(con.execute("PRAGMA page_count").fetchone()[0])
+                    page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
+                    free_pages = int(con.execute("PRAGMA freelist_count").fetchone()[0])
+                    db_bytes = page_count * page_size
+                    free_bytes = free_pages * page_size
+                    needs = (
+                        db_bytes > self.max_db_bytes
+                        or (free_pages >= _DEFAULT_FREE_PAGE_THRESHOLD
+                            and free_bytes * 4 >= max(1, db_bytes))
+                    )
+                    if needs:
+                        con.execute("VACUUM")
+                finally:
+                    with contextlib.suppress(sqlite3.Error):
+                        con.close()
+        except (OSError, sqlite3.Error, EmbeddingCacheError):
+            # Maintenance is best-effort and never fails a cache write.
+            return
+
     def delete_keys(self, keys: Sequence[str]) -> int:
-        unique = list(dict.fromkeys(keys))
+        unique: list[str] = []
+        for key in keys:
+            if not isinstance(key, str):
+                raise EmbeddingRequestError("embedding key must be text")
+            if _SHA256_RE.fullmatch(key) is not None:
+                unique.append(key)
+        unique = list(dict.fromkeys(unique))
         if not unique:
             return 0
-        deleted = 0
-        with self._transaction() as con:
+
+        def operation(con: sqlite3.Connection) -> int:
+            deleted = 0
             for start in range(0, len(unique), 900):
                 chunk = unique[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
@@ -779,7 +1097,9 @@ class PersistentEmbeddingCache:
                     f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk)
                 )
                 deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
-        return deleted
+            return deleted
+
+        return self._run_operation(operation)
 
     def gc(
         self,
@@ -789,8 +1109,8 @@ class PersistentEmbeddingCache:
     ) -> int:
         if policy is not None:
             _check_digest(policy, "policy")
-        deleted = 0
-        with self._transaction() as con:
+
+        def operation(con: sqlite3.Connection) -> int:
             if keep_keys is not None and not keep_keys:
                 cursor = con.execute("DELETE FROM vectors")
                 return cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
@@ -800,6 +1120,7 @@ class PersistentEmbeddingCache:
                 if (keep_keys is not None and str(key) not in keep_keys)
                 or (policy is not None and str(row_policy) != policy)
             ]
+            deleted = 0
             for start in range(0, len(stale), 900):
                 chunk = stale[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
@@ -807,20 +1128,31 @@ class PersistentEmbeddingCache:
                     f"DELETE FROM vectors WHERE key IN ({marks})", tuple(chunk)
                 )
                 deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
-        return deleted
+            return deleted
+
+        return self._run_operation(operation)
 
     def stats(self) -> dict[str, object]:
-        with self._transaction() as con:
+        def operation(con: sqlite3.Connection) -> tuple[int, int]:
             row = con.execute(
                 "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
             ).fetchone()
             entries = int(row[0]) if row else 0
             nbytes = int(row[1]) if row else 0
+            return entries, nbytes
+
+        entries, nbytes = self._run_operation(operation)
+        try:
+            db_bytes = os.lstat(self.db_path).st_size
+        except OSError:
+            db_bytes = 0
         return {
             "entries": entries,
             "bytes": nbytes,
             "max_entries": self.max_entries,
             "max_bytes": self.max_bytes,
+            "max_db_bytes": self.max_db_bytes,
+            "db_bytes": db_bytes,
             "schema_version": CACHE_SCHEMA_VERSION,
         }
 
@@ -829,13 +1161,20 @@ def open_private_cache(
     core_root: Path,
     *,
     profile: str = "default",
+    authorization: str | None = None,
     max_entries: int | None = None,
     max_bytes: int | None = None,
+    max_db_bytes: int | None = None,
 ) -> tuple[PersistentEmbeddingCache | None, str | None]:
     """Open the private cache or fail closed to memory-only with a safe diagnostic."""
     try:
         cache = PersistentEmbeddingCache(
-            core_root, profile=profile, max_entries=max_entries, max_bytes=max_bytes
+            core_root,
+            profile=profile,
+            authorization=authorization,
+            max_entries=max_entries,
+            max_bytes=max_bytes,
+            max_db_bytes=max_db_bytes,
         )
         cache._prepare()
         return cache, None
@@ -890,7 +1229,9 @@ def embed_items(
         missing_for_persistent = [key for key in keys if key not in snapshot]
         try:
             persistent_snapshot = persistent_cache.get_many(
-                list(dict.fromkeys(missing_for_persistent)), dimension=current.dimension
+                list(dict.fromkeys(missing_for_persistent)),
+                dimension=current.dimension,
+                policy=current.policy_digest(),
             )
         except EmbeddingCacheError as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
@@ -932,7 +1273,11 @@ def embed_items(
         memory_cache.commit(keys, new_to_memory)
     if persistent_cache is not None and persist and fresh and not bypass:
         try:
-            persistent_cache.put_many(fresh, policy=current.policy_digest())
+            persistent_cache.put_many(
+                fresh,
+                policy=current.policy_digest(),
+                dimension=current.dimension,
+            )
         except EmbeddingCacheError as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
     row_hits = sum(

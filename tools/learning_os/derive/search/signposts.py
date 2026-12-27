@@ -1,6 +1,7 @@
 """Small, disposable navigation results. Never publish card text or derived claims."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -16,7 +17,7 @@ from learning_os.domain.note_claims import claim_anchors, claim_digest
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import cut, names
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
-from learning_os.store.materials.record_sections import enhanced_card_sections
+from learning_os.store.materials.record_sections import card_record, enhanced_card_sections
 from learning_os.store.materials.search_index import load_outline
 
 Documents = Mapping[str, tuple[str, int]]
@@ -50,6 +51,7 @@ class Lead:
     text: str
     concepts: tuple[str, ...] = ()
     label: str = ""
+    record_digest: str = ""
 
     def active(self, documents: Documents) -> bool:
         return self.sha in documents and 1 <= self.start <= self.end <= documents[self.sha][1]
@@ -84,7 +86,8 @@ def card_leads(repo: Repo, documents: Documents) -> Iterator[Lead]:
         )
         yield Lead("private card", digest, start, end,
                    f"{row['paraphrase']} {pointers} {enhanced}".strip(),
-                   topics, label)
+                   topics, label,
+                   record_digest=card_record(row).content_digest)
 
 
 def list_of_rows(value: object) -> list[dict[str, object]]:
@@ -193,25 +196,77 @@ def _canonical(repo: Repo, documents: Documents, wanted: set[str], unit: str | N
                                text, (), f"{uid} {row['route_id']}")
 
 
-def _semantic(query: str, leads: list[Lead]) -> list[float]:
-    from learning_os.store.materials.embedding_cache import EmbeddingRequestError
+def _semantic(
+    query: str, leads: list[Lead], *, repo_root: Path | None
+) -> list[float]:
+    """Hybrid comparison split by authorization boundary.
+
+    Canonical claim leads use the transient public batch cache; private card
+    leads use the owner-only persistent private record path with the trusted
+    store/profile partition, never the shared public query cache.  The query
+    vector itself is always a transient public embedding.
+    """
+    from learning_os.store.materials.embedding_cache import (
+        EmbeddingItem,
+        EmbeddingRequestError,
+    )
     from learning_os.store.materials.semantic_model import ModelUnavailable, model_dir
     from learning_os.store.materials.semantic_runtime import (
         RuntimeUnavailable,
         embed_batch,
+        embed_private_records,
         query_embedder,
     )
 
     try:
         encoder = query_embedder(model_dir())
-        vectors = embed_batch(
-            encoder,
-            ["query: " + query] + ["passage: " + lead.text[:480] for lead in leads],
-            field="signpost",
-        )
-        return [float(vector @ vectors[0]) for vector in vectors[1:]]
+        query_vector = embed_batch(
+            encoder, ["query: " + query], field="query"
+        )[0]
     except (OSError, ModelUnavailable, RuntimeUnavailable, ImportError, EmbeddingRequestError):
         return []
+    if not leads:
+        return []
+    sims = [0.0] * len(leads)
+    canonical_idx = [
+        index for index, lead in enumerate(leads) if lead.origin != "private card"
+    ]
+    private_idx = [
+        index for index, lead in enumerate(leads) if lead.origin == "private card"
+    ]
+    try:
+        if canonical_idx:
+            canonical_vectors = embed_batch(
+                encoder,
+                ["passage: " + leads[i].text[:480] for i in canonical_idx],
+                field="signpost",
+            )
+            for row, index in zip(canonical_vectors, canonical_idx, strict=True):
+                sims[index] = float(row @ query_vector)
+    except (OSError, RuntimeUnavailable, ImportError, EmbeddingRequestError):
+        pass
+    if private_idx and repo_root is not None:
+        items: list[EmbeddingItem] = []
+        for index in private_idx:
+            lead = leads[index]
+            digest = lead.record_digest or hashlib.sha256(
+                f"{lead.sha}:{lead.start}:{lead.end}:{lead.text}".encode()
+            ).hexdigest()
+            items.append(EmbeddingItem(
+                text=("passage: " + lead.text[:480])[:8192],
+                field="card.signpost",
+                record_digest=digest,
+                chunk=f"{lead.sha[:12]}:{lead.start}-{lead.end}",
+            ))
+        try:
+            outcome = embed_private_records(
+                encoder, items, core_root=repo_root
+            )
+            for row, index in zip(outcome.vectors, private_idx, strict=True):
+                sims[index] = float(row @ query_vector)
+        except (OSError, RuntimeUnavailable, ImportError, EmbeddingRequestError):
+            pass
+    return sims
 
 
 def discover(repo: Repo, documents: Documents, query: str, *, study: bool = False,
@@ -246,7 +301,10 @@ def discover(repo: Repo, documents: Documents, query: str, *, study: bool = Fals
         # Keep inference opt-in, local and small. No generated summaries in vectors.
         shortlist = [i for i in sorted(range(len(leads)), key=lambda i: -scores[i])
                      if leads[i].origin in {"private card", "claim"}][:16]
-        similarities = _semantic(query, [leads[i] for i in shortlist]) if shortlist else []
+        similarities = (
+            _semantic(query, [leads[i] for i in shortlist], repo_root=repo.root)
+            if shortlist else []
+        )
         if shortlist:
             notices.append(f"Local E5 compared {len(similarities)}/{len(shortlist)} descriptions.")
         for i, similarity in zip(shortlist, similarities, strict=False):

@@ -600,3 +600,354 @@ def test_runtime_no_cache_does_not_touch_private_cache(tmp_path, monkeypatch):
     assert not (core.parent / "reading-memory" / "derived").exists()
     monkeypatch.delenv(cache_mod.NO_CACHE_ENV)
     runtime.clear_embedding_cache()
+
+
+# ------------------------------------------------- C01/C02/C12 corrections
+
+
+def test_transaction_body_database_error_propagates_without_retry(tmp_path):
+    import sqlite3
+
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    with pytest.raises(sqlite3.DatabaseError, match="simulated during transaction body"):
+        with cache._transaction() as _con:
+            raise sqlite3.DatabaseError("simulated during transaction body")
+    # The context manager closed its connection and left a usable database.
+    assert cache.stats()["entries"] == 0
+
+
+def test_transaction_body_failure_rolls_back_and_closes(tmp_path, monkeypatch):
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    embedder = _CountingEmbedder()
+    item = _item("rollback synthetic statement")
+    _embed_with_persistent(embedder, cache, item, memory=cache_mod.VectorLRU())
+    before = cache.stats()["entries"]
+    import sqlite3
+
+    real_connect = cache_mod.sqlite3.connect
+    opened = []
+
+    def tracking_connect(*args, **kwargs):
+        con = real_connect(*args, **kwargs)
+        opened.append(con)
+        return con
+
+    monkeypatch.setattr(cache_mod.sqlite3, "connect", tracking_connect)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        with cache._transaction() as con:
+            con.execute("DELETE FROM vectors")
+            raise sqlite3.DatabaseError("body failure after mutation")
+    assert before == cache.stats()["entries"] == 1
+    # Every opened connection must be closed after the failure.
+    for con in opened:
+        with pytest.raises(sqlite3.ProgrammingError):
+            con.execute("SELECT 1")
+
+
+def test_malformed_persisted_rows_are_rejected_and_deleted(tmp_path):
+    import sqlite3
+
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    identity = cache_mod.default_identity()
+    embedder = _CountingEmbedder()
+    item = _item("Malformed persisted metadata check.")
+    _embed_with_persistent(embedder, cache, item, identity=identity,
+                           memory=cache_mod.VectorLRU())
+    key = cache_mod.embedding_key(
+        identity, field=item.field, record_digest=item.record_digest,
+        chunk=item.chunk, text=item.text,
+    )
+    cases = [
+        ("dim = 'bad'", None),
+        ("nbytes = 'bad'", None),
+        ("dtype = 'float64'", None),
+        ("dim = 999", None),
+        ("nbytes = 3", None),
+        ("vector = zeroblob(3), nbytes = 3", None),
+        ("policy = 'not-a-digest'", None),
+        ("vector = ?", np.full(cache_mod.model.DIM, np.nan, dtype="<f4").tobytes()),
+    ]
+    for assignment, blob in cases:
+        # Seed a clean row before each corruption case.
+        _embed_with_persistent(embedder, cache, item, identity=identity,
+                               memory=cache_mod.VectorLRU())
+        with sqlite3.connect(cache.db_path) as con:
+            if blob is None:
+                con.execute(f"UPDATE vectors SET {assignment} WHERE key=?", (key,))
+            else:
+                con.execute("UPDATE vectors SET vector=? WHERE key=?", (blob, key))
+        got = cache.get_many([key], policy=identity.policy_digest())
+        assert got == {}, assignment
+        assert cache.stats()["entries"] == 0
+
+
+def test_malformed_clock_metadata_recovers_without_fabricating(tmp_path):
+    import sqlite3
+
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    embedder = _CountingEmbedder()
+    item = _item("Clock metadata sanity.")
+    _embed_with_persistent(embedder, cache, item, memory=cache_mod.VectorLRU())
+    with sqlite3.connect(cache.db_path) as con:
+        con.execute("UPDATE meta SET value='bad' WHERE key='clock'")
+    second = _embed_with_persistent(embedder, cache, item,
+                                    memory=cache_mod.VectorLRU())
+    assert second.embedded_rows == 0 and second.persistent_hits == 1
+    with sqlite3.connect(cache.db_path) as con:
+        clock = con.execute("SELECT value FROM meta WHERE key='clock'").fetchone()[0]
+    assert int(clock) >= 1
+
+
+def test_busy_locked_cache_fails_to_memory_only(tmp_path, monkeypatch):
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    embedder = _CountingEmbedder()
+    item = _item("Busy lock fallback statement.")
+    real_connect = cache_mod.sqlite3.connect
+    calls = {"count": 0}
+
+    def locked_connect(*args, **kwargs):
+        calls["count"] += 1
+        raise cache_mod.sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cache_mod.sqlite3, "connect", locked_connect)
+    with pytest.raises(cache_mod.EmbeddingCacheError, match="busy"):
+        cache.get_many(["a" * 64])
+    assert calls["count"] == 1
+    outcome = runtime.embed_private_records(
+        embedder, [item], core_root=core, profile="busy-profile"
+    )
+    assert outcome.diagnostic is not None
+    assert np.array_equal(outcome.vectors[0], _vector(item.text))
+    monkeypatch.setattr(cache_mod.sqlite3, "connect", real_connect)
+
+
+def test_corruption_recovery_is_bounded_and_coordinated(tmp_path):
+    import sqlite3
+
+    core = _core_root(tmp_path)
+    cache = _cache_for(core)
+    embedder = _CountingEmbedder()
+    item = _item("Bounded corruption recovery statement.")
+    _embed_with_persistent(embedder, cache, item, memory=cache_mod.VectorLRU())
+    assert stat.S_IMODE(cache.recovery_lock_path.stat().st_mode) == 0o600
+    cache.db_path.write_bytes(b"not a database")
+    recovered = _embed_with_persistent(embedder, cache, item,
+                                       memory=cache_mod.VectorLRU())
+    assert recovered.embedded_rows == 1
+    # A persistent body DatabaseError is retried once and raised as the
+    # cache failure, never as a generator RuntimeError.
+    def always_failing(_con):
+        raise sqlite3.DatabaseError("persistent DatabaseError")
+
+    with pytest.raises(cache_mod.EmbeddingCacheError, match="cannot be read"):
+        cache._run_operation(always_failing)
+
+
+def test_concurrent_first_creation_and_recovery_stay_safe(tmp_path):
+    core = _core_root(tmp_path)
+    embedder = _CountingEmbedder()
+    barrier = threading.Barrier(4)
+    errors: list[BaseException] = []
+
+    def worker(index: int) -> None:
+        try:
+            barrier.wait(timeout=5)
+            item = _item(f"Concurrent cache creation record {index}.")
+            outcome = runtime.embed_private_records(
+                embedder, [item], core_root=core, profile="concurrent-profile"
+            )
+            assert outcome.vectors.shape == (1, cache_mod.model.DIM)
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert errors == []
+    cache = _cache_for(core, profile="concurrent-profile")
+    assert cache.stats()["entries"] >= 1
+    # Recover the same shared partition while another thread reads it.
+    read_errors: list[BaseException] = []
+    stop = threading.Event()
+
+    def reader() -> None:
+        try:
+            while not stop.is_set():
+                cache.get_many(
+                    [cache_mod.embedding_key(
+                        cache_mod.default_identity(), field="card.paraphrase",
+                        record_digest=_item("Concurrent cache creation record 0.").record_digest,
+                        chunk="", text="Concurrent cache creation record 0.",
+                    )]
+                )
+        except BaseException as exc:
+            read_errors.append(exc)
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    try:
+        cache._recover_corrupt()
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+    assert read_errors == []
+
+
+def test_identity_validation_and_real_policy_fields():
+    identity = cache_mod.default_identity()
+    assert identity.representation_version != "embedding-v1"
+    assert identity.semantic_generation
+    for bad in (
+        replace(identity, semantic_generation=""),
+        replace(identity, representation_version=""),
+        replace(identity, dimension=0),
+        replace(identity, model_id=""),
+        replace(identity, chunk_window=1, chunk_stride=2),
+    ):
+        with pytest.raises(cache_mod.EmbeddingRequestError):
+            cache_mod.validate_identity(bad)
+        with pytest.raises(cache_mod.EmbeddingRequestError):
+            bad.policy_digest()
+    assert cache_mod.validate_identity(identity).policy_digest() == identity.policy_digest()
+
+
+def test_vector_lru_commit_uses_request_order_and_last_duplicate(tmp_path):
+    cache = cache_mod.VectorLRU(max_entries=1)
+    embedder = _CountingEmbedder()
+    identity = cache_mod.default_identity()
+    cache_mod.embed_texts(embedder, ["old"], cache=cache, identity=identity)
+    cache_mod.embed_texts(embedder, ["new", "old"], cache=cache, identity=identity)
+    # "old" was requested last, so it is the surviving most-recent entry.
+    assert embedder.calls == [["old"], ["new"]]
+    again = cache_mod.embed_texts(embedder, ["old"], cache=cache, identity=identity)
+    assert embedder.calls == [["old"], ["new"]]
+    assert np.array_equal(again.vectors, np.stack([_vector("old")]))
+
+    dup_cache = cache_mod.VectorLRU(max_entries=2)
+    dup_embedder = _CountingEmbedder()
+    cache_mod.embed_texts(dup_embedder, ["a", "b", "a"], cache=dup_cache,
+                          identity=identity)
+    # Last occurrence of "a" is newest, so "b" is the evicted one when c arrives.
+    cache_mod.embed_texts(dup_embedder, ["c"], cache=dup_cache, identity=identity)
+    assert dup_embedder.calls[-1] == ["c"]
+    before = len(dup_embedder.calls)
+    cache_mod.embed_texts(dup_embedder, ["a", "c"], cache=dup_cache, identity=identity)
+    assert len(dup_embedder.calls) == before
+    # "b" is gone and re-embeds; requesting b and c drops a (oldest now).
+    cache_mod.embed_texts(dup_embedder, ["b"], cache=dup_cache, identity=identity)
+    assert dup_embedder.calls[-1] == ["b"]
+    # All-fresh batch larger than bounds keeps the last requested rows.
+    small = cache_mod.VectorLRU(max_entries=2)
+    small_embedder = _CountingEmbedder()
+    cache_mod.embed_texts(small_embedder, ["x0", "x1", "x2", "x3"],
+                          cache=small, identity=identity)
+    before = len(small_embedder.calls)
+    cache_mod.embed_texts(small_embedder, ["x2", "x3"], cache=small,
+                          identity=identity)
+    assert len(small_embedder.calls) == before
+
+
+def test_memory_private_partitions_include_profile_store_and_authorization(tmp_path):
+    runtime.clear_embedding_cache()
+    core_a = _core_root(tmp_path, "a")
+    core_b = _core_root(tmp_path, "b")
+    embedder = _CountingEmbedder()
+    item = _item("Partitioned private memory statement.")
+    first = runtime.embed_private_records(embedder, [item], core_root=core_a,
+                                          profile="profile-a")
+    assert first.embedded_rows == 1
+    second = runtime.embed_private_records(embedder, [item], core_root=core_a,
+                                           profile="profile-b")
+    assert second.embedded_rows == 1 and second.persistent_hits == 0
+    third = runtime.embed_private_records(embedder, [item], core_root=core_b,
+                                          profile="profile-a")
+    assert third.embedded_rows == 1 and third.persistent_hits == 0
+    # Repeating one authorized partition still reuses memory with the same embedder.
+    again = runtime.embed_private_records(embedder, [item], core_root=core_a,
+                                          profile="profile-a")
+    assert again.embedded_rows == 0 and embedder.rows_embedded == 3
+    # Public transient embedding cache is a separate partition from private records.
+    public = runtime.embed_batch(embedder, ["Partitioned private memory statement."],
+                                 field="query")
+    assert public.shape == (1, cache_mod.model.DIM)
+    assert embedder.rows_embedded == 4
+    runtime.clear_embedding_cache()
+
+
+def test_private_and_public_partitions_do_not_share_vectors(tmp_path):
+    runtime.clear_embedding_cache()
+    core = _core_root(tmp_path)
+    embedder = _CountingEmbedder()
+    text = "Shared wording across public and private partitions."
+    public = runtime.embed_batch(embedder, [text], field="card.paraphrase")
+    assert embedder.rows_embedded == 1
+    private = runtime.embed_private_records(
+        embedder, [_item(text)], core_root=core, profile="default"
+    )
+    assert private.embedded_rows == 1
+    assert embedder.rows_embedded == 2
+    assert np.array_equal(public[0], private.vectors[0])
+    runtime.clear_embedding_cache()
+
+
+def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
+    import numpy as np
+
+    embedder = object.__new__(runtime.OnnxE5Embedder)
+    embedder.numpy = np
+    embedder.input_types = {"input_ids": "tensor(int64)", "attention_mask": "tensor(int64)"}
+    embedder.output = "last_hidden_state"
+    recorded: list[tuple[int, int, int]] = []
+
+    class _Item:
+        def __init__(self, ids, mask=None):
+            self.ids = ids
+            self.attention_mask = mask if mask is not None else [1] * len(ids)
+
+    class _Tokenizer:
+        def encode_batch(self, texts):
+            raw = []
+            for text in texts:
+                length = 512 if text.startswith("long") else min(40, max(4, len(text) % 37 + 4))
+                raw.append([(ord(text[0]) + i) % 97 + 1 for i in range(length)])
+            width = max(len(ids) for ids in raw)
+            return [
+                _Item(ids + [0] * (width - len(ids)),
+                      [1] * len(ids) + [0] * (width - len(ids)))
+                for ids in raw
+            ]
+
+    class _Session:
+        def run(self, _outputs, inputs):
+            ids = inputs["input_ids"]
+            rows, length = ids.shape
+            recorded.append((rows, length, rows * length))
+            assert rows <= runtime.MAX_INFERENCE_ROWS
+            assert rows * length <= runtime.MAX_INFERENCE_TOKENS or rows == 1
+            hidden = ids[:, :, None].astype(np.float32) * np.ones(
+                (1, 1, cache_mod.model.DIM), dtype=np.float32
+            )
+            return [hidden]
+
+    embedder.tokenizer = _Tokenizer()
+    embedder.session = _Session()
+    texts = [f"long-{i}" for i in range(20)] + [f"short-{i}" for i in range(300)]
+    vectors = embedder.embed(texts)
+    assert vectors.shape == (len(texts), cache_mod.model.DIM)
+    assert len(recorded) > 1
+    assert all(rows <= runtime.MAX_INFERENCE_ROWS for rows, _l, _t in recorded)
+    assert all(tokens <= runtime.MAX_INFERENCE_TOKENS for _r, _l, tokens in recorded)
+    # Order and duplicate preservation: repeated input gives identical vector.
+    duplicate = embedder.embed(["short-5", "short-5"])
+    assert np.array_equal(duplicate[0], duplicate[1])
+    assert np.array_equal(duplicate[0], vectors[20 + 5])
+    # Empty request returns an empty matrix without touching the session.
+    assert embedder.embed([]).shape == (0, cache_mod.model.DIM)

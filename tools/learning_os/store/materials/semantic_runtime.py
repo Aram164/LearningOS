@@ -6,16 +6,18 @@ import importlib
 import os
 import threading
 import weakref
+from collections import OrderedDict
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from learning_os.store.materials.embedding_cache import (
     Embedder,
     EmbeddingItem,
     EmbeddingOutcome,
     VectorLRU,
+    authorization_scope,
     default_identity,
     embed_items,
     embed_texts,
@@ -40,6 +42,11 @@ class RuntimeUnavailable(RuntimeError):
     """Optional dependencies are missing or the model could not run."""
 
 
+class _EncodedRow(Protocol):
+    ids: list[int]
+    attention_mask: list[int]
+
+
 class E5TokenCounter:
     """Count pinned E5 tokens and offsets without loading the inference runtime."""
 
@@ -59,6 +66,12 @@ class E5TokenCounter:
 
 
 QUERY_THREADS = 2
+#: Bounded internal ONNX inference microbatches (transport caps are not bounds
+#: on one tensor allocation).  One hidden-state tensor stays bounded by
+#: MAX_INFERENCE_TOKENS * DIM * 4 bytes (~12 MiB at 512 tokens).
+MAX_INFERENCE_ROWS = 32
+MAX_INFERENCE_TOKENS = 8192
+ENCODE_CHUNK_ROWS = 256
 
 
 class OnnxE5Embedder:
@@ -102,33 +115,63 @@ class OnnxE5Embedder:
             raise RuntimeUnavailable("Token counting is not loaded on the query path")
         return self.counter.encode(text)
 
+    def _run_group(self, group: Sequence[_EncodedRow]) -> NDArray[np.float32]:
+        numpy = self.numpy
+        arrays = {
+            "input_ids": [item.ids for item in group],
+            "attention_mask": [item.attention_mask for item in group],
+        }
+        inputs = {
+            name: numpy.asarray(
+                arrays[name],
+                dtype=numpy.int32 if self.input_types[name] == "tensor(int32)" else numpy.int64,
+            )
+            for name in arrays
+        }
+        if "token_type_ids" in self.input_types:
+            dtype = numpy.int32 if self.input_types["token_type_ids"] == "tensor(int32)" else numpy.int64
+            inputs["token_type_ids"] = numpy.zeros(inputs["input_ids"].shape, dtype=dtype)
+        [hidden] = self.session.run([self.output], inputs)
+        mask = inputs["attention_mask"][:, :, None].astype(numpy.float32)
+        vectors = (hidden * mask).sum(axis=1) / mask.sum(axis=1).clip(min=1)
+        norm = numpy.linalg.norm(vectors, axis=1, keepdims=True)
+        return cast(
+            "NDArray[np.float32]",
+            (vectors / norm.clip(min=1e-12)).astype(numpy.float32, copy=False),
+        )
+
     def embed(self, texts: Sequence[str]) -> NDArray[np.float32]:
         numpy = self.numpy
-        if not texts:
+        rows = list(texts)
+        if not rows:
             return cast("NDArray[np.float32]", numpy.empty((0, DIM), dtype=numpy.float32))
         try:
-            encoded = self.tokenizer.encode_batch(list(texts))
-            arrays = {
-                "input_ids": [item.ids for item in encoded],
-                "attention_mask": [item.attention_mask for item in encoded],
-            }
-            inputs = {
-                name: numpy.asarray(
-                    arrays[name],
-                    dtype=numpy.int32 if self.input_types[name] == "tensor(int32)" else numpy.int64,
+            outputs: list[NDArray[np.float32]] = []
+            for start in range(0, len(rows), ENCODE_CHUNK_ROWS):
+                encoded = self.tokenizer.encode_batch(
+                    rows[start:start + ENCODE_CHUNK_ROWS]
                 )
-                for name in arrays
-            }
-            if "token_type_ids" in self.input_types:
-                dtype = numpy.int32 if self.input_types["token_type_ids"] == "tensor(int32)" else numpy.int64
-                inputs["token_type_ids"] = numpy.zeros(inputs["input_ids"].shape, dtype=dtype)
-
-            [hidden] = self.session.run([self.output], inputs)
-            mask = inputs["attention_mask"][:, :, None].astype(numpy.float32)
-            vectors = (hidden * mask).sum(axis=1) / mask.sum(axis=1).clip(min=1)
-            norm = numpy.linalg.norm(vectors, axis=1, keepdims=True)
-            normalized = (vectors / norm.clip(min=1e-12)).astype(numpy.float32, copy=False)
-            return cast("NDArray[np.float32]", normalized)
+                groups: list[list[_EncodedRow]] = []
+                current: list[_EncodedRow] = []
+                current_tokens = 0
+                for item in encoded:
+                    tokens = len(item.ids)
+                    if current and (
+                        len(current) >= MAX_INFERENCE_ROWS
+                        or current_tokens + tokens > MAX_INFERENCE_TOKENS
+                    ):
+                        groups.append(current)
+                        current = []
+                        current_tokens = 0
+                    current.append(item)
+                    current_tokens += tokens
+                if current:
+                    groups.append(current)
+                for group in groups:
+                    outputs.append(self._run_group(group))
+            if len(outputs) == 1:
+                return outputs[0]
+            return cast("NDArray[np.float32]", numpy.concatenate(outputs, axis=0))
         except Exception as exc:
             raise RuntimeUnavailable(f"cannot embed with E5: {exc}") from exc
 
@@ -143,17 +186,28 @@ def query_embedder(directory: Path) -> OnnxE5Embedder:
     return _runtime(directory.resolve())
 
 
-_EMBEDDER_CACHES: weakref.WeakKeyDictionary[object, VectorLRU] = weakref.WeakKeyDictionary()
+_EMBEDDER_CACHES: weakref.WeakKeyDictionary[
+    object, OrderedDict[tuple[str, ...], VectorLRU]
+] = weakref.WeakKeyDictionary()
 _EMBEDDER_CACHES_LOCK = threading.Lock()
+MAX_CACHED_PARTITIONS_PER_EMBEDDER = 16
 
 
-def _embedder_cache(embedder: Embedder) -> VectorLRU:
+def _embedder_cache(embedder: Embedder, *, partition: tuple[str, ...]) -> VectorLRU:
     key = cast("object", embedder)
     with _EMBEDDER_CACHES_LOCK:
-        cache = _EMBEDDER_CACHES.get(key)
+        partitions = _EMBEDDER_CACHES.get(key)
+        if partitions is None:
+            partitions = OrderedDict()
+            _EMBEDDER_CACHES[key] = partitions
+        cache = partitions.get(partition)
         if cache is None:
             cache = VectorLRU()
-            _EMBEDDER_CACHES[key] = cache
+            partitions[partition] = cache
+            while len(partitions) > MAX_CACHED_PARTITIONS_PER_EMBEDDER:
+                partitions.popitem(last=False)
+        else:
+            partitions.move_to_end(partition)
         return cache
 
 
@@ -170,12 +224,14 @@ def embed_batch(
     field: str = "query",
     no_cache: bool | None = None,
 ) -> NDArray[np.float32]:
-    """Owned in-process batch path with request-local LRU correctness."""
+    """Owned in-process public/transient batch path with request-local LRU."""
+    identity = default_identity()
+    partition = ("public", identity.policy_digest())
     outcome = embed_texts(
         embedder,
         texts,
-        cache=_embedder_cache(embedder),
-        identity=default_identity(),
+        cache=_embedder_cache(embedder, partition=partition),
+        identity=identity,
         field=field,
         no_cache=no_cache,
     )
@@ -193,18 +249,32 @@ def embed_private_records(
     """Embed private record texts through the owner-only persistent vector cache.
 
     A permission/path failure fails closed to memory-only with a non-prose
-    diagnostic; it never falls back to a shared public directory.
+    diagnostic; it never falls back to a shared public directory.  Memory and
+    disk partitions bind the resolved store root, profile, trusted dispatch
+    authorization identity and complete embedding policy identity.
     """
+    identity = default_identity()
+    authorization = authorization_scope()
+    store_root = Path(core_root).resolve().parent / "reading-memory"
+    partition = (
+        "private",
+        str(store_root),
+        profile,
+        authorization,
+        identity.policy_digest(),
+    )
     bypass = os.environ.get("LOS_NO_CACHE") == "1" or bool(no_cache)
     if bypass:
         persistent, diagnostic = None, None
     else:
-        persistent, diagnostic = open_private_cache(core_root, profile=profile)
+        persistent, diagnostic = open_private_cache(
+            core_root, profile=profile, authorization=authorization
+        )
     return embed_items(
         embedder,
         items,
-        identity=default_identity(),
-        memory_cache=_embedder_cache(embedder),
+        identity=identity,
+        memory_cache=_embedder_cache(embedder, partition=partition),
         persistent_cache=persistent,
         persist=persistent is not None,
         no_cache=no_cache,
