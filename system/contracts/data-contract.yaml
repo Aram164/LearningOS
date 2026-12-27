@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 75
-schema_fingerprint: sha256:aea5dcad315ef7e6b9123a212c6cc0e1aa3488a4363d851310fbc0a162ff0952
+contract_version: 76
+schema_fingerprint: sha256:6ee990d4659e9dad5e0c61ff65aa4893ccfc213043f7d6ebcbec51c1778138cc
 record_schemas: 45
 history:
 - version: 1
@@ -542,3 +542,10 @@ history:
     exercises/<id>.json); additive, existing records remain valid'
   migration: null
   fixture: tests/fixtures/formats/v75/
+- version: 76
+  adopted: '2026-12-27'
+  note: Private study exercise ordering (ADR-031). Optional kept_at_ns records the
+    original save time across status changes. Older files remain valid and take their
+    existing timestamp on the next edit.
+  migration: null
+  fixture: tests/fixtures/formats/v76/

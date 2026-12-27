@@ -493,7 +493,7 @@ def _verified_page(
         else relative.startswith(registered_path.rstrip("/") + "/")
     )
     if not direct_ok:
-        from learning_os.store.materials.handles import material_owners
+        from learning_os.store.materials.registry import material_owners
 
         physical = material_file(repo, relative)
         materials_root = (repo.learningos_root / "materials").resolve()

@@ -2460,9 +2460,9 @@ def study_kept_runs(root: Path, repo: Repo, *, before: str | None = None) -> dic
         run_id = str(record["run"])
         kept_on = str(record["kept_on"])
         private_by_run.setdefault(run_id, []).append(_private_kept_label(repo, record))
-        mtime = store.exercise_mtime(str(record["id"]))
-        if mtime is not None and _dt.date.fromtimestamp(mtime).isoformat() == kept_on:
-            private_sort: tuple[str, int, float] = (kept_on, 0, mtime)
+        saved_at = cast(int, record["kept_at_ns"]) / 1_000_000_000
+        if _dt.date.fromtimestamp(saved_at).isoformat() == kept_on:
+            private_sort: tuple[str, int, float] = (kept_on, 0, saved_at)
         else:
             # Only the day is known: such a run leads its day instead of hiding below it.
             private_sort = (kept_on, 1, 0.0)

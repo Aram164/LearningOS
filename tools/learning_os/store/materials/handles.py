@@ -22,6 +22,7 @@ import yaml
 
 from learning_os.domain.material_inventory import manifest_handle_lookup
 from learning_os.store.materials.pdf_text import PDFTextError, pdf_page_text, pdf_reader
+from learning_os.store.materials.registry import material_owners as material_owners
 from learning_os.store.materials.resolution import (
     MaterialPathError,
     open_material_relpath,
@@ -100,16 +101,6 @@ def source_relative_material_path(
         return f"{owner}/{rel}"
     except (OSError, ValueError, RuntimeError):
         return material_path
-
-
-def material_owners(repo: Repo) -> dict[str, tuple[str, ...]]:
-    """Canonical path -> sorted unique registered owners (all ambiguity kept)."""
-    from learning_os.store.materials.search_index import material_source_index
-
-    return {
-        path: tuple(sorted(set(owners)))
-        for path, owners in material_source_index(repo).items()
-    }
 
 
 def _read_materials_file(repo: Repo, relative: str) -> tuple[Path, bytes]:

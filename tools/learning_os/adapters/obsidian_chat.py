@@ -813,6 +813,19 @@ class LookupResult(NamedTuple):
     found: tuple[str, ...] = ()
 
 
+def _card_query(request: str) -> str | None:
+    """A single explicit learner command authorizes a bounded private lookup."""
+    line = request.strip()
+    if len(line.splitlines()) != 1:
+        return None
+    for prefix in ("search my reading cards for ", "suche in meinen lesekarten nach "):
+        if line[:len(prefix)].lower() == prefix:
+            query = line[len(prefix):].strip()
+            if 2 <= len(query) <= 180:
+                return query
+    return None
+
+
 def look_up(
     root: Path,
     message: str,
@@ -874,16 +887,12 @@ def look_up(
     text, shown_topics = render_lookup(view)
     # Only a direct request by the learner can put private cards in the current
     # provider turn. No provider file mount, stored prompt or research permission.
-    card_request = re.fullmatch(
-        r"(?:search my reading cards for|suche in meinen lesekarten nach)\s+(.{2,180})",
-        message.strip(), re.IGNORECASE,
-    )
-    if card_request and scope is not None and not scope.ambiguities and not scope.workspace_id:
+    question = _card_query(message)
+    if question is not None and scope is not None and not scope.ambiguities and not scope.workspace_id:
         from learning_os.app.lock import operator_lock
         from learning_os.derive.search.signposts import discover
         from learning_os.derive.search.two_languages import merged
 
-        question = card_request[1]
         with operator_lock(root, shared=True):
             current = load_repo(root)
             _, _, info, _ = merged(root, current, question, unit_id=scope.unit_id, module_id=scope.module_id)

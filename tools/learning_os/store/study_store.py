@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import stat
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -278,7 +279,10 @@ class StudyStore:
             data = parse_strict_json_object(raw, source_label="study exercise")
         except PrivateJournalError as exc:
             raise StudyCorruptRecordError(str(exc)) from exc
-        return self._validate_exercise(data, expected_id=exercise_id)
+        record = self._validate_exercise(data, expected_id=exercise_id)
+        # Read legacy times under the same lock as the content. Persist on next edit only.
+        record.setdefault("kept_at_ns", max(0, st.st_mtime_ns))
+        return record
 
     def _write_exercise_locked(self, record: Mapping[str, object], *, create_only: bool) -> None:
         checked = self._validate_exercise(record)
@@ -350,36 +354,17 @@ class StudyStore:
                     )
                 if exercise_content_sha256(existing) != exercise_content_sha256(checked):
                     raise StudyStoreError(f"private exercise {checked['id']} content is immutable")
+                checked["kept_at_ns"] = existing["kept_at_ns"]
+            else:
+                checked["kept_at_ns"] = time.time_ns()
             self._write_exercise_locked(checked, create_only=False)
         return checked
-
-    def exercise_mtime(self, exercise_id: str) -> float | None:
-        """File modification timestamp for ordering same-day private runs, or None."""
-        try:
-            path = self._exercise_file(exercise_id)
-            st = os.lstat(path)
-        except (StudyStoreError, OSError):
-            return None
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-            return None
-        return float(st.st_mtime)
 
     def set_exercise_status(self, exercise_id: str, status: str) -> dict[str, object]:
         if status not in EXERCISE_STATUSES:
             raise StudyStoreError(f"unknown exercise status: {status!r}")
         with self.locked(create=True):
-            path = self._exercise_file(exercise_id)
-            try:
-                st = os.lstat(path)
-                orig_ns = (st.st_atime_ns, st.st_mtime_ns)
-            except OSError:
-                orig_ns = None
             record = self._read_exercise_unlocked(exercise_id)
             record["status"] = status
             self._write_exercise_locked(record, create_only=False)
-            if orig_ns is not None:
-                with contextlib.suppress(OSError):
-                    os.utime(path, ns=orig_ns)
             return record
-
-

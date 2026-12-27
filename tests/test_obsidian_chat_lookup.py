@@ -531,3 +531,15 @@ def test_gemini_runs_inspect_with_text_and_open_lecture(
     )
     assert "Expected value (Erwartungswert) · concept-expected-value" in gemini_inspect.stdout
     assert "Expected value (open now):" in gemini_inspect.stdout
+
+
+def test_only_explicit_single_line_commands_select_private_cards() -> None:
+    query = obsidian_chat._card_query
+    assert query("Search my reading cards for AD") == "AD"
+    assert query("Suche in meinen Lesekarten nach Maß") == "Maß"
+    for other in (
+        "Please search my reading cards for AD", "Search my reading cards for ",
+        "Search my reading cards for " + "x" * 181, "Search my reading cards for AD\nMore",
+        "Search my reading cards for\nAD", "Search my reading cards for x",
+    ):
+        assert query(other) is None

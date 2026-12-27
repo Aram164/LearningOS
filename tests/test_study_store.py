@@ -165,3 +165,21 @@ def test_backup_manifest_lists_both_private_study_files(mini_repo: Path, tmp_pat
     rows = {(row["root"], row["path"]) for row in manifest["entries"]}
     assert ("reading-memory", "study/marks/understood.json") in rows
     assert ("reading-memory", "study/exercises/exercise-demo-a1.json") in rows
+
+
+def test_private_order_survives_legacy_status_rewrite_and_reactivation(mini_repo: Path) -> None:
+    store = StudyStore(mini_repo)
+    saved = store.save_exercise(_exercise())
+    exercise_id = "exercise-demo-a1"
+    path = store.root / "exercises" / f"{exercise_id}.json"
+    legacy = json.loads(path.read_bytes())
+    assert legacy.pop("kept_at_ns") == saved["kept_at_ns"]
+    path.write_text(json.dumps(legacy))
+    original = path.stat().st_mtime_ns
+    assert store.exercises()[0]["kept_at_ns"] == original
+    assert "kept_at_ns" not in json.loads(path.read_bytes())
+    withdrawn = store.set_exercise_status(exercise_id, "withdrawn")
+    assert withdrawn["kept_at_ns"] == original
+    assert json.loads(path.read_bytes())["kept_at_ns"] == original
+    restored = store.save_exercise(_exercise(), create_only=False)
+    assert restored["kept_at_ns"] == original and restored["sha256"] == saved["sha256"]
