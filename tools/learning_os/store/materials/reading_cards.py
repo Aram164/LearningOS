@@ -523,16 +523,22 @@ class ReadingStore:
                     return row
         return None
 
-    def all_card_version_records(
+    def all_card_version_entries(
         self,
-    ) -> list[tuple[dict[str, object], bytes]]:
-        """Every stored card version as ``(validated record, exact bytes)``."""
+    ) -> list[tuple[str, dict[str, object], bytes]]:
+        """Every stored card version as ``(stored digest, validated record, bytes)``.
+
+        The stored digest is the authoritative digest directory name a card
+        handle resolves against; it is kept separate from the record's declared
+        material digest so a hand-copied mismatch cannot collapse distinct
+        stored handles in the prepared index.
+        """
         directory = self.root / "cards"
         if directory.is_symlink():
             raise ReadingStoreError(f"reading-store cards root is a symlink: {directory}")
         if not directory.is_dir():
             return []
-        rows: list[tuple[dict[str, object], bytes]] = []
+        rows: list[tuple[str, dict[str, object], bytes]] = []
         for digest_dir in sorted(directory.iterdir()):
             if digest_dir.is_symlink():
                 raise ReadingStoreError(
@@ -552,8 +558,14 @@ class ReadingStore:
                 )
                 for _number, path in versions:
                     raw = self._stored_bytes(path)
-                    rows.append((self._parse_stored(path, raw), raw))
+                    rows.append((digest_dir.name, self._parse_stored(path, raw), raw))
         return rows
+
+    def all_card_version_records(
+        self,
+    ) -> list[tuple[dict[str, object], bytes]]:
+        """Every stored card version as ``(validated record, exact bytes)``."""
+        return [(row, raw) for _digest, row, raw in self.all_card_version_entries()]
 
     def prepared_index_payload(self) -> dict[str, object]:
         """Prose-free metadata index of every stored card version and settlement.
@@ -563,8 +575,7 @@ class ReadingStore:
         """
         entries: list[dict[str, object]] = []
         newest: dict[tuple[str, str], tuple[int, str]] = {}
-        for row, _raw in self.all_card_version_records():
-            digest = str(row["recorded_source_digest"])
+        for digest, row, _raw in self.all_card_version_entries():
             rng = cast("dict[str, object]", row["inspected_range"])
             start, end = int(cast(int, rng["start"])), int(cast(int, rng["end"]))
             card = str(row["card"])
