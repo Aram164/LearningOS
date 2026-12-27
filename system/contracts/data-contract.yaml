@@ -19,7 +19,7 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 76
+contract_version: 75
 schema_fingerprint: sha256:6ee990d4659e9dad5e0c61ff65aa4893ccfc213043f7d6ebcbec51c1778138cc
 record_schemas: 45
 history:
@@ -533,19 +533,13 @@ history:
   migration: null
   fixture: tests/fixtures/formats/v74/
 - version: 75
-  adopted: '2026-12-25'
+  adopted: '2026-12-27'
   note: 'Study saving and the private study folder (ADR-031, steps 3 and 4, landed
     together): receipt metadata gains optional run (id and item ids with fingerprints),
     created_ids, updated_ids and study_action (the explicit take-back action); ingest
     value study-chat with its delegation digest; private study marks and foreign exercise
     record schemas under LearningOS/reading-memory/study/ (marks/understood.json and
-    exercises/<id>.json); additive, existing records remain valid'
+    exercises/<id>.json, with optional kept_at_ns recording original save time across
+    status changes); additive, existing records remain valid'
   migration: null
   fixture: tests/fixtures/formats/v75/
-- version: 76
-  adopted: '2026-12-27'
-  note: Private study exercise ordering (ADR-031). Optional kept_at_ns records the
-    original save time across status changes. Older files remain valid and take their
-    existing timestamp on the next edit.
-  migration: null
-  fixture: tests/fixtures/formats/v76/

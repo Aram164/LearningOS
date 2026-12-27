@@ -47,15 +47,15 @@ def witness(topic: str) -> str | None:
         claim = "larger rates in both groups imply a larger pooled rate"
         scope = "two groups per method, 1–5 observations per group"
         rates = [(Fraction(x, n), x, n) for n in range(1, 6) for x in range(n+1)]
-        for a, b, c, d in product(rates, repeat=4):
-            if a[0] <= c[0] or b[0] <= d[0]:
+        for r1, r2, s1, s2 in product(rates, repeat=4):
+            if r1[0] <= s1[0] or r2[0] <= s2[0]:
                 continue
             count += 1
-            first = Fraction(a[1]+b[1], a[2]+b[2])
-            second = Fraction(c[1]+d[1], c[2]+d[2])
+            first = Fraction(r1[1]+r2[1], r1[2]+r2[2])
+            second = Fraction(s1[1]+s2[1], s1[2]+s2[2])
             if first < second:
                 return (f"Counterexample to {claim} within {scope}. Successes/trials "
-                        f"{a[1]}/{a[2]} > {c[1]}/{c[2]}, {b[1]}/{b[2]} > {d[1]}/{d[2]}. "
+                        f"{r1[1]}/{r1[2]} > {s1[1]}/{s1[2]}, {r2[1]}/{r2[2]} > {s2[1]}/{s2[2]}. "
                         f"Pooled {first} < {second}. The weights differ.")
     elif name == "covariance":
         claim = "zero covariance implies independence"

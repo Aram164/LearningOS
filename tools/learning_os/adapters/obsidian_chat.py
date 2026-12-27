@@ -1991,17 +1991,19 @@ def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) 
     ):
         return "none reported yet for this conversation"
     prefix = "incomplete turn, last known usage — " if data.get("incomplete") else ""
-    if type(data.get("lookup_bytes")) is int:
-        prefix += f"pre-turn lookup {data['lookup_bytes']} bytes · "
+    lookup_bytes = data.get("lookup_bytes")
+    lookup = f" · pre-turn lookup {lookup_bytes:,} bytes" if type(lookup_bytes) is int else ""
     if not isinstance(reported, dict):
-        return prefix + "unavailable"
+        return prefix + "unavailable" + lookup
     fields = ", ".join(
         f"{name} {value:,}" for name, value in reported.items() if type(value) is int
     )
     if data.get("scope") == "turn":
-        return prefix + (
-            f"as reported by {data.get('provider')} for the last turn, summed over all its calls: "
+        return (
+            prefix
+            + f"as reported by {data.get('provider')} for the last turn, summed over all its calls: "
             f"{fields}. These totals are not the context size of a single call."
+            + lookup
         )
     text = (
         prefix
@@ -2012,7 +2014,7 @@ def _usage_status(state_dir: Path, request: ChatRequest, saved: ChatMap | None) 
     after = reported.get("input_tokens")
     if type(before) is int and type(after) is int and after >= before:
         text += f"; the last turn added {after - before:,} input tokens over all its calls"
-    return text + ". These totals are not the context size of a single call."
+    return text + ". These totals are not the context size of a single call." + lookup
 
 
 def status_report(root: Path, state_dir: Path, request: ChatRequest, saved: ChatMap | None) -> str:

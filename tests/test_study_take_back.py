@@ -235,6 +235,9 @@ def test_rejection_blocks_pair_pages_and_exercise_and_takeback_can_return(
     # Only taken back (not rejected) can be kept again.
     again = _explanation_item(
         prefix, about="Variance", also=[], title="A variance note",
+        shows="how variance measures squared spread around the mean.",
+        needs="the definition of variance.",
+        leaves_out="the finite-second-moment check.",
         compared=[{"with": "note-demo", "says": "unrelated"}],
     )
     _save(root, {"run": "run-20261224-55555555", "items": [again]}, "again-save", tmp_path)

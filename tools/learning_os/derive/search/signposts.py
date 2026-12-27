@@ -8,7 +8,6 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from learning_os.derive.claim_epistemics import check_anchor_live, claim_status
 from learning_os.derive.material_synthesis import material_synthesis_freshness
@@ -65,17 +64,23 @@ def card_leads(repo: Repo, documents: Documents) -> Iterator[Lead]:
         if digest not in documents:
             continue
         served = store.served_card(row, repo.concepts)
-        span: Any = row["inspected_range"]
+        span = row.get("inspected_range")
+        if not isinstance(span, Mapping):
+            continue
+        start = span.get("start")
+        end = span.get("end")
+        if type(start) is not int or type(end) is not int:
+            continue
         topics = tuple(key for key in list_of_strings(served.get("concepts")) if key in repo.concepts)
         pointers = " ".join(
             f"p.{p['page']} {p['kind']} {p['label']}" for p in list_of_rows(served.get("pointers"))
         )
         label = f"{row['card']} v{row['version']}"
-        yield Lead("private card", digest, span["start"], span["end"],
+        yield Lead("private card", digest, start, end,
                    f"{row['paraphrase']} {pointers}", topics, label)
 
 
-def list_of_rows(value: object) -> list[dict[str, Any]]:
+def list_of_rows(value: object) -> list[dict[str, object]]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
