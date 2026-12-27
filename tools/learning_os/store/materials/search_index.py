@@ -69,7 +69,7 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     sha256_file,
 )
-from learning_os.store.materials.retrieval_state import (
+from learning_os.store.materials.retrieval_contract import (
     PreparedSearchContext,
     build_completeness,
 )
