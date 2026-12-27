@@ -547,6 +547,10 @@
     "cli_command": "material-card-settle",
     "handler": "material_card_settle"
    },
+   "material.cards.read": {
+    "cli_command": "material-cards",
+    "handler": "material_cards_read"
+   },
    "material.search": {
     "cli_command": "material-search",
     "handler": "material_search"
@@ -4859,6 +4863,88 @@
     "type": null
    }
   ],
+  "material-cards": [
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "cards",
+    "metavar": "CARDS",
+    "nargs": "*",
+    "option_strings": [],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "help",
+    "choices": null,
+    "default_repr": "'==SUPPRESS=='",
+    "dest": "help",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--help",
+     "-h"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "json",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--json"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "compact",
+     "full"
+    ],
+    "default_repr": "'full'",
+    "dest": "projection",
+    "metavar": null,
+    "nargs": null,
+    "option_strings": [
+     "--projection"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "selectors",
+    "metavar": "JSON",
+    "nargs": null,
+    "option_strings": [
+     "--selectors"
+    ],
+    "required": false,
+    "type": "json_array"
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "session",
+    "metavar": "SESSION",
+    "nargs": null,
+    "option_strings": [
+     "--session"
+    ],
+    "required": false,
+    "type": null
+   }
+  ],
   "material-search": [
    {
     "action": "store",
@@ -5002,6 +5088,23 @@
     "nargs": null,
     "option_strings": [
      "--module"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "chapters",
+     "links",
+     "orientation"
+    ],
+    "default_repr": "None",
+    "dest": "navigation",
+    "metavar": "MODE",
+    "nargs": null,
+    "option_strings": [
+     "--navigation"
     ],
     "required": false,
     "type": null
@@ -11785,8 +11888,9 @@
   "masters-planning.comparison.publish.schema.json": "f5829d2b7e99a965092bc41b6028e483a88aa108a002250321de4efbc78c6358",
   "masters-planning.dashboard.schema.json": "12d94e731b549690282ab6baec772a0409fb9badb7aabe7b167967d3f484c35f",
   "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
-  "material.card.settle.schema.json": "7117a1c113b4678a435d604dc8ae595fc8fbbc888c4226bde00924e9bde87365",
-  "material.search.schema.json": "0f601e13656f91bee3c179ef70077baab0b62d1cdb1d9569b20bea09cd38dee1",
+  "material.card.settle.schema.json": "741e9d4b0d9934deab2336f027d974c45a99b421e1df2c660adf5ca7ed60fd6c",
+  "material.cards.read.schema.json": "50f3bed0f8574a2ca8abdfa9ce3c72f399f62ffec6b2b68755e61802df933fd9",
+  "material.search.schema.json": "7b1e54500fc7294eb5ddf23f626edee8054baab9da4b4e37c71467a7748a3101",
   "material.span.schema.json": "7eb451609f0204c6888f3506561336e343a67b27d6a8c09d8d9779dedda83fc0",
   "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",

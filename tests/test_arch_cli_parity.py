@@ -60,7 +60,8 @@ def _without_stage6_choice(actual: dict) -> dict:
                 .replace(" [--as-of DATE_OR_RECEIPT]", "")
             )
             for verb in ("study-sequence", "material-search", "material-study-span",
-                         "material-card-settle", "material-card", "workspace-complete",
+                         "material-card-settle", "material-cards", "material-card",
+                         "workspace-complete",
                          "module-status-update", "ai-action-apply-preview",
                          "unit-map-import-preview", "practice-context",
                          "practice-verification-record", "materials-manifest-sync",
@@ -566,7 +567,8 @@ def test_generated_parser_matches_baseline_structure():
     live = _normalize_describe(arch_cli_describe.describe(los.build_parser()))
     expected = _normalize_describe(baseline)
     for added in ("study-sequence", "material-search", "material-study-span",
-                  "material-card-settle", "material-card", "workspace-complete",
+                  "material-card-settle", "material-card", "material-cards",
+                  "workspace-complete",
                   "module-status-update", "ai-action-apply-preview",
                   "unit-map-import-preview", "practice-context",
                   "practice-verification-record", "materials-manifest-sync",
