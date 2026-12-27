@@ -136,6 +136,8 @@ class PassageIndex:
                 if memory is not None:
                     memory.put(key, rows)
             for heading, text, counts in rows:
+                if not isinstance(heading, str) or not isinstance(text, str):
+                    raise ValueError("invalid derived passage")
                 self.pieces.append({"note": note, "heading": heading, "text": text})
                 self.counts.append(collections.Counter(cast(dict[str, int], counts)))
         self.lengths = [count.total() for count in self.counts]

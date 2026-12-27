@@ -156,6 +156,8 @@ def internal_references(content: bytes, pages: list[int]) -> list[str]:
                         label = "direct"
                     else:
                         continue
+                    if ref is None:
+                        continue
                     target = numbers.get((ref.idnum, ref.generation))
                     if target is None or target == source or (ahead and target not in inspected):
                         continue

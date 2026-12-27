@@ -2178,9 +2178,9 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
             continue
 
         assert source_receipt is not None
-        status = folded.get(item_id, {}).get("state")
-        if status == "rejected" or (status == "taken-back" and action != "reject"):
-            stay_list.append({"id": item_id, "reason": str(status), "date": None})
+        lifecycle = folded.get(item_id, {}).get("state")
+        if lifecycle == "rejected" or (lifecycle == "taken-back" and action != "reject"):
+            stay_list.append({"id": item_id, "reason": str(lifecycle), "date": None})
             continue
         descriptor, stay = _item_state_for_save(
             root, repo, receipts, source_receipt, item_id, fingerprint,
