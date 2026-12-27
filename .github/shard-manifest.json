@@ -44,6 +44,7 @@
       "tests/test_manifest_reuse.py",
       "tests/test_material_picture_region.py",
       "tests/test_material_reading_cards.py",
+      "tests/test_material_cards_batch.py",
       "tests/test_material_span.py",
       "tests/test_pdf_links.py",
       "tests/test_retrieval_foundation.py",

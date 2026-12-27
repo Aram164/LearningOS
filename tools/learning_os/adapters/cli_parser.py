@@ -48,6 +48,7 @@ _SUBCOMMAND_ORDER = (
     "material-span",
     "material-study-span",
     "material-card",
+    "material-cards",
     "material-card-settle",
     "search",
     "intelligence-scan",

@@ -611,15 +611,22 @@ class ReadingStore:
         the settled entry's own record carries the settlement, so this reads
         that record instead of inferring one.
         """
+        return self.settlement_map().get((name, version))
+
+    def settlement_map(self) -> dict[tuple[str, int], dict[str, object]]:
+        """One pass over settled entries: ``(card, version) -> settlement``."""
+        result: dict[tuple[str, int], dict[str, object]] = {}
         for entry in self.entries(settled=True):
             settlement = entry.get("settlement") or {}
             if not isinstance(settlement, dict):
                 continue
             card = settlement.get("card") or {}
-            if isinstance(card, dict) and card.get("card") == name \
-                    and card.get("version") == version:
-                return dict(settlement)
-        return None
+            if (isinstance(card, dict) and isinstance(card.get("card"), str)
+                    and isinstance(card.get("version"), int)
+                    and not isinstance(card.get("version"), bool)):
+                key = (cast(str, card["card"]), cast(int, card["version"]))
+                result.setdefault(key, dict(settlement))
+        return result
 
     def covering(self, digest: str, start: int, end: int, *,
                  session: str,

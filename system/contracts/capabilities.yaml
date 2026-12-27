@@ -77,6 +77,17 @@ queries:
     - serves the full paraphrase, all page pointers with kind and label, write provenance, and concepts checked against the repository (dangling concepts marked); never coverage evidence
     - version 2 cards include their present structured fields and supersedes lineage in the same full card payload; compact study previews keep the same structured fields and never become coverage evidence
     - --version and --file-sha256 select one exact stored version — a handle prefix matching several stored digests refuses until the full SHA-256 names one, a version that is not stored refuses instead of substituting a newer one, and the served card carries record_sha256 (the exact stored bytes), the settlement that named that version (null while none has), and the live source observation
+  material.cards.read:
+    handler: material_cards_read
+    cli_command: material-cards
+    kind: query
+    result: material-cards-read-v1
+    schema: system/schema/material-cards-read.schema.json
+    invariants:
+    - bounded read-only multi-card read (1-16 selectors) over the private reading store beside the repository (LearningOS/reading-memory/, ADR-021); one store lock and one settlement index pass, no writes, never creates a store and never touches canonical data
+    - accepts positional handles (newest version) or --selectors JSON objects {card, optional version, optional file_sha256} with single-card exact-version semantics; duplicates are preserved as distinct results in input order and a failed selector refuses the whole batch without returning a newer substitute
+    - requires the hook-injected --session; missing or malformed sessions refuse like single-card read and unknown/ambiguous selectors refuse with near-miss suggestions aligned with material-card
+    - --projection compact returns only retrieval metadata (handle, label/title, concepts, pointer pages and count, record digest/version, provenance summary, settlement presence and source status) and never paraphrase or pointer prose; full stays the default and each card payload matches material-card-read-v1
   material.card.settle:
     handler: material_card_settle
     cli_command: material-card-settle

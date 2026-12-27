@@ -2042,6 +2042,240 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
     })
 
 
+MAX_CARDS_BATCH = 16
+_CARD_BATCH_SELECTOR_KEYS = frozenset({"card", "version", "file_sha256"})
+_SHA256_INPUT_RE = re.compile(r"^(sha256:)?[a-f0-9]{64}$")
+
+
+@register("material.cards.read", kind="query", effects=OperationEffects.READ)
+def material_cards_read(ctx: OpContext, req: dict) -> Result:
+    """Read 1-16 private reading cards in one bounded read-only call.
+
+    Every selector keeps single-card exact-version semantics; duplicates are
+    preserved in input order and a failed selector refuses the whole batch.
+    """
+    session = _study_session(ctx, req, required=True)
+    projection = req.get("projection") or "full"
+    if projection not in ("full", "compact"):
+        raise WriteRefused(
+            "--projection must be full or compact",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
+    raw_cards = req.get("cards")
+    if isinstance(raw_cards, list) and not raw_cards:
+        raw_cards = None
+    raw_selectors = req.get("selectors")
+    if raw_cards is not None and raw_selectors is not None:
+        raise WriteRefused(
+            "provide either positional card handles or --selectors JSON, not both",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
+    selectors: list[dict[str, object]] = []
+    if raw_selectors is not None:
+        if not isinstance(raw_selectors, list) or not 1 <= len(raw_selectors) <= MAX_CARDS_BATCH:
+            raise WriteRefused(
+                f"--selectors must be a JSON array of 1-{MAX_CARDS_BATCH} selector objects",
+                site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+            )
+        for index, raw_selector in enumerate(raw_selectors):
+            if not isinstance(raw_selector, dict):
+                raise WriteRefused(
+                    f"selector {index} must be one JSON object",
+                    site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+                )
+            extra = sorted(set(raw_selector) - _CARD_BATCH_SELECTOR_KEYS)
+            if extra:
+                raise WriteRefused(
+                    f"selector {index} has unknown fields {', '.join(extra)}",
+                    site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+                )
+            card_name = raw_selector.get("card")
+            if not isinstance(card_name, str) or not card_name.strip():
+                raise WriteRefused(
+                    f"selector {index} card is required",
+                    site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+                )
+            selector: dict[str, object] = {"card": card_name}
+            if "version" in raw_selector:
+                version = raw_selector["version"]
+                if (not isinstance(version, int) or isinstance(version, bool)
+                        or version < 1):
+                    raise WriteRefused(
+                        f"selector {index} --version must be a stored version number (1 or greater)",
+                        site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+                    )
+                selector["version"] = version
+            if "file_sha256" in raw_selector:
+                digest_raw = raw_selector["file_sha256"]
+                if (not isinstance(digest_raw, str)
+                        or _SHA256_INPUT_RE.fullmatch(digest_raw) is None):
+                    raise WriteRefused(
+                        f"selector {index} file_sha256 must be a SHA-256 digest",
+                        site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+                    )
+                selector["file_sha256"] = digest_raw
+            selectors.append(selector)
+    elif raw_cards is not None:
+        if (not isinstance(raw_cards, list) or not 1 <= len(raw_cards) <= MAX_CARDS_BATCH
+                or any(not isinstance(item, str) or not item.strip() for item in raw_cards)):
+            raise WriteRefused(
+                f"give 1-{MAX_CARDS_BATCH} private reading card handles",
+                site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+            )
+        selectors = [{"card": item} for item in raw_cards]
+    else:
+        raise WriteRefused(
+            f"give 1-{MAX_CARDS_BATCH} private reading card handles or --selectors JSON",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
+    store = ReadingStore(ctx.root)
+    resolved: list[tuple[int, dict[str, object], dict[str, object], bytes]] = []
+    settlements: dict[tuple[str, int], dict[str, object]] = {}
+    try:
+        with store.locked(create=False) as exists:
+            settlements = store.settlement_map() if exists else {}
+            candidates: list[str] | None = None
+            for index, selector in enumerate(selectors):
+                card_name = str(selector["card"])
+                version = selector.get("version")
+                digest = str(selector.get("file_sha256") or "").removeprefix("sha256:") or None
+                exact = version is not None or digest is not None
+                row: dict[str, object] | None = None
+                raw = b""
+                try:
+                    if exists and exact:
+                        stored = store.card_version_stored(
+                            card_name,
+                            version=cast(int, version) if version is not None else None,
+                            digest=digest,
+                        )
+                        if stored is not None:
+                            row, raw = stored
+                    elif exists:
+                        row = store.card(card_name)
+                        if row is not None:
+                            stored = store.card_version_stored(
+                                card_name,
+                                version=cast(int, row["version"]),
+                                digest=str(row["recorded_source_digest"]),
+                            )
+                            if stored is None or stored[0] != row:
+                                raise ReadingStoreError(
+                                    "the reading store changed under the batch read")
+                            raw = stored[1]
+                except ReadingStoreError as exc:
+                    if exact:
+                        raise NotFound(
+                            "card version", card_name, [],
+                            message=f"selector {index}: {exc}",
+                            site=f"{ctx.operation}.unknown-card",
+                            gateway_message=f"los: {exc}",
+                            exit_code=2,
+                        ) from exc
+                    raise WriteRefused(
+                        f"the reading store cannot be read: {exc}",
+                        site=f"{ctx.operation}.store-unavailable",
+                        prefixed=True, exit_code=2,
+                    ) from exc
+                if row is None:
+                    if candidates is None:
+                        candidates = (
+                            sorted(str(item["card"]) for item in store.all_cards())
+                            if exists else []
+                        )
+                    complaint = not_found("card", card_name, candidates)
+                    raise NotFound(
+                        "card", card_name, candidates,
+                        message=f"selector {index}: {complaint}",
+                        site=f"{ctx.operation}.unknown-card",
+                        gateway_message=f"los: {complaint}",
+                        exit_code=2,
+                    )
+                resolved.append((index, selector, row, raw))
+    except ReadingStoreError as exc:
+        raise WriteRefused(
+            f"the reading store cannot be read: {exc}",
+            site=f"{ctx.operation}.store-unavailable",
+            prefixed=True, exit_code=2,
+        ) from exc
+    known = set(ctx.repo().concepts)
+    materials_root = ctx.root.parent / "materials"
+    results: list[dict[str, object]] = []
+    for index, selector, row, raw in resolved:
+        record_sha = "sha256:" + hashlib.sha256(raw).hexdigest()
+        card_name = str(row["card"])
+        version_int = int(cast(int, row["version"]))
+        settlement = settlements.get((card_name, version_int))
+        source = observe_local_material(
+            materials_root, str(row.get("material") or ""),
+            str(row.get("recorded_source_digest") or ""))
+        if projection == "compact":
+            rng = cast("dict[str, object]", row["inspected_range"])
+            start, end = int(cast(int, rng["start"])), int(cast(int, rng["end"]))
+            pointers = cast("list[dict[str, object]]", row.get("pointers") or [])
+            pointer_pages = sorted({
+                int(cast(int, pointer["page"])) for pointer in pointers
+                if isinstance(pointer, Mapping) and isinstance(pointer.get("page"), int)
+            })
+            material = str(row.get("material") or "")
+            title = (
+                Path(material).stem.replace("-", " ").replace("_", " ").title()
+                if material else card_name
+            )
+            written = cast("dict[str, object]", row.get("written") or {})
+            concepts = list(cast("list[str]", row.get("concepts") or []))
+            supersedes_raw = row.get("supersedes")
+            card_payload: dict[str, object] = {
+                "card": card_name,
+                "version": version_int,
+                "pages": pages_label(start, end),
+                "material": material,
+                "file_sha256": f"sha256:{row['recorded_source_digest']}",
+                "label": f"{card_name} v{version_int}",
+                "title": title,
+                "kinds": list(cast("list[str]", row.get("kinds") or [])),
+                "concepts": concepts,
+                "dangling_concepts": [
+                    name for name in concepts if name not in known
+                ],
+                "pointer_pages": pointer_pages,
+                "pointers_total": len(pointers),
+                "record_sha256": record_sha,
+                "supersedes": (
+                    supersedes_raw
+                    if isinstance(supersedes_raw, int)
+                    and not isinstance(supersedes_raw, bool)
+                    else None
+                ),
+                "provenance": {
+                    "written_at": str(written.get("at") or ""),
+                    "entry": str(written.get("entry") or ""),
+                },
+                "settlement_present": settlement is not None,
+                "source_status": str(source.get("status") or "missing"),
+                "review": "unreviewed",
+                "coverage_evidence": False,
+            }
+        else:
+            card_payload = store.served_card(row, known)
+            card_payload["record_sha256"] = record_sha
+            card_payload["settlement"] = settlement
+            card_payload["source"] = source
+        results.append({
+            "index": index,
+            "selector": selector,
+            "card": card_payload,
+        })
+    return Result({
+        "schema_version": 1,
+        "contract": "material-cards-read-v1",
+        "session": session,
+        "projection": projection,
+        "count": len(results),
+        "results": results,
+    })
+
+
 def _study_hit_cards(ctx, repo, session, payload, *, query_terms=()) -> None:
     """Attach compact current cards to each search hit whose pages they overlap."""
     store = ReadingStore(ctx.root)
