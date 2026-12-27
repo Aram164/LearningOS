@@ -536,6 +536,10 @@ def material_search_text(view: dict[str, object]) -> str:
         f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "
         f"documents for {said}.{own_flag}"
     ]
+    leads = view.get("leads")
+    if isinstance(leads, list) and leads:
+        lines.append("Navigation only · private cards unreviewed · verify claims against the cited pages")
+        lines.extend(str(lead) for lead in leads)
     rows = _mapping_list(view.get("rows"))
     if not rows:
         lines.append("No page found.")

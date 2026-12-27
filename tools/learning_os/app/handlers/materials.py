@@ -2279,7 +2279,18 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         except ObservationsChanged as exc:
             exc.site = f"{ctx.operation}.observations-changed"
             raise
-        view.pop("_documents", None)
+        from learning_os.derive.search.signposts import discover
+
+        documents = view.pop("_documents", {})
+        if not offset and isinstance(documents, dict):
+            view["leads"] = discover(
+                repo, documents, " ".join(filter(None, (clean_query, clean_also))),
+                study=session is not None, unit=unit_filter, source=source_filter,
+                scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                hybrid=req.get("mode") == "hybrid", limit=limit,
+                hit_pages=tuple(str(row.get("handle")) for row in view.get("rows", [])
+                                if isinstance(row, dict)),
+            )
         snapshot_val = _snapshot(root)
         view["snapshot_id"] = snapshot_val
         return Result(text_reply_payload(snapshot_val), text_view=view)

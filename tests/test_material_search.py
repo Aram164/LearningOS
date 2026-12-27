@@ -2857,3 +2857,30 @@ def test_preserve_qualifiers_when_trimming_question_frames():
     assert search_words("Was ist die Kettenregel ohne Stetigkeit?") == "Kettenregel ohne Stetigkeit?"
     assert search_words("what is not sufficient if x ≤ 0") == "not sufficient if x ≤ 0"
     assert search_words("if and only if") == "if and only if"
+
+
+def test_private_text_discovery_without_pdf_word_and_with_scope(world):
+    from learning_os.store.materials.reading_cards import Read, ReadingStore
+
+    session = "aaaa1111-1111-4111-8111-111111111111"
+    filename = "source-demo-book/lecture-01.pdf"
+    sha, _ = _cached_pdf(world, world.parent / "materials" / filename)
+    store = ReadingStore(world)
+    with store.locked():
+        row = store.admit(session, [Read(sha, filename, 19, 19, "b" * 64)]).opened[0]
+        store.save(session, str(row["entry"]), {
+            "paraphrase": "A unique hint called bluemoonlemma for a conditional bound.",
+            "kinds": ["proof"], "pointers": [{"page": 19, "kind": "proof", "label": "tail bound"}],
+        })
+    ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
+    def lookup(**kw):
+        result = REGISTRY["material.search"].handler(ctx, {"query": "bluemoonlemma", "reply": "text", **kw})
+        return result.text_view
+
+    assert not lookup().get("leads")
+    view = lookup(session=session)
+    assert not view["rows"]
+    assert sha[:12] + ":19" in view["leads"][0]
+    assert "private card" in view["leads"][0]
+    (world.parent / "materials" / filename).write_bytes(b"replaced")
+    assert not lookup(session=session).get("leads")

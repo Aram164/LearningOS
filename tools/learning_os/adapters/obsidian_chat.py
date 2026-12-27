@@ -872,6 +872,26 @@ def look_up(
         topics_shown=topics_shown,
     )
     text, shown_topics = render_lookup(view)
+    # Only a direct request by the learner can put private cards in the current
+    # provider turn. No provider file mount, stored prompt or research permission.
+    card_request = re.fullmatch(
+        r"(?:search my reading cards for|suche in meinen lesekarten nach)\s+(.{2,180})",
+        message.strip(), re.IGNORECASE,
+    )
+    if card_request and scope is not None and not scope.ambiguities and not scope.workspace_id:
+        from learning_os.app.lock import operator_lock
+        from learning_os.derive.search.signposts import discover
+        from learning_os.derive.search.two_languages import merged
+
+        question = card_request[1]
+        with operator_lock(root, shared=True):
+            current = load_repo(root)
+            _, _, info, _ = merged(root, current, question, unit_id=scope.unit_id, module_id=scope.module_id)
+            documents = info.get("_documents")
+            card_rows = discover(current, documents, question, study=True, cards_only=True, limit=2
+                                 ) if isinstance(documents, dict) else []
+        extra = "\n".join(card_rows) or "No current matching cards in scope."
+        text += "\nUnreviewed private card hints only. Verify against the PDF.\n" + extra
     raw_lec = view.get("lecture_id")
     lec_id = raw_lec if isinstance(raw_lec, str) else None
     raw_found = view.get("found")
