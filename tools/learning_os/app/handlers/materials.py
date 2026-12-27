@@ -93,6 +93,7 @@ from learning_os.store.materials.resolution import (
 from learning_os.store.materials.retrieval_state import (
     RETRIEVAL_STATE_SCHEMA_VERSION,
     PreparedSearchContext,
+    PreparedStateError,
     PreparedStateStore,
     build_completeness,
     build_search_context_data,
@@ -1722,7 +1723,12 @@ def _study_session(ctx, req, *, required: bool):
 def _prepared_reading_index(
     ctx: OpContext, store: ReadingStore, exists: bool,
 ) -> tuple[dict[str, object] | None, set[str] | None]:
-    """Validated prepared reading index and concept ids, else ``(None, None)``."""
+    """Validated prepared reading index and concept ids, else ``(None, None)``.
+
+    Invalid/missing/fingerprint-mismatched cache sections are rebuilt from the
+    authoritative store; a failed derived-state write never discards a valid
+    rebuilt index.
+    """
     if not exists or PreparedStateStore.disabled():
         return None, None
     try:
@@ -1742,23 +1748,111 @@ def _prepared_reading_index(
                 "concepts": concept_fp,
             }
             concept_data = prepared_store.get_section("concepts", concept_expected)
+        index_rebuilt = index_data is None
         if index_data is None:
             with timed_phase("record_construction/serialization"):
-                payload = store.prepared_index_payload()
-            prepared_store.put_section("reading_index", expected, payload)
-            index_data = payload
+                index_data = store.prepared_index_payload()
+        concept_rebuilt = concept_data is None
         if concept_data is None:
             with timed_phase("repo/reading_store_load"):
                 ids = sorted(str(key) for key in ctx.repo().concepts)
             concept_data = {"ids": ids}
-            prepared_store.put_section("concepts", concept_expected, concept_data)
-        raw_ids = concept_data.get("ids")
-        known = {
-            str(item) for item in raw_ids if isinstance(item, str)
-        } if isinstance(raw_ids, list) else set()
-        return index_data, known
+        if index_rebuilt:
+            try:
+                prepared_store.put_section("reading_index", expected, index_data)
+            except (PreparedStateError, OSError, ValueError):
+                pass
+        if concept_rebuilt:
+            try:
+                prepared_store.put_section("concepts", concept_expected, concept_data)
+            except (PreparedStateError, OSError, ValueError):
+                pass
+        raw_ids = concept_data.get("ids") if isinstance(concept_data, dict) else None
+        if not isinstance(raw_ids, list) or any(not isinstance(item, str) for item in raw_ids):
+            return index_data, None
+        return index_data, set(raw_ids)
     except Exception:
         return None, None
+
+
+def _refresh_prepared_reading_index(ctx: OpContext, store: ReadingStore) -> None:
+    """Rebuild the derived reading index after a cache-induced mismatch."""
+    if PreparedStateStore.disabled():
+        return
+    try:
+        with timed_phase("prepared_state_load"):
+            prepared_store, _diagnostic = open_prepared_store(ctx.root)
+            if prepared_store is None:
+                return
+            reading_fp = reading_store_fingerprint(store.root)
+            expected: dict[str, object] = {
+                "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+                "reading_store": reading_fp,
+            }
+            with timed_phase("record_construction/serialization"):
+                payload = store.prepared_index_payload()
+            prepared_store.put_section("reading_index", expected, payload)
+    except Exception:
+        return
+
+
+def _is_ambiguity_error(exc: ReadingStoreError) -> bool:
+    return "stored digest" in str(exc)
+
+
+def _prepared_card_settlement(
+    store: ReadingStore,
+    prepared_index: Mapping[str, object],
+    row: Mapping[str, object],
+) -> tuple[dict[str, object] | None, bool]:
+    """Return ``(settlement, consistent)`` for one prepared-index card row."""
+    refs = prepared_index.get("settlements")
+    ref = (
+        refs.get(f"{row.get('card')}#{int(cast(int, row.get('version') or 0))}")
+        if isinstance(refs, Mapping) else None
+    )
+    if not isinstance(ref, str):
+        return None, True
+    entry_row, settled = store.entry(ref)
+    if entry_row is None or not settled:
+        return None, False
+    settlement = entry_row.get("settlement")
+    if not isinstance(settlement, dict):
+        return None, False
+    card_ref = settlement.get("card") or {}
+    if (
+        not isinstance(card_ref, dict)
+        or card_ref.get("card") != row.get("card")
+        or card_ref.get("version") != row.get("version")
+    ):
+        return None, False
+    return settlement, True
+
+
+def _authoritative_card_resolution(
+    store: ReadingStore,
+    card_name: str,
+    *,
+    version: int | None,
+    digest: str | None,
+    exact: bool,
+) -> tuple[dict[str, object], bytes] | None:
+    """Targeted authoritative resolution used to verify prepared-index misses."""
+    if exact:
+        return store.card_version_stored(
+            card_name, version=version, digest=digest)
+    row = store.card(card_name)
+    if row is None:
+        return None
+    stored = store.card_version_stored(
+        card_name,
+        version=int(cast(int, row["version"])),
+        digest=str(row["recorded_source_digest"]),
+    )
+    if stored is None or stored[0] != row:
+        raise ReadingStoreError(
+            "the reading store changed under the read")
+    return stored
 
 
 def _span_runs(pages) -> list[tuple[int, int]]:
@@ -2152,30 +2246,54 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
                     ctx, store, exists)
             if prepared_index is not None:
                 used_prepared = True
-                if exists and exact:
-                    resolved = store.resolve_card_from_prepared(
-                        prepared_index, card_name,
-                        version=cast("int | None", version), digest=digest)
-                elif exists:
-                    resolved = store.resolve_card_from_prepared_newest(
-                        prepared_index, card_name)
-                else:
-                    resolved = None
-                if resolved is not None:
+                stale_prepared = False
+                resolved: tuple[dict[str, object], bytes] | None = None
+                prepared_failed = False
+                try:
+                    if exists and exact:
+                        resolved = store.resolve_card_from_prepared(
+                            prepared_index, card_name,
+                            version=cast("int | None", version), digest=digest)
+                    elif exists:
+                        resolved = store.resolve_card_from_prepared_newest(
+                            prepared_index, card_name)
+                except ReadingStoreError as exc:
+                    if _is_ambiguity_error(exc):
+                        raise
+                    prepared_failed = True
+                    stale_prepared = True
+                if prepared_failed:
+                    prepared_index = None
+                    if exists:
+                        resolved = _authoritative_card_resolution(
+                            store, card_name, version=cast("int | None", version),
+                            digest=digest, exact=exact)
+                        if resolved is not None:
+                            row, raw = resolved
+                            settlement = store.settlement(
+                                str(row["card"]), int(cast(int, row["version"])))
+                elif resolved is not None:
                     row, raw = resolved
-                    refs = prepared_index.get("settlements")
-                    ref = (
-                        refs.get(f"{row['card']}#{int(cast(int, row['version']))}")
-                        if isinstance(refs, Mapping) else None
-                    )
-                    if isinstance(ref, str):
-                        entry_row, settled = store.entry(ref)
-                        if entry_row is not None and settled:
-                            settlement = cast(
-                                "dict[str, object] | None",
-                                entry_row.get("settlement"),
-                            )
-                else:
+                    settlement, consistent = _prepared_card_settlement(
+                        store, prepared_index, row)
+                    if not consistent:
+                        stale_prepared = True
+                        settlement = store.settlement(
+                            str(row["card"]), int(cast(int, row["version"])))
+                elif exists:
+                    # A prepared miss is verified by a targeted authoritative
+                    # lookup; only a match invalidates/rebuilds the cache.
+                    resolved = _authoritative_card_resolution(
+                        store, card_name, version=cast("int | None", version),
+                        digest=digest, exact=exact)
+                    if resolved is not None:
+                        row, raw = resolved
+                        stale_prepared = True
+                        settlement = store.settlement(
+                            str(row["card"]), int(cast(int, row["version"])))
+                if stale_prepared:
+                    _refresh_prepared_reading_index(ctx, store)
+                if row is None and prepared_index is not None:
                     raw_candidates = prepared_index.get("candidate_cards")
                     candidates = (
                         [str(item) for item in raw_candidates
@@ -2345,6 +2463,7 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
                 settlements = store.settlement_map() if exists else {}
             candidates: list[str] | None = None
             prepared_candidates: list[str] = []
+            batch_stale_prepared = False
             if prepared_index is not None:
                 raw_candidates = prepared_index.get("candidate_cards")
                 prepared_candidates = (
@@ -2364,17 +2483,34 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
                 raw = b""
                 try:
                     if prepared_index is not None:
-                        if exists and exact:
-                            stored = store.resolve_card_from_prepared(
-                                prepared_index, card_name,
+                        stored: tuple[dict[str, object], bytes] | None = None
+                        try:
+                            if exists and exact:
+                                stored = store.resolve_card_from_prepared(
+                                    prepared_index, card_name,
+                                    version=cast("int | None", version),
+                                    digest=digest,
+                                )
+                            elif exists:
+                                stored = store.resolve_card_from_prepared_newest(
+                                    prepared_index, card_name)
+                        except ReadingStoreError as exc:
+                            if _is_ambiguity_error(exc):
+                                raise
+                            prepared_index = None
+                            batch_stale_prepared = True
+                            if exists:
+                                stored = _authoritative_card_resolution(
+                                    store, card_name,
+                                    version=cast("int | None", version),
+                                    digest=digest, exact=exact)
+                        if prepared_index is not None and stored is None and exists:
+                            stored = _authoritative_card_resolution(
+                                store, card_name,
                                 version=cast("int | None", version),
-                                digest=digest,
-                            )
-                        elif exists:
-                            stored = store.resolve_card_from_prepared_newest(
-                                prepared_index, card_name)
-                        else:
-                            stored = None
+                                digest=digest, exact=exact)
+                            if stored is not None:
+                                batch_stale_prepared = True
                         if stored is not None:
                             row, raw = stored
                     elif exists and exact:
@@ -2429,23 +2565,21 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
                     )
                 settlement: dict[str, object] | None = None
                 if prepared_index is not None:
-                    refs = prepared_index.get("settlements")
-                    ref = (
-                        refs.get(
-                            f"{row['card']}#{int(cast(int, row['version']))}")
-                        if isinstance(refs, Mapping) else None
-                    )
-                    if isinstance(ref, str):
-                        entry_row, settled = store.entry(ref)
-                        if entry_row is not None and settled:
-                            settlement = cast(
-                                "dict[str, object] | None",
-                                entry_row.get("settlement"),
-                            )
+                    settlement, consistent = _prepared_card_settlement(
+                        store, prepared_index, row)
+                    if not consistent:
+                        batch_stale_prepared = True
+                        settlement = store.settlement(
+                            str(row["card"]), int(cast(int, row["version"])))
                 elif settlements is not None:
                     settlement = settlements.get(
                         (str(row["card"]), int(cast(int, row["version"]))))
+                elif exists:
+                    settlement = store.settlement(
+                        str(row["card"]), int(cast(int, row["version"])))
                 resolved.append((index, selector, row, raw, settlement))
+            if batch_stale_prepared:
+                _refresh_prepared_reading_index(ctx, store)
     except ReadingStoreError as exc:
         raise WriteRefused(
             f"the reading store cannot be read: {exc}",

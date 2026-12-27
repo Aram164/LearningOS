@@ -270,8 +270,11 @@ def test_prepared_state_store_is_owner_only_partitioned_and_atomic(
     monkeypatch.delenv("LOS_PREPARED_STATE_ROOT", raising=False)
     monkeypatch.delenv("LOS_NO_PREPARED_STATE", raising=False)
     store = PreparedStateStore(core)
-    store.put_section("reading_index", {"reading": "abc"}, {"cards": []})
-    assert store.get_section("reading_index", {"reading": "abc"}) == {"cards": []}
+    reading_payload = {
+        "schema": 1, "cards": [], "candidate_cards": [], "settlements": {},
+    }
+    store.put_section("reading_index", {"reading": "abc"}, reading_payload)
+    assert store.get_section("reading_index", {"reading": "abc"}) == reading_payload
     assert store.get_section("reading_index", {"reading": "changed"}) is None
     assert oct(store.partition.stat().st_mode & 0o777) == "0o700"
     assert oct(store.state_path.stat().st_mode & 0o777) == "0o600"

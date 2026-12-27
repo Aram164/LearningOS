@@ -575,7 +575,7 @@ class ReadingStore:
         """
         entries: list[dict[str, object]] = []
         newest: dict[tuple[str, str], tuple[int, str]] = {}
-        for digest, row, _raw in self.all_card_version_entries():
+        for digest, row, raw in self.all_card_version_entries():
             rng = cast("dict[str, object]", row["inspected_range"])
             start, end = int(cast(int, rng["start"])), int(cast(int, rng["end"]))
             card = str(row["card"])
@@ -590,6 +590,7 @@ class ReadingStore:
                 "range_dir": range_dir,
                 "material": str(row.get("material") or ""),
                 "file": f"cards/{digest}/{range_dir}/v{version}.json",
+                "record_sha256": hashlib.sha256(raw).hexdigest(),
             })
             key = (digest, range_dir)
             previous = newest.get(key)
@@ -607,9 +608,12 @@ class ReadingStore:
             if (isinstance(card_ref, dict) and isinstance(card_ref.get("card"), str)
                     and isinstance(card_ref.get("version"), int)
                     and not isinstance(card_ref.get("version"), bool)):
-                settlements[
-                    f"{card_ref['card']}#{card_ref['version']}"
-                ] = str(entry["entry"])
+                # Canonical settlement_map uses setdefault; prepared data must
+                # carry the identical authoritative association.
+                settlements.setdefault(
+                    f"{card_ref['card']}#{card_ref['version']}",
+                    str(entry["entry"]),
+                )
         return {
             "schema": 1,
             "cards": entries,
@@ -630,20 +634,35 @@ class ReadingStore:
                 raise ReadingStoreError("prepared reading index has a malformed card row")
             row = cast("dict[str, object]", raw)
             try:
-                digest = str(row["digest"])
-                start = int(cast(int, row["start"]))
-                end = int(cast(int, row["end"]))
-                version = int(cast(int, row["version"]))
-                card = str(row["card"])
+                digest = row["digest"]
+                start = row["start"]
+                end = row["end"]
+                version = row["version"]
+                card = row["card"]
+                record_sha = row.get("record_sha256")
             except (KeyError, TypeError, ValueError) as exc:
                 raise ReadingStoreError(
                     "prepared reading index has a malformed card row") from exc
-            if DIGEST_RE.fullmatch(digest) is None:
+            if (not isinstance(digest, str) or DIGEST_RE.fullmatch(digest) is None):
                 raise ReadingStoreError("prepared reading index has an invalid digest")
+            if (not isinstance(start, int) or isinstance(start, bool)
+                    or not isinstance(end, int) or isinstance(end, bool)
+                    or start < 1 or end < start):
+                raise ReadingStoreError("prepared reading index has an invalid range")
+            if (not isinstance(version, int) or isinstance(version, bool)
+                    or version < 1):
+                raise ReadingStoreError("prepared reading index has an invalid version")
+            if not isinstance(card, str) or CARD_RE.fullmatch(card) is None:
+                raise ReadingStoreError("prepared reading index has an invalid card handle")
+            if (not isinstance(record_sha, str)
+                    or DIGEST_RE.fullmatch(record_sha) is None):
+                raise ReadingStoreError(
+                    "prepared reading index has an invalid record digest")
             entries.append({
                 "card": card, "version": version, "digest": digest,
                 "start": start, "end": end,
                 "range_dir": f"p{start}-{end}",
+                "record_sha256": record_sha,
             })
         return entries
 
@@ -655,7 +674,24 @@ class ReadingStore:
         version = int(cast(int, entry["version"]))
         path = self.root / "cards" / digest / range_dir / f"v{version}.json"
         raw = self._stored_bytes(path)
-        return self._parse_stored(path, raw), raw
+        expected_sha = entry.get("record_sha256")
+        if (not isinstance(expected_sha, str)
+                or DIGEST_RE.fullmatch(expected_sha) is None
+                or hashlib.sha256(raw).hexdigest() != expected_sha):
+            raise ReadingStoreError(
+                "prepared reading index record digest does not match stored bytes")
+        row = self._parse_stored(path, raw)
+        rng = row.get("inspected_range")
+        if (
+            str(row.get("card")) != str(entry["card"])
+            or row.get("version") != version
+            or not isinstance(rng, Mapping)
+            or rng.get("start") != entry["start"]
+            or rng.get("end") != entry["end"]
+        ):
+            raise ReadingStoreError(
+                "prepared reading index entry does not match the stored record")
+        return row, raw
 
     def resolve_card_from_prepared_newest(
         self,

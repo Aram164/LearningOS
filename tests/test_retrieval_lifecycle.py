@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -25,11 +26,14 @@ from learning_os.store.materials import (
 )
 from learning_os.store.materials.reading_cards import Read, ReadingStore, store_root
 from learning_os.store.materials.retrieval_state import (
+    RETRIEVAL_STATE_SCHEMA_VERSION,
     RUNTIME_ARCHITECTURE,
+    PreparedStateStore,
     build_completeness,
     lifecycle_timer,
     lookup_prepared_search_context,
     prepare_private_records,
+    reading_store_fingerprint,
 )
 from learning_os.store.materials.semantic_runtime import clear_embedding_cache
 
@@ -445,3 +449,245 @@ def test_prepared_completeness_builder_shared_vocabulary() -> None:
     )
     assert result["scope"] == "bounded-window"
     assert result["continuation"]["next_offset"] == 10
+
+
+# ----------------------------------------------------------- C03 corrections
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_reading_index_corrupt_payload_never_causes_false_absence(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handles = _save_cards(world)
+    card_a = handles[0]
+    authoritative = _card_read(world, card_a)
+    state_file = next(
+        (store_root(world) / "derived" / "prepared").rglob("state.json")
+    )
+    original = json.loads(state_file.read_text(encoding="utf-8"))
+
+    def write_state(mutator) -> None:
+        payload = json.loads(json.dumps(original))
+        mutator(payload)
+        state_file.write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(state_file, 0o600)
+
+    # Replacing the prepared card list with [] (valid JSON) must not cause a
+    # false absence: the integrity binding rejects it and the handler rebuilds.
+    write_state(
+        lambda p: p["sections"]["reading_index"]["data"].__setitem__("cards", [])
+    )
+    assert ReadingStore(world).card(card_a) is not None
+    monkeypatch.setattr("learning_os.store.loading.load_repo",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
+    assert _card_read(world, card_a) == authoritative
+    monkeypatch.undo()
+
+    # Missing/non-list concept ids are rebuilt, never treated as empty knowledge.
+    write_state(
+        lambda p: p["sections"]["concepts"]["data"].__setitem__("ids", "bad")
+    )
+    assert _card_read(world, card_a) == authoritative
+
+    # Wrong envelope schema version / digest / unexpected keys are cache misses.
+    for mutation in (
+        lambda p: p["sections"]["reading_index"].__setitem__("schema_version", 99),
+        lambda p: p["sections"]["reading_index"].__setitem__("data_digest", "0" * 64),
+        lambda p: p["sections"]["reading_index"].__setitem__("extra", 1),
+        lambda p: p["sections"]["reading_index"]["data"].__setitem__("schema", 2),
+    ):
+        write_state(mutation)
+        assert _card_read(world, card_a) == authoritative
+
+    # A *validly enveloped* but stale/empty prepared payload (e.g. crafted via
+    # the store API) still cannot create a false absence: the prepared miss is
+    # checked against the authoritative store and the index is refreshed.
+    store = ReadingStore(world)
+    prepared_store = PreparedStateStore(world)
+    fp = {
+        "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
+        "reading_store": reading_store_fingerprint(store.root),
+    }
+    empty_payload = {
+        "schema": 1, "cards": [], "candidate_cards": [], "settlements": {},
+    }
+    prepared_store.put_section("reading_index", fp, empty_payload)
+    assert _card_read(world, card_a) == authoritative
+    # After the authoritative fallback the index was refreshed with the card.
+    refreshed = prepared_store.get_section("reading_index", fp)
+    assert refreshed is not None and refreshed["cards"]
+
+    # Wrong record digest binding inside a valid entry triggers authoritative
+    # fallback, not a wrong or missing card.
+    payload = store.prepared_index_payload()
+    payload["cards"][0]["record_sha256"] = "f" * 64
+    try:
+        prepared_store.put_section("reading_index", fp, payload)
+        # Handler rejects the mismatch and resolves authoritatively.
+        assert _card_read(world, card_a) == authoritative
+    except Exception:
+        raise
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_batch_read_corruption_and_ambiguity_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _save_cards(world)
+    cards = store_root(world) / "cards"
+    all_handles = sorted({
+        f"card-{path.parent.parent.name[:16]}-{path.parent.name}"
+        for path in cards.rglob("v*.json") if path.parent.name.startswith("p")
+    })
+    first_batch = _cards_read(world, all_handles)
+    state_file = next(
+        (store_root(world) / "derived" / "prepared").rglob("state.json")
+    )
+    payload = json.loads(state_file.read_text(encoding="utf-8"))
+    payload["sections"]["reading_index"]["data"]["cards"] = []
+    state_file.write_text(json.dumps(payload), encoding="utf-8")
+    os.chmod(state_file, 0o600)
+    assert _cards_read(world, all_handles) == first_batch
+    monkeypatch.undo()
+    assert _cards_read(world, all_handles) == first_batch
+
+
+def test_prepare_private_records_never_persists_private_prose(tmp_path: Path) -> None:
+    root = tmp_path / "LearningOS" / "repository"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "system" / "schema",
+                    root / "system" / "schema")
+    (root / "knowledge" / "notes").mkdir(parents=True)
+    (root / "knowledge" / "concepts.yaml").write_text("concepts: []\n", encoding="utf-8")
+    (root / "sources").mkdir()
+    (root / "sources" / "sources.yaml").write_text("sources: []\n", encoding="utf-8")
+    note_marker = "NOTE_PROSE_MARKER_9b8a7c"
+    (root / "knowledge" / "notes" / "note-demo.md").write_text(
+        f"---\nid: note-demo\ntitle: Demo\n---\n\n# Demo\n\n{note_marker}\n",
+        encoding="utf-8")
+    (root.parent / "reading-memory").mkdir(mode=0o700)
+    handles = _save_cards(root)
+    card_a = handles[0]
+    store = ReadingStore(root)
+    # Add an enhanced claim-bearing card version with distinct prose markers.
+    entry_b = handles[1]
+    session_b = handles[2]
+    markers = [
+        "PRIVATE_PARAPHRASE_MARKER_1a2b3c",
+        "PRIVATE_POINTER_MARKER_4d5e6f",
+        "PRIVATE_WHEN_USEFUL_MARKER_7a8b9c",
+        "PRIVATE_CLAIM_CONCLUSION_MARKER_0d1e2f",
+    ]
+    revised = store.save(session_b, entry_b, {
+        "paraphrase": f"{markers[0]} a card paraphrase with enough characters.",
+        "kinds": ["statement"],
+        "pointers": [{"page": 3, "kind": "statement", "label": markers[1]}],
+        "concepts": [],
+        "when_useful": markers[2],
+        "claims": [{
+            "claim_id": "claim-secret", "note_id": "note-demo",
+            "logical_direction": "a implies b", "conclusion": markers[3],
+            "equation_sketch": "a = b", "objects": ["x"],
+            "assumptions": ["y"], "quantifiers": "all",
+        }],
+    }, now=dt.datetime(2026, 11, 13, 10, 0, tzinfo=dt.UTC))
+    assert revised.outcome == "saved"
+    embedder = _counting_embedder()
+    outcome = prepare_private_records(root, embedder)
+    assert outcome.total_items > 0
+    # Every vector reference is an actual 64-hex content-addressed key.
+    for keys in outcome.vectors_by_record.values():
+        for key in keys:
+            assert len(key) == 64 and all(ch in "0123456789abcdef" for ch in key)
+    derived = root.parent / "reading-memory" / "derived"
+    files = [path for path in derived.rglob("*") if path.is_file()]
+    assert files
+    for path in files:
+        data = path.read_bytes()
+        for marker in [*markers, note_marker, "Restates the result"]:
+            assert marker.encode() not in data, (path, marker)
+            assert marker.encode() not in path.name.encode()
+        assert path.stat().st_mode & 0o077 == 0
+    records_section = PreparedStateStore(root).get_section(
+        "records", outcome.section_fingerprint)
+    assert records_section is not None
+    assert "record_membership" in records_section
+    assert "sections" not in json.dumps(records_section)
+    # Canonical private records themselves are untouched.
+    assert store.card(card_a) is not None
+
+
+def test_prepared_state_store_bounds_short_writes_and_partial_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import learning_os.store.materials.retrieval_state as rs
+
+    core = tmp_path / "LearningOS" / "repository"
+    core.mkdir(parents=True)
+    (core / "knowledge").mkdir()
+    (core / "knowledge" / "concepts.yaml").write_text("concepts: []\n", encoding="utf-8")
+    (tmp_path / "LearningOS" / "reading-memory").mkdir(mode=0o700)
+    monkeypatch.delenv("LOS_PREPARED_STATE_ROOT", raising=False)
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE", raising=False)
+    store = rs.PreparedStateStore(core)
+    concepts = {"ids": ["concept-demo"]}
+    store.put_section("concepts", "fp", concepts)
+    # Short-write loop writes the complete file even if os.write returns 1 byte.
+    real_write = os.write
+    calls = {"count": 0}
+
+    def one_byte_write(fd, data):
+        calls["count"] += 1
+        chunk = bytes(data)[:1]
+        return real_write(fd, chunk)
+
+    monkeypatch.setattr(rs.os, "write", one_byte_write)
+    store.put_section("concepts", "fp", concepts)
+    assert calls["count"] > 1
+    assert store.get_section("concepts", "fp") == concepts
+    monkeypatch.setattr(rs.os, "write", real_write)
+    # Partial/stale temp files are ignored and cleaned on the next write.
+    stale_temp = store.partition / f".state.{os.getpid()}.123.tmp"
+    stale_temp.write_text("{partial", encoding="utf-8")
+    store.put_section("concepts", "fp", concepts)
+    assert not stale_temp.exists()
+    assert store.get_section("concepts", "fp") == concepts
+    # Oversized state is refused on write and ignored on load.
+    monkeypatch.setattr(rs, "MAX_PREPARED_STATE_BYTES", 1024)
+    huge = {"ids": ["concept-" + "x" * 2000]}
+    with pytest.raises(rs.PreparedStateError):
+        store.put_section("concepts", "fp", huge)
+    store.state_path.write_bytes(b"{" + b" " * 4096 + b"}")
+    os.chmod(store.state_path, 0o600)
+    assert store.load() is None
+    monkeypatch.setattr(rs, "MAX_PREPARED_STATE_BYTES", 8 * 1024 * 1024)
+    # Prose-bearing or malformed record payloads violate the contract.
+    prose_payload = {
+        "schema_version": 2,
+        "record_membership": {
+            "card:x": {
+                "record_kind": "card", "record_id": "x", "version": 1,
+                "content_digest": "a" * 64, "section_ids": ["paraphrase"],
+                "fields": [], "material": None, "page": None,
+                "source_digest": None, "text": "PRIVATE PROSE",
+            }
+        },
+        "vector_keys": {}, "reused_records": [],
+    }
+    with pytest.raises(rs.PreparedStateError):
+        store.put_section("records", "fp", prose_payload)
+    with pytest.raises(rs.PreparedStateError):
+        store.put_section("records", "fp", {
+            "schema_version": 2,
+            "record_membership": {},
+            "vector_keys": {"card:x": ["not-a-key"]},
+            "reused_records": [],
+        })
+    # Lock/state symlink or wrong mode is refused (never served).
+    os.chmod(store.lock_path, 0o644)
+    with pytest.raises(rs.PreparedStatePermissionError):
+        with store.lock():
+            pass
+    os.chmod(store.lock_path, 0o600)
+    os.chmod(store.state_path, 0o644)
+    assert store.load() is None
+    os.chmod(store.state_path, 0o600)

@@ -26,8 +26,10 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import stat
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -42,9 +44,13 @@ from learning_os.store.fingerprint import (
     canonical_fingerprint,
     data_roots_fingerprint,
 )
-from learning_os.store.fs import iter_non_symlink_files
+from learning_os.store.fs import iter_non_symlink_files, sync_directory
 from learning_os.store.materials import semantic_model as semantic_model
-from learning_os.store.materials.embedding_cache import default_identity
+from learning_os.store.materials.embedding_cache import (
+    MAX_CHARS,
+    default_identity,
+    embedding_key,
+)
 from learning_os.store.materials.record_sections import (
     RECORD_REPRESENTATION_VERSION,
     RecordDocument,
@@ -60,6 +66,15 @@ from learning_os.store.materials.retrieval_contract import (
 from learning_os.store.private_journal import canonical_json_bytes
 
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
+SECTION_SCHEMA_VERSION = 2
+MAX_PREPARED_STATE_BYTES = 8 * 1024 * 1024
+MAX_PREPARED_SECTIONS = 64
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_CARD_HANDLE_RE = re.compile(r"^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*$")
+_ENTRY_RE = re.compile(r"^rd-[0-9a-f]{16}$")
+_SETTLEMENT_KEY_RE = re.compile(
+    r"^card-[0-9a-f]{16}-p[1-9][0-9]*-[1-9][0-9]*#[1-9][0-9]*$"
+)
 
 #: I-3 profile-first runtime decision: Option A (in-process request path with
 #: content-addressed vector cache + owner-only prepared state + lazy E5
@@ -452,6 +467,207 @@ def _ensure_owner_dir(path: Path, label: str) -> None:
         )
 
 
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_hex64(value: object) -> bool:
+    return isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None
+
+
+def _valid_concepts_payload(data: Mapping[str, object]) -> bool:
+    if set(data) != {"ids"}:
+        return False
+    ids = data.get("ids")
+    if not isinstance(ids, list) or any(not isinstance(item, str) for item in ids):
+        return False
+    if ids != sorted(set(ids)):
+        return False
+    return True
+
+
+def _valid_search_context_payload(data: Mapping[str, object]) -> bool:
+    return PreparedSearchContext.from_dict(data) is not None
+
+
+def _valid_reading_index_payload(data: Mapping[str, object]) -> bool:
+    if data.get("schema") != 1:
+        return False
+    if set(data) != {"schema", "cards", "candidate_cards", "settlements"}:
+        return False
+    cards = data.get("cards")
+    if not isinstance(cards, list) or len(cards) > 200_000:
+        return False
+    seen: set[tuple[str, str, int]] = set()
+    newest: dict[tuple[str, str], tuple[int, str]] = {}
+    previous_key: tuple[str, str, int] | None = None
+    for raw in cards:
+        if not isinstance(raw, Mapping):
+            return False
+        if set(raw) != {
+            "card", "version", "digest", "start", "end", "range_dir",
+            "material", "file", "record_sha256",
+        }:
+            return False
+        card = raw.get("card")
+        version = raw.get("version")
+        digest = raw.get("digest")
+        start = raw.get("start")
+        end = raw.get("end")
+        range_dir = raw.get("range_dir")
+        material = raw.get("material")
+        file_name = raw.get("file")
+        record_sha = raw.get("record_sha256")
+        if not isinstance(card, str) or _CARD_HANDLE_RE.fullmatch(card) is None:
+            return False
+        if not _is_int(version) or cast(int, version) < 1:
+            return False
+        if not _is_hex64(digest):
+            return False
+        if not _is_int(start) or not _is_int(end):
+            return False
+        start_i, end_i, version_i = cast(int, start), cast(int, end), cast(int, version)
+        if start_i < 1 or end_i < start_i:
+            return False
+        if not isinstance(material, str) or not isinstance(range_dir, str):
+            return False
+        if range_dir != f"p{start_i}-{end_i}":
+            return False
+        if not _is_hex64(record_sha):
+            return False
+        if card != f"card-{cast(str, digest)[:16]}-p{start_i}-{end_i}":
+            return False
+        expected_file = f"cards/{digest}/{range_dir}/v{version_i}.json"
+        if file_name != expected_file:
+            return False
+        key = (cast(str, digest), range_dir, version_i)
+        if key in seen:
+            return False
+        seen.add(key)
+        if previous_key is not None and key < previous_key:
+            return False
+        previous_key = key
+        newest_key = (cast(str, digest), range_dir)
+        previous = newest.get(newest_key)
+        if previous is None or version_i > previous[0]:
+            newest[newest_key] = (version_i, card)
+    raw_candidates = data.get("candidate_cards")
+    if not isinstance(raw_candidates, list) or any(
+        not isinstance(item, str) for item in raw_candidates
+    ):
+        return False
+    expected_candidates = sorted({card for _version, card in newest.values()})
+    if raw_candidates != expected_candidates:
+        return False
+    settlements = data.get("settlements")
+    if not isinstance(settlements, Mapping):
+        return False
+    for key, value in settlements.items():
+        if not isinstance(key, str) or _SETTLEMENT_KEY_RE.fullmatch(key) is None:
+            return False
+        if not isinstance(value, str) or _ENTRY_RE.fullmatch(value) is None:
+            return False
+    return True
+
+
+def _valid_records_payload(data: Mapping[str, object]) -> bool:
+    """Prose-free private record preparation metadata (no section text)."""
+    allowed = {"schema_version", "record_membership", "vector_keys", "reused_records"}
+    if set(data) != allowed:
+        return False
+    if data.get("schema_version") != 2:
+        return False
+    membership = data.get("record_membership")
+    if not isinstance(membership, Mapping) or len(membership) > 200_000:
+        return False
+    required_keys = {
+        "record_kind", "record_id", "version", "content_digest", "section_ids",
+        "fields", "material", "page", "source_digest",
+    }
+    for key, row in membership.items():
+        if not isinstance(key, str) or not isinstance(row, Mapping):
+            return False
+        if set(row) != required_keys:
+            return False
+        if row.get("record_kind") not in ("card", "note"):
+            return False
+        if not isinstance(row.get("record_id"), str) or not row["record_id"]:
+            return False
+        if row.get("version") is not None and not _is_int(row.get("version")):
+            return False
+        if not _is_hex64(row.get("content_digest")):
+            return False
+        section_ids = row.get("section_ids")
+        if not isinstance(section_ids, list) or any(
+            not isinstance(item, str) for item in section_ids
+        ):
+            return False
+        fields = row.get("fields")
+        if not isinstance(fields, list) or any(
+            not isinstance(item, str) for item in fields
+        ):
+            return False
+        if row.get("material") is not None and not isinstance(row.get("material"), str):
+            return False
+        if row.get("page") is not None and not _is_int(row.get("page")):
+            return False
+        if row.get("source_digest") is not None and not _is_hex64(row.get("source_digest")):
+            return False
+    vectors = data.get("vector_keys")
+    if not isinstance(vectors, Mapping) or len(vectors) > 200_000:
+        return False
+    for key, keys in vectors.items():
+        if not isinstance(key, str) or not isinstance(keys, list):
+            return False
+        if any(not _is_hex64(item) for item in keys):
+            return False
+    reused = data.get("reused_records")
+    if not isinstance(reused, list) or any(
+        not isinstance(item, str) for item in reused
+    ):
+        return False
+    return True
+
+
+_SECTION_VALIDATORS: Mapping[str, Callable[[Mapping[str, object]], bool]] = {
+    "search_context": _valid_search_context_payload,
+    "reading_index": _valid_reading_index_payload,
+    "records": _valid_records_payload,
+    "concepts": _valid_concepts_payload,
+}
+
+
+def _section_digest(
+    name: str,
+    fingerprint: Mapping[str, object],
+    data: Mapping[str, object],
+) -> str:
+    return hashlib.sha256(canonical_json_bytes({
+        "name": name,
+        "fingerprint": dict(fingerprint),
+        "data": dict(data),
+    })).hexdigest()
+
+
+def _valid_section_envelope(
+    name: object, section: object,
+) -> bool:
+    if not isinstance(name, str) or not isinstance(section, Mapping):
+        return False
+    if set(section) != {"schema_version", "fingerprint", "data_digest", "data"}:
+        return False
+    if section.get("schema_version") != SECTION_SCHEMA_VERSION:
+        return False
+    fingerprint = section.get("fingerprint")
+    data = section.get("data")
+    digest = section.get("data_digest")
+    if not isinstance(fingerprint, Mapping) or not isinstance(data, Mapping):
+        return False
+    if not isinstance(digest, str) or not _is_hex64(digest):
+        return False
+    return _section_digest(name, fingerprint, data) == digest
+
+
 class PreparedStateStore:
     """Owner-only partitioned atomic prepared-state store."""
 
@@ -527,6 +743,8 @@ class PreparedStateStore:
             status = os.lstat(self.lock_path)
             if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
                 raise PreparedStatePermissionError("prepared state lock is not a regular file")
+            if status.st_uid != os.getuid() or status.st_nlink != 1:
+                raise PreparedStatePermissionError("prepared state lock is not owned solely by this user")
             if stat.S_IMODE(status.st_mode) & 0o077:
                 raise PreparedStatePermissionError("prepared state lock is not owner-only")
             fcntl.flock(descriptor, fcntl.LOCK_EX)
@@ -540,7 +758,7 @@ class PreparedStateStore:
             os.close(descriptor)
 
     def load(self) -> dict[str, object] | None:
-        """Read validated state; any corrupt/invalid file is a cache miss."""
+        """Read bounded validated state; any corrupt/invalid file is a cache miss."""
         if self.disabled():
             return None
         try:
@@ -549,20 +767,42 @@ class PreparedStateStore:
             return None
         try:
             status = os.lstat(self.state_path)
-        except FileNotFoundError:
-            return None
-        except OSError:
+        except (FileNotFoundError, OSError):
             return None
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
             return None
+        if status.st_uid != os.getuid() or status.st_nlink != 1:
+            return None
         if stat.S_IMODE(status.st_mode) & 0o077:
             return None
+        if status.st_size > MAX_PREPARED_STATE_BYTES:
+            return None
         try:
-            raw = self.state_path.read_text(encoding="utf-8")
-            parsed = json.loads(raw)
-        except (OSError, UnicodeError, ValueError):
+            descriptor = os.open(self.state_path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return None
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            while True:
+                chunk = os.read(descriptor, min(65536, MAX_PREPARED_STATE_BYTES + 1 - total))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_PREPARED_STATE_BYTES:
+                    return None
+                chunks.append(chunk)
+        except OSError:
+            return None
+        finally:
+            os.close(descriptor)
+        try:
+            parsed = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeError, ValueError):
             return None
         if not isinstance(parsed, dict):
+            return None
+        if set(parsed) != {"schema_version", "profile", "store_root", "sections"}:
             return None
         if parsed.get("schema_version") != RETRIEVAL_STATE_SCHEMA_VERSION:
             return None
@@ -571,8 +811,11 @@ class PreparedStateStore:
         if parsed.get("store_root") != str(self.store_root):
             return None
         sections = parsed.get("sections")
-        if not isinstance(sections, dict):
+        if not isinstance(sections, dict) or len(sections) > MAX_PREPARED_SECTIONS:
             return None
+        for name, section in sections.items():
+            if not _valid_section_envelope(name, section):
+                return None
         return parsed
 
     def save(self, state: Mapping[str, object]) -> None:
@@ -583,6 +826,8 @@ class PreparedStateStore:
         sections = dict(cast("Mapping[str, object]", raw_sections)) if isinstance(
             raw_sections, Mapping
         ) else {}
+        if len(sections) > MAX_PREPARED_SECTIONS:
+            raise PreparedStateError("prepared state has too many sections")
         payload: dict[str, object] = {
             "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
             "profile": self.profile,
@@ -590,6 +835,11 @@ class PreparedStateStore:
             "sections": sections,
         }
         data = canonical_json_bytes(payload)
+        if len(data) > MAX_PREPARED_STATE_BYTES:
+            raise PreparedStateError(
+                f"prepared state is {len(data)} bytes (maximum is "
+                f"{MAX_PREPARED_STATE_BYTES})"
+            )
         if self._locked:
             self._write_locked(data)
             return
@@ -597,9 +847,14 @@ class PreparedStateStore:
             self._write_locked(data)
 
     def _write_locked(self, data: bytes) -> None:
+        if len(data) > MAX_PREPARED_STATE_BYTES:
+            raise PreparedStateError(
+                f"prepared state is {len(data)} bytes (maximum is "
+                f"{MAX_PREPARED_STATE_BYTES})"
+            )
+        temp_name = f".state.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            safe_temp = guard_tool_output_path(
-                self.partition / f".state.{os.getpid()}.tmp")
+            safe_temp = guard_tool_output_path(self.partition / temp_name)
             safe_state = guard_tool_output_path(self.state_path)
         except WriteScopeError as exc:
             raise PreparedStatePermissionError(
@@ -607,15 +862,31 @@ class PreparedStateStore:
             ) from exc
         with contextlib.suppress(FileNotFoundError):
             safe_temp.unlink()
+        # Remove orphaned temp files from an interrupted earlier writer.
+        for stale in self.partition.glob(".state.*.tmp"):
+            if stale != safe_temp:
+                with contextlib.suppress(OSError):
+                    stale.unlink()
         try:
-            descriptor = os.open(
-                safe_temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             try:
-                os.write(descriptor, data)
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-            os.replace(safe_temp, safe_state)
+                descriptor = os.open(
+                    safe_temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                try:
+                    view = memoryview(data)
+                    while view:
+                        written = os.write(descriptor, view)
+                        if written <= 0:
+                            raise OSError("short write to prepared state temp file")
+                        view = view[written:]
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+                os.replace(safe_temp, safe_state)
+                sync_directory(self.partition)
+            except OSError as exc:
+                raise PreparedStateError(
+                    f"prepared state cannot be written: {exc}"
+                ) from exc
         finally:
             with contextlib.suppress(FileNotFoundError):
                 safe_temp.unlink()
@@ -640,7 +911,12 @@ class PreparedStateStore:
         if section.get("fingerprint") != dict(expected):
             return None
         data = section.get("data")
-        return cast("dict[str, object]", data) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        validator = _SECTION_VALIDATORS.get(name)
+        if validator is None or not validator(data):
+            return None
+        return cast("dict[str, object]", data)
 
     def put_section(
         self,
@@ -655,6 +931,20 @@ class PreparedStateStore:
             if isinstance(fingerprint, Mapping)
             else {"digest": fingerprint}
         )
+        if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
+            raise PreparedStateError(f"unknown prepared-state section: {name!r}")
+        payload = dict(data)
+        validator = _SECTION_VALIDATORS[name]
+        if not validator(payload):
+            raise PreparedStateError(
+                f"prepared-state section {name!r} violates its payload contract"
+            )
+        envelope = {
+            "schema_version": SECTION_SCHEMA_VERSION,
+            "fingerprint": dict(expected),
+            "data_digest": _section_digest(name, expected, payload),
+            "data": payload,
+        }
         with self.lock():
             state = self.load() or {
                 "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
@@ -666,10 +956,7 @@ class PreparedStateStore:
             if not isinstance(sections, dict):
                 sections = {}
             sections = dict(cast("dict[str, object]", sections))
-            sections[name] = {
-                "fingerprint": dict(expected),
-                "data": dict(data),
-            }
+            sections[name] = envelope
             self.save({"sections": sections})
 
     def update_section(
@@ -683,6 +970,8 @@ class PreparedStateStore:
         """Read-modify-write one section under the partition lock."""
         if self.disabled():
             return
+        if not isinstance(name, str) or name not in _SECTION_VALIDATORS:
+            raise PreparedStateError(f"unknown prepared-state section: {name!r}")
         expected = (
             fingerprint
             if isinstance(fingerprint, Mapping)
@@ -706,13 +995,22 @@ class PreparedStateStore:
                 and current.get("fingerprint") == dict(expected)
                 and isinstance(current.get("data"), dict)
             ):
-                prior_data = cast("dict[str, object]", current["data"])
+                candidate = cast("dict[str, object]", current["data"])
+                if _SECTION_VALIDATORS[name](candidate):
+                    prior_data = candidate
             updated = updater(prior_data)
             if updated is None:
                 return
+            payload = dict(updated)
+            if not _SECTION_VALIDATORS[name](payload):
+                raise PreparedStateError(
+                    f"prepared-state section {name!r} violates its payload contract"
+                )
             sections[name] = {
+                "schema_version": SECTION_SCHEMA_VERSION,
                 "fingerprint": dict(expected),
-                "data": dict(updated),
+                "data_digest": _section_digest(name, expected, payload),
+                "data": payload,
             }
             self.save({"sections": sections})
 
@@ -1032,48 +1330,68 @@ def prepare_private_records(
         "concepts": concepts_fingerprint(root),
         "sources": sources_fingerprint(root),
     }
+    identity = default_identity()
     store, diagnostic = open_prepared_store(root, profile=profile)
     prior: dict[str, object] | None = None
     if store is not None:
         prior = store.get_section("records", section_fingerprint)
-    prior_records = prior.get("records") if isinstance(prior, dict) else None
-    prior_vectors = prior.get("vector_keys") if isinstance(prior, dict) else None
-    # Reuse unchanged serialized record documents (content-addressed).
-    reused: dict[str, RecordDocument] = {}
-    if isinstance(prior_records, Mapping):
-        for key, raw_doc in prior_records.items():
-            if not isinstance(key, str) or not isinstance(raw_doc, Mapping):
+    prior_membership = (
+        prior.get("record_membership") if isinstance(prior, dict) else None
+    )
+    # Incremental reuse is decided by the recorded content digest (the
+    # persistent embedding cache decides vector hits by content-addressed key).
+    reused: list[str] = []
+    if isinstance(prior_membership, Mapping):
+        for key, raw_row in prior_membership.items():
+            if not isinstance(key, str) or not isinstance(raw_row, Mapping):
                 continue
             current = records.get(key)
             if current is None:
                 continue
-            if raw_doc.get("content_digest") == current.content_digest:
-                try:
-                    reused[key] = RecordDocument.from_dict(raw_doc)
-                except (KeyError, TypeError, ValueError):
-                    continue
-    # Build embedding items for sections of all records (cache decides hits).
+            if raw_row.get("content_digest") == current.content_digest:
+                reused.append(key)
+    # Build bounded embedding items with explicit chunking (never silently
+    # truncate a long section): each chunk gets a stable index identity.
     items: list[EmbeddingItem] = []
     vector_keys: dict[str, tuple[str, ...]] = {}
-    mapping: list[tuple[str, list[str]]] = []
+    membership: dict[str, dict[str, object]] = {}
     for key in sorted(records):
         record = records[key]
         keys_for_record: list[str] = []
-        for index, section in enumerate(record.sections):
+        for section_index, section in enumerate(record.sections):
             field = f"record:{record.record_kind}:{section.section_id}"
-            items.append(EmbeddingItem(
-                field=field,
-                record_digest=record.content_digest,
-                chunk=str(index),
-                text=section.text[:8192],
-            ))
-            keys_for_record.append(f"{field}:{index}")
-        mapping.append((key, keys_for_record))
+            text = section.text
+            chunks = [
+                text[start:start + MAX_CHARS]
+                for start in range(0, max(1, len(text)), MAX_CHARS)
+            ] or [""]
+            for part_index, chunk_text in enumerate(chunks):
+                chunk_id = f"{section_index}:{part_index}"
+                items.append(EmbeddingItem(
+                    field=field,
+                    record_digest=record.content_digest,
+                    chunk=chunk_id,
+                    text=chunk_text,
+                ))
+                keys_for_record.append(embedding_key(
+                    identity,
+                    field=field,
+                    record_digest=record.content_digest,
+                    chunk=chunk_id,
+                    text=chunk_text,
+                ))
         vector_keys[key] = tuple(keys_for_record)
-    # Prior vector references are retained for unchanged records when the
-    # cache is disabled or unavailable; keys are recomputed from the record
-    # digest by the cache layer, so references stay deterministic.
-    _ = prior_vectors
+        membership[key] = {
+            "record_kind": record.record_kind,
+            "record_id": record.record_id,
+            "version": record.version,
+            "content_digest": record.content_digest,
+            "section_ids": [section.section_id for section in record.sections],
+            "fields": list(record.fields),
+            "material": record.material,
+            "page": record.page,
+            "source_digest": record.source_digest,
+        }
     outcome = embed_private_records(
         cast("Embedder", embedder),
         items,
@@ -1083,9 +1401,8 @@ def prepare_private_records(
     )
     if store is not None:
         payload = {
-            "records": {
-                key: record.to_dict() for key, record in sorted(records.items())
-            },
+            "schema_version": 2,
+            "record_membership": membership,
             "vector_keys": {
                 key: list(value) for key, value in sorted(vector_keys.items())
             },
