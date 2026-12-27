@@ -3004,7 +3004,7 @@ def _study_result(
         status = "not saved" if capability == "study.save" else "not applied"
         status += " (" + _study_refusal_hint(error) + ")"
     summary = f"{capability} {status}"
-    return replace(chat, study_feedback="\n".join(filter(None, (chat.study_feedback, summary)))[:1024])
+    return replace(chat, study_feedback="\n".join(filter(None, (chat.study_feedback, summary)))[-1024:])
 
 
 def _submitted_study_result(chat: ChatMap, proposal: Proposal) -> ChatMap:
@@ -3151,7 +3151,15 @@ def _finish_study_turn(
     parts = _split_study_save_proposed(proposed)
     run_id = _new_study_run_id()
     permission = study_permission_state(root)
+    previous_pending = chat.pending_proposal_id
     for part in parts:
+        if chat.pending_proposal_id != previous_pending:
+            # One confirmation slot. Never replace a challenge just printed.
+            message = ("Bitte den zweiten Teil nach der Bestätigung separat speichern."
+                       if lang == "de" else "Request the second save separately after confirmation.")
+            print(message, flush=True)
+            chat = _study_result(chat, "study.save", message)
+            break
         try:
             validated = validate_proposal(root, part, scope, request.user_message)
         except ChatRefusal as exc:

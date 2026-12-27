@@ -994,6 +994,14 @@ def projection_preflight(root: Path, scope: Scope, env: dict[str, str]) -> str:
     return "LearningOS projection preflight did not finish. Check the first read before relying on its results."
 
 
+def _advance_log(state_dir: Path, request: ChatRequest, chat: ChatMap, turn: int) -> ChatMap:
+    # A direct inbox write consumes a sequence number, but no model has yet
+    # received the outcome. Never extend the life of a confirmation code.
+    feedback = study_turn_context(state_dir, request, chat).removeprefix("Previous study result\n")
+    return replace(chat, turns=max(chat.turns, turn), study_feedback=feedback[-1024:] or None,
+                   pending_log=None, updated_at=utc_now())
+
+
 def _reconcile_pending_log(
     root: Path, state_dir: Path, request: ChatRequest, chat: ChatMap | None,
 ) -> tuple[ChatMap | None, dict[str, object] | None]:
@@ -1006,12 +1014,7 @@ def _reconcile_pending_log(
     p_text = str(pending["text"])
     matched = find_committed_receipt(root, p_req, p_key)
     if matched is not None and isinstance(matched.get("id"), str):
-        settled = replace(
-            chat,
-            turns=max(chat.turns, p_turn),
-            pending_log=None,
-            updated_at=utc_now(),
-        )
+        settled = _advance_log(state_dir, request, chat, p_turn)
         save_map(state_dir, request.key, settled)
         return settled, {"transaction_id": matched["id"], "text": p_text}
     cleared = replace(chat, pending_log=None, updated_at=utc_now())
@@ -1058,9 +1061,7 @@ def record_log_line(
     ])
     receipt = matching_receipt(root, result, request_id, key)
     if code == 0 and receipt is not None:
-        save_map(state_dir, request.key, replace(
-            current, turns=turn, pending_log=None, updated_at=utc_now(),
-        ))
+        save_map(state_dir, request.key, _advance_log(state_dir, request, current, turn))
         print(f"Logged to your inbox: {text[:80]} (receipt {receipt['transaction_id']})", flush=True)
         return 0
     error = result.get("error")

@@ -316,3 +316,12 @@ def test_question_report_prints_topics_and_numbers_never_his_words(tmp_path: Pat
     assert "concept-beta: 1 without a page, 1 whose topic was not recognised in the question" in report
     signals = chat_questions.question_signals(records)
     assert ("concept-alpha", 1, 1) in signals and ("concept-beta", 1, 1) in signals
+
+
+def test_material_question_retains_physical_page_identity() -> None:
+    from learning_os.store.chat_questions import first_page_mention
+
+    for sha in ("a" * 64, "b" * 64):
+        link = f"obsidian://learningos-material?page=45&amp;sha256={sha}"
+        assert first_page_mention(link) == f"pdf p. 45 ({sha}:45)"
+    assert first_page_mention("pdf p. 45") == "pdf p. 45"

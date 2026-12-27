@@ -719,6 +719,16 @@ def _is_private_exercise(item: Mapping[str, object]) -> bool:
     return item.get("type") == "exercise" and item.get("origin") in ("official", "other")
 
 
+def _same_rejected_claim(note: Note, item: Item) -> bool:
+    """A topic change or different PDF cannot re-authorize the same qualified claim."""
+    def clean(value: str) -> str:
+        # Keep symbol case, inequalities, signs and logical qualifiers.
+        return " ".join(value.split()).strip(" .")
+    body = clean(note.body)
+    parts = [clean(str(item[key])) for key in ("shows", "needs", "leaves_out")]
+    return all(part and part in body for part in parts)
+
+
 def _check_rejected(
     root: Path, repo: Repo, item: Item, resolved: Resolved,
     index: int, total: int, *,
@@ -746,9 +756,8 @@ def _check_rejected(
         records = rejected_records if rejected_records is not None else _rejected_explanation_records(repo)
         for note, topic, digest, stored_pages in records:
             if (
-                topic == resolved["about_id"]
-                and digest == page["sha"]
-                and wanted_pages & stored_pages
+                (topic == resolved["about_id"] and digest == page["sha"] and wanted_pages & stored_pages)
+                or _same_rejected_claim(note, item)
             ):
                 day = _receipt_day_for(root, [note.id])
                 raise _item_refusal(
@@ -1992,10 +2001,14 @@ def _takeback_targets(
     ):
         raise _refusal("ids must be a non-empty list of item IDs.", "study.take-back.bad-ids")
     targets = []
-    for raw_id in ids_value:
+    for raw_id in dict.fromkeys(value.strip() for value in ids_value):
         item_id = raw_id.strip()
         matches: list[tuple[str, object, Mapping[str, object] | None]] = []
         for receipt in reversed(receipts):
+            # A reversal is not a new grant of ownership. Resolve the last save,
+            # then apply the same intervening-edit checks used for a whole run.
+            if receipt.get("capability") != "study.save":
+                continue
             for item in _receipt_run_items(receipt):
                 if item.get("id") == item_id:
                     matches.append((item_id, item.get("sha256"), receipt))
@@ -2159,6 +2172,10 @@ def study_take_back(ctx: OpContext, req: dict[str, object]) -> Result:
             continue
 
         assert source_receipt is not None
+        status = folded.get(item_id, {}).get("state")
+        if status == "rejected" or (status == "taken-back" and action != "reject"):
+            stay_list.append({"id": item_id, "reason": str(status), "date": None})
+            continue
         descriptor, stay = _item_state_for_save(
             root, repo, receipts, source_receipt, item_id, fingerprint,
             relation_registries=relation_registries, action=action,

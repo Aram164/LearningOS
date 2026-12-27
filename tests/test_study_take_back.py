@@ -657,3 +657,18 @@ def test_take_back_bring_back_then_retake_and_reject_works_on_same_run(
         if f"{r['from']}.{r['type']}.{r['to']}" == conn_name
     )
     assert row["status"] == "vetoed" and row["status_reason"] == "rejected by Aram"
+
+
+def test_id_does_not_authorize_duplicate_withdrawal_or_rejected_work(mini_repo: Path, tmp_path: Path) -> None:
+    root, _, prefix = _study_repo(mini_repo)
+    item = _explanation_item(prefix)
+    nid = _save(root, {"items": [item]}, "once", tmp_path)["notes"][0]["id"]
+    for key, extra, ok in [("withdraw", {}, True), ("again", {}, False),
+                           ("reject", {"rejected": True}, True), ("downgrade", {}, False),
+                           ("restore", {"restore": True}, True)]:
+        code, out, err = _takeback(root, {"ids": [nid], **extra}, key, tmp_path)
+        assert (code == 0) == ok, out + err
+        if key == "downgrade":
+            changed = dict(item, about="Variance", also=[], title="Other title")
+            code, out, err = _seal_and_submit(root, {"items": [changed]}, "relabel", tmp_path=tmp_path)
+            assert code and "threw this out" in err, out + err

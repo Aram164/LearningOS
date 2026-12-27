@@ -22,6 +22,7 @@ import stat
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import guard_tool_output_path
@@ -39,9 +40,15 @@ _PDF_PAGE_RE = re.compile(r"\bpdf\s+pp?\.\s*(\d+)")
 
 
 def first_page_mention(text: str) -> str | None:
-    """The first material page link or pdf page in an answer, as ``pdf p. N``."""
+    """The first material page link or pdf page in an answer, retaining a supplied document digest."""
     if not isinstance(text, str) or not text:
         return None
+    for url in re.findall(r"obsidian://learningos-material\?[^\s)\]]+", text):
+        params = parse_qs(urlsplit(url.replace("&amp;", "&")).query)
+        digests, pages = params.get("sha256", []), params.get("page", [])
+        if (len(digests) == len(pages) == 1 and re.fullmatch("[a-f0-9]{64}", digests[0])
+                and re.fullmatch("[1-9][0-9]{0,7}", pages[0])):
+            return f"pdf p. {pages[0]} ({digests[0]}:{pages[0]})"
     match = _MATERIAL_PAGE_RE.search(text)
     if match is None:
         match = _PDF_PAGE_RE.search(text)
