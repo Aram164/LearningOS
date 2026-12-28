@@ -695,6 +695,12 @@ def _render_pdf_span_text(
     unreadable = _int_list(span.get("pages_unreadable"))
     if unreadable:
         lines.append(f"Not readable: {_page_label(unreadable)}.")
+    glyph_warn = span.get("glyph_advisory")
+    if isinstance(glyph_warn, Mapping):
+        pic_cmd = glyph_warn.get("recommended_command") or see.format(page=got[0])
+        lines.append(
+            f"Glyph corruption advisory: inspect visually with `{format_command(str(pic_cmd), ctx)}`"
+        )
 
     rest = [page for page in want if page > got[-1]]
     if (span.get("excerpt_truncated") and rest) or partial:

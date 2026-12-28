@@ -244,22 +244,84 @@ def _check_draft(root: Path, repo: Repo, data: Mapping[str, object]) -> dict[str
 
 @register("claim.check", kind="query", lock="shared", effects=OperationEffects.READ)
 def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
-    """Check note claims (or a claim draft) against live primary evidence; writes nothing."""
-    chosen = [key for key in ("note", "draft", "workspace") if req.get(key)]
+    """Check note claims (or a claim draft / private card claims) against live primary evidence."""
+    chosen = [key for key in ("note", "draft", "workspace", "cards") if req.get(key)]
     if len(chosen) != 1:
-        raise WriteRefused("claim-check takes exactly one of --note, --draft or --workspace",
-                           site="claim.check.bad-scope", exit_code=2)
+        raise WriteRefused(
+            "claim-check takes exactly one of --note, --draft, --workspace or --cards",
+            site="claim.check.bad-scope", exit_code=2,
+        )
     repo = ctx.repo()
     scope = chosen[0]
     draft: dict[str, object] | None = None
     claims: list[dict[str, object]] = []
     refs: list[dict[str, object]] = []
-    if scope == "note":
+    card_claim_statuses: list[dict[str, object]] | None = None
+    private_claim_statuses: list[dict[str, object]] | None = None
+    advisory_stances: list[dict[str, object]] | None = None
+    edition_conflicts: dict[str, object] | None = None
+    scoped_note_ids: list[str] = []
+
+    if scope == "cards":
+        if req.get("advisory_stance") or req.get("editions"):
+            raise WriteRefused(
+                "--advisory-stance and --editions belong to --note or --workspace, not --cards",
+                site="claim.check.bad-scope", exit_code=2,
+            )
+        import os
+        import stat
+
+        from learning_os.derive.claims_advisory import (
+            check_inline_card_claim_staleness,
+            check_separate_private_claim_staleness,
+        )
+        from learning_os.store.materials.reading_cards import (
+            ReadingStore,
+            ReadingStoreError,
+            valid_session,
+        )
+
+        raw_session = req.get("session")
+        if not isinstance(raw_session, str) or not valid_session(raw_session):
+            raise WriteRefused(
+                "claim-check --cards requires a valid study --session UUID (operator CLI read)",
+                site="claim.check.session-required", exit_code=2,
+            )
+        try:
+            store = ReadingStore(ctx.root)
+            rm_root = store.root
+            if rm_root.exists() or rm_root.is_symlink():
+                st_rm = os.lstat(rm_root)
+                if (
+                    stat.S_ISLNK(st_rm.st_mode)
+                    or not stat.S_ISDIR(st_rm.st_mode)
+                    or (stat.S_IMODE(st_rm.st_mode) & 0o077)
+                ):
+                    raise ReadingStoreError(
+                        "private reading store root must be an owner-only (0700) directory"
+                    )
+            with store.locked(create=False) as exists:
+                card_rows = list(store.all_cards()) if exists else []
+                separate_rows = (
+                    check_separate_private_claim_staleness(repo, store) if exists else []
+                )
+        except (OSError, ReadingStoreError) as exc:
+            raise WriteRefused(
+                f"the reading store cannot be read: {exc}",
+                site="claim.check.store-unavailable", exit_code=2,
+            ) from exc
+        inline_rows: list[dict[str, object]] = []
+        for card_row in card_rows:
+            inline_rows.extend(check_inline_card_claim_staleness(repo, card_row))
+        card_claim_statuses = inline_rows
+        private_claim_statuses = separate_rows
+    elif scope == "note":
         note_id = str(req["note"])
         note = repo.notes.get(note_id)
         if note is None:
             raise NotFound("note", note_id, tuple(sorted(repo.notes))[:50],
                            site="claim.check.unknown-note")
+        scoped_note_ids = [note_id]
         claims = _check_note(repo, note)
         refs = [ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                 if isinstance(ref, Mapping)]
@@ -271,20 +333,64 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
         for note_id in sorted(repo.notes):
             note = repo.notes[note_id]
             if workspace_id in (note.meta.get("contexts") or []):
+                scoped_note_ids.append(note_id)
                 claims.extend(_check_note(repo, note))
                 refs.extend(ref_status(repo, ref) for ref in note.meta.get("claim_refs") or []
                             if isinstance(ref, Mapping))
     else:
+        if req.get("advisory_stance") or req.get("editions"):
+            raise WriteRefused(
+                "--advisory-stance and --editions belong to --note or --workspace, not --draft",
+                site="claim.check.bad-scope", exit_code=2,
+            )
         data = _load_draft_file(str(req["draft"]), req.get("draft_sha256"))
         draft = _check_draft(ctx.root, repo, data)
         claims = cast(list[dict[str, object]], draft.pop("claims"))
+
+    if req.get("advisory_stance") and scope in ("note", "workspace"):
+        from learning_os.derive.claims_advisory import advisory_stance
+
+        advisory_stances = []
+        for row in claims:
+            statement = str(row.get("statement") or "")
+            if not statement:
+                continue
+            raw_assumptions = row.get("assumptions")
+            claim_obj: dict[str, object] = {
+                "claim_id": str(row.get("claim_id") or ""),
+                "note_id": str(row.get("note_id") or ""),
+                "logical_direction": str(row.get("logical_direction") or ""),
+                "conclusion": statement,
+                "assumptions": list(raw_assumptions) if isinstance(raw_assumptions, list) else [],
+                "quantifiers": row.get("quantifiers"),
+                "equation_sketch": str(row.get("equation_sketch") or ""),
+            }
+            advisory_stances.append(advisory_stance(statement, claim_obj, private_source=False))
+
+    if req.get("editions") and scope in ("note", "workspace"):
+        from learning_os.derive.claims_advisory import detect_two_edition_conflicts
+
+        edition_conflicts = detect_two_edition_conflicts(
+            repo,
+            note_ids=scoped_note_ids if scope == "note" else None,
+            workspace_id=str(req["workspace"]) if scope == "workspace" else None,
+        )
+
     attention = sorted({
         str(row["claim_id"]) for row in claims
         if row["status"]["material_freshness"] != "current"  # type: ignore[index]
         or row["status"]["anchor_verification"] in {"mismatch", "unverified"}  # type: ignore[index]
         or row["status"]["source_identity"] != "registered-member"  # type: ignore[index]
         or row["status"]["stale_assessment_ids"]  # type: ignore[index]
-    } | {f"{ref['note_id']}#{ref['claim_id']}" for ref in refs if ref["status"] != "current"})
+    } | {f"{ref['note_id']}#{ref['claim_id']}" for ref in refs if ref["status"] != "current"} | {
+        f"{row['card']}#{row['claim_id']}"
+        for row in (card_claim_statuses or [])
+        if row.get("status") != "current"
+    } | {
+        f"private-claim#{row['claim_id']}"
+        for row in (private_claim_statuses or [])
+        if row.get("status") != "current"
+    })
     next_commands: list[str] = []
     if scope == "note" and claims:
         next_commands.append(
@@ -296,7 +402,7 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
             "or create an editable note with note-create carrying the rendered claim blocks; "
             "the write re-verifies every anchor and origin, so a source change, concurrency "
             "or missing approval can still refuse it")
-    return Result({
+    payload: dict[str, object] = {
         "schema_version": 1,
         "contract": CHECK_CONTRACT,
         "scope": scope,
@@ -307,7 +413,16 @@ def claim_check(ctx: OpContext, req: dict[str, object]) -> Result:
         "search_scope": SEARCH_SCOPE,
         "coverage_note": COVERAGE_NOTE,
         "next_commands": next_commands,
-    })
+    }
+    if card_claim_statuses is not None:
+        payload["card_claim_statuses"] = card_claim_statuses
+    if private_claim_statuses is not None:
+        payload["private_claim_statuses"] = private_claim_statuses
+    if advisory_stances is not None:
+        payload["advisory_stances"] = advisory_stances
+    if edition_conflicts is not None:
+        payload["edition_conflicts"] = edition_conflicts
+    return Result(payload)
 
 
 # ---------------------------------------------------------------------------

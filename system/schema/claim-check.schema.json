@@ -29,7 +29,8 @@
       "enum": [
         "note",
         "draft",
-        "workspace"
+        "workspace",
+        "cards"
       ]
     },
     "claims": {
@@ -64,6 +65,27 @@
       "items": {
         "type": "string"
       }
+    },
+    "card_claim_statuses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "private_claim_statuses": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "advisory_stances": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "edition_conflicts": {
+      "type": "object"
     }
   },
   "$defs": {

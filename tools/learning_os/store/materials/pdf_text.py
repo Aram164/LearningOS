@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,6 +16,61 @@ if TYPE_CHECKING:
     from pypdf import PdfReader
 
 CACHE_EXTRACTOR = "pdftotext+pypdf"
+
+_GLYPH_CTRL_TOKEN_RE = re.compile(
+    r"/(?:DC[1-4]|NAK|NUL|SOH|STX|ETX|EOT|ENQ|ACK|BEL|BS|VT|FF|SO|SI|DLE|SYN|"
+    r"ETB|CAN|EM|SUB|ESC|FS|GS|RS|US|g\d{2,4})\b|(?:/x|\\x)[0-9a-fA-F]{2}"
+)
+_GLYPH_RAW_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
+_GLYPH_MANGLED_EQ_RE = re.compile(r"\b[a-z]\s+D\s+[a-z0-9(\[]|\bj[a-z]\s+j\b")
+_GLYPH_G_CODE_RE = re.compile(r"/g\d{2,4}\b")
+
+
+def score_glyph_corruption(text: str) -> dict[str, int | float]:
+    """Count calibrated mathematical PDF glyph-corruption indicators (II-2D)."""
+    body = text or ""
+    n_chars = max(1, len(body))
+    ctrl_tokens = len(_GLYPH_CTRL_TOKEN_RE.findall(body))
+    raw_ctrl = len(_GLYPH_RAW_CTRL_RE.findall(body))
+    mangled_eq = len(_GLYPH_MANGLED_EQ_RE.findall(body))
+    g_codes = len(_GLYPH_G_CODE_RE.findall(body))
+    score = ctrl_tokens + raw_ctrl + 2 * mangled_eq
+    return {
+        "ctrl_tokens": ctrl_tokens,
+        "raw_ctrl": raw_ctrl,
+        "mangled_eq": mangled_eq,
+        "g_codes": g_codes,
+        "score": score,
+        "density_per_1k": round((score * 1000.0) / n_chars, 2),
+    }
+
+
+def glyph_advisory(
+    text: str,
+    *,
+    page_handle: str | None = None,
+) -> dict[str, object] | None:
+    """Calibrated mathematical extraction-quality warning; returns None when clean."""
+    if not text:
+        return None
+    metrics = score_glyph_corruption(text)
+    ctrl_total = int(metrics["ctrl_tokens"]) + int(metrics["raw_ctrl"])
+    mangled = int(metrics["mangled_eq"])
+    g_codes = int(metrics["g_codes"])
+    if not ((ctrl_total >= 8) or (mangled >= 2) or (g_codes >= 5)):
+        return None
+    return {
+        "corrupted": True,
+        "advisory": True,
+        "reason": (
+            "Possible mathematical glyph corruption in extracted PDF text; "
+            "inspect the page picture before trusting symbols or equations."
+        ),
+        "recommended_command": (
+            f"material-span {page_handle} --picture" if page_handle else None
+        ),
+        "metrics": metrics,
+    }
 
 
 @contextmanager

@@ -1138,6 +1138,18 @@ def _material_form_span(
         entry.update({"extraction": "unreadable", "reason": exc.reason})
     if entry.get("pages"):
         entry["open_url"] = material_open_url(digest, entry["pages"][0])
+    from learning_os.store.materials.pdf_text import glyph_advisory
+
+    first_page_handle = (
+        f"{bare[:12]}:{entry['pages'][0]}"
+        if entry.get("pages") and len(bare) >= 12
+        else None
+    )
+    glyph_warn = glyph_advisory(
+        str(entry.get("excerpt") or ""), page_handle=first_page_handle,
+    )
+    if glyph_warn is not None:
+        entry["glyph_advisory"] = glyph_warn
     if is_text:
         from learning_os.derive.search.two_languages import book_name
         from learning_os.store.materials.pdf_text import internal_references
@@ -1160,6 +1172,8 @@ def _material_form_span(
             "excerpt": entry.get("excerpt") or "",
             "excerpt_truncated": bool(entry.get("excerpt_truncated")),
         }
+        if glyph_warn is not None:
+            text_span["glyph_advisory"] = glyph_warn
         view: dict[str, object] = {
             "snapshot_id": snapshot,
             "reply": req.get("reply"),
@@ -1191,6 +1205,14 @@ def _material_form_span(
     notice = _partial_span_notice(entry)
     if notice:
         next_action = f"{next_action} {notice}" if next_action else notice
+    if glyph_warn is not None:
+        pic_cmd = glyph_warn.get("recommended_command")
+        glyph_note = (
+            f"Possible glyph corruption detected; inspect visually with: {pic_cmd}"
+            if isinstance(pic_cmd, str) and pic_cmd
+            else str(glyph_warn.get("reason") or "")
+        )
+        next_action = f"{next_action} {glyph_note}" if next_action else glyph_note
     payload = {
         "contract": "material-span-v1", "unit_id": None, "module_id": None,
         "route_id": None, "source_id": source_id, "material": relative,
@@ -2132,11 +2154,27 @@ def material_card_settle(ctx: OpContext, req: dict) -> Result:
             "--observed-sha256 belongs to --source-changed only",
             site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2)
     card_req = req.get("card")
+    repo_for_settle = (
+        ctx.repo()
+        if modes == ["card"]
+        and isinstance(card_req, dict)
+        and (card_req.get("concepts") or card_req.get("claims"))
+        else None
+    )
     known_concepts = (
-        set(ctx.repo().concepts)
-        if modes == ["card"] and isinstance(card_req, dict) and card_req.get("concepts")
+        set(repo_for_settle.concepts)
+        if repo_for_settle is not None and isinstance(card_req, dict) and card_req.get("concepts")
         else set()
     )
+    if (
+        modes == ["card"]
+        and isinstance(card_req, dict)
+        and card_req.get("claims")
+        and repo_for_settle is not None
+    ):
+        from learning_os.derive.claims_advisory import stamp_card_claim_digests
+
+        card_req = stamp_card_claim_digests(repo_for_settle, card_req)
     store = ReadingStore(ctx.root)
     try:
         if modes == ["card"]:
@@ -2352,6 +2390,10 @@ def material_card_read(ctx: OpContext, req: dict) -> Result:
     served["source"] = observe_local_material(
         ctx.root.parent / "materials", str(row.get("material") or ""),
         str(row.get("recorded_source_digest") or ""))
+    if req.get("check_claims"):
+        from learning_os.derive.claims_advisory import check_inline_card_claim_staleness
+
+        served["claim_statuses"] = check_inline_card_claim_staleness(ctx.repo(), row)
     return Result({
         "schema_version": 1,
         "contract": "material-card-read-v1",
@@ -2594,6 +2636,7 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
         else set(ctx.repo().concepts)
     )
     materials_root = ctx.root.parent / "materials"
+    check_claims_repo = ctx.repo() if req.get("check_claims") else None
     results: list[dict[str, object]] = []
     for index, selector, row, raw, settlement in resolved:
         record_sha = "sha256:" + hashlib.sha256(raw).hexdigest()
@@ -2654,6 +2697,12 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
             card_payload["record_sha256"] = record_sha
             card_payload["settlement"] = settlement
             card_payload["source"] = source
+        if check_claims_repo is not None:
+            from learning_os.derive.claims_advisory import check_inline_card_claim_staleness
+
+            card_payload["claim_statuses"] = check_inline_card_claim_staleness(
+                check_claims_repo, row,
+            )
         results.append({
             "index": index,
             "selector": selector,

@@ -33,6 +33,7 @@ _SPAN_ITEM_FIELDS = (
     "excerpt", "excerpt_truncated", "excerpt_omitted", "pages", "page_total",
     "pages_delivered", "pages_partially_delivered", "pages_unreadable", "pages_undecoded", "excerpt_complete",
     "cached_text_fallback",
+    "glyph_advisory",
     "requested_pages", "pages_outside_file", "pages_unselected",
     "layout_extraction", "layout_text", "layout_truncated",
     "layout_pages_delivered", "layout_pages_partially_delivered", "layout_pages_unreadable",

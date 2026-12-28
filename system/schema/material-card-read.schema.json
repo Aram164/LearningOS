@@ -148,6 +148,68 @@
         "coverage_evidence": {
           "const": false
         },
+        "claim_statuses": {
+          "description": "Opt-in prose-free live staleness status rows for inline card claims (--check-claims; unreviewed provenance only).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "card",
+              "card_version",
+              "claim_id",
+              "note_id",
+              "status",
+              "recorded_source_sha256",
+              "live_source_sha256",
+              "advisory",
+              "authority"
+            ],
+            "properties": {
+              "card": {
+                "type": "string"
+              },
+              "card_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "claim_id": {
+                "type": "string"
+              },
+              "note_id": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "current",
+                  "stale",
+                  "note-missing",
+                  "unstamped"
+                ]
+              },
+              "recorded_source_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "live_source_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "advisory": {
+                "const": true
+              },
+              "authority": {
+                "const": "unreviewed-card-provenance"
+              }
+            }
+          }
+        },
         "record_sha256": {
           "description": "sha256 of the exact stored bytes of this card version; a note's reading_origin binds it",
           "type": "string",

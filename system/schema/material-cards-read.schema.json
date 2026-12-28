@@ -193,6 +193,12 @@
         },
         "coverage_evidence": {
           "const": false
+        },
+        "claim_statuses": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },

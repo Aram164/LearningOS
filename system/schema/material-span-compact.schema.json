@@ -189,6 +189,37 @@
               }
             }
           },
+          "glyph_advisory": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "corrupted",
+              "advisory",
+              "reason",
+              "recommended_command",
+              "metrics"
+            ],
+            "properties": {
+              "corrupted": {
+                "const": true
+              },
+              "advisory": {
+                "const": true
+              },
+              "reason": {
+                "type": "string"
+              },
+              "recommended_command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "metrics": {
+                "type": "object"
+              }
+            }
+          },
           "requested_pages": {
             "$ref": "#/$defs/page_request"
           },

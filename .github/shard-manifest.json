@@ -52,6 +52,7 @@
       "tests/test_retrieval_completeness.py",
       "tests/test_work_identity.py",
       "tests/test_memory_explore.py",
+      "tests/test_claims_advisory.py",
       "tests/test_mle_star_table5_witness.py",
       "tests/test_module_scope_obligation.py",
       "tests/test_module_surface.py",

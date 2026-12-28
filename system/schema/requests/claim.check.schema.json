@@ -96,6 +96,90 @@
         "envelope_owned": false
       }
     },
+    "cards": {
+      "type": "boolean",
+      "description": "operator CLI read: check inline reading-card and separate private claim staleness against live canonical notes (requires --session; returns prose-free identifiers and status metadata only)",
+      "x-los-cli": {
+        "flags": [
+          "--cards"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "session": {
+      "type": "string",
+      "description": "study session UUID required for operator claim-check --cards",
+      "x-los-cli": {
+        "flags": [
+          "--session"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": null,
+        "metavar": "SESSION",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "advisory_stance": {
+      "type": "boolean",
+      "description": "attach conservative condition-aware advisory stance summaries for checked canonical note claims (read-only; semantic similarity is not mathematical equivalence)",
+      "x-los-cli": {
+        "flags": [
+          "--advisory-stance"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
+    "editions": {
+      "type": "boolean",
+      "description": "attach read-only two-edition drift/conflict advisories strictly across authoritatively linked works/editions (never folder collections or title heuristics)",
+      "x-los-cli": {
+        "flags": [
+          "--editions"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "json": {
       "type": "boolean",
       "description": "no-op: this command always prints JSON",
@@ -129,7 +213,8 @@
         "dests": [
           "note",
           "draft",
-          "workspace"
+          "workspace",
+          "cards"
         ]
       }
     ],

@@ -188,22 +188,171 @@ def _window(text: str, rare: Mapping[str, float], size: int) -> str:
     return flat[start:start + size].strip()
 
 
+def diversify_passages(
+    scored_passages: Sequence[Mapping[str, object]],
+    *,
+    limit: int = 5,
+    max_per_note: int = 2,
+    reserved_distinct: int = 2,
+) -> list[dict[str, object]]:
+    """C1+ diversification: guarantee ``reserved_distinct`` distinct notes and cap ``max_per_note``.
+
+    Preserves multi-passage coverage on long multi-section notes while preventing
+    3-slot single-note monopolies (validated T3 E3.1 algorithm).
+    """
+    def _score_of(row: Mapping[str, object]) -> float:
+        raw = row.get("score")
+        return float(raw) if isinstance(raw, (int, float)) else 0.0
+
+    def _piece_key(row: Mapping[str, object], fallback_idx: int) -> tuple[str, int]:
+        nid = str(row.get("id") or "")
+        pidx = row.get("piece_idx")
+        return (nid, int(pidx) if isinstance(pidx, int) else fallback_idx)
+
+    indexed = list(enumerate(scored_passages))
+    indexed.sort(key=lambda item: (-_score_of(item[1]), item[0]))
+
+    distinct_seeds: list[tuple[int, Mapping[str, object]]] = []
+    seen_notes: set[str] = set()
+    for orig_idx, row in indexed:
+        if _score_of(row) <= 0.0 and distinct_seeds:
+            break
+        nid = str(row.get("id") or "")
+        if nid not in seen_notes:
+            distinct_seeds.append((orig_idx, row))
+            seen_notes.add(nid)
+        if len(distinct_seeds) >= reserved_distinct:
+            break
+
+    must_keep = {_piece_key(row, orig_idx) for orig_idx, row in distinct_seeds}
+    picked: list[dict[str, object]] = []
+    picked_keys: set[tuple[str, int]] = set()
+    note_counts: collections.Counter[str] = collections.Counter()
+
+    for orig_idx, row in indexed:
+        if len(picked) >= limit:
+            break
+        key = _piece_key(row, orig_idx)
+        nid = key[0]
+        if key in picked_keys or note_counts[nid] >= max_per_note:
+            continue
+        remaining_needed = [
+            s for s in distinct_seeds
+            if _piece_key(s[1], s[0]) not in picked_keys
+        ]
+        slots_left = limit - len(picked)
+        if key not in must_keep and slots_left <= len(remaining_needed):
+            continue
+        picked.append(dict(row))
+        picked_keys.add(key)
+        note_counts[nid] += 1
+
+    for orig_idx, row in distinct_seeds:
+        if len(picked) >= limit:
+            break
+        key = _piece_key(row, orig_idx)
+        if key not in picked_keys:
+            picked.append(dict(row))
+            picked_keys.add(key)
+            note_counts[key[0]] += 1
+    return picked[:limit]
+
+
+def _extract_note_anchors(note: Note) -> list[tuple[str, set[int]]]:
+    """Exact digest-pinned ``(sha256, pages)`` anchors — never cross-edition page numbers."""
+    out: list[tuple[str, set[int]]] = []
+    binding = _binding(note)
+    if binding is not None:
+        out.append((binding["digest"], set(binding["pages"])))
+    raw_claims = note.meta.get("claims")
+    if isinstance(raw_claims, list):
+        for claim in raw_claims:
+            if not isinstance(claim, Mapping):
+                continue
+            anchors = claim.get("evidence_anchors")
+            if not isinstance(anchors, list):
+                continue
+            for anc in anchors:
+                if not isinstance(anc, Mapping):
+                    continue
+                sha = str(anc.get("material_sha256") or "").removeprefix("sha256:")
+                loc = anc.get("locator")
+                if not isinstance(loc, Mapping):
+                    continue
+                st = loc.get("page_start", loc.get("page"))
+                en = loc.get("page_end") or st
+                if (
+                    re.fullmatch(r"[0-9a-f]{64}", sha)
+                    and isinstance(st, int) and not isinstance(st, bool)
+                    and isinstance(en, int) and not isinstance(en, bool)
+                ):
+                    out.append((sha, set(range(st, en + 1))))
+    return out
+
+
+def evidence_overlap_bonus(
+    holdout_anchors: Sequence[tuple[str, set[int]]],
+    candidate_anchors: Sequence[tuple[str, set[int]]],
+) -> float:
+    """C2 exact digest-pinned ``(sha256, page)`` overlap bonus (never cross-edition)."""
+    best = 0.0
+    for h_sha, h_pages in holdout_anchors:
+        for c_sha, c_pages in candidate_anchors:
+            if h_sha != c_sha or not h_pages or not c_pages:
+                continue
+            if h_pages & c_pages:
+                return 12.0
+            dist = min(abs(a - b) for a in h_pages for b in c_pages)
+            if dist <= 5 and best < 4.0:
+                best = 4.0
+    return best
+
+
 def closest_passages(notes: Sequence[Note] | PassageIndex, text: str, limit: int = 5) -> list[dict[str, str]]:
     """Where a text comes closest to something already kept: shown, not judged.
 
-    Plain word search needs no model. Notes are mostly English, so a German text finds its
-    passage only together with the same text in English (64 instead of 36 of 70).
+    Plain word search needs no model. Applies C1+ passage diversification
+    (max 2 per note, 2 reserved distinct notes when available) so a single long
+    note never monopolizes 3+ slots.
     """
     scored, rare = _scored_pieces(notes, text)
-    ranked = sorted(enumerate(scored), key=lambda row: (-row[1][0], row[0]))[:limit]
-    return [
+    positive_rows = [
         {
             "id": piece["note"].id,
-            "title": str(piece["note"].meta.get("title") or piece["note"].id),
-            "section": piece["heading"],
-            "text": _window(piece["text"], rare, _PASSAGE_CHARS[min(rank, 1)]),
+            "piece_idx": index,
+            "score": value,
+            "piece": piece,
         }
-        for rank, (_index, (value, piece)) in enumerate(ranked) if value > 0
+        for index, (value, piece) in enumerate(scored)
+        if value > 0
+    ]
+    if not positive_rows:
+        return []
+    distinct_notes = {str(row["id"]) for row in positive_rows}
+    if len(distinct_notes) >= 2:
+        picked = diversify_passages(
+            positive_rows, limit=limit, max_per_note=2, reserved_distinct=2,
+        )
+    else:
+        positive_rows.sort(
+            key=lambda row: (-float(cast(float, row["score"])), int(cast(int, row["piece_idx"])))
+        )
+        picked = positive_rows[:limit]
+    return [
+        {
+            "id": cast(_Piece, row["piece"])["note"].id,
+            "title": str(
+                cast(_Piece, row["piece"])["note"].meta.get("title")
+                or cast(_Piece, row["piece"])["note"].id
+            ),
+            "section": cast(_Piece, row["piece"])["heading"],
+            "text": _window(
+                cast(_Piece, row["piece"])["text"],
+                rare,
+                _PASSAGE_CHARS[min(rank, 1)],
+            ),
+        }
+        for rank, row in enumerate(picked)
     ]
 
 

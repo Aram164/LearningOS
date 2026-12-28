@@ -145,6 +145,27 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "check_claims": {
+      "type": "boolean",
+      "description": "also attach live prose-free staleness status metadata for any inline claims on each selected card against canonical notes (read-only advisory; unreviewed provenance only)",
+      "x-los-cli": {
+        "flags": [
+          "--check-claims"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {
