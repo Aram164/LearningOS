@@ -414,7 +414,9 @@ def test_schema_invalid_card_refuses_exact_read_and_promotion(world):
     read = _los(world, "material-card", card["card"], "--version", "1",
                 "--session", SESSION)
     settlement = _save(world, _body(), binding, "invalid-card-schema")
-    _refused(read, "Private reading memory record contract violation")
+    # The refusal names the schema only: validator details can quote a private card.
+    _refused(read, "invalid reading-store record (material-reading-card")
+    assert record["paraphrase"] not in read.stdout + read.stderr
     _refused(settlement, "does not resolve")
     assert not (world / NOTE_PATH).exists()
 

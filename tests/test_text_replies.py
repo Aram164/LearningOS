@@ -94,7 +94,14 @@ def test_default_and_json_outputs_match_immutable_step0_baseline(mini_repo, tmp_
                 "los capability stage.note.write --payload-file",
                 "los capability unit.note.append --payload-file",
             )
-            assert (got.returncode, got.stdout, got.stderr) == (
+            got_stdout = got.stdout
+            if argv[0] in ("material-search", "material-span"):
+                # I-7 added one completeness block to these two; nothing else may move.
+                block = json.loads(got_stdout)["completeness"]
+                added = f',"completeness":{json.dumps(block, ensure_ascii=False, separators=(",", ":"))}'
+                assert got_stdout.count(added) == 1
+                got_stdout = got_stdout.replace(added, "")
+            assert (got.returncode, got_stdout, got.stderr) == (
                 expected["returncode"], recorded_stdout, expected["stderr"],
             ), (argv, mode)
 
