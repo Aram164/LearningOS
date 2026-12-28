@@ -52,6 +52,9 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
+    from learning_os.store.material_observations import LiveMaterialObservations
+    from learning_os.store.materials.search_index import IndexReader
+
 _QUALIFIERS = frozenset({
     "not", "if", "only", "kein", "keine", "keinen", "keiner", "nicht", "nur",
     "ohne", "wenn",
@@ -117,31 +120,28 @@ def bigrams(tokens: Sequence[str]) -> list[str]:
 class CorpusDF:
     """Exact corpus-wide document frequency from the live PDF FTS5 + notes."""
 
-    def __init__(self, repo_root: Path, note_token_sets: Sequence[set[str]]) -> None:
-        self.con: sqlite3.Connection | None = None
-        self.n_pdf_pages = 0
-        try:
-            from learning_os.store.materials.search_index import open_index
+    def __init__(
+        self, repo_root: Path, note_token_sets: Sequence[set[str]], *, reader: IndexReader | None = None,
+    ) -> None:
+        from learning_os.store.materials.search_index import GenerationError, open_index
 
-            reader = open_index(Path(repo_root))
+        self.con: sqlite3.Connection | None = None
+        self._owned_reader: IndexReader | None = None
+        self.n_pdf_pages = 0
+        if reader is None:
             try:
-                db_path = reader.db_path
-            finally:
-                reader.close()
-            con: sqlite3.Connection | None = sqlite3.connect(
-                db_path.resolve().as_uri() + "?mode=ro", uri=True
-            )
-            if con is not None:
-                try:
-                    self.n_pdf_pages = int(
-                        con.execute("SELECT COUNT(*) FROM material_fts").fetchone()[0]
-                    )
-                except sqlite3.OperationalError:
-                    con.close()
-                    con = None
-            self.con = con
-        except Exception:
-            self.con = None
+                self._owned_reader = reader = open_index(repo_root)
+            except GenerationError:
+                pass
+        if reader is not None:
+            try:
+                self.con = reader.connect()
+                self.n_pdf_pages = int(self.con.execute("SELECT COUNT(*) FROM material_fts").fetchone()[0])
+            except sqlite3.Error:
+                borrowed = self._owned_reader is None
+                self.close()
+                if borrowed:
+                    raise
         self.n_notes = len(note_token_sets)
         self.n_total = self.n_pdf_pages + self.n_notes
         self.note_df: Counter[str] = Counter(
@@ -174,9 +174,10 @@ class CorpusDF:
         return math.log(1.0 + (self.n_total - df + 0.5) / (df + 0.5))
 
     def close(self) -> None:
-        if self.con is not None:
-            self.con.close()
-            self.con = None
+        if self._owned_reader is not None:
+            self._owned_reader.close()
+            self._owned_reader = None
+        self.con = None
 
 
 @dataclass
@@ -459,6 +460,7 @@ def build_canonical_records(
     unit: str | None = None,
     source: str | None = None,
     scoped: bool = False,
+    observations: LiveMaterialObservations | None = None,
 ) -> list[UnifiedRecord]:
     comp = comparable_notes(repo)
     summaries = {
@@ -546,7 +548,7 @@ def build_canonical_records(
             continue
         try:
             membership = approved_dossier_membership(repo.root, dossier)
-            required = resolve_dossier_pdf_obligations(repo.root, repo, dossier, membership)
+            required = resolve_dossier_pdf_obligations(repo.root, repo, dossier, membership, obs=observations)
         except (OSError, ValueError, KeyError, TransactionFailure):
             continue
         if not required or any(sha not in documents or page > documents[sha][1]
@@ -695,12 +697,13 @@ def build_unified_records(
     unit: str | None = None,
     source: str | None = None,
     scoped: bool = False,
+    observations: LiveMaterialObservations | None = None,
 ) -> tuple[list[UnifiedRecord], list[UnifiedRecord]]:
     canonical = (
         []
         if cards_only
         else build_canonical_records(
-            repo, documents, unit=unit, source=source, scoped=scoped,
+            repo, documents, unit=unit, source=source, scoped=scoped, observations=observations,
         )
     )
     private = _card_records(repo, documents, card_rows=card_rows) if study else []
@@ -941,6 +944,8 @@ def rank_records(
     source: str | None = None,
     scoped: bool = False,
     scope_paths: set[str] | None = None,
+    page_reader: IndexReader | None = None,
+    observations: LiveMaterialObservations | None = None,
     hybrid: bool = True,
     limit: int = 4,
     batch: RankingBatch | None = None,
@@ -971,7 +976,7 @@ def rank_records(
     if batch is not None:
         key = (id(repo), study, cards_only, unit, source, scoped, hybrid,
                tuple(documents.items()), tuple((library or {}).items()),
-               None if scope_paths is None else frozenset(scope_paths))
+               None if scope_paths is None else frozenset(scope_paths), id(page_reader))
         if query not in batch.queries or batch.key not in (None, key):
             raise ValueError("ranking batch crossed a request boundary")
         batch.key = key
@@ -984,6 +989,7 @@ def rank_records(
             population = library if library is not None else documents
             canonical, private = build_unified_records(
                 repo, population, study=study, cards_only=cards_only, card_rows=card_rows,
+                observations=observations,
             )
             records = list(private) if cards_only else [*canonical, *private]
 
@@ -1012,7 +1018,7 @@ def rank_records(
             note_token_sets = [
                 set(tokenize(rec.title)).union(bodies[rec.id]) for rec in canonical or records
             ]
-            cdf = CorpusDF(repo.root, note_token_sets)
+            cdf = CorpusDF(repo.root, note_token_sets, reader=page_reader)
             lexical = LexicalEngine(records, cdf, bodies)
         if batch is not None:
             batch.corpus = cdf

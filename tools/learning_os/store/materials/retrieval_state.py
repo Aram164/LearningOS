@@ -73,6 +73,8 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
+    from learning_os.store.materials.search_index import IndexReader
+
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
 SECTION_SCHEMA_VERSION = 2
 MAX_PREPARED_STATE_BYTES = 8 * 1024 * 1024
@@ -1003,11 +1005,13 @@ class ResultEnvelope:
         return out
 
 
-def material_index_identity(core_root: Path) -> dict[str, str]:
+def material_index_identity(core_root: Path, *, reader: IndexReader | None = None) -> dict[str, str]:
     """Active material index name/fingerprint and recorded source files digest."""
     from learning_os.store.materials.search_index import open_index
 
-    reader = open_index(Path(core_root).resolve())
+    owned = reader is None
+    if reader is None:
+        reader = open_index(Path(core_root).resolve())
     try:
         rows = sorted(
             [
@@ -1023,7 +1027,8 @@ def material_index_identity(core_root: Path) -> dict[str, str]:
             "index_files_digest": files_digest,
         }
     finally:
-        reader.close()
+        if owned:
+            reader.close()
 
 
 def build_search_context_data(repo: object, reader: object) -> dict[str, object]:
@@ -1082,6 +1087,7 @@ def search_context_fingerprint(
     *,
     profile: str = "default",
     fingerprint: RetrievalFingerprint | None = None,
+    reader: IndexReader | None = None,
 ) -> dict[str, object] | None:
     """Authoritative invalidation key for the prepared search context.
 
@@ -1092,7 +1098,7 @@ def search_context_fingerprint(
     """
     current = fingerprint or compute_fingerprint(core_root, profile=profile, include_reading=False)
     try:
-        index_identity = material_index_identity(core_root)
+        index_identity = material_index_identity(core_root, reader=reader)
     except Exception:
         return None
     public_digest = hashlib.sha256(canonical_json_bytes({
@@ -1127,6 +1133,7 @@ def lookup_prepared_search_context(
     core_root: Path,
     *,
     profile: str = "default",
+    reader: IndexReader | None = None,
 ) -> PreparedSearchLookup:
     """Load validated prepared search facts or report a fail-closed cache miss."""
     root = Path(core_root).resolve()
@@ -1136,7 +1143,7 @@ def lookup_prepared_search_context(
         fingerprint = None
     snapshot_hex = fingerprint.repo_snapshot if fingerprint is not None else ""
     expected = (
-        search_context_fingerprint(root, profile=profile, fingerprint=fingerprint)
+        search_context_fingerprint(root, profile=profile, fingerprint=fingerprint, reader=reader)
         if fingerprint is not None else None
     )
     if expected is None or fingerprint is None:

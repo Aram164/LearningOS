@@ -315,6 +315,7 @@ def iter_non_symlink_files(
     base: Path,
     *,
     allow_root_symlink: bool = False,
+    visit_directory: Callable[[Path], object] | None = None,
 ) -> Iterator[Path]:
     """Yield sorted regular non-symlink files under ``base`` (Python 3.12+ safe).
 
@@ -323,11 +324,16 @@ def iter_non_symlink_files(
     """
     if not base.exists() or (not allow_root_symlink and base.is_symlink()) or not base.is_dir():
         return
+    if visit_directory is not None:
+        visit_directory(base)
     for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
         current = Path(dirpath)
         dirnames[:] = sorted(
             name for name in dirnames if not (current / name).is_symlink()
         )
+        if visit_directory is not None:
+            for name in dirnames:
+                visit_directory(current / name)
         for name in sorted(filenames):
             candidate = current / name
             if not candidate.is_symlink() and candidate.is_file():

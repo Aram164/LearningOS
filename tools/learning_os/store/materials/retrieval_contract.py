@@ -37,10 +37,14 @@ class PhaseTimes:
     """Owner-only, prose-free phase durations (milliseconds) for one request."""
 
     phases: dict[str, float] = field(default_factory=dict)
+    counters: dict[str, int] = field(default_factory=dict)
 
     def observe(self, phase: str, elapsed_ms: float) -> None:
         value = round(max(0.0, float(elapsed_ms)), 3)
         self.phases[phase] = round(self.phases.get(phase, 0.0) + value, 3)
+
+    def count(self, name: str, amount: int) -> None:
+        self.counters[name] = self.counters.get(name, 0) + amount
 
     def to_dict(self) -> dict[str, object]:
         phases = {
@@ -53,6 +57,7 @@ class PhaseTimes:
         ]
         return {
             "phases": phases,
+            "counters": dict(sorted(self.counters.items())),
             "missing_phases": missing,
             "total_wall": self.phases.get("total_wall", 0.0),
         }

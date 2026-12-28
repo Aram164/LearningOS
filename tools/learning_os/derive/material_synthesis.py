@@ -35,6 +35,7 @@ from learning_os.store.materials.resolution import (
     parse_material_uri,
     resolve_route_material_files,
     route_candidate_material_uris,
+    route_checksum_from_files,
     sha256_file,
     stable_checksum,
 )
@@ -339,7 +340,8 @@ def validate_unit_material_synthesis(
 
     basis = value["basis"]
     material_cache: dict[Path, str] = {}
-    current = current_unit_material_basis(root, unit_id, repo=repo, cache=material_cache)
+    obs = LiveMaterialObservations(root)
+    current = current_unit_material_basis(root, unit_id, repo=repo, cache=material_cache, obs=obs)
     stale = [field for field in COMPARED_BASIS_FIELDS
              if basis.get(field) != current[field]]
     if stale:
@@ -386,7 +388,7 @@ def validate_unit_material_synthesis(
                     f"{row['route_id']} evidence checksum does not match its material basis"
                 )
         for ref in row.get("analysis_refs", []) or []:
-            problem = _analysis_ref_problem(root, repo, ref, cache=material_cache)
+            problem = _analysis_ref_problem(root, repo, ref, cache=material_cache, obs=obs)
             if problem is not None:
                 raise MaterialSynthesisError(
                     f"{row['route_id']} analysis ref to {ref.get('note_id')} "
@@ -920,12 +922,14 @@ def approved_dossier_membership(root: Path, dossier: dict[str, Any]) -> DossierM
 
 def resolve_dossier_pdf_obligations(
     root: Path, repo, dossier: dict[str, Any], membership: DossierMembership,
+    *, obs: LiveMaterialObservations | None = None,
 ) -> tuple[tuple[str, str, int], ...]:
     """Resolve current approved PDF obligations independently of index and scope."""
     owner = dossier["unit_id"]
-    cache: dict[Path, str] = {}
-    basis = current_unit_material_basis(root, owner, repo=repo, cache=cache)
-    if material_synthesis_freshness(root, owner, dossier, repo=repo, cache=cache,
+    if obs is None:
+        obs = LiveMaterialObservations(root)
+    basis = current_unit_material_basis(root, owner, repo=repo, obs=obs)
+    if material_synthesis_freshness(root, owner, dossier, repo=repo, obs=obs,
                                     current_basis=basis)["status"] != "current":
         raise MaterialSynthesisError("dossier basis or analysis references are stale")
     routes = {route["id"]: route for route in _rich_routes(repo, owner)}
@@ -935,25 +939,18 @@ def resolve_dossier_pdf_obligations(
                 or (route.get("scope") in {"current", "prerequisite"}
                     and row["review_status"] != "deep-reviewed")):
             raise MaterialSynthesisError("approval differs from the current route")
-    location_cache: dict[str, Any] = {}
     files_by_route = {}
     for route_id in dict.fromkeys(cite.route_id for cite in membership.citations):
-        files = resolve_route_material_files(repo, routes[route_id], location_cache=location_cache)
+        files = obs.route_files(repo, routes[route_id])
         if not files:
             raise MaterialSynthesisError("approved citation has no verified local route files")
-        checksums = {file.material_uri: sha256_file(file.path, cache) for file in files}
-        token = (next(iter(checksums.values())) if len(files) == 1 else stable_checksum([
-            {"material_uri": uri, "sha256": checksum} for uri, checksum in sorted(checksums.items())
-        ]))
-        if token != membership.checksums[route_id]:
+        checksums = {uri: f"sha256:{file.sha256}" for uri, file in files.items()}
+        if route_checksum_from_files(routes[route_id], checksums) != membership.checksums[route_id]:
             raise MaterialSynthesisError("resolved bytes do not prove the approved route token")
         files_by_route[route_id] = {
-            file.material_uri: {
-                "kind": "pdf" if file.path.suffix.lower() == ".pdf" else "text",
-                "path": file.path.relative_to(repo.learningos_root / "materials").as_posix(),
-                "sha": checksums[file.material_uri].removeprefix("sha256:"),
-            }
-            for file in files
+            uri: {"kind": "pdf" if file.physical.suffix.lower() == ".pdf" else "text",
+                  "path": file.relative, "sha": file.sha256}
+            for uri, file in files.items()
         }
 
     required = []
@@ -983,13 +980,17 @@ def material_synthesis_freshness(
     repo=None,
     cache: dict[Path, str] | None = None,
     current_basis: dict[str, Any] | None = None,
+    obs: MaterialObservations | None = None,
 ) -> dict[str, Any]:
     """Return derived freshness without trusting a stored status flag."""
     if cache is None:
         cache = {}
+    if obs is None:
+        obs = LiveMaterialObservations(root)
     reasons: list[str] = []
     try:
-        current = current_unit_material_basis(root, unit_id, repo=repo, cache=cache) if current_basis is None else current_basis
+        current = (current_unit_material_basis(root, unit_id, repo=repo, cache=cache, obs=obs)
+                   if current_basis is None else current_basis)
     except Exception:
         # A published historical dossier remains useful evidence even when its
         # current basis can no longer be resolved.  Keep the projection
@@ -1007,7 +1008,7 @@ def material_synthesis_freshness(
         notes_repo = repo if repo is not None else load_repo(root)
         # Observe every reference, even after one proves stale: callers bind
         # all observed source bytes into continuation identities.
-        problems = [_analysis_ref_problem(root, notes_repo, ref, cache=cache)
+        problems = [_analysis_ref_problem(root, notes_repo, ref, cache=cache, obs=obs)
                     for ref in refs]
         if any(problem is not None for problem in problems):
             reasons.append(ANALYSIS_REFS_STALE)

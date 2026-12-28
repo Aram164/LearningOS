@@ -1,19 +1,22 @@
-"""Observation port for the two ported material-synthesis reads (PLAN step 2.7; D19).
-
-``MaterialObservations`` names the five filesystem reads
-``current_unit_material_basis`` and ``_analysis_ref_problem`` perform.
-``LiveMaterialObservations`` bridges each method to the exact existing
-implementation; tests substitute an in-memory fake. The snapshot stays with
-the caller: ``load_repo`` results arrive as the ``repo`` argument.
-"""
+"""Request-local material proofs and the synthesis observation port."""
 
 from __future__ import annotations
 
+import hashlib
+import os
+import stat
+from dataclasses import dataclass
+from enum import IntEnum
 from pathlib import Path
 from typing import Protocol
 
-from learning_os.store.material_analysis import observe_local_material
-from learning_os.store.materials.resolution import route_material_checksum
+from learning_os.store.materials.resolution import (
+    MaterialPathError,
+    open_material_relpath,
+    parse_material_relpath,
+    resolve_route_material_files,
+    route_checksum_from_files,
+)
 from learning_os.store.revisions import artifact_revision
 
 
@@ -25,10 +28,64 @@ class MaterialObservations(Protocol):
     def route_checksum(self, repo, route: dict, cache: dict | None = None) -> str: ...
 
 
+class ProofStrength(IntEnum):
+    INDEX_MATCH = 1
+    BYTE_DIGEST = 2
+
+
+@dataclass(frozen=True)
+class FileInstance:
+    device: int
+    inode: int
+    mode: int
+    size: int
+    modified: int
+    changed: int
+
+    @classmethod
+    def from_stat(cls, st: os.stat_result) -> FileInstance:
+        return cls(st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+class IndexedFile(Protocol):
+    @property
+    def size(self) -> int: ...
+    @property
+    def mtime_ns(self) -> int: ...
+    @property
+    def ctime_ns(self) -> int: ...
+    @property
+    def sha256(self) -> str: ...
+
+
+@dataclass(frozen=True)
+class FileObservation:
+    root: Path
+    relative: str
+    physical: Path
+    instance: FileInstance
+    strength: ProofStrength
+    sha256: str
+
+
 class LiveMaterialObservations:
     def __init__(self, root: Path, cache: dict | None = None):
         self._root = root
-        self._cache = cache
+        # The old argument remains accepted for existing callers and test fakes.
+        # Index matches and byte digests never share that untyped mapping.
+        self._paths: dict[tuple[Path, str], FileObservation | None] = {}
+        self._negative: dict[tuple[Path, str], FileInstance | None] = {}
+        self._byte_digests: dict[tuple[Path, FileInstance], str] = {}
+        self._directories: dict[Path, FileInstance | None] = {}
+        self._authored: dict[Path, FileInstance | None] = {}
+        self._changed = False
+        self.byte_hashes = 0
+        self.bytes_hashed = 0
+        self.final_stat_calls = 0
+
+    @property
+    def materials_root(self) -> Path:
+        return self._root.parent / "materials"
 
     def revision(self, artifact_id: str) -> int:
         return artifact_revision(self._root, artifact_id)
@@ -37,12 +94,164 @@ class LiveMaterialObservations:
         return path.is_file()
 
     def read_bytes(self, path: Path) -> bytes:
-        return path.read_bytes()
+        before = self._instance(path)
+        if path in self._authored and self._authored[path] != before:
+            self._changed = True
+        self._authored[path] = before
+        data = path.read_bytes()
+        if before is None or self._instance(path) != before:
+            self._changed = True
+            raise OSError("authored input changed while reading")
+        return data
+
+    @staticmethod
+    def _instance(path: Path) -> FileInstance | None:
+        try:
+            return FileInstance.from_stat(path.lstat())
+        except OSError:
+            return None
+
+    def observe_directory(self, path: Path) -> FileInstance | None:
+        if path not in self._directories:
+            self._directories[path] = self._instance(path)
+        return self._directories[path]
+
+    def _checked_instance(self, root: Path, physical: Path) -> FileInstance:
+        for directory in physical.parents:
+            if directory == root:
+                break
+            proof = self.observe_directory(directory)
+            if proof is None:
+                raise MaterialPathError("missing", f"no directory at {directory}")
+            if not stat.S_ISDIR(proof.mode):
+                raise MaterialPathError("symlink", f"unsafe material directory {directory}")
+        instance = self._instance(physical)
+        if instance is None:
+            raise MaterialPathError("missing", f"material is unavailable at {physical}")
+        if not stat.S_ISREG(instance.mode):
+            raise MaterialPathError("not-regular", f"material is not a regular file at {physical}")
+        return instance
+
+    def observe_file(
+        self, relative: str, *, minimum: ProofStrength = ProofStrength.BYTE_DIGEST,
+        indexed: IndexedFile | None = None, materials_root: Path | None = None,
+        pdf_only: bool = True,
+    ) -> FileObservation:
+        """Observe a boundary-checked path, escalating to bytes only when required."""
+        logical_root = self.materials_root if materials_root is None else materials_root
+        pure = parse_material_relpath(relative, pdf_only=pdf_only)
+        root = logical_root.resolve()
+        self.observe_directory(logical_root)
+        self.observe_directory(root)
+        physical = root.joinpath(*pure.parts)
+        key = (root, relative)
+        prior = self._paths.get(key)
+        try:
+            instance = self._checked_instance(root, physical)
+        except MaterialPathError:
+            self._changed |= prior is not None
+            self._paths[key] = None
+            self._negative[key] = self._instance(physical)
+            raise
+        if key in self._paths and (prior is None or prior.instance != instance):
+            self._changed = True
+        digest = self._byte_digests.get((root, instance))
+        strength = ProofStrength.BYTE_DIGEST
+        if digest is None:
+            if minimum == ProofStrength.INDEX_MATCH and indexed is not None and (
+                instance.size, instance.modified, instance.changed
+            ) == (indexed.size, indexed.mtime_ns, indexed.ctime_ns):
+                digest = indexed.sha256
+                strength = ProofStrength.INDEX_MATCH
+            else:
+                try:
+                    digest = self._hash_file(logical_root, relative, physical, instance, pdf_only)
+                except MaterialPathError as exc:
+                    self._changed |= exc.reason == "changed" or prior is not None
+                    raise
+                except OSError as exc:
+                    self._changed |= prior is not None
+                    raise MaterialPathError("io-error", f"could not hash {relative}: {exc}") from exc
+                self._byte_digests[(root, instance)] = digest
+                self.byte_hashes += 1
+                self.bytes_hashed += instance.size
+        if prior is not None and prior.sha256 != digest:
+            self._changed = True
+        observation = FileObservation(root, relative, physical, instance, strength, digest)
+        self._paths[key] = observation
+        return observation
+
+    def _hash_file(
+        self, root: Path, relative: str, physical: Path, instance: FileInstance, pdf_only: bool,
+    ) -> str:
+        opened, descriptor = open_material_relpath(root, relative, pdf_only=pdf_only)
+        with os.fdopen(descriptor, "rb") as stream:
+            if opened != physical or FileInstance.from_stat(os.fstat(stream.fileno())) != instance:
+                raise MaterialPathError("changed", f"material changed during open: {relative}")
+            hasher = hashlib.sha256()
+            remaining = instance.size
+            while remaining and (chunk := stream.read(min(remaining, 1 << 20))):
+                hasher.update(chunk)
+                remaining -= len(chunk)
+            if (remaining or stream.read(1)
+                    or FileInstance.from_stat(os.fstat(stream.fileno())) != instance
+                    or self._instance(physical) != instance):
+                raise MaterialPathError("changed", f"material changed while hashing: {relative}")
+        return hasher.hexdigest()
+
+    def validate(self) -> bool:
+        """Renew consumed filesystem facts once, without rehashing their bytes."""
+        if self._changed:
+            return False
+        for path, previous in (self._directories | self._authored).items():
+            self.final_stat_calls += 1
+            if self._instance(path) != previous:
+                return False
+        for (root, relative), proof in self._paths.items():
+            self.final_stat_calls += 1
+            current = self._instance(root / relative)
+            if proof is None:
+                if current != self._negative[(root, relative)]:
+                    return False
+            elif current != proof.instance:
+                return False
+        return True
 
     def observe_material(self, material: str, recorded_digest: str) -> dict:
-        return observe_local_material(
-            self._root.parent / "materials", material, recorded_digest,
-            cache=self._cache)
+        logical = Path(material)
+        if not material or logical.is_absolute() or ".." in logical.parts:
+            return {"status": "outside-boundary", "material": material}
+        try:
+            root = self.materials_root.resolve()
+            target = (root / logical).resolve()
+            relative = target.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            return {"status": "outside-boundary", "material": material}
+        # Analysis accepts an internal link. Only its separately resolved target
+        # enters the no-link proof cache.
+        if relative != material:
+            self.observe_directory(root / logical)
+        try:
+            proof = self.observe_file(relative, pdf_only=False)
+        except (MaterialPathError, OSError):
+            return {"status": "missing", "material": material}
+        return {
+            "status": "current" if proof.sha256 == recorded_digest else "stale",
+            "material": material, "live_digest": proof.sha256, "path": relative,
+        }
+
+    def route_files(self, repo, route: dict) -> dict[str, FileObservation]:
+        root = repo.learningos_root / "materials"
+        output = {}
+        for file in resolve_route_material_files(repo, route):
+            relative = file.path.relative_to(root).as_posix()
+            try:
+                output[file.material_uri] = self.observe_file(relative, materials_root=root, pdf_only=False)
+            except MaterialPathError as exc:
+                raise OSError(exc.message) from exc
+        return output
 
     def route_checksum(self, repo, route: dict, cache: dict | None = None) -> str:
-        return route_material_checksum(repo, route, cache)
+        return route_checksum_from_files(
+            route, {uri: f"sha256:{proof.sha256}" for uri, proof in self.route_files(repo, route).items()},
+        )

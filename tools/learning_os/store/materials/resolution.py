@@ -22,6 +22,7 @@ import json
 import os
 import re
 import stat
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -322,7 +323,7 @@ class MaterialPathError(Exception):
         self.message = message
 
 
-def parse_material_relpath(relative: object) -> PurePosixPath:
+def parse_material_relpath(relative: object, *, pdf_only: bool = True) -> PurePosixPath:
     """Validate the one spelling ``material-span --material`` accepts.
 
     A canonical materials-root-relative PDF path: no absolute payload, no
@@ -348,13 +349,13 @@ def parse_material_relpath(relative: object) -> PurePosixPath:
             "--material may not pass through the reserved .flat alias "
             "directory; use the physical path a material-search hit names",
         )
-    if pure.suffix.lower() != ".pdf":
+    if pdf_only and pure.suffix.lower() != ".pdf":
         raise MaterialPathError("bad-form", f"--material reads PDFs only: {relative!r}")
     return pure
 
 
 def open_material_relpath(
-    materials_root: Path, relative: object,
+    materials_root: Path, relative: object, *, pdf_only: bool = True,
 ) -> tuple[Path, int]:
     """Open one canonical PDF below the resolved materials root, read-only.
 
@@ -375,7 +376,7 @@ def open_material_relpath(
     everything else would otherwise re-raise a raw ``OSError`` and surface an
     internal fault for a material the operator can simply not read.
     """
-    pure = parse_material_relpath(relative)
+    pure = parse_material_relpath(relative, pdf_only=pdf_only)
     try:
         base = materials_root.resolve(strict=True)
     except OSError as exc:
@@ -792,12 +793,18 @@ def route_material_checksum(repo: Repo, route: dict[str, Any],
     that remote bytes were reviewed.
     """
     files = resolve_route_material_files(repo, route)
-    if len(files) == 1:
-        return sha256_file(files[0].path, cache)
-    if files:
+    return route_checksum_from_files(
+        route, {row.material_uri: sha256_file(row.path, cache) for row in files},
+    )
+
+
+def route_checksum_from_files(route: dict[str, Any], checksums: Mapping[str, str]) -> str:
+    """Encode the route token from already verified constituent checksums."""
+    if len(checksums) == 1:
+        return next(iter(checksums.values()))
+    if checksums:
         return stable_checksum([
-            {"material_uri": row.material_uri, "sha256": sha256_file(row.path, cache)}
-            for row in sorted(files, key=lambda row: row.material_uri)
+            {"material_uri": uri, "sha256": checksum} for uri, checksum in sorted(checksums.items())
         ])
     return stable_checksum({
         key: route.get(key)

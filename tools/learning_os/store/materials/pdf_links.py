@@ -40,9 +40,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from learning_os.store.fs import sync_directory, sync_fd
+from learning_os.store.material_observations import LiveMaterialObservations
 from learning_os.store.materials.pdf_text import internal_references
 from learning_os.store.materials.resolution import MaterialPathError, open_material_relpath
 from learning_os.store.materials.search_index import (
@@ -473,11 +474,13 @@ def _files_digest(reader: IndexReader) -> str:
     return hashlib.sha256(canonical_json_bytes(rows)).hexdigest()
 
 
-def active_material_index(repo_root: Path) -> ActiveMaterialIndex:
-    try:
-        reader = open_index(repo_root)
-    except GenerationError as exc:
-        raise LinkIndexError(exc.reason, exc.message) from exc
+def active_material_index(repo_root: Path, *, reader: IndexReader | None = None) -> ActiveMaterialIndex:
+    owned = reader is None
+    if reader is None:
+        try:
+            reader = open_index(repo_root)
+        except GenerationError as exc:
+            raise LinkIndexError(exc.reason, exc.message) from exc
     try:
         return ActiveMaterialIndex(
             name=reader.db_path.name,
@@ -490,7 +493,8 @@ def active_material_index(repo_root: Path) -> ActiveMaterialIndex:
             db_path=reader.db_path,
         )
     finally:
-        reader.close()
+        if owned:
+            reader.close()
 
 
 def link_index_path(repo_root: Path) -> Path:
@@ -620,7 +624,9 @@ class LinkReader:
         ]
 
 
-def open_link_reader(repo_root: Path) -> tuple[str, LinkReader | None, str | None]:
+def open_link_reader(
+    repo_root: Path, *, page_reader: IndexReader | None = None,
+) -> tuple[str, LinkReader | None, str | None]:
     """Return ``(status, reader, diagnostic)`` with freshness checked live.
 
     The returned reader pins one SQLite generation (single read connection) so
@@ -638,7 +644,7 @@ def open_link_reader(repo_root: Path) -> tuple[str, LinkReader | None, str | Non
         con.close()
         return "corrupt", None, "link index cannot be read"
     try:
-        active = active_material_index(repo_root)
+        active = active_material_index(repo_root, reader=page_reader)
     except LinkIndexError:
         con.close()
         return "stale", None, "active material index is unavailable"
@@ -1157,7 +1163,7 @@ def resolve_target_hint(
     return "page-level", "page-level", "page_level"
 
 
-def _resolve_page(repo_root: Path, reader: IndexReader, handle: str) -> ResolvedPage:
+def _resolve_page(reader: IndexReader, handle: str, observations: LiveMaterialObservations) -> ResolvedPage:
     match = _HANDLE_RE.fullmatch(handle)
     if match is None:
         raise NavigationError(
@@ -1174,11 +1180,16 @@ def _resolve_page(repo_root: Path, reader: IndexReader, handle: str) -> Resolved
         raise NavigationError(
             "page-out-of-range",
             f"page {page} is outside the {doc.pages_total} pages of {sha[:12]}")
-    materials_root = repo_root.parent / "materials"
     aliases = sorted(path for path, row in reader.files.items() if row.sha256 == sha)
     for material in dict.fromkeys((doc.material, *aliases)):
-        if material and (pdf_path := _verified_pdf_path(materials_root, material, sha)) is not None:
-            return ResolvedPage(sha, material, doc.pages_total, page, pdf_path)
+        if not material:
+            continue
+        try:
+            proof = observations.observe_file(material)
+        except (MaterialPathError, OSError):
+            continue
+        if proof.sha256 == sha:
+            return ResolvedPage(sha, material, doc.pages_total, page, proof.physical)
     raise NavigationError(
         "source-stale",
         f"no verified live path for digest {sha[:12]}; no link or chapter is served",
@@ -1394,106 +1405,101 @@ def _indexed_links(
     return links, None, doc_incomplete, doc_reason
 
 
-def navigate_handle(
-    repo_root: Path,
-    handle: str,
-    mode: Literal["links", "chapters", "orientation"],
-    *,
-    cards: Sequence[Mapping[str, object]] | None = None,
-    timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
+def _navigate_pinned(
+    repo_root: Path, handle: str, mode: Literal["links", "chapters", "orientation"], *,
+    reader: IndexReader, observations: LiveMaterialObservations,
+    link_observation: tuple[str, LinkReader | None, str | None],
+    cards: Sequence[Mapping[str, object]] | None, timeout_s: int,
 ) -> dict[str, object]:
-    """Deterministic navigation for one handle from live verified bytes."""
-    repo_root = Path(repo_root).resolve()
-    try:
-        reader = open_index(repo_root)
-    except GenerationError as exc:
-        raise NavigationError(exc.reason, exc.message) from exc
-    try:
-        resolved = _resolve_page(repo_root, reader, handle)
-        outline = load_outline(repo_root, resolved.sha256)
-        result: dict[str, object] = {
-            "handle": handle,
-            "sha256": resolved.sha256,
-            "material": resolved.material,
-            "page": resolved.page,
-            "page_total": resolved.pages_total,
-            "cards_scope": "session" if cards is not None else "none",
-        }
-        if mode in ("chapters", "orientation"):
-            result.update(_chapter_part(
-                outline, resolved.sha256, resolved.page, resolved.pages_total, cards))
-        if mode in ("links", "orientation"):
-            status, link_reader, diagnostic = open_link_reader(repo_root)
-            if status == "current" and link_reader is not None:
-                try:
-                    links, doc_status, doc_incomplete, doc_reason = _indexed_links(
-                        repo_root, link_reader, reader, resolved, outline,
-                        timeout_s=timeout_s,
-                    )
-                    if doc_status == "unreadable":
-                        status, diagnostic = "corrupt", "link index cannot be queried"
-                        links = _fallback_links(
-                            resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
-                        result["link_scope"] = {
-                            "mode": "bounded-fallback",
-                            "complete": False,
-                            "link_index_status": "corrupt",
-                            "note": FALLBACK_SCOPE_NOTE,
-                            "bounded_window": 24,
-                        }
-                    elif doc_status is not None:
-                        # Actual per-document extraction status is preserved;
-                        # bounded fallback never claims full coverage.
-                        links = _fallback_links(
-                            resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
-                        result["link_scope"] = {
-                            "mode": "bounded-fallback",
-                            "complete": False,
-                            "link_index_status": "current",
-                            "document_status": doc_status,
-                            "diagnostic": f"document link extraction status: {doc_status}",
-                            "note": f"{FALLBACK_SCOPE_NOTE}; document status: {doc_status}",
-                            "bounded_window": 24,
-                        }
-                    else:
-                        result["link_scope"] = {
-                            "mode": "indexed",
-                            "complete": not doc_incomplete,
-                            "link_index_status": "current",
-                            "index_name": link_reader.meta.get("index_name"),
-                            "schema_version": link_reader.meta.get("schema_version"),
-                            "built_at": link_reader.meta.get("built_at"),
-                            "document_status": "ok",
-                            "document_incomplete": doc_incomplete,
-                            "incomplete_reason": doc_reason or None,
-                            "note": (
-                                "incomplete link extraction "
-                                f"({doc_reason or 'capped or partial'}); record set is not "
-                                "exhaustive"
-                                if doc_incomplete
-                                else "internal PDF annotation link records; sentence and "
-                                "anchor text is bounded heuristic extraction"
-                            ),
-                        }
-                    result["links"] = links
-                    result["link_index_status"] = status
-                finally:
-                    link_reader.close()
-            else:
-                result["links"] = _fallback_links(
+    resolved = _resolve_page(reader, handle, observations)
+    outline = load_outline(repo_root, resolved.sha256, observations=observations)
+    result: dict[str, object] = {
+        "handle": handle,
+        "sha256": resolved.sha256,
+        "material": resolved.material,
+        "page": resolved.page,
+        "page_total": resolved.pages_total,
+        "cards_scope": "session" if cards is not None else "none",
+    }
+    if mode in ("chapters", "orientation"):
+        result.update(_chapter_part(
+            outline, resolved.sha256, resolved.page, resolved.pages_total, cards))
+    if mode in ("links", "orientation"):
+        status, link_reader, diagnostic = link_observation
+        if status == "current" and link_reader is not None:
+            links, doc_status, doc_incomplete, doc_reason = _indexed_links(
+                repo_root, link_reader, reader, resolved, outline,
+                timeout_s=timeout_s,
+            )
+            if doc_status == "unreadable":
+                status, diagnostic = "corrupt", "link index cannot be queried"
+                links = _fallback_links(
                     resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
-                result["link_index_status"] = status
                 result["link_scope"] = {
                     "mode": "bounded-fallback",
                     "complete": False,
-                    "link_index_status": status,
-                    "diagnostic": diagnostic,
+                    "link_index_status": "corrupt",
                     "note": FALLBACK_SCOPE_NOTE,
                     "bounded_window": 24,
                 }
-        return result
-    finally:
-        reader.close()
+            elif doc_status is not None:
+                # Actual per-document extraction status is preserved;
+                # bounded fallback never claims full coverage.
+                links = _fallback_links(
+                    resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
+                result["link_scope"] = {
+                    "mode": "bounded-fallback",
+                    "complete": False,
+                    "link_index_status": "current",
+                    "document_status": doc_status,
+                    "diagnostic": f"document link extraction status: {doc_status}",
+                    "note": f"{FALLBACK_SCOPE_NOTE}; document status: {doc_status}",
+                    "bounded_window": 24,
+                }
+            else:
+                result["link_scope"] = {
+                    "mode": "indexed",
+                    "complete": not doc_incomplete,
+                    "link_index_status": "current",
+                    "index_name": link_reader.meta.get("index_name"),
+                    "schema_version": link_reader.meta.get("schema_version"),
+                    "built_at": link_reader.meta.get("built_at"),
+                    "document_status": "ok",
+                    "document_incomplete": doc_incomplete,
+                    "incomplete_reason": doc_reason or None,
+                    "note": (
+                        "incomplete link extraction "
+                        f"({doc_reason or 'capped or partial'}); record set is not "
+                        "exhaustive"
+                        if doc_incomplete
+                        else "internal PDF annotation link records; sentence and "
+                        "anchor text is bounded heuristic extraction"
+                    ),
+                }
+            result["links"] = links
+            result["link_index_status"] = status
+        else:
+            result["links"] = _fallback_links(
+                resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
+            result["link_index_status"] = status
+            result["link_scope"] = {
+                "mode": "bounded-fallback",
+                "complete": False,
+                "link_index_status": status,
+                "diagnostic": diagnostic,
+                "note": FALLBACK_SCOPE_NOTE,
+                "bounded_window": 24,
+            }
+    return result
+
+
+def navigate_handle(
+    repo_root: Path, handle: str, mode: Literal["links", "chapters", "orientation"], *,
+    cards: Sequence[Mapping[str, object]] | None = None, timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
+) -> dict[str, object]:
+    """Deterministic navigation for one handle from live verified bytes."""
+    payload = navigation_payload(repo_root, (handle,), mode, cards=cards, timeout_s=timeout_s)
+    return cast(list[dict[str, object]], payload["results"])[0]
 
 
 def navigation_payload(
@@ -1509,11 +1515,26 @@ def navigation_payload(
         raise NavigationError(
             "too-many-handles",
             f"navigation accepts 1-{MAX_NAVIGATION_HANDLES} handles")
-    results = [
-        navigate_handle(
-            repo_root, handle, mode, cards=cards, timeout_s=timeout_s)
-        for handle in handles
-    ]
+    repo_root = Path(repo_root).resolve()
+    observations = LiveMaterialObservations(repo_root)
+    try:
+        reader = open_index(repo_root)
+    except GenerationError as exc:
+        raise NavigationError(exc.reason, exc.message) from exc
+    with contextlib.closing(reader):
+        links = (open_link_reader(repo_root, page_reader=reader) if mode != "chapters"
+                 else ("not-requested", None, None))
+        try:
+            results = [
+                _navigate_pinned(repo_root, handle, mode, reader=reader, observations=observations,
+                                 link_observation=links, cards=cards, timeout_s=timeout_s)
+                for handle in handles
+            ]
+        finally:
+            if links[1] is not None:
+                links[1].close()
+        if not observations.validate():
+            raise NavigationError("source-stale", "material observations changed during navigation")
     return {
         "schema_version": 1,
         "contract": "material-navigation-v1",

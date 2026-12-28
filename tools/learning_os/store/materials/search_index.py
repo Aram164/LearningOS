@@ -46,6 +46,7 @@ from learning_os.store.contracts.write_scopes import WriteScopeError, scoped_wri
 from learning_os.store.fs import iter_non_symlink_files
 from learning_os.store.layout import PathBoundaryError
 from learning_os.store.loading import load_repo
+from learning_os.store.material_observations import LiveMaterialObservations, ProofStrength
 from learning_os.store.materials.document_blocks import (
     BLOCK_ATTRIBUTION,
     Block,
@@ -592,13 +593,15 @@ def get_outline_base_dir(repo_root: Path) -> Path:
     return repo_root / "generated" / OUTLINE_TOP_DIR
 
 
-def load_outline(repo_root: Path, sha256: str) -> OutlineRecord:
+def load_outline(
+    repo_root: Path, sha256: str, *, observations: LiveMaterialObservations | None = None,
+) -> OutlineRecord:
     """The cached outline for one digest; never raises for a bad cache entry."""
     if _HEX64_RE.match(sha256) is None:
         return OutlineRecord("cache-invalid")
     path = get_outline_base_dir(repo_root) / f"{sha256}.json"
     try:
-        raw = path.read_bytes()
+        raw = path.read_bytes() if observations is None else observations.read_bytes(path)
     except FileNotFoundError:
         return OutlineRecord("not-harvested")
     except OSError:
@@ -883,8 +886,7 @@ class _LiveState:
     live_paths: dict[str, str]
     verified: dict[str, str]
     materials_root: Path
-    materials_mounted: bool
-    memo: dict[Path, str]
+    observations: LiveMaterialObservations
 
 
 _SCOPE_UNINDEXED_LIMIT = 20
@@ -1053,6 +1055,8 @@ def material_bindings_with_paths(
     repo: Repo,
     files: Mapping[str, FileStatSnapshot] | None = None,
     memo: dict[Path, str] | None = None,
+    *,
+    observations: LiveMaterialObservations | None = None,
 ) -> tuple[dict[str, list[MaterialBinding]], dict[str, str]]:
     """Map each material SHA-256 to all of its (module, unit, route, single_file) bindings
     and its relative path under materials/ (D7, D8, Step 5.1).
@@ -1088,10 +1092,17 @@ def material_bindings_with_paths(
                 except ValueError:
                     relative_path = fpath.name
                 try:
-                    sha = resolve_file_sha256(
-                        fpath, materials_root, files, hash_memo, dir_cache=dir_cache
-                    )
-                except OSError:
+                    if observations is None:
+                        sha = resolve_file_sha256(
+                            fpath, materials_root, files, hash_memo, dir_cache=dir_cache
+                        )
+                    else:
+                        sha = observations.observe_file(
+                            relative_path, minimum=ProofStrength.INDEX_MATCH,
+                            indexed=(files or {}).get(relative_path), materials_root=materials_root,
+                            pdf_only=False,
+                        ).sha256
+                except (MaterialPathError, OSError):
                     continue
                 if sha not in sha_to_rel_path:
                     sha_to_rel_path[sha] = relative_path
@@ -1145,6 +1156,7 @@ class IndexReader:
         con: sqlite3.Connection | None = None
         try:
             con = sqlite3.connect(uri, uri=True, timeout=5.0)
+            con.execute("BEGIN")
             cur = con.cursor()
             cur.execute("SELECT key, value FROM meta;")
             meta_rows = cur.fetchall()
@@ -1789,45 +1801,29 @@ def _resolve_live_state(
     module_id: str | None,
     *,
     prepared: PreparedSearchContext | None = None,
+    observations: LiveMaterialObservations | None = None,
 ) -> _LiveState:
     """Compute live route bindings, dead SHAs, optional scope filter SHAs, and
     the physical materials path whose bytes this call verified for each SHA."""
-    memo: dict[Path, str] = {}
-    dir_cache: dict[Path, bool] = {}
-    materials_root = repo_root.parent / "materials"
-    materials_mounted = materials_root.is_dir()
+    if observations is None:
+        observations = LiveMaterialObservations(repo_root)
+    materials_root = observations.materials_root
+    observed_root = observations.observe_directory(materials_root)
+    materials_mounted = observed_root is not None and materials_root.is_dir()
     verified: dict[str, str] = {}
-    if materials_mounted and reader.files:
-        for rel_path, snap in sorted(reader.files.items()):
-            pdf_path = materials_root / rel_path
-            if not _has_no_symlink_parents(pdf_path, materials_root, dir_cache):
-                continue
+    if materials_mounted:
+        for path, snapshot in sorted(reader.files.items()):
             try:
-                st = pdf_path.lstat()
-            except OSError:
+                verified[path] = observations.observe_file(
+                    path, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot,
+                ).sha256
+            except (MaterialPathError, OSError):
                 continue
-            if not stat.S_ISREG(st.st_mode):
-                continue
-            if (
-                st.st_size == snap.size
-                and st.st_mtime_ns == snap.mtime_ns
-                and st.st_ctime_ns == snap.ctime_ns
-            ):
-                sha = snap.sha256
-                memo[pdf_path] = f"sha256:{sha}"
-            else:
-                try:
-                    sha = resolve_file_sha256(
-                        pdf_path, materials_root, reader.files, memo, dir_cache=dir_cache
-                    )
-                except OSError:
-                    continue
-            verified[rel_path] = sha
 
     bindings_by_sha: dict[str, list[MaterialBinding]] = {}
     if loaded_repo is not None:
         bindings_by_sha, _ = material_bindings_with_paths(
-            loaded_repo, files=reader.files, memo=memo
+            loaded_repo, files=reader.files, observations=observations
         )
     elif prepared is not None:
         for sha, rows in prepared.bindings_by_sha.items():
@@ -1849,7 +1845,7 @@ def _resolve_live_state(
     if materials_mounted:
         for path in sorted(candidates - reader.files.keys()):
             try:
-                verified[path] = _member_digest(materials_root, path, None)
+                verified[path] = observations.observe_file(path, pdf_only=False).sha256
             except (MaterialPathError, OSError):
                 continue
     bindings_by_sha = {
@@ -1876,8 +1872,7 @@ def _resolve_live_state(
         live_paths=live_paths,
         verified=verified,
         materials_root=materials_root,
-        materials_mounted=materials_mounted,
-        memo=memo,
+        observations=observations,
     )
 
 
@@ -2003,33 +1998,6 @@ def _canonical_material_key(repo_root: Path, relative: str) -> str:
         return relative
 
 
-def _member_digest(
-    materials_root: Path, relative: str, snap: FileStatSnapshot | None
-) -> str:
-    """One safe PDF member's live SHA-256, stat first and hash on mismatch.
-
-    Opens the file once through the shared ``O_NOFOLLOW`` walk; a matching index
-    stat snapshot supplies the digest without reading, exactly as the route
-    binding path does. No PDF text extraction happens here.
-    """
-    _physical, handle = open_material_relpath(materials_root, relative)
-    try:
-        st = os.fstat(handle)
-        if (
-            snap is not None
-            and st.st_size == snap.size
-            and st.st_mtime_ns == snap.mtime_ns
-            and st.st_ctime_ns == snap.ctime_ns
-        ):
-            return snap.sha256
-        hasher = hashlib.sha256()
-        while chunk := os.read(handle, 1 << 20):
-            hasher.update(chunk)
-        return hasher.hexdigest()
-    finally:
-        os.close(handle)
-
-
 def _digest_reason(
     reader: IndexReader,
     sha: str,
@@ -2092,7 +2060,9 @@ def _scoped_member(
     """
     snap = reader.files.get(relative)
     try:
-        sha = _member_digest(live.materials_root, relative, snap)
+        sha = live.observations.observe_file(
+            relative, minimum=ProofStrength.INDEX_MATCH, indexed=snap,
+        ).sha256
     except MaterialPathError as exc:
         if strict:
             raise
@@ -2141,7 +2111,7 @@ def _resolve_source_scope(
         )
     if target.is_dir():
         relatives: set[str] = set()
-        for path in iter_non_symlink_files(target):
+        for path in iter_non_symlink_files(target, visit_directory=live.observations.observe_directory):
             if path.suffix.lower() != ".pdf":
                 continue
             relative = _relative_materials_path(live.materials_root, path)
@@ -2665,6 +2635,8 @@ def _query_hits(
     vm_step_budget: int,
     live_paths: Mapping[str, str],
     *,
+    observations: LiveMaterialObservations,
+    outlines: dict[str, OutlineRecord],
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"],
     dense: list[DensePage],
     fusion: Fusion,
@@ -2740,14 +2712,13 @@ def _query_hits(
                 scan_truncated = scan_truncated or len(candidates) > SCAN_PAGE_CAP
                 candidates = candidates[:SCAN_PAGE_CAP]
 
-        outlines: dict[str, OutlineRecord] = {}
         groups: dict[tuple[str, int], list[_PageCandidate]] = {}
         located: dict[tuple[str, int], tuple[int | None, str | None]] = {}
         for candidate in candidates:
             sha, page_no = candidate.key
             outline = outlines.get(sha)
             if outline is None:
-                outline = load_outline(repo_root, sha)
+                outline = load_outline(repo_root, sha, observations=observations)
                 outlines[sha] = outline
             index, reason = outline.locate(page_no)
             # A page outside every section stands for itself: one group for a
@@ -2995,11 +2966,11 @@ def observe_documents(
 
 def memory_documents(
     root: Path, repo: Repo, reader: IndexReader, unit: str | None, module: str | None,
-    source: str | None, material: str | None,
+    source: str | None, material: str | None, *, observations: LiveMaterialObservations | None = None,
 ) -> DocumentObservation:
     if material is not None:
         _verify_material_present(root.parent / "materials", material)
-    live = _resolve_live_state(root, repo, reader, unit, module)
+    live = _resolve_live_state(root, repo, reader, unit, module, observations=observations)
     return observe_documents(reader, live, repo, unit, module, source, material)
 
 
@@ -3013,6 +2984,7 @@ class SearchBatch:
     vector_batch_attempted: bool = False
     semantic_generation: tuple[SemanticStatus, SemanticIndex | None] | None = None
     reader: IndexReader | None = None
+    reader_error: GenerationError | None = None
     key: tuple[object, ...] | None = None
     live: _LiveState | None = None
     claims: dict[str, list[tuple[str, str]]] | None = None
@@ -3021,6 +2993,8 @@ class SearchBatch:
     documents: dict[str, tuple[str, int]] = field(default_factory=dict)
     library: dict[str, tuple[str, int]] = field(default_factory=dict)
     paths: set[str] | None = None
+    observations: LiveMaterialObservations | None = None
+    outlines: dict[str, OutlineRecord] = field(default_factory=dict)
     alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
 
     def close(self) -> None:
@@ -3139,6 +3113,8 @@ def execute_search(
     )
 
     try:
+        if batch is not None and batch.reader_error is not None:
+            raise batch.reader_error
         if batch is not None and batch.reader is not None:
             reader = batch.reader
         else:
@@ -3146,6 +3122,8 @@ def execute_search(
             if batch is not None:
                 batch.reader = reader
     except GenerationError as err:
+        if batch is not None:
+            batch.reader_error = err
         return SearchResult(
             status="unavailable",
             reason=err.reason,
@@ -3164,14 +3142,11 @@ def execute_search(
         else:
             live = _resolve_live_state(
                 repo_root, loaded_repo, reader, unit_id, module_id,
-                prepared=prepared,
+                prepared=prepared, observations=batch.observations if batch is not None else None,
             )
             if batch is not None:
                 batch.live = live
-        # A scoped query may prefer an alias. Do not contaminate its siblings.
-        if batch is not None:
-            live = replace(live, live_paths=dict(live.live_paths), memo=dict(live.memo),
-                           verified=dict(live.verified))
+                batch.observations = live.observations
         observed = observe_documents(reader, live, loaded_repo, unit_id, module_id, source_id, material)
         scope, effective_dead, allowed_shas = observed.scope, observed.dead, observed.allowed
         preferred_paths = observed.preferred
@@ -3294,6 +3269,7 @@ def execute_search(
                     allowed_shas=allowed_shas,
                     vm_step_budget=vm_step_budget,
                     live_paths=preferred_paths or {},
+                    observations=live.observations, outlines=batch.outlines if batch is not None else {},
                     retrieval_mode=retrieval_mode,
                     dense=dense,
                     fusion=fusion,
@@ -3335,6 +3311,8 @@ def execute_search(
             continuation_supported=True,
             exhaustive=retrieval_mode == "lexical" and not scan_truncated,
         )
+        if batch is None and not live.observations.validate():
+            raise ObservationsChanged("Material observations changed while searching.")
         return SearchResult(
             status="ok",
             query=clean_query,

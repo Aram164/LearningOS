@@ -482,3 +482,92 @@ def test_failed_reads_install_activates_nothing(tmp_path: Path):
     assert all(str(probe) not in record.get("paths", []) for record in records)
     assert any("wrote-after-failed-install.txt" in str(path)
                for record in records for path in record.get("paths", []))
+
+
+def test_index_metadata_cannot_satisfy_byte_proof(port_world):
+    from dataclasses import replace
+
+    from retrieval_reference import Authorization, File, Partition, Proof, Strength, Subject, proves
+
+    from learning_os.store.material_observations import ProofStrength
+    from learning_os.store.materials.search_index import FileStatSnapshot
+
+    root = port_world["root"]
+    path = root.parent / "materials" / MATERIAL
+    st = path.stat()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    snapshot = FileStatSnapshot(MATERIAL, st.st_size, st.st_mtime_ns, st.st_ctime_ns, digest)
+    observations = LiveMaterialObservations(root)
+    page = observations.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
+    auth = Authorization(Partition("repo", "public", "public", False), "reader", "cli", 1)
+    subject = Subject(File(MATERIAL, digest), "stable", "no-symlinks", auth, "index")
+    assert page.strength == ProofStrength.INDEX_MATCH
+    assert not proves(Proof(subject, Strength.INDEX_MATCH), subject, Strength.BYTE_DIGEST)
+    assert observations.byte_hashes == 0
+    assert observations.observe_file(MATERIAL).strength == ProofStrength.BYTE_DIGEST
+    assert observations.observe_file(MATERIAL).sha256 == digest
+    assert observations.byte_hashes == 1
+    assert observations.validate()
+    assert observations.final_stat_calls == 3
+
+    conflicting = LiveMaterialObservations(root)
+    forged = replace(snapshot, sha256="0" * 64)
+    conflicting.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=forged)
+    assert conflicting.observe_file(MATERIAL).sha256 == digest
+    assert not conflicting.validate()
+
+
+def test_index_and_corpus_df_keep_the_same_pin(tmp_path):
+    import sqlite3
+
+    from test_memory_explore import _build_indexed_world
+
+    from learning_os.derive.search.t1_ranking import CorpusDF
+    from learning_os.store.materials.search_index import open_index
+
+    root, _, _, _ = _build_indexed_world(tmp_path)
+    with open_index(root) as pinned:
+        staging = tmp_path / "replacement.sqlite3"
+        with sqlite3.connect(staging) as db:
+            pinned.connect().backup(db)
+            db.execute("INSERT INTO material_fts VALUES (?, ?, ?)", ("SyntheticZebra", "0" * 64, 1))
+        staging.replace(pinned.db_path)
+        corpus = CorpusDF(root, (), reader=pinned)
+        try:
+            assert corpus.df("syntheticzebra") == 0
+        finally:
+            corpus.close()
+        assert pinned.connect().execute("SELECT COUNT(*) FROM material_fts").fetchone()[0] > 0
+        with open_index(root) as fresh:
+            assert fresh.connect().execute(
+                "SELECT COUNT(*) FROM material_fts WHERE material_fts MATCH 'syntheticzebra'"
+            ).fetchone()[0] == 1
+
+
+def test_search_retries_whole_answer_when_delivery_loses_selected_file(tmp_path, monkeypatch):
+    from test_memory_explore import _build_indexed_world
+
+    from learning_os.app.context import OpContext
+    from learning_os.app.handlers.materials import material_search
+    from learning_os.store.materials import search_index
+
+    root, _, _, _ = _build_indexed_world(tmp_path)
+    query_hits = search_index._query_hits
+    searched = []
+
+    def remove_after_search(*args, **kwargs):
+        result = query_hits(*args, **kwargs)
+        searched.append(result)
+        if len(searched) == 1:
+            hits = result[2]
+            assert hits
+            (root.parent / "materials" / hits[0]["material"]).unlink()
+        return result
+
+    monkeypatch.setattr(search_index, "_query_hits", remove_after_search)
+    ctx = OpContext(root=root, operation="material.search", channel="cli",
+                    invocation="phase-2", gateway="test")
+    reply = material_search(ctx, {"query": "Chebyshev", "json": True, "mode": "lexical"}).payload
+    assert len(searched) == 2
+    lost = searched[0][2][0]["sha256"]
+    assert lost not in {hit["sha256"] for hit in reply["hits"]}

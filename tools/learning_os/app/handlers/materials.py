@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from contextvars import ContextVar
+from dataclasses import replace
 from pathlib import Path
 from typing import Never, cast
 
@@ -2802,6 +2803,7 @@ def _refuse_search(slug: str, message: str, cause: Exception) -> Never:
 
 def _memory_index_documents(ctx: OpContext, repo, req: dict):
     """Use the ordinary search observation without running a page query."""
+    from learning_os.store.material_observations import LiveMaterialObservations
     from learning_os.store.materials.search_index import (
         GenerationError,
         memory_documents,
@@ -2822,17 +2824,19 @@ def _memory_index_documents(ctx: OpContext, repo, req: dict):
             _refuse_search("index-incompatible", message, exc)
         _refuse_search("index-unavailable", message, exc)
     try:
+        observations = LiveMaterialObservations(ctx.root)
         observation = memory_documents(
             ctx.root, repo, reader, req.get("unit"), req.get("module"),
-            req.get("source"), req.get("material"),
+            req.get("source"), req.get("material"), observations=observations,
         )
         return observation.library, observation.documents, {
             "documents_indexed": int(reader.meta["documents_indexed"]),
             "documents_total": int(reader.meta["documents_total"]),
             "scope_complete": observation.complete is not False,
-        }
-    finally:
+        }, reader, observations
+    except BaseException:
         reader.close()
+        raise
 
 
 def _material_memory_explore(
@@ -2977,8 +2981,9 @@ def _material_memory_explore(
     indexed_documents: dict[str, tuple[str, int]] = {}
     documents: dict[str, tuple[str, int]] = {}
     coverage: dict[str, object] | None = None
+    reader = observations = None
     if exists:
-        indexed_documents, documents, coverage = _memory_index_documents(ctx, repo, req)
+        indexed_documents, documents, coverage, reader, observations = _memory_index_documents(ctx, repo, req)
     elif material_filter:
         _read_material_pdf(ctx, repo.learningos_root / "materials", material_filter)
     indexed_rows = [
@@ -2995,6 +3000,9 @@ def _material_memory_explore(
         1 for row in rows_by_handle.values()
         if str(row["recorded_source_digest"]) in documents
     )
+
+    if reader is not None and not cards_in_scope:
+        reader.close()
 
     cards_without_indexed_source = len(all_rows) - len(indexed_rows)
     if coverage is not None:
@@ -3013,13 +3021,17 @@ def _material_memory_explore(
     if cards_in_scope:
         # Ranking and projection share this one snapshot; no store lock is held
         # while the encoder runs.
-        with timed_phase("ranking/primary_retrieval"):
-            outcome = rank_records(
-                repo, documents, clean_query,
-                study=True, cards_only=True, card_rows=list(rows_by_handle.values()),
-                library=indexed_documents,
-                hybrid=use_hybrid, limit=effective_limit,
-            )
+        try:
+            with timed_phase("ranking/primary_retrieval"):
+                outcome = rank_records(
+                    repo, documents, clean_query,
+                    study=True, cards_only=True, card_rows=list(rows_by_handle.values()),
+                    library=indexed_documents, page_reader=reader,
+                    hybrid=use_hybrid, limit=effective_limit,
+                )
+        finally:
+            if reader is not None:
+                reader.close()
         dense_used = outcome.dense_used
         total_above_floor = outcome.total_above_floor
         totals_known = outcome.exhaustive_candidates
@@ -3099,6 +3111,8 @@ def _material_memory_explore(
     elif len(projected) > 1:
         handles = " ".join(str(item["card"]) for item in projected[:4])
         next_commands.append(f"material-cards {handles}")
+    if observations is not None:
+        _validate_search_observations(ctx, observations)
     snapshot_val = _snapshot(ctx.root)
     payload: dict[str, object] = {
         "schema_version": 1,
@@ -3153,7 +3167,7 @@ def _optional_leads(payload, repo, documents, ranked, req, rows) -> None:
         ]
 
 
-def _material_search_impl(ctx: OpContext, req: dict) -> Result:
+def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     """Search local learning materials and return bounded candidate references."""
     from learning_os.derive.search.two_languages import search_text_view
     from learning_os.domain.topic_names import named_lecture
@@ -3390,25 +3404,25 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     prepared_context: PreparedSearchContext | None = None
     prepared_snapshot: str | None = None
     if prepared_eligible:
+        from learning_os.store.materials.search_index import GenerationError, open_index
+
+        try:
+            batch.reader = open_index(root)
+        except GenerationError as exc:
+            batch.reader_error = exc
         with timed_phase("prepared_state_load"):
-            lookup = lookup_prepared_search_context(root)
-        if lookup.repo_snapshot:
+            lookup = lookup_prepared_search_context(root, reader=batch.reader) if batch.reader else None
+        if lookup is not None and lookup.repo_snapshot:
             prepared_snapshot = "sha256:" + lookup.repo_snapshot
-        if lookup.context is not None:
+        if lookup is not None and lookup.context is not None:
             prepared_context = lookup.context
         else:
             with timed_phase("repo/reading_store_load"):
                 repo = ctx.repo()
-            if lookup.expected_fingerprint is not None:
+            if lookup is not None and lookup.expected_fingerprint is not None:
                 try:
-                    from learning_os.store.materials.search_index import open_index
-
                     with timed_phase("record_construction/serialization"):
-                        index_reader = open_index(root)
-                        try:
-                            context_data = build_search_context_data(repo, index_reader)
-                        finally:
-                            index_reader.close()
+                        context_data = build_search_context_data(repo, batch.reader)
                         prepared_context = PreparedSearchContext.from_dict(context_data)
                     if prepared_context is not None:
                         save_prepared_search_context(
@@ -3473,7 +3487,6 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
 
     card_rows = _search_cards(root) if session is not None else []
     from learning_os.derive.search.t1_ranking import RankingBatch
-    from learning_os.store.materials.search_index import SearchBatch
 
     queries = (clean_query, *(q.strip() for q in hypotheses or ()))
     page_repo = repo
@@ -3483,7 +3496,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         from learning_os.derive.search.two_languages import search_words
 
         page_queries = tuple(search_words(q) for q in queries)
-    batch = SearchBatch(queries=page_queries if hypotheses else ())
+    batch.queries = page_queries if hypotheses else ()
     ranking = RankingBatch(queries) if hypotheses else None
 
     def one(clean_query, pages: set[tuple[str, int]] | None = None):
@@ -3549,7 +3562,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                             repo, documents, lead_query,
                             study=session is not None, library=library, card_rows=card_rows or (), batch=ranking,
                             capture_pool=bool(want_associate or want_alternatives),
-                            unit=unit_filter, source=source_filter, scope_paths=batch.paths,
+                            unit=unit_filter, source=source_filter, scope_paths=batch.paths, page_reader=batch.reader, observations=batch.observations,
                             scoped=bool(unit_filter or module_filter or source_filter or material_filter),
                             hybrid=req.get("mode") != "lexical",
                             limit=limit,
@@ -3613,7 +3626,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                     repo, batch.documents, clean_query, study=session is not None,
                     library=batch.library, card_rows=card_rows or (), batch=ranking,
                     capture_pool=bool(want_associate or want_alternatives),
-                    unit=unit_filter, source=source_filter, scope_paths=batch.paths,
+                    unit=unit_filter, source=source_filter, scope_paths=batch.paths, page_reader=batch.reader, observations=batch.observations,
                     scoped=bool(unit_filter or module_filter or source_filter or material_filter),
                     hybrid=req.get("mode") != "lexical",
                     limit=limit,
@@ -3640,35 +3653,73 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
 
         return Result(payload)
 
-    with closing(batch):
-        if ranking is None:
-            return one(clean_query)
-        items = []
-        owners: dict[tuple[str, int], list[int]] = {}
-        views = []
-        with closing(ranking):
-            for number, query in enumerate(queries, 1):
-                keys: set[tuple[str, int]] = set()
-                try:
-                    answer = one(query, keys)
-                except (OSError, ReadingStoreError, WriteRefused) as exc:
-                    error = {"code": getattr(exc, "site", None) or "search-unavailable"}
-                    items.append({"id": number, "error": error})
-                    views.append({"error": error})
-                    continue
-                items.append({"id": number, "result": answer.payload})
-                views.append(answer.text_view)
-                for key in keys:
-                    owners.setdefault(key, []).append(number)
-        shared = [
-            {"document": sha, "page": page, "shared_with_hypothesis": ids}
-            for (sha, page), ids in sorted(owners.items()) if len(ids) > 1
-        ]
-        return Result(
-            {"snapshot_id": snapshot_val, "items": items, "shared_pages": shared},
-            text_view={"hypotheses": views, "shared_pages": shared}
-            if req.get("reply") and not req.get("json") else None,
-        )
+    if ranking is None:
+        result = one(clean_query)
+        if batch.observations is not None:
+            _validate_search_observations(ctx, batch.observations)
+        return result
+    items = []
+    owners: dict[tuple[str, int], list[int]] = {}
+    views = []
+    with closing(ranking):
+        for number, query in enumerate(queries, 1):
+            keys: set[tuple[str, int]] = set()
+            try:
+                answer = one(query, keys)
+            except (OSError, ReadingStoreError, WriteRefused) as exc:
+                error = {"code": getattr(exc, "site", None) or "search-unavailable"}
+                items.append({"id": number, "error": error})
+                views.append({"error": error})
+                continue
+            items.append({"id": number, "result": answer.payload})
+            views.append(answer.text_view)
+            for key in keys:
+                owners.setdefault(key, []).append(number)
+    if batch.observations is not None:
+        _validate_search_observations(ctx, batch.observations)
+    shared = [
+        {"document": sha, "page": page, "shared_with_hypothesis": ids}
+        for (sha, page), ids in sorted(owners.items()) if len(ids) > 1
+    ]
+    return Result(
+        {"snapshot_id": snapshot_val, "items": items, "shared_pages": shared},
+        text_view={"hypotheses": views, "shared_pages": shared}
+        if req.get("reply") and not req.get("json") else None,
+    )
+
+
+def _validate_search_observations(ctx: OpContext, observations) -> None:
+    from learning_os.store.materials.retrieval_contract import active_lifecycle
+    from learning_os.store.materials.search_index import ObservationsChanged
+
+    with timed_phase("material/final_validation"):
+        current = observations.validate()
+    collector = active_lifecycle()
+    if collector is not None:
+        collector.count("material/validation_stats", observations.final_stat_calls)
+        collector.count("material/byte_hashes", observations.byte_hashes)
+        collector.count("material/bytes_hashed", observations.bytes_hashed)
+    if not current:
+        exc = ObservationsChanged("Material observations changed while searching.")
+        exc.site = f"{ctx.operation}.observations-changed"
+        raise exc
+
+
+def _search_with_observation_retry(ctx: OpContext, req: dict) -> Result:
+    from learning_os.store.materials.retrieval_contract import active_lifecycle
+    from learning_os.store.materials.search_index import ObservationsChanged, SearchBatch
+
+    try:
+        with closing(SearchBatch()) as batch:
+            return _material_search_impl(ctx, req, batch)
+    except ObservationsChanged:
+        if req.get("expected_observations") is not None:
+            raise
+        collector = active_lifecycle()
+        if collector is not None:
+            collector.count("material/retries", 1)
+        with closing(SearchBatch()) as batch:
+            return _material_search_impl(replace(ctx), req, batch)
 
 
 def _emit_search_lifecycle(phases: object) -> None:
@@ -3685,6 +3736,9 @@ def _emit_search_lifecycle(phases: object) -> None:
         if isinstance(phases_map, Mapping):
             for name, value in phases_map.items():
                 attrs[f"phase:{name}"] = value
+        counters = snapshot.get("counters")
+        if isinstance(counters, Mapping):
+            attrs.update({f"count:{name}": value for name, value in counters.items()})
         emit_event("retrieval.lifecycle", stage="material.search", attrs=attrs)
     except Exception:
         return
@@ -3701,9 +3755,9 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     from learning_os.store.materials.retrieval_state import active_lifecycle
 
     if active_lifecycle() is not None:
-        return _material_search_impl(ctx, req)
+        return _search_with_observation_retry(ctx, req)
     with lifecycle_timer() as phases:
-        result = _material_search_impl(ctx, req)
+        result = _search_with_observation_retry(ctx, req)
     _emit_search_lifecycle(phases)
     return result
 
