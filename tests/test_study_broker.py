@@ -325,7 +325,10 @@ def test_keeper_quotes_without_dispatching_study_memory(tmp_path: Path) -> None:
 
 def test_allowlist_counts_and_sets_match_plan_d() -> None:
     assert len(ALLOWED_LOS_READ_COMMANDS) == 23
-    assert len(ALLOWED_STUDY_COMMANDS) == 5
+    assert ALLOWED_STUDY_COMMANDS == {
+        "material-card", "material-cards", "material-card-settle", "material-search",
+        "material-span", "material-study-span",
+    }
     # `unit-plan-revise --check` is preflight-only (for `--report-out`);
     # canonical `unit.plan.revise` writes stay outside `ALLOWED_CAPABILITIES`.
     assert "unit-plan-revise" in ALLOWED_PREFLIGHT_COMMANDS
@@ -1217,6 +1220,7 @@ def test_broker_server_refuses_non_private_socket_parents(
 
     group_visible = tmp_path / "wide"
     group_visible.mkdir(mode=0o755)
+    group_visible.chmod(0o755)  # make this refusal independent of the test runner umask
     with pytest.raises(ValueError, match="group/other access"):
         BrokerServer(broker, group_visible / "gate.sock")
     assert not (group_visible / "gate.sock").exists()
@@ -2290,3 +2294,32 @@ def test_capabilities_does_not_wait_for_busy_core(tmp_path: Path) -> None:
         result = broker.handle_request({"tool": "los", "argv": [
             "capabilities", "--compact", "--json"], "cwd": str(core)})
     assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("profile", ["keeper", "research"])
+def test_nonstudy_cannot_reuse_session_for_private_search(tmp_path, profile):
+    core, scratch = _make_broker_world(tmp_path)
+    runner = RecordingRunner()
+    broker = StudyBroker(core, SESSION, profile=profile, scratch_dir=scratch, runner=runner)
+    for value in (["--session", SESSION], [f"--session={SESSION}"]):
+        response = broker.handle_request({
+            "tool": "los", "cwd": str(core), "argv": ["material-search", "Bayes", *value],
+        })
+        assert response.exit_code == 2 and not runner.calls
+    response = broker.handle_request({
+        "tool": "los", "cwd": str(core), "argv": ["material-search", "Bayes"],
+    })
+    assert response.exit_code == 0
+    assert "--session" not in runner.calls[-1][0]
+    assert runner.calls[-1][2]["LOS_BROKER_PROFILE"] == profile
+
+
+def test_study_search_injects_before_option_terminator(tmp_path):
+    core, scratch = _make_broker_world(tmp_path)
+    runner = RecordingRunner()
+    broker = StudyBroker(core, SESSION, scratch_dir=scratch, runner=runner)
+    response = broker.handle_request({
+        "tool": "los", "cwd": str(core), "argv": ["material-search", "--text", "--", "-x"],
+    })
+    assert response.exit_code == 0
+    assert runner.calls[-1][0][-4:] == ["--session", SESSION, "--", "-x"]

@@ -611,6 +611,7 @@ class StudyBroker:
         for obs_key in [k for k in env if k.startswith("LOS_OBSERVATIONS")]:
             env.pop(obs_key, None)
         env["LOS_SESSION_ID"] = self.session_id
+        env["LOS_BROKER_PROFILE"] = self.profile
         env[STUDY_FENCE_CORE_ENV] = str(self.core_root)
         if self.scratch_dir is not None:
             env[STUDY_FENCE_SCRATCH_ENV] = str(self.scratch_dir)
@@ -789,14 +790,18 @@ class StudyBroker:
             if getattr(ns, "root", None) is None:
                 rewritten = ["--root", str(self.core_root), *rewritten]
             given_session = getattr(ns, "session", None)
-            if given_session is not None and self.profile == "keeper":
+            if (given_session is not None and self.profile != "study"
+                    and target_cmd not in self._session_commands):
                 return _refuse("study broker: reading-memory sessions are only available in study mode")
             if given_session is not None and given_session != self.session_id:
                 return _refuse(
                     f"study broker: --session cannot differ from active session {self.session_id}"
                 )
             if target_cmd in self._session_commands and given_session is None:
-                rewritten.extend(["--session", self.session_id])
+                # Keep the broker-owned option ahead of a literal query
+                # separator. Anything following -- belongs to the query.
+                pos = rewritten.index("--") if "--" in rewritten else len(rewritten)
+                rewritten[pos:pos] = ["--session", self.session_id]
 
             child_stdin: str | None = None
             if target_cmd == "capability":
