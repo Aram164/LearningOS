@@ -539,6 +539,11 @@ def material_search_text(view: dict[str, object]) -> str:
         )
         if not cards:
             lines.append("No matching reading cards.")
+        unreachable = _as_int(memory_explore.get("cards_without_indexed_source"))
+        if unreachable:
+            lines.append(
+                f"{unreachable} saved cards were not searched: their PDF is not in the search index."
+            )
         for idx, card in enumerate(cards, 1):
             rng = card.get("inspected_range")
             rng_map = rng if isinstance(rng, Mapping) else {}

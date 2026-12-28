@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from contextvars import ContextVar
@@ -2780,33 +2781,63 @@ def _memory_explore_section_label(section_title: str, section_index: int) -> str
     return f"section-{section_index}"
 
 
+_MEMORY_INDEX_SITES = {
+    "index_missing": "index-missing",
+    "index_corrupt": "index-corrupt",
+    "index_incompatible": "index-incompatible",
+}
+
+
+def _memory_index_documents(
+    ctx: OpContext,
+) -> tuple[dict[str, tuple[str, int]], dict[str, int]]:
+    """Every indexed PDF plus the index's own document totals; refuses a broken index.
+
+    Cards are only searchable through an indexed source, so an unreadable index
+    must never look like a healthy store with no matching cards.
+    """
+    from learning_os.store.materials.search_index import GenerationError, open_index
+
+    try:
+        reader = open_index(ctx.root)
+    except (GenerationError, OSError) as exc:
+        reason = exc.reason if isinstance(exc, GenerationError) else ""
+        site = _MEMORY_INDEX_SITES.get(reason, "index-unavailable")
+        detail = (
+            exc.message if isinstance(exc, GenerationError)
+            else "the material search index cannot be read"
+        )
+        raise WriteRefused(
+            f"memory exploration needs the material search index: {detail}",
+            site=f"{ctx.operation}.{site}",
+            prefixed=True,
+            exit_code=2,
+        ) from exc
+    try:
+        return (
+            {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()},
+            {
+                "documents_indexed": int(reader.meta["documents_indexed"]),
+                "documents_total": int(reader.meta["documents_total"]),
+            },
+        )
+    finally:
+        reader.close()
+
+
 def _scoped_memory_documents(
     ctx: OpContext,
     repo: object,
+    docs: dict[str, tuple[str, int]],
     *,
     unit_filter: str | None,
     module_filter: str | None,
     source_filter: str | None,
     material_filter: str | None,
 ) -> dict[str, tuple[str, int]]:
-    """Live indexed PDF documents narrowed by optional unit/module/source/material filters."""
+    """Indexed PDF documents narrowed by optional unit/module/source/material filters."""
     from learning_os.store.materials.registry import registered_pdf_claims
-    from learning_os.store.materials.search_index import GenerationError, open_index
 
-    root = ctx.root
-    try:
-        reader = open_index(root)
-    except (GenerationError, OSError):
-        return {}
-    try:
-        docs: dict[str, tuple[str, int]] = {
-            sha: (doc.material, doc.pages_total)
-            for sha, doc in reader.docs.items()
-        }
-    finally:
-        reader.close()
-    if not docs:
-        return {}
     materials_root = (repo.learningos_root / "materials").resolve()  # type: ignore[attr-defined]
     allowed: set[str] | None = None
     if unit_filter or module_filter:
@@ -2990,28 +3021,41 @@ def _material_memory_explore(
             exit_code=2,
         ) from exc
 
-    documents = _scoped_memory_documents(
-        ctx, repo,
-        unit_filter=unit_filter,
-        module_filter=module_filter,
-        source_filter=source_filter,
-        material_filter=material_filter,
-    )
-    scoped_rows = [
+    indexed_documents: dict[str, tuple[str, int]] = {}
+    documents: dict[str, tuple[str, int]] = {}
+    coverage: dict[str, object] | None = None
+    if exists:
+        indexed_documents, index_totals = _memory_index_documents(ctx)
+        documents = _scoped_memory_documents(
+            ctx, repo, indexed_documents,
+            unit_filter=unit_filter,
+            module_filter=module_filter,
+            source_filter=source_filter,
+            material_filter=material_filter,
+        )
+        coverage = dict(index_totals)
+    elif material_filter:
+        _read_material_pdf(ctx, repo.learningos_root / "materials", material_filter)
+    indexed_rows = [
         row for row in all_rows
-        if isinstance(row.get("recorded_source_digest"), str)
-        and str(row["recorded_source_digest"]) in documents
+        if str(row.get("recorded_source_digest") or "") in indexed_documents
     ]
-    handle_counts: dict[str, int] = {}
-    for row in scoped_rows:
-        h = str(row.get("card") or "")
-        if h:
-            handle_counts[h] = handle_counts.get(h, 0) + 1
+    handle_counts = Counter(str(row.get("card") or "") for row in indexed_rows)
     rows_by_handle = {
         str(row["card"]): row
-        for row in scoped_rows
-        if isinstance(row.get("card"), str) and handle_counts.get(str(row["card"])) == 1
+        for row in indexed_rows
+        if isinstance(row.get("card"), str) and handle_counts[str(row["card"])] == 1
     }
+    cards_in_scope = sum(
+        1 for row in rows_by_handle.values()
+        if str(row["recorded_source_digest"]) in documents
+    )
+
+    cards_without_indexed_source = len(all_rows) - len(indexed_rows)
+    if coverage is not None:
+        # Cards are what this mode searches: an unindexed PDF without cards hides
+        # nothing here, a card whose source is not indexed does.
+        coverage["scope_complete"] = len(rows_by_handle) == len(all_rows)
 
     store_status = "ok" if exists else "empty"
     mode_requested = req.get("mode")
@@ -3019,30 +3063,23 @@ def _material_memory_explore(
     projected: list[dict[str, object]] = []
     dense_used = False
     total_above_floor = 0
+    totals_known = True
 
-    if exists and rows_by_handle:
-        try:
-            with timed_phase("ranking/primary_retrieval"):
-                outcome = rank_records(
-                    repo, documents, clean_query,
-                    study=True, cards_only=True, strict_cards=True,
-                    unit=unit_filter, source=source_filter,
-                    scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                    hybrid=use_hybrid, limit=effective_limit,
-                )
-        except (OSError, ReadingStoreError) as exc:
-            raise WriteRefused(
-                f"the reading store cannot be read: {exc}",
-                site=f"{ctx.operation}.store-unavailable",
-                prefixed=True,
-                exit_code=2,
-            ) from exc
+    if cards_in_scope:
+        # Ranking and projection share this one snapshot; no store lock is held
+        # while the encoder runs.
+        with timed_phase("ranking/primary_retrieval"):
+            outcome = rank_records(
+                repo, indexed_documents, clean_query,
+                study=True, cards_only=True, card_rows=list(rows_by_handle.values()),
+                card_sources=documents.keys(),
+                hybrid=use_hybrid, limit=effective_limit,
+            )
         dense_used = outcome.dense_used
         total_above_floor = outcome.total_above_floor
+        totals_known = outcome.exhaustive_candidates
         for lead in outcome.leads:
-            row = rows_by_handle.get(lead.id)
-            if row is None:
-                continue
+            row = rows_by_handle[lead.id]
             rng = row.get("inspected_range")
             rng_map = rng if isinstance(rng, Mapping) else {}
             start = int(rng_map.get("start") or lead.start or 1)
@@ -3099,10 +3136,11 @@ def _material_memory_explore(
         limit=effective_limit,
         returned=len(projected),
         has_more=has_more,
-        total_hits=total_above_floor,
-        total_hits_known=True,
+        total_hits=total_above_floor if totals_known else None,
+        total_hits_known=totals_known,
+        coverage=coverage,
         continuation_supported=False,
-        exhaustive=not has_more,
+        exhaustive=totals_known and not has_more,
         narrow_hint=(
             "more matching cards exist above the memory floor; increase --limit (up to 10) "
             "or narrow the query or scope filters"
@@ -3131,7 +3169,8 @@ def _material_memory_explore(
             "source": source_filter,
             "material": material_filter,
         },
-        "cards_total_in_scope": len(rows_by_handle),
+        "cards_total_in_scope": cards_in_scope,
+        "cards_without_indexed_source": cards_without_indexed_source,
         "cards": projected,
         "completeness": completeness,
         "next_commands": next_commands,

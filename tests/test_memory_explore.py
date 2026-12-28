@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 
 import build_material_search_index as builder
 import jsonschema
 import material_text
 import materials_manifest
+import numpy as np
 import pytest
 from conftest import build_mini_repo
 from scenario_fixtures import FIXED_DAY, rich_world
@@ -19,8 +21,10 @@ from learning_os.adapters.study_broker import StudyBroker
 from learning_os.app.context import OpContext
 from learning_os.app.handlers.materials import material_search
 from learning_os.app.study_replies import material_search_text
+from learning_os.derive.search import t1_ranking
 from learning_os.domain.failures import WriteRefused
 from learning_os.domain.material_inventory import render_manifest
+from learning_os.store.loading import load_repo
 from learning_os.store.materials.reading_cards import Read, ReadingStore
 from learning_os.store.materials.search_index import open_index
 
@@ -373,3 +377,248 @@ def test_memory_explore_cache_off_parity_and_card_invalidation(
     )
     assert after.payload["cards_total_in_scope"] == 2
     assert removed_handle not in {c["card"] for c in after.payload["cards"]}
+
+
+def _explore(repo_root: Path, **extra: object) -> dict[str, object]:
+    return material_search(
+        _ctx(repo_root),
+        {
+            "query": "chebyshev symmetry variance",
+            "explore": "memory",
+            "session": SESSION,
+            "json": True,
+            **extra,
+        },
+    ).payload
+
+
+def _synthetic_dense(cosines: dict[str, float]):
+    """Stand-in for the encoder: each card gets exactly the cosine it is given."""
+
+    def fake(_repo, records, _query):
+        return (
+            [
+                [np.asarray([cosines[r.id], 0.0], dtype=np.float32) for _ in r.sections]
+                for r in records
+            ],
+            np.asarray([1.0, 0.0], dtype=np.float32),
+        )
+
+    return fake
+
+
+def _use_cosines(
+    monkeypatch: pytest.MonkeyPatch, handles: list[str], cosines: list[float],
+) -> dict[str, float]:
+    table = dict(zip(handles, cosines, strict=True))
+    monkeypatch.setattr(t1_ranking, "_dense_vectors", _synthetic_dense(table))
+    return table
+
+
+def test_memory_gate_needs_absolute_evidence_not_only_relative_score() -> None:
+    gate = t1_ranking.passes_memory_gate
+    # Weak absolute match that median/MAD normalisation makes look strong.
+    assert not gate(fused=5.52, cos=0.821, cov=0.17, max_idf=4.8)
+    assert gate(fused=4.0, cos=0.835, cov=0.0, max_idf=0.0)
+    assert not gate(fused=3.99, cos=0.835, cov=0.0, max_idf=0.0)
+    # A rare exact term is enough without semantic agreement, but only when it
+    # carries most of the query.
+    assert gate(fused=6.0, cos=0.78, cov=1.0, max_idf=6.9)
+    assert not gate(fused=6.0, cos=0.78, cov=0.49, max_idf=6.9)
+    assert not gate(fused=6.0, cos=0.78, cov=1.0, max_idf=4.9)
+    # A strong absolute match may have a depressed relative score.
+    assert gate(fused=3.0, cos=0.8425, cov=0.0, max_idf=0.0)
+    assert not gate(fused=3.0, cos=0.842, cov=0.0, max_idf=0.0)
+    assert not gate(fused=2.99, cos=0.95, cov=0.0, max_idf=0.0)
+
+
+def test_memory_explore_limit_slices_one_complete_ranking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=24)
+    # Eleven strong matches: more than any limit, and more than a per-channel
+    # candidate window would have let through.
+    strong = [0.99 - 0.005 * step for step in range(11)]
+    _use_cosines(monkeypatch, handles, [0.80] * 13 + strong)
+    full = _explore(repo_root, limit=10)
+    jsonschema.validate(full, SCHEMA)
+    assert full["mode"] == "hybrid"
+    ids = [card["card"] for card in full["cards"]]
+    total = full["completeness"]["total_hits"]
+    assert total == 11
+    assert full["completeness"]["total_hits_known"] is True
+    for limit in (1, 3, 5, 7):
+        part = _explore(repo_root, limit=limit)
+        assert [card["card"] for card in part["cards"]] == ids[:limit]
+        assert part["completeness"]["total_hits"] == total
+        assert part["completeness"]["has_more"] is True
+        assert part["completeness"]["exhaustive"] is False
+
+
+def test_memory_explore_scope_filters_without_changing_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=8)
+    store = ReadingStore(repo_root)
+    reader = open_index(repo_root)
+    try:
+        docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    finally:
+        reader.close()
+    first = str(store.all_cards()[0]["recorded_source_digest"])
+    other = "f" * 64
+    docs[other] = ("other.pdf", 9)
+    rows = [dict(row) for row in store.all_cards()]
+    # Move one good card to a second PDF, so its scope holds a single card.
+    alone = next(row for row in rows if row["card"] == handles[0])
+    alone["recorded_source_digest"] = other
+    _use_cosines(monkeypatch, handles, [0.99, 0.97, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80])
+    repo = load_repo(repo_root)
+
+    def rank(sources: set[str] | None):
+        return t1_ranking.rank_records(
+            repo, docs, "chebyshev symmetry variance", study=True, cards_only=True,
+            card_rows=rows, card_sources=sources, limit=10,
+        )
+
+    everything = {lead.id: lead.score for lead in rank(None).leads}
+    assert handles[0] in everything
+    scoped = rank({other})
+    assert {lead.id: lead.score for lead in scoped.leads} == {handles[0]: everything[handles[0]]}
+    assert scoped.total_above_floor == 1
+    assert handles[0] not in {lead.id for lead in rank({first}).leads}
+    assert rank(set()).leads == ()
+
+
+def test_memory_explore_ranks_and_projects_one_card_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=3)
+    before = _explore(repo_root, mode="lexical")
+    real = t1_ranking.rank_records
+
+    def remove_cards_then_rank(*args, **kwargs):
+        for path in (repo_root.parent / "reading-memory/cards").rglob("*.json"):
+            path.unlink()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(t1_ranking, "rank_records", remove_cards_then_rank)
+    during = _explore(repo_root, mode="lexical")
+    assert during["cards"] == before["cards"]
+    assert during["completeness"]["total_hits"] == len(during["cards"]) == len(handles)
+    monkeypatch.setattr(t1_ranking, "rank_records", real)
+    assert _explore(repo_root, mode="lexical")["cards"] == []
+
+
+@pytest.mark.parametrize(
+    ("break_index", "site"),
+    [
+        (lambda path: path.unlink(), "index-missing"),
+        (lambda path: path.write_bytes(b"not a database"), "index-corrupt"),
+        (
+            lambda path: _set_index_meta(path, "schema_version", "1"),
+            "index-incompatible",
+        ),
+    ],
+)
+def test_memory_explore_refuses_a_broken_index_instead_of_reporting_no_cards(
+    tmp_path: Path, break_index, site: str,
+) -> None:
+    repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=2)
+    reader = open_index(repo_root)
+    db_path = reader.db_path
+    reader.close()
+    db_path.chmod(0o600)
+    break_index(db_path)
+    with pytest.raises(WriteRefused) as exc:
+        _explore(repo_root, mode="lexical")
+    assert exc.value.exit_code == 2
+    assert exc.value.site == f"material.search.{site}"
+
+
+def _set_index_meta(path: Path, key: str, value: str) -> None:
+    con = sqlite3.connect(path)
+    try:
+        con.execute("UPDATE meta SET value=? WHERE key=?", (value, key))
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_memory_explore_reports_cards_whose_pdf_is_not_indexed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=3)
+    complete = _explore(repo_root, mode="lexical")
+    assert complete["cards_without_indexed_source"] == 0
+    assert complete["completeness"]["coverage_complete"] is True
+
+    real = ReadingStore.all_cards
+
+    def with_unindexed(self):
+        rows = [dict(row) for row in real(self)]
+        rows[0]["recorded_source_digest"] = "e" * 64
+        return rows
+
+    monkeypatch.setattr(ReadingStore, "all_cards", with_unindexed)
+    partial = _explore(repo_root, mode="lexical")
+    jsonschema.validate(partial, SCHEMA)
+    assert partial["cards_total_in_scope"] == 2
+    assert partial["cards_without_indexed_source"] == 1
+    assert partial["completeness"]["coverage_complete"] is False
+    assert partial["completeness"]["exhaustive"] is False
+    view = material_search(
+        _ctx(repo_root),
+        {"query": "chebyshev", "explore": "memory", "session": SESSION,
+         "mode": "lexical", "reply": "text"},
+    ).text_view
+    assert "1 saved cards were not searched" in material_search_text(view)
+
+
+def test_memory_explore_without_a_model_uses_the_lexical_gate(tmp_path: Path) -> None:
+    repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=3)
+    asked = _explore(repo_root)
+    lexical = _explore(repo_root, mode="lexical")
+    assert asked["dense_used"] is False
+    assert asked["mode"] == "lexical"
+    assert asked["cards"] == lexical["cards"]
+    assert asked["completeness"] == lexical["completeness"]
+
+
+def test_ranking_pool_capture_and_repetition_do_not_change_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=6)
+    # Two exact ties: order must come from the record id, not from input order.
+    table = _use_cosines(monkeypatch, handles, [0.95, 0.95, 0.99, 0.80, 0.80, 0.80])
+    real = t1_ranking._dense_vectors
+
+    def with_notes(repo, records, query):
+        for record in records:
+            table.setdefault(record.id, 0.70)
+        return real(repo, records, query)
+
+    monkeypatch.setattr(t1_ranking, "_dense_vectors", with_notes)
+    repo = load_repo(repo_root)
+    reader = open_index(repo_root)
+    try:
+        docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    finally:
+        reader.close()
+    rows = ReadingStore(repo_root).all_cards()
+
+    def rank(cards, **extra):
+        return t1_ranking.rank_records(
+            repo, docs, "chebyshev symmetry variance", study=True, card_rows=cards, **extra,
+        )
+
+    for options in ({}, {"cards_only": True, "limit": 10}):
+        plain = rank(rows, **options)
+        pooled = rank(rows, capture_pool=True, **options)
+        assert plain.pool is None
+        assert pooled.pool is not None
+        assert (plain.leads, plain.top_score, plain.total_above_floor) == (
+            pooled.leads, pooled.top_score, pooled.total_above_floor,
+        )
+    ranked = rank(rows, cards_only=True, limit=10)
+    assert rank(list(reversed(rows)), cards_only=True, limit=10).leads == ranked.leads
