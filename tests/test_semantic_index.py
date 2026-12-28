@@ -878,3 +878,35 @@ def test_rejected_query_in_batch_does_not_downgrade_healthy_neighbors(indexed_wo
                  for q in queries]
     assert modes == ["hybrid", "lexical-fallback", "hybrid"]
     assert sizes == [3, 1, 1, 1]
+
+
+def test_semantic_cursor_binds_order_and_chunks_not_float_padding(indexed_world, monkeypatch):
+    from dataclasses import replace
+
+    embedder = HashEmbedder()
+    builder.build_index(indexed_world, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    real = search._dense_candidates
+    mutation = "none"
+
+    def change(*a, **kw):
+        status, rows, identity, detail = real(*a, **kw)
+        assert len(rows) > 1
+        if mutation == "padding":
+            rows = [replace(row, score=row.score + 1e-8) for row in rows]
+        if mutation == "order":
+            rows = rows[::-1]
+        if mutation == "chunk":
+            rows[0] = replace(rows[0], char_end=rows[0].char_end + 1)
+        return status, rows, identity, detail
+
+    monkeypatch.setattr(search, "_dense_candidates", change)
+
+    def cursor():
+        return search.execute_search(indexed_world, "expected value", mode="semantic").observations_sha256
+
+    before = cursor()
+    mutation = "padding"
+    assert cursor() == before
+    for mutation in ("order", "chunk"):
+        assert cursor() != before, mutation

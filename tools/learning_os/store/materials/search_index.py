@@ -2797,6 +2797,13 @@ def _query_hits(
             ordered_keys = [
                 meta_by_id[id(row)] for row in reordered if id(row) in meta_by_id
             ]
+        if dense:
+            grouping_digest = _observations_digest({
+                "groups": grouping_digest,
+                "ordered_members": [
+                    [member.key for member in groups[key]] for key in ordered_keys
+                ],
+            })
         has_more = len(ordered_keys) > (offset + limit)
         hits: list[dict[str, object]] = []
         for rank_idx, group_key in enumerate(
@@ -3222,7 +3229,10 @@ def execute_search(
             observations["bibliographic_paths"] = sorted(alternate_paths.items())
         if requested_mode != "lexical":
             observations["dense_candidates"] = [
-                (page.sha256, page.page_no, page.char_start, page.char_end, page.score)
+                # Float32 padding can change the last bits between batch and
+                # single inference. Pin the ordered chunks and the actual
+                # fused order below, never the transient raw cosine.
+                (page.sha256, page.page_no, page.char_start, page.char_end)
                 for page in dense
             ]
 
