@@ -42,3 +42,10 @@ cases:
     transport: cli
     argv: [claim-check, --draft, "<CASEDATA>/draft.json", --json]
     expect: {site: claim.check.bad-draft}
+  - id: session-required
+    kind: refusal
+    transport: cli
+    argv: ["claim-check", "--cards", "--json"]
+    expect: {site: claim.check.session-required}
+untriggered:
+  - {site: claim.check.store-unavailable, reason: os-error-only}

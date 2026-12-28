@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: material-search --navigation does not accept --compact; it takes FILE12:PAGE handles and only optional --session\n",
+  "stdout": "",
+  "stdout_json": null
+}

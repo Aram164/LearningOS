@@ -3658,19 +3658,10 @@ def _prove_study_placement_source_mismatch(mini_repo: Path, tmp_path: Path,
     assert lines == _study_line("material.study-span", "placement-source-mismatch")
 
 
-def _prove_search_observations_changed(mini_repo: Path, tmp_path: Path,
-                                       monkeypatch) -> None:
-    """A paged continuation over moved bytes refuses (fixture-inexpressible).
-
-    The scenario harness cannot build a search index, so no case input reaches
-    the site. The proof builds a real one-shot index from a hand-written text
-    cache entry (the builder reads the cache, never the PDF), takes page one's
-    observation digest through the CLI, changes the indexed PDF's bytes, and
-    asserts the second page refuses with exit 3.
-    """
+def _indexed_search_world(tmp_path: Path) -> tuple[Path, Path, str]:
+    """Build the one-page indexed fixture that cannot be created in a CLI case."""
     import build_material_search_index as builder
     import materials_manifest
-    from repo_builders import write_minimal_pdf
     from scenario_fixtures import FIXED_DAY
 
     from learning_os.domain.material_inventory import render_manifest
@@ -3699,6 +3690,89 @@ def _prove_search_observations_changed(mini_repo: Path, tmp_path: Path,
     }), encoding="utf-8")
     builder.build_index_generation(root, force=True)
 
+    return root, lecture, digest[:12]
+
+
+def _prove_private_store_failure(mini_repo, tmp_path, monkeypatch, *, operation):
+    argv = {
+        "material.cards.read": ["material-cards", "card-395ded80ff4a721e-p2-2"],
+        "claim.check": ["claim-check", "--cards"],
+        "material.search": ["material-search", "Chebyshev", "--explore", "memory"],
+    }[operation]
+    root = _a9_world("material.search", "index-missing", tmp_path).root
+    (root.parent / "reading-memory").write_text("not a directory", encoding="utf-8")
+    result, lines = _a9_run_cli(
+        root, operation, [*argv, "--session", _STUDY_S1], tmp_path, monkeypatch)
+    assert not result.ok and result.exit_code == 2
+    assert lines == _study_line(operation, "store-unavailable")
+
+
+def _prove_search_index_failure(mini_repo, tmp_path, monkeypatch, *, slug):
+    import sqlite3
+
+    from learning_os.store.materials import search_index
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    root, lecture, prefix = _indexed_search_world(tmp_path)
+    with search_index.open_index(root) as index:
+        path = index.db_path
+        assert any(sha.startswith(prefix) for sha in index.docs)
+    if slug.startswith("navigation-"):
+        handle = {
+            "navigation-bad-handle": "malformed",
+            "navigation-unknown-handle": "000000000000:1",
+            "navigation-page-out-of-range": f"{prefix}:999",
+        }.get(slug, f"{prefix}:1")
+        argv = ["material-search", handle, "--navigation", "links"]
+    else:
+        with ReadingStore(root).locked():
+            pass
+        argv = ["material-search", "Chebyshev", "--explore", "memory", "--session", _STUDY_S1]
+    if slug.endswith("corrupt"):
+        path.chmod(0o600)
+        path.write_bytes(b"not sqlite")
+    elif slug.endswith("incompatible"):
+        path.chmod(0o600)
+        con = sqlite3.connect(path)
+        try:
+            with con:
+                con.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+        finally:
+            con.close()
+    elif slug == "index-missing":
+        path.unlink()
+    elif slug == "index-unavailable":
+        def denied(*args, **kwargs):
+            raise PermissionError("fixture cannot open index")
+        monkeypatch.setattr(search_index, "open_index", denied)
+    elif slug == "navigation-source-stale":
+        lecture.write_bytes(b"changed after indexing")
+    result, lines = _a9_run_cli(root, "material.search", argv, tmp_path, monkeypatch)
+    assert not result.ok and result.exit_code == 2
+    assert lines == _study_line("material.search", slug)
+
+
+def _prove_navigation_guard(mini_repo, tmp_path, monkeypatch):
+    _prove_cli_guarded(
+        tmp_path, monkeypatch, site="material.search.bad-navigation",
+        cli_argv=["material-search", "demo", "--navigation", "bogus"],
+        valid_argv=["material-search", "demo", "--navigation", "links"],
+    )
+
+
+def _prove_search_observations_changed(mini_repo: Path, tmp_path: Path,
+                                       monkeypatch) -> None:
+    """A paged continuation over moved bytes refuses (fixture-inexpressible).
+
+    The scenario harness cannot build a search index, so no case input reaches
+    the site. The proof builds a real one-shot index from a hand-written text
+    cache entry (the builder reads the cache, never the PDF), takes page one's
+    observation digest through the CLI, changes the indexed PDF's bytes, and
+    asserts the second page refuses with exit 3.
+    """
+    from repo_builders import write_minimal_pdf
+
+    root, lecture, _ = _indexed_search_world(tmp_path)
     outcome, lines = _a9_run_cli(
         root, "material.search",
         ["material-search", "Chebyshev", "--limit", "1"],
@@ -4230,6 +4304,19 @@ _PROOF_FNS.update({
     "research.recover.delegation-refused": _prove_research_recover_delegation_refused,
     "research.recover.store-unavailable": _prove_research_recover_store_unavailable,
 })
+
+
+_PROOF_FNS["material.search.bad-navigation"] = _prove_navigation_guard
+for _operation in ("material.cards.read", "claim.check", "material.search"):
+    _PROOF_FNS[f"{_operation}.store-unavailable"] = _phase4_partial(
+        _prove_private_store_failure, operation=_operation)
+for _slug in (
+    "index-missing", "index-corrupt", "index-incompatible", "index-unavailable",
+    "navigation-bad-handle", "navigation-unknown-handle", "navigation-page-out-of-range",
+    "navigation-source-stale", "navigation-index_corrupt", "navigation-index_incompatible",
+):
+    _PROOF_FNS[f"material.search.{_slug}"] = _phase4_partial(
+        _prove_search_index_failure, slug=_slug)
 
 
 @pytest.mark.parametrize("site", sorted(_PROOF_FNS))

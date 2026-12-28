@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing
 from contextvars import ContextVar
 from pathlib import Path
-from typing import cast
+from typing import Never, cast
 
 import yaml
 
@@ -2793,11 +2793,11 @@ def _memory_explore_section_label(section_title: str, section_index: int) -> str
     return f"section-{section_index}"
 
 
-_MEMORY_INDEX_SITES = {
-    "index_missing": "index-missing",
-    "index_corrupt": "index-corrupt",
-    "index_incompatible": "index-incompatible",
-}
+def _refuse_search(slug: str, message: str, cause: Exception) -> Never:
+    """Use a finite set of audit sites, independently of exception text."""
+    raise WriteRefused(
+        message, site=f"material.search.{slug}", prefixed=True, exit_code=2,
+    ) from cause
 
 
 def _memory_index_documents(ctx: OpContext, repo, req: dict):
@@ -2812,17 +2812,15 @@ def _memory_index_documents(ctx: OpContext, repo, req: dict):
         reader = open_index(ctx.root)
     except (GenerationError, OSError) as exc:
         reason = exc.reason if isinstance(exc, GenerationError) else ""
-        site = _MEMORY_INDEX_SITES.get(reason, "index-unavailable")
-        detail = (
-            exc.message if isinstance(exc, GenerationError)
-            else "the material search index cannot be read"
-        )
-        raise WriteRefused(
-            f"memory exploration needs the material search index: {detail}",
-            site=f"{ctx.operation}.{site}",
-            prefixed=True,
-            exit_code=2,
-        ) from exc
+        detail = exc.message if isinstance(exc, GenerationError) else "the material search index cannot be read"
+        message = f"memory exploration needs the material search index: {detail}"
+        if reason == "index_missing":
+            _refuse_search("index-missing", message, exc)
+        if reason == "index_corrupt":
+            _refuse_search("index-corrupt", message, exc)
+        if reason == "index_incompatible":
+            _refuse_search("index-incompatible", message, exc)
+        _refuse_search("index-unavailable", message, exc)
     try:
         observation = memory_documents(
             ctx.root, repo, reader, req.get("unit"), req.get("module"),
@@ -3269,12 +3267,24 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                 root, handles, navigation, cards=navigation_cards,
             )
         except pdf_links.NavigationError as exc:
-            raise WriteRefused(
-                str(exc),
-                site=f"{ctx.operation}.navigation-{exc.reason}",
-                prefixed=True,
-                exit_code=2,
-            ) from exc
+            match exc.reason:
+                case "index_missing":
+                    _refuse_search("navigation-index_missing", str(exc), exc)
+                case "index_corrupt":
+                    _refuse_search("navigation-index_corrupt", str(exc), exc)
+                case "index_incompatible":
+                    _refuse_search("navigation-index_incompatible", str(exc), exc)
+                case "bad-handle":
+                    _refuse_search("navigation-bad-handle", str(exc), exc)
+                case "unknown-handle":
+                    _refuse_search("navigation-unknown-handle", str(exc), exc)
+                case "page-out-of-range":
+                    _refuse_search("navigation-page-out-of-range", str(exc), exc)
+                case "source-stale":
+                    _refuse_search("navigation-source-stale", str(exc), exc)
+                case _:
+                    # Both handle-count checks refer to the same input bound.
+                    _refuse_search("navigation-bad-handles", str(exc), exc)
         nav_payload["snapshot_id"] = _snapshot(root)
         return Result(nav_payload)
     if len(raw_query) > MAX_QUERY_LENGTH:

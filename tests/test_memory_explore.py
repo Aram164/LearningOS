@@ -769,10 +769,14 @@ def test_rejected_seeds_do_no_identity_or_graph_work(tmp_path, monkeypatch, form
         material_search(_ctx(root), {"query": "variance", "mode": "lexical", **form, **extra})
 
 
-def test_real_cli_and_broker_memory_observe_replaced_deleted_restored_bytes(tmp_path):
+@pytest.mark.parametrize("off", [False, True])
+def test_real_cli_and_broker_memory_observe_replaced_deleted_restored_bytes(tmp_path, monkeypatch, off):
     import subprocess
     import sys
 
+    if off:
+        monkeypatch.setenv("LOS_NO_CACHE", "1")
+        monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
     root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
     (root / "tools").mkdir(exist_ok=True)
     shutil.copyfile(REPO_ROOT / "tools/los.py", root / "tools/los.py")
@@ -783,22 +787,50 @@ def test_real_cli_and_broker_memory_observe_replaced_deleted_restored_bytes(tmp_
     with open_index(root) as index:
         sha = min(index.docs)
         paths = [root.parent / "materials" / p for p, snap in index.files.items() if snap.sha256 == sha]
+        db = index.db_path
     original = paths[0].read_bytes()
-    for path in paths:
-        path.unlink()
-    for content, count in [(None, 0), (b"%PDF-1.6 replacement", 0), (original, 2)]:
-        if content:
-            paths[0].write_bytes(content)
-        reply = broker.handle_request({"tool": "los", "cwd": str(root), "argv": argv})
-        assert reply.exit_code == 0, reply.stderr
-        assert json.loads(reply.stdout)["cards_total_in_scope"] == count
+
+    def check(count, *flags):
+        args = [*argv, *flags]
+        reply = broker.handle_request({"tool": "los", "cwd": str(root), "argv": args})
         run = subprocess.run(
             [sys.executable, "-B", str(REPO_ROOT / "tools/los.py"), "--root", str(root),
-             *argv, "--session", SESSION],
-            env=dict(os.environ, LOS_NO_CACHE="1", LOS_NO_PREPARED_STATE="1"),
-            capture_output=True, check=True, timeout=30,
+             *args, "--session", SESSION],
+            capture_output=True, timeout=30,
         )
-        assert json.loads(run.stdout)["cards_total_in_scope"] == count
+        expected = 2 if count is None else 0
+        assert reply.exit_code == expected, reply.stderr
+        assert run.returncode == expected, run.stderr
+        if count is None:
+            assert "index" in (reply.stderr + reply.stdout).lower()
+            assert b"index" in (run.stderr + run.stdout).lower()
+            return
+        for output in (reply.stdout, run.stdout):
+            data = json.loads(output)
+            assert data["cards_total_in_scope"] == count
+            if count == 0:
+                assert data["cards_without_indexed_source"] == 2
+                assert not data["completeness"]["coverage_complete"]
+
+    check(2)
+    for path in paths:
+        path.unlink()
+    check(0)
+    paths[0].write_bytes(b"%PDF-1.6 replacement")
+    check(0)
+    alias = paths[0].with_name("relocated.pdf")
+    alias.write_bytes(original)
+    scope = ("--material", alias.relative_to(root.parent / "materials").as_posix())
+    check(2, *scope)
+    paths[0].write_bytes(original)
+    check(2, *scope)
+    alias.unlink()
+    check(2)
+    db.chmod(0o600)
+    db.write_bytes(b"not a database")
+    check(None)
+    db.unlink()
+    check(None)
 
 
 def test_batch_runtime_refusal_preserves_other_items(tmp_path, monkeypatch):

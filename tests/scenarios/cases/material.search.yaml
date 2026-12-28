@@ -73,5 +73,42 @@ cases:
     transport: cli
     argv: [material-search, Chebyshev, --offset, 1]
     expect: {site: material.search.offset-needs-observations}
+  - id: bad-form
+    kind: refusal
+    transport: cli
+    argv: ["material-search", "Chebyshev", "--explore", "memory", "--associate"]
+    expect: {site: material.search.bad-form}
+  - id: session-required
+    kind: refusal
+    transport: cli
+    argv: ["material-search", "Chebyshev", "--explore", "memory"]
+    expect: {site: material.search.session-required}
+  - id: navigation-unsupported-option
+    kind: refusal
+    transport: cli
+    argv: ["material-search", "aaaaaaaaaaaa:1", "--navigation", "links", "--compact"]
+    expect: {site: material.search.navigation-unsupported-option}
+  - id: navigation-index_missing
+    kind: refusal
+    transport: cli
+    argv: ["material-search", "aaaaaaaaaaaa:1", "--navigation", "links"]
+    expect: {site: material.search.navigation-index_missing}
+  - id: navigation-bad-handles
+    kind: refusal
+    transport: cli
+    argv: ["material-search", ",,,", "--navigation", "links"]
+    expect: {site: material.search.navigation-bad-handles}
 untriggered:
   - {site: material.search.observations-changed, reason: fixture-inexpressible}
+  - {site: material.search.store-unavailable, reason: os-error-only}
+  - {site: material.search.bad-navigation, reason: guarded-before-handler}
+  - {site: material.search.index-corrupt, reason: fixture-inexpressible}
+  - {site: material.search.index-incompatible, reason: fixture-inexpressible}
+  - {site: material.search.index-missing, reason: fixture-inexpressible}
+  - {site: material.search.index-unavailable, reason: os-error-only}
+  - {site: material.search.navigation-bad-handle, reason: fixture-inexpressible}
+  - {site: material.search.navigation-unknown-handle, reason: fixture-inexpressible}
+  - {site: material.search.navigation-page-out-of-range, reason: fixture-inexpressible}
+  - {site: material.search.navigation-source-stale, reason: fixture-inexpressible}
+  - {site: material.search.navigation-index_corrupt, reason: fixture-inexpressible}
+  - {site: material.search.navigation-index_incompatible, reason: fixture-inexpressible}

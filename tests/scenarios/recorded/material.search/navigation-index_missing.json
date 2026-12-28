@@ -1,0 +1,12 @@
+{
+  "canonical_changed": {},
+  "exit": 2,
+  "idempotency_changed": {},
+  "outcome": "refused",
+  "receipts": [],
+  "revisions_changed": {},
+  "session_ledger_changed": null,
+  "stderr": "los: Search index has not been built. Run `python tools/build_material_search_index.py`.\n",
+  "stdout": "",
+  "stdout_json": null
+}
