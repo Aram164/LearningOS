@@ -3112,7 +3112,7 @@ def _material_memory_explore(
         handles = " ".join(str(item["card"]) for item in projected[:4])
         next_commands.append(f"material-cards {handles}")
     if observations is not None:
-        _validate_search_observations(ctx, observations)
+        _validate_search_observations(observations)
     snapshot_val = _snapshot(ctx.root)
     payload: dict[str, object] = {
         "schema_version": 1,
@@ -3585,27 +3585,23 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                             gateway_message=f"los: {complaint}",
                             exit_code=2,
                         )
-            try:
-                with timed_phase("ranking/primary_retrieval"):
-                    view, _digest = search_text_view(
-                        root,
-                        repo,
-                        query=clean_query,
-                        also=clean_also,
-                        lecture_id=lecture_id,
-                        limit=limit,
-                        offset=offset,
-                        expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
-                        reply=req.get("reply"),
-                        unit_id=unit_filter,
-                        module_id=module_filter,
-                        source_id=source_filter,
-                        material=material_filter,
-                        mode=req.get("mode"), shared_batch=batch, pages_only=pages_only,
-                    )
-            except ObservationsChanged as exc:
-                exc.site = f"{ctx.operation}.observations-changed"
-                raise
+            with timed_phase("ranking/primary_retrieval"):
+                view, _digest = search_text_view(
+                    root,
+                    repo,
+                    query=clean_query,
+                    also=clean_also,
+                    lecture_id=lecture_id,
+                    limit=limit,
+                    offset=offset,
+                    expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
+                    reply=req.get("reply"),
+                    unit_id=unit_filter,
+                    module_id=module_filter,
+                    source_id=source_filter,
+                    material=material_filter,
+                    mode=req.get("mode"), shared_batch=batch, pages_only=pages_only,
+                )
             from learning_os.derive.search.signposts import format_leads
 
             documents = view.pop("_documents", {})
@@ -3629,32 +3625,26 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                 view["pages_only"] = True
             return Result(payload, text_view=view)
 
-        try:
-            with timed_phase("ranking/primary_retrieval"):
-                search_res = execute_search(
-                    batch=batch,
-                    repo_root=root,
-                    query=clean_query,
-                    limit=limit,
-                    offset=offset,
-                    unit_id=unit_filter,
-                    module_id=module_filter,
-                    repo=page_repo,
-                    source_id=source_filter,
-                    material=material_filter,
-                    expected_observations_arg=expected_raw,
-                    pages_only=pages_only,
-                    mode=req.get("mode"),
-                    hygiene=not any(
-                        (unit_filter, module_filter, source_filter, material_filter)
-                    ),
-                    prepared_context=prepared_context,
-                )
-        except ObservationsChanged as exc:
-            # The store owns the observation; the operation owns the refusal site,
-            # exactly as it does for every other refusal raised from that module.
-            exc.site = f"{ctx.operation}.observations-changed"
-            raise
+        with timed_phase("ranking/primary_retrieval"):
+            search_res = execute_search(
+                batch=batch,
+                repo_root=root,
+                query=clean_query,
+                limit=limit,
+                offset=offset,
+                unit_id=unit_filter,
+                module_id=module_filter,
+                repo=page_repo,
+                source_id=source_filter,
+                material=material_filter,
+                expected_observations_arg=expected_raw,
+                pages_only=pages_only,
+                mode=req.get("mode"),
+                hygiene=not any(
+                    (unit_filter, module_filter, source_filter, material_filter)
+                ),
+                prepared_context=prepared_context,
+            )
 
         with timed_phase("response_serialization"):
             payload = search_res.to_dict()
@@ -3688,7 +3678,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         return Result(payload)
 
     def finalize_observations() -> None:
-        _validate_search_observations(ctx, batch.observations)
+        _validate_search_observations(batch.observations)
         if publish_prepared is not None:
             fingerprint, context_data, concepts = publish_prepared
             save_prepared_search_context(root, expected_fingerprint=fingerprint, data=context_data)
@@ -3730,7 +3720,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     )
 
 
-def _validate_search_observations(ctx: OpContext, observations) -> None:
+def _validate_search_observations(observations) -> None:
     from learning_os.store.materials.retrieval_contract import active_lifecycle
     from learning_os.store.materials.search_index import ObservationsChanged
 
@@ -3742,26 +3732,7 @@ def _validate_search_observations(ctx: OpContext, observations) -> None:
         collector.count("material/byte_hashes", observations.byte_hashes)
         collector.count("material/bytes_hashed", observations.bytes_hashed)
     if not current:
-        exc = ObservationsChanged("Material observations changed while searching.")
-        exc.site = f"{ctx.operation}.observations-changed"
-        raise exc
-
-
-def _search_with_observation_retry(ctx: OpContext, req: dict) -> Result:
-    from learning_os.store.materials.retrieval_contract import active_lifecycle
-    from learning_os.store.materials.search_index import ObservationsChanged, SearchBatch
-
-    try:
-        with closing(SearchBatch()) as batch:
-            return _material_search_impl(ctx, req, batch)
-    except ObservationsChanged:
-        if req.get("expected_observations") is not None:
-            raise
-        collector = active_lifecycle()
-        if collector is not None:
-            collector.count("material/retries", 1)
-        with closing(SearchBatch()) as batch:
-            return _material_search_impl(replace(ctx), req, batch)
+        raise ObservationsChanged("Material observations changed while searching.")
 
 
 def _emit_search_lifecycle(phases: object) -> None:
@@ -3795,12 +3766,25 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     of the collector (never double-counting nested phases).
     """
     from learning_os.store.materials.retrieval_state import active_lifecycle
+    from learning_os.store.materials.search_index import SearchBatch
 
-    if active_lifecycle() is not None:
-        return _search_with_observation_retry(ctx, req)
-    with lifecycle_timer() as phases:
-        result = _search_with_observation_retry(ctx, req)
-    _emit_search_lifecycle(phases)
+    active = active_lifecycle()
+    with (lifecycle_timer() if active is None else nullcontext(active)) as phases:
+        try:
+            try:
+                with closing(SearchBatch()) as batch:
+                    result = _material_search_impl(ctx, req, batch)
+            except ObservationsChanged:
+                if req.get("expected_observations") is not None:
+                    raise
+                phases.count("material/retries", 1)
+                with closing(SearchBatch()) as batch:
+                    result = _material_search_impl(replace(ctx), req, batch)
+        except ObservationsChanged as exc:
+            exc.site = "material.search.observations-changed"
+            raise
+    if active is None:
+        _emit_search_lifecycle(phases)
     return result
 
 
