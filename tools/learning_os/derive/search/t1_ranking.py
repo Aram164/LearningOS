@@ -27,7 +27,7 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -100,7 +100,7 @@ def tokenize(text: str) -> list[str]:
             if len(tok) < 2 or tok in _STOP:
                 continue
             out.append(tok)
-            if any(ch in tok for ch in "äöüß"):
+            if not tok.isascii():
                 folded = (
                     tok.replace("ä", "ae").replace("ö", "oe")
                     .replace("ü", "ue").replace("ß", "ss")
@@ -199,6 +199,9 @@ class UnifiedRecord:
     label: str = ""
     record_kind: str = "note"
     fields: tuple[str, ...] = ()
+    dossier_owner: str = ""
+    dossier_sources: frozenset[str] = frozenset()
+    dossier_digests: frozenset[str] = frozenset()
     dense_best_sec: int = 0
     dense_best_cos: float = 0.0
     dense_z: float = 0.0
@@ -275,17 +278,20 @@ class LexRow:
 class LexicalEngine:
     """Corpus-wide DF + field-weighted BM25F + bigram proximity."""
 
-    def __init__(self, records: Sequence[UnifiedRecord], corpus_df: CorpusDF) -> None:
+    def __init__(
+        self, records: Sequence[UnifiedRecord], corpus_df: CorpusDF,
+        bodies: Mapping[str, list[str]] | None = None,
+    ) -> None:
         self.records = list(records)
         self.cdf = corpus_df
         self.field_tf: list[dict[str, Counter[str]]] = []
         self.field_bg: list[set[str]] = []
-        self.sec_toks: list[list[Counter[str]]] = []
+        self.sec_toks: dict[int, list[Counter[str]]] = {}
         self.field_lens: dict[str, list[int]] = {"title": [], "shows": [], "body": []}
         for rec in self.records:
             t_toks = tokenize(rec.title + " " + rec.concept_text)
             s_toks = tokenize(rec.shows + " " + rec.headings)
-            b_toks = tokenize(rec.body)
+            b_toks = bodies[rec.id] if bodies is not None else tokenize(rec.body)
             self.field_tf.append({
                 "title": Counter(t_toks),
                 "shows": Counter(s_toks),
@@ -297,7 +303,6 @@ class LexicalEngine:
             self.field_bg.append(
                 set(bigrams(t_toks)) | set(bigrams(s_toks)) | set(bigrams(b_toks))
             )
-            self.sec_toks.append([Counter(tokenize(text)) for _h, text in rec.sections])
         self.avg_len = {
             name: max(1.0, sum(lens) / max(1, len(lens)))
             for name, lens in self.field_lens.items()
@@ -344,6 +349,8 @@ class LexicalEngine:
             max_idf = max(q_idfs[word] for word in matched)
             best_sec = 0
             best_val = -1.0
+            if idx not in self.sec_toks:
+                self.sec_toks[idx] = [Counter(tokenize(text)) for _h, text in rec.sections]
             for sec_idx, counts in enumerate(self.sec_toks[idx]):
                 val = sum(
                     q_idfs[word] * min(counts[word], 3) for word in matched if counts[word]
@@ -549,10 +556,10 @@ def build_canonical_records(
         if freshness["status"] != "current":
             continue
         chunks: list[str] = []
+        sources: set[str] = set()
+        digests: set[str] = set()
         for row in dossier.get("route_assessments") or []:
             if not isinstance(row, dict) or row.get("review_status") != "deep-reviewed":
-                continue
-            if source and row.get("source_id") != source:
                 continue
             evidence_rows = [e for e in row.get("evidence") or [] if isinstance(e, dict)]
             if not evidence_rows or any(
@@ -560,6 +567,8 @@ def build_canonical_records(
                 for e in evidence_rows
             ):
                 continue
+            sources.add(str(row.get("source_id") or ""))
+            digests.update(str(e.get("checksum")).removeprefix("sha256:") for e in evidence_rows)
             parts = [
                 str(row.get(key) or "")
                 for key in ("best_for", "assumptions", "limitations", "contribution", "notation")
@@ -571,7 +580,7 @@ def build_canonical_records(
                 f"{row.get('route_id', '')}: "
                 + " · ".join(part for part in parts if part)
             )
-        if not chunks:
+        if not chunks or (source and sources != {source}):
             continue
         body = "\n".join(chunks)
         title = f"Approved Dossier {synthesis_id}"
@@ -588,6 +597,9 @@ def build_canonical_records(
                 (title, f"{title}: {chunk}"[:1200]) for chunk in chunks[:6]
             ] or [(title, title)],
             label=synthesis_id,
+            dossier_owner=owner,
+            dossier_sources=frozenset(sources),
+            dossier_digests=frozenset(digests),
             record_kind="note",
         ))
     return canonical
@@ -741,14 +753,19 @@ def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocum
     return docs
 
 
-def _dense_vectors(
-    repo: Repo,
-    records: Sequence[UnifiedRecord],
-    query: str,
-) -> tuple[list[list[NDArray[np.float32]]], NDArray[np.float32]] | None:
-    """Return per-record section vectors and the query vector, or None."""
-    from dataclasses import replace
+DenseVectors = tuple[list[list["NDArray[np.float32]"]], "NDArray[np.float32]"]
 
+
+def _dense_vectors(
+    repo: Repo, records: Sequence[UnifiedRecord], query: str,
+) -> DenseVectors | None:
+    return _dense_batch(repo, records, (query,)).get(query)
+
+
+def _dense_batch(
+    repo: Repo, records: Sequence[UnifiedRecord], queries: tuple[str, ...],
+) -> dict[str, DenseVectors]:
+    """Prepare document vectors once. Isolate an invalid query batch by retrying individually."""
     import numpy as np
 
     from learning_os.store.materials.embedding_cache import (
@@ -767,7 +784,7 @@ def _dense_vectors(
     )
 
     if not records:
-        return None
+        return {}
     try:
         encoder = query_embedder(model_dir())
         doc_map = _record_documents(records)
@@ -780,7 +797,7 @@ def _dense_vectors(
             identity=replace(default_identity(), max_tokens=320),
         )
         if outcome.vectors is None or len(outcome.vector_order) != len(outcome.vectors):
-            return None
+            return {}
         by_key = {
             key: np.asarray(row, dtype=np.float32)
             for key, row in zip(outcome.vector_order, outcome.vectors, strict=True)
@@ -790,22 +807,32 @@ def _dense_vectors(
             keys = outcome.vectors_by_record.get(rec.id, ())
             vectors = [by_key[key] for key in keys if key in by_key]
             if not vectors:
-                return None
+                return {}
             per_record.append(vectors)
-        if not query.strip():
-            return None
-        query_vector = embed_batch(
-            encoder,
-            ["query: " + query],
-            field="query",
-            identity=replace(default_identity(), max_tokens=128),
-        )[0].astype(np.float32, copy=False)
-        return per_record, query_vector
+        identity = replace(default_identity(), max_tokens=128)
+        unique = list(dict.fromkeys(queries))
+        try:
+            vectors_q = embed_batch(
+                encoder, ["query: " + q for q in unique], field="query", identity=identity,
+            )
+        except (EmbeddingRequestError, RuntimeUnavailable, ValueError):
+            if len(unique) == 1:
+                return {}
+            result: dict[str, DenseVectors] = {}
+            for q in unique:
+                try:
+                    vector = embed_batch(encoder, ["query: " + q], field="query", identity=identity)
+                    result[q] = per_record, vector[0]
+                except (EmbeddingRequestError, RuntimeUnavailable, ValueError):
+                    continue
+            return result
+        return {q: (per_record, vector.astype(np.float32, copy=False))
+                for q, vector in zip(unique, vectors_q, strict=True)}
     except (
         OSError, ModelUnavailable, RuntimeUnavailable, ImportError,
         EmbeddingRequestError, ValueError, sqlite3.Error,
     ):
-        return None
+        return {}
 
 
 def _zscore(values: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -893,6 +920,26 @@ def passes_memory_gate(*, fused: float, cos: float, cov: float, max_idf: float) 
     return fused >= MEMORY_EXPLORE_ALT_FLOOR and cos >= MEMORY_EXPLORE_ALT_COS
 
 
+@dataclass
+class RankingBatch:
+    """Single request owned by the handler. No mutable scores survive a query."""
+
+    queries: tuple[str, ...]
+    records: list[UnifiedRecord] = field(default_factory=list)
+    returnable: list[bool] = field(default_factory=list)
+    lexical: LexicalEngine | None = None
+    corpus: CorpusDF | None = None
+    dense: dict[str, DenseVectors] = field(default_factory=dict)
+    key: tuple[object, ...] | None = None
+
+    def close(self) -> None:
+        if self.corpus is not None:
+            self.corpus.close()
+        self.lexical = None
+        self.dense.clear()
+        self.key = ("closed",)
+
+
 def rank_records(
     repo: Repo,
     documents: Mapping[str, tuple[str, int]],
@@ -908,6 +955,7 @@ def rank_records(
     scoped: bool = False,
     hybrid: bool = True,
     limit: int = 4,
+    batch: RankingBatch | None = None,
 ) -> RankOutcome:
     """Rank owner-defined records with independent lexical + dense channels.
 
@@ -932,35 +980,58 @@ def rank_records(
         return RankOutcome((), False, None, default_floor)
     from learning_os.store.materials.retrieval_contract import timed_phase
 
-    with timed_phase("record_construction/serialization"):
-        canonical, private = build_unified_records(
-            repo, documents, study=study, cards_only=cards_only,
-            card_rows=card_rows, unit=unit, source=source, scoped=scoped,
-        )
-        in_scope: set[str] | None = None
-        if library is not None and (canonical or private) and (
-            scoped or len(documents) < len(library)
-        ):
-            own = {rec.id: rec for rec in (*canonical, *private)}
-            in_scope = set(own)
-            canonical, private = (
-                [own.get(rec.id, rec) for rec in group]
-                for group in build_unified_records(
-                    repo, library, study=study, cards_only=cards_only, card_rows=card_rows,
-                )
+    if batch is not None:
+        key = (id(repo), study, cards_only, unit, source, scoped, hybrid,
+               tuple(documents.items()), tuple((library or {}).items()))
+        if query not in batch.queries or batch.key not in (None, key):
+            raise ValueError("ranking batch crossed a request boundary")
+        batch.key = key
+    if batch is not None and batch.lexical is not None:
+        lexical = batch.lexical
+        records = [replace(rec) for rec in batch.records]
+        returnable = batch.returnable
+    else:
+        with timed_phase("record_construction/serialization"):
+            population = library if library is not None else documents
+            canonical, private = build_unified_records(
+                repo, population, study=study, cards_only=cards_only, card_rows=card_rows,
             )
-        records = list(private) if cards_only else [*canonical, *private]
-    if not records:
-        return RankOutcome(
-            (), False, None, default_floor, exhaustive_candidates=cards_only,
-        )
-    returnable = [in_scope is None or rec.id in in_scope for rec in records]
-    with timed_phase("lexical_index_prep"):
-        note_token_sets = [
-            set(tokenize(rec.title + " " + rec.body)) for rec in canonical
-        ] or [set(tokenize(rec.title + " " + rec.body)) for rec in records]
-        cdf = CorpusDF(repo.root, note_token_sets)
-        lexical = LexicalEngine(records, cdf)
+            records = list(private) if cards_only else [*canonical, *private]
+
+        narrowed = documents.keys() != population.keys()
+
+        def eligible(record: UnifiedRecord) -> bool:
+            if not scoped and not narrowed:
+                return True
+            if record.origin != "approved_dossier":
+                return record.sha in documents
+            # A comparative dossier is one intellectual record. Never substitute
+            # a per-source fragment into the corpus or expose a partial dossier.
+            return (
+                bool(unit or source) and (not unit or record.dossier_owner == unit)
+                and (not source or record.dossier_sources == {source})
+                and bool(record.dossier_digests)
+                and record.dossier_digests.issubset(documents)
+            )
+
+        returnable = [eligible(rec) for rec in records]
+        if not any(returnable):
+            return RankOutcome((), False, None, default_floor, exhaustive_candidates=cards_only)
+        with timed_phase("lexical_index_prep"):
+            bodies = {rec.id: tokenize(rec.body) for rec in records}
+            note_token_sets = [
+                set(tokenize(rec.title)).union(bodies[rec.id]) for rec in canonical or records
+            ]
+            cdf = CorpusDF(repo.root, note_token_sets)
+            lexical = LexicalEngine(records, cdf, bodies)
+        if batch is not None:
+            batch.corpus = cdf
+            batch.records = records
+            batch.returnable = returnable
+            batch.lexical = lexical
+            if hybrid:
+                batch.dense = _dense_batch(repo, records, batch.queries)
+            records = [replace(rec) for rec in records]
     try:
         rows = lexical.score_all(query)
         padded_zero = not rows
@@ -970,6 +1041,7 @@ def rank_records(
                 for index, rec in enumerate(records)
             ]
         dense_result = (
+            batch.dense.get(query) if batch is not None else
             _dense_vectors(repo, records, query) if hybrid else None
         )
         floor = default_floor
@@ -1166,7 +1238,8 @@ def rank_records(
             exhaustive_candidates=cards_only,
         )
     finally:
-        cdf.close()
+        if batch is None:
+            cdf.close()
 
 
 __all__ = [
@@ -1176,6 +1249,7 @@ __all__ = [
     "LexRow",
     "MEMORY_EXPLORE_FLOOR",
     "RankOutcome",
+    "RankingBatch",
     "RankedPool",
     "RankedRecord",
     "UnifiedRecord",

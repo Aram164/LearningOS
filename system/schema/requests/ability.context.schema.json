@@ -162,11 +162,17 @@
   "x-los-cli-command": {
     "name": "ability-context",
     "help": "read the small ability horizon or expand one ability",
-    "description": null,
+    "description": "read the small ability horizon or expand one ability.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ability.context",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "ability-context"
+    ]
   }
 }

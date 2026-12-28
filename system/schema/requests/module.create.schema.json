@@ -144,11 +144,19 @@
   "x-los-cli-command": {
     "name": "module-create",
     "help": "create one module record and its source map as a transaction",
-    "description": null,
+    "description": "create one module record and its source map as a transaction.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:module.create",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "module-create",
+      "--file",
+      "input.json"
+    ]
   }
 }

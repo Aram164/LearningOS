@@ -311,11 +311,29 @@
   "x-los-cli-command": {
     "name": "claim-review-record",
     "help": "record one reviewed scientific judgment on one note claim (application gesture)",
-    "description": null,
+    "description": "record one reviewed scientific judgment on one note claim (application gesture).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:claim.review.record",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "claim-review-record",
+      "--note",
+      "note-demo",
+      "--expected-note-revision",
+      "1",
+      "--claim",
+      "claim-demo",
+      "--expected-claim-sha256",
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--expected-evidence-digest",
+      "expected-evidence-digests-demo",
+      "--verdict",
+      "supports"
+    ]
   }
 }

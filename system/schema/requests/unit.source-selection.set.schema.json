@@ -189,11 +189,21 @@
   "x-los-cli-command": {
     "name": "unit-source-selection",
     "help": "select or remove one material option from a unit's complete menu",
-    "description": null,
+    "description": "select or remove one material option from a unit's complete menu.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.source-selection.set",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-source-selection",
+      "unit-demo",
+      "source-demo",
+      "locator-demo",
+      "select"
+    ]
   }
 }

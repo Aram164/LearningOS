@@ -196,11 +196,20 @@
   "x-los-cli-command": {
     "name": "stage-progress",
     "help": "activate, pause, complete, skip, or revisit a unit stage",
-    "description": null,
+    "description": "activate, pause, complete, skip, or revisit a unit stage.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:stage.progress.update",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "stage-progress",
+      "unit-demo",
+      "stage-demo",
+      "active"
+    ]
   }
 }

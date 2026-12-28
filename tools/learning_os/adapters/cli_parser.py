@@ -7,6 +7,7 @@ import copy
 import functools
 import importlib
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -186,6 +187,25 @@ def _first_subcommand(choices) -> str | None:
     return token if token in choices else None
 
 
+def agent_help(allowed: frozenset[str] | None = None) -> str:
+    """Catalog metadata only. Authorization remains in the broker and pipeline."""
+    schemas = _load_request_schemas(_repository_root() / "system/schema/requests")
+    groups: dict[str, list[str]] = {}
+    for name, (_, schema) in sorted(schemas.items()):
+        if allowed is None or name in allowed:
+            groups.setdefault(schema["x-los-help"]["category"], []).append(name)
+    return "\n".join([
+        "usage: los [--root PATH] [--lock-timeout SECONDS] [--as-of DATE_OR_RECEIPT] COMMAND ...",
+        "Use los COMMAND --help for options and an example.",
+        *(f"\n{category}\n  " + "  ".join(names) for category, names in sorted(groups.items())),
+    ]) + "\n"
+
+
+def operation_summary(name: str) -> str:
+    schemas = _load_request_schemas(_repository_root() / "system/schema/requests")
+    return str(schemas[name][1]["x-los-cli-command"]["help"])
+
+
 class _LosArgumentParser(argparse.ArgumentParser):
     """Root parser that blames the subcommand, not the 95-command list.
 
@@ -195,6 +215,11 @@ class _LosArgumentParser(argparse.ArgumentParser):
     valid subcommand, its own usage plus the error is the answer; anything
     else keeps the root usage. Exit code stays 2 either way.
     """
+
+    def format_help(self) -> str:
+        if self.prog == "los":
+            return agent_help()
+        return super().format_help()
 
     def error(self, message):
         for action in self._actions:
@@ -288,7 +313,23 @@ def _parsed_request_schemas(sources: tuple[tuple[str, str], ...]
     return by_name
 
 
-def build_parser() -> argparse.ArgumentParser:
+def invocation_parser(argv: list[str]) -> argparse.ArgumentParser:
+    """Only specialize exact commands with unambiguous root options."""
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("--root", "--lock-timeout", "--as-of"):
+            i += 2
+        elif arg.startswith(("--root=", "--lock-timeout=", "--as-of=")):
+            i += 1
+        elif arg in _SUBCOMMAND_ORDER:
+            return build_parser(selected=arg)
+        else:
+            break
+    return build_parser()
+
+
+def build_parser(*, selected: str | None = None) -> argparse.ArgumentParser:
     """The complete CLI surface, generated from request schemas."""
     parser = _LosArgumentParser(
         prog="los", description=_LOS_DESCRIPTION,
@@ -307,10 +348,16 @@ def build_parser() -> argparse.ArgumentParser:
     requests_dir = _repository_root() / "system/schema/requests"
     by_name = _load_request_schemas(requests_dir)
     for name in _SUBCOMMAND_ORDER:
+        if selected and name != selected:
+            continue
         operation, data = by_name[name]
         cmd = data["x-los-cli-command"]
+        epilog = cmd["epilog"]
+        if "x-los-help" in data:
+            example = "Example  los " + shlex.join(data["x-los-help"]["example"])
+            epilog = " ".join(filter(None, (epilog, example)))
         p = sub.add_parser(cmd["name"], help=cmd["help"],
-                           description=cmd["description"], epilog=cmd["epilog"])
+                           description=cmd["description"], epilog=epilog)
         group_for: dict[str, argparse._MutuallyExclusiveGroup] = {}
         for group in cmd.get("mutually_exclusive", []):
             created = p.add_mutually_exclusive_group(required=bool(group["required"]))
@@ -327,7 +374,13 @@ def build_parser() -> argparse.ArgumentParser:
         if "operation_kind" in cmd:
             p.set_defaults(_operation_kind=cmd["operation_kind"])
         handler = cmd["handler"]
-        func = _resolve_handler(handler)
+        if selected:
+            def invoke_selected(args, target=handler):
+                return _resolve_handler(target)(args)
+
+            func = invoke_selected
+        else:
+            func = _resolve_handler(handler)
         if handler.startswith("learning_os.adapters.cli.invoke:"):
             invoked = handler.split(":", 1)[1]
             if cmd.get("parser_factory"):

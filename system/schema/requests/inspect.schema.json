@@ -124,11 +124,18 @@
   "x-los-cli-command": {
     "name": "inspect",
     "help": "inspect one record or structural id",
-    "description": null,
+    "description": "inspect one record or structural id.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:inspect",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "inspect",
+      "unit-demo"
+    ]
   }
 }

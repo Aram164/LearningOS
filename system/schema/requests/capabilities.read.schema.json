@@ -71,11 +71,19 @@
   "x-los-cli-command": {
     "name": "capabilities",
     "help": "discover the stable operator contract",
-    "description": null,
+    "description": "discover the stable operator contract.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:capabilities.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "capabilities",
+      "--compact",
+      "--json"
+    ]
   }
 }

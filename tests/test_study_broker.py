@@ -2323,3 +2323,33 @@ def test_study_search_injects_before_option_terminator(tmp_path):
     })
     assert response.exit_code == 0
     assert runner.calls[-1][0][-4:] == ["--session", SESSION, "--", "-x"]
+
+
+@pytest.mark.parametrize("profile", ["study", "research", "keeper"])
+def test_profile_help_is_local_while_retrieving(tmp_path, profile):
+    core, scratch = _make_broker_world(tmp_path)
+    runner = RecordingRunner()
+    broker = StudyBroker(core, SESSION, profile=profile, scratch_dir=scratch, runner=runner)
+    with broker._lock:
+        reply = broker.handle_request({"tool": "los", "cwd": str(core), "argv": ["--help"]})
+        assert reply.exit_code == 0
+        names = {name for line in reply.stdout.splitlines() if line.startswith("  ") for name in line.split()}
+        assert names == set(broker._allowed_commands)
+        assert "study-save" not in names
+        if profile == "study":
+            reply = broker.handle_request({"tool": "los", "cwd": str(core),
+                                           "argv": ["material-search", "--help"]})
+            assert "--hypotheses" in reply.stdout
+    assert not runner.calls
+
+
+def test_help_as_data_still_dispatches(tmp_path):
+    core, scratch = _make_broker_world(tmp_path)
+    runner = RecordingRunner()
+    broker = StudyBroker(core, SESSION, scratch_dir=scratch, runner=runner)
+    for index, argv in enumerate((
+        ["material-search", "--", "--help"], ["material-search", "variance", "--text", "--also=-h"],
+        ["search", "--", "-h"], ["material-search", "variance", "--hypotheses", '["--help"]'],
+    ), 1):
+        reply = broker.handle_request({"tool": "los", "cwd": str(core), "argv": argv})
+        assert reply.exit_code == 0 and len(runner.calls) == index

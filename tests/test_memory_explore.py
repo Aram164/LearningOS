@@ -633,7 +633,8 @@ def test_memory_explore_reports_cards_whose_pdf_is_not_indexed(
     assert "1 saved cards were not searched" in material_search_text(view)
 
 
-def test_memory_explore_without_a_model_uses_the_lexical_gate(tmp_path: Path) -> None:
+def test_memory_explore_without_a_model_uses_the_lexical_gate(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("LEARNINGOS_SEMANTIC_MODEL_DIR", str(tmp_path / "missing"))
     repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=3)
     asked = _explore(repo_root)
     lexical = _explore(repo_root, mode="lexical")
@@ -680,3 +681,140 @@ def test_ranking_pool_capture_and_repetition_do_not_change_results(
         )
     ranked = rank(rows, cards_only=True, limit=10)
     assert rank(list(reversed(rows)), cards_only=True, limit=10).leads == ranked.leads
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_memory_rechecks_physical_bytes_without_reindexing(tmp_path, monkeypatch, off):
+    if off:
+        monkeypatch.setenv("LOS_NO_CACHE", "1")
+        monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    root, handles, _ = _seed_memory_repo(tmp_path, num_cards=2)
+    with open_index(root) as index:
+        sha, doc = next(iter(sorted(index.docs.items())))
+        paths = [root.parent / "materials" / p for p, snap in index.files.items()
+                 if snap.sha256 == sha]
+    assert paths
+    original = paths[0].read_bytes()
+    assert _explore(root, mode="lexical")["cards_total_in_scope"] == 2
+    for path in paths:
+        path.unlink()
+    assert _explore(root, mode="lexical")["cards_total_in_scope"] == 0
+    paths[0].write_bytes(b"%PDF-1.7 replacement")
+    assert _explore(root, mode="lexical")["cards_total_in_scope"] == 0
+    alias = paths[0].with_name("relocated.pdf")
+    alias.write_bytes(original)
+    result = material_search(_ctx(root), {
+        "query": "chebyshev", "explore": "memory", "session": SESSION,
+        "mode": "lexical", "material": alias.relative_to(root.parent / "materials").as_posix(),
+    })
+    assert result.payload["cards_total_in_scope"] == 2
+    alias.replace(paths[0])
+    assert _explore(root, mode="lexical")["cards_total_in_scope"] == len(handles)
+
+
+@pytest.mark.parametrize("form", [{"json": True}, {"json": True, "compact": True}, {"reply": "text"}])
+def test_batch_snapshot_and_single_query_parity(tmp_path, monkeypatch, form):
+    from unittest.mock import patch
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=3)
+    queries = ["Chebyshev", "variance", "nonexistentword", "symmetry", "Chebyshev"]
+    opts = dict(session=SESSION, mode="lexical", associate=True, alternatives=True, **form)
+    expected = [material_search(_ctx(root), dict(query=q, **opts)) for q in queries]
+    reads = []
+    real = ReadingStore.all_cards
+
+    def snapshot(store):
+        reads.append(1)
+        return real(store)
+
+    monkeypatch.setattr(ReadingStore, "all_cards", snapshot)
+    with patch.object(t1_ranking, "build_unified_records", wraps=t1_ranking.build_unified_records) as build:
+        result = material_search(_ctx(root), dict(query=queries[0], hypotheses=queries[1:], **opts))
+    assert build.call_count == len(reads) == 1
+    assert [item["result"] for item in result.payload["items"]] == [e.payload for e in expected]
+    if "reply" not in form:
+        jsonschema.validate(result.payload, json.loads(
+            (REPO_ROOT / "system/schema/material-search-batch.schema.json").read_text(),
+        ))
+    if "reply" in form:
+        assert result.text_view["hypotheses"] == [e.text_view for e in expected]
+        assert "Hypothesis 5" in material_search_text(result.text_view)
+    assert all(len(item["shared_with_hypothesis"]) >= 2 for item in result.payload["shared_pages"])
+
+
+@pytest.mark.parametrize("extras", [[], [" "], [23], ["too"] * 5, ["x" * 501]])
+def test_batch_fails_before_loading_any_state(tmp_path, extras):
+    with pytest.raises(WriteRefused) as exc:
+        material_search(_ctx(tmp_path), {"query": "first", "hypotheses": extras})
+    assert exc.value.site == "material.search.bad-form"
+
+
+@pytest.mark.parametrize("form", [{"json": True}, {"json": True, "compact": True}, {"reply": "text"}])
+def test_rejected_seeds_do_no_identity_or_graph_work(tmp_path, monkeypatch, form):
+    from learning_os.derive.search import associative
+    from learning_os.store.materials import registry
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unnecessary associative preparation")
+
+    monkeypatch.setattr(registry, "build_material_identity_index", unexpected)
+    monkeypatch.setattr(associative, "build_associative_graph", unexpected)
+    monkeypatch.setattr(associative, "open_link_reader", unexpected)
+    monkeypatch.setattr(t1_ranking, "rank_records", lambda *a, **k: t1_ranking.RankOutcome(
+        (), False, None, 4.8,
+    ))
+    for extra in ({}, {"associate": True}, {"associate": True, "alternatives": True}):
+        material_search(_ctx(root), {"query": "variance", "mode": "lexical", **form, **extra})
+
+
+def test_real_cli_and_broker_memory_observe_replaced_deleted_restored_bytes(tmp_path):
+    import subprocess
+    import sys
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
+    (root / "tools").mkdir(exist_ok=True)
+    shutil.copyfile(REPO_ROOT / "tools/los.py", root / "tools/los.py")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=Path(sys.executable))
+    argv = ["material-search", "chebyshev", "--explore", "memory", "--mode", "lexical", "--json"]
+    with open_index(root) as index:
+        sha = min(index.docs)
+        paths = [root.parent / "materials" / p for p, snap in index.files.items() if snap.sha256 == sha]
+    original = paths[0].read_bytes()
+    for path in paths:
+        path.unlink()
+    for content, count in [(None, 0), (b"%PDF-1.6 replacement", 0), (original, 2)]:
+        if content:
+            paths[0].write_bytes(content)
+        reply = broker.handle_request({"tool": "los", "cwd": str(root), "argv": argv})
+        assert reply.exit_code == 0, reply.stderr
+        assert json.loads(reply.stdout)["cards_total_in_scope"] == count
+        run = subprocess.run(
+            [sys.executable, "-B", str(REPO_ROOT / "tools/los.py"), "--root", str(root),
+             *argv, "--session", SESSION],
+            env=dict(os.environ, LOS_NO_CACHE="1", LOS_NO_PREPARED_STATE="1"),
+            capture_output=True, check=True, timeout=30,
+        )
+        assert json.loads(run.stdout)["cards_total_in_scope"] == count
+
+
+def test_batch_runtime_refusal_preserves_other_items(tmp_path, monkeypatch):
+    from learning_os.store.materials import search_index
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
+    real = search_index.execute_search
+
+    def fail_one(*args, **kwargs):
+        if kwargs["query"] == "broken":
+            raise WriteRefused("private diagnostic", site="material.search.bad-form")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(search_index, "execute_search", fail_one)
+    batch = material_search(_ctx(root), {
+        "query": "variance", "hypotheses": ["broken", "variance"], "json": True, "mode": "lexical",
+    }).payload
+    assert batch["items"][0]["result"] == batch["items"][2]["result"]
+    assert batch["items"][1] == {"id": 2, "error": {"code": "material.search.bad-form"}}

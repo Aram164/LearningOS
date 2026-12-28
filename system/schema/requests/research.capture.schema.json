@@ -11,7 +11,9 @@
       "minLength": 1,
       "description": "path to a JSON draft carrying one research observation item or an items[] batch",
       "x-los-cli": {
-        "flags": ["--draft"],
+        "flags": [
+          "--draft"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -31,7 +33,9 @@
       "minLength": 1,
       "description": "inline JSON observation draft or '-' to read draft JSON from stdin",
       "x-los-cli": {
-        "flags": ["--record-json"],
+        "flags": [
+          "--record-json"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -51,7 +55,9 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{7,95}$",
       "description": "optional caller retry key for exact idempotent request replay without duplicate occurrences",
       "x-los-cli": {
-        "flags": ["--idempotency-key"],
+        "flags": [
+          "--idempotency-key"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -70,7 +76,9 @@
       "type": "string",
       "description": "calling session identifier (stamped by broker in --profile research; optional local operator CLI session)",
       "x-los-cli": {
-        "flags": ["--session"],
+        "flags": [
+          "--session"
+        ],
         "position": null,
         "action": "store",
         "nargs": null,
@@ -89,7 +97,9 @@
       "type": "boolean",
       "description": "no-op: this command always prints JSON",
       "x-los-cli": {
-        "flags": ["--json"],
+        "flags": [
+          "--json"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -108,16 +118,25 @@
   "x-los-cli-command": {
     "name": "research-capture",
     "help": "capture verified research observations into private memory under standing delegation",
-    "description": null,
+    "description": "capture verified research observations into private memory under standing delegation.",
     "epilog": null,
     "mutually_exclusive": [
       {
         "required": false,
-        "dests": ["draft", "record_json"]
+        "dests": [
+          "draft",
+          "record_json"
+        ]
       }
     ],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:research.capture",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "research-capture"
+    ]
   }
 }

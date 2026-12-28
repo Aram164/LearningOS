@@ -117,11 +117,18 @@
   "x-los-cli-command": {
     "name": "note-read",
     "help": "read a bounded segment of a durable note or garden seed by stable ID",
-    "description": null,
+    "description": "read a bounded segment of a durable note or garden seed by stable ID.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:note.content",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "note-read",
+      "note-demo"
+    ]
   }
 }

@@ -58,7 +58,7 @@
       "items": {
         "type": "string"
       },
-      "description": "where the drop went (note id, workspace path, source id, receipt id, \u2026); repeatable, at least one required, recorded on the receipt",
+      "description": "where the drop went (note id, workspace path, source id, receipt id, …); repeatable, at least one required, recorded on the receipt",
       "x-los-cli": {
         "flags": [
           "--routed-to"
@@ -146,12 +146,23 @@
   },
   "x-los-cli-command": {
     "name": "inbox-resolve",
-    "help": "move one routed inbox drop to archive/inbox/YYYY/ (WORKFLOWS \u00a721)",
-    "description": null,
+    "help": "move one routed inbox drop to archive/inbox/YYYY/ (WORKFLOWS §21)",
+    "description": "move one routed inbox drop to archive/inbox/YYYY/ (WORKFLOWS §21).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:inbox.resolve",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "inbox-resolve",
+      "example",
+      "--drop-sha256",
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--routed-to",
+      "routed-to-demo"
+    ]
   }
 }

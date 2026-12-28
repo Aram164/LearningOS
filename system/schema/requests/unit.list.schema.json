@@ -182,11 +182,17 @@
   "x-los-cli-command": {
     "name": "unit-list",
     "help": "list units with optional module/component/status filters",
-    "description": null,
+    "description": "list units with optional module/component/status filters.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.list",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-list"
+    ]
   }
 }

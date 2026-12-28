@@ -144,11 +144,19 @@
   "x-los-cli-command": {
     "name": "program-semester-update",
     "help": "turn one program's current semester as a transaction",
-    "description": null,
+    "description": "turn one program's current semester as a transaction.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:program.semester.update",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "program-semester-update",
+      "--file",
+      "input.json"
+    ]
   }
 }

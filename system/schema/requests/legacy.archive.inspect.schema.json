@@ -76,12 +76,22 @@
   "x-los-cli-command": {
     "name": "legacy-archive-inspect",
     "help": "inspect only explicitly allowlisted safe Legacy files",
-    "description": null,
+    "description": "inspect only explicitly allowlisted safe Legacy files.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:legacy.archive.inspect",
     "parser_factory": false,
     "operation_kind": "tool"
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "legacy-archive-inspect",
+      "--archive-root",
+      "archive-root-demo",
+      "--allowlist",
+      "allowlist-demo"
+    ]
   }
 }

@@ -122,11 +122,19 @@
   "x-los-cli-command": {
     "name": "understood-set",
     "help": "mark a topic or lecture point understood (LearningOS app only)",
-    "description": null,
+    "description": "mark a topic or lecture point understood (LearningOS app only).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:understood.set",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "understood-set",
+      "--target",
+      "target-demo"
+    ]
   }
 }

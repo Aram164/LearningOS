@@ -4,7 +4,9 @@
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
-  "required": ["observation"],
+  "required": [
+    "observation"
+  ],
   "properties": {
     "observation": {
       "type": "string",
@@ -30,7 +32,9 @@
       "type": "boolean",
       "description": "re-verify pinned bytes, SHA-256, and PDF evidence against live materials on disk",
       "x-los-cli": {
-        "flags": ["--verify-primary"],
+        "flags": [
+          "--verify-primary"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -49,7 +53,9 @@
       "type": "boolean",
       "description": "return research-inspect-compact-v1: the complete statement with its conditions and limitations as one object, its current epistemic state and revision, without anchors or history; refused with --verify-primary",
       "x-los-cli": {
-        "flags": ["--compact"],
+        "flags": [
+          "--compact"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -68,7 +74,9 @@
       "type": "boolean",
       "description": "no-op: this command always prints JSON",
       "x-los-cli": {
-        "flags": ["--json"],
+        "flags": [
+          "--json"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -87,11 +95,18 @@
   "x-los-cli-command": {
     "name": "research-inspect",
     "help": "inspect one private research observation, its evidence anchors, lifecycle events, and live source state",
-    "description": null,
+    "description": "inspect one private research observation, its evidence anchors, lifecycle events, and live source state.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:research.inspect",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "research-inspect",
+      "observation-demo"
+    ]
   }
 }

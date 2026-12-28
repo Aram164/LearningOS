@@ -525,6 +525,18 @@ def practice_text(view: dict[str, object]) -> str:
 
 def material_search_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``material.search`` for merged two-language hits."""
+    hypotheses = view.get("hypotheses")
+    if isinstance(hypotheses, list):
+        lines = []
+        for number, answer in enumerate(hypotheses, 1):
+            lines.append(f"Hypothesis {number}")
+            if isinstance(answer, dict) and "error" not in answer:
+                lines.append(material_search_text(answer))
+            else:
+                lines.append("Search unavailable.")
+        for shared in _mapping_list(view.get("shared_pages")):
+            lines.append(f"{shared['document']} p. {shared['page']} shared by {shared['shared_with_hypothesis']}")
+        return "\n".join(lines)
     memory_explore = view.get("memory_explore")
     if isinstance(memory_explore, Mapping):
         cards = _mapping_list(memory_explore.get("cards"))

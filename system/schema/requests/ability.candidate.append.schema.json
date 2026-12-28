@@ -242,11 +242,29 @@
   "x-los-cli-command": {
     "name": "ability-candidate-append",
     "help": "capture a tentative ability connection",
-    "description": null,
+    "description": "capture a tentative ability connection.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ability.candidate.append",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "ability-candidate-append",
+      "--from-ability",
+      "from-ability-demo",
+      "--to-ability",
+      "to-ability-demo",
+      "--kind",
+      "equivalence",
+      "--carries",
+      "carries-demo",
+      "--changes",
+      "changes-demo",
+      "--source-ref",
+      "source-ref-demo"
+    ]
   }
 }

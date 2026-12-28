@@ -166,11 +166,17 @@
   "x-los-cli-command": {
     "name": "lineage-restamp",
     "help": "narrow judged lineage reads to per-route digests",
-    "description": null,
+    "description": "narrow judged lineage reads to per-route digests.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:lineage.restamp",
     "parser_factory": true
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "lineage-restamp"
+    ]
   }
 }

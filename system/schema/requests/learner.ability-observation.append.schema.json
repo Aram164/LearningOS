@@ -357,11 +357,33 @@
   "x-los-cli-command": {
     "name": "ability-observation-append",
     "help": "append one learner-confirmed ability claim",
-    "description": null,
+    "description": "append one learner-confirmed ability claim.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:learner.ability-observation.append",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "ability-observation-append",
+      "--workspace",
+      "workspace-demo",
+      "--ability",
+      "ability-demo",
+      "--claim",
+      "claim-demo",
+      "--work-ref",
+      "work-ref-demo",
+      "--confirmation-ref",
+      "confirmation-ref-demo",
+      "--activity",
+      "activity-demo",
+      "--result",
+      "correct",
+      "--assistance",
+      "assistance-demo"
+    ]
   }
 }

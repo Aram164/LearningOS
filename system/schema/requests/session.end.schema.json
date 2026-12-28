@@ -158,11 +158,17 @@
   "x-los-cli-command": {
     "name": "session-end",
     "help": "validate, show exact session-owned files, optionally commit/push",
-    "description": null,
+    "description": "validate, show exact session-owned files, optionally commit/push.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:session.end",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "session-end"
+    ]
   }
 }

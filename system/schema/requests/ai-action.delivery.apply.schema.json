@@ -147,11 +147,22 @@
   "x-los-cli-command": {
     "name": "ai-action-apply-delivery",
     "help": "atomically apply one approved, validated delivery",
-    "description": null,
+    "description": "atomically apply one approved, validated delivery.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ai-action.delivery.apply",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "ai-action-apply-delivery",
+      "delivery-demo",
+      "--delivery-sha256",
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--artifact-sha256",
+      "{}"
+    ]
   }
 }

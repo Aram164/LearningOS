@@ -229,11 +229,24 @@
   "x-los-cli-command": {
     "name": "module-attempt",
     "help": "record one exam attempt fact in the owning module",
-    "description": null,
+    "description": "record one exam attempt fact in the owning module.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:module.attempt.record",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "module-attempt",
+      "module-demo",
+      "--termin",
+      "1",
+      "--date",
+      "2026-01-01",
+      "--result",
+      "registered"
+    ]
   }
 }

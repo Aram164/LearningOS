@@ -317,7 +317,7 @@
   "x-los-cli-command": {
     "name": "module-plan-import",
     "help": "transactionally import a full module plan or compact existing-unit batch",
-    "description": null,
+    "description": "transactionally import a full module plan or compact existing-unit batch.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -331,5 +331,14 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:module.plan.import",
     "parser_factory": true
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "module-plan-import",
+      "module-demo",
+      "--file",
+      "input.json"
+    ]
   }
 }

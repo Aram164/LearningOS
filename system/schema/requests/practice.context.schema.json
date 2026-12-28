@@ -144,11 +144,18 @@
   "x-los-cli-command": {
     "name": "practice-context",
     "help": "read prompt-safe practice item summaries for one note",
-    "description": null,
+    "description": "read prompt-safe practice item summaries for one note.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:practice.context",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "practice-context",
+      "note-demo"
+    ]
   }
 }

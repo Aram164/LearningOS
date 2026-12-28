@@ -260,11 +260,22 @@
   "x-los-cli-command": {
     "name": "observe",
     "help": "record Aram's own evidence directly; the terminal session is the approval",
-    "description": null,
+    "description": "record Aram's own evidence directly; the terminal session is the approval.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:learner.observe",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "observe",
+      "requirement-demo",
+      "--activity",
+      "activity-demo",
+      "--result",
+      "correct"
+    ]
   }
 }

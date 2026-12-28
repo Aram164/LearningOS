@@ -184,7 +184,7 @@
   "x-los-cli-command": {
     "name": "collection-entry-revise",
     "help": "revise one collection entry's why line",
-    "description": null,
+    "description": "revise one collection entry's why line.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -198,5 +198,13 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:collection.entry.revise",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "collection-entry-revise",
+      "--file",
+      "input.json"
+    ]
   }
 }

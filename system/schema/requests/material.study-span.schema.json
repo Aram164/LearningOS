@@ -287,11 +287,22 @@
   "x-los-cli-command": {
     "name": "material-study-span",
     "help": "read pages for study: the material-span read plus the private reading memory and its reading debt",
-    "description": null,
+    "description": "read pages for study: the material-span read plus the private reading memory and its reading debt. Decode --picture output only in $LOS_SCRATCH_DIR. Settle uncovered reads before leaving study.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:material.study-span",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "material-study-span",
+      "--material",
+      "lecture.pdf",
+      "--pages",
+      "pdf p. 3",
+      "--extract"
+    ]
   }
 }

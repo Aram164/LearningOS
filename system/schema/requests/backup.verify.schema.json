@@ -147,5 +147,19 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:backup.verify",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "backup-verify",
+      "--manifest",
+      "manifest-demo",
+      "--restored-core",
+      "restored-core-demo",
+      "--restored-ui",
+      "restored-ui-demo",
+      "--restored-materials",
+      "restored-materials-demo"
+    ]
   }
 }

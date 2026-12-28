@@ -29,7 +29,8 @@ from __future__ import annotations
 import os
 import sys
 
-from learning_os.adapters.cli_parser import build_parser  # noqa: E402
+from learning_os.adapters.cli_parser import agent_help, invocation_parser
+from learning_os.adapters.cli_parser import build_parser as build_parser  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,10 +41,14 @@ def main(argv: list[str] | None = None) -> int:
         args_list = list(sys.argv[1:] if argv is None else argv)
         return dispatch_los_via_socket(gate_sock, args_list)
 
-    from learning_os.adapters.cli_entry import run  # noqa: E402
-
-    parser = build_parser()
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list in (["--help"], ["-h"]):
+        sys.stdout.write(agent_help())
+        return 0
+    parser = invocation_parser(args_list)
     args = parser.parse_args() if argv is None else parser.parse_args(argv)
+    from learning_os.adapters.cli_entry import run
+
     return run(args)
 
 

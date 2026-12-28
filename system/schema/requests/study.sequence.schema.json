@@ -96,11 +96,18 @@
   "x-los-cli-command": {
     "name": "study-sequence",
     "help": "preview a temporary Unit-stage sequence without changing its plan",
-    "description": null,
+    "description": "preview a temporary Unit-stage sequence without changing its plan.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:study.sequence",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "study-sequence",
+      "unit-demo"
+    ]
   }
 }

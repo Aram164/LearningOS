@@ -236,11 +236,29 @@
   "x-los-cli-command": {
     "name": "ai-action-append-slices",
     "help": "attach one targeted follow-up slice pass to a prepared request",
-    "description": null,
+    "description": "attach one targeted follow-up slice pass to a prepared request.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ai-action.append-slices",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "ai-action-append-slices",
+      "--request-id",
+      "request-demo",
+      "--route-id",
+      "route-demo",
+      "--start",
+      "1",
+      "--end",
+      "1",
+      "--kind",
+      "kind-demo",
+      "--reason",
+      "reason-demo"
+    ]
   }
 }

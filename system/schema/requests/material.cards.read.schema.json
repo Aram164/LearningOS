@@ -171,11 +171,19 @@
   "x-los-cli-command": {
     "name": "material-cards",
     "help": "read 1-16 private reading cards in one bounded read-only call, with exact versions and an optional compact projection",
-    "description": null,
+    "description": "read 1-16 private reading cards in one bounded read-only call, with exact versions and an optional compact projection. Supply handles in reading order. Private cards are unreviewed.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:material.cards.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "material-cards",
+      "card-0123456789abcdef-p1-2",
+      "card-0123456789abcdef-p3-4"
+    ]
   }
 }

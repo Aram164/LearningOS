@@ -142,11 +142,17 @@
   "x-los-cli-command": {
     "name": "capture",
     "help": "drop text or a file into work/inbox/ (no routing)",
-    "description": null,
+    "description": "drop text or a file into work/inbox/ (no routing).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:capture.create",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "capture"
+    ]
   }
 }

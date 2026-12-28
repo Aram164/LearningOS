@@ -141,7 +141,7 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
     recs = [
         UnifiedRecord("note-primary", "canonical_note", "P", "", "", ("concept-a",), "", "", sha=s_book, start=10, end=12),
         UnifiedRecord("note-contrast", "canonical_note", "C1", "", "", ("concept-contrast",), "", "", sha="3" * 64, start=1, end=2),
-        UnifiedRecord("note-same-book-later", "canonical_note", "C2", "", "", (), "", "", sha=s_book, start=40, end=42),
+        UnifiedRecord("note-same-book-later", "canonical_note", "C2", "", "", ("concept-a",), "", "", sha=s_book, start=40, end=42),
         UnifiedRecord("card-1111111111111111-p1-2", "private_card", "C3", secret_prose, "", ("concept-a",), "", secret_prose, sha=s_ex, start=1, end=2, version=1, record_kind="card"),
         UnifiedRecord("note-unlinked", "canonical_note", "C4", "", "", ("concept-none",), "", "", sha="4" * 64, start=1, end=2),
     ]
@@ -383,3 +383,33 @@ def test_combined_associate_and_alternatives_runs_single_ranking_pass(
     assert "complementary_leads" in combined.payload
     assert len(combined.payload["complementary_leads"]) <= MAX_COMPLEMENTARY_LEADS
 
+
+
+def test_shared_anchor_requires_matching_identity_and_current_provenance(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from learning_os.derive import claim_epistemics
+    from learning_os.derive.search import complementary as links
+    from learning_os.domain.note_claims import anchor_digest, claim_digest
+
+    repo = Repo(root=tmp_path)
+    monkeypatch.setattr(claim_epistemics, "reverify_anchor", lambda *args: {})
+    for name, page in (("a", 1), ("b", 9), ("c", 1)):
+        anchor = {"source_id": "source-book", "material_sha256": "a" * 64,
+                  "locator": {"page": page}, "evidence": {"quote": "demo"}}
+        anchor["anchor_sha256"] = anchor_digest(anchor)
+        claim = {"claim_id": "claim-" + name, "statement": name, "evidence_anchors": [anchor]}
+        claim["claim_sha256"] = claim_digest(claim)
+        repo.notes[name] = SimpleNamespace(meta={"claims": [claim]}, path=tmp_path / name)
+    a = links._note_claim_anchors(repo, "a")
+    assert a and not a.intersection(links._note_claim_anchors(repo, "b"))
+    assert a == links._note_claim_anchors(repo, "c")
+    repo.notes["c"].meta["claims"][0]["statement"] = "changed"
+    assert not links._note_claim_anchors(repo, "c")
+    repo.notes["a"].path.write_bytes(b"current")
+    pin = hashlib.sha256(b"current").hexdigest()
+    card = {"card": "card-a", "claims": [{"note_id": "a", "source_sha256": pin}]}
+    assert links._load_card_claim_links(repo, {"card-a"}, [card]) == {"card-a": {"a"}}
+    assert not links._load_card_claim_links(repo, {"card-a"}, [card, card])
+    repo.notes["a"].path.write_bytes(b"changed")
+    assert not links._load_card_claim_links(repo, {"card-a"}, [card])

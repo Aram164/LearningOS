@@ -218,11 +218,18 @@
   "x-los-cli-command": {
     "name": "unit-note",
     "help": "append one session-level section to a unit working note",
-    "description": null,
+    "description": "append one session-level section to a unit working note.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.note.append",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-note",
+      "unit-demo"
+    ]
   }
 }

@@ -52,12 +52,18 @@
   "x-los-cli-command": {
     "name": "masters-planning-dashboard",
     "help": "open the sanitized prospective planning catalog deliberately",
-    "description": null,
+    "description": "open the sanitized prospective planning catalog deliberately.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:masters-planning.dashboard",
     "parser_factory": false,
     "operation_kind": "tool"
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "masters-planning-dashboard"
+    ]
   }
 }

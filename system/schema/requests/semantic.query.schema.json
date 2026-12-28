@@ -116,11 +116,17 @@
   "x-los-cli-command": {
     "name": "semantic",
     "help": "evaluate one semantic predicate; the query surface over the semantic layer",
-    "description": null,
+    "description": "evaluate one semantic predicate; the query surface over the semantic layer.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:semantic.query",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "semantic"
+    ]
   }
 }

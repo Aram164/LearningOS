@@ -308,11 +308,25 @@
   "x-los-cli-command": {
     "name": "observation-append",
     "help": "append an immutable learner observation",
-    "description": null,
+    "description": "append an immutable learner observation.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:learner.observation.append",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "observation-append",
+      "--workspace",
+      "workspace-demo",
+      "--requirement",
+      "requirement-demo",
+      "--activity",
+      "activity-demo",
+      "--result",
+      "correct"
+    ]
   }
 }

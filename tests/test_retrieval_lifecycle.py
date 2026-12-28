@@ -153,8 +153,9 @@ def test_prepared_search_context_parity_spy_and_cache_disabled(
     world: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first = _search(world)
-    state_files = list((store_root(world) / "derived" / "prepared").rglob("state.json"))
-    assert len(state_files) == 1
+    # A configured model also creates a distinct vector preparation partition.
+    state_files = [PreparedStateStore(world).state_path]
+    assert state_files[0].is_file()
     assert oct(state_files[0].stat().st_mode & 0o777) == "0o600"
     assert state_files[0].parent.stat().st_mode & 0o077 == 0
     # Warm prepared request does not reload the repo, recompute claims/bindings,
@@ -1106,3 +1107,38 @@ def test_dossier_identity_is_distinct_from_owning_unit(world, monkeypatch):
                         lambda *a, **k: {"status": "stale", "reasons": ["material_checksums"]})
     repo.unit_material_syntheses["synthesis-demo"]["basis"] = basis
     assert not t1_ranking.build_canonical_records(repo, docs)
+
+
+def test_composite_dossier_never_changes_the_population(world, monkeypatch):
+    from learning_os.derive.search import t1_ranking as r
+    from learning_os.store.loading import load_repo
+
+    repo = load_repo(world)
+    docs = {"a" * 64: ("alpha.pdf", 4), "b" * 64: ("beta.pdf", 4)}
+    repo.unit_material_syntheses = {"synthesis-demo": {
+        "unit_id": "unit-demo", "status": "approved",
+        "route_assessments": [
+            {"review_status": "deep-reviewed", "route_id": f"route-{i}",
+             "source_id": f"source-{i}", "evidence": [{"checksum": sha, "note": f"evidence-{i}"}]}
+            for i, sha in enumerate(docs)
+        ],
+    }}
+    monkeypatch.setattr(r, "current_unit_material_basis", lambda *a, **kw: {})
+    monkeypatch.setattr(r, "material_synthesis_freshness", lambda *a, **kw: {"status": "current"})
+    seen = []
+    original = r.build_unified_records
+
+    def capture(*args, **kwargs):
+        canonical, private = original(*args, **kwargs)
+        seen.append([(rec.id, rec.body, rec.sections) for rec in canonical])
+        return canonical, private
+
+    monkeypatch.setattr(r, "build_unified_records", capture)
+    for scope, filters in [(docs, {}), (docs, {"unit": "unit-demo"}), (docs, {"source": "source-0"}),
+                           ({"a" * 64: docs["a" * 64]}, {"source": "source-0"}), ({}, {})]:
+        outcome = r.rank_records(repo, scope, "evidence", library=docs, scoped=scope != docs or bool(filters),
+                                 hybrid=False, capture_pool=True, **filters)
+        if filters.get("source") or not scope:
+            assert not outcome.pool or "dossier:synthesis-demo" not in outcome.pool.by_id
+    assert len(seen) == 5 and all(records == seen[0] for records in seen)
+    assert "evidence-1" in dict((rid, body) for rid, body, _ in seen[0])["dossier:synthesis-demo"]

@@ -174,11 +174,20 @@
   "x-los-cli-command": {
     "name": "coordination-section-revise",
     "help": "check or revise one reviewed coordination section",
-    "description": null,
+    "description": "check or revise one reviewed coordination section.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:coordination.section.revise",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "coordination-section-revise",
+      "Commitments",
+      "--text",
+      "Review the assumptions"
+    ]
   }
 }

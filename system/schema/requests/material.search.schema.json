@@ -309,7 +309,7 @@
     },
     "source": {
       "type": "string",
-      "description": "optional source filter: restrict candidates to the local material of one registered source \u2014 its single file, or its folder's PDF inventory; resolves without curriculum routes",
+      "description": "optional source filter: restrict candidates to the local material of one registered source — its single file, or its folder's PDF inventory; resolves without curriculum routes",
       "x-los-cli": {
         "flags": [
           "--source"
@@ -437,16 +437,54 @@
         "transport_only": true,
         "envelope_owned": false
       }
+    },
+    "hypotheses": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "description": "Search 1 to 4 additional questions in order. Shared pages are listed separately.",
+      "x-los-cli": {
+        "flags": [
+          "--hypotheses"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": "json_array",
+        "choices": null,
+        "metavar": "JSON_ARRAY",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {
     "name": "material-search",
     "help": "search local learning materials and return bounded candidate references",
-    "description": null,
+    "description": "search local learning materials and return bounded candidate references. Check continuation_required before treating a bounded window as complete. Use --explore memory in study sessions, --navigation for page guides, --associate or --alternatives for optional leads.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:material.search",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "material-search",
+      "variance",
+      "--hypotheses",
+      "[\"tail bound\",\"dispersion\"]",
+      "--compact"
+    ]
   }
 }

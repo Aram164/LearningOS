@@ -273,7 +273,7 @@
   "x-los-cli-command": {
     "name": "unit-plan-revise",
     "help": "revise one existing lecture from a compact reviewed patch",
-    "description": null,
+    "description": "revise one existing lecture from a compact reviewed patch.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -287,5 +287,14 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.plan.revise",
     "parser_factory": true
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-plan-revise",
+      "unit-demo",
+      "--file",
+      "input.json"
+    ]
   }
 }

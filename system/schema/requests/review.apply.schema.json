@@ -145,11 +145,20 @@
   "x-los-cli-command": {
     "name": "shelving-apply",
     "help": "apply only explicitly approved proposal IDs",
-    "description": null,
+    "description": "apply only explicitly approved proposal IDs.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:review.apply",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "shelving-apply",
+      "unit-demo",
+      "--selected",
+      "selected-demo"
+    ]
   }
 }

@@ -120,11 +120,19 @@
   "x-los-cli-command": {
     "name": "garden-seed-create",
     "help": "plant one free-form Garden seed without classification or AI",
-    "description": null,
+    "description": "plant one free-form Garden seed without classification or AI.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:garden.seed.create",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "garden-seed-create",
+      "--text",
+      "Review the assumptions"
+    ]
   }
 }

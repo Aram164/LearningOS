@@ -145,11 +145,21 @@
   "x-los-cli-command": {
     "name": "note-create",
     "help": "create one durable note from approved bytes",
-    "description": null,
+    "description": "create one durable note from approved bytes.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:note.create",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "note-create",
+      "--note",
+      "{}",
+      "--body-file",
+      "body.md"
+    ]
   }
 }

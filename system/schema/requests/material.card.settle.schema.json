@@ -249,11 +249,22 @@
   "x-los-cli-command": {
     "name": "material-card-settle",
     "help": "settle a reading entry: save a card, dismiss it, close it for a changed or missing source, or adopt a dead session's entries",
-    "description": null,
+    "description": "settle a reading entry: save a card, dismiss it, close it for a changed or missing source, or adopt a dead session's entries.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:material.card.settle",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "material-card-settle",
+      "rd-example",
+      "--dismiss",
+      "irrelevant",
+      "--reason",
+      "Outside the requested scope"
+    ]
   }
 }

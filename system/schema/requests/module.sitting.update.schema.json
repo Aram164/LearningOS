@@ -63,7 +63,7 @@
     },
     "withdrawal_deadline": {
       "type": "string",
-      "description": "R\u00fccktritt deadline (YYYY-MM-DD)",
+      "description": "Rücktritt deadline (YYYY-MM-DD)",
       "x-los-cli": {
         "flags": [
           "--withdrawal-deadline"
@@ -152,11 +152,22 @@
   "x-los-cli-command": {
     "name": "module-sitting",
     "help": "record one sitting's withdrawal deadline in the owning module",
-    "description": null,
+    "description": "record one sitting's withdrawal deadline in the owning module.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:module.sitting.update",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "module-sitting",
+      "module-demo",
+      "--termin",
+      "1",
+      "--withdrawal-deadline",
+      "2026-01-01"
+    ]
   }
 }

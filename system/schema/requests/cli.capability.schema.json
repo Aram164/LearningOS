@@ -95,11 +95,20 @@
   "x-los-cli-command": {
     "name": "capability",
     "help": "execute a declared capability request envelope",
-    "description": null,
+    "description": "execute a declared capability request envelope.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.capability.cmd_capability",
     "parser_factory": true
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "capability",
+      "note.create",
+      "--payload-file",
+      "envelope.json"
+    ]
   }
 }

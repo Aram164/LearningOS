@@ -98,11 +98,18 @@
   "x-los-cli-command": {
     "name": "resume",
     "help": "one-screen return to study: stage, requirement, evidence",
-    "description": null,
+    "description": "one-screen return to study: stage, requirement, evidence.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:resume.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "resume",
+      "--study"
+    ]
   }
 }

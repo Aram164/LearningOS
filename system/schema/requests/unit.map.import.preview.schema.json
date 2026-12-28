@@ -208,11 +208,20 @@
   "x-los-cli-command": {
     "name": "unit-map-import-preview",
     "help": "preview a unit study-map import and list required override decisions without writing",
-    "description": null,
+    "description": "preview a unit study-map import and list required override decisions without writing.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.map.import.preview",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-map-import-preview",
+      "unit-demo",
+      "--file",
+      "input.json"
+    ]
   }
 }

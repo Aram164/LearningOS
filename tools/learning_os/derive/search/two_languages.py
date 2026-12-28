@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from typing import cast
 
@@ -144,13 +144,14 @@ def merged(
     source_id: str | None = None,
     material: str | None = None,
     mode: RetrievalMode | None = None,
+    shared_batch: SearchBatch | None = None,
 ) -> tuple[list[dict[str, object]], int, dict[str, object], str]:
     """Search one question in up to two languages and rank all hits together.
 
     Own slides that hold the whole question lead (at most 3), index pages come last.
     """
     queries = list(dict.fromkeys(search_words(q) for q in (words, also) if q))
-    batch = SearchBatch()
+    batch = shared_batch or SearchBatch()
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
     digests: list[str] = []
@@ -224,7 +225,7 @@ def merged(
         title = section.get("title") if isinstance(section, Mapping) else None
         return bool(LISTS.match(str(title or "").strip()))
 
-    with closing(batch):
+    with (closing(batch) if shared_batch is None else nullcontext()):
         answers = [run(q) for q in queries]
         info = answers[0][0]
         completeness_objs = [
@@ -290,6 +291,7 @@ def search_text_view(
     source_id: str | None = None,
     material: str | None = None,
     mode: RetrievalMode | None = None,
+    shared_batch: SearchBatch | None = None,
 ) -> tuple[dict[str, object], str]:
     """Run two-language search and return ``(text_view, full_digest)``."""
     rows, own_count, info, digest = merged(
@@ -303,6 +305,7 @@ def search_text_view(
         source_id=source_id,
         material=material,
         mode=mode,
+        shared_batch=shared_batch,
     )
     digest16 = digest[:16]
     if expected_observations is not None and expected_observations not in (digest, digest16):

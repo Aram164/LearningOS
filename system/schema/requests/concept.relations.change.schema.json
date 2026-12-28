@@ -99,11 +99,19 @@
   "x-los-cli-command": {
     "name": "concept-relations-change",
     "help": "apply only explicitly authored relation operations",
-    "description": null,
+    "description": "apply only explicitly authored relation operations.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:concept.relations.change",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "concept-relations-change",
+      "--change",
+      "{}"
+    ]
   }
 }

@@ -95,11 +95,20 @@
   "x-los-cli-command": {
     "name": "ui-capability",
     "help": "the LearningOS app's own write entry (admits only the app's requests; agents use capability)",
-    "description": null,
+    "description": "the LearningOS app's own write entry (admits only the app's requests; agents use capability).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.capability.cmd_ui_capability",
     "parser_factory": true
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "ui-capability",
+      "stage.note.write",
+      "--payload-file",
+      "-"
+    ]
   }
 }

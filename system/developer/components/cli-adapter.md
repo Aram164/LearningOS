@@ -23,6 +23,9 @@ Used by: none.
 
 ## Invariants
 
+- Schema metadata in `x-los-help` supplies categories and parseable argument examples. The broker filters root help by the calling profile. Only successful parser help exits short-circuit dispatch. A literal help token in an argument is data. Pinning: `tests/test_study_broker.py`.
+- The direct parser specializes only exact subcommands. The complete parser remains authoritative for discovery, broker policy and validation. Pinning: `tests/test_arch_cli_parity.py`.
+
 - Keep parsing separate from canonical writes. Pinning: `tests/test_cli.py`.
 <!-- los:reference {"kind": "command", "text": "los capability"} -->
 - Keep the study broker (`StudyBroker`) strictly default-deny on `ALLOWED_LOS_COMMANDS` and `ALLOWED_CAPABILITIES`, pinning `--root`, `LOS_OBSERVATIONS`, and authoritative study sessions and refusing UI or non-`operator-approval` envelopes across both `los capability` and `seal_envelope`. Pinning: `tests/test_study_broker.py`.

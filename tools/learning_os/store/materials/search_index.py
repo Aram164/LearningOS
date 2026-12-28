@@ -1851,6 +1851,8 @@ def _resolve_live_state(
     live_paths: dict[str, str] = {}
     for rel_path, sha in verified.items():
         live_paths.setdefault(sha, rel_path)
+    for sha, path in route_sha_to_path.items():
+        live_paths.setdefault(sha, path)
     for sha, doc in reader.docs.items():
         if doc.material and verified.get(doc.material) == sha:
             live_paths[sha] = doc.material
@@ -2553,6 +2555,7 @@ def _fused_pages(
 def _dense_candidates(
     repo_root: Path, query: str, allowed: set[str], dead: set[str],
     lexical_docs: Mapping[str, DocRecord],
+    batch: SearchBatch | None = None,
 ) -> tuple[SemanticStatus, list[DensePage], str | None, dict[str, object]]:
     status, index = open_semantic_index(repo_root)
     if index is None:
@@ -2563,12 +2566,22 @@ def _dense_candidates(
         eligible = allowed - dead
         candidates: list[DensePage] = []
         if fallback_reason is None:
-            embedder = query_embedder(model_dir())
             if eligible & index.docs.keys():
                 import numpy as np
 
                 try:
-                    encoded = embed_batch(embedder, [QUERY_PREFIX + query], field="query")
+                    if batch is not None and batch.queries and not batch.query_vectors:
+                        queries = list(dict.fromkeys([query, *batch.queries]))
+                        vectors = embed_batch(
+                            query_embedder(model_dir()),
+                            [QUERY_PREFIX + q for q in queries], field="query",
+                        )
+                        if isinstance(vectors, np.ndarray) and vectors.shape == (len(queries), DIM):
+                            batch.query_vectors.update(zip(queries, vectors, strict=True))
+                    if batch is not None and query in batch.query_vectors:
+                        encoded = np.asarray([batch.query_vectors[query]])
+                    else:
+                        encoded = embed_batch(query_embedder(model_dir()), [QUERY_PREFIX + query], field="query")
                 except EmbeddingRequestError:
                     encoded = None
                 if (encoded is None or not isinstance(encoded, np.ndarray)
@@ -2879,10 +2892,106 @@ def _query_hits(
         ) from exc
 
 
+@dataclass(frozen=True)
+class DocumentObservation:
+    library: dict[str, tuple[str, int]]
+    documents: dict[str, tuple[str, int]]
+    scope: RequestedScope | None
+    dead: set[str]
+    allowed: set[str] | None
+    paths: set[str] | None
+    preferred: dict[str, str] | None
+    block: dict[str, object] | None
+    complete: bool | None
+
+
+def observe_documents(
+    reader: IndexReader, live: _LiveState, loaded_repo: Repo | None,
+    unit_id: str | None, module_id: str | None, source_id: str | None, material: str | None,
+) -> DocumentObservation:
+    """Resolve scope and verified aliases once, independently of query and ranking."""
+    canonical_paths = dict(live.live_paths)
+    scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
+    # A digest is dead only when no live file holds it. A scope that just
+    # verified one of its own members holds these bytes right now, so its
+    # digest stops being dead for this request.
+    effective_dead = set(live.dead_shas)
+    if scope is not None:
+        effective_dead -= scope.shas
+    allowed_shas = _filter_allowed_shas(
+        live.bindings_by_sha, effective_dead, unit_id, module_id
+    )
+    scope_block: dict[str, object] | None = None
+    scope_complete: bool | None = None
+    scope_paths: set[str] | None = None
+    preferred_paths: dict[str, str] | None = None
+    empty_intersection = False
+    if scope is not None:
+        scope_allowed = (
+            set()
+            if scope.unavailable_reason is not None or scope.incompatible
+            else scope.searchable_shas
+        )
+        if allowed_shas is None:
+            allowed_shas = scope_allowed
+        else:
+            narrowed = allowed_shas & scope_allowed
+            # Only a filter that removed searchable bytes made the
+            # intersection empty; a scope that is unsearchable on its own
+            # is a different statement (state: not-indexed).
+            empty_intersection = bool(scope_allowed) and not narrowed
+            allowed_shas = narrowed
+        empty_intersection = empty_intersection or scope.incompatible
+        # Every member the effective set excludes is outside this
+        # request's search, so the scope's indexed count cannot claim
+        # documents this answer did not search.
+        scope = _scope_under_filter(scope, allowed_shas or set())
+        state = _scope_state(scope, empty_intersection=empty_intersection)
+        explanation = _scope_explanation(
+            scope, state, unit_id=unit_id, module_id=module_id
+        )
+        scope_block = _build_scope_block(
+            scope, state=state, explanation=explanation
+        )
+        scope_complete = state == "indexed"
+        scope_paths = {member.material for member in scope.members}
+        if state != "unavailable" and not scope.incompatible:
+            preferred_paths = scope.preferred_paths()
+            for sha, rel in preferred_paths.items():
+                live.live_paths[sha] = rel
+
+    library = {
+        sha: (canonical_paths.get(sha, path), reader.docs[sha].pages_total)
+        for sha, path in live.live_paths.items()
+        if sha in reader.docs and sha not in effective_dead
+    }
+    documents = {
+        sha: (live.live_paths[sha], entry[1]) for sha, entry in library.items()
+        if (allowed_shas is None or sha in allowed_shas)
+        and (scope_paths is None or live.live_paths[sha] in scope_paths)
+    }
+    return DocumentObservation(
+        library, documents, scope, effective_dead, allowed_shas, scope_paths,
+        preferred_paths, scope_block, scope_complete,
+    )
+
+
+def memory_documents(
+    root: Path, repo: Repo, reader: IndexReader, unit: str | None, module: str | None,
+    source: str | None, material: str | None,
+) -> DocumentObservation:
+    if material is not None:
+        _verify_material_present(root.parent / "materials", material)
+    live = _resolve_live_state(root, repo, reader, unit, module)
+    return observe_documents(reader, live, repo, unit, module, source, material)
+
+
 @dataclass
 class SearchBatch:
     """One immutable index and material observation for one merged request only."""
 
+    queries: tuple[str, ...] = ()
+    query_vectors: dict[str, object] = field(default_factory=dict)
     reader: IndexReader | None = None
     key: tuple[object, ...] | None = None
     live: _LiveState | None = None
@@ -3036,54 +3145,10 @@ def execute_search(
         if batch is not None:
             live = replace(live, live_paths=dict(live.live_paths), memo=dict(live.memo),
                            verified=dict(live.verified))
-        scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
-        # A digest is dead only when no live file holds it. A scope that just
-        # verified one of its own members holds these bytes right now, so its
-        # digest stops being dead for this request.
-        effective_dead = set(live.dead_shas)
-        if scope is not None:
-            effective_dead -= scope.shas
-        allowed_shas = _filter_allowed_shas(
-            live.bindings_by_sha, effective_dead, unit_id, module_id
-        )
-        scope_block: dict[str, object] | None = None
-        scope_complete: bool | None = None
-        scope_paths: set[str] | None = None
-        preferred_paths: dict[str, str] | None = None
-        empty_intersection = False
-        if scope is not None:
-            scope_allowed = (
-                set()
-                if scope.unavailable_reason is not None or scope.incompatible
-                else scope.searchable_shas
-            )
-            if allowed_shas is None:
-                allowed_shas = scope_allowed
-            else:
-                narrowed = allowed_shas & scope_allowed
-                # Only a filter that removed searchable bytes made the
-                # intersection empty; a scope that is unsearchable on its own
-                # is a different statement (state: not-indexed).
-                empty_intersection = bool(scope_allowed) and not narrowed
-                allowed_shas = narrowed
-            empty_intersection = empty_intersection or scope.incompatible
-            # Every member the effective set excludes is outside this
-            # request's search, so the scope's indexed count cannot claim
-            # documents this answer did not search.
-            scope = _scope_under_filter(scope, allowed_shas or set())
-            state = _scope_state(scope, empty_intersection=empty_intersection)
-            explanation = _scope_explanation(
-                scope, state, unit_id=unit_id, module_id=module_id
-            )
-            scope_block = _build_scope_block(
-                scope, state=state, explanation=explanation
-            )
-            scope_complete = state == "indexed"
-            scope_paths = {member.material for member in scope.members}
-            if state != "unavailable" and not scope.incompatible:
-                preferred_paths = scope.preferred_paths()
-                for sha, rel in preferred_paths.items():
-                    live.live_paths[sha] = rel
+        observed = observe_documents(reader, live, loaded_repo, unit_id, module_id, source_id, material)
+        scope, effective_dead, allowed_shas = observed.scope, observed.dead, observed.allowed
+        scope_paths, preferred_paths = observed.paths, observed.preferred
+        scope_block, scope_complete = observed.block, observed.complete
 
         retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = requested_mode
         semantic_status: SemanticStatus | Literal["not-requested"] = "not-requested"
@@ -3092,7 +3157,7 @@ def execute_search(
         if requested_mode != "lexical":
             semantic_status, dense, semantic_identity, detail = _dense_candidates(
                 repo_root, clean_query, set(reader.docs) if allowed_shas is None else allowed_shas,
-                effective_dead, reader.docs,
+                effective_dead, reader.docs, batch=batch,
             )
             semantic.update(detail)
             if semantic_status != "current" or "fallback_reason" in detail:
@@ -3153,15 +3218,8 @@ def execute_search(
             if batch is not None:
                 batch.freshness = freshness
         if batch is not None:
-            batch.library = {
-                sha: (path, reader.docs[sha].pages_total) for sha, path in live.live_paths.items()
-                if sha in reader.docs and sha not in effective_dead
-            }
-            batch.documents = {
-                sha: entry for sha, entry in batch.library.items()
-                if (allowed_shas is None or sha in allowed_shas)
-                and (scope_paths is None or entry[0] in scope_paths)
-            }
+            batch.library = observed.library
+            batch.documents = observed.documents
         coverage = _build_coverage_block(
             reader=reader,
             bindings_by_sha=live.bindings_by_sha,

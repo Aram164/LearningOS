@@ -121,11 +121,20 @@
   "x-los-cli-command": {
     "name": "workspace-next-action",
     "help": "replace one active workspace's Next Action section",
-    "description": null,
+    "description": "replace one active workspace's Next Action section.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:workspace.next-action.update",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "workspace-next-action",
+      "workspace-demo",
+      "--next-action",
+      "next-action-demo"
+    ]
   }
 }

@@ -119,12 +119,20 @@
   },
   "x-los-cli-command": {
     "name": "study-save",
-    "help": "keep checked explanations, exercises and connections from the study chat",
-    "description": null,
+    "help": "suspended — study chat saving is disabled",
+    "description": "suspended — study chat saving is disabled. Suspended. Saving is disabled.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:study.save",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Suspended",
+    "example": [
+      "study-save",
+      "--items",
+      "[]"
+    ]
   }
 }

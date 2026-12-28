@@ -54,11 +54,18 @@
   "x-los-cli-command": {
     "name": "ai-action-validate-delivery",
     "help": "validate one imported delivery without applying it",
-    "description": null,
+    "description": "validate one imported delivery without applying it.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ai-action.delivery.validate",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "ai-action-validate-delivery",
+      "delivery-demo"
+    ]
   }
 }

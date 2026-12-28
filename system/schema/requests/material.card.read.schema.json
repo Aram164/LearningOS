@@ -141,11 +141,18 @@
   "x-los-cli-command": {
     "name": "material-card",
     "help": "read one private reading card in full (untruncated paraphrase and all page pointers)",
-    "description": null,
+    "description": "read one private reading card in full (untruncated paraphrase and all page pointers). The handle identifies a private reading card. Check its revision before relying on it.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:material.card.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "material-card",
+      "card-0123456789abcdef-p1-2"
+    ]
   }
 }

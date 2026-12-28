@@ -285,11 +285,27 @@
   "x-los-cli-command": {
     "name": "stage-result",
     "help": "record an untargeted learner result against a unit/stage (no credit)",
-    "description": null,
+    "description": "record an untargeted learner result against a unit/stage (no credit).",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:learner.stage-result.append",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "stage-result",
+      "--workspace",
+      "workspace-demo",
+      "--unit",
+      "unit-demo",
+      "--stage",
+      "stage-demo",
+      "--activity",
+      "activity-demo",
+      "--result",
+      "correct"
+    ]
   }
 }

@@ -31,12 +31,18 @@
   "x-los-cli-command": {
     "name": "legacy-archive-status",
     "help": "read the last approved Legacy archive lock without rescanning",
-    "description": null,
+    "description": "read the last approved Legacy archive lock without rescanning.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:legacy.archive.status",
     "parser_factory": false,
     "operation_kind": "tool"
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "legacy-archive-status"
+    ]
   }
 }

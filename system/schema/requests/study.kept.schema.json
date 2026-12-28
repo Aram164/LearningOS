@@ -77,11 +77,17 @@
   "x-los-cli-command": {
     "name": "study-kept",
     "help": "list what agents kept, computed from the receipts",
-    "description": null,
+    "description": "list what agents kept, computed from the receipts.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:study.kept",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Study",
+    "example": [
+      "study-kept"
+    ]
   }
 }

@@ -10,6 +10,7 @@ import contextlib
 import copy
 import io
 import json
+import shlex
 import sys
 from pathlib import Path
 from unittest import mock
@@ -560,6 +561,34 @@ def test_registered_normalization_with_invoke_binding_and_root_options(
     }
 
 
+def _normalize_q4_help(expected: dict) -> None:
+    for path in REQUESTS_DIR.glob("*.schema.json"):
+        schema = json.loads(path.read_text())
+        cmd = schema.get("x-los-cli-command")
+        if not cmd or cmd["name"] not in expected["subparsers"]:
+            continue
+        sub = expected["subparsers"][cmd["name"]]
+        sub["description"] = cmd["description"]
+        example = "Example  los " + shlex.join(schema["x-los-help"]["example"])
+        sub["epilog"] = " ".join(filter(None, (sub["epilog"], example)))
+
+
+def test_all_q4_examples_parse_and_match_command():
+    import los
+
+    parser = los.build_parser()
+    seen = set()
+    for path in REQUESTS_DIR.glob("*.schema.json"):
+        schema = json.loads(path.read_text())
+        cmd = schema.get("x-los-cli-command")
+        if cmd:
+            assert cmd["description"] and schema["x-los-help"]["category"]
+            example = schema["x-los-help"]["example"]
+            assert parser.parse_args(example).command == cmd["name"]
+            seen.add(cmd["name"])
+    assert len(seen) == 114
+
+
 def test_generated_parser_matches_baseline_structure():
     import los
 
@@ -680,6 +709,7 @@ def test_generated_parser_matches_baseline_structure():
             "ISO timestamp, or committed receipt ID (transaction-...)"
         ),
     })
+    _normalize_q4_help(expected)
     assert live["order"] == expected["order"], f"{FIX} order"
     assert live["parser_class"] == expected["parser_class"]
     assert live["prog"] == expected["prog"], f"{FIX} prog"

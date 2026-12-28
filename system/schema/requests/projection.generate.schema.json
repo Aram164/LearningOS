@@ -31,11 +31,17 @@
   "x-los-cli-command": {
     "name": "generate",
     "help": "delegate to tools/generate.py",
-    "description": null,
+    "description": "delegate to tools/generate.py.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:projection.generate",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "generate"
+    ]
   }
 }

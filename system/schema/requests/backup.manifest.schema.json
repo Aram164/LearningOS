@@ -143,5 +143,11 @@
     "handler": "learning_os.adapters.cli.invoke:backup.manifest",
     "parser_factory": false,
     "operation_kind": "tool"
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "backup-manifest"
+    ]
   }
 }

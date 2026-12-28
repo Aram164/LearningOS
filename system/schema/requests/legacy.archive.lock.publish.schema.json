@@ -139,7 +139,7 @@
   "x-los-cli-command": {
     "name": "legacy-archive-lock-publish",
     "help": "publish one reviewed safe Legacy disposition lock",
-    "description": null,
+    "description": "publish one reviewed safe Legacy disposition lock.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -153,5 +153,13 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:legacy.archive.lock.publish",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "System",
+    "example": [
+      "legacy-archive-lock-publish",
+      "--file",
+      "input.json"
+    ]
   }
 }

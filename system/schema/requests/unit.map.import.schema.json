@@ -274,11 +274,20 @@
   "x-los-cli-command": {
     "name": "unit-map-import",
     "help": "create/import the single current study map for a unit",
-    "description": null,
+    "description": "create/import the single current study map for a unit.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:unit.map.import",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "unit-map-import",
+      "unit-demo",
+      "--file",
+      "input.json"
+    ]
   }
 }

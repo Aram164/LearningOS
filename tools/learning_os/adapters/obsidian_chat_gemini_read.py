@@ -29,16 +29,6 @@ except ModuleNotFoundError:
     from learning_os.store.strict_json import loads_strict
 
 TOOL_NAME = "los_read"
-DESCRIPTION = (
-    "Read scoped LearningOS academic evidence. Operations: bootstrap (session overview), "
-    "inspect (current scope, record id, or topic/lecture name), practice-context (topic or lecture exercises), "
-    "material-search (lexical/hybrid search with optional second-language also query), "
-    "material-span (extract PDF pages from a FILE:PAGE handle, route id, or verified material), "
-    "resume (saved resume pointer and status), search (search durable notes), "
-    "research-context (qualified scoped research & passages with page guide), "
-    "research-inspect (compact observation by obs-... id), note-read (bounded canonical note/seed), "
-    "and proposal-schema (allowed write capability schema)."
-)
 OPERATIONS = (
     "bootstrap",
     "inspect",
@@ -52,6 +42,18 @@ OPERATIONS = (
     "note-read",
     "proposal-schema",
 )
+
+
+def _operation_description() -> str:
+    from learning_os.adapters.cli_parser import operation_summary
+
+    return "Read scoped LearningOS evidence. " + " ".join(
+        f"{name} ({operation_summary(name) if name != 'proposal-schema' else 'read an allowed proposal schema'})."
+        for name in OPERATIONS
+    )
+
+
+DESCRIPTION = _operation_description()
 INPUT_SCHEMA: dict[str, object] = {
     "type": "object",
     "properties": {

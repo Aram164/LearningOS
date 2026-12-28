@@ -184,7 +184,7 @@
   "x-los-cli-command": {
     "name": "source-intake",
     "help": "create a metadata-only source or correct intake-owned fields",
-    "description": null,
+    "description": "create a metadata-only source or correct intake-owned fields.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -198,5 +198,13 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:source.intake.record",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "source-intake",
+      "--file",
+      "input.json"
+    ]
   }
 }

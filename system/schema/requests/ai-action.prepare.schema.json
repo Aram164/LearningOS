@@ -166,11 +166,23 @@
   "x-los-cli-command": {
     "name": "ai-action-prepare",
     "help": "persist a bounded AI request bundle",
-    "description": null,
+    "description": "persist a bounded AI request bundle.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:ai-action.prepare",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "ai-action-prepare",
+      "--action-id",
+      "action-demo",
+      "--target-kind",
+      "target-kind-demo",
+      "--target-id",
+      "target-demo"
+    ]
   }
 }

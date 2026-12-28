@@ -178,11 +178,18 @@
   "x-los-cli-command": {
     "name": "search",
     "help": "search records, garden seeds, and inbox filenames; empty query lists rows",
-    "description": null,
+    "description": "search records, garden seeds, and inbox filenames; empty query lists rows.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:note.search",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "search",
+      "variance"
+    ]
   }
 }

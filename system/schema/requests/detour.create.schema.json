@@ -176,11 +176,23 @@
   "x-los-cli-command": {
     "name": "detour-create",
     "help": "record a prerequisite detour with a return stage",
-    "description": null,
+    "description": "record a prerequisite detour with a return stage.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:detour.create",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Curriculum",
+    "example": [
+      "detour-create",
+      "unit-demo",
+      "stage-demo",
+      "--title",
+      "Example",
+      "--classification",
+      "required-now"
+    ]
   }
 }

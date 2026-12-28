@@ -14,12 +14,13 @@ from the single T1 ranking pass (zero rerunning of ranking or embeddings):
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from learning_os.derive.search.associative import CROSSWALK_WIRING_IDS
 from learning_os.derive.search.t1_ranking import RankedRecord, RankOutcome, UnifiedRecord
+from learning_os.domain.note_claims import anchor_digest, claim_digest
 from learning_os.domain.snapshot import Repo
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
 from learning_os.store.materials.registry import (
@@ -107,54 +108,81 @@ def _active_concept_relations(repo: Repo) -> dict[tuple[str, str], set[ConceptRe
     return rel_map
 
 
-def _load_card_claim_links(repo: Repo, card_ids: set[str]) -> dict[str, set[str]]:
-    """Return ``card_id -> referenced note_ids``."""
+def _load_card_claim_links(
+    repo: Repo, card_ids: set[str], rows: Sequence[Mapping[str, object]] | None,
+) -> dict[str, set[str]]:
+    """Only explicit references pinned to the current note revision are usable."""
+    from learning_os.derive.claims_advisory import note_content_sha256
+
     if not card_ids:
         return {}
-    claim_notes: dict[str, set[str]] = {}
-    try:
-        store = ReadingStore(repo.root)
-        with store.locked(create=False) as exists:
-            rows = store.all_cards() if exists else []
-    except (OSError, ReadingStoreError):
-        return {}
+    if rows is None:
+        try:
+            store = ReadingStore(repo.root)
+            with store.locked(create=False) as exists:
+                rows = store.all_cards() if exists else []
+        except (OSError, ReadingStoreError):
+            return {}
+    result: dict[str, set[str]] = {}
+    seen: set[str] = set()
     for row in rows:
         cid = str(row.get("card") or "")
         if cid not in card_ids:
             continue
-        raw_claims = row.get("claims")
-        if isinstance(raw_claims, list):
-            targets = {
-                str(item["note_id"])
-                for item in raw_claims
-                if isinstance(item, Mapping) and isinstance(item.get("note_id"), str) and item["note_id"]
-            }
-            if targets:
-                claim_notes[cid] = targets
-    return claim_notes
-
-
-def _note_claim_anchor_sources(repo: Repo, note_id: str) -> set[str]:
-    note = repo.notes.get(note_id)
-    if note is None:
-        return set()
-    sources: set[str] = set()
-    raw_claims = note.meta.get("claims")
-    if isinstance(raw_claims, list):
-        for cl in raw_claims:
-            if not isinstance(cl, Mapping):
+        if cid in seen:
+            result.pop(cid, None)
+            continue
+        seen.add(cid)
+        claims = row.get("claims")
+        if not isinstance(claims, list):
+            continue
+        for claim in claims:
+            if not isinstance(claim, Mapping):
                 continue
-            anchors = cl.get("evidence_anchors")
-            if isinstance(anchors, list):
-                for anc in anchors:
-                    if isinstance(anc, Mapping) and isinstance(anc.get("source_id"), str):
-                        sources.add(str(anc["source_id"]))
-    raw_refs = note.meta.get("claim_refs")
-    if isinstance(raw_refs, list):
-        for ref in raw_refs:
-            if isinstance(ref, Mapping) and isinstance(ref.get("note_id"), str):
-                sources.add(f"ref:{ref['note_id']}")
-    return sources
+            target = str(claim.get("note_id") or "")
+            note = repo.notes.get(target)
+            pin = str(claim.get("source_sha256") or "").removeprefix("sha256:")
+            if (note and not note.meta.get("superseded_by") and pin
+                    and note_content_sha256(repo, target) == "sha256:" + pin):
+                result.setdefault(cid, set()).add(target)
+    return result
+
+
+def _note_claim_anchors(repo: Repo, note_id: str) -> set[str]:
+    from learning_os.derive.claim_epistemics import ClaimEvidenceError, reverify_anchor
+
+    note = repo.notes.get(note_id)
+    if note is None or note.meta.get("superseded_by"):
+        return set()
+    claims = note.meta.get("claims")
+    if not isinstance(claims, list):
+        return set()
+    anchors: set[str] = set()
+    seen: set[str] = set()
+    for claim in claims:
+        if not isinstance(claim, Mapping):
+            return set()
+        key = str(claim.get("claim_id") or "")
+        if not key or key in seen:
+            return set()
+        seen.add(key)
+        evidence = claim.get("evidence_anchors")
+        if not isinstance(evidence, list) or not evidence:
+            continue
+        try:
+            if claim.get("claim_sha256") != claim_digest(claim):
+                continue
+            verified: set[str] = set()
+            for item in evidence:
+                if not isinstance(item, Mapping) or item.get("anchor_sha256") != anchor_digest(item):
+                    break
+                reverify_anchor(repo, item)
+                verified.add(str(item["anchor_sha256"]))
+            else:
+                anchors.update(verified)
+        except (ClaimEvidenceError, KeyError, TypeError, ValueError, OSError):
+            continue
+    return anchors
 
 
 def _match_structured_linkage(
@@ -169,7 +197,7 @@ def _match_structured_linkage(
     card_claim_notes: Mapping[str, set[str]],
 ) -> tuple[ComplementaryLabel, ComplementaryBasis] | None:
     """Evaluate machine-checkable structured linkage between one candidate and one primary lead."""
-    # 1. Shared claim evidence (inline card claim -> canonical note, or shared canonical claim source)
+    # 1. Shared claim evidence (inline card claim -> canonical note, or shared verified evidence anchor)
     if lead.id in card_claim_notes.get(cand.id, set()):
         return (
             "prior_reasoning",
@@ -188,8 +216,8 @@ def _match_structured_linkage(
                 shared_ids=(cand.id,),
             ),
         )
-    cand_claim_srcs = _note_claim_anchor_sources(repo, cand.id)
-    lead_claim_srcs = _note_claim_anchor_sources(repo, lead.id)
+    cand_claim_srcs = _note_claim_anchors(repo, cand.id)
+    lead_claim_srcs = _note_claim_anchors(repo, lead.id)
     shared_claim_srcs = sorted(cand_claim_srcs & lead_claim_srcs)
     if shared_claim_srcs:
         return (
@@ -232,7 +260,8 @@ def _match_structured_linkage(
             or cand.sha != lead.sha
             or cand.section_index != lead.section_index
         )
-        if same_intellectual_work(id_cand, id_lead) and non_overlapping:
+        if (same_intellectual_work(id_cand, id_lead) and non_overlapping
+                and set(cand_rec.concepts).intersection(lead_rec.concepts)):
             work_ref = id_cand.work_key or id_lead.work_key or cand.sha[:12]
             return (
                 "complementary",
@@ -264,6 +293,7 @@ def select_complementary_leads(
     outcome: RankOutcome,
     *,
     limit: int = MAX_COMPLEMENTARY_LEADS,
+    card_rows: Sequence[Mapping[str, object]] | None = None,
     identities: Mapping[str, MaterialIdentity] | None = None,
 ) -> tuple[ComplementaryLead, ...]:
     """Select at most ``2`` structured-evidence complementary leads from ``margin_suppressed``."""
@@ -280,7 +310,7 @@ def select_complementary_leads(
         r.id for r in (*outcome.leads, *outcome.pool.margin_suppressed)
         if r.origin == "private_card"
     }
-    card_claim_notes = _load_card_claim_links(repo, relevant_card_ids)
+    card_claim_notes = _load_card_claim_links(repo, relevant_card_ids, card_rows)
 
     admitted: list[tuple[float, int, str, ComplementaryLead]] = []
     for cand in outcome.pool.margin_suppressed:

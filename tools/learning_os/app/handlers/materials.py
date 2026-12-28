@@ -2720,10 +2720,21 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
     })
 
 
+def _search_cards(root: Path) -> list[dict[str, object]] | None:
+    store = ReadingStore(root)
+    try:
+        with store.locked(create=False) as exists:
+            return store.all_cards() if exists else []
+    except (OSError, ReadingStoreError):
+        return None
+
+
 def _study_hit_cards(
-    ctx, repo, session, payload, *, query_terms=(), known_concepts=None,
+    ctx, repo, session, payload, *, rows=..., query_terms=(), known_concepts=None,
 ) -> None:
-    """Attach compact current cards to each search hit whose pages they overlap."""
+    """Project the same validated snapshot used by primary and optional leads."""
+    if rows is ...:
+        rows = _search_cards(ctx.root)
     store = ReadingStore(ctx.root)
     if known_concepts is not None:
         known = set(known_concepts)
@@ -2735,23 +2746,24 @@ def _study_hit_cards(
     study: dict = {"session": session,
                    "review": "unreviewed private cards; never coverage evidence"}
     try:
-        with store.locked(create=False):
-            cards_by_digest: dict[str, list[dict[str, object]]] = {}
-            for hit in payload.get("hits", []):
-                digest = str(hit.get("sha256") or "").removeprefix("sha256:")
-                ranges = parse_locator_page_ranges(str(hit.get("span_pages") or ""))
-                if not ranges:
-                    hit["cards"] = []
-                    continue
-                start, end = ranges[0][0], ranges[-1][1]
-                if digest not in cards_by_digest:
-                    cards_by_digest[digest] = store.cards(digest)
-                cards = [store.served_card(card, known, compact=True, query_terms=query_terms)
-                         for card in cards_by_digest[digest]
-                         if card["inspected_range"]["start"] <= end
-                         and start <= card["inspected_range"]["end"]]
-                hit["cards"] = cards[:3]
-                attached += len(hit["cards"])
+        if rows is None:
+            study["cards_unavailable"] = "Private cards unavailable."
+        cards_by_digest: dict[str, list[dict[str, object]]] = {}
+        for row in rows or ():
+            cards_by_digest.setdefault(str(row["recorded_source_digest"]), []).append(row)
+        for hit in payload.get("hits", []):
+            digest = str(hit.get("sha256") or "").removeprefix("sha256:")
+            ranges = parse_locator_page_ranges(str(hit.get("span_pages") or ""))
+            if not ranges:
+                hit["cards"] = []
+                continue
+            start, end = ranges[0][0], ranges[-1][1]
+            cards = [store.served_card(card, known, compact=True, query_terms=query_terms)
+                     for card in cards_by_digest.get(digest, [])
+                     if card["inspected_range"]["start"] <= end
+                     and start <= card["inspected_range"]["end"]]
+            hit["cards"] = cards[:3]
+            attached += len(hit["cards"])
     except ReadingStoreError:
         study["cards_unavailable"] = "Private cards unavailable."
     study["cards"] = attached
@@ -2788,15 +2800,13 @@ _MEMORY_INDEX_SITES = {
 }
 
 
-def _memory_index_documents(
-    ctx: OpContext,
-) -> tuple[dict[str, tuple[str, int]], dict[str, int]]:
-    """Every indexed PDF plus the index's own document totals; refuses a broken index.
-
-    Cards are only searchable through an indexed source, so an unreadable index
-    must never look like a healthy store with no matching cards.
-    """
-    from learning_os.store.materials.search_index import GenerationError, open_index
+def _memory_index_documents(ctx: OpContext, repo, req: dict):
+    """Use the ordinary search observation without running a page query."""
+    from learning_os.store.materials.search_index import (
+        GenerationError,
+        memory_documents,
+        open_index,
+    )
 
     try:
         reader = open_index(ctx.root)
@@ -2814,72 +2824,17 @@ def _memory_index_documents(
             exit_code=2,
         ) from exc
     try:
-        return (
-            {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()},
-            {
-                "documents_indexed": int(reader.meta["documents_indexed"]),
-                "documents_total": int(reader.meta["documents_total"]),
-            },
+        observation = memory_documents(
+            ctx.root, repo, reader, req.get("unit"), req.get("module"),
+            req.get("source"), req.get("material"),
         )
+        return observation.library, observation.documents, {
+            "documents_indexed": int(reader.meta["documents_indexed"]),
+            "documents_total": int(reader.meta["documents_total"]),
+            "scope_complete": observation.complete is not False,
+        }
     finally:
         reader.close()
-
-
-def _scoped_memory_documents(
-    ctx: OpContext,
-    repo: object,
-    docs: dict[str, tuple[str, int]],
-    *,
-    unit_filter: str | None,
-    module_filter: str | None,
-    source_filter: str | None,
-    material_filter: str | None,
-) -> dict[str, tuple[str, int]]:
-    """Indexed PDF documents narrowed by optional unit/module/source/material filters."""
-    from learning_os.store.materials.registry import registered_pdf_claims
-
-    materials_root = (repo.learningos_root / "materials").resolve()  # type: ignore[attr-defined]
-    allowed: set[str] | None = None
-    if unit_filter or module_filter:
-        unit_shas: set[str] = set()
-        location_cache: dict[str, object] = {}
-        rel_to_shas: dict[str, set[str]] = {}
-        for sha, (rel, _pages) in docs.items():
-            rel_to_shas.setdefault(rel, set()).add(sha)
-        for uid, unit in sorted(repo.units.items()):  # type: ignore[attr-defined]
-            if unit_filter and uid != unit_filter:
-                continue
-            if module_filter and unit.module_id != module_filter:
-                continue
-            source_map = repo.module_source_maps.get(unit.module_id, {})  # type: ignore[attr-defined]
-            for route in unit_routes(source_map, unit.module_id, unit.id):
-                for resolved_file in resolve_route_material_files(
-                    repo, route, location_cache=location_cache,
-                ):
-                    try:
-                        rel = resolved_file.path.resolve().relative_to(materials_root).as_posix()
-                    except (OSError, ValueError):
-                        continue
-                    unit_shas.update(rel_to_shas.get(rel, ()))
-        allowed = unit_shas if allowed is None else (allowed & unit_shas)
-    if source_filter:
-        claims = registered_pdf_claims(repo)  # type: ignore[arg-type]
-        source_rels = {
-            rel for rel, owners in claims.items()
-            if any(sid == source_filter for sid, _kind in owners)
-        }
-        source_shas = {sha for sha, (rel, _pages) in docs.items() if rel in source_rels}
-        allowed = source_shas if allowed is None else (allowed & source_shas)
-    if material_filter:
-        _phys, content = _read_material_pdf(
-            ctx, repo.learningos_root / "materials", material_filter,  # type: ignore[attr-defined]
-        )
-        mat_sha = hashlib.sha256(content).hexdigest()
-        mat_shas = {mat_sha} if mat_sha in docs else set()
-        allowed = mat_shas if allowed is None else (allowed & mat_shas)
-    if allowed is not None:
-        docs = {sha: val for sha, val in docs.items() if sha in allowed}
-    return docs
 
 
 def _material_memory_explore(
@@ -3025,15 +2980,7 @@ def _material_memory_explore(
     documents: dict[str, tuple[str, int]] = {}
     coverage: dict[str, object] | None = None
     if exists:
-        indexed_documents, index_totals = _memory_index_documents(ctx)
-        documents = _scoped_memory_documents(
-            ctx, repo, indexed_documents,
-            unit_filter=unit_filter,
-            module_filter=module_filter,
-            source_filter=source_filter,
-            material_filter=material_filter,
-        )
-        coverage = dict(index_totals)
+        indexed_documents, documents, coverage = _memory_index_documents(ctx, repo, req)
     elif material_filter:
         _read_material_pdf(ctx, repo.learningos_root / "materials", material_filter)
     indexed_rows = [
@@ -3055,7 +3002,7 @@ def _material_memory_explore(
     if coverage is not None:
         # Cards are what this mode searches: an unindexed PDF without cards hides
         # nothing here, a card whose source is not indexed does.
-        coverage["scope_complete"] = len(rows_by_handle) == len(all_rows)
+        coverage["scope_complete"] = bool(coverage["scope_complete"]) and len(rows_by_handle) == len(all_rows)
 
     store_status = "ok" if exists else "empty"
     mode_requested = req.get("mode")
@@ -3109,7 +3056,7 @@ def _material_memory_explore(
                 "card": lead.id,
                 "version": lead.version,
                 "recorded_source_digest": str(row.get("recorded_source_digest") or lead.sha),
-                "material": str(row.get("material") or documents.get(lead.sha, ("", 0))[0]),
+                "material": documents[lead.sha][0],
                 "handle": lead.handle,
                 "inspected_range": {"start": start, "end": end},
                 "page_total": lead.total_pages,
@@ -3183,6 +3130,31 @@ def _material_memory_explore(
     return Result(payload)
 
 
+def _optional_leads(payload, repo, documents, ranked, req, rows) -> None:
+    associate = req.get("associate")
+    alternatives = req.get("alternatives")
+    identities = None
+    if alternatives and ranked.leads and ranked.pool and ranked.pool.margin_suppressed:
+        from learning_os.store.materials.registry import build_material_identity_index
+
+        identities = build_material_identity_index(repo, documents)
+    if associate:
+        from learning_os.derive.search.associative import expand_associative_leads
+
+        # Without a complementary consumer, the graph owns preparation after gating.
+        payload["associative"] = expand_associative_leads(
+            repo, documents, ranked, identities=identities,
+        ).to_dict()
+    if alternatives:
+        from learning_os.derive.search.complementary import select_complementary_leads
+
+        payload["complementary_leads"] = [
+            lead.to_dict() for lead in select_complementary_leads(
+                repo, documents, ranked, identities=identities, card_rows=rows or (),
+            )
+        ]
+
+
 def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     """Search local learning materials and return bounded candidate references."""
     from learning_os.derive.search.two_languages import search_text_view
@@ -3216,6 +3188,19 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
             prefixed=True,
             exit_code=2,
         )
+    hypotheses = req.get("hypotheses")
+    if hypotheses is not None:
+        if (not isinstance(hypotheses, list) or not 1 <= len(hypotheses) <= 4
+                or any(req.get(key) is not None for key in
+                       ("also", "navigation", "explore", "expected_observations"))
+                or req.get("offset")
+                or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUERY_LENGTH
+                       or not 1 <= len(normalize_query_terms(q)) <= MAX_QUERY_TERMS
+                       for q in hypotheses)):
+            raise WriteRefused(
+                "use --hypotheses with 1 to 4 valid extra queries and no other query or continuation",
+                site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+            )
     navigation = req.get("navigation")
     if navigation is not None and req.get("explore") is not None:
         raise WriteRefused(
@@ -3476,193 +3461,202 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
 
-    if req.get("reply") and not req.get("json"):
-        assert repo is not None
-        lecture_raw = req.get("lecture")
-        lecture_id: str | None = None
-        if isinstance(lecture_raw, str) and lecture_raw.strip():
-            if lecture_raw in repo.units:
-                lecture_id = lecture_raw
-            else:
-                unit_dicts = {uid: u.data for uid, u in repo.units.items()}
-                lecture_id = named_lecture(lecture_raw, unit_dicts)
-                if lecture_id is None:
-                    complaint = with_suggestions(
-                        f"unknown unit: {lecture_raw!r}", lecture_raw, repo.units
-                    )
-                    raise NotFound(
-                        "unit",
-                        lecture_raw,
-                        repo.units,
-                        message=complaint,
-                        site=f"{ctx.operation}.unknown-unit",
-                        gateway_message=f"los: {complaint}",
-                        exit_code=2,
-                    )
-        try:
-            with timed_phase("ranking/primary_retrieval"):
-                view, _digest = search_text_view(
-                    root,
-                    repo,
-                    query=clean_query,
-                    also=clean_also,
-                    lecture_id=lecture_id,
-                    limit=limit,
-                    offset=offset,
-                    expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
-                    reply=req.get("reply"),
-                    unit_id=unit_filter,
-                    module_id=module_filter,
-                    source_id=source_filter,
-                    material=material_filter,
-                    mode=req.get("mode"),
-                )
-        except ObservationsChanged as exc:
-            exc.site = f"{ctx.operation}.observations-changed"
-            raise
-        from learning_os.derive.search.signposts import format_leads
-        from learning_os.derive.search.t1_ranking import rank_records
-
-        documents = view.pop("_documents", {})
-        library = view.pop("_library", {})
-        want_associate = bool(req.get("associate"))
-        want_alternatives = bool(req.get("alternatives"))
-        if not offset and isinstance(documents, dict):
-            lead_query = " ".join(filter(None, (clean_query, clean_also)))
-            try:
-                with timed_phase("ranking/primary_retrieval"):
-                    ranked_text = rank_records(
-                        repo, documents, lead_query,
-                        study=session is not None, library=library,
-                        capture_pool=bool(want_associate or want_alternatives),
-                        unit=unit_filter, source=source_filter,
-                        scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                        hybrid=req.get("mode") != "lexical",
-                        limit=limit,
-                    )
-                view["leads"] = format_leads(documents, ranked_text)
-                shared_identities = None
-                if want_associate or want_alternatives:
-                    from learning_os.store.materials.registry import build_material_identity_index
-
-                    if ranked_text.leads:
-                        shared_identities = build_material_identity_index(repo, documents)
-                if want_associate:
-                    from learning_os.derive.search.associative import expand_associative_leads
-
-                    assoc_res = expand_associative_leads(
-                        repo, documents, ranked_text, identities=shared_identities,
-                    )
-                    view["associative"] = assoc_res.to_dict()
-                if want_alternatives:
-                    from learning_os.derive.search.complementary import select_complementary_leads
-
-                    comp_leads = select_complementary_leads(
-                        repo, documents, ranked_text, identities=shared_identities,
-                    )
-                    view["complementary_leads"] = [lead.to_dict() for lead in comp_leads]
-            except (OSError, ReadingStoreError):
-                view["leads"] = ["Private cards unavailable."] if session is not None else []
-        snapshot_val = _snapshot(root)
-        view["snapshot_id"] = snapshot_val
-        return Result(text_reply_payload(snapshot_val), text_view=view)
-
+    card_rows = _search_cards(root) if session is not None else []
+    from learning_os.derive.search.t1_ranking import RankingBatch
     from learning_os.store.materials.search_index import SearchBatch
 
-    batch = SearchBatch()
-    try:
-        with closing(batch), timed_phase("ranking/primary_retrieval"):
-            search_res = execute_search(
-                batch=batch,
-                repo_root=root,
-                query=clean_query,
-                limit=limit,
-                offset=offset,
-                unit_id=unit_filter,
-                module_id=module_filter,
-                repo=repo,
-                source_id=source_filter,
-                material=material_filter,
-                expected_observations_arg=expected_raw,
-                mode=req.get("mode"),
-                hygiene=not any(
-                    (unit_filter, module_filter, source_filter, material_filter)
-                ),
-                prepared_context=prepared_context,
+    queries = (clean_query, *(q.strip() for q in hypotheses or ()))
+    page_repo = repo
+    snapshot_val = prepared_snapshot if prepared_context and prepared_snapshot else _snapshot(root)
+    page_queries = queries
+    if hypotheses and req.get("reply") and not req.get("json"):
+        from learning_os.derive.search.two_languages import search_words
+
+        page_queries = tuple(search_words(q) for q in queries)
+    batch = SearchBatch(queries=page_queries if hypotheses else ())
+    ranking = RankingBatch(queries) if hypotheses else None
+
+    def one(clean_query, pages):
+        nonlocal repo
+        terms = normalize_query_terms(clean_query)
+        batch.alternatives.clear()
+        if req.get("reply") and not req.get("json"):
+            assert repo is not None
+            lecture_raw = req.get("lecture")
+            lecture_id: str | None = None
+            if isinstance(lecture_raw, str) and lecture_raw.strip():
+                if lecture_raw in repo.units:
+                    lecture_id = lecture_raw
+                else:
+                    unit_dicts = {uid: u.data for uid, u in repo.units.items()}
+                    lecture_id = named_lecture(lecture_raw, unit_dicts)
+                    if lecture_id is None:
+                        complaint = with_suggestions(
+                            f"unknown unit: {lecture_raw!r}", lecture_raw, repo.units
+                        )
+                        raise NotFound(
+                            "unit",
+                            lecture_raw,
+                            repo.units,
+                            message=complaint,
+                            site=f"{ctx.operation}.unknown-unit",
+                            gateway_message=f"los: {complaint}",
+                            exit_code=2,
+                        )
+            try:
+                with timed_phase("ranking/primary_retrieval"):
+                    view, _digest = search_text_view(
+                        root,
+                        repo,
+                        query=clean_query,
+                        also=clean_also,
+                        lecture_id=lecture_id,
+                        limit=limit,
+                        offset=offset,
+                        expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
+                        reply=req.get("reply"),
+                        unit_id=unit_filter,
+                        module_id=module_filter,
+                        source_id=source_filter,
+                        material=material_filter,
+                        mode=req.get("mode"), shared_batch=batch,
+                    )
+            except ObservationsChanged as exc:
+                exc.site = f"{ctx.operation}.observations-changed"
+                raise
+            from learning_os.derive.search.signposts import format_leads
+            from learning_os.derive.search.t1_ranking import rank_records
+
+            documents = view.pop("_documents", {})
+            library = view.pop("_library", {})
+            want_associate = bool(req.get("associate"))
+            want_alternatives = bool(req.get("alternatives"))
+            if not offset and isinstance(documents, dict):
+                lead_query = " ".join(filter(None, (clean_query, clean_also)))
+                try:
+                    with timed_phase("ranking/primary_retrieval"):
+                        ranked_text = rank_records(
+                            repo, documents, lead_query,
+                            study=session is not None, library=library, card_rows=card_rows or (), batch=ranking,
+                            capture_pool=bool(want_associate or want_alternatives),
+                            unit=unit_filter, source=source_filter,
+                            scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                            hybrid=req.get("mode") != "lexical",
+                            limit=limit,
+                        )
+                    view["leads"] = format_leads(documents, ranked_text)
+                    _optional_leads(view, repo, documents, ranked_text, req, card_rows)
+                except (OSError, ReadingStoreError):
+                    view["leads"] = ["Private cards unavailable."] if session is not None else []
+            for row in view.get("rows", []):
+                pages.add((str(row["handle"]).partition(":")[0], int(row["page"])))
+            view["snapshot_id"] = snapshot_val
+            return Result(text_reply_payload(snapshot_val), text_view=view)
+
+        try:
+            with timed_phase("ranking/primary_retrieval"):
+                search_res = execute_search(
+                    batch=batch,
+                    repo_root=root,
+                    query=clean_query,
+                    limit=limit,
+                    offset=offset,
+                    unit_id=unit_filter,
+                    module_id=module_filter,
+                    repo=page_repo,
+                    source_id=source_filter,
+                    material=material_filter,
+                    expected_observations_arg=expected_raw,
+                    mode=req.get("mode"),
+                    hygiene=not any(
+                        (unit_filter, module_filter, source_filter, material_filter)
+                    ),
+                    prepared_context=prepared_context,
+                )
+        except ObservationsChanged as exc:
+            # The store owns the observation; the operation owns the refusal site,
+            # exactly as it does for every other refusal raised from that module.
+            exc.site = f"{ctx.operation}.observations-changed"
+            raise
+
+        with timed_phase("response_serialization"):
+            payload = search_res.to_dict()
+            payload["snapshot_id"] = snapshot_val
+        want_associate = bool(req.get("associate"))
+        want_alternatives = bool(req.get("alternatives"))
+        if not offset and batch.documents and payload.get("status") == "ok":
+            from learning_os.derive.search.signposts import structured_leads
+            from learning_os.derive.search.t1_ranking import rank_records
+
+            if repo is None:
+                if want_associate or want_alternatives:
+                    with timed_phase("repo/reading_store_load"):
+                        repo = ctx.repo()
+                else:
+                    from learning_os.store.loading import load_retrieval_records
+
+                    with timed_phase("repo/reading_store_load"):
+                        repo = load_retrieval_records(root)
+            with timed_phase("ranking/primary_retrieval"):
+                ranked = rank_records(
+                    repo, batch.documents, clean_query, study=session is not None,
+                    library=batch.library, card_rows=card_rows or (), batch=ranking,
+                    capture_pool=bool(want_associate or want_alternatives),
+                    unit=unit_filter, source=source_filter,
+                    scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                    hybrid=req.get("mode") != "lexical",
+                    limit=limit,
+                )
+            payload["leads"] = structured_leads(ranked)
+            payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
+            _optional_leads(payload, repo, batch.documents, ranked, req, card_rows)
+        if session is not None:
+            known_concepts = (
+                set(prepared_context.concepts)
+                if repo is None and prepared_context is not None else None
             )
-    except ObservationsChanged as exc:
-        # The store owns the observation; the operation owns the refusal site,
-        # exactly as it does for every other refusal raised from that module.
-        exc.site = f"{ctx.operation}.observations-changed"
-        raise
-
-    if prepared_context is not None and prepared_snapshot is not None:
-        snapshot_val = prepared_snapshot
-    else:
-        snapshot_val = _snapshot(root)
-    with timed_phase("response_serialization"):
-        payload = search_res.to_dict()
-        payload["snapshot_id"] = snapshot_val
-    want_associate = bool(req.get("associate"))
-    want_alternatives = bool(req.get("alternatives"))
-    if not offset and batch.documents and payload.get("status") == "ok":
-        from learning_os.derive.search.signposts import structured_leads
-        from learning_os.derive.search.t1_ranking import rank_records
-
-        if repo is None:
-            if want_associate or want_alternatives:
-                with timed_phase("repo/reading_store_load"):
-                    repo = ctx.repo()
-            else:
-                from learning_os.store.loading import load_retrieval_records
-
-                with timed_phase("repo/reading_store_load"):
-                    repo = load_retrieval_records(root)
-        with timed_phase("ranking/primary_retrieval"):
-            ranked = rank_records(
-                repo, batch.documents, clean_query, study=session is not None,
-                library=batch.library,
-                capture_pool=bool(want_associate or want_alternatives),
-                unit=unit_filter, source=source_filter,
-                scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                hybrid=req.get("mode") != "lexical",
-                limit=limit,
+            _study_hit_cards(
+                ctx, repo, session, payload, rows=card_rows, query_terms=terms,
+                known_concepts=known_concepts,
             )
-        payload["leads"] = structured_leads(ranked)
-        payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
-        shared_identities = None
-        if (want_associate or want_alternatives) and ranked.leads:
-            from learning_os.store.materials.registry import build_material_identity_index
+        for hit in payload.get("hits", []):
+            pages.add((str(hit["sha256"]), int(hit["page"])))
+        if req.get("compact"):
+            # R3E-01: the same answer in the research-facing presentation; cards
+            # and the study summary above travel through unchanged.
+            payload = compact_search_payload(payload)
 
-            shared_identities = build_material_identity_index(repo, batch.documents)
-        if want_associate:
-            from learning_os.derive.search.associative import expand_associative_leads
+        return Result(payload)
 
-            payload["associative"] = expand_associative_leads(
-                repo, batch.documents, ranked, identities=shared_identities,
-            ).to_dict()
-        if want_alternatives:
-            from learning_os.derive.search.complementary import select_complementary_leads
-
-            comp_leads = select_complementary_leads(
-                repo, batch.documents, ranked, identities=shared_identities,
-            )
-            payload["complementary_leads"] = [lead.to_dict() for lead in comp_leads]
-    if session is not None:
-        known_concepts = (
-            set(prepared_context.concepts)
-            if repo is None and prepared_context is not None else None
+    with closing(batch):
+        if ranking is None:
+            return one(clean_query, set())
+        items = []
+        owners: dict[tuple[str, int], list[int]] = {}
+        views = []
+        with closing(ranking):
+            for number, query in enumerate(queries, 1):
+                keys: set[tuple[str, int]] = set()
+                try:
+                    answer = one(query, keys)
+                except (OSError, ReadingStoreError, WriteRefused) as exc:
+                    error = {"code": getattr(exc, "site", None) or "search-unavailable"}
+                    items.append({"id": number, "error": error})
+                    views.append({"error": error})
+                    continue
+                items.append({"id": number, "result": answer.payload})
+                views.append(answer.text_view)
+                for key in keys:
+                    owners.setdefault(key, []).append(number)
+        shared = [
+            {"document": sha, "page": page, "shared_with_hypothesis": ids}
+            for (sha, page), ids in sorted(owners.items()) if len(ids) > 1
+        ]
+        return Result(
+            {"snapshot_id": snapshot_val, "items": items, "shared_pages": shared},
+            text_view={"hypotheses": views, "shared_pages": shared}
+            if req.get("reply") and not req.get("json") else None,
         )
-        _study_hit_cards(
-            ctx, repo, session, payload, query_terms=terms,
-            known_concepts=known_concepts,
-        )
-    if req.get("compact"):
-        # R3E-01: the same answer in the research-facing presentation; cards
-        # and the study summary above travel through unchanged.
-        payload = compact_search_payload(payload)
-
-    return Result(payload)
 
 
 def _emit_search_lifecycle(phases: object) -> None:

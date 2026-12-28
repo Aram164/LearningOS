@@ -165,10 +165,14 @@
     },
     "include": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "description": "return research-context-v2 with only these evidence categories: passages, observations, claims, concepts (comma-separated or repeated); the others are not retrieved and report requested false",
       "x-los-cli": {
-        "flags": ["--include"],
+        "flags": [
+          "--include"
+        ],
         "position": null,
         "action": "append",
         "nargs": null,
@@ -187,7 +191,9 @@
       "type": "boolean",
       "description": "return research-context-v2: each observation and claim statement is one object with its conditions and limitations, delivered whole or named as withheld, never cut",
       "x-los-cli": {
-        "flags": ["--qualified"],
+        "flags": [
+          "--qualified"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -206,7 +212,9 @@
       "type": "boolean",
       "description": "return research-context-v3 with qualified statements and up to three further ranked pages per passage group",
       "x-los-cli": {
-        "flags": ["--page-guide"],
+        "flags": [
+          "--page-guide"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -246,11 +254,18 @@
   "x-los-cli-command": {
     "name": "research-context",
     "help": "read scoped materials, observations, claims and concept neighbours",
-    "description": null,
+    "description": "read scoped materials, observations, claims and concept neighbours.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:research.context",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "research-context",
+      "variance"
+    ]
   }
 }

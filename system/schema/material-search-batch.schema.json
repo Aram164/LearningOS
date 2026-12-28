@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/material-search-batch-v1",
+  "x-governs": "artifact",
+  "type": "object",
+  "required": [
+    "snapshot_id",
+    "items",
+    "shared_pages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "result"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "result": {
+                "type": "object",
+                "required": [
+                  "snapshot_id",
+                  "status",
+                  "hits",
+                  "query"
+                ],
+                "properties": {
+                  "contract": {
+                    "enum": [
+                      "material-search-v1",
+                      "material-search-compact-v1"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "error"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "error": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 2,
+      "maxItems": 5
+    },
+    "shared_pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "document",
+          "page",
+          "shared_with_hypothesis"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "shared_with_hypothesis": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "minItems": 2,
+            "maxItems": 5,
+            "uniqueItems": true
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 250
+    }
+  }
+}

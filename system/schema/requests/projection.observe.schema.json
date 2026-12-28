@@ -69,11 +69,19 @@
   "x-los-cli-command": {
     "name": "projection-observe",
     "help": "verify receipt completion and currency of the published projection",
-    "description": null,
+    "description": "verify receipt completion and currency of the published projection.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:projection.observe",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Actions and inbox",
+    "example": [
+      "projection-observe",
+      "--confirmation",
+      "{}"
+    ]
   }
 }

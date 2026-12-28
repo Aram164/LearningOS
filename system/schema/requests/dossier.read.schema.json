@@ -54,11 +54,18 @@
   "x-los-cli-command": {
     "name": "dossier",
     "help": "serve one unit's materialized context bundle",
-    "description": null,
+    "description": "serve one unit's materialized context bundle.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:dossier.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "dossier",
+      "unit-demo"
+    ]
   }
 }

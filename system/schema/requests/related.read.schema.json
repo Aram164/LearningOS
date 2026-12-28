@@ -117,11 +117,18 @@
   "x-los-cli-command": {
     "name": "related",
     "help": "list records related to one stable id, ranked with reasons",
-    "description": null,
+    "description": "list records related to one stable id, ranked with reasons.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:related.read",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Knowledge",
+    "example": [
+      "related",
+      "note-demo"
+    ]
   }
 }

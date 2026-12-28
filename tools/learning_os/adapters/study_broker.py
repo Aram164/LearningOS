@@ -741,7 +741,7 @@ class StudyBroker:
             if subcmd is None:
                 ns, code, out, err = _parse_quiet(self._los_parser, argv)
                 if code == 0:
-                    return BrokerResult(exit_code=0, stdout=out, stderr=err)
+                    return BrokerResult(exit_code=0, stdout=cli_parser.agent_help(self._allowed_commands), stderr=err)
                 return _refuse(err or "study broker: missing or invalid los subcommand")
             assert idx is not None
             if subcmd == "ui-capability":

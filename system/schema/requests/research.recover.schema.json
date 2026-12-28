@@ -10,7 +10,9 @@
       "type": "boolean",
       "description": "no-op: this command always prints JSON",
       "x-los-cli": {
-        "flags": ["--json"],
+        "flags": [
+          "--json"
+        ],
         "position": null,
         "action": "store_true",
         "nargs": 0,
@@ -29,11 +31,17 @@
   "x-los-cli-command": {
     "name": "research-recover",
     "help": "idempotently replay pending research-store crash journals and clean orphan temp files",
-    "description": null,
+    "description": "idempotently replay pending research-store crash journals and clean orphan temp files.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:research.recover",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "research-recover"
+    ]
   }
 }

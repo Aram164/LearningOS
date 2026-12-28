@@ -205,7 +205,7 @@
   "x-los-cli-command": {
     "name": "claim-check",
     "help": "check canonical note claims (or a claim draft) against live primary evidence; read-only",
-    "description": null,
+    "description": "check canonical note claims (or a claim draft) against live primary evidence; read-only. Evidence status and similarity do not establish mathematical equivalence.",
     "epilog": null,
     "mutually_exclusive": [
       {
@@ -221,5 +221,13 @@
     "defaults": {},
     "handler": "learning_os.adapters.cli.invoke:claim.check",
     "parser_factory": false
+  },
+  "x-los-help": {
+    "category": "Sources and evidence",
+    "example": [
+      "claim-check",
+      "--note",
+      "note-demo"
+    ]
   }
 }

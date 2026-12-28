@@ -22,6 +22,10 @@ Used by: `cli-adapter`, `learner-derivations`, `operation-handlers`.
 
 ## Invariants
 
+- Memory and page search share live digest and alias resolution. One unlocked, validated card snapshot supplies ranking, claim links and page attachments. No private prose is cached by the batch. Pinning: `tests/test_memory_explore.py`.
+- Score each complete approved dossier once in the library. A unit or source scope can return it only when the owner, sources and every evidence digest fit. No excerpt or optional candidate from a partial dossier is eligible. A common textbook needs an independent concept link, and claims need matching verified anchors or an explicit current note pin. Pinning: `tests/test_retrieval_lifecycle.py`.
+- `--hypotheses` adds one to four questions. Validate the entire list first. Each 1-based item carries its own result or error. Shared pages annotate item numbers without removing hits. A batch owns one observation, corpus and vector preparation. Query scores never mutate another response. Require identical ordered IDs with absolute score tolerance 0.0001 for float32 padding and reduction differences. Pinning: `tests/test_memory_explore.py`.
+
 - Search must preserve declared exclusions and stable record identity. Pinning: `tests/test_search_index.py`.
 - Four-layer material identity (`store/materials/registry.py::resolve_material_identity`) separates document bytes, registered source ownership, typed folder collections, and authoritative work/edition equivalence (`exact-file`, manifest replacement chain, or matching `doi`/`arxiv`/`pmcid`); folder collections and matching titles fail closed. Pinning: `tests/test_work_identity.py`.
 - Explicit `--explore memory` (`material-memory-explore-v1`) is study-session-only, strictly prose-free, and refuses an unreadable store or search index instead of reporting no cards. It ranks and projects one card snapshot, gates every card before the limit applies, treats scope as a filter that never changes scores, and needs absolute semantic or strong exact-term evidence; default T1 floors are unchanged. Pinning: `tests/test_memory_explore.py`.
