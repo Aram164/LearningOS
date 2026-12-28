@@ -3560,7 +3560,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                     view["leads"] = ["Private cards unavailable."] if session is not None else []
             if pages is not None:
                 for row in view.get("rows", []):
-                    pages.add((str(row["handle"]).partition(":")[0], int(row["page"])))
+                    pages.add((str(row["sha256"]), int(row["page"])))
             view["snapshot_id"] = snapshot_val
             return Result(text_reply_payload(snapshot_val), text_view=view)
 
