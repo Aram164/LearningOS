@@ -3486,7 +3486,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     batch = SearchBatch(queries=page_queries if hypotheses else ())
     ranking = RankingBatch(queries) if hypotheses else None
 
-    def one(clean_query, pages):
+    def one(clean_query, pages: set[tuple[str, int]] | None = None):
         nonlocal repo
         terms = normalize_query_terms(clean_query)
         batch.alternatives.clear()
@@ -3558,8 +3558,9 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                     _optional_leads(view, repo, documents, ranked_text, req, card_rows)
                 except (OSError, ReadingStoreError):
                     view["leads"] = ["Private cards unavailable."] if session is not None else []
-            for row in view.get("rows", []):
-                pages.add((str(row["handle"]).partition(":")[0], int(row["page"])))
+            if pages is not None:
+                for row in view.get("rows", []):
+                    pages.add((str(row["handle"]).partition(":")[0], int(row["page"])))
             view["snapshot_id"] = snapshot_val
             return Result(text_reply_payload(snapshot_val), text_view=view)
 
@@ -3629,8 +3630,9 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                 ctx, repo, session, payload, rows=card_rows, query_terms=terms,
                 known_concepts=known_concepts,
             )
-        for hit in payload.get("hits", []):
-            pages.add((str(hit["sha256"]), int(hit["page"])))
+        if pages is not None:
+            for hit in payload.get("hits", []):
+                pages.add((str(hit["sha256"]), int(hit["page"])))
         if req.get("compact"):
             # R3E-01: the same answer in the research-facing presentation; cards
             # and the study summary above travel through unchanged.
@@ -3640,7 +3642,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
 
     with closing(batch):
         if ranking is None:
-            return one(clean_query, set())
+            return one(clean_query)
         items = []
         owners: dict[tuple[str, int], list[int]] = {}
         views = []

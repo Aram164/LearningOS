@@ -283,13 +283,32 @@ def _assert_only_json_added_to_request_schemas(
     existing strips (the (ay) owner metadata and the (bf) item 1
     descriptions) to ``(old, new)`` before any comparison.
     """
+    q4_help = {
+        entry["key"] for entry in yaml.safe_load(APPROVALS_PATH.read_text())["approvals"]
+        if entry.get("plan_ref") == "outputs/IMPROVEMENT-PLAN.md II-2F and II-4, Everyday Efficiency Q4"
+        and entry["change"] == "changed"
+    }
     for key in sorted(new_schemas):
         fname = new_schemas[key]
         rel = f"system/schema/requests/{fname}"
         current_fname = _current_schema_filename(fname)
         operation = current_fname.removesuffix(".schema.json")
         old = json.loads(_git_show(base, rel))
-        new = _before_approved_c1_schema(operation, (REQUESTS_DIR / current_fname).read_bytes())
+        raw = (REQUESTS_DIR / current_fname).read_bytes()
+        if base == S13_BASE and f"request_schemas.{current_fname}" in q4_help:
+            # Unwind Q4 before C1 so the exact C1 byte digests still apply.
+            # The CLI parity suite parses every example against the live parser.
+            live = json.loads(raw)
+            assert raw == (json.dumps(live, ensure_ascii=False, indent=2) + "\n").encode(), key
+            command = live["x-los-cli-command"]
+            help_metadata = live.pop("x-los-help")
+            assert set(help_metadata) == {"category", "example"}, key
+            assert help_metadata["category"] and help_metadata["example"][0] == command["name"], key
+            if old["x-los-cli-command"]["description"] is None:
+                assert command["description"] == command["help"].rstrip(".") + ".", key
+                command["description"] = None
+            raw = (json.dumps(live, ensure_ascii=False, indent=2) + "\n").encode()
+        new = _before_approved_c1_schema(operation, raw)
         if current_fname != fname:
             old["$id"] = "learningos/requests/" + operation
         old, new = _strip_approved_owner_metadata(operation, old, new)

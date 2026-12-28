@@ -487,8 +487,8 @@ def test_cli_unlisted_exception_propagates(monkeypatch, capsys):
         raise boom
 
     monkeypatch.setattr(
-        los, "build_parser",
-        lambda: SimpleNamespace(
+        los, "invocation_parser",
+        lambda argv: SimpleNamespace(
             parse_args=lambda: SimpleNamespace(func=raiser,
                                                lock_timeout=None)))
     with pytest.raises(RuntimeError, match="boom"):
@@ -504,8 +504,8 @@ def test_cli_listed_exception_returns_mapped_exit(monkeypatch, capsys):
             raise exc
 
         monkeypatch.setattr(
-            los, "build_parser",
-            lambda: SimpleNamespace(
+            los, "invocation_parser",
+            lambda argv: SimpleNamespace(
                 parse_args=lambda: SimpleNamespace(func=raiser,
                                                    lock_timeout=None)))
         return los.main()
