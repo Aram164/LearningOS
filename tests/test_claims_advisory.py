@@ -365,6 +365,27 @@ def test_advisory_stance_zero_true_statement_false_alarms_and_16_distinction_pro
             detected += 1
     assert detected == 16
 
+    # Bare noun "load" must not mask an explicit load-bound overclaim (SCOMP-MD-H8)
+    cuckoo_claim = {
+        "claim_id": "claim-algo2-cuckoo-load",
+        "note_id": "note-algo2-cuckoo-hashing",
+        "objects": ["Cuckoo hashing", "load factor"],
+        "assumptions": ["load factor alpha < 1/2 for 2 tables; rehash needed on cycles"],
+        "logical_direction": "insert = O(1) expected amortized ONLY when load < 1/2",
+        "conclusion": "Cuckoo hashing does NOT guarantee O(1) worst-case insertion and fails as load approaches 1",
+        "equation_sketch": "insert=O(1) exp amort iff alpha < 0.5",
+    }
+    overclaim = advisory_stance(
+        "Cuckoo hashing guarantees O(1) worst-case insertion time even as load approaches 1.",
+        cuckoo_claim,
+    )
+    assert overclaim["flag_conflict"] is True
+    qualified = advisory_stance(
+        "Cuckoo hashing achieves expected amortized O(1) insertion when load < 1/2.",
+        cuckoo_claim,
+    )
+    assert qualified["flag_conflict"] is False
+
     # Unrelated query abstains cleanly in match_and_advise_claim
     claims_list = [cl for _q, cl in distinction_probes]
     assert match_and_advise_claim("xylophone submarine archipelago", claims_list, hybrid=False) is None

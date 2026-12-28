@@ -52,7 +52,7 @@ CONDITION_HINTS: tuple[tuple[str, ...], ...] = (
     ("unbiased", "erwartungstreu"),
     ("finite variance", "endliche varianz", "l2", "l^2"),
     ("equal variance", "homoscedastic", "gleiche varianz", "pooled"),
-    ("load", "auslastung", "< 0.5", "threshold"),
+    ("< 0.5", "< 1/2", "below 0.5", "below 1/2", "under 0.5", "under 1/2", "unter 0.5", "unter 1/2", "threshold"),
     ("proposer", "receiver", "antragsteller"),
     ("representative", "unbiased sample", "sampling bias"),
 )
