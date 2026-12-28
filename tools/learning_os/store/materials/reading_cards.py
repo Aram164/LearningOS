@@ -31,6 +31,14 @@ tail left by a crash.
 
 This module decides; it never raises a gateway refusal. Callers turn the
 returned decisions into typed refusals with their own sites.
+
+Rollback reader compatibility: once a version-2 card record has been written,
+an older binary whose card validator only accepts the version-1 schema cannot
+read the store.  Do not roll back to such a binary; keep a reader that accepts
+both schemas (this module reads v1 and v2) or restore a pre-v2 backup before
+downgrading.  Immutable older card versions are never rewritten or deleted by
+this module.  Inline claim ``source_sha256`` values are admitted only as
+SHA-256 digests and remain unreviewed provenance, never a verified claim.
 """
 
 from __future__ import annotations
@@ -83,6 +91,7 @@ DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 CONCEPT_RE = re.compile(r"^concept-[a-z0-9]+(?:-[a-z0-9]+)*$")
 _VERSION_RE = re.compile(r"^v([1-9][0-9]*)\.json$")
 _RANGE_DIR_RE = re.compile(r"^p([1-9][0-9]*)-([1-9][0-9]*)$")
+CLAIM_SOURCE_SHA256_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
 
 PARAPHRASE_MIN, PARAPHRASE_MAX = 20, 800
 LABEL_MAX = 160
@@ -1637,8 +1646,14 @@ def _admitted_claim(
             f"claims[{index}].quantifiers must be a string or a list of 1-{ENHANCED_ARRAY_MAX} strings"
         )
     if "source_sha256" in value:
-        out["source_sha256"] = _admitted_line(
-            bad, value["source_sha256"], f"claims[{index}].source_sha256")
+        source_value = value["source_sha256"]
+        if (not isinstance(source_value, str)
+                or CLAIM_SOURCE_SHA256_RE.fullmatch(source_value) is None):
+            raise bad(
+                f"claims[{index}].source_sha256 must be a SHA-256 digest "
+                "(64 lowercase hex, optionally prefixed sha256:), not an arbitrary line"
+            )
+        out["source_sha256"] = source_value
     return out
 
 

@@ -19,8 +19,8 @@
 #   4. freeze the new shape as tests/fixtures/formats/v<N>/
 #
 # Rebuild with: python tools/schema_contract.py --bump
-contract_version: 76
-schema_fingerprint: sha256:e17a209d18a8f103fced82f08c63b0cd40e9e97b31f903bd1c2ffea26d925fe0
+contract_version: 77
+schema_fingerprint: sha256:f16305e14cbd26347a90e8be699542020c8b605a0c2ca3a57a27d459db736950
 record_schemas: 46
 history:
 - version: 1
@@ -548,5 +548,11 @@ history:
   note: 'Additive: material-reading-card-v2.schema.json for immutable v2 private reading
     cards with optional structured enhanced fields and inline claims, existing v1
     cards remain valid; plus material-navigation-v1 response schema; no migration'
+  migration: null
+  fixture: tests/fixtures/formats/v75/
+- version: 77
+  adopted: '2026-12-28'
+  note: Tighten inline claim source_sha256 to digest format and document v1+v2 rollback
+    reader requirement (C09)
   migration: null
   fixture: tests/fixtures/formats/v75/

@@ -6,96 +6,320 @@
   "x-governs": "artifact",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "contract", "snapshot_id", "mode", "results"],
+  "required": [
+    "schema_version",
+    "contract",
+    "snapshot_id",
+    "mode",
+    "results"
+  ],
   "properties": {
-    "schema_version": {"const": 1},
-    "contract": {"const": "material-navigation-v1"},
-    "snapshot_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-    "mode": {"enum": ["links", "chapters", "orientation"]},
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "material-navigation-v1"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "mode": {
+      "enum": [
+        "links",
+        "chapters",
+        "orientation"
+      ]
+    },
     "results": {
       "type": "array",
       "minItems": 1,
       "maxItems": 8,
-      "items": {"$ref": "#/$defs/result"}
+      "items": {
+        "$ref": "#/$defs/result"
+      }
     }
   },
   "$defs": {
     "page_list": {
       "type": "array",
-      "items": {"type": "integer", "minimum": 1}
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
     },
     "link": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "direction", "src_page", "dst_page", "target_page", "kind", "dest",
-        "handle", "sentence", "anchor", "unverified_target_hint",
+        "direction",
+        "src_page",
+        "dst_page",
+        "target_page",
+        "kind",
+        "dest",
+        "handle",
+        "sentence",
+        "anchor",
+        "unverified_target_hint",
         "target_match_quality"
       ],
       "properties": {
-        "direction": {"enum": ["outgoing", "incoming"]},
-        "src_page": {"type": "integer", "minimum": 1},
-        "dst_page": {"type": "integer", "minimum": 1},
-        "target_page": {"type": "integer", "minimum": 1},
-        "kind": {"enum": ["named", "direct"]},
-        "dest": {"type": "string"},
-        "handle": {"type": "string", "pattern": "^[a-f0-9]{12}:[1-9][0-9]*$"},
-        "sentence": {"type": "string", "maxLength": 260},
-        "anchor": {"type": "string", "maxLength": 80},
-        "unverified_target_hint": {"type": "string"},
+        "direction": {
+          "enum": [
+            "outgoing",
+            "incoming"
+          ]
+        },
+        "src_page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dst_page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "enum": [
+            "named",
+            "direct"
+          ]
+        },
+        "dest": {
+          "type": "string"
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{12}:[1-9][0-9]*$"
+        },
+        "sentence": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "anchor": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unverified_target_hint": {
+          "type": "string"
+        },
         "target_match_quality": {
-          "enum": ["exact_num_kind", "exact_num", "fallback_kind",
-                   "fallback_first_block", "outline", "page_level"]
+          "enum": [
+            "exact_num_kind",
+            "exact_num",
+            "fallback_kind",
+            "fallback_first_block",
+            "outline",
+            "page_level"
+          ]
         }
       }
     },
     "link_scope": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "complete", "link_index_status"],
+      "required": [
+        "mode",
+        "complete",
+        "link_index_status"
+      ],
       "properties": {
-        "mode": {"enum": ["indexed", "bounded-fallback"]},
-        "complete": {"type": "boolean"},
-        "link_index_status": {"enum": ["current", "missing", "stale", "corrupt"]},
-        "note": {"type": "string"},
-        "diagnostic": {"type": ["string", "null"]},
-        "index_name": {"type": ["string", "null"]},
-        "schema_version": {"type": ["string", "null"]},
-        "built_at": {"type": ["string", "null"]},
-        "document_status": {"type": ["string", "null"]},
-        "bounded_window": {"type": "integer", "minimum": 1}
+        "mode": {
+          "enum": [
+            "indexed",
+            "bounded-fallback"
+          ]
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "link_index_status": {
+          "enum": [
+            "current",
+            "missing",
+            "stale",
+            "corrupt"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "diagnostic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "built_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "document_status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Actual per-document extraction status from the indexed link database (ok, encrypted, skipped_*, timeout, error, missing-document)."
+        },
+        "bounded_window": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "document_incomplete": {
+          "type": "boolean",
+          "description": "Whether the indexed document extraction was capped or partial (complete stays false)."
+        },
+        "incomplete_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Reason recorded when document link extraction was capped or partial."
+        }
       }
     },
     "result": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["handle", "sha256", "material", "page", "page_total", "cards_scope"],
+      "required": [
+        "handle",
+        "sha256",
+        "material",
+        "page",
+        "page_total",
+        "cards_scope"
+      ],
       "properties": {
-        "handle": {"type": "string", "pattern": "^[a-f0-9]{12}:[1-9][0-9]*$"},
-        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-        "material": {"type": "string", "minLength": 1},
-        "page": {"type": "integer", "minimum": 1},
-        "page_total": {"type": "integer", "minimum": 1},
-        "cards_scope": {"enum": ["session", "none"]},
-        "chapter": {"type": ["string", "null"]},
-        "chapter_level": {"type": ["integer", "null"], "minimum": 0},
-        "chapter_path": {"type": "array", "items": {"type": "string"}},
-        "chapter_source": {"enum": ["outline", "unsectioned"]},
-        "span": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}},
-        "section_pages_total": {"type": "integer", "minimum": 1},
-        "covered": {"$ref": "#/$defs/page_list"},
-        "covered_in_section": {"$ref": "#/$defs/page_list"},
-        "covered_by_overlapping_cards": {"$ref": "#/$defs/page_list"},
+        "handle": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{12}:[1-9][0-9]*$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "material": {
+          "type": "string",
+          "minLength": 1
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_total": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cards_scope": {
+          "enum": [
+            "session",
+            "none"
+          ]
+        },
+        "chapter": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chapter_level": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "chapter_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "chapter_source": {
+          "enum": [
+            "outline",
+            "unsectioned"
+          ]
+        },
+        "span": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "section_pages_total": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "covered": {
+          "$ref": "#/$defs/page_list"
+        },
+        "covered_in_section": {
+          "$ref": "#/$defs/page_list"
+        },
+        "covered_by_overlapping_cards": {
+          "$ref": "#/$defs/page_list"
+        },
         "cards": {
           "type": "array",
           "maxItems": 12,
-          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": ["string", "integer"]}}
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
         },
-        "gaps": {"$ref": "#/$defs/page_list"},
-        "section_status": {"type": "string"},
-        "links": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/link"}},
-        "link_scope": {"$ref": "#/$defs/link_scope"},
-        "link_index_status": {"enum": ["current", "missing", "stale", "corrupt"]}
+        "gaps": {
+          "$ref": "#/$defs/page_list"
+        },
+        "section_status": {
+          "type": "string"
+        },
+        "links": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/link"
+          }
+        },
+        "link_scope": {
+          "$ref": "#/$defs/link_scope"
+        },
+        "link_index_status": {
+          "enum": [
+            "current",
+            "missing",
+            "stale",
+            "corrupt"
+          ]
+        }
       }
     }
   }

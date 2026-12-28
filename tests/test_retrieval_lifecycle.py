@@ -616,6 +616,35 @@ def test_prepare_private_records_never_persists_private_prose(tmp_path: Path) ->
     assert store.card(card_a) is not None
 
 
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_settlement_map_matches_canonical_setdefault(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _save_cards(world)
+    store = ReadingStore(world)
+    settled = store.entries(settled=True)
+    assert settled
+    first = settled[0]
+    duplicate = dict(first, entry="rd-ffffffffffffffff")
+    original = ReadingStore.entries
+
+    def duplicated_entries(self, *, session=None, settled=False):
+        rows = original(self, session=session, settled=settled)
+        if settled:
+            return [duplicate, *rows]
+        return rows
+
+    monkeypatch.setattr(ReadingStore, "entries", duplicated_entries)
+    canonical = store.settlement_map()
+    payload = store.prepared_index_payload()
+    prepared = payload["settlements"]
+    # Same authoritative card/version key set as canonical settlement_map.
+    assert set(prepared) == {f"{name}#{version}" for name, version in canonical}
+    # setdefault keeps the first settled entry identically in both views.
+    key = f"{first['settlement']['card']['card']}#{first['settlement']['card']['version']}"
+    assert prepared[key] == "rd-ffffffffffffffff"
+
+
 def test_prepared_state_store_bounds_short_writes_and_partial_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

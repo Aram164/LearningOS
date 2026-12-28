@@ -37,7 +37,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -53,13 +53,14 @@ from learning_os.store.materials.search_index import (
 )
 from learning_os.store.private_journal import canonical_json_bytes
 
-LINK_SCHEMA_VERSION = 1
+LINK_SCHEMA_VERSION = 2
 LINK_DB_NAME = "references.sqlite3"
 LARGE_PDF_BYTES_ENV = "LOS_PDF_LINK_LARGE_BYTES"
 DEFAULT_LARGE_PDF_BYTES = 30 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 5
 MAX_PDF_BYTES = 80 * 1024 * 1024
 MAX_PDF_PAGES = 3000
+MAX_ANNOTATIONS_PER_PAGE = 200
 INCOMING_SOURCE_LIMIT = 6
 MAX_NAVIGATION_HANDLES = 8
 FALLBACK_SCOPE_NOTE = (
@@ -76,7 +77,7 @@ _FALLBACK_LINK_RE = re.compile(
 _TERMINAL_STATUSES = frozenset({
     "ok", "encrypted", "skipped_missing_or_huge", "skipped_page_count",
 })
-_RETRY_STATUSES = frozenset({"timeout", "error"})
+_RETRY_STATUSES = frozenset({"timeout", "error", "missing"})
 _STATUS_COUNTS = (
     "ok", "encrypted", "skipped_missing_or_huge", "skipped_page_count",
     "timeout", "error", "missing",
@@ -110,6 +111,8 @@ class PdfLinkData:
     anchors: tuple[tuple[str, int, float], ...]
     links: tuple[tuple[int, int, str, str, float, float, float, float, float], ...]
     status: str
+    incomplete: bool = False
+    incomplete_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,7 @@ def extract_pdf_links_and_anchors(
     """Extract named destinations and cross-page /Link annotations with a timeout."""
     anchors: list[tuple[str, int, float]] = []
     links: list[tuple[int, int, str, str, float, float, float, float, float]] = []
+    incomplete_reasons: list[str] = []
     previous = None
     armed = False
     try:
@@ -181,8 +185,10 @@ def extract_pdf_links_and_anchors(
                         clean_name = str(dname)[:120]
                         named_map[str(dname)] = (pno, top_y)
                         anchors.append((clean_name, pno, top_y))
+        except _PDFTimeout:
+            raise
         except Exception:
-            pass
+            incomplete_reasons.append("named-destinations-error")
         seen_links: set[tuple[int, int, str, int, int]] = set()
         for src_page, page in enumerate(reader.pages, 1):
             annots = page.get("/Annots")
@@ -190,15 +196,22 @@ def extract_pdf_links_and_anchors(
                 continue
             try:
                 ann_list = annots.get_object()
+            except _PDFTimeout:
+                raise
             except Exception:
+                incomplete_reasons.append("annotation-list-error")
                 continue
             if not isinstance(ann_list, list):
                 continue
+            if len(ann_list) > MAX_ANNOTATIONS_PER_PAGE:
+                incomplete_reasons.append(
+                    f"annotation-cap:{MAX_ANNOTATIONS_PER_PAGE}"
+                )
             try:
                 page_h = float(page.mediabox.height)
             except Exception:
                 page_h = 792.0
-            for ann_ref in ann_list[:200]:
+            for ann_ref in ann_list[:MAX_ANNOTATIONS_PER_PAGE]:
                 try:
                     link = ann_ref.get_object()
                     if link.get("/Subtype") != "/Link":
@@ -247,9 +260,19 @@ def extract_pdf_links_and_anchors(
                         src_page, dst_page, kind, dest_name,
                         x0, y0, x1, y1, page_h,
                     ))
+                except _PDFTimeout:
+                    raise
                 except Exception:
+                    incomplete_reasons.append("annotation-parse-error")
                     continue
-        return PdfLinkData(tuple(anchors), tuple(links), "ok")
+        incomplete = bool(incomplete_reasons)
+        return PdfLinkData(
+            tuple(anchors),
+            tuple(links),
+            "ok",
+            incomplete=incomplete,
+            incomplete_reason=",".join(sorted(set(incomplete_reasons)))[:200],
+        )
     except _PDFTimeout:
         return PdfLinkData((), (), "timeout")
     except Exception:
@@ -331,9 +354,14 @@ def extract_for_build(
                 for row in payload["links"]
             )
             status = str(payload["status"])
+            incomplete = bool(payload.get("incomplete", False))
+            incomplete_reason = str(payload.get("incomplete_reason", ""))
         except (KeyError, TypeError, ValueError, IndexError):
             return PdfLinkData((), (), "error")
-        return PdfLinkData(anchors, links, status)
+        return PdfLinkData(
+            anchors, links, status,
+            incomplete=incomplete, incomplete_reason=incomplete_reason,
+        )
     return extract_pdf_links_and_anchors(pdf_path, timeout_s=timeout_s)
 
 
@@ -388,17 +416,22 @@ def _connect_ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(uri, uri=True)
 
 
-def _read_link_meta(path: Path) -> dict[str, str] | None:
-    try:
-        con = _connect_ro(path)
-    except sqlite3.Error:
-        return None
+def _read_link_meta_con(con: sqlite3.Connection) -> dict[str, str] | None:
     try:
         con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
         rows = con.execute("SELECT key, value FROM meta").fetchall()
         return {str(key): str(value) for key, value in rows}
     except sqlite3.Error:
         return None
+
+
+def _read_link_meta(path: Path) -> dict[str, str] | None:
+    try:
+        con = _connect_ro(path)
+    except sqlite3.Error:
+        return None
+    try:
+        return _read_link_meta_con(con)
     finally:
         con.close()
 
@@ -414,28 +447,42 @@ def _link_meta_matches(
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class LinkReader:
     path: Path
     meta: Mapping[str, str]
+    _pinned: sqlite3.Connection | None = field(default=None, repr=False, compare=False)
 
     def connection(self) -> sqlite3.Connection:
+        if self._pinned is not None:
+            return self._pinned
         return _connect_ro(self.path)
 
+    def close(self) -> None:
+        if self._pinned is not None:
+            with contextlib.suppress(sqlite3.Error):
+                self._pinned.close()
+            self._pinned = None
+
+    def __enter__(self) -> LinkReader:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
     def document(self, sha256: str) -> dict[str, object] | None:
+        con: sqlite3.Connection | None = None
         try:
             con = self.connection()
-        except sqlite3.Error:
-            return None
-        try:
             row = con.execute(
-                "SELECT doc_id, material, pages, status, anchor_count, link_count "
-                "FROM docs WHERE sha256=?", (sha256,),
+                "SELECT doc_id, material, pages, status, anchor_count, link_count, "
+                "incomplete, incomplete_reason FROM docs WHERE sha256=?", (sha256,),
             ).fetchone()
         except sqlite3.Error:
             return None
         finally:
-            con.close()
+            if con is not None and con is not self._pinned:
+                con.close()
         if row is None:
             return None
         return {
@@ -445,23 +492,25 @@ class LinkReader:
             "status": str(row[3]),
             "anchors": int(row[4]),
             "links": int(row[5]),
+            "incomplete": bool(row[6]),
+            "incomplete_reason": str(row[7] or ""),
         }
 
     def links_for_page(
         self, sha256: str, page: int,
     ) -> tuple[str | None, list[tuple[int, int, str, str, float, float, float, float, float]]]:
+        con: sqlite3.Connection | None = None
         try:
             con = self.connection()
-        except sqlite3.Error:
-            return "unreadable", []
-        try:
             doc = con.execute(
                 "SELECT doc_id, status FROM docs WHERE sha256=?", (sha256,),
             ).fetchone()
             if doc is None:
                 return "missing-document", []
             doc_id, status = int(doc[0]), str(doc[1])
-            if status not in _TERMINAL_STATUSES and status != "ok":
+            if status != "ok":
+                # Preserve the actual per-document status (encrypted, skipped,
+                # timeout, error, ...): only an ok extraction returns links.
                 return status, []
             rows = con.execute(
                 "SELECT src_page, dst_page, link_kind, dest_name, "
@@ -473,7 +522,8 @@ class LinkReader:
         except sqlite3.Error:
             return "unreadable", []
         finally:
-            con.close()
+            if con is not None and con is not self._pinned:
+                con.close()
         return "ok", [
             (
                 int(row[0]), int(row[1]), str(row[2]), str(row[3]),
@@ -485,20 +535,31 @@ class LinkReader:
 
 
 def open_link_reader(repo_root: Path) -> tuple[str, LinkReader | None, str | None]:
-    """Return ``(status, reader, diagnostic)`` with freshness checked live."""
+    """Return ``(status, reader, diagnostic)`` with freshness checked live.
+
+    The returned reader pins one SQLite generation (single read connection) so
+    metadata and page links cannot come from an arbitrarily replaced file.
+    """
     path = link_index_path(repo_root)
     if not path.is_file() or path.is_symlink():
         return "missing", None, None
-    meta = _read_link_meta(path)
+    try:
+        con = _connect_ro(path)
+    except sqlite3.Error:
+        return "corrupt", None, "link index cannot be read"
+    meta = _read_link_meta_con(con)
     if meta is None:
+        con.close()
         return "corrupt", None, "link index cannot be read"
     try:
         active = active_material_index(repo_root)
     except LinkIndexError:
+        con.close()
         return "stale", None, "active material index is unavailable"
     if not _link_meta_matches(meta, active):
+        con.close()
         return "stale", None, "link index does not match the active material index"
-    return "current", LinkReader(path, meta), None
+    return "current", LinkReader(path, meta, con), None
 
 
 # ------------------------------------------------------------------- build
@@ -559,7 +620,9 @@ def _create_schema(con: sqlite3.Connection) -> None:
             pages INTEGER NOT NULL,
             status TEXT NOT NULL,
             anchor_count INTEGER NOT NULL DEFAULT 0,
-            link_count INTEGER NOT NULL DEFAULT 0
+            link_count INTEGER NOT NULL DEFAULT 0,
+            incomplete INTEGER NOT NULL DEFAULT 0,
+            incomplete_reason TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS doc_anchors (
             doc_id INTEGER NOT NULL,
@@ -599,6 +662,35 @@ def _existing_schema_version(con: sqlite3.Connection) -> str | None:
     return str(row[0]) if row else None
 
 
+def _link_index_ready(path: Path, active: ActiveMaterialIndex) -> bool:
+    """Shared fast-path validator: matching meta, complete membership, no retryable rows."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        con = _connect_ro(path)
+    except sqlite3.Error:
+        return False
+    try:
+        meta = _read_link_meta_con(con)
+        if meta is None or not _link_meta_matches(meta, active):
+            return False
+        rows = con.execute("SELECT sha256, status FROM docs").fetchall()
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
+    statuses = {str(row[0]): str(row[1]) for row in rows}
+    if set(statuses) != set(active.docs):
+        return False
+    return all(status in _TERMINAL_STATUSES for status in statuses.values())
+
+
+def _current_meta(target: Path, active: ActiveMaterialIndex) -> dict[str, str] | None:
+    if not _link_index_ready(target, active):
+        return None
+    return _read_link_meta(target)
+
+
 def build_link_index(
     repo_root: Path,
     *,
@@ -606,32 +698,31 @@ def build_link_index(
     timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
     large_pdf_bytes: int | None = None,
 ) -> dict[str, object]:
-    """Build/refresh the compact indexed link database atomically."""
+    """Build/refresh the compact indexed link database atomically.
+
+    ``force=True`` is a full rebuild: no fast path, no copy of the previous
+    database and no reuse of previous document rows.  Ordinary refresh reuses
+    only successfully extracted rows and retries failed/missing/stale ones.
+    """
     root = Path(repo_root).resolve()
     active = active_material_index(root)
     target = link_index_path(root)
-    if not force and target.is_file() and not target.is_symlink():
-        meta = _read_link_meta(target)
-        if meta is not None and _link_meta_matches(meta, active):
-            try:
-                check_con = _connect_ro(target)
-                doc_count = check_con.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
-                check_con.close()
-            except sqlite3.Error:
-                doc_count = -1
-            if int(doc_count) == len(active.docs):
-                return {
-                    "status": "current", "path": str(target), "meta": dict(meta),
-                    "counts": {"reused": len(active.docs)},
-                }
+    if not force:
+        meta = _current_meta(target, active)
+        if meta is not None:
+            return {
+                "status": "current", "path": str(target), "meta": dict(meta),
+                "counts": {"reused": len(active.docs)},
+            }
     base_dir = target.parent
     base_dir.mkdir(parents=True, exist_ok=True)
     lock_descriptor = _acquire_build_lock(root)
     try:
-        # Re-check after taking the lock.
-        if not force and target.is_file() and not target.is_symlink():
-            meta = _read_link_meta(target)
-            if meta is not None and _link_meta_matches(meta, active):
+        # Re-read the active material generation now that the lock is held.
+        active = active_material_index(root)
+        if not force:
+            meta = _current_meta(target, active)
+            if meta is not None:
                 return {
                     "status": "current", "path": str(target), "meta": dict(meta),
                     "counts": {"reused": len(active.docs)},
@@ -639,27 +730,62 @@ def build_link_index(
         temp = target.with_name(f".references.{os.getpid()}.tmp.sqlite3")
         with contextlib.suppress(FileNotFoundError):
             temp.unlink()
-        if target.is_file() and not target.is_symlink():
-            with target.open("rb") as src, temp.open("wb") as dst:
-                while True:
-                    block = src.read(1 << 20)
-                    if not block:
-                        break
-                    dst.write(block)
+        # Copy the previous database only when it is a readable, current-schema
+        # SQLite file; a corrupt index is rebuilt from a clean temp file.
+        can_copy = False
+        if not force and target.is_file() and not target.is_symlink():
+            try:
+                probe = _connect_ro(target)
+                try:
+                    version = _existing_schema_version(probe)
+                    can_copy = version == str(LINK_SCHEMA_VERSION)
+                finally:
+                    probe.close()
+            except sqlite3.Error:
+                can_copy = False
+        if can_copy:
+            try:
+                with target.open("rb") as src, temp.open("wb") as dst:
+                    while True:
+                        block = src.read(1 << 20)
+                        if not block:
+                            break
+                        dst.write(block)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    temp.unlink()
         con: sqlite3.Connection | None = None
         try:
-            con = sqlite3.connect(str(temp))
-            con.execute("PRAGMA journal_mode=OFF")
-            con.execute("PRAGMA synchronous=OFF")
-            existing_version = _existing_schema_version(con)
-            if existing_version is not None and existing_version != str(LINK_SCHEMA_VERSION):
-                con.close()
-                con = None
-                temp.unlink()
-                con = sqlite3.connect(str(temp))
-                con.execute("PRAGMA journal_mode=OFF")
-                con.execute("PRAGMA synchronous=OFF")
+            opened = False
+            if temp.is_file():
+                try:
+                    con = sqlite3.connect(str(temp))
+                    con.execute("PRAGMA journal_mode=OFF")
+                    con.execute("PRAGMA synchronous=OFF")
+                    if con.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                        raise sqlite3.DatabaseError("copied link index failed quick_check")
+                    if _existing_schema_version(con) != str(LINK_SCHEMA_VERSION):
+                        raise sqlite3.DatabaseError("copied link index schema mismatch")
+                    opened = True
+                except sqlite3.Error:
+                    if con is not None:
+                        with contextlib.suppress(sqlite3.Error):
+                            con.close()
+                    con = None
+                    with contextlib.suppress(OSError):
+                        temp.unlink()
+            if not opened:
+                if not temp.is_file():
+                    con = sqlite3.connect(str(temp))
+                    con.execute("PRAGMA journal_mode=OFF")
+                    con.execute("PRAGMA synchronous=OFF")
+            assert con is not None
             _create_schema(con)
+            if force:
+                with con:
+                    con.execute("DELETE FROM page_links")
+                    con.execute("DELETE FROM doc_anchors")
+                    con.execute("DELETE FROM docs")
             # Prune stale/removed/retryable documents.
             existing_rows = con.execute(
                 "SELECT doc_id, sha256, status FROM docs"
@@ -668,7 +794,7 @@ def build_link_index(
                 int(row[0]) for row in existing_rows
                 if str(row[1]) not in active.docs
                 or str(row[2]) in _RETRY_STATUSES
-                or str(row[2]) == "missing"
+                or str(row[2]) not in _TERMINAL_STATUSES
             ]
             if stale_ids:
                 with con:
@@ -701,11 +827,21 @@ def build_link_index(
                         pdf_path, timeout_s=timeout_s,
                         large_pdf_bytes=large_pdf_bytes,
                     )
+                    # Revalidate the source bytes after extraction: changed
+                    # bytes during extraction are never published as this digest.
+                    if _verified_pdf_path(materials_root, material, sha) is None:
+                        data = PdfLinkData((), (), "missing")
                 with con:
                     inserted = con.execute(
                         "INSERT INTO docs(sha256, material, pages, status, "
-                        "anchor_count, link_count) VALUES (?, ?, ?, ?, ?, ?)",
-                        (sha, material, pages, data.status, len(data.anchors), len(data.links)),
+                        "anchor_count, link_count, incomplete, incomplete_reason) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            sha, material, pages, data.status,
+                            len(data.anchors), len(data.links),
+                            1 if data.incomplete else 0,
+                            data.incomplete_reason,
+                        ),
                     ).lastrowid
                     if inserted is None:
                         raise LinkIndexError("corrupt", "document insert returned no id")
@@ -732,6 +868,9 @@ def build_link_index(
                     gc.collect()
             anchor_total = int(con.execute("SELECT COUNT(*) FROM doc_anchors").fetchone()[0])
             link_total = int(con.execute("SELECT COUNT(*) FROM page_links").fetchone()[0])
+            incomplete_total = int(
+                con.execute("SELECT COUNT(*) FROM docs WHERE incomplete=1").fetchone()[0]
+            )
             built_at = _dt.datetime.now(_dt.UTC).isoformat()
             meta = {
                 "schema_version": str(LINK_SCHEMA_VERSION),
@@ -741,6 +880,7 @@ def build_link_index(
                 "doc_count": str(len(active.docs)),
                 "anchor_count": str(anchor_total),
                 "link_count": str(link_total),
+                "incomplete_count": str(incomplete_total),
                 "built_at": built_at,
                 "build_seconds": f"{time.monotonic() - started:.3f}",
                 "status_counts": json.dumps(dict(sorted(counts.items()))),
@@ -756,6 +896,18 @@ def build_link_index(
             con.commit()
             con.close()
             con = None
+            # Never publish links built against a generation that has changed.
+            current_active = active_material_index(root)
+            if (
+                current_active.name != active.name
+                or current_active.fingerprint != active.fingerprint
+                or current_active.files_digest != active.files_digest
+            ):
+                raise LinkIndexError(
+                    "stale-build",
+                    "active material index changed during link-index build; "
+                    "previous index left untouched",
+                )
             with temp.open("rb") as handle:
                 sync_fd(handle.fileno())
             os.replace(temp, target)
@@ -959,7 +1111,7 @@ def _chapter_part(
     sha: str,
     page: int,
     pages_total: int,
-    cards: Sequence[Mapping[str, object]],
+    cards: Sequence[Mapping[str, object]] | None,
 ) -> dict[str, object]:
     candidates = [
         section for section in outline.sections
@@ -978,6 +1130,19 @@ def _chapter_part(
         chapter_level = None
         chapter_path = []
         chapter_source = "unsectioned"
+    result: dict[str, object] = {
+        "chapter": chapter,
+        "chapter_level": chapter_level,
+        "chapter_path": chapter_path,
+        "chapter_source": chapter_source,
+        "span": [lo, hi],
+        "section_pages_total": hi - lo + 1,
+        "section_status": outline.status,
+    }
+    if cards is None:
+        # Without authorized study access this answer inspected no private
+        # card coverage; omit coverage fields rather than implying absence.
+        return result
     overlapping = []
     for card in cards:
         digest = str(card.get("recorded_source_digest") or "")
@@ -1001,13 +1166,7 @@ def _chapter_part(
         unclipped.update(range(start, end + 1))
         clipped.update(range(max(lo, start), min(hi, end) + 1))
     covered = sorted(clipped)
-    return {
-        "chapter": chapter,
-        "chapter_level": chapter_level,
-        "chapter_path": chapter_path,
-        "chapter_source": chapter_source,
-        "span": [lo, hi],
-        "section_pages_total": hi - lo + 1,
+    result.update({
         "covered": covered,
         "covered_in_section": covered,
         "covered_by_overlapping_cards": sorted(unclipped),
@@ -1016,8 +1175,8 @@ def _chapter_part(
             for card, _start, _end in overlapping
         ],
         "gaps": [num for num in range(lo, hi + 1) if num not in clipped],
-        "section_status": outline.status,
-    }
+    })
+    return result
 
 
 def _target_blocks(
@@ -1087,12 +1246,15 @@ def _indexed_links(
     outline: OutlineRecord,
     *,
     timeout_s: int,
-) -> tuple[list[dict[str, object]], str | None]:
+) -> tuple[list[dict[str, object]], str | None, bool, str]:
     status, rows = link_reader.links_for_page(resolved.sha256, resolved.page)
     if status == "unreadable":
-        return [], "unreadable"
+        return [], "unreadable", False, ""
     if status != "ok":
-        return [], status
+        return [], status, False, ""
+    doc = link_reader.document(resolved.sha256)
+    doc_incomplete = bool(doc and doc.get("incomplete"))
+    doc_reason = str(doc.get("incomplete_reason") or "") if doc else ""
     refs: dict[int, list[tuple[int, float, float, float, float, float]]] = defaultdict(list)
     incoming_sources: list[int] = []
     for row_index, (src, _dst, _kind, _dest, x0, y0, x1, y1, page_h) in enumerate(rows):
@@ -1103,11 +1265,22 @@ def _indexed_links(
                 incoming_sources.append(src)
             if src in incoming_sources:
                 refs[src].append((row_index, x0, y0, x1, y1, page_h))
-    anchor_map = (
-        extract_invoking_sentences_for_pages(
-            resolved.pdf_path, refs, timeout_s=timeout_s)
-        if refs else {}
-    )
+    anchor_map: dict[int, tuple[str, str]] = {}
+    if refs:
+        materials_root = repo_root.parent / "materials"
+        verified = _verified_pdf_path(materials_root, resolved.material, resolved.sha256)
+        if verified is None:
+            raise NavigationError(
+                "source-stale",
+                f"live bytes of {resolved.material!r} changed before sentence extraction",
+            )
+        anchor_map = extract_invoking_sentences_for_pages(
+            verified, refs, timeout_s=timeout_s)
+        if _verified_pdf_path(materials_root, resolved.material, resolved.sha256) is None:
+            raise NavigationError(
+                "source-stale",
+                f"live bytes of {resolved.material!r} changed during sentence extraction",
+            )
     links: list[dict[str, object]] = []
     for row_index, (src, dst, kind, dest_name, _x0, _y0, _x1, _y1, _page_h) in enumerate(rows):
         direction = "outgoing" if src == resolved.page else "incoming"
@@ -1134,7 +1307,7 @@ def _indexed_links(
             "unverified_target_hint": label_hint,
             "target_match_quality": quality,
         })
-    return links, None
+    return links, None, doc_incomplete, doc_reason
 
 
 def navigate_handle(
@@ -1142,7 +1315,7 @@ def navigate_handle(
     handle: str,
     mode: Literal["links", "chapters", "orientation"],
     *,
-    cards: Sequence[Mapping[str, object]] = (),
+    cards: Sequence[Mapping[str, object]] | None = None,
     timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, object]:
     """Deterministic navigation for one handle from live verified bytes."""
@@ -1160,7 +1333,7 @@ def navigate_handle(
             "material": resolved.material,
             "page": resolved.page,
             "page_total": resolved.pages_total,
-            "cards_scope": "session" if cards else "none",
+            "cards_scope": "session" if cards is not None else "none",
         }
         if mode in ("chapters", "orientation"):
             result.update(_chapter_part(
@@ -1168,33 +1341,60 @@ def navigate_handle(
         if mode in ("links", "orientation"):
             status, link_reader, diagnostic = open_link_reader(repo_root)
             if status == "current" and link_reader is not None:
-                links, doc_status = _indexed_links(
-                    repo_root, link_reader, reader, resolved, outline,
-                    timeout_s=timeout_s,
-                )
-                if doc_status == "unreadable":
-                    status, link_reader, diagnostic = "corrupt", None, "link index cannot be queried"
-                    links = _fallback_links(
-                        resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
-                    result["link_scope"] = {
-                        "mode": "bounded-fallback",
-                        "complete": False,
-                        "link_index_status": "corrupt",
-                        "note": FALLBACK_SCOPE_NOTE,
-                        "bounded_window": 24,
-                    }
-                else:
-                    result["link_scope"] = {
-                        "mode": "indexed",
-                        "complete": True,
-                        "link_index_status": "current",
-                        "index_name": link_reader.meta.get("index_name"),
-                        "schema_version": link_reader.meta.get("schema_version"),
-                        "built_at": link_reader.meta.get("built_at"),
-                        "document_status": doc_status,
-                    }
-                result["links"] = links
-                result["link_index_status"] = status
+                try:
+                    links, doc_status, doc_incomplete, doc_reason = _indexed_links(
+                        repo_root, link_reader, reader, resolved, outline,
+                        timeout_s=timeout_s,
+                    )
+                    if doc_status == "unreadable":
+                        status, diagnostic = "corrupt", "link index cannot be queried"
+                        links = _fallback_links(
+                            resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
+                        result["link_scope"] = {
+                            "mode": "bounded-fallback",
+                            "complete": False,
+                            "link_index_status": "corrupt",
+                            "note": FALLBACK_SCOPE_NOTE,
+                            "bounded_window": 24,
+                        }
+                    elif doc_status is not None:
+                        # Actual per-document extraction status is preserved;
+                        # bounded fallback never claims full coverage.
+                        links = _fallback_links(
+                            resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
+                        result["link_scope"] = {
+                            "mode": "bounded-fallback",
+                            "complete": False,
+                            "link_index_status": "current",
+                            "document_status": doc_status,
+                            "diagnostic": f"document link extraction status: {doc_status}",
+                            "note": f"{FALLBACK_SCOPE_NOTE}; document status: {doc_status}",
+                            "bounded_window": 24,
+                        }
+                    else:
+                        result["link_scope"] = {
+                            "mode": "indexed",
+                            "complete": not doc_incomplete,
+                            "link_index_status": "current",
+                            "index_name": link_reader.meta.get("index_name"),
+                            "schema_version": link_reader.meta.get("schema_version"),
+                            "built_at": link_reader.meta.get("built_at"),
+                            "document_status": "ok",
+                            "document_incomplete": doc_incomplete,
+                            "incomplete_reason": doc_reason or None,
+                            "note": (
+                                "incomplete link extraction "
+                                f"({doc_reason or 'capped or partial'}); record set is not "
+                                "exhaustive"
+                                if doc_incomplete
+                                else "internal PDF annotation link records; sentence and "
+                                "anchor text is bounded heuristic extraction"
+                            ),
+                        }
+                    result["links"] = links
+                    result["link_index_status"] = status
+                finally:
+                    link_reader.close()
             else:
                 result["links"] = _fallback_links(
                     resolved.pdf_path, resolved.sha256, resolved.page, outline, reader)
@@ -1217,7 +1417,7 @@ def navigation_payload(
     handles: Sequence[str],
     mode: Literal["links", "chapters", "orientation"],
     *,
-    cards: Sequence[Mapping[str, object]] = (),
+    cards: Sequence[Mapping[str, object]] | None = None,
     timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, object]:
     """Wrap one or more deterministic navigation results in one envelope."""
@@ -1260,6 +1460,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "anchors": [list(row) for row in data.anchors],
             "links": [list(row) for row in data.links],
             "status": data.status,
+            "incomplete": data.incomplete,
+            "incomplete_reason": data.incomplete_reason,
         }))
         return 0
     return 2

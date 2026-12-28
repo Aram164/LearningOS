@@ -190,6 +190,106 @@ def test_batch_mixed_unknown_refusal_and_compact_projection(world: Path):
     assert "page 2 claim" not in serialized
 
 
+def test_batch_mixed_v1_v2_exact_bytes_and_cache_off_parity(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = world
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    v2_path = next((store_root(root) / "cards").rglob("v1.json"))
+    row = json.loads(v2_path.read_text(encoding="utf-8"))
+    digest = row["recorded_source_digest"]
+    v1 = {k: row[k] for k in (
+        "record", "card", "version", "material", "recorded_source_digest",
+        "inspected_range", "paraphrase", "kinds", "pointers", "concepts",
+        "review", "written", "supersedes",
+    ) if k in row}
+    v1.update({
+        "schema_version": 1,
+        "card": f"card-{digest[:16]}-p1-1",
+        "version": 1,
+        "inspected_range": {"start": 1, "end": 1},
+        "pointers": [{"page": 1, "kind": "statement", "label": "page 1 v1 claim"}],
+        "kinds": ["statement"],
+        "supersedes": None,
+    })
+    store = ReadingStore(root)
+    rel = f"cards/{digest}/p1-1/v1.json"
+    with store.locked(create=True):
+        store._commit([store._write_op(rel, v1)])
+    v2_handle = f"card-{digest[:16]}-{v2_path.parent.name}"
+    handles = [v1["card"], v2_handle, v1["card"]]
+    payload = _ok(_batch(root, A, *handles, "--json"))
+    validate_contract(Path(__file__).resolve().parents[1],
+                      "material-cards-read.schema.json", payload)
+    assert [row["selector"]["card"] for row in payload["results"]] == handles
+    assert payload["results"][0]["card"]["version"] == 1
+    assert payload["results"][1]["card"]["version"] == 1
+    assert "when_useful" in payload["results"][1]["card"]
+    assert "when_useful" not in payload["results"][0]["card"]
+    for result in payload["results"]:
+        single = _ok(_los(root, "material-card", result["selector"]["card"],
+                          "--session", A, "--json"))
+        assert result["card"] == single["card"]
+    v1_bytes = (store_root(root) / "cards" / digest / "p1-1" / "v1.json").read_bytes()
+    assert payload["results"][0]["card"]["record_sha256"] == (
+        "sha256:" + hashlib.sha256(v1_bytes).hexdigest())
+    # Cache-disabled parity with the prepared reading index.
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    off = _ok(_batch(root, A, *handles, "--json"))
+    assert off == payload
+
+
+def test_inline_claim_source_sha256_is_validated_and_remains_unreviewed(
+    world: Path,
+) -> None:
+    from learning_os.store.materials.reading_cards import (
+        ReadingStore,
+        SettleRefusal,
+        admit_card,
+    )
+
+    def claim(source: object) -> dict[str, object]:
+        return {
+            "paraphrase": "Restates the result of page two in plain words with detail.",
+            "kinds": ["statement"],
+            "pointers": [{"page": 2, "kind": "statement", "label": "page 2 claim"}],
+            "claims": [{
+                "claim_id": "claim-v2", "note_id": "note-demo",
+                "logical_direction": "finite variance implies bound",
+                "conclusion": "page two claim", "equation_sketch": "P <= V/t^2",
+                "objects": ["tail"], "assumptions": ["finite variance"],
+                "quantifiers": "all t > 0", "source_sha256": source,
+            }],
+        }
+
+    rng = {"start": 2, "end": 2}
+    for bad_source in ("arbitrary agent line", "sha256:abc", "A" * 64, ""):
+        with pytest.raises(SettleRefusal):
+            admit_card(claim(bad_source), rng)
+    prefixed = admit_card(claim("sha256:" + "b" * 64), rng)
+    assert prefixed["claims"][0]["source_sha256"] == "sha256:" + "b" * 64
+    bare = admit_card(claim("b" * 64), rng)
+    assert bare["claims"][0]["source_sha256"] == "b" * 64
+    row = {
+        "card": "card-0123456789abcdef-p2-2", "version": 1,
+        "material": BOOK, "recorded_source_digest": "1" * 64,
+        "inspected_range": {"start": 2, "end": 2}, **bare,
+        "review": "unreviewed",
+        "written": {
+            "session": A, "entry": "rd-0123456789abcdef",
+            "at": "2026-11-12T10:00:00+00:00",
+        },
+    }
+    served = ReadingStore(world).served_card(row, set())
+    assert served["review"] == "unreviewed"
+    assert served["coverage_evidence"] is False
+    serialized = json.dumps(served)
+    assert '"review": "unreviewed"' in serialized
+    assert '"verified"' not in serialized
+    assert '"reviewed_private"' not in serialized
+
+
 def test_batch_handle_prefix_ambiguity_refused_until_digest_names_one(world: Path):
     root = world
     # Two stored digests sharing the same 16-hex prefix (test-only synthetic).

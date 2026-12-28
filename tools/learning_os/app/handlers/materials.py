@@ -2716,7 +2716,8 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     root = ctx.root
     session = _study_session(ctx, req, required=False)
     also_raw = req.get("also")
-    if also_raw is not None and (req.get("json") or not req.get("reply")):
+    if (also_raw is not None and req.get("navigation") is None
+            and (req.get("json") or not req.get("reply"))):
         raise WriteRefused(
             "--also is only supported in readable reply mode (--text), not with --json",
             site=f"{ctx.operation}.no-terms",
@@ -2733,6 +2734,8 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         )
     navigation = req.get("navigation")
     if navigation is not None:
+        from learning_os.store.materials.search_index import DEFAULT_SEARCH_LIMIT
+
         if navigation not in ("links", "chapters", "orientation"):
             raise WriteRefused(
                 "--navigation must be one of links, chapters, orientation",
@@ -2740,19 +2743,46 @@ def material_search(ctx: OpContext, req: dict) -> Result:
                 prefixed=True,
                 exit_code=2,
             )
+        # Navigation takes handles plus optional --session only.  Search-only
+        # filters/options are refused explicitly instead of silently ignored.
+        unsupported: list[str] = []
+        for key in (
+            "unit", "module", "source", "material", "lecture", "also",
+            "expected_observations", "mode", "reply",
+        ):
+            if req.get(key) not in (None, ""):
+                unsupported.append(f"--{key.replace('_', '-')}")
+        if req.get("compact"):
+            unsupported.append("--compact")
+        limit_value = req.get("limit")
+        if limit_value is not None and limit_value != DEFAULT_SEARCH_LIMIT:
+            unsupported.append("--limit")
+        offset_value = req.get("offset")
+        if offset_value not in (None, 0):
+            unsupported.append("--offset")
+        if unsupported:
+            raise WriteRefused(
+                f"material-search --navigation does not accept {' '.join(sorted(set(unsupported)))}; "
+                "it takes FILE12:PAGE handles and only optional --session",
+                site=f"{ctx.operation}.navigation-unsupported-option",
+                prefixed=True,
+                exit_code=2,
+            )
         from learning_os.store.materials import pdf_links
 
         try:
             handles = pdf_links.parse_navigation_handles(raw_query)
-            navigation_cards: list[dict[str, object]] = []
+            # cards=None means no authorized study inspection; an authorized
+            # study session inspects stored cards (possibly zero) and labels
+            # its scope "session" truthfully.
+            navigation_cards: list[dict[str, object]] | None = None
             if session is not None:
                 try:
                     nav_store = ReadingStore(root)
                     with nav_store.locked(create=False) as exists:
-                        if exists:
-                            navigation_cards = list(nav_store.all_cards())
+                        navigation_cards = list(nav_store.all_cards()) if exists else []
                 except ReadingStoreError:
-                    navigation_cards = []
+                    navigation_cards = None
             nav_payload = pdf_links.navigation_payload(
                 root, handles, navigation, cards=navigation_cards,
             )
