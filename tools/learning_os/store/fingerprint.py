@@ -25,7 +25,7 @@ import hashlib
 import os
 import re
 import weakref
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -127,16 +127,17 @@ def _check_definition(definition: int) -> None:
         raise ValueError(f"unknown fingerprint definition: {definition!r}")
 
 
-def _root_entries(base: Path) -> list[Path]:
+def _root_entries(base: Path, visit: Callable[[Path], object] | None = None) -> list[Path]:
     """Sorted files and top-level symlinks under ``base`` without following dir symlinks."""
     if base.is_file() or base.is_symlink():
         return [base]
-    files, symlinks = iter_files_and_top_symlinks(base)
+    files, symlinks = iter_files_and_top_symlinks(base, visit_directory=visit)
     return sorted([*files, *symlinks])
 
 
 def _canonical_files(
     root: Path, rel_roots: Iterable[str], definition: int,
+    visit: Callable[[Path], object] | None = None,
 ) -> Iterator[tuple[str, str, Path]]:
     """``(canonical root, path below the repository, file)``, in digest order.
 
@@ -148,12 +149,16 @@ def _canonical_files(
     below = len(os.fspath(root / "x")) - 1
     for rel_root in rel_roots:
         base = root / rel_root
+        if visit is not None:
+            visit(base)
         if not base.exists():
             continue
-        for path in _root_entries(base):
+        for path in _root_entries(base, visit):
             relative = os.fspath(path)[below:]
             if relative.startswith(".") or "/." in relative or relative in excluded:
                 continue
+            if visit is not None:
+                visit(path)
             yield rel_root, relative, path
 
 
@@ -177,12 +182,13 @@ def _content(root: Path, path: Path) -> bytes:
 
 def _fingerprint_roots(
     root: Path, rel_roots, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
+    visit: Callable[[Path], object] | None = None,
 ) -> str:
     """The canonical walk over an explicit root list. One walk, two lists:
     the write guard keeps ``CANONICAL_ROOTS``; the data-roots digest keeps
     ``DATA_ROOTS``. Same bytes per root either way."""
     digest = hashlib.sha256()
-    for _, relative, path in _canonical_files(root, rel_roots, definition):
+    for _, relative, path in _canonical_files(root, rel_roots, definition, visit):
         digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), _content(root, path)))
     return digest.hexdigest()
 
@@ -281,6 +287,7 @@ def changed_canonical_paths(
 
 def canonical_fingerprint(
     root: Path, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
+    visit: Callable[[Path], object] | None = None,
 ) -> str:
     """Return a stable digest of the authored canonical inputs under ``root``.
 
@@ -290,7 +297,7 @@ def canonical_fingerprint(
     definition 2 on; definition 1 reproduces the pre-exclusion digest for
     the operations resolver's transition comparison.
     """
-    return _fingerprint_roots(root, CANONICAL_ROOTS, definition=definition)
+    return _fingerprint_roots(root, CANONICAL_ROOTS, definition=definition, visit=visit)
 
 
 def data_roots_fingerprint(

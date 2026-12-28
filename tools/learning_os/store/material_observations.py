@@ -70,7 +70,7 @@ class FileObservation:
 
 class LiveMaterialObservations:
     def __init__(self, root: Path, cache: dict | None = None):
-        self._root = root
+        self._root = root.resolve()
         # The old argument remains accepted for existing callers and test fakes.
         # Index matches and byte digests never share that untyped mapping.
         self._paths: dict[tuple[Path, str], FileObservation | None] = {}
@@ -92,6 +92,24 @@ class LiveMaterialObservations:
 
     def is_file(self, path: Path) -> bool:
         return path.is_file()
+
+    def observe_retrieval_input(self, path: Path) -> None:
+        relative = path.relative_to(self._root).as_posix()
+        if relative in {"knowledge", "curriculum"} or relative.startswith((
+            "knowledge/concepts", "knowledge/notes", "knowledge/summaries",
+            "knowledge/concept-relations", "curriculum/modules", "sources",
+            "system/schema", "system/contracts",
+        )):
+            if path not in self._authored:
+                proof = self._instance(path)
+                self._authored[path] = proof
+                if proof is not None and stat.S_ISLNK(proof.mode):
+                    try:
+                        resolved = path.resolve(strict=True)
+                        resolved.relative_to(self._root)
+                    except (OSError, ValueError):
+                        return
+                    self._authored.setdefault(resolved, self._instance(resolved))
 
     def read_bytes(self, path: Path) -> bytes:
         before = self._instance(path)

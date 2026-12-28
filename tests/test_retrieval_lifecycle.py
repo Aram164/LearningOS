@@ -17,6 +17,7 @@ import build_material_search_index as builder  # noqa: E402
 import material_text  # noqa: E402
 import materials_manifest  # noqa: E402
 import pytest
+import yaml
 from conftest import build_mini_repo  # noqa: E402
 from scenario_fixtures import FIXED_DAY, rich_world
 
@@ -1092,3 +1093,46 @@ def test_dossier_identity_is_distinct_from_owning_unit(world):
     assert not build_canonical_records(repo, {}, source="source-demo-book", scoped=True)
     file.write_bytes(b"changed material")
     assert not build_canonical_records(repo, docs)
+
+
+def test_warm_batch_uses_one_ranking_load_and_only_dossier_owners(world, monkeypatch):
+    from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
+
+    from learning_os.derive.material_synthesis import synthesis_destination
+    from learning_os.store import loading
+    from learning_os.store.loading import curriculum
+
+    _sliced_unit(world, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    dossier = _valid_dossier(world, "route-demo-book", "lecture-01.pdf")
+    synthesis_destination(world, "unit-demo-l01").write_text(yaml.safe_dump(dossier), encoding="utf-8")
+    _refresh_world(world)
+    request = dict(query="expected value", mode="lexical", hypotheses=["weighted average"])
+    _search(world, **request)
+    assert lookup_prepared_search_context(world).context is not None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(loading, "load_retrieval_records", lambda root, **kwargs: loading.load_repo(root))
+        full = _search(world, **request)
+
+    curriculum_reads = []
+    real_yaml = curriculum._load_yaml
+
+    def trace(file, *args):
+        curriculum_reads.append(file)
+        return real_yaml(file, *args)
+
+    loads = []
+    real_rank_load = loading.load_retrieval_records
+
+    def trace_rank_load(*args, **kwargs):
+        loads.append(kwargs.get("owner_inventory"))
+        return real_rank_load(*args, **kwargs)
+
+    monkeypatch.setattr(curriculum, "_load_yaml", trace)
+    monkeypatch.setattr(loading, "load_retrieval_records", trace_rank_load)
+    projected = _search(world, **request)
+    assert projected == full
+    assert len(loads) == 1 and loads[0] is not None
+    assert {path.name for path in curriculum_reads} == {"module.yaml", "source-map.yaml", "unit.yaml",
+                                                       "material-synthesis.yaml"}
+    assert [path.parent.name for path in curriculum_reads if path.name == "unit.yaml"] == ["unit-demo-l01"]

@@ -343,6 +343,7 @@ def compute_fingerprint(
     profile: str = "default",
     store_root: Path | None = None,
     include_reading: bool = True,
+    observed_repo_snapshot: str | None = None,
 ) -> RetrievalFingerprint:
     """Compute every authoritative invalidation input from live bytes/facts."""
     root = Path(core_root).resolve()
@@ -353,7 +354,7 @@ def compute_fingerprint(
     return RetrievalFingerprint(
         schema_version=RETRIEVAL_STATE_SCHEMA_VERSION,
         representation_version=RECORD_REPRESENTATION_VERSION,
-        repo_snapshot=repo_fingerprint(root),
+        repo_snapshot=observed_repo_snapshot if observed_repo_snapshot is not None else repo_fingerprint(root),
         reading_store=reading_store_fingerprint(reading_root) if include_reading else "",
         concepts=concepts_fingerprint(root),
         sources=sources_fingerprint(root),
@@ -1134,11 +1135,14 @@ def lookup_prepared_search_context(
     *,
     profile: str = "default",
     reader: IndexReader | None = None,
+    observed_repo_snapshot: str | None = None,
 ) -> PreparedSearchLookup:
     """Load validated prepared search facts or report a fail-closed cache miss."""
     root = Path(core_root).resolve()
     try:
-        fingerprint = compute_fingerprint(root, profile=profile, include_reading=False)
+        fingerprint = compute_fingerprint(
+            root, profile=profile, include_reading=False, observed_repo_snapshot=observed_repo_snapshot,
+        )
     except Exception:
         fingerprint = None
     snapshot_hex = fingerprint.repo_snapshot if fingerprint is not None else ""

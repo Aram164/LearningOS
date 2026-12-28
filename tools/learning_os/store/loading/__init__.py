@@ -36,6 +36,7 @@ from pathlib import Path
 
 from learning_os.domain.snapshot import Repo
 from learning_os.store.loading.curriculum import (
+    load_dossier_owners,
     load_modules,
     load_programs,
     load_quarantine_boundary,
@@ -81,14 +82,23 @@ def count_repo_loads() -> Iterator[list[int]]:
         _REPO_LOADS.reset(token)
 
 
-def load_retrieval_records(root: Path) -> Repo:
-    """Load only T1 inputs when search scope and bindings are already prepared."""
+def load_retrieval_records(
+    root: Path, *, owner_inventory: tuple[tuple[str, ...], tuple[str, ...]] | None = None,
+) -> Repo:
+    """Supply T1's complete ranking inputs within an explicit owner demand.
+
+    The validated inventory permits loading only units that have dossiers.
+    Without it, or if any owner is ambiguous, load the complete authority.
+    This result is private to record ranking; use load_repo for other domains.
+    """
+    if owner_inventory is None:
+        return load_repo(root)
     repo = Repo(root=root)
     load_concepts(repo, root)
     load_sources(repo, root)
-    load_programs(repo, root)
-    load_modules(repo, root)
     load_notes(repo, root)
+    if not load_dossier_owners(repo, *owner_inventory):
+        return load_repo(root)
     return repo
 
 

@@ -136,25 +136,22 @@ def _load_material_synthesis(repo: Repo, unit_file: Path, unit_id: str) -> None:
         repo.unit_material_synthesis_origins[synthesis_id] = synthesis_file
 
 
-def _load_units(repo: Repo, module_file: Path, module_id: str) -> None:
-    units_dir = module_file.parent / "units"
-    if not units_dir.is_dir():
+def _load_unit(repo: Repo, unit_file: Path, module_id: str, *, study_maps: bool) -> None:
+    try:
+        unit_data = _load_yaml(unit_file, repo.root)
+    except LoaderError as exc:
+        repo.parse_failures.append((unit_file, str(exc)))
         return
-    for unit_file in sorted(units_dir.glob("*/unit.yaml")):
-        try:
-            unit_data = _load_yaml(unit_file, repo.root)
-        except LoaderError as exc:
-            repo.parse_failures.append((unit_file, str(exc)))
-            continue
-        uid = _record_id(unit_data)
-        if uid is None:
-            repo.parse_failures.append(
-                (unit_file, f"{unit_file}: unit with missing or empty id — skipped"))
-            continue
-        unit = Unit(uid, unit_file, unit_data, module_id)
-        if _register(repo, repo.units, uid, unit, unit_file, "unit"):
+    uid = _record_id(unit_data)
+    if uid is None:
+        repo.parse_failures.append(
+            (unit_file, f"{unit_file}: unit with missing or empty id — skipped"))
+        return
+    unit = Unit(uid, unit_file, unit_data, module_id)
+    if _register(repo, repo.units, uid, unit, unit_file, "unit"):
+        if study_maps:
             _load_study_map(repo, unit_file, module_id, uid)
-            _load_material_synthesis(repo, unit_file, uid)
+        _load_material_synthesis(repo, unit_file, uid)
 
 
 def _load_module_source_map(repo: Repo, module_file: Path, module_id: str) -> None:
@@ -176,24 +173,56 @@ def _load_module_source_map(repo: Repo, module_file: Path, module_id: str) -> No
     repo.module_source_map_origins[module_id] = source_map_file
 
 
-def load_modules(repo: Repo, root: Path) -> None:
-    """Modules and everything a module owns: source map, units, study maps."""
-    partitioned_modules = sorted((root / "curriculum" / "modules").glob("*/module.yaml"))
-    for f in partitioned_modules:
-        try:
-            rec = _load_yaml(f, root)
-        except LoaderError as exc:
-            repo.parse_failures.append((f, str(exc)))
+def _load_module(repo: Repo, path: Path) -> str | None:
+    try:
+        rec = _load_yaml(path, repo.root)
+    except LoaderError as exc:
+        repo.parse_failures.append((path, str(exc)))
+        return None
+    mid = _record_id(rec)
+    if mid is None:
+        repo.parse_failures.append((path, f"{path}: partitioned module with missing or empty id — skipped"))
+        return None
+    if not _register(repo, repo.modules, mid, rec, path, "module"):
+        return None
+    repo.module_origins.setdefault(mid, path)
+    _load_module_source_map(repo, path, mid)
+    return mid
+
+
+def load_modules(repo: Repo, root: Path, *, study_maps: bool = True) -> None:
+    """Load modules, routes, units and dossiers. Study maps are a separate demand."""
+    for module_file in sorted((root / "curriculum" / "modules").glob("*/module.yaml")):
+        if (module_id := _load_module(repo, module_file)) is not None:
+            for unit_file in sorted((module_file.parent / "units").glob("*/unit.yaml")):
+                _load_unit(repo, unit_file, module_id, study_maps=study_maps)
+
+
+def load_dossier_owners(repo: Repo, module_ids: tuple[str, ...], unit_ids: tuple[str, ...]) -> bool:
+    """Hydrate approved dossier owners against an already proved curriculum inventory.
+
+    Compare the current file counts with the validated ID counts, then check
+    the owner and module IDs from each parsed file. The caller falls back to
+    the complete loader if a candidate cannot be resolved.
+    """
+    module_files = sorted((repo.root / "curriculum" / "modules").glob("*/module.yaml"))
+    units_by_file = {
+        module: sorted((module.parent / "units").glob("*/unit.yaml")) for module in module_files
+    }
+    if len(module_files) != len(module_ids) or sum(map(len, units_by_file.values())) != len(unit_ids):
+        return False
+
+    for module_file, units in units_by_file.items():
+        owners = [file for file in units if file.with_name("material-synthesis.yaml").is_file()]
+        if not owners:
             continue
-        mid = _record_id(rec)
-        if mid is None:
-            repo.parse_failures.append(
-                (f, f"{f}: partitioned module with missing or empty id — skipped"))
-            continue
-        if _register(repo, repo.modules, mid, rec, f, "module"):
-            repo.module_origins.setdefault(mid, f)
-            _load_module_source_map(repo, f, mid)
-            _load_units(repo, f, mid)
+        module_id = _load_module(repo, module_file)
+        if module_id is None or module_id not in module_ids:
+            return False
+        for file in owners:
+            _load_unit(repo, file, module_id, study_maps=False)
+    return (set(repo.units) <= set(unit_ids) and len(repo.units) == len(repo.unit_material_syntheses)
+            and not (repo.parse_failures or repo.duplicate_ids))
 
 
 def load_resume_pointer(repo: Repo, root: Path) -> None:

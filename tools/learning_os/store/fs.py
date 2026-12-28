@@ -344,6 +344,7 @@ def iter_files_and_top_symlinks(
     base: Path,
     *,
     allow_root_symlink: bool = False,
+    visit_directory: Callable[[Path], object] | None = None,
 ) -> tuple[list[Path], list[Path]]:
     """Walk ``base`` without following directory symlinks.
 
@@ -359,6 +360,8 @@ def iter_files_and_top_symlinks(
     stack: list[str] = [os.fspath(base)]
     while stack:
         dirpath = stack.pop()
+        if visit_directory is not None:
+            visit_directory(Path(dirpath))
         try:
             with os.scandir(dirpath) as it:
                 for entry in it:
