@@ -86,7 +86,13 @@ def filled(
             entry["web"] = web_text
         else:
             entry["web"] = WEB_ON_TEXT if web else WEB_OFF_TEXT
-    values = entry | {"looked_up": _LOOKED_UP_STEP_1}
+    values = entry | {
+        "looked_up": _LOOKED_UP_STEP_1,
+        "passage_lookup": (
+            "set `pages_only: true` on the material-search read"
+            if who == "gemini" else 'use `material-search "words" --pages-only`'
+        ),
+    }
     keep = _KEEPING_STEP_1.replace("{form}", values["form"])
     text = _START_TEMPLATE_PATH.read_text(encoding="utf-8").strip().replace("{keeping}", keep)
     for key, val in values.items():

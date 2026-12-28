@@ -5255,6 +5255,19 @@
     "type": "int"
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "pages_only",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--pages-only"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -12022,7 +12035,7 @@
   "material.card.read.schema.json": "1113ec6399ea5d1f93413909f97b71658fe40421f592b8ce1837f732cd664cec",
   "material.card.settle.schema.json": "9bdfdd384d847a807dcb05aa338cd58fcaf72fec06519e571891ceca57e400b1",
   "material.cards.read.schema.json": "17b025c23f0f6a99667df54f6668640f4ab30d3ef91fbcb835b55b7d04100d88",
-  "material.search.schema.json": "bbd452dac34ec482a0f60c29617521c0fdcb0ba50dfe9636bf69a0bc24e04510",
+  "material.search.schema.json": "b421b7f3454f28ab29cc3e1002c0a4297c2da486795d1e50ca5453121b930af6",
   "material.span.schema.json": "3718606f0697405f7aec11a51acbfbd3b7714d41eeb0ad0c670739325f1f1c72",
   "material.study-span.schema.json": "4de3d9a429b76fd023a88d301dac6f42096cb49f892e93cb2daf3c4dff3589d4",
   "materials.manifest.sync.schema.json": "59921e2c85fe247291c565dc20727e28fbaf24d266dbc84ab5134df4b724d141",
