@@ -156,6 +156,27 @@
         "envelope_owned": false
       }
     },
+    "alternatives": {
+      "type": "boolean",
+      "description": "opt-in bounded complementary leads (max 2) suppressed by top-1 margin only when backed by machine-checkable structured linkage; never loosens primary abstention",
+      "x-los-cli": {
+        "flags": [
+          "--alternatives"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,

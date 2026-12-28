@@ -686,6 +686,14 @@
     "associative": {
       "description": "Opt-in lazy associative graph expansion (I-6); strictly prose-free pointers and edge-family diagnostics.",
       "type": "object"
+    },
+    "complementary_leads": {
+      "description": "Opt-in bounded structured-evidence complementary leads (I-5, max 2); strictly prose-free.",
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object"
+      }
     }
   }
 }

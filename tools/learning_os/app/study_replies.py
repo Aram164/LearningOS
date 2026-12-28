@@ -610,6 +610,20 @@ def material_search_text(view: dict[str, object]) -> str:
                 )
         elif isinstance(assoc.get("notice"), str) and assoc.get("notice"):
             lines.append(str(assoc["notice"]))
+    comp = view.get("complementary_leads")
+    if isinstance(comp, list) and comp:
+        lines.append("Complementary leads (structured-evidence opt-in, max 2):")
+        for item in _mapping_list(comp):
+            h_part = f" · {item.get('handle')}" if item.get("handle") else ""
+            basis = item.get("basis")
+            rel_txt = (
+                f" · basis={basis.get('relation')} via {basis.get('via_lead_id')}"
+                if isinstance(basis, Mapping)
+                else ""
+            )
+            lines.append(
+                f"  [{item.get('label')}] {item.get('origin')} {item.get('id')}{h_part}{rel_txt}"
+            )
     rows = _mapping_list(view.get("rows"))
     if not rows:
         lines.append("No page found.")

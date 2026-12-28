@@ -3485,6 +3485,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
 
         documents = view.pop("_documents", {})
         want_associate = bool(req.get("associate"))
+        want_alternatives = bool(req.get("alternatives"))
         if not offset and isinstance(documents, dict):
             lead_query = " ".join(filter(None, (clean_query, clean_also)))
             try:
@@ -3492,18 +3493,33 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                     ranked_text = rank_records(
                         repo, documents, lead_query,
                         study=session is not None,
-                        capture_pool=want_associate,
+                        capture_pool=bool(want_associate or want_alternatives),
                         unit=unit_filter, source=source_filter,
                         scoped=bool(unit_filter or module_filter or source_filter or material_filter),
                         hybrid=req.get("mode") != "lexical",
                         limit=limit,
                     )
                 view["leads"] = format_leads(documents, ranked_text)
+                shared_identities = None
+                if want_associate or want_alternatives:
+                    from learning_os.store.materials.registry import build_material_identity_index
+
+                    if ranked_text.leads:
+                        shared_identities = build_material_identity_index(repo, documents)
                 if want_associate:
                     from learning_os.derive.search.associative import expand_associative_leads
 
-                    assoc_res = expand_associative_leads(repo, documents, ranked_text)
+                    assoc_res = expand_associative_leads(
+                        repo, documents, ranked_text, identities=shared_identities,
+                    )
                     view["associative"] = assoc_res.to_dict()
+                if want_alternatives:
+                    from learning_os.derive.search.complementary import select_complementary_leads
+
+                    comp_leads = select_complementary_leads(
+                        repo, documents, ranked_text, identities=shared_identities,
+                    )
+                    view["complementary_leads"] = [lead.to_dict() for lead in comp_leads]
             except (OSError, ReadingStoreError):
                 view["leads"] = ["Private cards unavailable."] if session is not None else []
         snapshot_val = _snapshot(root)
@@ -3547,12 +3563,13 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         payload = search_res.to_dict()
         payload["snapshot_id"] = snapshot_val
     want_associate = bool(req.get("associate"))
+    want_alternatives = bool(req.get("alternatives"))
     if not offset and batch.documents and payload.get("status") == "ok":
         from learning_os.derive.search.signposts import structured_leads
         from learning_os.derive.search.t1_ranking import rank_records
 
         if repo is None:
-            if want_associate:
+            if want_associate or want_alternatives:
                 with timed_phase("repo/reading_store_load"):
                     repo = ctx.repo()
             else:
@@ -3563,7 +3580,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         with timed_phase("ranking/primary_retrieval"):
             ranked = rank_records(
                 repo, batch.documents, clean_query, study=session is not None,
-                capture_pool=want_associate,
+                capture_pool=bool(want_associate or want_alternatives),
                 unit=unit_filter, source=source_filter,
                 scoped=bool(unit_filter or module_filter or source_filter or material_filter),
                 hybrid=req.get("mode") != "lexical",
@@ -3571,12 +3588,24 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
             )
         payload["leads"] = structured_leads(ranked)
         payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
+        shared_identities = None
+        if (want_associate or want_alternatives) and ranked.leads:
+            from learning_os.store.materials.registry import build_material_identity_index
+
+            shared_identities = build_material_identity_index(repo, batch.documents)
         if want_associate:
             from learning_os.derive.search.associative import expand_associative_leads
 
             payload["associative"] = expand_associative_leads(
-                repo, batch.documents, ranked,
+                repo, batch.documents, ranked, identities=shared_identities,
             ).to_dict()
+        if want_alternatives:
+            from learning_os.derive.search.complementary import select_complementary_leads
+
+            comp_leads = select_complementary_leads(
+                repo, batch.documents, ranked, identities=shared_identities,
+            )
+            payload["complementary_leads"] = [lead.to_dict() for lead in comp_leads]
     if session is not None:
         known_concepts = (
             set(prepared_context.concepts)
