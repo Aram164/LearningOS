@@ -279,6 +279,7 @@ def resolve_material_target(
     *,
     resolution_root: Path,
     boundary_root: Path,
+    observe_link: Callable[[Path], object] | None = None,
 ) -> Path:
     """Resolve one ``material://`` URI to the exact file it names.
 
@@ -296,8 +297,13 @@ def resolve_material_target(
     if parsed is None:
         raise PathBoundaryError(f"not a safe material URI: {ref!r}")
     resolved = resolve_symlinks_inside(
-        Path(boundary_root), Path(resolution_root) / parsed.path, strict=False
+        Path(boundary_root), Path(resolution_root) / parsed.path, strict=False,
+        observe_link=observe_link,
     )
+    if observe_link is not None:
+        # Capture negative as well as positive resolution before existence
+        # is consulted; the caller renews this observation at delivery.
+        observe_link(resolved)
     if not resolved.exists():
         raise FileNotFoundError(
             f"no material at the exact path named by {ref}: {resolved}"

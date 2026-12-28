@@ -2885,3 +2885,82 @@ def test_private_text_discovery_without_pdf_word_and_with_scope(world):
     assert "private card" in view["leads"][0]
     (world.parent / "materials" / filename).write_bytes(b"replaced")
     assert not lookup(session=session).get("leads")
+
+
+@needs_pdftotext
+def test_cache_eviction_preserves_lexical_hygiene_and_text_paging(world: Path) -> None:
+    from learning_os.derive.search.two_languages import search_text_view
+
+    pdf = _lab_pdf(world, "material-lab/cache-eviction.pdf", [
+        "Index Zephyrneedle Zephyrneedle Zephyrneedle Zephyrneedle",
+        "Zephyrneedle denotes a particular mathematical relation.",
+    ])
+    _publish(world)
+    sha, _ = _cached_pdf(world, pdf)
+    _write_page_outline(world, pdf)
+    raw = execute_search(world, "Zephyrneedle", mode="lexical", limit=2)
+    assert [hit["page"] for hit in raw.hits] == [1, 2]
+
+    first = execute_search(world, "Zephyrneedle", mode="lexical", hygiene=True, limit=1)
+    assert first.hits[0]["page"] == 2 and first.has_more
+    view, digest = search_text_view(world, load_repo(world), query="Zephyrneedle",
+                                    mode="lexical", limit=1)
+    assert view["rows"][0]["page"] == 2
+    (world / "generated" / ".text-cache" / sha / "pp-0001.txt").unlink()
+
+    second = execute_search(
+        world, "Zephyrneedle", mode="lexical", hygiene=True, limit=1, offset=1,
+        expected_observations_arg=first.observations_sha256,
+    )
+    assert second.hits[0]["page"] == 1
+    assert second.observations_sha256 == first.observations_sha256
+    next_view, next_digest = search_text_view(
+        world, load_repo(world), query="Zephyrneedle", mode="lexical", limit=1,
+        offset=1, expected_observations=digest,
+    )
+    assert next_view["rows"][0]["page"] == 1 and next_digest == digest
+
+
+@needs_pdftotext
+def test_lexical_guard_binds_final_hygiene_order(world: Path, monkeypatch) -> None:
+    from learning_os.derive.search import two_languages
+
+    pdf = _lab_pdf(world, "material-lab/ordered.pdf", [
+        "Zebraordering first distinct evidence", "Zebraordering second independent evidence",
+    ])
+    _publish(world)
+    _write_page_outline(world, pdf)
+    first = execute_search(world, "Zebraordering", hygiene=True, limit=1)
+    view, digest = two_languages.search_text_view(
+        world, load_repo(world), query="Zebraordering", limit=1,
+    )
+    assert first.has_more and len(view["rows"]) == 1
+    original = search_index.apply_hygiene
+
+    def reversed_order(*args, **kwargs):
+        return list(reversed(original(*args, **kwargs)))
+
+    monkeypatch.setattr(search_index, "apply_hygiene", reversed_order)
+    with pytest.raises(StaleSnapshot):
+        execute_search(world, "Zebraordering", hygiene=True, limit=1, offset=1,
+                       expected_observations_arg=first.observations_sha256)
+    monkeypatch.setattr(search_index, "apply_hygiene", original)
+    monkeypatch.setattr(two_languages, "apply_hygiene", reversed_order)
+    with pytest.raises(StaleSnapshot):
+        two_languages.search_text_view(
+            world, load_repo(world), query="Zebraordering", limit=1,
+            offset=1, expected_observations=digest,
+        )
+
+
+@pytest.mark.parametrize("lookup", [False, True])
+def test_text_missing_index_is_unavailable_not_empty(world: Path, lookup: bool) -> None:
+    shutil.rmtree(get_search_base_dir(world), ignore_errors=True)
+    flags = ["--pages-only"] if lookup else []
+    result = run_los(world, "material-search", "Expected", "--text", *flags)
+    assert result.returncode == 0, result.stderr
+    assert "Search unavailable" in result.stdout
+    assert "No page found" not in result.stdout and "Searched None" not in result.stdout
+    assert "Next:" not in result.stdout
+    if lookup:
+        assert "Knowledge and reading memory were not searched." in result.stdout

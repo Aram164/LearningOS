@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from contextlib import closing, nullcontext
@@ -153,6 +154,8 @@ def merged(
     """
     queries = list(dict.fromkeys(search_words(q) for q in (words, also) if q))
     batch = shared_batch or SearchBatch()
+    batch.collect_page_texts = True
+    unavailable: list[dict[str, object]] = []
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
     digests: list[str] = []
@@ -173,6 +176,8 @@ def merged(
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
+        if as_dict.get("status") != "ok":
+            unavailable.append(as_dict)
         hits = [hit for hit in result.hits if isinstance(hit, dict)]
         if mat is None:
             main_completeness.append(as_dict.get("completeness"))
@@ -230,6 +235,8 @@ def merged(
     with (closing(batch) if shared_batch is None else nullcontext()):
         answers = [run(q) for q in queries]
         info = answers[0][0]
+        if unavailable:
+            return [], 0, unavailable[0], ""
         completeness_objs = [
             c for c in main_completeness if isinstance(c, Mapping)
         ]
@@ -261,19 +268,27 @@ def merged(
                 ],
                 OWN,
             )
+    if unavailable:
+        return [], 0, unavailable[0], ""
     rest = take([ranking for _, ranking in answers], DEEP * len(queries))
     # Shared upstream hygiene (II-2A) runs before pagination/truncation so a
     # bounded window never underfills after suppressing index/TOC pages.
     hygienic = cast("list[dict[str, object]]", list(apply_hygiene(
         repo_root, " ".join(filter(None, (words, also))), rest,
         limit=len(rest), cap=2,
+        page_body=lambda sha, page: batch.page_texts.get((sha, page)),
     )))
     rows = (
         own
         + [h for h in hygienic if not is_list(h)]
         + [h for h in hygienic if is_list(h)]
     )
-    digest = hashlib.sha256("\n".join(digests).encode("utf-8")).hexdigest()
+    # Lane guards alone do not describe the merged, deduplicated and
+    # hygiene-ordered window. Bind its actual full-digest page identities.
+    digest = hashlib.sha256(json.dumps(
+        [digests, len(own), [(row["sha256"], row["page"]) for row in rows]],
+        separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
     return rows, len(own), info, digest
 
 
@@ -310,6 +325,21 @@ def search_text_view(
         mode=mode,
         shared_batch=shared_batch, pages_only=pages_only,
     )
+    if info.get("status") != "ok":
+        if expected_observations is not None or offset:
+            raise ObservationsChanged("The page generation is unavailable. Restart this search.")
+        return {
+            "status": "unavailable",
+            "reason": info.get("reason"),
+            "message": info.get("message"),
+            "query": query,
+            "also": also,
+            "rows": [],
+            "completeness": build_completeness(
+                status="unavailable", offset=offset, limit=limit,
+                returned=0, has_more=False,
+            ),
+        }, ""
     if pages_only:
         digest = hashlib.sha256(f"material.search/pages-only/text/v1\n{digest}".encode()).hexdigest()
     digest16 = digest[:16]

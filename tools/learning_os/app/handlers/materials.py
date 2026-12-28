@@ -3607,7 +3607,8 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             documents = view.pop("_documents", {})
             library = view.pop("_library", {})
             paths = view.pop("_scope_paths", None)
-            if not pages_only and not offset and isinstance(documents, dict):
+            if (not pages_only and not offset and view.get("status") != "unavailable"
+                    and isinstance(documents, dict)):
                 lead_query = " ".join(filter(None, (clean_query, clean_also)))
                 try:
                     ranked_text = rank_answer(lead_query, documents, library, paths)
@@ -3696,6 +3697,10 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             keys: set[tuple[str, int]] = set()
             try:
                 answer = one(query, keys)
+            except ObservationsChanged:
+                # A shared observation conflict invalidates the batch, not
+                # merely this item. Let the invocation retry or refuse it.
+                raise
             except (OSError, ReadingStoreError, WriteRefused) as exc:
                 error = {"code": getattr(exc, "site", None) or "search-unavailable"}
                 items.append({"id": number, "error": error})

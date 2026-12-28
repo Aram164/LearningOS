@@ -2090,9 +2090,11 @@ def _resolve_source_scope(
             source_id, None, unavailable_reason="no-local-material"
         )
     boundary = repo.learningos_root / "materials"
+    live.observations.observe_directory(boundary / ".flat")
     try:
         target = resolve_material_target(
-            material, resolution_root=repo.materials_root, boundary_root=boundary
+            material, resolution_root=repo.materials_root, boundary_root=boundary,
+            observe_link=live.observations.observe_directory,
         )
     except FileNotFoundError:
         # Well-formed, inside the boundary, and simply not there.
@@ -2645,6 +2647,7 @@ def _query_hits(
     ranked: dict[tuple[str, int], list[int]] | None = None,
     hygiene: bool = False,
     hygiene_query: str = "",
+    page_texts: dict[tuple[str, int], str] | None = None,
 ) -> tuple[
     bool, bool, list[dict[str, object]], str, list[tuple[float, bool]], int | None
 ]:
@@ -2712,6 +2715,19 @@ def _query_hits(
                 scan_truncated = scan_truncated or len(candidates) > SCAN_PAGE_CAP
                 candidates = candidates[:SCAN_PAGE_CAP]
 
+        candidates_by_key = {candidate.key: candidate for candidate in candidates}
+
+        def indexed_body(sha: str, page: int) -> str | None:
+            # FTS contains the indexed page bytes. A disposable text-cache file
+            # must not change the classification of an indexed lexical hit.
+            candidate = candidates_by_key.get((sha, page))
+            if candidate is None or candidate.rowid is None:
+                return None
+            row = cur.execute(
+                "SELECT body FROM material_fts WHERE rowid = ?", (candidate.rowid,),
+            ).fetchone()
+            return str(row[0]) if row is not None and row[0] is not None else None
+
         groups: dict[tuple[str, int], list[_PageCandidate]] = {}
         located: dict[tuple[str, int], tuple[int | None, str | None]] = {}
         for candidate in candidates:
@@ -2774,18 +2790,19 @@ def _query_hits(
                 metadata.append(row)
             reordered = apply_hygiene(
                 repo_root, hygiene_query or clean_query, metadata,
-                limit=None, cap=2,
+                limit=None, cap=2, page_body=indexed_body,
             )
             ordered_keys = [
                 meta_by_id[id(row)] for row in reordered if id(row) in meta_by_id
             ]
-        if dense:
-            grouping_digest = _observations_digest({
-                "groups": grouping_digest,
-                "ordered_members": [
-                    [member.key for member in groups[key]] for key in ordered_keys
-                ],
-            })
+        # The guard binds the actual sequence being paginated, including
+        # lexical-only hygiene, representative pages and member order.
+        grouping_digest = _observations_digest({
+            "groups": grouping_digest,
+            "ordered_members": [
+                [member.key for member in groups[key]] for key in ordered_keys
+            ],
+        })
         has_more = len(ordered_keys) > (offset + limit)
         hits: list[dict[str, object]] = []
         for rank_idx, group_key in enumerate(
@@ -2795,6 +2812,10 @@ def _query_hits(
             best = members[0]
             sha, page_no = best.key
             snippet_text = snippet(best, plain=page_guide is not None)
+            if page_texts is not None:
+                body = indexed_body(sha, page_no)
+                if body is not None:
+                    page_texts[(sha, page_no)] = body
             material_rel = live_paths[sha]
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
@@ -2996,6 +3017,8 @@ class SearchBatch:
     observations: LiveMaterialObservations | None = None
     outlines: dict[str, OutlineRecord] = field(default_factory=dict)
     alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
+    collect_page_texts: bool = False
+    page_texts: dict[tuple[str, int], str] = field(default_factory=dict)
 
     def close(self) -> None:
         if self.reader is not None:
@@ -3125,8 +3148,8 @@ def execute_search(
     except GenerationError as err:
         if batch is not None:
             batch.reader_error = err
-        if pages_only and expected_observations is not None:
-            raise ObservationsChanged("The page generation is unavailable. Restart this lookup.") from err
+        if expected_observations is not None:
+            raise ObservationsChanged("The page generation is unavailable. Restart this search.") from err
         return SearchResult(
             status="unavailable",
             reason=err.reason,
@@ -3281,8 +3304,11 @@ def execute_search(
                     ranked=batch.alternatives if batch is not None else None,
                     hygiene=hygiene,
                     hygiene_query=clean_query,
+                    page_texts=batch.page_texts if batch is not None and batch.collect_page_texts else None,
                 )
             except GenerationError as err:
+                if expected_observations is not None:
+                    raise ObservationsChanged("The page generation is unavailable. Restart this search.") from err
                 return SearchResult(
                     status="unavailable",
                     reason=err.reason,

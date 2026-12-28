@@ -14,7 +14,7 @@ import hashlib
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -453,6 +453,7 @@ def apply_hygiene(
     limit: int | None = None,
     cap: int | None = 2,
     text_cache_dir: Path | None = None,
+    page_body: Callable[[str, int], str | None] | None = None,
 ) -> list[Mapping[str, object]]:
     """Shared upstream hygiene with explicit eligibility tiers.
 
@@ -497,10 +498,12 @@ def apply_hygiene(
             memo_key = (digest, page)
             body = text_memo.get(memo_key)
             if body is None:
-                body = _hit_page_text(
-                    repo_root, digest, page, str(hit.get("snippet") or ""),
-                    text_cache_dir,
-                )
+                body = page_body(digest, page) if page_body is not None else None
+                if body is None:
+                    body = _hit_page_text(
+                        repo_root, digest, page, str(hit.get("snippet") or ""),
+                        text_cache_dir,
+                    )
                 if digest and page > 0:
                     text_memo[memo_key] = body
             flagged, _reason = is_index_or_catalog_page(material, body, title)

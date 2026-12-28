@@ -589,6 +589,12 @@ def material_search_text(view: dict[str, object]) -> str:
         return "\n".join(lines)
     also = view.get("also")
     said = f'"{view.get("query")}"' + (f' and "{also}"' if also else "")
+    if view.get("status") == "unavailable":
+        reason = view.get("message") or view.get("reason") or "Page index unavailable."
+        lines = [f"Search unavailable for {said}: {reason}"]
+        if view.get("pages_only") is True:
+            lines.append("Pages only. Knowledge and reading memory were not searched.")
+        return "\n".join(lines)
     own_count = _as_int(view.get("own_count"))
     lecture_id = view.get("lecture_id")
     own_flag = (
