@@ -617,3 +617,24 @@ def test_worker_cli_and_symlink_material_refusal(tmp_path: Path) -> None:
         with pytest.raises(pdf_links.NavigationError) as exc:
             pdf_links.navigate_handle(root, f"{sha[:12]}:1", "chapters")
         assert exc.value.reason == "source-stale"
+
+
+def test_large_annotation_stream_skips_unrelated_siblings_and_checks_xref():
+    from types import SimpleNamespace
+
+    from pypdf.generic import IndirectObject
+
+    class Stream(dict):
+        def get_data(self):
+            return self.header + link + b"[" + b"0 " * (1 << 20) + b"]"
+
+    link = b"<</Subtype /Link>> "
+    stream = Stream({"/Type": "/ObjStm", "/N": 2})
+    stream.header = f"12 0 13 {len(link)} ".encode()
+    stream["/First"] = len(stream.header)
+    reader = SimpleNamespace(xref_objStm={12: (3, 0)}, get_object=lambda n: stream if n == 3 else None)
+    ref = IndirectObject(12, 0, reader)
+    assert pdf_links._annotation_object(reader, ref)["/Subtype"] == "/Link"
+    reader.xref_objStm[12] = (3, 1)
+    with pytest.raises(ValueError, match="ambiguous"):
+        pdf_links._annotation_object(reader, ref)

@@ -26,6 +26,7 @@ import datetime as _dt
 import fcntl
 import gc
 import hashlib
+import io
 import json
 import os
 import re
@@ -176,6 +177,44 @@ def _alarm_handler(_signum: int, _frame: object) -> None:
     raise _PDFTimeout("per-PDF timeout")
 
 
+def _annotation_object(reader, ref):
+    """Read only the requested member of an unusually large object stream.
+
+    pypdf eagerly parses every sibling, which can turn one link into millions
+    of numeric objects. Keep its normal parser and xref authority, but bound
+    the slice supplied to it. Refuse ambiguous offsets as incomplete evidence.
+    """
+    from pypdf.generic import IndirectObject, read_object
+
+    if not isinstance(ref, IndirectObject) or ref.generation != 0:
+        return ref.get_object()
+    location = reader.xref_objStm.get(ref.idnum)
+    if location is None:
+        return ref.get_object()
+    stream_id, index = location
+    stream = reader.get_object(stream_id)
+    if stream.get("/Type") != "/ObjStm":
+        raise ValueError("invalid annotation stream")
+    data = stream.get_data()
+    if len(data) <= 2 * 1024 * 1024:
+        return ref.get_object()
+    first, count = stream["/First"], stream["/N"]
+    if not 0 < first <= min(len(data), 256 * 1024) or not 0 <= index < count <= 16384:
+        raise ValueError("invalid annotation directory")
+    tokens = data[:first].split()
+    if len(tokens) != count * 2 or not all(token.isdigit() for token in tokens):
+        raise ValueError("invalid annotation offsets")
+    numbers = list(map(int, tokens[::2]))
+    offsets = [first + int(token) for token in tokens[1::2]] + [len(data)]
+    if (numbers[index] != ref.idnum or len(set(numbers)) != count
+            or any(a >= b for a, b in zip(offsets, offsets[1:], strict=False))):
+        raise ValueError("ambiguous annotation directory")
+    start, stop = offsets[index:index + 2]
+    if stop - start > 2 * 1024 * 1024:
+        raise ValueError("oversized annotation")
+    return read_object(io.BytesIO(data[start:stop].lstrip()), reader)
+
+
 def extract_pdf_links_and_anchors(
     pdf_path: Path,
     *,
@@ -254,7 +293,7 @@ def extract_pdf_links_and_anchors(
                 page_h = 792.0
             for ann_ref in ann_list[:MAX_ANNOTATIONS_PER_PAGE]:
                 try:
-                    link = ann_ref.get_object()
+                    link = _annotation_object(reader, ann_ref)
                     if link.get("/Subtype") != "/Link":
                         continue
                     dest = link.get("/Dest")
@@ -262,7 +301,7 @@ def extract_pdf_links_and_anchors(
                         action = link.get("/A")
                         if action is None:
                             continue
-                        action_obj = action.get_object()
+                        action_obj = _annotation_object(reader, action)
                         if action_obj.get("/S") != "/GoTo":
                             continue
                         dest = action_obj.get("/D")
