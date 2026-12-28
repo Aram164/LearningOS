@@ -21,6 +21,7 @@ Derive learner runtime, ability, route, semester and freshness context.
 - `tools/learning_os/derive/masters_catalog.py`
 - `tools/learning_os/derive/material_synthesis.py`
 - `tools/learning_os/derive/claim_epistemics.py`
+- `tools/learning_os/derive/claims_advisory.py`
 - `tools/learning_os/derive/ai_actions.py`
 
 ## Entry points
@@ -30,7 +31,7 @@ Derive learner runtime, ability, route, semester and freshness context.
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `ai-action-store`, `contracts`, `derived-store`, `domain`, `legacy-archive`, `loading`, `materials`, `projection`, `semantics`, `transactions`, `validation`.
+Depends on: `ai-action-store`, `contracts`, `derived-store`, `domain`, `legacy-archive`, `loading`, `materials`, `projection`, `search`, `semantics`, `transactions`, `validation`.
 
 Used by: `ai-delivery`, `cli-adapter`, `masters-planning`, `operation-handlers`, `operation-pipeline`, `plan-gate`, `projection`, `search`, `semantics`, `validation`.
 <!-- system-map:end -->
@@ -38,6 +39,7 @@ Used by: `ai-delivery`, `cli-adapter`, `masters-planning`, `operation-handlers`,
 ## Invariants
 
 - Derived proposals must never declare mastery or move recorded progress. Pinning: `tests/test_learning_plan_contract.py`.
+- Read-only claim advisories (`derive/claims_advisory.py`, `derive/retention.py::diversify_passages`, `store/materials/pdf_text.py::glyph_advisory`) keep semantic similarity separate from mathematical equivalence, emit prose-free status metadata for private claims (`material-card`/`material-cards --check-claims` in study mode; `claim-check --cards` for operators), preserve diversified note comparison, and keep `study.save` suspended. Pinning: `tests/test_claims_advisory.py`.
 
 ## Pinning tests
 

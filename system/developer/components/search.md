@@ -17,12 +17,16 @@ Build bounded searchable views over already-loaded knowledge; full-text PDF mate
 <!-- system-map:begin name=edges -->
 Depends on: `derived-store`, `domain`, `learner-derivations`, `materials`.
 
-Used by: `cli-adapter`, `operation-handlers`.
+Used by: `cli-adapter`, `learner-derivations`, `operation-handlers`.
 <!-- system-map:end -->
 
 ## Invariants
 
 - Search must preserve declared exclusions and stable record identity. Pinning: `tests/test_search_index.py`.
+- Four-layer material identity (`store/materials/registry.py::resolve_material_identity`) separates document bytes, registered source ownership, typed folder collections, and authoritative work/edition equivalence (`exact-file`, manifest replacement chain, or matching `doi`/`arxiv`/`pmcid`); folder collections and matching titles fail closed. Pinning: `tests/test_work_identity.py`.
+- Explicit `--explore memory` (`material-memory-explore-v1`) is study-session-only, strictly prose-free, distinguishes empty from inaccessible/corrupt stores (fail closed), and uses calibrated memory-mode thresholds without altering default T1 floors. Pinning: `tests/test_memory_explore.py`.
+- Lazy `--associate` (`derive/search/associative.py`) runs only after the seed confidence floor (`floor + 1.2`) over the shared single-pass `RankOutcome.pool` using destination-degree `inv_log1p` hub damping, post-mask normalization, bounded dangling-node PPR, and fresh `references.sqlite3` with graceful fallback. Pinning: `tests/test_associative_graph.py`.
+- Opt-in `--alternatives` (`derive/search/complementary.py`) selects at most two prose-free margin-suppressed candidates backed by machine-checkable structured linkage (never score-only extras and never rescuing abstention), shared across full, compact, and text views. Pinning: `tests/test_complementary_leads.py`.
 
 `material-search` (see [materials](materials.md)) searches the text of PDF
 materials only; video transcripts, notebooks and scanned pages are not

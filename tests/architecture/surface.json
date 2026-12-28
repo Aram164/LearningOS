@@ -2302,6 +2302,32 @@
   ],
   "claim-check": [
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "advisory_stance",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--advisory-stance"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "cards",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--cards"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -2326,6 +2352,19 @@
     ],
     "required": false,
     "type": "sha256_value"
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "editions",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--editions"
+    ],
+    "required": false,
+    "type": null
    },
    {
     "action": "help",
@@ -2363,6 +2402,19 @@
     "nargs": null,
     "option_strings": [
      "--note"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": null,
+    "default_repr": "None",
+    "dest": "session",
+    "metavar": "SESSION",
+    "nargs": null,
+    "option_strings": [
+     "--session"
     ],
     "required": false,
     "type": null
@@ -4637,6 +4689,19 @@
     "type": null
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "check_claims",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--check-claims"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "store",
     "choices": null,
     "default_repr": "None",
@@ -4876,6 +4941,19 @@
     "type": null
    },
    {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "check_claims",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--check-claims"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
     "action": "help",
     "choices": null,
     "default_repr": "'==SUPPRESS=='",
@@ -4974,6 +5052,32 @@
     "action": "store_true",
     "choices": null,
     "default_repr": "False",
+    "dest": "alternatives",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--alternatives"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
+    "dest": "associate",
+    "metavar": null,
+    "nargs": 0,
+    "option_strings": [
+     "--associate"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store_true",
+    "choices": null,
+    "default_repr": "False",
     "dest": "compact",
     "metavar": null,
     "nargs": 0,
@@ -4992,6 +5096,21 @@
     "nargs": null,
     "option_strings": [
      "--expected-observations"
+    ],
+    "required": false,
+    "type": null
+   },
+   {
+    "action": "store",
+    "choices": [
+     "memory"
+    ],
+    "default_repr": "None",
+    "dest": "explore",
+    "metavar": "TARGET",
+    "nargs": null,
+    "option_strings": [
+     "--explore"
     ],
     "required": false,
     "type": null
@@ -11855,7 +11974,7 @@
   "backup.verify.schema.json": "15e2ded47137de8145490c2999a68a7419d0f980942972685b848fde6d718a72",
   "capabilities.read.schema.json": "2f5954b260d02f93171aec8dbddfdb0521a352a0cea7519e06050048a0c78bde",
   "capture.create.schema.json": "4d9e18d7a336c8d50d25d2a531c6906fe4bb5ba3706bcc04473b2a000e0f41db",
-  "claim.check.schema.json": "e2902ce978ba249ac5c712e7dbdc04a5ccbb89a38ac0cf63ff68e268cbcf2c66",
+  "claim.check.schema.json": "f02defac9eaa55d315640ee59c034a1ae0b125bc4c1b810cd2c25bca5098166c",
   "claim.review.record.schema.json": "e93c6084b39333d44596eda06a7e9e072c1d93d3a705db5d0dc579cc2fc5de2c",
   "cli.capability.schema.json": "4880b312714e424cd0166679ed729b457a2f79b34eb5c61d066369aec9979e49",
   "cli.ui-capability.schema.json": "7fe3e751c3c2bcc6036338da4500db4cf844d313818ec6fbf42c20c9740ac2e5",
@@ -11887,10 +12006,10 @@
   "masters-planning.catalog.update.schema.json": "ba9aabed3b802b3d6f4bc99f5df9d08443f2bec3e5a4c59b613a6809e2991a13",
   "masters-planning.comparison.publish.schema.json": "f5829d2b7e99a965092bc41b6028e483a88aa108a002250321de4efbc78c6358",
   "masters-planning.dashboard.schema.json": "12d94e731b549690282ab6baec772a0409fb9badb7aabe7b167967d3f484c35f",
-  "material.card.read.schema.json": "c3ff581a463a5b640f18b52014d4f43656a03623f256c5bc25aaa1728486b4ef",
+  "material.card.read.schema.json": "a0b7fece5e0c47f5088e0e74fb52e69850102cd0ebfa60d7a5ba57568d455350",
   "material.card.settle.schema.json": "741e9d4b0d9934deab2336f027d974c45a99b421e1df2c660adf5ca7ed60fd6c",
-  "material.cards.read.schema.json": "50f3bed0f8574a2ca8abdfa9ce3c72f399f62ffec6b2b68755e61802df933fd9",
-  "material.search.schema.json": "7b1e54500fc7294eb5ddf23f626edee8054baab9da4b4e37c71467a7748a3101",
+  "material.cards.read.schema.json": "bc004b872e516d32b65c533e1f84f202958062d82d35e82684c29a317a8b9cfe",
+  "material.search.schema.json": "bac41b988a648403d56837792ed2c61dd07ab1b7a190cbc5b95652b17680434f",
   "material.span.schema.json": "7eb451609f0204c6888f3506561336e343a67b27d6a8c09d8d9779dedda83fc0",
   "material.study-span.schema.json": "d38d5e7ffe447d7a470ff824eea3ec590d0aad72bf665579d71a2e9ca5181254",
   "materials.manifest.sync.schema.json": "f5cba91ed7a56864e39e05579fd8f673a0d30814fda61d32248eb6a9e6fd4d80",
