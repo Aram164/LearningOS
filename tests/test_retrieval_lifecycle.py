@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import shutil
@@ -30,10 +31,10 @@ from learning_os.store.materials.retrieval_state import (
     RUNTIME_ARCHITECTURE,
     PreparedStateStore,
     build_completeness,
+    card_membership_fingerprint,
     lifecycle_timer,
     lookup_prepared_search_context,
     prepare_private_records,
-    reading_store_fingerprint,
 )
 from learning_os.store.materials.semantic_runtime import clear_embedding_cache
 
@@ -74,17 +75,19 @@ def world(tmp_path: Path, _template_world: Path) -> Path:
     return root
 
 
-def _search_req(query: str = "Chebyshev", limit: int = 5) -> dict[str, object]:
-    return {"query": query, "limit": limit, "json": True}
+def _search_req(
+    query: str = "Chebyshev", limit: int = 5, **extra: object,
+) -> dict[str, object]:
+    return {"query": query, "limit": limit, "json": True, **extra}
 
 
-def _search(root: Path) -> dict[str, object]:
+def _search(root: Path, **request: object) -> dict[str, object]:
     from learning_os.app.context import OpContext
     from learning_os.app.handlers.materials import material_search
 
     ctx = OpContext(root=root, operation="material.search", channel="operator",
                     invocation="query", gateway=None)
-    result = material_search(ctx, _search_req())
+    result = material_search(ctx, _search_req(**request))
     return dict(result.payload)
 
 
@@ -506,7 +509,7 @@ def test_prepared_reading_index_corrupt_payload_never_causes_false_absence(
     prepared_store = PreparedStateStore(world)
     fp = {
         "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-        "reading_store": reading_store_fingerprint(store.root),
+        "reading_store": card_membership_fingerprint(store.root),
     }
     empty_payload = {
         "schema": 1, "cards": [], "candidate_cards": [], "settlements": {},
@@ -643,6 +646,216 @@ def test_prepared_settlement_map_matches_canonical_setdefault(
     # setdefault keeps the first settled entry identically in both views.
     key = f"{first['settlement']['card']['card']}#{first['settlement']['card']['version']}"
     assert prepared[key] == "rd-ffffffffffffffff"
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_search_context_fingerprint_ignores_reading_store_churn(world: Path) -> None:
+    from learning_os.store.materials.retrieval_state import (
+        compute_fingerprint,
+        search_context_fingerprint,
+    )
+
+    _search(world)
+    before = search_context_fingerprint(world, profile="default")
+    assert before is not None
+    assert lookup_prepared_search_context(world).context is not None
+    full_before = compute_fingerprint(world)
+    # Session heartbeat and log churn in the private reading store never
+    # invalidates the public prepared search context.
+    sessions = store_root(world) / "sessions"
+    log = store_root(world) / "log"
+    sessions.mkdir(parents=True, exist_ok=True)
+    log.mkdir(parents=True, exist_ok=True)
+    (sessions / "bbbbbbbb-2222-4222-8222-222222222222.json").write_text(
+        '{"record":"session"}', encoding="utf-8")
+    (log / "bbbbbbbb-2222-4222-8222-222222222222.jsonl").write_text(
+        '{"record":"log"}\n', encoding="utf-8")
+    for path in (sessions / "bbbbbbbb-2222-4222-8222-222222222222.json",
+                 log / "bbbbbbbb-2222-4222-8222-222222222222.jsonl"):
+        os.chmod(path, 0o600)
+    after = search_context_fingerprint(world, profile="default")
+    assert after == before
+    assert lookup_prepared_search_context(world).context is not None
+    # The full private-store fingerprint still changes (other consumers keep it).
+    full_after = compute_fingerprint(world)
+    assert full_after.reading_store != full_before.reading_store
+    assert full_after.digest != full_before.digest
+    _search(world)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_prepared_card_read_survives_session_and_log_churn(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handles = _save_cards(world)
+    card_a = handles[0]
+    first = _card_read(world, card_a)
+    sessions = store_root(world) / "sessions"
+    log = store_root(world) / "log"
+    sessions.mkdir(parents=True, exist_ok=True)
+    log.mkdir(parents=True, exist_ok=True)
+    session_file = sessions / "bbbbbbbb-2222-4222-8222-222222222222.json"
+    log_file = log / "bbbbbbbb-2222-4222-8222-222222222222.jsonl"
+    session_file.write_text('{"record":"session"}', encoding="utf-8")
+    log_file.write_text('{"record":"log"}\n', encoding="utf-8")
+    os.chmod(session_file, 0o600)
+    os.chmod(log_file, 0o600)
+    monkeypatch.setattr(ReadingStore, "all_cards",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("all_cards")))
+    monkeypatch.setattr(ReadingStore, "card_version_stored",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("stored")))
+    monkeypatch.setattr(ReadingStore, "settlement_map",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("settlement_map")))
+    assert _card_read(world, card_a) == first
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_material_search_session_json_uses_prepared_context(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = "aaaaaaaa-1111-4111-8111-111111111111"
+    first = _search(world, session=session)
+    assert "study" in first
+    monkeypatch.setattr("learning_os.store.loading.load_repo",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
+    monkeypatch.setattr("learning_os.app.handlers.materials._snapshot",
+                        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("snapshot")))
+    warm = _search(world, session=session)
+    assert warm == first
+    monkeypatch.undo()
+    monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+    fresh = _search(world, session=session)
+    assert fresh == first
+    monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_material_search_actual_cli_path_collects_and_emits_lifecycle(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.store.diagnostics import tracer
+
+    captured: list[dict[str, object]] = []
+
+    def capture(name, *, stage=None, status="ok", span_id=None, attrs=None, context=None):
+        captured.append({"name": name, "stage": stage, "attrs": attrs or {}})
+
+    monkeypatch.setattr(tracer, "emit_event", capture)
+    _search(world)
+    events = [e for e in captured if e["name"] == "retrieval.lifecycle"]
+    assert events
+    attrs = events[-1]["attrs"]
+    assert isinstance(attrs, dict)
+    assert "phase:prepared_state_load" in attrs
+    assert "phase:ranking/primary_retrieval" in attrs
+    assert "phase:response_serialization" in attrs
+    assert "total_wall_ms" in attrs
+    assert "missing_phases" in attrs
+    # Only bounded phase names and numbers are emitted (no prose).
+    for key, value in attrs.items():
+        assert isinstance(key, str)
+        if key.startswith("phase:"):
+            assert isinstance(value, (int, float))
+
+
+def test_prepare_private_records_warm_call_does_not_rewrite_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "LearningOS" / "repository"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "system" / "schema",
+                    root / "system" / "schema")
+    (root / "knowledge" / "notes").mkdir(parents=True)
+    (root / "knowledge" / "concepts.yaml").write_text("concepts: []\n", encoding="utf-8")
+    (root / "sources").mkdir()
+    (root / "sources" / "sources.yaml").write_text("sources: []\n", encoding="utf-8")
+    (root / "knowledge" / "notes" / "note-demo.md").write_text(
+        "---\nid: note-demo\ntitle: Demo\n---\n\n# Demo\n\nA note body.\n",
+        encoding="utf-8")
+    (root.parent / "reading-memory").mkdir(mode=0o700)
+    _save_cards(root)
+    puts = {"count": 0}
+    original = PreparedStateStore.put_section
+
+    def counting(self, name, fingerprint, data):
+        puts["count"] += 1
+        return original(self, name, fingerprint, data)
+
+    monkeypatch.setattr(PreparedStateStore, "put_section", counting)
+    embedder = _counting_embedder()
+    prepare_private_records(root, embedder)
+    after_first = puts["count"]
+    prepare_private_records(root, embedder)
+    after_second = puts["count"]
+    prepare_private_records(root, embedder)
+    after_third = puts["count"]
+    assert after_first >= 1
+    assert after_third == after_second
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_t1_ranker_reuses_persistent_vectors_and_separates_public_private(
+    world: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import numpy as np
+
+    from learning_os.derive.search.t1_ranking import rank_records
+    from learning_os.store.loading import load_repo
+    from learning_os.store.materials import semantic_runtime
+    from learning_os.store.materials.reading_cards import Read
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(world)
+    docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    sha = next(iter(reader.docs))
+    material = reader.docs[sha].material
+    reader.close()
+    session = "aaaaaaaa-1111-4111-8111-111111111111"
+    store = ReadingStore(world)
+    with store.locked():
+        opened = store.admit(session, [Read(sha, material, 1, 1, "c" * 64)]).opened
+        store.save(session, str(opened[0]["entry"]), {
+            "paraphrase": "PRIVATE_MARKER_T1_CARD holds unique wording here.",
+            "kinds": ["statement"],
+            "pointers": [{"page": 1, "kind": "statement", "label": "marker"}],
+            "concepts": [],
+        })
+
+    class FakeEmbedder:
+        def __init__(self) -> None:
+            self.rows = 0
+            self.texts: list[str] = []
+
+        def embed(self, texts, *, max_len=None):
+            self.rows += len(texts)
+            self.texts.extend(texts)
+            out = []
+            for text in texts:
+                digest = hashlib.sha256(f"{max_len}:{text}".encode()).digest()
+                data = (digest * (384 // len(digest) + 1))[:384]
+                out.append(np.frombuffer(data, dtype=np.uint8).astype(np.float32) / 255.0)
+            return np.stack(out)
+
+    fake = FakeEmbedder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _d: fake)
+    semantic_runtime.clear_embedding_cache()
+    repo = load_repo(world)
+    first = rank_records(repo, docs, "Chebyshev", study=False, hybrid=True, limit=4)
+    assert fake.rows > 0
+    public_texts = list(fake.texts)
+    assert all("PRIVATE_MARKER_T1_CARD" not in text for text in public_texts)
+    rows_after_first = fake.rows
+    second = rank_records(repo, docs, "Chebyshev", study=False, hybrid=True, limit=4)
+    assert fake.rows == rows_after_first
+    assert [r.id for r in second.leads] == [r.id for r in first.leads]
+    # Authorized study traffic adds private card vectors through the private path.
+    semantic_runtime.clear_embedding_cache()
+    rank_records(repo, docs, "Chebyshev", study=True, hybrid=True, limit=4)
+    assert any("PRIVATE_MARKER_T1_CARD" in text for text in fake.texts)
+    derived = store_root(world) / "derived"
+    for derived_file in derived.rglob("*"):
+        if derived_file.is_file():
+            assert b"PRIVATE_MARKER_T1_CARD" not in derived_file.read_bytes()
+    semantic_runtime.clear_embedding_cache()
 
 
 def test_prepared_state_store_bounds_short_writes_and_partial_files(

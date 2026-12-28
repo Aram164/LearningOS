@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
-from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,10 +13,9 @@ from learning_os.derive.material_synthesis import material_synthesis_freshness
 from learning_os.derive.retention import STOPWORDS, comparable_notes
 from learning_os.domain.note_claims import claim_anchors, claim_digest
 from learning_os.domain.snapshot import Repo
-from learning_os.domain.topic_names import cut, names
+from learning_os.domain.topic_names import cut
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
 from learning_os.store.materials.record_sections import card_record, enhanced_card_sections
-from learning_os.store.materials.search_index import load_outline
 
 Documents = Mapping[str, tuple[str, int]]
 _NOISE = (STOPWORDS - {"not", "kein", "nicht", "nur", "ohne", "if", "only", "wenn"}) | {
@@ -273,79 +270,53 @@ def discover(repo: Repo, documents: Documents, query: str, *, study: bool = Fals
              unit: str | None = None, source: str | None = None, scoped: bool = False,
              hybrid: bool = False, limit: int = 3, cards_only: bool = False,
              hit_pages: tuple[str, ...] = ()) -> list[str]:
-    """Bounded, first-page-only orientation. All links are navigation hints."""
+    """Owned T1 unified ranking (BM25F/bigram + field-split dense S2).
+
+    Replaces the old tiny-pool lexical scorer and lexical-shortlist semantic
+    comparison.  The dense channel is used for hybrid requests and authorized
+    study traffic; private cards remain study-only and are read from the
+    owner-only store with the trusted partition.
+    """
+    _ = hit_pages
     if not documents:
         return []
-    wanted = terms(query)
-    leads = [] if cards_only else list(_canonical(repo, documents, wanted, unit, source, scoped))
-    notices = []
-    if study:
-        try:
-            leads.extend(card_leads(repo, documents))
-        except (OSError, ReadingStoreError):
-            notices.append("Private cards unavailable.")
-    leads = [lead for lead in leads if lead.active(documents)]
-    labels = {c: names(repo.concepts[c])[0] for lead in leads for c in lead.concepts}
-    tokens = [terms(lead.text + " " + " ".join(labels[c] for c in lead.concepts)) for lead in leads]
-    degrees = Counter(term for words in tokens for term in words)
-    scores = [sum(math.log1p(len(leads) / degrees[w]) for w in sorted(words & wanted)) for words in tokens]
-    reasons = ["words " + ", ".join(sorted(wanted & words)[:3]) for words in tokens]
-    for i, lead in enumerate(leads):
-        if lead.origin == "private card" and any(
-            handle.startswith(lead.sha[:12] + ":") and lead.start <= int(handle.split(":")[1]) <= lead.end
-            for handle in hit_pages if re.fullmatch(r"[a-f0-9]{12}:\d+", handle)
-        ):
-            scores[i] += 0.25
-            reasons[i] = (reasons[i] + " + " if wanted & tokens[i] else "") + "page overlap"
-    if hybrid and leads:
-        # Keep inference opt-in, local and small. No generated summaries in vectors.
-        shortlist = [i for i in sorted(range(len(leads)), key=lambda i: -scores[i])
-                     if leads[i].origin in {"private card", "claim"}][:16]
-        similarities = (
-            _semantic(query, [leads[i] for i in shortlist], repo_root=repo.root)
-            if shortlist else []
+    from learning_os.derive.search.t1_ranking import rank_records
+
+    dense = hybrid or study
+    try:
+        outcome = rank_records(
+            repo,
+            documents,
+            query,
+            study=study,
+            cards_only=cards_only,
+            unit=unit,
+            source=source,
+            scoped=scoped,
+            hybrid=dense,
+            limit=limit,
         )
-        if shortlist:
-            notices.append(f"Local E5 compared {len(similarities)}/{len(shortlist)} descriptions.")
-        for i, similarity in zip(shortlist, similarities, strict=False):
-            if similarity >= 0.8:
-                scores[i] += similarity
-                reasons[i] = f"E5 {similarity:.2f}" + (f", {reasons[i]}" if wanted & tokens[i] else "")
-    if hybrid and scores and max(scores) > 0:
-        seed = max(range(len(scores)), key=lambda i: scores[i])
-        base = leads[seed]
-        hubs = Counter(c for lead in leads for c in lead.concepts)
-        for i, lead in enumerate(leads):
-            if i == seed or not (wanted & tokens[i]):
-                continue
-            common = set(base.concepts) & set(lead.concepts)
-            if common and lead.sha != base.sha:
-                scores[i] += sum(1 / hubs[c] for c in sorted(common))
-                reasons[i] += " + shared concept"
-            if lead.sha == base.sha and max(lead.start, base.start) <= min(lead.end, base.end):
-                scores[i] += 0.5
-                reasons[i] += " + same page"
-    lines = []
-    seen = set()
-    for i in sorted(range(len(leads)), key=lambda i: (-scores[i], leads[i].start, leads[i].sha)):
-        lead = leads[i]
-        key = (lead.sha, lead.start, lead.end)
-        if scores[i] <= 0 or key in seen:
-            continue
-        seen.add(key)
-        info = load_outline(repo.root, lead.sha)
-        ix, _ = info.locate(lead.start)
-        section = ""
-        if ix is not None and lead.end <= info.sections[ix].end_page:
-            part = info.sections[ix]
-            section = " › " + cut(" › ".join(part.path) or part.title, 78)
-        path, total = documents[lead.sha]
-        title = cut(Path(path).stem, 42)
-        lines.append(
-            f"{lead.origin} {cut(lead.label, 85)} · {title}{section} · only pp. {lead.start}–{lead.end}"
-            f" of {total} · {lead.sha[:12]}:{lead.start} · {cut(reasons[i], 75)} · "
-            + cut(" ".join(lead.text.split()), 190)
+    except (OSError, ReadingStoreError):
+        return ["Private cards unavailable."] if study else []
+    lines: list[str] = []
+    for record in outcome.leads:
+        title_source = (
+            Path(documents[record.sha][0]).stem
+            if record.sha in documents else record.title
         )
-        if len(lines) >= min(limit, 4):
-            break
-    return notices + lines
+        title = cut(title_source, 42)
+        if record.handle and record.end >= record.start >= 1:
+            lines.append(
+                f"{record.display_origin} {cut(record.label, 85)} · {title}"
+                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
+                f" · only pp. {record.start}–{record.end} of {record.total_pages or '?'}"
+                f" · {record.handle} · {cut(record.reasons, 75)}"
+                f" · {cut(record.excerpt, 190)}"
+            )
+        else:
+            lines.append(
+                f"{record.display_origin} {cut(record.label, 85)} · {title}"
+                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
+                f" · {cut(record.reasons, 75)} · {cut(record.excerpt, 190)}"
+            )
+    return lines

@@ -2874,7 +2874,7 @@ def test_private_text_discovery_without_pdf_word_and_with_scope(world):
         })
     ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
     def lookup(**kw):
-        result = REGISTRY["material.search"].handler(ctx, {"query": "bluemoonlemma", "reply": "text", **kw})
+        result = REGISTRY["material.search"].handler(ctx, {"query": "bluemoonlemma conditional bound", "reply": "text", **kw})
         return result.text_view
 
     assert not lookup().get("leads")

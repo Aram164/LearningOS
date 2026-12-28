@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from learning_os.store.contracts.write_scopes import (
     WriteScopeError,
@@ -65,6 +65,10 @@ from learning_os.store.materials.retrieval_contract import (
 )
 from learning_os.store.private_journal import canonical_json_bytes
 
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
 RETRIEVAL_STATE_SCHEMA_VERSION = 1
 SECTION_SCHEMA_VERSION = 2
 MAX_PREPARED_STATE_BYTES = 8 * 1024 * 1024
@@ -80,7 +84,13 @@ _SETTLEMENT_KEY_RE = re.compile(
 #: content-addressed vector cache + owner-only prepared state + lazy E5
 #: session) is the default; no persistent retrieval daemon is built.
 RUNTIME_ARCHITECTURE = "option-a-prepared-state"
-OPTION_B_TRIGGER_DIAGNOSTIC: str | None = None
+OPTION_B_TRIGGER_DIAGNOSTIC: str | None = (
+    "not-triggered: corrected V0 smoke measured prepared first query "
+    "1.22s (<3s diagnostic), warm lexical median 0.35s, metadata 0.24s "
+    "(<0.5s), metadata concurrent search 1.25s; persistent vectors reuse "
+    "is evidence-backed (repeat study search embeds 0 sections); no "
+    "persistent daemon is built. See v0_corrected_smoke.json."
+)
 PREPARED_STATE_ENV = "LOS_PREPARED_STATE_ROOT"
 PREPARED_STATE_DISABLE_ENV = "LOS_NO_PREPARED_STATE"
 
@@ -259,13 +269,7 @@ def sources_fingerprint(core_root: Path) -> str:
     return _hash_files(root, files)
 
 
-def reading_store_fingerprint(store_root: Path) -> str:
-    """Content digest over authoritative private reading-store records.
-
-    Hashes the exact stored bytes of cards, pending/settled entries, session
-    records and settlement logs; never mtime alone.  An absent store hashes
-    the stable ``absent`` marker rather than failing.
-    """
+def _store_fingerprint(store_root: Path, subtrees: Sequence[str]) -> str:
     root = Path(store_root)
     hasher = hashlib.sha256()
     hasher.update(b"reading-store\0")
@@ -281,7 +285,7 @@ def reading_store_fingerprint(store_root: Path) -> str:
         hasher.update(b"unsafe")
         return hasher.hexdigest()
     hasher.update(b"present\0")
-    for subtree in ("cards", "pending", "settled", "sessions", "log"):
+    for subtree in subtrees:
         base = root / subtree
         if base.is_symlink():
             hasher.update(f"{subtree}:symlink\0".encode())
@@ -299,6 +303,28 @@ def reading_store_fingerprint(store_root: Path) -> str:
             hasher.update(b"\0")
             hasher.update(hashlib.sha256(data).digest())
     return hasher.hexdigest()
+
+
+def reading_store_fingerprint(store_root: Path) -> str:
+    """Content digest over authoritative private reading-store records.
+
+    Hashes the exact stored bytes of cards, pending/settled entries, session
+    records and settlement logs; never mtime alone.  An absent store hashes
+    the stable ``absent`` marker rather than failing.
+    """
+    return _store_fingerprint(
+        store_root, ("cards", "pending", "settled", "sessions", "log")
+    )
+
+
+def card_membership_fingerprint(store_root: Path) -> str:
+    """Content digest over the card/settlement records only.
+
+    The prepared reading index depends on stored card versions and settled
+    entries, never on session heartbeats or log churn; using this narrower
+    dependency keeps session/log writes from invalidating prepared card reads.
+    """
+    return _store_fingerprint(store_root, ("cards", "settled"))
 
 
 def semantic_generation_fingerprint(core_root: Path) -> str:
@@ -1140,15 +1166,32 @@ def search_context_fingerprint(
     profile: str = "default",
     fingerprint: RetrievalFingerprint | None = None,
 ) -> dict[str, object] | None:
-    """Authoritative invalidation key for the prepared search context."""
+    """Authoritative invalidation key for the prepared search context.
+
+    Binds only public search facts (repository snapshot, concepts, sources,
+    model policy, profile, semantic generation, link index and the active
+    material index identity).  Private reading-store card/session/log churn
+    never invalidates this public context.
+    """
     current = fingerprint or compute_fingerprint(core_root, profile=profile)
     try:
         index_identity = material_index_identity(core_root)
     except Exception:
         return None
+    public_digest = hashlib.sha256(canonical_json_bytes({
+        "schema_version": current.schema_version,
+        "representation_version": current.representation_version,
+        "repo_snapshot": current.repo_snapshot,
+        "concepts": current.concepts,
+        "sources": current.sources,
+        "model_policy": current.model_policy,
+        "profile": current.profile,
+        "semantic_generation": current.semantic_generation,
+        "link_index": current.link_index,
+    })).hexdigest()
     return {
         "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
-        "retrieval_fingerprint": current.digest,
+        "retrieval_fingerprint": public_digest,
         "profile": profile,
         **index_identity,
     }
@@ -1234,6 +1277,8 @@ class PreparedRecordOutcome:
     diagnostic: str | None
     section_fingerprint: dict[str, object]
     vectors_by_record: Mapping[str, tuple[str, ...]]
+    vectors: NDArray[np.float32] | None = None
+    vector_order: tuple[str, ...] = ()
 
 
 def _note_records(core_root: Path) -> dict[str, RecordDocument]:
@@ -1305,23 +1350,33 @@ def prepare_private_records(
     *,
     profile: str = "default",
     no_cache: bool | None = None,
+    records: Mapping[str, RecordDocument] | None = None,
+    text_prefix: str = "",
+    identity: object | None = None,
 ) -> PreparedRecordOutcome:
-    """Incrementally prepare note/card record sections and cached vectors.
+    """Incrementally prepare record sections and cached vectors.
 
-    Records are serialized from authoritative bytes; only changed records get
-    new content digests and therefore only their sections miss the
-    content-addressed private embedding cache.  ``LOS_NO_CACHE=1`` bypasses
-    both caches with numerically equal vectors.
+    Default records are the authoritative note/card record sections; callers
+    with an owned record projection (the T1 ranker) may pass their canonical
+    ``RecordDocument`` mapping and an encoder text prefix.  Only changed record
+    content digests miss the content-addressed persistent embedding cache.
+    ``LOS_NO_CACHE=1`` bypasses both caches with numerically equal vectors.
+    The persisted records section is prose-free membership/vector-key metadata.
     """
     from learning_os.store.materials.embedding_cache import EmbeddingItem
     from learning_os.store.materials.semantic_index import Embedder
     from learning_os.store.materials.semantic_runtime import embed_private_records
 
+    if not isinstance(text_prefix, str) or len(text_prefix) > 64:
+        raise ValueError("text_prefix must be at most 64 characters")
     root = Path(core_root).resolve()
-    notes_records = _note_records(root)
-    card_records = _card_records(root)
-    records = dict(notes_records)
-    records.update(card_records)
+    if records is None:
+        notes_records = _note_records(root)
+        card_records = _card_records(root)
+        records_map: dict[str, RecordDocument] = dict(notes_records)
+        records_map.update(card_records)
+    else:
+        records_map = dict(records)
     section_fingerprint: dict[str, object] = {
         "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
         "representation_version": RECORD_REPRESENTATION_VERSION,
@@ -1330,11 +1385,24 @@ def prepare_private_records(
         "concepts": concepts_fingerprint(root),
         "sources": sources_fingerprint(root),
     }
-    identity = default_identity()
-    store, diagnostic = open_prepared_store(root, profile=profile)
-    prior: dict[str, object] | None = None
-    if store is not None:
-        prior = store.get_section("records", section_fingerprint)
+    if text_prefix:
+        section_fingerprint["text_prefix"] = text_prefix
+    from learning_os.store.materials.embedding_cache import (
+        EmbeddingIdentity,
+        validate_identity,
+    )
+
+    current_identity: EmbeddingIdentity = (
+        validate_identity(identity) if isinstance(identity, EmbeddingIdentity)
+        else default_identity()
+    )
+    section_fingerprint["model_policy"] = current_identity.policy_digest()
+    identity = current_identity
+    with timed_phase("prepared_state_load"):
+        store, diagnostic = open_prepared_store(root, profile=profile)
+        prior: dict[str, object] | None = None
+        if store is not None:
+            prior = store.get_section("records", section_fingerprint)
     prior_membership = (
         prior.get("record_membership") if isinstance(prior, dict) else None
     )
@@ -1345,7 +1413,7 @@ def prepare_private_records(
         for key, raw_row in prior_membership.items():
             if not isinstance(key, str) or not isinstance(raw_row, Mapping):
                 continue
-            current = records.get(key)
+            current = records_map.get(key)
             if current is None:
                 continue
             if raw_row.get("content_digest") == current.content_digest:
@@ -1354,32 +1422,39 @@ def prepare_private_records(
     # truncate a long section): each chunk gets a stable index identity.
     items: list[EmbeddingItem] = []
     vector_keys: dict[str, tuple[str, ...]] = {}
+    flat_order: list[str] = []
     membership: dict[str, dict[str, object]] = {}
-    for key in sorted(records):
-        record = records[key]
+    chunk_size = MAX_CHARS - len(text_prefix)
+    if chunk_size < 1:
+        raise ValueError("text_prefix leaves no room for embedding text")
+    for key in sorted(records_map):
+        record = records_map[key]
         keys_for_record: list[str] = []
         for section_index, section in enumerate(record.sections):
             field = f"record:{record.record_kind}:{section.section_id}"
             text = section.text
             chunks = [
-                text[start:start + MAX_CHARS]
-                for start in range(0, max(1, len(text)), MAX_CHARS)
+                text[start:start + chunk_size]
+                for start in range(0, max(1, len(text)), chunk_size)
             ] or [""]
             for part_index, chunk_text in enumerate(chunks):
                 chunk_id = f"{section_index}:{part_index}"
+                embed_text = text_prefix + chunk_text
                 items.append(EmbeddingItem(
                     field=field,
                     record_digest=record.content_digest,
                     chunk=chunk_id,
-                    text=chunk_text,
+                    text=embed_text,
                 ))
-                keys_for_record.append(embedding_key(
+                actual_key = embedding_key(
                     identity,
                     field=field,
                     record_digest=record.content_digest,
                     chunk=chunk_id,
-                    text=chunk_text,
-                ))
+                    text=embed_text,
+                )
+                keys_for_record.append(actual_key)
+                flat_order.append(actual_key)
         vector_keys[key] = tuple(keys_for_record)
         membership[key] = {
             "record_kind": record.record_kind,
@@ -1398,6 +1473,7 @@ def prepare_private_records(
         core_root=root,
         profile=profile,
         no_cache=no_cache,
+        identity=identity,
     )
     if store is not None:
         payload = {
@@ -1408,12 +1484,13 @@ def prepare_private_records(
             },
             "reused_records": sorted(reused),
         }
-        try:
-            store.put_section("records", section_fingerprint, payload)
-        except PreparedStateError:
-            pass
+        if prior != payload:
+            try:
+                store.put_section("records", section_fingerprint, payload)
+            except PreparedStateError:
+                pass
     return PreparedRecordOutcome(
-        records=records,
+        records=records_map,
         embedded_rows=outcome.embedded_rows,
         total_items=len(items),
         persistent_hits=outcome.persistent_hits,
@@ -1421,6 +1498,8 @@ def prepare_private_records(
         diagnostic=outcome.diagnostic or diagnostic,
         section_fingerprint=section_fingerprint,
         vectors_by_record=vector_keys,
+        vectors=outcome.vectors,
+        vector_order=tuple(flat_order),
     )
 
 
@@ -1499,6 +1578,7 @@ __all__ = [
     "active_lifecycle",
     "build_completeness",
     "build_search_context_data",
+    "card_membership_fingerprint",
     "completeness_notice",
     "compute_fingerprint",
     "concepts_fingerprint",

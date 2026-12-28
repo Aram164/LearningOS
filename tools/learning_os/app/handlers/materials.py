@@ -97,11 +97,12 @@ from learning_os.store.materials.retrieval_state import (
     PreparedStateStore,
     build_completeness,
     build_search_context_data,
+    card_membership_fingerprint,
     completeness_notice,
     concepts_fingerprint,
+    lifecycle_timer,
     lookup_prepared_search_context,
     open_prepared_store,
-    reading_store_fingerprint,
     save_prepared_concepts,
     save_prepared_search_context,
     timed_phase,
@@ -1736,7 +1737,7 @@ def _prepared_reading_index(
             prepared_store, _diagnostic = open_prepared_store(ctx.root)
             if prepared_store is None:
                 return None, None
-            reading_fp = reading_store_fingerprint(store.root)
+            reading_fp = card_membership_fingerprint(store.root)
             expected: dict[str, object] = {
                 "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
                 "reading_store": reading_fp,
@@ -1784,7 +1785,7 @@ def _refresh_prepared_reading_index(ctx: OpContext, store: ReadingStore) -> None
             prepared_store, _diagnostic = open_prepared_store(ctx.root)
             if prepared_store is None:
                 return
-            reading_fp = reading_store_fingerprint(store.root)
+            reading_fp = card_membership_fingerprint(store.root)
             expected: dict[str, object] = {
                 "schema_version": RETRIEVAL_STATE_SCHEMA_VERSION,
                 "reading_store": reading_fp,
@@ -2667,10 +2668,17 @@ def material_cards_read(ctx: OpContext, req: dict) -> Result:
     })
 
 
-def _study_hit_cards(ctx, repo, session, payload, *, query_terms=()) -> None:
+def _study_hit_cards(
+    ctx, repo, session, payload, *, query_terms=(), known_concepts=None,
+) -> None:
     """Attach compact current cards to each search hit whose pages they overlap."""
     store = ReadingStore(ctx.root)
-    known = set(repo.concepts)
+    if known_concepts is not None:
+        known = set(known_concepts)
+    elif repo is not None:
+        known = set(repo.concepts)
+    else:
+        known = set()
     attached = 0
     study: dict = {"session": session,
                    "review": "unreviewed private cards; never coverage evidence"}
@@ -2698,8 +2706,7 @@ def _study_hit_cards(ctx, repo, session, payload, *, query_terms=()) -> None:
     payload["study"] = study
 
 
-@register("material.search", kind="query", text=material_search_text, effects=OperationEffects.READ)
-def material_search(ctx: OpContext, req: dict) -> Result:
+def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     """Search local learning materials and return bounded candidate references."""
     from learning_os.derive.search.two_languages import search_text_view
     from learning_os.domain.topic_names import named_lecture
@@ -2889,8 +2896,9 @@ def material_search(ctx: OpContext, req: dict) -> Result:
     source_filter = req.get("source")
     material_filter = req.get("material")
     prepared_eligible = (
-        session is None
-        and not any((unit_filter, module_filter, source_filter, material_filter))
+        source_filter is None
+        and material_filter is None
+        and not req.get("lecture")
         and not (req.get("reply") and not req.get("json"))
     )
     repo = None
@@ -2930,27 +2938,35 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         with timed_phase("repo/reading_store_load"):
             repo = ctx.repo()
 
-    if repo is not None and unit_filter and unit_filter not in repo.units:
+    units_known = (
+        tuple(repo.units) if repo is not None
+        else (prepared_context.units if prepared_context is not None else None)
+    )
+    modules_known = (
+        tuple(repo.modules) if repo is not None
+        else (prepared_context.modules if prepared_context is not None else None)
+    )
+    if units_known is not None and unit_filter and unit_filter not in units_known:
         complaint = with_suggestions(
-            f"unknown unit: {unit_filter!r}", unit_filter, repo.units
+            f"unknown unit: {unit_filter!r}", unit_filter, units_known
         )
         raise NotFound(
             "unit",
             unit_filter,
-            repo.units,
+            units_known,
             message=complaint,
             site=f"{ctx.operation}.unknown-unit",
             gateway_message=f"los: {complaint}",
             exit_code=2,
         )
-    if repo is not None and module_filter and module_filter not in repo.modules:
+    if modules_known is not None and module_filter and module_filter not in modules_known:
         complaint = with_suggestions(
-            f"unknown module: {module_filter!r}", module_filter, repo.modules
+            f"unknown module: {module_filter!r}", module_filter, modules_known
         )
         raise NotFound(
             "module",
             module_filter,
-            repo.modules,
+            modules_known,
             message=complaint,
             site=f"{ctx.operation}.unknown-module",
             gateway_message=f"los: {complaint}",
@@ -2994,22 +3010,23 @@ def material_search(ctx: OpContext, req: dict) -> Result:
                         exit_code=2,
                     )
         try:
-            view, _digest = search_text_view(
-                root,
-                repo,
-                query=clean_query,
-                also=clean_also,
-                lecture_id=lecture_id,
-                limit=limit,
-                offset=offset,
-                expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
-                reply=req.get("reply"),
-                unit_id=unit_filter,
-                module_id=module_filter,
-                source_id=source_filter,
-                material=material_filter,
-                mode=req.get("mode"),
-            )
+            with timed_phase("ranking/primary_retrieval"):
+                view, _digest = search_text_view(
+                    root,
+                    repo,
+                    query=clean_query,
+                    also=clean_also,
+                    lecture_id=lecture_id,
+                    limit=limit,
+                    offset=offset,
+                    expected_observations=expected_raw.strip() if isinstance(expected_raw, str) else None,
+                    reply=req.get("reply"),
+                    unit_id=unit_filter,
+                    module_id=module_filter,
+                    source_id=source_filter,
+                    material=material_filter,
+                    mode=req.get("mode"),
+                )
         except ObservationsChanged as exc:
             exc.site = f"{ctx.operation}.observations-changed"
             raise
@@ -3017,14 +3034,15 @@ def material_search(ctx: OpContext, req: dict) -> Result:
 
         documents = view.pop("_documents", {})
         if not offset and isinstance(documents, dict):
-            view["leads"] = discover(
-                repo, documents, " ".join(filter(None, (clean_query, clean_also))),
-                study=session is not None, unit=unit_filter, source=source_filter,
-                scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                hybrid=req.get("mode") == "hybrid", limit=limit,
-                hit_pages=tuple(str(row.get("handle")) for row in view.get("rows", [])
-                                if isinstance(row, dict)),
-            )
+            with timed_phase("ranking/primary_retrieval"):
+                view["leads"] = discover(
+                    repo, documents, " ".join(filter(None, (clean_query, clean_also))),
+                    study=session is not None, unit=unit_filter, source=source_filter,
+                    scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                    hybrid=req.get("mode") == "hybrid", limit=limit,
+                    hit_pages=tuple(str(row.get("handle")) for row in view.get("rows", [])
+                                    if isinstance(row, dict)),
+                )
         snapshot_val = _snapshot(root)
         view["snapshot_id"] = snapshot_val
         return Result(text_reply_payload(snapshot_val), text_view=view)
@@ -3062,14 +3080,57 @@ def material_search(ctx: OpContext, req: dict) -> Result:
         payload = search_res.to_dict()
         payload["snapshot_id"] = snapshot_val
     if session is not None:
-        assert repo is not None
-        _study_hit_cards(ctx, repo, session, payload, query_terms=terms)
+        known_concepts = (
+            set(prepared_context.concepts)
+            if repo is None and prepared_context is not None else None
+        )
+        _study_hit_cards(
+            ctx, repo, session, payload, query_terms=terms,
+            known_concepts=known_concepts,
+        )
     if req.get("compact"):
         # R3E-01: the same answer in the research-facing presentation; cards
         # and the study summary above travel through unchanged.
         payload = compact_search_payload(payload)
 
     return Result(payload)
+
+
+def _emit_search_lifecycle(phases: object) -> None:
+    """Publish prose-free phase timings to the disposable diagnostics sink."""
+    try:
+        from learning_os.store.diagnostics.tracer import emit_event
+
+        snapshot = phases.to_dict()  # type: ignore[attr-defined]
+        phases_map = snapshot.get("phases")
+        attrs: dict[str, object] = {
+            "total_wall_ms": snapshot.get("total_wall"),
+            "missing_phases": snapshot.get("missing_phases"),
+        }
+        if isinstance(phases_map, Mapping):
+            for name, value in phases_map.items():
+                attrs[f"phase:{name}"] = value
+        emit_event("retrieval.lifecycle", stage="material.search", attrs=attrs)
+    except Exception:
+        return
+
+
+@register("material.search", kind="query", text=material_search_text, effects=OperationEffects.READ)
+def material_search(ctx: OpContext, req: dict) -> Result:
+    """Search local learning materials and return bounded candidate references.
+
+    Actual CLI/broker calls always collect the frozen phase vocabulary and
+    publish prose-free timings; an enclosing lifecycle timer keeps ownership
+    of the collector (never double-counting nested phases).
+    """
+    from learning_os.store.materials.retrieval_state import active_lifecycle
+
+    if active_lifecycle() is not None:
+        return _material_search_impl(ctx, req)
+    with lifecycle_timer() as phases:
+        result = _material_search_impl(ctx, req)
+    _emit_search_lifecycle(phases)
+    return result
 
 
 _MANIFEST_TOP_KEYS = frozenset({"schema_version", "captured", "totals", "files"})

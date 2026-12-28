@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from learning_os.store.materials.embedding_cache import (
     Embedder,
+    EmbeddingIdentity,
     EmbeddingItem,
     EmbeddingOutcome,
     VectorLRU,
@@ -89,6 +90,7 @@ class OnnxE5Embedder:
             tokenizer_path = str(directory / TOKENIZER_NAME)
             self.tokenizer = tokenizers.Tokenizer.from_file(tokenizer_path)
             self.tokenizer.enable_truncation(MAX_TOKENS, direction=TRUNCATION)
+            self._truncation_lock = threading.Lock()
             pad_token = "<pad>"
             pad_id = self.tokenizer.token_to_id(pad_token)
             if pad_id is None:
@@ -140,40 +142,52 @@ class OnnxE5Embedder:
             (vectors / norm.clip(min=1e-12)).astype(numpy.float32, copy=False),
         )
 
-    def embed(self, texts: Sequence[str]) -> NDArray[np.float32]:
+    def embed(
+        self, texts: Sequence[str], *, max_len: int | None = None
+    ) -> NDArray[np.float32]:
         numpy = self.numpy
         rows = list(texts)
         if not rows:
             return cast("NDArray[np.float32]", numpy.empty((0, DIM), dtype=numpy.float32))
-        try:
-            outputs: list[NDArray[np.float32]] = []
-            for start in range(0, len(rows), ENCODE_CHUNK_ROWS):
-                encoded = self.tokenizer.encode_batch(
-                    rows[start:start + ENCODE_CHUNK_ROWS]
-                )
-                groups: list[list[_EncodedRow]] = []
-                current: list[_EncodedRow] = []
-                current_tokens = 0
-                for item in encoded:
-                    tokens = len(item.ids)
-                    if current and (
-                        len(current) >= MAX_INFERENCE_ROWS
-                        or current_tokens + tokens > MAX_INFERENCE_TOKENS
-                    ):
+        limit = int(max_len) if max_len is not None else MAX_TOKENS
+        if limit < 1 or limit > MAX_TOKENS:
+            raise RuntimeUnavailable(f"embedding token limit {limit} is outside 1..{MAX_TOKENS}")
+        with self._truncation_lock:
+            change = limit != MAX_TOKENS
+            if change:
+                self.tokenizer.enable_truncation(limit, direction=TRUNCATION)
+            try:
+                outputs: list[NDArray[np.float32]] = []
+                for start in range(0, len(rows), ENCODE_CHUNK_ROWS):
+                    encoded = self.tokenizer.encode_batch(
+                        rows[start:start + ENCODE_CHUNK_ROWS]
+                    )
+                    groups: list[list[_EncodedRow]] = []
+                    current: list[_EncodedRow] = []
+                    current_tokens = 0
+                    for item in encoded:
+                        tokens = len(item.ids)
+                        if current and (
+                            len(current) >= MAX_INFERENCE_ROWS
+                            or current_tokens + tokens > MAX_INFERENCE_TOKENS
+                        ):
+                            groups.append(current)
+                            current = []
+                            current_tokens = 0
+                        current.append(item)
+                        current_tokens += tokens
+                    if current:
                         groups.append(current)
-                        current = []
-                        current_tokens = 0
-                    current.append(item)
-                    current_tokens += tokens
-                if current:
-                    groups.append(current)
-                for group in groups:
-                    outputs.append(self._run_group(group))
-            if len(outputs) == 1:
-                return outputs[0]
-            return cast("NDArray[np.float32]", numpy.concatenate(outputs, axis=0))
-        except Exception as exc:
-            raise RuntimeUnavailable(f"cannot embed with E5: {exc}") from exc
+                    for group in groups:
+                        outputs.append(self._run_group(group))
+                if len(outputs) == 1:
+                    return outputs[0]
+                return cast("NDArray[np.float32]", numpy.concatenate(outputs, axis=0))
+            except Exception as exc:
+                raise RuntimeUnavailable(f"cannot embed with E5: {exc}") from exc
+            finally:
+                if change:
+                    self.tokenizer.enable_truncation(MAX_TOKENS, direction=TRUNCATION)
 
 
 @lru_cache(maxsize=1)
@@ -182,8 +196,11 @@ def _runtime(directory: Path) -> OnnxE5Embedder:
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:
-    verify_model_dir(directory)
-    return _runtime(directory.resolve())
+    from learning_os.store.materials.retrieval_state import timed_phase
+
+    with timed_phase("model_load"):
+        verify_model_dir(directory)
+        return _runtime(directory.resolve())
 
 
 _EMBEDDER_CACHES: weakref.WeakKeyDictionary[
@@ -223,15 +240,16 @@ def embed_batch(
     *,
     field: str = "query",
     no_cache: bool | None = None,
+    identity: EmbeddingIdentity | None = None,
 ) -> NDArray[np.float32]:
     """Owned in-process public/transient batch path with request-local LRU."""
-    identity = default_identity()
-    partition = ("public", identity.policy_digest())
+    current = identity or default_identity()
+    partition = ("public", current.policy_digest())
     outcome = embed_texts(
         embedder,
         texts,
         cache=_embedder_cache(embedder, partition=partition),
-        identity=identity,
+        identity=current,
         field=field,
         no_cache=no_cache,
     )
@@ -245,6 +263,7 @@ def embed_private_records(
     core_root: Path,
     profile: str = "default",
     no_cache: bool | None = None,
+    identity: EmbeddingIdentity | None = None,
 ) -> EmbeddingOutcome:
     """Embed private record texts through the owner-only persistent vector cache.
 
@@ -253,7 +272,7 @@ def embed_private_records(
     disk partitions bind the resolved store root, profile, trusted dispatch
     authorization identity and complete embedding policy identity.
     """
-    identity = default_identity()
+    identity = identity or default_identity()
     authorization = authorization_scope()
     store_root = Path(core_root).resolve().parent / "reading-memory"
     partition = (

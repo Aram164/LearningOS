@@ -98,6 +98,23 @@ class Embedder(Protocol):
     def embed(self, texts: Sequence[str]) -> NDArray[np.float32]: ...
 
 
+class _LimitedEmbedder(Protocol):
+    def embed(
+        self, texts: Sequence[str], *, max_len: int | None = None
+    ) -> NDArray[np.float32]: ...
+
+
+def _embedder_rows(
+    embedder: Embedder,
+    texts: Sequence[str],
+    identity: EmbeddingIdentity,
+) -> NDArray[np.float32]:
+    if identity.max_tokens == model.MAX_TOKENS:
+        return embedder.embed(texts)
+    limited = cast("_LimitedEmbedder", embedder)
+    return limited.embed(texts, max_len=identity.max_tokens)
+
+
 @dataclass(frozen=True)
 class EmbeddingIdentity:
     """Everything that invalidates derived vectors when changed."""
@@ -161,6 +178,11 @@ def validate_identity(identity: EmbeddingIdentity) -> EmbeddingIdentity:
             )
     if identity.chunk_window < identity.chunk_stride:
         raise EmbeddingRequestError("embedding identity chunk_window must cover chunk_stride")
+    if identity.max_tokens > model.MAX_TOKENS:
+        raise EmbeddingRequestError(
+            f"embedding identity max_tokens {identity.max_tokens} exceeds model "
+            f"maximum {model.MAX_TOKENS}"
+        )
     return identity
 
 
@@ -488,7 +510,10 @@ def embed_texts(
     bypass = _no_cache(no_cache)
     snapshot: dict[str, NDArray[np.float32]] = {}
     if cache is not None and not bypass:
-        snapshot = cache.snapshot(keys)
+        from learning_os.store.materials.retrieval_state import timed_phase
+
+        with timed_phase("embedding_cache_lookup"):
+            snapshot = cache.snapshot(keys)
     entries_list = list(dict(zip(keys, rows, strict=True)).items())
     missing_map = {
         key: text for key, text in entries_list if key not in snapshot
@@ -501,9 +526,12 @@ def embed_texts(
         ordered_missing = [(key, text) for key, text in entries_list if key in missing_map]
         missing_batches = _batch_entries(ordered_missing, max_rows=effective_rows,
                                          max_bytes=effective_bytes)
+        from learning_os.store.materials.retrieval_state import timed_phase
+
         for batch in missing_batches:
             batch_texts = [text for _, text in batch]
-            raw = embedder.embed(batch_texts)
+            with timed_phase("embedding_compute"):
+                raw = _embedder_rows(embedder, batch_texts, current)
             matrix = np.asarray(raw)
             if matrix.ndim != 2 or matrix.shape != (len(batch), current.dimension):
                 raise EmbeddingRequestError(
@@ -1221,18 +1249,22 @@ def embed_items(
         )
     bypass = _no_cache(no_cache)
     snapshot: dict[str, NDArray[np.float32]] = {}
+    from learning_os.store.materials.retrieval_state import timed_phase
+
     if memory_cache is not None and not bypass:
-        snapshot = memory_cache.snapshot(keys)
+        with timed_phase("embedding_cache_lookup"):
+            snapshot = memory_cache.snapshot(keys)
     persistent_snapshot: dict[str, NDArray[np.float32]] = {}
     current_diagnostic = diagnostic
     if persistent_cache is not None and persist and not bypass:
         missing_for_persistent = [key for key in keys if key not in snapshot]
         try:
-            persistent_snapshot = persistent_cache.get_many(
-                list(dict.fromkeys(missing_for_persistent)),
-                dimension=current.dimension,
-                policy=current.policy_digest(),
-            )
+            with timed_phase("embedding_cache_lookup"):
+                persistent_snapshot = persistent_cache.get_many(
+                    list(dict.fromkeys(missing_for_persistent)),
+                    dimension=current.dimension,
+                    policy=current.policy_digest(),
+                )
         except EmbeddingCacheError as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
             persistent_cache = None
@@ -1251,7 +1283,8 @@ def embed_items(
         )
         for batch in missing_batches:
             batch_texts = [text for _, text in batch]
-            raw = embedder.embed(batch_texts)
+            with timed_phase("embedding_compute"):
+                raw = _embedder_rows(embedder, batch_texts, current)
             matrix = np.asarray(raw)
             if matrix.ndim != 2 or matrix.shape != (len(batch), current.dimension):
                 raise EmbeddingRequestError(

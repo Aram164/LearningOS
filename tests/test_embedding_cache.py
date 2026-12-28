@@ -898,11 +898,37 @@ def test_private_and_public_partitions_do_not_share_vectors(tmp_path):
     runtime.clear_embedding_cache()
 
 
+def test_persistent_disk_bound_compacts_and_leaves_no_journal(tmp_path):
+    core = _core_root(tmp_path)
+    cache = _cache_for(core, max_entries=8, max_bytes=cache_mod.model.DIM * 4 * 8,
+                       max_db_bytes=64 * 1024)
+    embedder = _CountingEmbedder()
+    for index in range(60):
+        item = _item(f"Disk bound synthetic record {index}.")
+        _embed_with_persistent(embedder, cache, item, memory=cache_mod.VectorLRU())
+    stats = cache.stats()
+    assert stats["entries"] <= 8
+    assert stats["bytes"] <= cache_mod.model.DIM * 4 * 8
+    assert int(stats["db_bytes"]) <= 64 * 1024 + 16 * 1024
+    for suffix in ("-journal", "-wal", "-shm"):
+        assert not (cache.partition / f"vectors.sqlite3{suffix}").exists()
+    # Disk maintenance ran under the exclusive partition lock without errors.
+    assert cache.get_many(
+        [cache_mod.embedding_key(
+            cache_mod.default_identity(), field="card.paraphrase",
+            record_digest=_item("Disk bound synthetic record 59.").record_digest,
+            chunk="", text="Disk bound synthetic record 59.",
+        )],
+        policy=cache_mod.default_identity().policy_digest(),
+    )
+
+
 def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
     import numpy as np
 
     embedder = object.__new__(runtime.OnnxE5Embedder)
     embedder.numpy = np
+    embedder._truncation_lock = threading.Lock()
     embedder.input_types = {"input_ids": "tensor(int64)", "attention_mask": "tensor(int64)"}
     embedder.output = "last_hidden_state"
     recorded: list[tuple[int, int, int]] = []
@@ -913,6 +939,11 @@ def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
             self.attention_mask = mask if mask is not None else [1] * len(ids)
 
     class _Tokenizer:
+        truncations: list[tuple[int, str]] = []
+
+        def enable_truncation(self, limit, direction="right"):
+            self.truncations.append((int(limit), str(direction)))
+
         def encode_batch(self, texts):
             raw = []
             for text in texts:
@@ -951,3 +982,7 @@ def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
     assert np.array_equal(duplicate[0], vectors[20 + 5])
     # Empty request returns an empty matrix without touching the session.
     assert embedder.embed([]).shape == (0, cache_mod.model.DIM)
+    # An explicit encoder token limit is applied and restored around inference.
+    limited = embedder.embed(["short-1", "short-2"], max_len=128)
+    assert limited.shape == (2, cache_mod.model.DIM)
+    assert embedder.tokenizer.truncations[-2:] == [(128, "right"), (512, "right")]

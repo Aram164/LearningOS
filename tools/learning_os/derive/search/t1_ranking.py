@@ -1,0 +1,950 @@
+"""Owned T1 unified retrieval ranker (lexical BM25F + field-split dense S2).
+
+One owned representation and query-time consumer over all eligible notes,
+promoted summaries, approved dossiers and (in an authorized study session)
+active private cards.  The lexical channel is independent corpus-DF BM25F with
+bigram proximity; the dense channel embeds every record section through the
+content-addressed persistent embedding path (never a lexical shortlist).  The
+frozen V1+ fusion/abstention policy is unchanged from the validated prototype:
+
+* Stage-1 candidates: top-6 lexical union top-6 semantic (at most 12);
+* score = semantic z-score + alpha * log1p(lex) * cov_factor, alpha=1.2,
+  with the lexical term admitted only for non-trivial IDF or bigram hits;
+* abstention floor 4.8 study / 4.4 public; top-1 margin 0.8; at most 4 leads;
+* if the dense encoder is unavailable, the calibrated lexical-only gate
+  (score >= 4.0 and cov >= 0.4 public / 0.3 study or max IDF >= 6.5) applies.
+
+Private card text stays in owner-only local storage: only the authorized
+study response excerpts are returned, and persistent vectors live in the
+owner-only partitioned private derived cache.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sqlite3
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from learning_os.derive.retention import STOPWORDS, _pieces, comparable_notes, note_beliefs
+from learning_os.domain.snapshot import Repo
+from learning_os.domain.topic_names import names as concept_names
+from learning_os.store.materials.record_sections import (
+    RecordDocument,
+    RecordSection,
+    card_trigger_fields,
+    content_digest_value,
+    enhanced_card_sections,
+    natural_field_value,
+)
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+_QUALIFIERS = frozenset({
+    "not", "if", "only", "kein", "keine", "keinen", "keiner", "nicht", "nur",
+    "ohne", "wenn",
+})
+_EXTRA_STOP = frozenset({
+    "chapter", "section", "pages", "page", "pdf", "definition", "material",
+    "concept", "note", "also", "using", "used", "use", "one", "two", "three",
+    "make", "makes", "made", "still", "even", "many", "much", "every", "each",
+    "without", "within", "across", "between", "versus", "vs", "why", "how",
+    "what", "when", "where", "which", "does", "do", "can",
+})
+_STOP = (STOPWORDS | _EXTRA_STOP) - _QUALIFIERS
+_TOKEN_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+(?:-[A-Za-zÄÖÜäöüß0-9]+)?")
+
+_FLOOR_STUDY = 4.8
+_FLOOR_PUBLIC = 4.4
+_ALPHA = 1.2
+_MARGIN = 0.8
+_LEX_FLOOR = 4.0
+_LEX_MIN_COV_STUDY = 0.3
+_LEX_MIN_COV_PUBLIC = 0.4
+_LEX_MAX_IDF = 6.5
+
+
+def tokenize(text: str) -> list[str]:
+    """Punctuation-clean bilingual tokenizer preserving compounds and umlauts."""
+    out: list[str] = []
+    for raw in _TOKEN_RE.findall((text or "").casefold()):
+        parts = [raw]
+        if "-" in raw:
+            parts.extend(part for part in raw.split("-") if len(part) >= 2)
+        for tok in parts:
+            if len(tok) < 2 or tok in _STOP:
+                continue
+            out.append(tok)
+            if any(ch in tok for ch in "äöüß"):
+                folded = (
+                    tok.replace("ä", "ae").replace("ö", "oe")
+                    .replace("ü", "ue").replace("ß", "ss")
+                )
+                if folded != tok and folded not in _STOP:
+                    out.append(folded)
+    return out
+
+
+def bigrams(tokens: Sequence[str]) -> list[str]:
+    return [f"{tokens[i]}_{tokens[i + 1]}" for i in range(len(tokens) - 1)]
+
+
+class CorpusDF:
+    """Exact corpus-wide document frequency from the live PDF FTS5 + notes."""
+
+    def __init__(self, repo_root: Path, note_token_sets: Sequence[set[str]]) -> None:
+        self.con: sqlite3.Connection | None = None
+        self.n_pdf_pages = 0
+        try:
+            from learning_os.store.materials.search_index import open_index
+
+            reader = open_index(Path(repo_root))
+            try:
+                db_path = reader.db_path
+            finally:
+                reader.close()
+            con: sqlite3.Connection | None = sqlite3.connect(
+                f"file:{db_path}?mode=ro", uri=True
+            )
+            if con is not None:
+                try:
+                    self.n_pdf_pages = int(
+                        con.execute("SELECT COUNT(*) FROM material_fts").fetchone()[0]
+                    )
+                except sqlite3.OperationalError:
+                    con.close()
+                    con = None
+            self.con = con
+        except Exception:
+            self.con = None
+        self.n_notes = len(note_token_sets)
+        self.n_total = self.n_pdf_pages + self.n_notes
+        self.note_df: Counter[str] = Counter(
+            word for token_set in note_token_sets for word in token_set
+        )
+        self._cache: dict[str, int] = {}
+
+    def df(self, term: str) -> int:
+        cached = self._cache.get(term)
+        if cached is not None:
+            return cached
+        clean = re.sub(r"[^a-z0-9äöüß]+", " ", term.casefold()).strip()
+        pdf_df = 0
+        if clean and self.con is not None:
+            fts_query = '"' + clean.replace('"', "") + '"'
+            try:
+                row = self.con.execute(
+                    "SELECT COUNT(*) FROM material_fts WHERE material_fts MATCH ?",
+                    (fts_query,),
+                ).fetchone()
+                pdf_df = int(row[0]) if row else 0
+            except sqlite3.OperationalError:
+                pdf_df = 0
+        value = pdf_df + self.note_df.get(term, 0)
+        self._cache[term] = value
+        return value
+
+    def idf(self, term: str) -> float:
+        df = self.df(term)
+        return math.log(1.0 + (self.n_total - df + 0.5) / (df + 0.5))
+
+    def close(self) -> None:
+        if self.con is not None:
+            self.con.close()
+            self.con = None
+
+
+@dataclass
+class UnifiedRecord:
+    id: str
+    origin: str
+    title: str
+    shows: str
+    headings: str
+    concepts: tuple[str, ...]
+    concept_text: str
+    body: str
+    sections: list[tuple[str, str]] = field(default_factory=list)
+    material: str = ""
+    sha: str = ""
+    start: int = 0
+    end: int = 0
+    total_pages: int = 0
+    version: int | None = None
+    label: str = ""
+    record_kind: str = "note"
+    fields: tuple[str, ...] = ()
+    dense_best_sec: int = 0
+    dense_best_cos: float = 0.0
+    dense_z: float = 0.0
+
+
+@dataclass(frozen=True)
+class RankedRecord:
+    id: str
+    score: float
+    origin: str
+    display_origin: str
+    title: str
+    label: str
+    section_title: str
+    excerpt: str
+    reasons: str
+    sha: str
+    start: int
+    end: int
+    total_pages: int
+    lexical_score: float
+    semantic_z: float
+    semantic_cos: float
+    handle: str
+
+
+@dataclass(frozen=True)
+class RankOutcome:
+    leads: tuple[RankedRecord, ...]
+    dense_used: bool
+    top_score: float | None
+    floor: float
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass
+class LexRow:
+    idx: int
+    id: str
+    score: float
+    matched: tuple[str, ...]
+    max_idf: float
+    cov: float
+    bg_hits: int
+    best_sec_idx: int
+
+
+class LexicalEngine:
+    """Corpus-wide DF + field-weighted BM25F + bigram proximity."""
+
+    def __init__(self, records: Sequence[UnifiedRecord], corpus_df: CorpusDF) -> None:
+        self.records = list(records)
+        self.cdf = corpus_df
+        self.field_tf: list[dict[str, Counter[str]]] = []
+        self.field_bg: list[set[str]] = []
+        self.sec_toks: list[list[Counter[str]]] = []
+        self.field_lens: dict[str, list[int]] = {"title": [], "shows": [], "body": []}
+        for rec in self.records:
+            t_toks = tokenize(rec.title + " " + rec.concept_text)
+            s_toks = tokenize(rec.shows + " " + rec.headings)
+            b_toks = tokenize(rec.body)
+            self.field_tf.append({
+                "title": Counter(t_toks),
+                "shows": Counter(s_toks),
+                "body": Counter(b_toks),
+            })
+            self.field_lens["title"].append(len(t_toks))
+            self.field_lens["shows"].append(len(s_toks))
+            self.field_lens["body"].append(len(b_toks))
+            self.field_bg.append(
+                set(bigrams(t_toks)) | set(bigrams(s_toks)) | set(bigrams(b_toks))
+            )
+            self.sec_toks.append([Counter(tokenize(text)) for _h, text in rec.sections])
+        self.avg_len = {
+            name: max(1.0, sum(lens) / max(1, len(lens)))
+            for name, lens in self.field_lens.items()
+        }
+
+    def score_all(self, query: str) -> list[LexRow]:
+        q_toks = tokenize(query)
+        q_unique = sorted(set(q_toks))
+        if not q_unique:
+            return []
+        q_idfs = {word: self.cdf.idf(word) for word in q_unique}
+        total_q_idf = sum(q_idfs.values())
+        q_bgs = set(bigrams(q_toks))
+        weights = {"title": 3.0, "shows": 2.0, "body": 1.0}
+        b_param = {"title": 0.4, "shows": 0.5, "body": 0.65}
+        k1 = 1.5
+        out: list[LexRow] = []
+        for idx, rec in enumerate(self.records):
+            tfs = self.field_tf[idx]
+            matched: list[str] = []
+            bm25f = 0.0
+            for word, idf in q_idfs.items():
+                pseudo_tf = 0.0
+                for name, weight in weights.items():
+                    count = tfs[name].get(word, 0)
+                    if count:
+                        norm = (
+                            1.0 - b_param[name]
+                            + b_param[name] * (self.field_lens[name][idx] / self.avg_len[name])
+                        )
+                        pseudo_tf += weight * (count / max(0.25, norm))
+                if pseudo_tf > 0:
+                    matched.append(word)
+                    bm25f += idf * (pseudo_tf * (k1 + 1.0)) / (pseudo_tf + k1)
+            if not matched:
+                out.append(LexRow(idx, rec.id, 0.0, (), 0.0, 0.0, 0, 0))
+                continue
+            bg_hits = len(q_bgs & self.field_bg[idx])
+            if bg_hits:
+                bm25f += 1.5 * bg_hits * (
+                    sum(q_idfs[word] for word in matched) / len(matched)
+                )
+            cov = sum(q_idfs[word] for word in matched) / max(1e-9, total_q_idf)
+            max_idf = max(q_idfs[word] for word in matched)
+            best_sec = 0
+            best_val = -1.0
+            for sec_idx, counts in enumerate(self.sec_toks[idx]):
+                val = sum(
+                    q_idfs[word] * min(counts[word], 3) for word in matched if counts[word]
+                )
+                if val > best_val:
+                    best_val = val
+                    best_sec = sec_idx
+            out.append(LexRow(
+                idx, rec.id, bm25f, tuple(matched), max_idf, cov, bg_hits, best_sec,
+            ))
+        return out
+
+
+def promoted_summaries(
+    repo: Repo, documents: Mapping[str, tuple[str, int]],
+) -> list[dict[str, object]]:
+    """Map every promoted summary under knowledge/summaries to its note id."""
+    by_anchor: dict[tuple[str, int, int], str] = {}
+    for note in repo.notes.values():
+        binding = note.meta.get("material_analysis")
+        if isinstance(binding, dict):
+            sha = str(binding.get("recorded_source_digest", "")).removeprefix("sha256:")
+            rng = binding.get("inspected_range")
+            if (
+                isinstance(rng, dict)
+                and isinstance(rng.get("start"), int)
+                and isinstance(rng.get("end"), int)
+            ):
+                by_anchor[(sha, int(rng["start"]), int(rng["end"]))] = note.id
+    parent = repo.root / "knowledge" / "summaries"
+    results: list[dict[str, object]] = []
+    if parent.parent.is_symlink() or parent.is_symlink() or not parent.is_dir():
+        return results
+    for folder in sorted(parent.iterdir()):
+        if folder.name not in documents or folder.is_symlink() or not folder.is_dir():
+            continue
+        for leaf in sorted(folder.glob("pages-*-*")):
+            meta_path, prose_path = leaf / "meta.json", leaf / "summary.md"
+            if leaf.is_symlink() or meta_path.is_symlink() or prose_path.is_symlink():
+                continue
+            if not (meta_path.is_file() and prose_path.is_file()):
+                continue
+            try:
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict) or data.get("sha256") != folder.name:
+                    continue
+                first, last = int(data["page_range"][0]), int(data["page_range"][1])
+                prose = prose_path.read_text(encoding="utf-8")
+                text = re.sub(r"<!--.*?-->", "", prose, flags=re.S).strip()
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            results.append({
+                "sha": folder.name,
+                "file12": folder.name[:12],
+                "book_stem": Path(documents[folder.name][0]).stem,
+                "start": first,
+                "end": last,
+                "leaf": leaf.name,
+                "note_id": by_anchor.get((folder.name, first, last)),
+                "text": text,
+            })
+    return results
+
+
+def _concept_labels(repo: Repo, concept_ids: Sequence[str]) -> str:
+    labels: list[str] = []
+    for cid in concept_ids:
+        concept = repo.concepts.get(cid)
+        if concept is None:
+            continue
+        named = concept_names(concept)
+        first = named[0] if named else ""
+        second = named[1] if len(named) > 1 else ""
+        labels.append(" ".join(part for part in (first, second or "") if part))
+    return " ".join(label for label in labels if label)
+
+
+def _note_binding(note: object) -> tuple[str, int, int] | None:
+    meta = getattr(note, "meta", {}) or {}
+    binding = meta.get("material_analysis")
+    if not isinstance(binding, dict):
+        return None
+    sha = str(binding.get("recorded_source_digest", "")).removeprefix("sha256:")
+    rng = binding.get("inspected_range")
+    if (
+        len(sha) == 64
+        and isinstance(rng, dict)
+        and isinstance(rng.get("start"), int)
+        and isinstance(rng.get("end"), int)
+    ):
+        return sha, int(rng["start"]), int(rng["end"])
+    return None
+
+
+def build_canonical_records(
+    repo: Repo,
+    documents: Mapping[str, tuple[str, int]],
+    *,
+    unit: str | None = None,
+    source: str | None = None,
+    scoped: bool = False,
+) -> list[UnifiedRecord]:
+    comp = comparable_notes(repo)
+    summaries = {
+        str(item["note_id"]): item for item in promoted_summaries(repo, documents)
+        if item.get("note_id")
+    }
+    canonical: list[UnifiedRecord] = []
+    for note in comp:
+        title = str(note.meta.get("title") or note.id)
+        shows, needs, _leaves_out = note_beliefs(note.body or "")
+        pieces = _pieces(note)
+        headings = " ".join(
+            str(piece["heading"]) for piece in pieces if piece["heading"]
+        )
+        c_ids = [
+            c for c in (note.meta.get("concepts") or [])
+            if isinstance(c, str) and c in repo.concepts
+        ]
+        c_labels = _concept_labels(repo, c_ids)
+        summary = summaries.get(note.id)
+        sum_text = str(summary["text"]) if summary else ""
+        binding = _note_binding(note)
+        if binding is not None and binding[0] not in documents:
+            # Stale material binding: never serve a lead pointing at changed/dead bytes.
+            if not scoped:
+                continue
+        if scoped and binding is None and summary is None:
+            # Scoped search names materials; untethered synthesis notes cannot
+            # cite an in-scope page.
+            continue
+        header_text = (
+            f"{title}. {shows} {needs} {c_labels} {sum_text[:600]}".strip()
+        )
+        sections: list[tuple[str, str]] = [(title, header_text[:1200])]
+        for piece in pieces:
+            sec_text = f"{title} > {piece['heading']}: {piece['text']}".strip()
+            sections.append((str(piece["heading"] or title), sec_text[:1200]))
+        body = (note.body or "") + (" " + sum_text if sum_text else "")
+        sha = binding[0] if binding else ""
+        start = binding[1] if binding else 0
+        end = binding[2] if binding else 0
+        if not sha and summary is not None:
+            summary_start, summary_end = summary.get("start"), summary.get("end")
+            if (
+                isinstance(summary_start, int)
+                and isinstance(summary_end, int)
+                and not isinstance(summary_start, bool)
+                and not isinstance(summary_end, bool)
+            ):
+                sha = str(summary["sha"])
+                start = summary_start
+                end = summary_end
+        total_pages = documents.get(sha, ("", 0))[1] if sha else 0
+        canonical.append(UnifiedRecord(
+            id=note.id,
+            origin="promoted_summary_note" if summary else "canonical_note",
+            title=title,
+            shows=shows,
+            headings=headings,
+            concepts=tuple(c_ids),
+            concept_text=c_labels,
+            body=body,
+            sections=sections,
+            material=str(note.meta.get("material_analysis", {}).get("material", ""))
+            if isinstance(note.meta.get("material_analysis"), dict) else "",
+            sha=sha,
+            start=start,
+            end=end,
+            total_pages=total_pages,
+            label=note.id,
+            record_kind="note",
+        ))
+    if scoped and (unit or source):
+        # Scoped dossier leads must match the requested unit/source route.
+        pass
+    for uid, dossier in sorted(repo.unit_material_syntheses.items()):
+        if dossier.get("status") != "approved":
+            continue
+        if unit and uid != unit:
+            continue
+        chunks: list[str] = []
+        source_ok = not source
+        for row in dossier.get("route_assessments") or []:
+            if not isinstance(row, dict) or row.get("review_status") != "deep-reviewed":
+                continue
+            if source and row.get("source_id") != source:
+                continue
+            source_ok = True
+            parts = [
+                str(row.get(key) or "")
+                for key in ("best_for", "assumptions", "limitations", "contribution", "notation")
+            ]
+            for evidence in row.get("evidence") or []:
+                if isinstance(evidence, dict) and evidence.get("note"):
+                    parts.append(str(evidence["note"]))
+            chunks.append(
+                f"{row.get('route_id', '')}: "
+                + " · ".join(part for part in parts if part)
+            )
+        if not source_ok or not chunks:
+            continue
+        if scoped and not (unit or source):
+            continue
+        body = "\n".join(chunks)
+        title = f"Approved Dossier {uid}"
+        canonical.append(UnifiedRecord(
+            id=f"dossier:{uid}",
+            origin="approved_dossier",
+            title=title,
+            shows=body[:300],
+            headings=uid,
+            concepts=(),
+            concept_text="",
+            body=body,
+            sections=[
+                (title, f"{title}: {chunk}"[:1200]) for chunk in chunks[:6]
+            ] or [(title, title)],
+            label=uid,
+            record_kind="note",
+        ))
+    return canonical
+
+
+def _card_records(
+    repo: Repo,
+    documents: Mapping[str, tuple[str, int]],
+) -> list[UnifiedRecord]:
+    from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
+
+    store = ReadingStore(repo.root)
+    try:
+        with store.locked(create=False) as exists:
+            rows = store.all_cards() if exists else []
+    except (OSError, ReadingStoreError):
+        return []
+    records: list[UnifiedRecord] = []
+    for row in rows:
+        digest = str(row.get("recorded_source_digest") or "")
+        if digest not in documents:
+            continue
+        span = row.get("inspected_range")
+        if not isinstance(span, Mapping):
+            continue
+        start, end = span.get("start"), span.get("end")
+        if type(start) is not int or type(end) is not int:
+            continue
+        total_pages = documents[digest][1]
+        if not 1 <= start <= end <= total_pages:
+            continue
+        book_stem = Path(documents[digest][0]).stem
+        raw_concepts = row.get("concepts")
+        c_ids = tuple(
+            c for c in (raw_concepts if isinstance(raw_concepts, list) else [])
+            if isinstance(c, str) and c in repo.concepts
+        )
+        c_labels = " ".join(
+            concept_names(repo.concepts[cid])[0]
+            for cid in c_ids if cid in repo.concepts
+        )
+        pointers = row.get("pointers")
+        pointer_text = " ".join(
+            f"p.{p.get('page')} {p.get('kind')} {p.get('label')}"
+            for p in (pointers if isinstance(pointers, list) else [])
+            if isinstance(p, Mapping)
+        )
+        paraphrase = str(row.get("paraphrase") or "")
+        title = f"{book_stem} pp.{start}-{end}"
+        sections: list[tuple[str, str]] = [
+            (title, f"{book_stem} ({c_labels}): {paraphrase}"[:1200])
+        ]
+        if pointer_text:
+            sections.append((
+                f"{title} pointers",
+                f"{book_stem} ({c_labels}): {pointer_text}"[:1200],
+            ))
+        body = f"{paraphrase} {pointer_text}".strip()
+        shows = paraphrase
+        for extra in enhanced_card_sections(row):
+            sections.append((extra.heading, extra.text[:1200]))
+            rendered = natural_field_value(row.get(extra.heading))
+            body += " " + rendered
+        if row.get("when_useful"):
+            shows = (shows + " " + natural_field_value(row["when_useful"]))[:900]
+        fields = card_trigger_fields(row)
+        version = row.get("version")
+        version_int = version if isinstance(version, int) and not isinstance(version, bool) else None
+        handle = str(row.get("card") or "")
+        records.append(UnifiedRecord(
+            id=handle,
+            origin="private_card",
+            title=title,
+            shows=shows,
+            headings=pointer_text,
+            concepts=c_ids,
+            concept_text=c_labels,
+            body=body,
+            sections=sections,
+            material=str(row.get("material") or ""),
+            sha=digest,
+            start=start,
+            end=end,
+            total_pages=total_pages,
+            version=version_int,
+            label=f"{handle} v{version_int if version_int is not None else '?'}",
+            record_kind="card",
+            fields=fields,
+        ))
+    return records
+
+
+def build_unified_records(
+    repo: Repo,
+    documents: Mapping[str, tuple[str, int]],
+    *,
+    study: bool = False,
+    cards_only: bool = False,
+    unit: str | None = None,
+    source: str | None = None,
+    scoped: bool = False,
+) -> tuple[list[UnifiedRecord], list[UnifiedRecord]]:
+    canonical = build_canonical_records(
+        repo, documents, unit=unit, source=source, scoped=scoped,
+    )
+    private = _card_records(repo, documents) if study else []
+    if cards_only:
+        return canonical, private
+    return canonical, private
+
+
+def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocument]:
+    docs: dict[str, RecordDocument] = {}
+    for rec in records:
+        sections = tuple(
+            RecordSection(
+                section_id=f"s{index}",
+                heading=heading,
+                text=text,
+            )
+            for index, (heading, text) in enumerate(rec.sections)
+        )
+        digest = content_digest_value({
+            "id": rec.id,
+            "title": rec.title,
+            "concepts": list(rec.concepts),
+            "sections": [[heading, text] for heading, text in rec.sections],
+        })
+        docs[rec.id] = RecordDocument(
+            record_kind="card" if rec.record_kind == "card" else "note",
+            record_id=rec.id,
+            version=rec.version,
+            content_digest=digest,
+            sections=sections,
+            fields=rec.fields,
+            material=rec.material or None,
+            page=None,
+            source_digest=rec.sha if re.fullmatch(r"[0-9a-f]{64}", rec.sha or "") else None,
+        )
+    return docs
+
+
+def _dense_vectors(
+    repo: Repo,
+    records: Sequence[UnifiedRecord],
+    query: str,
+) -> tuple[list[list[NDArray[np.float32]]], NDArray[np.float32]] | None:
+    """Return per-record section vectors and the query vector, or None."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    from learning_os.store.materials.embedding_cache import (
+        EmbeddingRequestError,
+        default_identity,
+    )
+    from learning_os.store.materials.retrieval_state import prepare_private_records, timed_phase
+    from learning_os.store.materials.semantic_model import (
+        ModelUnavailable,
+        model_dir,
+    )
+    from learning_os.store.materials.semantic_runtime import (
+        RuntimeUnavailable,
+        embed_batch,
+        query_embedder,
+    )
+
+    if not records:
+        return None
+    try:
+        with timed_phase("model_load"):
+            encoder = query_embedder(model_dir())
+        doc_map = _record_documents(records)
+        outcome = prepare_private_records(
+            repo.root,
+            encoder,
+            profile="t1",
+            records=doc_map,
+            text_prefix="passage: ",
+            identity=replace(default_identity(), max_tokens=320),
+        )
+        if outcome.vectors is None or len(outcome.vector_order) != len(outcome.vectors):
+            return None
+        by_key = {
+            key: np.asarray(row, dtype=np.float32)
+            for key, row in zip(outcome.vector_order, outcome.vectors, strict=True)
+        }
+        per_record: list[list[NDArray[np.float32]]] = []
+        for rec in records:
+            keys = outcome.vectors_by_record.get(rec.id, ())
+            vectors = [by_key[key] for key in keys if key in by_key]
+            if not vectors:
+                return None
+            per_record.append(vectors)
+        if not query.strip():
+            return None
+        query_vector = embed_batch(
+            encoder,
+            ["query: " + query],
+            field="query",
+            identity=replace(default_identity(), max_tokens=128),
+        )[0].astype(np.float32, copy=False)
+        return per_record, query_vector
+    except (
+        OSError, ModelUnavailable, RuntimeUnavailable, ImportError,
+        EmbeddingRequestError, ValueError, sqlite3.Error,
+    ):
+        return None
+
+
+def _zscore(values: NDArray[np.float32]) -> NDArray[np.float32]:
+    import numpy as np
+
+    median = float(np.median(values))
+    mad = float(np.median(np.abs(values - median))) * 1.4826
+    return (values - median) / max(1e-4, mad)
+
+
+def _section_choice(lex: LexRow, rec: UnifiedRecord) -> int:
+    if lex.score > 0 and 0 <= lex.best_sec_idx < len(rec.sections):
+        return lex.best_sec_idx
+    if 0 <= rec.dense_best_sec < len(rec.sections):
+        return rec.dense_best_sec
+    return 0
+
+
+def _ranked_record(
+    rec: UnifiedRecord,
+    *,
+    score: float,
+    lex: LexRow,
+    dense_used: bool,
+    query_terms: set[str],
+    documents: Mapping[str, tuple[str, int]],
+) -> RankedRecord:
+    sec_idx = _section_choice(lex, rec)
+    heading, text = rec.sections[sec_idx] if rec.sections else (rec.title, rec.title)
+    excerpt = " ".join(text.split())[:190]
+    reasons: list[str] = []
+    matched = sorted(query_terms & set(lex.matched))[:3]
+    if matched:
+        reasons.append("words " + ", ".join(matched))
+    if dense_used:
+        reasons.append(f"E5 {rec.dense_best_cos:.2f}")
+    if not reasons:
+        reasons.append("bounded evidence")
+    if rec.origin == "private_card":
+        display = "private card"
+    elif rec.origin == "approved_dossier":
+        display = "approved dossier"
+    elif rec.origin == "promoted_summary_note":
+        display = "promoted summary note"
+    else:
+        display = "saved note" if rec.sha else "canonical note"
+    total_pages = rec.total_pages
+    if rec.sha and not total_pages:
+        total_pages = documents.get(rec.sha, ("", 0))[1]
+    handle = (
+        f"{rec.sha[:12]}:{rec.start}"
+        if rec.sha and 1 <= rec.start <= rec.end
+        else ""
+    )
+    return RankedRecord(
+        id=rec.id,
+        score=round(float(score), 4),
+        origin=rec.origin,
+        display_origin=display,
+        title=rec.title,
+        label=rec.label or rec.id,
+        section_title=heading,
+        excerpt=excerpt,
+        reasons=" · ".join(reasons),
+        sha=rec.sha,
+        start=rec.start,
+        end=rec.end,
+        total_pages=total_pages,
+        lexical_score=round(float(lex.score), 4),
+        semantic_z=round(float(rec.dense_z), 4),
+        semantic_cos=round(float(rec.dense_best_cos), 4),
+        handle=handle,
+    )
+
+
+def rank_records(
+    repo: Repo,
+    documents: Mapping[str, tuple[str, int]],
+    query: str,
+    *,
+    study: bool = False,
+    cards_only: bool = False,
+    unit: str | None = None,
+    source: str | None = None,
+    scoped: bool = False,
+    hybrid: bool = True,
+    limit: int = 4,
+) -> RankOutcome:
+    """Rank owner-defined records with independent lexical + dense channels.
+
+    ``hybrid`` enables the dense channel (field-split S2).  When it is false
+    or the encoder is unavailable, the calibrated lexical-only gate applies.
+    """
+    if not query or not query.strip():
+        return RankOutcome((), False, None, _FLOOR_STUDY if study else _FLOOR_PUBLIC)
+    from learning_os.store.materials.retrieval_state import timed_phase
+
+    with timed_phase("record_construction/serialization"):
+        canonical, private = build_unified_records(
+            repo, documents, study=study, cards_only=cards_only,
+            unit=unit, source=source, scoped=scoped,
+        )
+        records = list(private) if cards_only else [*canonical, *private]
+    if not records:
+        return RankOutcome((), False, None, _FLOOR_STUDY if study else _FLOOR_PUBLIC)
+    with timed_phase("lexical_index_prep"):
+        note_token_sets = [
+            set(tokenize(rec.title + " " + rec.body)) for rec in canonical
+        ] or [set(tokenize(rec.title + " " + rec.body)) for rec in records]
+        cdf = CorpusDF(repo.root, note_token_sets)
+        lexical = LexicalEngine(records, cdf)
+    try:
+        rows = lexical.score_all(query)
+        padded_zero = not rows
+        if padded_zero:
+            rows = [
+                LexRow(index, rec.id, 0.0, (), 0.0, 0.0, 0, 0)
+                for index, rec in enumerate(records)
+            ]
+        dense_result = (
+            _dense_vectors(repo, records, query) if hybrid else None
+        )
+        floor = _FLOOR_STUDY if study else _FLOOR_PUBLIC
+        query_terms = set(tokenize(query))
+        if dense_result is not None:
+            import numpy as np
+
+            per_record, query_vector = dense_result
+            cosine_rows: list[float] = []
+            for rec, vectors in zip(records, per_record, strict=True):
+                matrix = np.stack(vectors)
+                sims = matrix @ query_vector
+                best_idx = int(np.argmax(sims))
+                rec.dense_best_sec = best_idx
+                rec.dense_best_cos = float(sims[best_idx])
+                cosine_rows.append(rec.dense_best_cos)
+            z = _zscore(np.asarray(cosine_rows, dtype=np.float32))
+            for index, rec in enumerate(records):
+                rec.dense_z = float(z[index])
+            by_id = {row.id: row for row in rows}
+            lexical_top = sorted(
+                [row for row in rows if row.score > 0],
+                key=lambda row: -row.score,
+            )[:6]
+            semantic_top = [
+                records[int(index)].id
+                for index in np.argsort(-z)[:6]
+            ]
+            candidate_ids = list(dict.fromkeys(
+                [row.id for row in lexical_top] + semantic_top
+            ))[:12]
+            scored: list[tuple[float, int, LexRow]] = []
+            for cid in candidate_ids:
+                lex_row = by_id.get(cid)
+                if lex_row is None:
+                    continue
+                rec = records[lex_row.idx]
+                lex_term = (
+                    math.log1p(lex_row.score) * (0.5 + 0.5 * lex_row.cov)
+                    if (lex_row.max_idf >= 4.0 or lex_row.bg_hits > 0)
+                    else 0.0
+                )
+                scored.append((rec.dense_z + _ALPHA * lex_term, lex_row.idx, lex_row))
+            scored.sort(key=lambda item: -item[0])
+            if not scored or scored[0][0] < floor:
+                return RankOutcome((), True, scored[0][0] if scored else None, floor)
+            top_score = scored[0][0]
+            kept = [
+                item for item in scored
+                if item[0] >= floor and item[0] >= top_score - _MARGIN
+            ][:max(1, min(4, limit))]
+            leads = tuple(
+                _ranked_record(
+                    records[idx], score=sc, lex=lex_row, dense_used=True,
+                    query_terms=query_terms, documents=documents,
+                )
+                for sc, idx, lex_row in kept
+            )
+            return RankOutcome(
+                leads, True, round(float(top_score), 4), floor,
+                ("lexical-bm25f-bigram", "dense-s2", "margin-gate"),
+            )
+        # Calibrated lexical-only fallback (no dense model / hybrid disabled).
+        min_cov = _LEX_MIN_COV_STUDY if study else _LEX_MIN_COV_PUBLIC
+        if padded_zero:
+            return RankOutcome((), False, None, floor, ("lexical-only",))
+        gated = [
+            row for row in rows
+            if row.score >= _LEX_FLOOR and (row.cov >= min_cov or row.max_idf >= _LEX_MAX_IDF)
+        ]
+        gated.sort(key=lambda row: -row.score)
+        leads = tuple(
+            _ranked_record(
+                records[row.idx], score=row.score, lex=row,
+                dense_used=False, query_terms=query_terms, documents=documents,
+            )
+            for row in gated[:max(1, min(4, limit))]
+        )
+        return RankOutcome(
+            leads, False,
+            round(float(gated[0].score), 4) if gated else None,
+            floor, ("lexical-bm25f-bigram", "calibrated-lexical-gate"),
+        )
+    finally:
+        cdf.close()
+
+
+__all__ = [
+    "CorpusDF",
+    "LexicalEngine",
+    "LexRow",
+    "RankOutcome",
+    "RankedRecord",
+    "UnifiedRecord",
+    "bigrams",
+    "build_canonical_records",
+    "build_unified_records",
+    "promoted_summaries",
+    "rank_records",
+    "tokenize",
+]
