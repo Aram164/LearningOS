@@ -716,6 +716,14 @@ class PersistentEmbeddingCache:
                 ) from exc
         else:  # pragma: no cover - defensive
             raise EmbeddingCacheError("cannot create cache database")
+        for suffix in ("-journal", "-wal", "-shm"):
+            try:
+                sidecar = os.lstat(str(self.db_path) + suffix)
+            except FileNotFoundError:
+                continue
+            if (not stat.S_ISREG(sidecar.st_mode) or sidecar.st_nlink != 1
+                    or sidecar.st_uid != os.getuid() or sidecar.st_mode & 0o077):
+                raise EmbeddingCachePermissionError("unsafe SQLite sidecar")
         if stat.S_ISLNK(status.st_mode) or not stat.S_ISREG(status.st_mode):
             raise EmbeddingCachePermissionError("cache database must be a regular file")
         if status.st_uid != os.getuid():
@@ -788,7 +796,7 @@ class PersistentEmbeddingCache:
                 clock_value = int(clock_row[0])
             except (TypeError, ValueError):
                 clock_value = -1
-            if isinstance(clock_row[0], bool) or clock_value < 0:
+            if isinstance(clock_row[0], bool) or not 0 <= clock_value < 2**62:
                 con.execute(
                     "INSERT OR REPLACE INTO meta(key, value) VALUES('clock', '0')"
                 )
@@ -863,6 +871,12 @@ class PersistentEmbeddingCache:
                 con.execute("PRAGMA journal_mode=DELETE")
                 con.execute("PRAGMA synchronous=FULL")
                 con.execute("PRAGMA busy_timeout=5000")
+                page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
+                pages = self.max_db_bytes // page_size
+                if pages < 6:
+                    raise EmbeddingCacheError("storage cap below cache schema size")
+                if con.execute(f"PRAGMA max_page_count={pages}").fetchone()[0] > pages:
+                    raise sqlite3.DatabaseError("cache exceeds configured page limit")
                 con.execute("BEGIN IMMEDIATE")
                 self._schema(con)
                 try:
@@ -902,7 +916,9 @@ class PersistentEmbeddingCache:
                     raise EmbeddingCacheError(
                         f"cache database is busy: {exc}"
                     ) from exc
-                if attempt == 0:
+                if attempt == 0 and getattr(exc, "sqlite_errorcode", None) in (
+                    sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
+                ):
                     self._recover_corrupt()
                     continue
                 raise EmbeddingCacheError(
@@ -929,7 +945,7 @@ class PersistentEmbeddingCache:
             value = int(row[0])
         except (TypeError, ValueError):
             return 0
-        return value if value >= 0 else 0
+        return value if 0 <= value < 2**62 else 0
 
     @staticmethod
     def _set_clock(con: sqlite3.Connection, value: int) -> None:
@@ -959,7 +975,7 @@ class PersistentEmbeddingCache:
                 raise EmbeddingRequestError("embedding key must be text")
             if _SHA256_RE.fullmatch(key) is not None:
                 unique.append(key)
-        unique = list(dict.fromkeys(unique))
+        unique = list(reversed(dict.fromkeys(reversed(unique))))
         if not unique:
             return {}
         expected_nbytes = dimension * 4
@@ -1057,8 +1073,37 @@ class PersistentEmbeddingCache:
             return
 
         def operation(con: sqlite3.Connection) -> None:
+            # Budget the live rows before inserting. VACUUM cannot reclaim
+            # live rows. Also enforce SQLite's hard page ceiling per connection.
+            page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
+            budget = max(0, self.max_db_bytes - 6 * page_size) // 2
+            con.execute(
+                "DELETE FROM vectors WHERE typeof(nbytes) != 'integer' "
+                "OR nbytes != length(vector) OR nbytes <= 0 "
+                "OR typeof(last_used) != 'integer' OR last_used < 0"
+            )
+            keep = 0
+            remaining = budget
+            for _, _, _, size in reversed(prepared):
+                if size + 256 > remaining or keep == self.max_entries:
+                    break
+                remaining -= size + 256
+                keep += 1
+            if not keep:
+                return
+            used = con.execute(
+                "SELECT coalesce(sum(nbytes+256),0) FROM vectors"
+            ).fetchone()[0]
+            if used > remaining:
+                for key, size in con.execute(
+                    "SELECT key,nbytes FROM vectors ORDER BY last_used,key"
+                ).fetchall():
+                    con.execute("DELETE FROM vectors WHERE key=?", (key,))
+                    used -= size + 256
+                    if used <= remaining:
+                        break
             clock = self._clock(con)
-            for key, dim, blob, nbytes in prepared:
+            for key, dim, blob, nbytes in prepared[-keep:]:
                 clock += 1
                 con.execute(
                     "INSERT OR REPLACE INTO vectors"
@@ -1089,6 +1134,7 @@ class PersistentEmbeddingCache:
         """Reclaim free pages only past a threshold, never on every operation."""
         try:
             with self._partition_lock(shared=False):
+                self._prepare_db()
                 con = sqlite3.connect(str(self.db_path), timeout=5.0, isolation_level=None)
                 try:
                     con.execute("PRAGMA busy_timeout=1000")
@@ -1271,7 +1317,7 @@ def embed_items(
                     dimension=current.dimension,
                     policy=current.policy_digest(),
                 )
-        except EmbeddingCacheError as exc:
+        except (OSError, EmbeddingCacheError) as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
             persistent_cache = None
     unique_entries = list(dict(zip(keys, texts, strict=True)).items())
@@ -1317,7 +1363,7 @@ def embed_items(
                 policy=current.policy_digest(),
                 dimension=current.dimension,
             )
-        except EmbeddingCacheError as exc:
+        except (OSError, EmbeddingCacheError) as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
     row_hits = sum(
         1 for key in keys if key in snapshot or key in persistent_snapshot

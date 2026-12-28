@@ -543,6 +543,7 @@ class StudyBroker:
         self.lock_wait_s = float(lock_wait_s)
         self._custom_runner = runner
         self._lock = threading.Lock()
+        self._catalogue_lock = threading.Lock()
         self._proc_lock = threading.Lock()
         self._active_procs: set[subprocess.Popen[bytes]] = set()
         self._cancelled_event = threading.Event()
@@ -680,9 +681,13 @@ class StudyBroker:
         cwd: Path,
         stdin_data: str | None,
         extra_env: dict[str, str] | None,
+        catalogue: bool = False,
     ) -> BrokerResult:
         env = self._child_env(extra=extra_env)
-        if not self._lock.acquire(timeout=self.lock_wait_s):
+        # Only the parser-admitted parallel-safe capabilities.read bypasses
+        # the serialized study lane. Both lanes retain cancellation and bounds.
+        lock = self._catalogue_lock if catalogue else self._lock
+        if not lock.acquire(timeout=self.lock_wait_s):
             return _refuse(
                 f"study broker: busy — core request did not start within "
                 f"{self.lock_wait_s:g}s; retry the request"
@@ -704,7 +709,7 @@ class StudyBroker:
                     cancelled_event=self._cancelled_event,
                 )
         finally:
-            self._lock.release()
+            lock.release()
         return BrokerResult(exit_code=code, stdout=out, stderr=err)
 
     def _check_root_flag(self, raw_root: object, *, cwd: Path) -> None:
@@ -986,6 +991,11 @@ class StudyBroker:
                 stdin_data=child_stdin,
             )
 
+        if target_cmd == "capabilities":
+            return self._run_command(
+                [str(self.python_executable), "-I", str(self.core_root / "tools" / "los.py"),
+                 *rewritten], cwd=cwd, stdin_data=None, extra_env=None, catalogue=True,
+            )
         return self._run_core(
             self.core_root / "tools" / "los.py",
             rewritten,

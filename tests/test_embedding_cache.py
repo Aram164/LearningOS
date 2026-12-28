@@ -986,3 +986,41 @@ def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
     limited = embedder.embed(["short-1", "short-2"], max_len=128)
     assert limited.shape == (2, cache_mod.model.DIM)
     assert embedder.tokenizer.truncations[-2:] == [(128, "right"), (512, "right")]
+
+
+def test_physical_limit_independent_of_logical_limit(tmp_path):
+    cache = _cache_for(_core_root(tmp_path), max_db_bytes=65536)
+    identity = cache_mod.default_identity()
+    cache.put_many({hashlib.sha256(str(i).encode()).hexdigest(): _vector(str(i))
+                    for i in range(128)}, policy=identity.policy_digest())
+    stats = cache.stats()
+    assert 0 < stats["entries"] < 128
+    assert stats["db_bytes"] <= 65536
+
+
+@pytest.mark.parametrize("stage", ["BEGIN IMMEDIATE", "COMMIT"])
+def test_io_failure_preserves_prior_cache_and_closes(tmp_path, monkeypatch, stage):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    policy = cache_mod.default_identity().policy_digest()
+    cache.put_many({"a" * 64: _vector("ok")}, policy=policy)
+    real = sqlite3.connect
+    closed = []
+
+    class Broken(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == stage:
+                raise sqlite3.OperationalError("disk I/O error")
+            return super().execute(sql, *args)
+
+        def close(self):
+            super().close()
+            closed.append(True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, **k, factory=Broken))
+        with pytest.raises(cache_mod.EmbeddingCacheError):
+            cache.get_many(["a" * 64], policy=policy)
+    assert closed == [True]
+    assert cache.get_many(["a" * 64], policy=policy)

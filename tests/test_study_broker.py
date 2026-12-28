@@ -2280,3 +2280,13 @@ def test_gateway_structured_input_refuses_duplicate_keys(tmp_path: Path) -> None
         read_structured_file(str(path))
     path.write_text('{"capability": "note.create"}', encoding="utf-8")
     assert read_structured_file(str(path)) == {"capability": "note.create"}
+
+
+def test_capabilities_does_not_wait_for_busy_core(tmp_path: Path) -> None:
+    core, scratch = _make_broker_world(tmp_path)
+    broker = StudyBroker(core, SESSION, scratch_dir=scratch,
+                         runner=lambda *args: (0, "{}", ""), lock_wait_s=0.1)
+    with broker._lock:
+        result = broker.handle_request({"tool": "los", "argv": [
+            "capabilities", "--compact", "--json"], "cwd": str(core)})
+    assert result.exit_code == 0
