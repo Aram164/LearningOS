@@ -454,9 +454,15 @@ def apply_hygiene(
     cap: int | None = 2,
     text_cache_dir: Path | None = None,
 ) -> list[Mapping[str, object]]:
-    """Shared upstream hygiene: suppress flagged index/TOC pages unless asked,
-    cap one document's share and backfill from overflow so a bounded window
-    never underfills.
+    """Shared upstream hygiene with explicit eligibility tiers.
+
+    Substantive pages (including their capped overflow) fill the window before
+    flagged index/TOC/catalog fallback is used; document diversity applies
+    within each tier.  A flagged page is therefore never preferred over a
+    substantive page from the same or another document, while genuinely
+    insufficient substantive candidates still fall back to flagged pages
+    rather than underfilling the window.  Explicitly asking for the index maps
+    every tier to substantive, preserving the existing behavior.
 
     Input hits are returned unchanged (same mappings) in their new deterministic
     order.  A hit without sha256/page is kept unflagged and never triggers a
@@ -464,6 +470,7 @@ def apply_hygiene(
     """
     ask = bool(_INDEX_REQUEST_RE.search(query or ""))
     annotated: list[tuple[int, int, str, Mapping[str, object]]] = []
+    text_memo: dict[tuple[str, int], str] = {}
     for original_index, hit in enumerate(hits):
         digest = str(hit.get("sha256") or "")
         if not digest:
@@ -476,9 +483,6 @@ def apply_hygiene(
             page_value, bool
         ) else 0
         material = str(hit.get("material") or "")
-        body = _hit_page_text(
-            repo_root, digest, page, str(hit.get("snippet") or ""), text_cache_dir,
-        )
         section = hit.get("section")
         title = ""
         if isinstance(section, Mapping):
@@ -486,25 +490,54 @@ def apply_hygiene(
             title = str(raw_title) if isinstance(raw_title, str) else ""
         elif isinstance(hit.get("section_title"), str):
             title = str(hit["section_title"])
-        flagged, _reason = is_index_or_catalog_page(material, body, title)
+        # Cheap checks (catalog filename / outline title) run before reading
+        # any page text; only borderline hits read the cached page body once.
+        flagged, _reason = is_index_or_catalog_page(material, "", title)
+        if not flagged:
+            memo_key = (digest, page)
+            body = text_memo.get(memo_key)
+            if body is None:
+                body = _hit_page_text(
+                    repo_root, digest, page, str(hit.get("snippet") or ""),
+                    text_cache_dir,
+                )
+                if digest and page > 0:
+                    text_memo[memo_key] = body
+            flagged, _reason = is_index_or_catalog_page(material, body, title)
         rank_flag = 1 if (flagged and not ask) else 0
         annotated.append((rank_flag, original_index, digest or material, hit))
     annotated.sort(key=lambda row: (row[0], row[1]))
-    picked: list[Mapping[str, object]] = []
-    overflow: list[Mapping[str, object]] = []
-    counts: Counter[str] = Counter()
     target = len(annotated) if limit is None else max(0, min(limit, len(annotated)))
-    for _rank_flag, _original_index, doc_key, hit in annotated:
-        if cap is None or not doc_key or counts[doc_key] < cap:
-            picked.append(hit)
-            if doc_key:
-                counts[doc_key] += 1
-        else:
-            overflow.append(hit)
+    if target == 0:
+        return []
+    picked: list[Mapping[str, object]] = []
+    counts: Counter[str] = Counter()
+    tiers = [
+        [row for row in annotated if row[0] == flag]
+        for flag in (0, 1)
+    ]
+    for tier in tiers:
         if len(picked) >= target:
             break
-    if len(picked) < target:
-        picked.extend(overflow[: target - len(picked)])
+        if not tier:
+            continue
+        overflow: list[tuple[str, Mapping[str, object]]] = []
+        for _rank_flag, _original_index, doc_key, hit in tier:
+            if cap is None or not doc_key or counts[doc_key] < cap:
+                picked.append(hit)
+                if doc_key:
+                    counts[doc_key] += 1
+            else:
+                overflow.append((doc_key, hit))
+            if len(picked) >= target:
+                break
+        if len(picked) < target:
+            for doc_key, hit in overflow:
+                picked.append(hit)
+                if doc_key:
+                    counts[doc_key] += 1
+                if len(picked) >= target:
+                    break
     return picked[:target]
 
 

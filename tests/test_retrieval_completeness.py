@@ -368,6 +368,112 @@ def test_pdf_span_bounded_window_carries_shared_completeness_notice(
     validate_contract(root, "material-span-compact.schema.json", legacy_compact)
 
 
+def test_completeness_distinguishes_bounded_and_incomplete_coverage() -> None:
+    bounded = build_completeness(
+        offset=0, limit=10, returned=2, has_more=False, exhaustive=False,
+    )
+    assert bounded["scope"] == "bounded-window"
+    assert bounded["exhaustive"] is False
+    assert bounded["evidence_complete"] is False
+    assert bounded["continuation_required"] is True
+    assert bounded["continuation_reason"] == "bounded-window"
+    assert "bounded-window" in bounded["continuation_reasons"]
+    notice = bounded["notice"]
+    assert isinstance(notice, str)
+    assert "not an exhaustive match set" in notice
+
+    gap = build_completeness(
+        offset=0, limit=10, returned=3, has_more=False,
+        total_hits=3, total_hits_known=True,
+        coverage={"documents_indexed": 2, "documents_total": 5, "scope_complete": False},
+    )
+    assert gap["scope"] == "incomplete-coverage"
+    assert gap["coverage_complete"] is False
+    assert gap["exhaustive"] is False
+    assert gap["evidence_complete"] is False
+    assert gap["continuation_required"] is True
+    assert gap["continuation_reason"] == "incomplete-coverage"
+    assert "incomplete-coverage" in gap["continuation_reasons"]
+    gap_notice = gap["notice"]
+    assert isinstance(gap_notice, str)
+    assert "2 of 5 documents indexed" in gap_notice
+    assert "not corpus-wide complete" in gap_notice
+
+    # Complete matched set over complete coverage stays notice-free.
+    complete = build_completeness(
+        offset=0, limit=10, returned=3, has_more=False,
+        total_hits=3, total_hits_known=True,
+        coverage={"documents_indexed": 5, "documents_total": 5, "scope_complete": True},
+    )
+    assert complete["exhaustive"] is True
+    assert complete["evidence_complete"] is True
+    assert complete["notice"] is None
+
+
+def test_completeness_boundary_offset_and_simultaneous_reasons() -> None:
+    boundary = build_completeness(
+        offset=200, limit=10, returned=10, has_more=True,
+        total_hits=None, total_hits_known=False,
+    )
+    continuation = boundary["continuation"]
+    assert continuation["available"] is False
+    assert continuation["next_offset"] is None
+    assert "--offset 210" not in str(boundary["notice"])
+    assert "exceeds the maximum offset 200" in str(continuation["hint"])
+    assert "narrow the query or filters" in str(boundary["notice"])
+    both = build_completeness(
+        offset=0, limit=10, returned=10, has_more=True, scan_truncated=True,
+        total_hits=None, total_hits_known=False,
+    )
+    assert both["scope"] == "partial-scan"
+    assert both["continuation_reason"] == "more-results"
+    assert "more-results" in both["continuation_reasons"]
+    assert "scan-truncated" in both["continuation_reasons"]
+    notice = str(both["notice"])
+    assert "More results exist" in notice
+    assert "scan was capped" in notice
+    # Zero-return/zero-progress windows never propose an impossible continuation.
+    zero = build_completeness(
+        offset=0, limit=10, returned=0, has_more=True,
+        total_hits=None, total_hits_known=False,
+    )
+    assert zero["continuation"]["available"] is False
+    assert zero["continuation"]["next_offset"] is None
+    assert "zero-progress" in zero["continuation_reasons"]
+    assert "no forward progress" in str(zero["continuation"]["hint"])
+    # Custom max_offset is honored.
+    capped = build_completeness(
+        offset=15, limit=10, returned=10, has_more=True, max_offset=20,
+    )
+    assert capped["continuation"]["next_offset"] is None
+    assert "--offset 25" not in str(capped["notice"])
+
+
+@needs_pdftotext
+def test_l4_cli_boundary_offset_never_proposes_impossible_continuation(
+    bloom_world: Path,
+) -> None:
+    first = run_los(
+        bloom_world, "material-search", "Bloom", "--limit", "10", "--json",
+    )
+    assert first.returncode == 0, first.stderr
+    payload = json.loads(first.stdout)
+    digest = payload["observations_sha256"]
+    boundary = run_los(
+        bloom_world, "material-search", "Bloom", "--limit", "10",
+        "--offset", "200", "--expected-observations", digest, "--json",
+    )
+    assert boundary.returncode == 0, boundary.stderr
+    out = json.loads(boundary.stdout)
+    validate_contract(bloom_world, "material-search.schema.json", out)
+    completeness = out["completeness"]
+    assert isinstance(completeness, dict)
+    assert completeness["window"]["offset"] == 200
+    if completeness["continuation"]["next_offset"] is not None:
+        assert completeness["continuation"]["next_offset"] <= 200
+    assert "--offset 210" not in str(completeness["notice"])
+
+
 @needs_pdftotext
 def test_study_span_wrapper_exposes_span_completeness(tmp_path: Path) -> None:
     root = build_mini_repo(tmp_path)

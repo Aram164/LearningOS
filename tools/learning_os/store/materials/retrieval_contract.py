@@ -35,6 +35,9 @@ def summarize_coverage(coverage: Mapping[str, object] | None) -> dict[str, objec
     return summary or None
 
 
+MAX_CONTINUATION_OFFSET = 200
+
+
 def build_completeness(
     *,
     status: str = "ok",
@@ -49,15 +52,27 @@ def build_completeness(
     continuation_supported: bool = True,
     exhaustive: bool = True,
     narrow_hint: str | None = None,
+    max_offset: int = MAX_CONTINUATION_OFFSET,
 ) -> dict[str, object]:
     """One shared evidentiary completeness object for every surface.
 
-    ``exhaustive`` is false for a bounded channel whose matched set cannot be
-    claimed complete (for example a ranked semantic top-k window past its
-    budget). ``total_hits`` is emitted only when ``total_hits_known`` is true;
-    otherwise it is null with explicit unknown/continuation semantics.
+    Distinguishes evidence delivered from evidence inspected: a bounded
+    channel (``exhaustive=False``) or incomplete index coverage
+    (``coverage.scope_complete is False``) never produces an exhaustive
+    result even when no more rows are available.  ``total_hits`` is emitted
+    only when ``total_hits_known`` is true; otherwise it is null with
+    explicit unknown/continuation semantics.  Continuation offsets never
+    exceed ``max_offset``, and zero-return/zero-progress windows never
+    propose an impossible continuation.
     """
     coverage_summary = summarize_coverage(coverage)
+    raw_scope_complete = (
+        coverage_summary.get("scope_complete")
+        if isinstance(coverage_summary, Mapping) else None
+    )
+    coverage_complete: bool | None = (
+        raw_scope_complete if isinstance(raw_scope_complete, bool) else None
+    )
     if status != "ok":
         return {
             "scope": "unavailable",
@@ -69,6 +84,7 @@ def build_completeness(
             "total_hits_known": False,
             "continuation_required": False,
             "continuation_reason": None,
+            "continuation_reasons": [],
             "continuation": {
                 "available": False,
                 "next_offset": None,
@@ -76,37 +92,97 @@ def build_completeness(
                 "hint": None,
             },
             "coverage": coverage_summary,
+            "coverage_complete": coverage_complete,
+            "exhaustive": False,
+            "evidence_complete": False,
             "notice": None,
         }
     known_total = int(total_hits) if total_hits_known and total_hits is not None else None
     known_excess = known_total is not None and known_total > offset + returned
-    truncated = bool(has_more or scan_truncated or known_excess)
-    continuation_required = truncated
-    reason: str | None = None
-    if continuation_required:
-        if has_more or known_excess:
-            reason = "more-results"
-        else:
-            reason = "scan-truncated"
+    more_results = bool(has_more or known_excess)
+    truncated = bool(more_results or scan_truncated)
+    bounded = not exhaustive
+    coverage_gap = coverage_complete is False
+    reasons: list[str] = []
+    if more_results:
+        reasons.append("more-results")
+    if scan_truncated:
+        reasons.append("scan-truncated")
+    if bounded:
+        reasons.append("bounded-window")
+    if coverage_gap:
+        reasons.append("incomplete-coverage")
+    zero_progress = bool(returned <= 0 and more_results)
+    if zero_progress:
+        reasons.append("zero-progress")
+    continuation_required = bool(truncated or bounded or coverage_gap or zero_progress)
+    if truncated:
+        reason: str | None = "more-results" if more_results else "scan-truncated"
+    elif bounded:
+        reason = "bounded-window"
+    elif coverage_gap:
+        reason = "incomplete-coverage"
+    elif zero_progress:
+        reason = "zero-progress"
+    else:
+        reason = None
     next_offset: int | None = None
     hint: str | None = None
-    if continuation_required and continuation_supported:
-        if has_more or known_excess:
-            next_offset = offset + returned
+    continuation_pose = False
+    if more_results and not zero_progress:
+        candidate = offset + returned
+        if candidate <= offset:
+            zero_progress = True
+            hint = narrow_hint or (
+                "no forward progress is possible from this offset; narrow or refine "
+                "the query"
+            )
+        elif continuation_supported and candidate > max_offset:
+            hint = narrow_hint or (
+                f"continuation offset {candidate} exceeds the maximum offset "
+                f"{max_offset}; narrow the query or filters"
+            )
+        elif continuation_supported:
+            next_offset = candidate
             hint = (
                 f"continue with --offset {next_offset} "
                 "--expected-observations <observations_sha256>"
             )
+            continuation_pose = True
         else:
-            hint = narrow_hint or (
-                "scan truncated; narrow the query or filters for a complete answer"
-            )
-    elif continuation_required:
+            hint = narrow_hint or "the answer is incomplete; narrow the query or filters"
+    elif zero_progress:
+        hint = narrow_hint or (
+            "no forward progress is possible from this offset; narrow or refine the query"
+        )
+    elif scan_truncated:
+        hint = narrow_hint or (
+            "scan truncated; narrow the query or filters for a complete answer"
+        )
+    elif bounded:
+        hint = narrow_hint or (
+            "bounded evidence window; not an exhaustive match set—narrow or refine "
+            "the query"
+        )
+    elif coverage_gap:
+        hint = narrow_hint or (
+            "index coverage is incomplete; not all materials are indexed—treat this "
+            "as bounded evidence or narrow the scope"
+        )
+    elif not exhaustive and continuation_supported:
         hint = narrow_hint or "the answer is incomplete; narrow the query or filters"
-    scope = (
-        "partial-scan" if scan_truncated
-        else "bounded-window" if continuation_required or not exhaustive
-        else "complete-matched-set"
+    if reasons and zero_progress and "zero-progress" not in reasons:
+        reasons.append("zero-progress")
+    if scan_truncated:
+        scope = "partial-scan"
+    elif truncated or bounded or zero_progress:
+        scope = "bounded-window"
+    elif coverage_gap:
+        scope = "incomplete-coverage"
+    else:
+        scope = "complete-matched-set"
+    evidence_complete = bool(
+        exhaustive and not truncated and not coverage_gap and not zero_progress
     )
     result: dict[str, object] = {
         "scope": scope,
@@ -118,23 +194,31 @@ def build_completeness(
         "total_hits_known": known_total is not None,
         "continuation_required": continuation_required,
         "continuation_reason": reason,
+        "continuation_reasons": reasons,
         "continuation": {
-            "available": bool(continuation_required and continuation_supported),
+            "available": bool(continuation_pose and next_offset is not None),
             "next_offset": next_offset,
             "expected_observations_required": next_offset is not None,
             "hint": hint,
         },
         "coverage": coverage_summary,
+        "coverage_complete": coverage_complete,
+        "exhaustive": evidence_complete,
+        "evidence_complete": evidence_complete,
     }
     result["notice"] = _completeness_notice(result)
     return result
 
 
 def _completeness_notice(completeness: Mapping[str, object]) -> str | None:
-    """Derive the one prominent, concise continuation notice."""
+    """Derive the one prominent, concise evidentiary notice."""
     if completeness.get("scope") == "unavailable":
         return None
-    if not completeness.get("continuation_required"):
+    if (
+        not completeness.get("continuation_required")
+        and completeness.get("evidence_complete") is True
+        and completeness.get("coverage_complete") is not False
+    ):
         return None
     window = completeness.get("window")
     window_map = window if isinstance(window, Mapping) else {}
@@ -146,27 +230,68 @@ def _completeness_notice(completeness: Mapping[str, object]) -> str | None:
     c_map = continuation if isinstance(continuation, Mapping) else {}
     next_offset = c_map.get("next_offset")
     hint = c_map.get("hint")
+    reasons = completeness.get("continuation_reasons")
+    reason_set = (
+        {str(item) for item in reasons} if isinstance(reasons, list) else set()
+    )
     if known and isinstance(total, int):
         head = f"Showing {returned} of {total} matches."
-    elif isinstance(returned, int) and isinstance(limit, int) and returned >= limit:
+    elif isinstance(returned, int) and isinstance(limit, int) and limit > 0 and returned >= limit:
         head = f"Showing {returned} results (bounded window; total unknown)."
     else:
         head = f"Showing {returned} results."
-    if completeness.get("continuation_reason") == "scan-truncated":
-        if isinstance(hint, str) and hint and not hint.startswith("scan truncated"):
-            tail = f"The scan was capped; the result is incomplete—{hint}."
+    tails: list[str] = []
+    if "more-results" in reason_set:
+        if isinstance(next_offset, int):
+            tails.append(
+                "More results exist. Continue with `--offset "
+                f"{next_offset} --expected-observations <observations_sha256>`."
+            )
+        elif isinstance(hint, str) and hint:
+            tails.append(f"More results exist; {hint}.")
         else:
-            tail = "The scan was capped; the result is incomplete—narrow the query or filters."
-    elif isinstance(next_offset, int):
-        tail = (
-            "More results exist. Continue with `--offset "
-            f"{next_offset} --expected-observations <observations_sha256>`."
+            tails.append("More results exist; narrow or refine the query.")
+    if "scan-truncated" in reason_set:
+        if isinstance(hint, str) and hint and not hint.startswith("scan truncated"):
+            tails.append(f"The scan was capped; the result is incomplete—{hint}.")
+        else:
+            tails.append(
+                "The scan was capped; the result is incomplete—narrow the query or filters."
+            )
+    if "bounded-window" in reason_set and "more-results" not in reason_set:
+        if isinstance(hint, str) and hint:
+            tails.append(f"Bounded evidence window, not an exhaustive match set—{hint}.")
+        else:
+            tails.append(
+                "Bounded evidence window, not an exhaustive match set—narrow or refine "
+                "the query."
+            )
+    if "zero-progress" in reason_set:
+        if isinstance(hint, str) and hint:
+            tails.append(f"The window cannot continue—{hint}.")
+        else:
+            tails.append(
+                "The window cannot continue—narrow or refine the query."
+            )
+    if completeness.get("coverage_complete") is False:
+        coverage = completeness.get("coverage")
+        cov_map = coverage if isinstance(coverage, Mapping) else {}
+        indexed = cov_map.get("documents_indexed")
+        total_docs = cov_map.get("documents_total")
+        detail = (
+            f" ({indexed} of {total_docs} documents indexed)"
+            if isinstance(indexed, int) and isinstance(total_docs, int)
+            else ""
         )
-    elif isinstance(hint, str) and hint:
-        tail = f"The result is incomplete—{hint}."
-    else:
-        tail = "The result is incomplete; narrow the query or filters."
-    return f"{head} {tail}"
+        tails.append(
+            f"Index coverage is incomplete{detail}; the result is not "
+            "corpus-wide complete."
+        )
+    if not tails and isinstance(hint, str) and hint:
+        tails.append(f"The result is incomplete—{hint}.")
+    if not tails:
+        return None
+    return f"{head} {' '.join(tails)}"
 
 
 def completeness_notice(completeness: Mapping[str, object]) -> str | None:

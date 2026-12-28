@@ -331,6 +331,47 @@ def test_fingerprint_tracks_content_invalidation_and_profile(tmp_path: Path) -> 
     assert second.digest != first.digest
 
 
+def test_hygiene_prefers_substantive_overflow_before_flagged_index(tmp_path: Path) -> None:
+    root = tmp_path
+    main_sha = "a" * 64
+    index_sha = "b" * 64
+    for sha, body in ((main_sha, "proof body"), (index_sha, "index body")):
+        cache = root / "generated" / ".text-cache" / sha
+        cache.mkdir(parents=True)
+        for page in (1, 2, 3):
+            (cache / f"pp-{page:04d}.txt").write_text(body, encoding="utf-8")
+    ordinary = [
+        {
+            "rank": page - 1, "sha256": main_sha,
+            "handle": f"{main_sha[:12]}:{page}", "page": page,
+            "material": "book-main.pdf", "section": {"title": f"Chapter {page}"},
+            "snippet": f"proof page {page}",
+        }
+        for page in (1, 2, 3)
+    ]
+    flagged = {
+        "rank": 0, "sha256": index_sha, "handle": f"{index_sha[:12]}:1",
+        "page": 1, "material": "book-index.pdf",
+        "section": {"title": "Subject Index"}, "snippet": "Subject Index",
+    }
+    raw = [flagged, *ordinary]
+    picked = apply_hygiene(root, "proof", raw, limit=3, cap=2)
+    # Page 3 from the substantive document's overflow beats the flagged index.
+    assert [hit["page"] for hit in picked] == [1, 2, 3]
+    assert all(hit is not flagged for hit in picked)
+    # Full (limit=None) ordering also puts every substantive page before the index.
+    full = apply_hygiene(root, "proof", raw, limit=None, cap=2)
+    assert full[-1] is flagged
+    assert [hit["page"] for hit in full[:3]] == [1, 2, 3]
+    # Explicit index request keeps the index page.
+    explicit = apply_hygiene(root, "show the index", raw, limit=3, cap=2)
+    assert flagged in explicit
+    # Legitimate fallback when substantive candidates are insufficient: never underfill.
+    fallback = apply_hygiene(root, "proof", [ordinary[0], flagged], limit=2, cap=2)
+    assert len(fallback) == 2
+    assert fallback[0] is ordinary[0] and fallback[1] is flagged
+
+
 def test_only_one_owned_hygiene_and_trigger_definition() -> None:
     """No handler-specific duplicate copies of hygiene or the 8 card fields."""
     tools = Path(__file__).resolve().parents[1] / "tools"

@@ -54,7 +54,8 @@
             "complete-matched-set",
             "bounded-window",
             "partial-scan",
-            "unavailable"
+            "unavailable",
+            "incomplete-coverage"
           ]
         },
         "window": {
@@ -106,6 +107,9 @@
           "enum": [
             "more-results",
             "scan-truncated",
+            "bounded-window",
+            "incomplete-coverage",
+            "zero-progress",
             null
           ]
         },
@@ -193,6 +197,34 @@
             "null"
           ],
           "description": "Prominent continuation/incompleteness notice when continuation_required; null when complete or unavailable."
+        },
+        "continuation_reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "more-results",
+              "scan-truncated",
+              "bounded-window",
+              "incomplete-coverage",
+              "zero-progress"
+            ]
+          },
+          "description": "All simultaneous incompleteness reasons; never omits scan cap or coverage gaps."
+        },
+        "coverage_complete": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether index coverage of the searched scope is complete; null when not applicable."
+        },
+        "exhaustive": {
+          "type": "boolean",
+          "description": "Whether this is an exhaustive match over complete indexed coverage (false for bounded windows and coverage gaps)."
+        },
+        "evidence_complete": {
+          "type": "boolean",
+          "description": "Evidence delivered covers the complete matched set over complete indexed coverage."
         }
       }
     }
