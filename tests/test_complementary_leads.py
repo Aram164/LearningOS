@@ -122,7 +122,7 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
             "source-course": {"id": "source-course", "title": "Course", "type": "course", "material": "material://course/"},
         },
         relations=[
-            {"from": "concept-a", "to": "concept-contrast", "type": "contrasts_with", "status": "active"},
+            {"from": "concept-a", "to": "concept-contrast", "type": "contrasts-with"},
         ],
     )
     docs = {
@@ -159,10 +159,11 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
     assert [s.id for s in selected] == ["note-contrast", "note-same-book-later"]
     assert selected[0].label == "perspective"
     assert selected[0].basis.relation == "canonical_relation"
+    assert selected[0].basis.shared_ids == ("concept-a --[contrasts-with]--> concept-contrast",)
     assert selected[1].label == "complementary"
     assert selected[1].basis.relation == "shared_registered_work"
 
-    # Folder collection linkage is explicitly typed as shared_source_collection (NOT shared_registered_work!)
+    # Sitting in the same course folder is not structured linkage.
     lead_lec = _rr("note-lec", 8.0, sha=s_lec, start=1, end=2)
     c_ex = _rr("note-ex", 6.4, sha=s_ex, start=1, end=2)
     r_lec = UnifiedRecord("note-lec", "canonical_note", "L", "", "", (), "", "", sha=s_lec, start=1, end=2)
@@ -178,9 +179,7 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
     col_selected = select_complementary_leads(
         repo, docs, RankOutcome(leads=(lead_lec,), dense_used=True, top_score=8.0, floor=4.8, pool=pool_col),
     )
-    assert len(col_selected) == 1
-    assert col_selected[0].basis.relation == "shared_source_collection"
-    assert col_selected[0].basis.shared_ids == ("source-course",)
+    assert col_selected == ()
 
     # Shared full / compact / text projection & strictly prose-free!
     comp_dicts = [s.to_dict() for s in selected]
@@ -209,6 +208,109 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
     assert "note-contrast" in rendered
     assert "NEVER_EMIT_EXCERPT_PROSE" not in json.dumps(compact)
     assert secret_prose not in json.dumps(compact)
+
+
+def _select(
+    tmp_path: Path,
+    lead: UnifiedRecord,
+    suppressed: list[UnifiedRecord],
+    *relations: tuple[str, str, str],
+):
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True, exist_ok=True)
+    recs = [lead, *suppressed]
+    cands = tuple(CandidateScore(r, 4.0, 4.0, 0.85, 6.5) for r in recs)
+    ranked = [
+        _rr(r.id, 8.0 - i, origin=r.origin, sha=r.sha, start=r.start, end=r.end, version=r.version)
+        for i, r in enumerate(recs)
+    ]
+    return select_complementary_leads(
+        Repo(root=root, relations=[{"from": a, "type": t, "to": b} for a, t, b in relations]),
+        {},
+        RankOutcome(
+            leads=(ranked[0],), dense_used=True, top_score=8.0, floor=4.8,
+            pool=RankedPool(
+                candidates=cands, by_id={c.record.id: c for c in cands},
+                margin_suppressed=tuple(ranked[1:]),
+            ),
+        ),
+    )
+
+
+def _rec(rid: str, *concepts: str, origin: str = "canonical_note", sha: str = "", page: int = 1) -> UnifiedRecord:
+    return UnifiedRecord(
+        rid, origin, rid, "", "", concepts, "", "", sha=sha, start=page, end=page,
+        version=2 if origin == "private_card" else None,
+    )
+
+
+def test_relation_basis_reports_the_stored_direction_and_type(tmp_path: Path) -> None:
+    stored = ("concept-a", "requires", "concept-b")
+    forward = _select(tmp_path, _rec("note-lead", "concept-a"), [_rec("note-c", "concept-b")], stored)
+    backward = _select(tmp_path, _rec("note-lead", "concept-b"), [_rec("note-c", "concept-a")], stored)
+    for (lead,) in (forward, backward):
+        assert lead.basis.shared_ids == ("concept-a --[requires]--> concept-b",)
+        assert lead.label == "complementary"
+
+
+def test_contrast_relation_decides_the_label_and_is_shown_first(tmp_path: Path) -> None:
+    (lead,) = _select(
+        tmp_path,
+        _rec("note-lead", "concept-a", "concept-b", "concept-c", "concept-d", "concept-e"),
+        [_rec("note-c", "concept-x")],
+        *((f"concept-{c}", "requires", "concept-x") for c in "abcd"),
+        ("concept-x", "contrasts-with", "concept-e"),
+    )
+    assert lead.label == "perspective"
+    assert len(lead.basis.shared_ids) == 4
+    assert lead.basis.shared_ids[0] == "concept-x --[contrasts-with]--> concept-e"
+
+
+def test_revised_cards_and_crosswalk_notes_are_not_linkage(tmp_path: Path) -> None:
+    sha = "c" * 64
+    cards = [
+        _rec(f"card-{sha[:16]}-p{p}-{p}", origin="private_card", sha=sha, page=p) for p in (1, 7)
+    ]
+    # ``supersedes`` is a card's own earlier version, so two revised cards of one
+    # PDF are not each other's history.
+    assert _select(tmp_path, cards[0], cards[1:]) == ()
+    relation = ("concept-a", "requires", "concept-b")
+    crosswalk = _rec("note-aml-book-crosswalk", "concept-b")
+    lead = _rec("note-lead", "concept-a")
+    assert _select(tmp_path, lead, [crosswalk], relation) == ()
+    assert _select(tmp_path, crosswalk, [lead], relation) == ()
+
+
+def test_only_candidates_above_the_primary_floor_are_offered(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+
+    from learning_os.derive.search import t1_ranking
+
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True)
+    cosines = [0.80] * 25 + [0.80 + 0.01 * step for step in range(1, 11)]
+    recs = [_rec(f"note-{i:02d}", "concept-a") for i in range(len(cosines))]
+    for rec in recs:
+        rec.sections = (("s", "text"),)
+    monkeypatch.setattr(t1_ranking, "build_unified_records", lambda *_a, **_k: (recs, []))
+    monkeypatch.setattr(
+        t1_ranking, "_dense_vectors",
+        lambda _repo, records, _query: (
+            [[np.asarray([cosines[int(r.id[-2:])], 0.0], dtype=np.float32)] for r in records],
+            np.asarray([1.0, 0.0], dtype=np.float32),
+        ),
+    )
+    outcome = t1_ranking.rank_records(
+        Repo(root=root), {}, "unmatched words", study=True, capture_pool=True,
+    )
+    assert outcome.pool is not None
+    suppressed = outcome.pool.margin_suppressed
+    kept = {lead.id for lead in outcome.leads}
+    assert outcome.leads and suppressed
+    assert all(item.score >= outcome.floor for item in suppressed)
+    assert not kept & {item.id for item in suppressed}
+    # Each one lost to the margin or to the cap; nothing else is called suppressed.
+    assert len(kept) + len(suppressed) == outcome.total_above_floor
 
 
 def test_combined_associate_and_alternatives_runs_single_ranking_pass(

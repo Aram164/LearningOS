@@ -4,10 +4,10 @@ Post-primary selector operating solely over ``RankOutcome.pool.margin_suppressed
 from the single T1 ranking pass (zero rerunning of ranking or embeddings):
 - Never loosens primary abstention (returns ``()`` whenever primary leads are empty).
 - Strictly refuses score/similarity-only extras: every admitted item MUST carry a
-  machine-checkable structured linkage to a primary lead (card supersedes / active
-  canonical relation, shared claim evidence, II-3 authoritative registered work or
-  explicitly typed source collection, or shared canonical concept across distinct
-  record origins).
+  machine-checkable structured linkage to a primary lead (shared claim evidence, an
+  active canonical relation, II-3 authoritative registered work, or a shared canonical
+  concept across distinct record origins). Sitting in the same source folder is not
+  linkage, and neither is a crosswalk note that indexes a whole course.
 - Hard-bounded to at most ``MAX_COMPLEMENTARY_LEADS = 2`` deterministic prose-free
   items with exact enum labels ``complementary | prior_reasoning | perspective``.
 """
@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from learning_os.derive.search.associative import CROSSWALK_WIRING_IDS
 from learning_os.derive.search.t1_ranking import RankedRecord, RankOutcome, UnifiedRecord
 from learning_os.domain.snapshot import Repo
 from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
@@ -25,29 +26,23 @@ from learning_os.store.materials.registry import (
     MaterialIdentity,
     build_material_identity_index,
     same_intellectual_work,
-    same_source_collection,
 )
 
 MAX_COMPLEMENTARY_LEADS = 2
 
 ComplementaryLabel = Literal["complementary", "prior_reasoning", "perspective"]
 
-_PERSPECTIVE_REL_TYPES = frozenset({
-    "contrasts_with",
-    "alternative_proof",
-    "counterexample",
-    "contradicts",
-    "distinguishes",
-})
+# ``type`` as spelled in ``system/schema/concept-relations.schema.json``.
+_PERSPECTIVE_REL_TYPE = "contrasts-with"
 
 _LINK_PRIORITY: Mapping[str, int] = {
-    "card_supersedes": 0,
-    "shared_claim_evidence": 1,
-    "canonical_relation": 2,
-    "shared_registered_work": 3,
-    "shared_concept_distinct_origin": 4,
-    "shared_source_collection": 5,
+    "shared_claim_evidence": 0,
+    "canonical_relation": 1,
+    "shared_registered_work": 2,
+    "shared_concept_distinct_origin": 3,
 }
+
+ConceptRelation = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
@@ -96,8 +91,9 @@ class ComplementaryLead:
         }
 
 
-def _active_concept_relations(repo: Repo) -> dict[tuple[str, str], set[str]]:
-    rel_map: dict[tuple[str, str], set[str]] = {}
+def _active_concept_relations(repo: Repo) -> dict[tuple[str, str], set[ConceptRelation]]:
+    """Active relations as stored ``(from, type, to)``, keyed by unordered concept pair."""
+    rel_map: dict[tuple[str, str], set[ConceptRelation]] = {}
     for row in repo.relations:
         if not isinstance(row, Mapping):
             continue
@@ -106,35 +102,26 @@ def _active_concept_relations(repo: Repo) -> dict[tuple[str, str], set[str]]:
         u, v = row.get("from"), row.get("to")
         if not isinstance(u, str) or not isinstance(v, str) or u == v:
             continue
-        rtype = str(row.get("type") or row.get("kind") or "related").strip().lower()
         pair = (u, v) if u < v else (v, u)
-        rel_map.setdefault(pair, set()).add(rtype)
+        rel_map.setdefault(pair, set()).add((u, str(row.get("type")), v))
     return rel_map
 
 
-def _load_card_claim_links(
-    repo: Repo,
-    card_ids: set[str],
-) -> tuple[dict[str, set[str]], dict[str, int | None]]:
-    """Return ``(card_id -> referenced note_ids, card_id -> supersedes_version)``."""
+def _load_card_claim_links(repo: Repo, card_ids: set[str]) -> dict[str, set[str]]:
+    """Return ``card_id -> referenced note_ids``."""
     if not card_ids:
-        return {}, {}
+        return {}
     claim_notes: dict[str, set[str]] = {}
-    supersedes_map: dict[str, int | None] = {}
     try:
         store = ReadingStore(repo.root)
         with store.locked(create=False) as exists:
             rows = store.all_cards() if exists else []
     except (OSError, ReadingStoreError):
-        return {}, {}
+        return {}
     for row in rows:
         cid = str(row.get("card") or "")
         if cid not in card_ids:
             continue
-        raw_sup = row.get("supersedes")
-        supersedes_map[cid] = (
-            int(raw_sup) if isinstance(raw_sup, int) and not isinstance(raw_sup, bool) else None
-        )
         raw_claims = row.get("claims")
         if isinstance(raw_claims, list):
             targets = {
@@ -144,7 +131,7 @@ def _load_card_claim_links(
             }
             if targets:
                 claim_notes[cid] = targets
-    return claim_notes, supersedes_map
+    return claim_notes
 
 
 def _note_claim_anchor_sources(repo: Repo, note_id: str) -> set[str]:
@@ -178,29 +165,11 @@ def _match_structured_linkage(
     *,
     repo: Repo,
     identities: Mapping[str, MaterialIdentity],
-    rel_map: Mapping[tuple[str, str], set[str]],
+    rel_map: Mapping[tuple[str, str], set[ConceptRelation]],
     card_claim_notes: Mapping[str, set[str]],
-    card_supersedes: Mapping[str, int | None],
 ) -> tuple[ComplementaryLabel, ComplementaryBasis] | None:
     """Evaluate machine-checkable structured linkage between one candidate and one primary lead."""
-    # 1. Card supersedes / prior revision lineage
-    if (
-        cand.origin == "private_card"
-        and lead.origin == "private_card"
-        and cand.sha
-        and cand.sha == lead.sha
-        and (card_supersedes.get(cand.id) is not None or card_supersedes.get(lead.id) is not None)
-    ):
-        return (
-            "prior_reasoning",
-            ComplementaryBasis(
-                relation="card_supersedes",
-                via_lead_id=lead.id,
-                shared_ids=(cand.sha[:12],),
-            ),
-        )
-
-    # 2. Shared claim evidence (inline card claim -> canonical note, or shared canonical claim source)
+    # 1. Shared claim evidence (inline card claim -> canonical note, or shared canonical claim source)
     if lead.id in card_claim_notes.get(cand.id, set()):
         return (
             "prior_reasoning",
@@ -232,30 +201,28 @@ def _match_structured_linkage(
             ),
         )
 
-    # 3. Active canonical relation connecting concepts of cand and lead
-    matched_rel_ids: list[str] = []
-    has_perspective = False
-    for ca in sorted(set(cand_rec.concepts)):
-        for cb in sorted(set(lead_rec.concepts)):
-            if ca == cb:
-                continue
-            pair = (ca, cb) if ca < cb else (cb, ca)
-            rtypes = rel_map.get(pair)
-            if rtypes:
-                matched_rel_ids.append(f"{ca}->{cb}")
-                if rtypes & _PERSPECTIVE_REL_TYPES:
-                    has_perspective = True
-    if matched_rel_ids:
+    # 2. Active canonical relation connecting concepts of cand and lead; a contrast is
+    # listed first because it decides the label
+    relations = sorted(
+        {
+            rel
+            for ca in cand_rec.concepts
+            for cb in lead_rec.concepts
+            for rel in rel_map.get((ca, cb) if ca < cb else (cb, ca), ())
+        },
+        key=lambda rel: (rel[1] != _PERSPECTIVE_REL_TYPE, rel),
+    )
+    if relations:
         return (
-            "perspective" if has_perspective else "complementary",
+            "perspective" if relations[0][1] == _PERSPECTIVE_REL_TYPE else "complementary",
             ComplementaryBasis(
                 relation="canonical_relation",
                 via_lead_id=lead.id,
-                shared_ids=tuple(matched_rel_ids[:4]),
+                shared_ids=tuple(f"{u} --[{rtype}]--> {v}" for u, rtype, v in relations[:4]),
             ),
         )
 
-    # 4. II-3 Authoritative registered work (distinct non-overlapping page range or section)
+    # 3. II-3 Authoritative registered work (distinct non-overlapping page range or section)
     id_cand = identities.get(cand.sha) if cand.sha else None
     id_lead = identities.get(lead.sha) if lead.sha else None
     if id_cand is not None and id_lead is not None:
@@ -276,7 +243,7 @@ def _match_structured_linkage(
                 ),
             )
 
-    # 5. Shared canonical concept across distinct record origins
+    # 4. Shared canonical concept across distinct record origins
     shared_concepts = sorted(set(cand_rec.concepts) & set(lead_rec.concepts))
     if shared_concepts and cand.origin != lead.origin:
         return (
@@ -285,23 +252,6 @@ def _match_structured_linkage(
                 relation="shared_concept_distinct_origin",
                 via_lead_id=lead.id,
                 shared_ids=tuple(shared_concepts[:4]),
-            ),
-        )
-
-    # 6. Typed folder source collection (explicitly typed; never misrepresented as work equivalence!)
-    if (
-        id_cand is not None
-        and id_lead is not None
-        and same_source_collection(id_cand, id_lead)
-        and cand.sha != lead.sha
-    ):
-        shared_cols = sorted(set(id_cand.collection_ids) & set(id_lead.collection_ids))
-        return (
-            "complementary",
-            ComplementaryBasis(
-                relation="shared_source_collection",
-                via_lead_id=lead.id,
-                shared_ids=tuple(shared_cols[:2]),
             ),
         )
 
@@ -330,17 +280,17 @@ def select_complementary_leads(
         r.id for r in (*outcome.leads, *outcome.pool.margin_suppressed)
         if r.origin == "private_card"
     }
-    card_claim_notes, card_supersedes = _load_card_claim_links(repo, relevant_card_ids)
+    card_claim_notes = _load_card_claim_links(repo, relevant_card_ids)
 
     admitted: list[tuple[float, int, str, ComplementaryLead]] = []
     for cand in outcome.pool.margin_suppressed:
         cand_entry = outcome.pool.by_id.get(cand.id)
-        if cand_entry is None:
+        if cand_entry is None or cand.id in CROSSWALK_WIRING_IDS:
             continue
         best_match: tuple[int, ComplementaryLabel, ComplementaryBasis] | None = None
         for lead in outcome.leads:
             lead_entry = outcome.pool.by_id.get(lead.id)
-            if lead_entry is None:
+            if lead_entry is None or lead.id in CROSSWALK_WIRING_IDS:
                 continue
             matched = _match_structured_linkage(
                 cand,
@@ -351,7 +301,6 @@ def select_complementary_leads(
                 identities=ident_map,
                 rel_map=rel_map,
                 card_claim_notes=card_claim_notes,
-                card_supersedes=card_supersedes,
             )
             if matched is None:
                 continue
