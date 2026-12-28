@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from unittest import mock
 
+import jsonschema
 import pytest
 
 from learning_os.derive.search import associative as assoc_mod
@@ -203,7 +204,7 @@ def test_typed_collection_vs_work_edges_query_alignment_and_prose_free_output(
     )
     cands = (
         CandidateScore(rec_seed, 5.0, 4.2, 0.90, 7.2),
-        CandidateScore(rec_aligned, 1.0, 1.4, 0.84, 2.2),     # aligned (z=1.4 >= 0.5)
+        CandidateScore(rec_aligned, 1.0, 1.4, 0.84, 2.2),     # matches the query
         CandidateScore(rec_unaligned, 0.0, -0.3, 0.60, -0.3),  # unaligned -> MUST be filtered out!
     )
     pool = RankedPool(candidates=cands, by_id={c.record.id: c for c in cands})
@@ -226,6 +227,137 @@ def test_typed_collection_vs_work_edges_query_alignment_and_prose_free_output(
     assert card_node.review == "unreviewed"
     assert card_node.coverage_evidence is False
     assert card_node.handle == f"{s_book[:12]}:5"
+    # Provenance is the path to the seed, not every edge the card happens to have
+    # (it also has page and work edges, which connect it to nothing here).
+    assert card_node.connected_via == ("concept-cov", "concept-bvn")
+    assert card_node.edge_families == ("canonical_relation", "record_concept")
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "system/schema/material-search.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    jsonschema.validate(res.to_dict(), schema["properties"]["associative"])
     # Strictly prose-free!
     assert secret_prose not in json.dumps(res.to_dict())
     assert pytest.approx(card_node.ppr_score, abs=1e-6) == card_node.ppr_score
+
+
+def _expand(
+    tmp_path: Path,
+    records: list[tuple[UnifiedRecord, float]],
+    *,
+    repo: Repo | None = None,
+    docs: dict[str, tuple[str, int]] | None = None,
+    **extra: object,
+) -> assoc_mod.AssociativeOutcome:
+    """Expand from the first record, giving every other record its fused score."""
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True, exist_ok=True)
+    cands = tuple(CandidateScore(rec, 1.0, 1.0, 0.84, score) for rec, score in records)
+    seed, top = records[0]
+    lead = RankedRecord(
+        id=seed.id, score=top, origin=seed.origin, display_origin="canonical note",
+        title="S", label="S", section_title="S", excerpt="E", reasons="E5",
+        sha=seed.sha, start=seed.start, end=seed.end, total_pages=9, lexical_score=1.0,
+        semantic_z=4.0, semantic_cos=0.9, handle="",
+    )
+    return assoc_mod.expand_associative_leads(
+        repo or Repo(root=root, concepts={f"concept-{c}": {} for c in "abc"}),
+        docs or {},
+        RankOutcome(
+            leads=(lead,), dense_used=True, top_score=top, floor=4.8,
+            pool=RankedPool(candidates=cands, by_id={c.record.id: c for c in cands}),
+        ),
+        **extra,
+    )
+
+
+def _note(rid: str, *concepts: str, sha: str = "", page: int = 0) -> UnifiedRecord:
+    return UnifiedRecord(
+        id=rid, origin="canonical_note", title=rid, shows="", headings="",
+        concepts=concepts, concept_text="", body="", sha=sha, start=page, end=page,
+    )
+
+
+def test_connected_leads_are_ordered_by_relevance_and_must_match_the_query(
+    tmp_path: Path,
+) -> None:
+    floor = assoc_mod.QUERY_ALIGN_FLOOR
+    records = [
+        (_note("note-seed", "concept-a"), 8.0),
+        (_note("note-barely", "concept-a"), floor),
+        (_note("note-below", "concept-a"), floor - 0.01),
+        (_note("note-best", "concept-a"), 4.0),
+        (_note("note-unconnected", "concept-b"), 7.9),
+    ]
+    res = _expand(tmp_path, records, limit=3)
+    assert [n.id for n in res.nodes] == ["note-best", "note-barely"]
+    assert all(n.connected_via == ("concept-a",) for n in res.nodes)
+    # No quota: the cap is a maximum, and input order never matters.
+    again = _expand(tmp_path, [records[0], *reversed(records[1:])], limit=3)
+    assert again.nodes == res.nodes
+
+
+def test_same_folder_alone_is_not_a_connection(tmp_path: Path) -> None:
+    materials = tmp_path / "LearningOS/materials/course"
+    materials.mkdir(parents=True)
+    shas = []
+    for name in ("lec01.pdf", "ex01.pdf"):
+        body = f"%PDF-1.4 {name}".encode()
+        (materials / name).write_bytes(body)
+        shas.append(hashlib.sha256(body).hexdigest())
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True)
+    repo = Repo(root=root, sources={
+        "source-course": {
+            "id": "source-course", "title": "C", "type": "course",
+            "material": "material://course/",
+        },
+    })
+    docs = {shas[0]: ("course/lec01.pdf", 9), shas[1]: ("course/ex01.pdf", 9)}
+    res = _expand(
+        tmp_path,
+        [(_note("note-seed", sha=shas[0], page=1), 8.0), (_note("note-sibling", sha=shas[1], page=1), 7.5)],
+        repo=repo, docs=docs, limit=3,
+    )
+    assert res.status == "ok"
+    assert res.edge_family_counts["record_collection"] == 2
+    assert res.nodes == ()
+
+
+def test_evidence_path_prefers_the_specific_concept_and_is_bounded(tmp_path: Path) -> None:
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True)
+    chain = [{"from": f"concept-{a}", "to": f"concept-{b}", "type": "requires"}
+             for a, b in ("cd", "de")]
+    repo = Repo(root=root, concepts={f"concept-{c}": {} for c in "abcde"}, relations=chain)
+    records = [
+        _note("note-seed", "concept-a", "concept-b", "concept-c"),
+        _note("note-both", "concept-a", "concept-b"),
+        *(_note(f"note-hub-{i}", "concept-a") for i in range(6)),
+        _note("note-one-relation", "concept-d"),
+        _note("note-two-relations", "concept-e"),
+    ]
+    graph = assoc_mod.build_associative_graph(repo, {}, records)
+    paths = graph.evidence_paths(graph.node_to_id[("record", "note-seed")])
+
+    def via(rid: str) -> list[str] | None:
+        path = paths.get(graph.node_to_id[("record", rid)])
+        return None if path is None else [graph.node_reference(i) for i in path[1:-1]]
+
+    # concept-a is shared by eight records, concept-b by two.
+    assert via("note-both") == ["concept-b"]
+    assert via("note-one-relation") == ["concept-c", "concept-d"]
+    assert via("note-two-relations") is None
+
+
+def test_page_references_are_handles_not_paths(tmp_path: Path) -> None:
+    root = tmp_path / "LearningOS/repository"
+    root.mkdir(parents=True)
+    sha = "ab" * 32
+    records = [_note("note-seed", sha=sha, page=3), _note("note-same-page", sha=sha, page=3)]
+    graph = assoc_mod.build_associative_graph(Repo(root=root), {sha: ("x.pdf", 9)}, records)
+    path = graph.evidence_paths(graph.node_to_id[("record", "note-seed")])[
+        graph.node_to_id[("record", "note-same-page")]
+    ]
+    assert graph.node_reference(path[1]) == f"{sha[:12]}:3"
+    assert graph.path_edge_families(path) == ("record_page",)

@@ -604,14 +604,14 @@ def material_search_text(view: dict[str, object]) -> str:
             lines.append("Associative leads (graph-expanded, verify against cited pages):")
             for node in assoc_nodes:
                 h_part = f" · {node.get('handle')}" if node.get("handle") else ""
-                fams = node.get("edge_families")
-                fam_part = (
-                    " · via " + ",".join(str(f) for f in fams)
-                    if isinstance(fams, list) and fams
+                via = node.get("connected_via")
+                via_part = (
+                    f" · linked to {node.get('via_seed')} by " + ", ".join(str(ref) for ref in via)
+                    if isinstance(via, list) and via
                     else ""
                 )
                 lines.append(
-                    f"  {node.get('origin')} {node.get('id')}{h_part}{fam_part}"
+                    f"  {node.get('origin')} {node.get('id')}{h_part}{via_part}"
                 )
         elif isinstance(assoc.get("notice"), str) and assoc.get("notice"):
             lines.append(str(assoc["notice"]))

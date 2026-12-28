@@ -1223,7 +1223,16 @@
                 "type": "number"
               },
               "edge_families": {
+                "description": "Families of the edges on the path given by connected_via, not every edge the record has.",
                 "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "connected_via": {
+                "description": "Prose-free references between the seed and this record: concept or work ids, or page handles.",
+                "type": "array",
+                "maxItems": 2,
                 "items": {
                   "type": "string"
                 }

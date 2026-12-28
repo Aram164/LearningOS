@@ -13,6 +13,9 @@ Faithfully preserves the validated T5 associative retrieval design:
 - Strict lazy seed-confidence gate (``top_score >= floor + 1.2``) and zero redundant
   retrieval: reads eligible records and query-alignment scores solely from the shared
   request-local ``RankOutcome.pool`` produced by the primary T1 pass.
+- PageRank proposes candidates; a lead is admitted only when it also matches the query
+  and has a specific link to the seed within ``EVIDENCE_PATH_MAX_HOPS``. Sitting in the
+  same source folder shapes PageRank mass but is never evidence of a connection.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Literal
 
 from learning_os.derive.search.t1_ranking import CandidateScore, RankOutcome, UnifiedRecord
@@ -41,9 +45,12 @@ DEFAULT_ASSOCIATIVE_LIMIT = 2
 MAX_PAGES_PER_RECORD = 40
 PPR_RECORD_MIN = 1e-4
 PPR_CONCEPT_MIN = 1e-9
-QUERY_ALIGN_Z_FLOOR = 0.5
-QUERY_ALIGN_FUSED_FLOOR = 1.5
-QUERY_ALIGN_LEX_FALLBACK_FLOOR = 2.0
+PPR_CANDIDATES = 12
+# Chosen on the calibration split; applies to the fused score, which is the
+# lexical score when no dense model ran.
+QUERY_ALIGN_FLOOR = 2.0
+# record-concept-record, or one canonical relation / PDF link in between.
+EVIDENCE_PATH_MAX_HOPS = 3
 
 EDGE_WEIGHTS: Mapping[str, float] = {
     "canonical_relation": 1.0,
@@ -78,6 +85,7 @@ class AssociativeNode:
     end: int | None
     ppr_score: float
     edge_families: tuple[str, ...]
+    connected_via: tuple[str, ...]
     via_seed: str
     review: str
     coverage_evidence: bool = False
@@ -93,6 +101,7 @@ class AssociativeNode:
             "end": self.end,
             "ppr_score": self.ppr_score,
             "edge_families": list(self.edge_families),
+            "connected_via": list(self.connected_via),
             "via_seed": self.via_seed,
             "review": self.review,
             "coverage_evidence": False,
@@ -247,12 +256,44 @@ class AssociativeGraph:
     def n_nodes(self) -> int:
         return len(self.id_to_node)
 
-    def node_edge_families(self, node_idx: int) -> tuple[str, ...]:
+    def evidence_paths(
+        self, start: int, *, max_hops: int = EVIDENCE_PATH_MAX_HOPS,
+    ) -> dict[int, tuple[int, ...]]:
+        """Shortest specific path from ``start`` to every node within ``max_hops``.
+
+        Equal-length paths are ordered by their damped transition strength, so a
+        specific concept is preferred over a hub. Collection nodes are never crossed.
+        """
+        adjacency = normalize_adjacency(self.raw_edges, self.n_nodes)
+        best: dict[int, tuple[float, tuple[int, ...]]] = {start: (0.0, (start,))}
+        frontier = [start]
+        for _ in range(max_hops):
+            reached: dict[int, tuple[float, tuple[int, ...]]] = {}
+            for node in frontier:
+                cost, path = best[node]
+                for nbr, prob in adjacency[node]:
+                    if nbr in best or self.id_to_node[nbr][0] == "collection":
+                        continue
+                    option = (cost - math.log(prob), (*path, nbr))
+                    if nbr not in reached or option < reached[nbr]:
+                        reached[nbr] = option
+            best.update(reached)
+            frontier = sorted(reached)
+        return {node: path for node, (_cost, path) in best.items()}
+
+    def path_edge_families(self, path: Sequence[int]) -> tuple[str, ...]:
         found: set[str] = set()
-        for nbr in self.raw_edges.get(node_idx, ()):
-            pair = (node_idx, nbr) if node_idx < nbr else (nbr, node_idx)
-            found.update(self.edge_families_by_pair.get(pair, ()))
+        for a, b in pairwise(path):
+            found.update(self.edge_families_by_pair[(a, b) if a < b else (b, a)])
         return tuple(sorted(found))
+
+    def node_reference(self, node_idx: int) -> str:
+        """Prose-free identifier: a concept, record or work id, or a page handle."""
+        kind, value = self.id_to_node[node_idx]
+        if kind == "page" and isinstance(value, tuple):
+            sha, page = value
+            return f"{str(sha)[:12]}:{page}"
+        return str(value)
 
     def ppr_scores(
         self,
@@ -452,15 +493,6 @@ def build_associative_graph(
     )
 
 
-def _passes_query_alignment(cand: CandidateScore, *, dense_used: bool) -> bool:
-    if dense_used:
-        return (
-            (cand.semantic_z is not None and cand.semantic_z >= QUERY_ALIGN_Z_FLOOR)
-            or cand.fused_score >= QUERY_ALIGN_FUSED_FLOOR
-        )
-    return cand.lexical_score >= QUERY_ALIGN_LEX_FALLBACK_FLOOR
-
-
 def expand_associative_leads(
     repo: Repo,
     documents: Mapping[str, tuple[str, int]],
@@ -517,11 +549,17 @@ def expand_associative_leads(
             ranked_records.append((scores[idx], key_val, idx))
         ranked_records.sort(key=lambda item: (-item[0], item[1]))
 
-        admitted: list[AssociativeNode] = []
-        for ppr_val, rec_id, node_idx in ranked_records[:12]:
+        paths = graph.evidence_paths(graph.node_to_id[seed_key])
+        connected: list[tuple[CandidateScore, float, tuple[int, ...]]] = []
+        for ppr_val, rec_id, node_idx in ranked_records[:PPR_CANDIDATES]:
             cand = outcome.pool.by_id.get(rec_id)
-            if cand is None or not _passes_query_alignment(cand, dense_used=outcome.dense_used):
-                continue
+            path = paths.get(node_idx)
+            if cand is not None and path is not None and cand.fused_score >= QUERY_ALIGN_FLOOR:
+                connected.append((cand, ppr_val, path))
+        connected.sort(key=lambda item: (-item[0].fused_score, item[0].record.id))
+
+        admitted: list[AssociativeNode] = []
+        for cand, ppr_val, path in connected[:capped_limit]:
             rec = cand.record
             handle = (
                 f"{rec.sha[:12]}:{rec.start}"
@@ -538,14 +576,13 @@ def expand_associative_leads(
                     start=rec.start or None,
                     end=rec.end or None,
                     ppr_score=round(float(ppr_val), 6),
-                    edge_families=graph.node_edge_families(node_idx),
+                    edge_families=graph.path_edge_families(path),
+                    connected_via=tuple(graph.node_reference(i) for i in path[1:-1]),
                     via_seed=primary_seed.id,
                     review="unreviewed" if rec.origin == "private_card" else "lead",
                     coverage_evidence=False,
                 )
             )
-            if len(admitted) >= capped_limit:
-                break
 
         return AssociativeOutcome(
             status="ok",
@@ -565,9 +602,11 @@ __all__ = [
     "CROSSWALK_WIRING_IDS",
     "DEFAULT_ASSOCIATIVE_LIMIT",
     "EDGE_WEIGHTS",
+    "EVIDENCE_PATH_MAX_HOPS",
     "MAX_ASSOCIATIVE_LEADS",
     "PPR_ALPHA",
     "PPR_ITERS",
+    "QUERY_ALIGN_FLOOR",
     "SEED_BRIDGE_MARGIN",
     "build_associative_graph",
     "expand_associative_leads",
