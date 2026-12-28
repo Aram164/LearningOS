@@ -51,7 +51,10 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeGuard, cast
+from typing import TYPE_CHECKING, TypeGuard, cast
+
+if TYPE_CHECKING:
+    from referencing import Registry
 
 from learning_os.store import observations
 from learning_os.store.contracts.write_scopes import path_segment
@@ -344,6 +347,7 @@ class ReadingStore:
             raise ReadingStoreError(f"the reading store root is refused: {exc}") from exc
         self.root = self._journal.root
         self._locked = False
+        self._read_registry: Registry[object] | None = None
 
     # ------------------------------------------------------------------ files
 
@@ -379,6 +383,7 @@ class ReadingStore:
                     self._recover()
                     yield True
                 finally:
+                    self._read_registry = None
                     self._locked = False
         except PrivateJournalError as exc:
             raise ReadingStoreError(str(exc)) from exc
@@ -442,14 +447,14 @@ class ReadingStore:
             raise ReadingStoreError(f"unreadable reading-store record {path}: {exc}") from exc
         if not isinstance(value, dict):
             raise ReadingStoreError(f"reading-store record is not an object: {path}")
-        self._validate_record(value)
+        self._validate_record(value, reading=True)
         return value
 
     def _load(self, path: Path) -> dict[str, object]:
         return self._parse_stored(path, self._stored_bytes(path))
 
-    def _validate_record(self, record: dict[str, object]) -> None:
-        from learning_os.store.contracts.json_schema import validate_contract
+    def _validate_record(self, record: dict[str, object], *, reading: bool = False) -> None:
+        from learning_os.store.contracts.json_schema import schema_registry, validate_contract
 
         schema = (
             SCHEMA_V2_NAME
@@ -457,9 +462,17 @@ class ReadingStore:
             else SCHEMA_NAME
         )
         try:
-            validate_contract(self.core_root, schema, record)
+            # Resolve the reference set once per locked read, never across
+            # transactions. Every record still passes the contract validator.
+            if reading and self._locked and self._read_registry is None:
+                self._read_registry = schema_registry(self.core_root / "system" / "schema")
+            validate_contract(
+                self.core_root, schema, record,
+                registry=self._read_registry if reading else None,
+            )
         except ValueError as exc:
-            raise ReadingStoreError(str(exc)) from exc
+            # JSON Schema messages can contain the entire private instance.
+            raise ReadingStoreError(f"invalid reading-store record ({schema})") from exc
 
     def _write_op(self, relative: str, record: dict[str, object]) -> dict[str, object]:
         self._validate_record(record)

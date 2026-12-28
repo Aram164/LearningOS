@@ -86,11 +86,13 @@ def timed_phase(phase: str) -> Iterator[None]:
     if collector is None:
         yield
         return
+    before = sum(collector.phases.values())
     started = time.perf_counter()
     try:
         yield
     finally:
-        collector.observe(phase, (time.perf_counter() - started) * 1000.0)
+        nested = sum(collector.phases.values()) - before
+        collector.observe(phase, (time.perf_counter() - started) * 1000.0 - nested)
 
 
 def observe_phase(phase: str, elapsed_ms: float) -> None:

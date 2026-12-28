@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -1229,7 +1230,10 @@ def _content_search(ctx: OpContext, req: dict) -> Result:
         )
         actual_bytes = {}
         try:
-            matches = _indexed_content_search(root, ordered, terms, raw_terms, actual_bytes=actual_bytes)
+            if os.environ.get("LOS_NO_CACHE") == "1":
+                matches = _exhaustive_content_search(root, ordered, terms, actual_bytes=actual_bytes)
+            else:
+                matches = _indexed_content_search(root, ordered, terms, raw_terms, actual_bytes=actual_bytes)
         except DerivedError:
             # The index is a pure accelerator: any cache failure
             # (tampering already self-healed before raising) falls

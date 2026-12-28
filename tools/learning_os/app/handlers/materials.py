@@ -9,6 +9,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from contextvars import ContextVar
 from pathlib import Path
 from typing import cast
@@ -2700,8 +2701,8 @@ def _study_hit_cards(
                          and start <= card["inspected_range"]["end"]]
                 hit["cards"] = cards[:3]
                 attached += len(hit["cards"])
-    except ReadingStoreError as exc:
-        study["cards_unavailable"] = str(exc)
+    except ReadingStoreError:
+        study["cards_unavailable"] = "Private cards unavailable."
     study["cards"] = attached
     payload["study"] = study
 
@@ -3039,7 +3040,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                     repo, documents, " ".join(filter(None, (clean_query, clean_also))),
                     study=session is not None, unit=unit_filter, source=source_filter,
                     scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                    hybrid=req.get("mode") == "hybrid", limit=limit,
+                    hybrid=req.get("mode") != "lexical", limit=limit,
                     hit_pages=tuple(str(row.get("handle")) for row in view.get("rows", [])
                                     if isinstance(row, dict)),
                 )
@@ -3047,9 +3048,13 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         view["snapshot_id"] = snapshot_val
         return Result(text_reply_payload(snapshot_val), text_view=view)
 
+    from learning_os.store.materials.search_index import SearchBatch
+
+    batch = SearchBatch()
     try:
-        with timed_phase("ranking/primary_retrieval"):
+        with closing(batch), timed_phase("ranking/primary_retrieval"):
             search_res = execute_search(
+                batch=batch,
                 repo_root=root,
                 query=clean_query,
                 limit=limit,
@@ -3079,6 +3084,25 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     with timed_phase("response_serialization"):
         payload = search_res.to_dict()
         payload["snapshot_id"] = snapshot_val
+    if not offset and batch.documents and payload.get("status") == "ok":
+        from learning_os.derive.search.signposts import structured_leads
+        from learning_os.derive.search.t1_ranking import rank_records
+
+        if repo is None:
+            from learning_os.store.loading import load_retrieval_records
+
+            with timed_phase("repo/reading_store_load"):
+                repo = load_retrieval_records(root)
+        with timed_phase("ranking/primary_retrieval"):
+            ranked = rank_records(
+                repo, batch.documents, clean_query, study=session is not None,
+                unit=unit_filter, source=source_filter,
+                scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                hybrid=req.get("mode") != "lexical",
+                limit=limit,
+            )
+        payload["leads"] = structured_leads(ranked)
+        payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
     if session is not None:
         known_concepts = (
             set(prepared_context.concepts)

@@ -46,6 +46,7 @@ from learning_os.store.fs import iter_non_symlink_files, sync_directory
 from learning_os.store.materials import semantic_model as semantic_model
 from learning_os.store.materials.embedding_cache import (
     MAX_CHARS,
+    authorization_scope,
     default_identity,
     embedding_key,
 )
@@ -89,11 +90,8 @@ _SETTLEMENT_KEY_RE = re.compile(
 #: session) is the default; no persistent retrieval daemon is built.
 RUNTIME_ARCHITECTURE = "option-a-prepared-state"
 OPTION_B_TRIGGER_DIAGNOSTIC: str | None = (
-    "not-triggered: corrected V0 smoke measured prepared first query "
-    "1.22s (<3s diagnostic), warm lexical median 0.35s, metadata 0.24s "
-    "(<0.5s), metadata concurrent search 1.25s; persistent vectors reuse "
-    "is evidence-backed (repeat study search embeds 0 sections); no "
-    "persistent daemon is built. See v0_corrected_smoke.json."
+    "Use the matched study lifecycle, including record ranking and initialization, "
+    "to evaluate persistent service costs. No service is required for correctness."
 )
 PREPARED_STATE_ENV = "LOS_PREPARED_STATE_ROOT"
 PREPARED_STATE_DISABLE_ENV = "LOS_NO_PREPARED_STATE"
@@ -343,6 +341,7 @@ def compute_fingerprint(
     *,
     profile: str = "default",
     store_root: Path | None = None,
+    include_reading: bool = True,
 ) -> RetrievalFingerprint:
     """Compute every authoritative invalidation input from live bytes/facts."""
     root = Path(core_root).resolve()
@@ -354,7 +353,7 @@ def compute_fingerprint(
         schema_version=RETRIEVAL_STATE_SCHEMA_VERSION,
         representation_version=RECORD_REPRESENTATION_VERSION,
         repo_snapshot=repo_fingerprint(root),
-        reading_store=reading_store_fingerprint(reading_root),
+        reading_store=reading_store_fingerprint(reading_root) if include_reading else "",
         concepts=concepts_fingerprint(root),
         sources=sources_fingerprint(root),
         model_policy=model_policy_fingerprint(),
@@ -643,7 +642,8 @@ class PreparedStateStore:
                 f"prepared state root is outside the tool boundary: {exc}"
             ) from exc
         partition_payload = json.dumps(
-            {"store_root": str(self.store_root), "profile": profile},
+            {"store_root": str(self.store_root), "profile": profile,
+             "authorization": authorization_scope()},
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -656,7 +656,8 @@ class PreparedStateStore:
 
     @staticmethod
     def disabled() -> bool:
-        return os.environ.get(PREPARED_STATE_DISABLE_ENV) == "1"
+        return (os.environ.get(PREPARED_STATE_DISABLE_ENV) == "1"
+                or os.environ.get("LOS_NO_CACHE") == "1")
 
     def _prepare(self) -> None:
         if getattr(self, "_default_layout", False):
@@ -1090,7 +1091,7 @@ def search_context_fingerprint(
     material index identity).  Private reading-store card/session/log churn
     never invalidates this public context.
     """
-    current = fingerprint or compute_fingerprint(core_root, profile=profile)
+    current = fingerprint or compute_fingerprint(core_root, profile=profile, include_reading=False)
     try:
         index_identity = material_index_identity(core_root)
     except Exception:
@@ -1131,7 +1132,7 @@ def lookup_prepared_search_context(
     """Load validated prepared search facts or report a fail-closed cache miss."""
     root = Path(core_root).resolve()
     try:
-        fingerprint = compute_fingerprint(root, profile=profile)
+        fingerprint = compute_fingerprint(root, profile=profile, include_reading=False)
     except Exception:
         fingerprint = None
     snapshot_hex = fingerprint.repo_snapshot if fingerprint is not None else ""
@@ -1316,25 +1317,10 @@ def prepare_private_records(
     section_fingerprint["model_policy"] = current_identity.policy_digest()
     identity = current_identity
     with timed_phase("prepared_state_load"):
-        store, diagnostic = open_prepared_store(root, profile=profile)
+        store, diagnostic = (None, None) if no_cache else open_prepared_store(root, profile=profile)
         prior: dict[str, object] | None = None
         if store is not None:
             prior = store.get_section("records", section_fingerprint)
-    prior_membership = (
-        prior.get("record_membership") if isinstance(prior, dict) else None
-    )
-    # Incremental reuse is decided by the recorded content digest (the
-    # persistent embedding cache decides vector hits by content-addressed key).
-    reused: list[str] = []
-    if isinstance(prior_membership, Mapping):
-        for key, raw_row in prior_membership.items():
-            if not isinstance(key, str) or not isinstance(raw_row, Mapping):
-                continue
-            current = records_map.get(key)
-            if current is None:
-                continue
-            if raw_row.get("content_digest") == current.content_digest:
-                reused.append(key)
     # Build bounded embedding items with explicit chunking (never silently
     # truncate a long section): each chunk gets a stable index identity.
     items: list[EmbeddingItem] = []
@@ -1399,7 +1385,7 @@ def prepare_private_records(
             "vector_keys": {
                 key: list(value) for key, value in sorted(vector_keys.items())
             },
-            "reused_records": sorted(reused),
+            "reused_records": [],  # request-local counters must not dirty warm state
         }
         if prior != payload:
             try:

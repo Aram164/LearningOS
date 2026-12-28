@@ -234,6 +234,7 @@ def validate_contract(
     value: Any,
     *,
     label: str | None = None,
+    registry: Registry | None = None,
 ) -> None:
     """Validate *value* against one schema under ``system/schema``.
 
@@ -252,7 +253,7 @@ def validate_contract(
     errors = sorted(
         Draft202012Validator(
             schema,
-            registry=schema_registry(path.parent),
+            registry=registry if registry is not None else schema_registry(path.parent),
             format_checker=core_format_checker(),
         ).iter_errors(value),
         key=lambda error: [str(part) for part in error.absolute_path],

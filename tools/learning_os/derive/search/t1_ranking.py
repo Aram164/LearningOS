@@ -31,7 +31,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from learning_os.derive.material_synthesis import (
+    current_unit_material_basis,
+    material_synthesis_freshness,
+)
 from learning_os.derive.retention import STOPWORDS, _pieces, comparable_notes, note_beliefs
+from learning_os.domain.failures import TransactionFailure
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import names as concept_names
 from learning_os.store.materials.record_sections import (
@@ -205,6 +210,8 @@ class RankedRecord:
     semantic_z: float
     semantic_cos: float
     handle: str
+    version: int | None = None
+    section_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -343,10 +350,16 @@ def promoted_summaries(
             if not (meta_path.is_file() and prose_path.is_file()):
                 continue
             try:
+                if max(meta_path.stat().st_size, prose_path.stat().st_size) > 65536:
+                    continue
                 data = json.loads(meta_path.read_text(encoding="utf-8"))
                 if not isinstance(data, dict) or data.get("sha256") != folder.name:
                     continue
-                first, last = int(data["page_range"][0]), int(data["page_range"][1])
+                first, last = data["page_range"]
+                if (type(first) is not int or type(last) is not int
+                        or not 1 <= first <= last <= documents[folder.name][1]
+                        or leaf.name != f"pages-{first}-{last}"):
+                    continue
                 prose = prose_path.read_text(encoding="utf-8")
                 text = re.sub(r"<!--.*?-->", "", prose, flags=re.S).strip()
             except (OSError, ValueError, KeyError, TypeError):
@@ -385,10 +398,10 @@ def _note_binding(note: object) -> tuple[str, int, int] | None:
     sha = str(binding.get("recorded_source_digest", "")).removeprefix("sha256:")
     rng = binding.get("inspected_range")
     if (
-        len(sha) == 64
+        re.fullmatch(r"[a-f0-9]{64}", sha) is not None
         and isinstance(rng, dict)
-        and isinstance(rng.get("start"), int)
-        and isinstance(rng.get("end"), int)
+        and type(rng.get("start")) is int
+        and type(rng.get("end")) is int
     ):
         return sha, int(rng["start"]), int(rng["end"])
     return None
@@ -409,6 +422,8 @@ def build_canonical_records(
     }
     canonical: list[UnifiedRecord] = []
     for note in comp:
+        if note.meta.get("superseded_by"):
+            continue
         title = str(note.meta.get("title") or note.id)
         shows, needs, _leaves_out = note_beliefs(note.body or "")
         pieces = _pieces(note)
@@ -423,10 +438,13 @@ def build_canonical_records(
         summary = summaries.get(note.id)
         sum_text = str(summary["text"]) if summary else ""
         binding = _note_binding(note)
-        if binding is not None and binding[0] not in documents:
-            # Stale material binding: never serve a lead pointing at changed/dead bytes.
-            if not scoped:
-                continue
+        if binding is None and note.meta.get("material_analysis") is not None:
+            continue
+        if binding is not None and (
+            binding[0] not in documents
+            or not 1 <= binding[1] <= binding[2] <= documents[binding[0]][1]
+        ):
+            continue
         if scoped and binding is None and summary is None:
             # Scoped search names materials; untethered synthesis notes cannot
             # cite an in-scope page.
@@ -473,22 +491,38 @@ def build_canonical_records(
             label=note.id,
             record_kind="note",
         ))
-    if scoped and (unit or source):
-        # Scoped dossier leads must match the requested unit/source route.
-        pass
-    for uid, dossier in sorted(repo.unit_material_syntheses.items()):
+    if scoped and not (unit or source):
+        return canonical
+    for synthesis_id, dossier in sorted(repo.unit_material_syntheses.items()):
         if dossier.get("status") != "approved":
             continue
-        if unit and uid != unit:
+        owner = dossier.get("unit_id")
+        if not isinstance(owner, str) or (unit and owner != unit):
+            continue
+        try:
+            basis = current_unit_material_basis(repo.root, owner, repo=repo)
+        except (OSError, ValueError, KeyError, TransactionFailure):
+            continue
+        freshness = material_synthesis_freshness(
+            repo.root, owner, dossier, repo=repo, current_basis=basis,
+        )
+        # Never admit stale comparative dossiers: a dossier is an approved
+        # whole-unit synthesis and is eligible only when its live basis and
+        # analysis refs are strictly current.
+        if freshness["status"] != "current":
             continue
         chunks: list[str] = []
-        source_ok = not source
         for row in dossier.get("route_assessments") or []:
             if not isinstance(row, dict) or row.get("review_status") != "deep-reviewed":
                 continue
             if source and row.get("source_id") != source:
                 continue
-            source_ok = True
+            evidence_rows = [e for e in row.get("evidence") or [] if isinstance(e, dict)]
+            if not evidence_rows or any(
+                str(e.get("checksum")).removeprefix("sha256:") not in documents
+                for e in evidence_rows
+            ):
+                continue
             parts = [
                 str(row.get(key) or "")
                 for key in ("best_for", "assumptions", "limitations", "contribution", "notation")
@@ -500,25 +534,23 @@ def build_canonical_records(
                 f"{row.get('route_id', '')}: "
                 + " · ".join(part for part in parts if part)
             )
-        if not source_ok or not chunks:
-            continue
-        if scoped and not (unit or source):
+        if not chunks:
             continue
         body = "\n".join(chunks)
-        title = f"Approved Dossier {uid}"
+        title = f"Approved Dossier {synthesis_id}"
         canonical.append(UnifiedRecord(
-            id=f"dossier:{uid}",
+            id=f"dossier:{synthesis_id}",
             origin="approved_dossier",
             title=title,
             shows=body[:300],
-            headings=uid,
+            headings=synthesis_id,
             concepts=(),
             concept_text="",
             body=body,
             sections=[
                 (title, f"{title}: {chunk}"[:1200]) for chunk in chunks[:6]
             ] or [(title, title)],
-            label=uid,
+            label=synthesis_id,
             record_kind="note",
         ))
     return canonical
@@ -625,9 +657,9 @@ def build_unified_records(
         repo, documents, unit=unit, source=source, scoped=scoped,
     )
     private = _card_records(repo, documents) if study else []
-    if cards_only:
-        return canonical, private
-    return canonical, private
+    # A short card selector must never resolve to two different digests.
+    counts = Counter(rec.id for rec in private)
+    return canonical, [rec for rec in private if counts[rec.id] == 1]
 
 
 def _record_documents(records: Sequence[UnifiedRecord]) -> dict[str, RecordDocument]:
@@ -675,7 +707,6 @@ def _dense_vectors(
         EmbeddingRequestError,
         default_identity,
     )
-    from learning_os.store.materials.retrieval_contract import timed_phase
     from learning_os.store.materials.retrieval_state import prepare_private_records
     from learning_os.store.materials.semantic_model import (
         ModelUnavailable,
@@ -690,13 +721,12 @@ def _dense_vectors(
     if not records:
         return None
     try:
-        with timed_phase("model_load"):
-            encoder = query_embedder(model_dir())
+        encoder = query_embedder(model_dir())
         doc_map = _record_documents(records)
         outcome = prepare_private_records(
             repo.root,
             encoder,
-            profile="t1",
+            profile="t1-study" if any(r.origin == "private_card" for r in records) else "t1-public",
             records=doc_map,
             text_prefix="passage: ",
             identity=replace(default_identity(), max_tokens=320),
@@ -800,6 +830,8 @@ def _ranked_record(
         semantic_z=round(float(rec.dense_z), 4),
         semantic_cos=round(float(rec.dense_best_cos), 4),
         handle=handle,
+        version=rec.version,
+        section_index=sec_idx,
     )
 
 

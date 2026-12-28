@@ -81,6 +81,17 @@ def count_repo_loads() -> Iterator[list[int]]:
         _REPO_LOADS.reset(token)
 
 
+def load_retrieval_records(root: Path) -> Repo:
+    """Load only T1 inputs when search scope and bindings are already prepared."""
+    repo = Repo(root=root)
+    load_concepts(repo, root)
+    load_sources(repo, root)
+    load_programs(repo, root)
+    load_modules(repo, root)
+    load_notes(repo, root)
+    return repo
+
+
 def load_repo(root: Path | str) -> Repo:
     counter = _REPO_LOADS.get()
     if counter is not None:

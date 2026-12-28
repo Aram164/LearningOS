@@ -595,6 +595,93 @@
           }
         }
       }
+    },
+    "leads": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "origin",
+          "version",
+          "source_sha256",
+          "handle",
+          "start",
+          "end",
+          "section",
+          "coverage_evidence",
+          "review"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "canonical_note",
+              "private_card",
+              "approved_dossier",
+              "promoted_summary_note"
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "source_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{12}:[1-9][0-9]*$"
+          },
+          "start": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "end": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "section": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "coverage_evidence": {
+            "const": false
+          },
+          "review": {
+            "enum": [
+              "lead",
+              "unreviewed"
+            ]
+          }
+        }
+      }
+    },
+    "lead_mode": {
+      "enum": [
+        "hybrid",
+        "lexical"
+      ]
     }
   }
 }

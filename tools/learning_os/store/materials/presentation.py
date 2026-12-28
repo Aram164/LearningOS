@@ -130,6 +130,9 @@ def compact_search_payload(payload: Mapping[str, object]) -> dict[str, object]:
     out["hits"] = [compact_hit(hit) for hit in hits]
     if "study" in payload:
         out["study"] = payload["study"]
+    for key in ("leads", "lead_mode"):
+        if key in payload:
+            out[key] = payload[key]
     completeness = payload.get("completeness")
     if isinstance(completeness, Mapping):
         # The shared builder's object travels verbatim: every property and

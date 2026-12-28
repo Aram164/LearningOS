@@ -716,7 +716,7 @@ def test_material_search_session_json_uses_prepared_context(
     session = "aaaaaaaa-1111-4111-8111-111111111111"
     first = _search(world, session=session)
     assert "study" in first
-    monkeypatch.setattr("learning_os.store.loading.load_repo",
+    monkeypatch.setattr("learning_os.app.context.load_repo",
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
     monkeypatch.setattr("learning_os.app.handlers.materials._snapshot",
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("snapshot")))
@@ -933,3 +933,176 @@ def test_prepared_state_store_bounds_short_writes_and_partial_files(
     os.chmod(store.state_path, 0o644)
     assert store.load() is None
     os.chmod(store.state_path, 0o600)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_operational_search_leads_and_public_dependencies(world, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("public context read private history")
+
+    monkeypatch.setattr(retrieval_state, "reading_store_fingerprint", forbidden)
+    assert lookup_prepared_search_context(world).expected_fingerprint
+    session = "aaaaaaaa-1111-4111-8111-111111111111"
+    result = _search(world, session=session)
+    assert "leads" in result
+    assert _search(world, session=session, compact=True)["leads"] == result["leads"]
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_semantic_only_discovery_reaches_study_json(world, monkeypatch):
+    import numpy as np
+
+    from learning_os.store.contracts import json_schema
+    from learning_os.store.materials import semantic_runtime
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(world)
+    sha, doc = next((k, v) for k, v in reader.docs.items() if v.pages_total >= 8)
+    reader.close()
+    session = "aaaaaaaa-1111-4111-8111-111111111111"
+    store = ReadingStore(world)
+    with store.locked():
+        for i in range(1, 9):
+            opened = store.admit(session, [Read(sha, doc.material, i, i, "c" * 64)]).opened
+            row = store.save(session, str(opened[0]["entry"]), {
+                "paraphrase": "This is a neutral synthetic passage.",
+                "kinds": ["statement"],
+                "pointers": [{"page": i, "kind": "statement", "label": "marker"}],
+                "concepts": [],
+                "when_useful": "quasarneedle" if i == 8 else "neutral",
+            })
+        target = row.card["card"]
+
+    class Encoder:
+        def __init__(self):
+            self.passages = 0
+
+        def embed(self, texts, *, max_len=None):
+            data = np.zeros((len(texts), 384), dtype=np.float32)
+            for i, t in enumerate(texts):
+                self.passages += t.startswith("passage:")
+                data[i, int("quasarneedle" in t or t.startswith("query:"))] = 1
+            return data
+
+    registers = []
+    original = json_schema.schema_registry
+
+    def counted(path):
+        registers.append(path)
+        return original(path)
+
+    monkeypatch.setattr(json_schema, "schema_registry", counted)
+    encoder = Encoder()
+    monkeypatch.setattr(semantic_runtime, "query_embedder", lambda _: encoder)
+    result = _search(world, query="xenonparadox", session=session)
+    assert result["lead_mode"] == "hybrid"
+    assert result["leads"][0]["id"] == target
+    assert result["leads"][0]["coverage_evidence"] is False
+    assert result["leads"][0]["version"] == 1
+    assert "quasarneedle" not in json.dumps(result)
+    assert len(registers) <= 2
+    assert encoder.passages >= 8
+    encoder.passages = 0
+    semantic_runtime.clear_embedding_cache()
+    assert _search(world, query="xenonparadox", session=session, compact=True)["leads"] == result["leads"]
+    assert encoder.passages == 0
+    assert not _search(world, query="xenonparadox", session=session, mode="lexical")["leads"]
+    assert all(r["origin"] != "private_card" for r in _search(world, query="xenonparadox")["leads"])
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    assert _search(world, query="xenonparadox", session=session)["leads"] == result["leads"]
+    assert encoder.passages >= 8
+
+
+def test_thousands_of_sections_restart_one_edit_and_delete(world: Path):
+    from dataclasses import replace
+
+    import numpy as np
+
+    seed = record_sections.RecordDocument(
+        record_kind="note", record_id="note-synthetic", version=None,
+        content_digest="a" * 64, sections=(),
+    )
+
+    def build(i):
+        key = f"note-synthetic-{i}"
+        return replace(
+            seed, record_id=key, content_digest=hashlib.sha256(key.encode()).hexdigest(),
+            sections=(record_sections.RecordSection("body", "Section", key),),
+        )
+
+    records = {r.record_id: r for r in map(build, range(2049))}
+    cold = prepare_private_records(world, _counting_embedder(), records=records)
+    assert cold.embedded_rows == 2049
+    clear_embedding_cache()
+    warm = prepare_private_records(world, _counting_embedder(), records=records)
+    assert warm.embedded_rows == 0 and warm.persistent_hits == 2049
+    assert np.array_equal(warm.vectors, cold.vectors)
+    first, second = list(records)[:2]
+    records[first] = replace(build(3000), record_id=first)
+    del records[second]
+    clear_embedding_cache()
+    changed = prepare_private_records(world, _counting_embedder(), records=records)
+    assert changed.embedded_rows == 1 and changed.persistent_hits == 2047
+    assert second not in changed.vectors_by_record
+    assert changed.vectors_by_record[first] != cold.vectors_by_record[first]
+
+
+def test_scope_and_current_binding_are_required_for_bound_notes(world):
+    from types import SimpleNamespace
+
+    from learning_os.derive.search.t1_ranking import build_canonical_records
+    from learning_os.store.loading import load_repo
+
+    repo = load_repo(world)
+    digest = "f" * 64
+    meta = {"material_analysis": {
+        "recorded_source_digest": digest, "inspected_range": {"start": 2, "end": 4}
+    }}
+    repo.notes = {"note-test": SimpleNamespace(id="note-test", body="Text", meta=meta)}
+    repo.unit_material_syntheses = {}
+    for scoped in (True, False):
+        assert not build_canonical_records(repo, {"c" * 64: ("other.pdf", 9)}, scoped=scoped)
+        assert not build_canonical_records(repo, {digest: ("demo.pdf", 3)}, scoped=scoped)
+        assert [r.id for r in build_canonical_records(
+            repo, {digest: ("demo.pdf", 4)}, scoped=scoped
+        )] == ["note-test"]
+    meta["superseded_by"] = "note-new"
+    assert not build_canonical_records(repo, {digest: ("demo.pdf", 4)})
+
+
+def test_dossier_identity_is_distinct_from_owning_unit(world, monkeypatch):
+    from learning_os.derive.search import t1_ranking
+    from learning_os.store.loading import load_repo
+
+    repo = load_repo(world)
+    repo.notes = {}
+    sha = "d" * 64
+    repo.unit_material_syntheses = {"synthesis-demo": {
+        "unit_id": "unit-demo", "status": "approved",
+        "route_assessments": [{
+            "review_status": "deep-reviewed", "route_id": "route-demo",
+            "source_id": "source-demo", "evidence": [{"checksum": sha, "note": "Demo"}],
+        }],
+    }}
+    checked = []
+
+    def current(root, owner, dossier, **kwargs):
+        checked.append(owner)
+        return {"status": "current"}
+
+    basis = {"material_checksums": {"route-demo": sha}}
+    monkeypatch.setattr(t1_ranking, "current_unit_material_basis", lambda *a, **k: basis)
+    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness", current)
+    docs = {sha: ("demo.pdf", 4)}
+    rows = t1_ranking.build_canonical_records(repo, docs, unit="unit-demo", scoped=True)
+    assert checked == ["unit-demo"]
+    assert [r.id for r in rows] == ["dossier:synthesis-demo"]
+    assert not t1_ranking.build_canonical_records(repo, docs, unit="unit-other", scoped=True)
+    assert not t1_ranking.build_canonical_records(repo, {}, source="source-demo", scoped=True)
+    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness",
+                        lambda *args, **kwargs: {"status": "stale"})
+    assert not t1_ranking.build_canonical_records(repo, docs)
+    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness",
+                        lambda *a, **k: {"status": "stale", "reasons": ["material_checksums"]})
+    repo.unit_material_syntheses["synthesis-demo"]["basis"] = basis
+    assert not t1_ranking.build_canonical_records(repo, docs)
