@@ -7,9 +7,96 @@ cycle.  ``retrieval_state`` re-exports these names as its public surface.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+import contextlib
+import contextvars
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
 from typing import cast
+
+#: Frozen V0 phase vocabulary (order is documentary; values are milliseconds).
+LIFECYCLE_PHASES: tuple[str, ...] = (
+    "service/process_start",
+    "model_load",
+    "prepared_state_load",
+    "repo/reading_store_load",
+    "record_construction/serialization",
+    "lexical_index_prep",
+    "embedding_cache_lookup",
+    "embedding_compute",
+    "ipc/vector_transfer",
+    "associative_graph",
+    "ranking/primary_retrieval",
+    "response_serialization",
+    "total_wall",
+)
+
+
+@dataclass
+class PhaseTimes:
+    """Owner-only, prose-free phase durations (milliseconds) for one request."""
+
+    phases: dict[str, float] = field(default_factory=dict)
+
+    def observe(self, phase: str, elapsed_ms: float) -> None:
+        value = round(max(0.0, float(elapsed_ms)), 3)
+        self.phases[phase] = round(self.phases.get(phase, 0.0) + value, 3)
+
+    def to_dict(self) -> dict[str, object]:
+        phases = {
+            name: value for name, value in sorted(self.phases.items())
+            if name != "total_wall"
+        }
+        missing = [
+            name for name in LIFECYCLE_PHASES
+            if name != "total_wall" and name not in self.phases
+        ]
+        return {
+            "phases": phases,
+            "missing_phases": missing,
+            "total_wall": self.phases.get("total_wall", 0.0),
+        }
+
+
+_ACTIVE_LIFECYCLE: contextvars.ContextVar[PhaseTimes | None] = contextvars.ContextVar(
+    "learningos_retrieval_lifecycle", default=None,
+)
+
+
+@contextlib.contextmanager
+def lifecycle_timer() -> Iterator[PhaseTimes]:
+    """Collect phase timings for the enclosed request (tests/diagnostics)."""
+    collector = PhaseTimes()
+    token = _ACTIVE_LIFECYCLE.set(collector)
+    started = time.perf_counter()
+    try:
+        yield collector
+    finally:
+        collector.observe("total_wall", (time.perf_counter() - started) * 1000.0)
+        _ACTIVE_LIFECYCLE.reset(token)
+
+
+def active_lifecycle() -> PhaseTimes | None:
+    return _ACTIVE_LIFECYCLE.get()
+
+
+@contextlib.contextmanager
+def timed_phase(phase: str) -> Iterator[None]:
+    collector = active_lifecycle()
+    if collector is None:
+        yield
+        return
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        collector.observe(phase, (time.perf_counter() - started) * 1000.0)
+
+
+def observe_phase(phase: str, elapsed_ms: float) -> None:
+    collector = active_lifecycle()
+    if collector is not None:
+        collector.observe(phase, elapsed_ms)
 
 
 def summarize_coverage(coverage: Mapping[str, object] | None) -> dict[str, object] | None:

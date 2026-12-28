@@ -111,7 +111,7 @@ class CorpusDF:
             finally:
                 reader.close()
             con: sqlite3.Connection | None = sqlite3.connect(
-                f"file:{db_path}?mode=ro", uri=True
+                db_path.resolve().as_uri() + "?mode=ro", uri=True
             )
             if con is not None:
                 try:
@@ -675,7 +675,8 @@ def _dense_vectors(
         EmbeddingRequestError,
         default_identity,
     )
-    from learning_os.store.materials.retrieval_state import prepare_private_records, timed_phase
+    from learning_os.store.materials.retrieval_contract import timed_phase
+    from learning_os.store.materials.retrieval_state import prepare_private_records
     from learning_os.store.materials.semantic_model import (
         ModelUnavailable,
         model_dir,
@@ -822,7 +823,7 @@ def rank_records(
     """
     if not query or not query.strip():
         return RankOutcome((), False, None, _FLOOR_STUDY if study else _FLOOR_PUBLIC)
-    from learning_os.store.materials.retrieval_state import timed_phase
+    from learning_os.store.materials.retrieval_contract import timed_phase
 
     with timed_phase("record_construction/serialization"):
         canonical, private = build_unified_records(

@@ -196,7 +196,7 @@ def _runtime(directory: Path) -> OnnxE5Embedder:
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:
-    from learning_os.store.materials.retrieval_state import timed_phase
+    from learning_os.store.materials.retrieval_contract import timed_phase
 
     with timed_phase("model_load"):
         verify_model_dir(directory)

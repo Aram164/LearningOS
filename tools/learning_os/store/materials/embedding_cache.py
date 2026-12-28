@@ -510,7 +510,7 @@ def embed_texts(
     bypass = _no_cache(no_cache)
     snapshot: dict[str, NDArray[np.float32]] = {}
     if cache is not None and not bypass:
-        from learning_os.store.materials.retrieval_state import timed_phase
+        from learning_os.store.materials.retrieval_contract import timed_phase
 
         with timed_phase("embedding_cache_lookup"):
             snapshot = cache.snapshot(keys)
@@ -526,7 +526,7 @@ def embed_texts(
         ordered_missing = [(key, text) for key, text in entries_list if key in missing_map]
         missing_batches = _batch_entries(ordered_missing, max_rows=effective_rows,
                                          max_bytes=effective_bytes)
-        from learning_os.store.materials.retrieval_state import timed_phase
+        from learning_os.store.materials.retrieval_contract import timed_phase
 
         for batch in missing_batches:
             batch_texts = [text for _, text in batch]
@@ -794,17 +794,23 @@ class PersistentEmbeddingCache:
                 )
 
     def _discard(self) -> None:
+        from learning_os.store.contracts.write_scopes import (
+            WriteScopeError,
+            guard_tool_output_path,
+        )
+
         for name in (
             _DB_FILENAME,
             f"{_DB_FILENAME}-journal",
             f"{_DB_FILENAME}-wal",
             f"{_DB_FILENAME}-shm",
         ):
+            try:
+                target = guard_tool_output_path(self.partition / name)
+            except WriteScopeError:
+                continue
             with contextlib.suppress(FileNotFoundError):
-                (self.partition / name).unlink()
-        for path in self.partition.glob(".vectors.*.tmp"):
-            with contextlib.suppress(OSError):
-                path.unlink()
+                target.unlink()
 
     @contextlib.contextmanager
     def _partition_lock(self, *, shared: bool) -> Iterator[None]:
@@ -1227,6 +1233,8 @@ def embed_items(
     """Embed private record texts with memory+persistent content-addressed reuse."""
     import numpy as np
 
+    from learning_os.store.materials.retrieval_contract import timed_phase
+
     current = identity or default_identity()
     rows = list(items)
     keys: list[str] = []
@@ -1249,8 +1257,6 @@ def embed_items(
         )
     bypass = _no_cache(no_cache)
     snapshot: dict[str, NDArray[np.float32]] = {}
-    from learning_os.store.materials.retrieval_state import timed_phase
-
     if memory_cache is not None and not bypass:
         with timed_phase("embedding_cache_lookup"):
             snapshot = memory_cache.snapshot(keys)
