@@ -211,6 +211,7 @@ class EmbeddingOutcome:
     persistent_hits: int = 0
     persistent_misses: int = 0
     diagnostic: str | None = None
+    ordered_keys: tuple[str, ...] = ()
 
 
 SESSION_ID_ENV = "LOS_SESSION_ID"
@@ -259,6 +260,14 @@ def embedding_key(
 ) -> str:
     """Content/identity-addressed key: no raw prose is part of the key."""
     validate_identity(identity)
+    return _key_for_policy(
+        identity.policy_digest(), field=field, record_digest=record_digest, chunk=chunk, text=text,
+    )
+
+
+def _key_for_policy(
+    policy: str, *, field: str, record_digest: str, chunk: str, text: str,
+) -> str:
     if not isinstance(field, str) or not field:
         raise EmbeddingRequestError("embedding field identity must be nonempty")
     if not isinstance(text, str):
@@ -268,7 +277,7 @@ def embedding_key(
             f"embedding text has {len(text)} characters (maximum is {MAX_CHARS})"
         )
     payload = {
-        "policy": identity.policy_digest(),
+        "policy": policy,
         "field": field,
         "record_digest": _check_digest(record_digest, "record_digest"),
         "chunk": chunk,
@@ -508,8 +517,11 @@ def embed_texts(
         rows = validate_texts(texts, max_rows=MAX_ROWS)
         effective_rows = MAX_ROWS
         effective_bytes = SERVER_REQUEST_BYTES
-    keys = [embedding_key(current, field=field, record_digest=_text_digest(text),
-                          chunk="", text=text) for text in rows]
+    policy = current.policy_digest()
+    keys = [
+        _key_for_policy(policy, field=field, record_digest=_text_digest(text), chunk="", text=text)
+        for text in rows
+    ]
     bypass = _no_cache(no_cache)
     snapshot: dict[str, NDArray[np.float32]] = {}
     if cache is not None and not bypass:
@@ -554,6 +566,7 @@ def embed_texts(
     hits = sum(1 for key in keys if key in snapshot)
     return EmbeddingOutcome(
         vectors=assembled,
+        ordered_keys=tuple(keys),
         hits=hits,
         misses=len(keys) - hits,
         embedded_rows=embedded_rows,
@@ -1288,6 +1301,7 @@ def embed_items(
     from learning_os.store.materials.retrieval_contract import timed_phase
 
     current = identity or default_identity()
+    policy = current.policy_digest()
     rows = list(items)
     keys: list[str] = []
     texts: list[str] = []
@@ -1298,8 +1312,8 @@ def embed_items(
             raise EmbeddingRequestError(
                 f"embedding text has {len(item.text)} characters (maximum is {MAX_CHARS})"
             )
-        keys.append(embedding_key(
-            current, field=item.field, record_digest=item.record_digest,
+        keys.append(_key_for_policy(
+            policy, field=item.field, record_digest=item.record_digest,
             chunk=item.chunk, text=item.text,
         ))
         texts.append(item.text)
@@ -1321,7 +1335,7 @@ def embed_items(
                 persistent_snapshot = persistent_cache.get_many(
                     missing_for_persistent,
                     dimension=current.dimension,
-                    policy=current.policy_digest(),
+                    policy=policy,
                 )
         except (OSError, EmbeddingCacheError) as exc:
             current_diagnostic = f"private embedding cache unavailable ({type(exc).__name__})"
@@ -1367,7 +1381,7 @@ def embed_items(
             persistent_cache.put_many(
                 fresh,
                 access_order=keys,
-                policy=current.policy_digest(),
+                policy=policy,
                 dimension=current.dimension,
             )
         except (OSError, EmbeddingCacheError) as exc:
@@ -1380,6 +1394,7 @@ def embed_items(
     )
     return EmbeddingOutcome(
         vectors=assembled,
+        ordered_keys=tuple(keys),
         hits=row_hits,
         misses=len(keys) - row_hits,
         embedded_rows=embedded_rows,

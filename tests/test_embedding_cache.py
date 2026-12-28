@@ -1047,3 +1047,26 @@ def test_persistent_mixed_order_survives_restart(tmp_path):
     cache.get_many([keys[1], keys[0], keys[1], keys[0]], policy=policy)
     cache.put_many({keys[2]: _vector("last")}, policy=policy)
     assert set(cache.get_many(keys, policy=policy)) == {keys[0], keys[2]}
+
+
+def test_ordered_keys_match_the_matrix_with_repeats_and_one_policy_digest(monkeypatch):
+    items = [_item("alpha"), _item("beta"), _item("alpha"), _item("alpha", chunk="1")]
+    identity = cache_mod.default_identity()
+    expected = tuple(
+        cache_mod.embedding_key(identity, field=i.field, record_digest=i.record_digest,
+                                chunk=i.chunk, text=i.text)
+        for i in items
+    )
+    calls = []
+    original = cache_mod.EmbeddingIdentity.policy_digest
+
+    def counted(self):
+        calls.append(self)
+        return original(self)
+
+    monkeypatch.setattr(cache_mod.EmbeddingIdentity, "policy_digest", counted)
+    result = cache_mod.embed_items(_CountingEmbedder(), items, identity=identity, batch_rows=2)
+    assert calls == [identity]
+    assert result.ordered_keys == expected
+    assert result.embedded_rows == 3
+    assert np.array_equal(result.vectors, np.stack([_vector(i.text) for i in items]))

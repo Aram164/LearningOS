@@ -48,7 +48,6 @@ from learning_os.store.materials.embedding_cache import (
     MAX_CHARS,
     authorization_scope,
     default_identity,
-    embedding_key,
 )
 from learning_os.store.materials.record_sections import (
     RECORD_REPRESENTATION_VERSION,
@@ -1324,15 +1323,14 @@ def prepare_private_records(
     # Build bounded embedding items with explicit chunking (never silently
     # truncate a long section): each chunk gets a stable index identity.
     items: list[EmbeddingItem] = []
-    vector_keys: dict[str, tuple[str, ...]] = {}
-    flat_order: list[str] = []
+    record_slices: dict[str, tuple[int, int]] = {}
     membership: dict[str, dict[str, object]] = {}
     chunk_size = MAX_CHARS - len(text_prefix)
     if chunk_size < 1:
         raise ValueError("text_prefix leaves no room for embedding text")
     for key in sorted(records_map):
         record = records_map[key]
-        keys_for_record: list[str] = []
+        first_item = len(items)
         for section_index, section in enumerate(record.sections):
             field = f"record:{record.record_kind}:{section.section_id}"
             text = section.text
@@ -1349,16 +1347,7 @@ def prepare_private_records(
                     chunk=chunk_id,
                     text=embed_text,
                 ))
-                actual_key = embedding_key(
-                    identity,
-                    field=field,
-                    record_digest=record.content_digest,
-                    chunk=chunk_id,
-                    text=embed_text,
-                )
-                keys_for_record.append(actual_key)
-                flat_order.append(actual_key)
-        vector_keys[key] = tuple(keys_for_record)
+        record_slices[key] = (first_item, len(items))
         membership[key] = {
             "record_kind": record.record_kind,
             "record_id": record.record_id,
@@ -1378,6 +1367,11 @@ def prepare_private_records(
         no_cache=no_cache,
         identity=identity,
     )
+    # The cache owns key construction. Keep its exact order, including repeated
+    # chunks, so prepared membership always describes the returned matrix.
+    vector_keys = {
+        key: outcome.ordered_keys[start:end] for key, (start, end) in record_slices.items()
+    }
     if store is not None:
         payload = {
             "schema_version": 2,
@@ -1402,7 +1396,7 @@ def prepare_private_records(
         section_fingerprint=section_fingerprint,
         vectors_by_record=vector_keys,
         vectors=outcome.vectors,
-        vector_order=tuple(flat_order),
+        vector_order=outcome.ordered_keys,
     )
 
 
