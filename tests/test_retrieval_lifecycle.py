@@ -1071,74 +1071,24 @@ def test_scope_and_current_binding_are_required_for_bound_notes(world):
     assert not build_canonical_records(repo, {digest: ("demo.pdf", 4)})
 
 
-def test_dossier_identity_is_distinct_from_owning_unit(world, monkeypatch):
-    from learning_os.derive.search import t1_ranking
-    from learning_os.store.loading import load_repo
+def test_dossier_identity_is_distinct_from_owning_unit(world):
+    from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
 
+    from learning_os.derive.search.t1_ranking import build_canonical_records
+    from learning_os.store.loader import load_repo
+
+    _sliced_unit(world, [_sliced_route("route-demo-book", "lecture-01.pdf")])
+    dossier = _valid_dossier(world, "route-demo-book", "lecture-01.pdf")
     repo = load_repo(world)
     repo.notes = {}
-    sha = "d" * 64
-    repo.unit_material_syntheses = {"synthesis-demo": {
-        "unit_id": "unit-demo", "status": "approved",
-        "route_assessments": [{
-            "review_status": "deep-reviewed", "route_id": "route-demo",
-            "source_id": "source-demo", "evidence": [{"checksum": sha, "note": "Demo"}],
-        }],
-    }}
-    checked = []
-
-    def current(root, owner, dossier, **kwargs):
-        checked.append(owner)
-        return {"status": "current"}
-
-    basis = {"material_checksums": {"route-demo": sha}}
-    monkeypatch.setattr(t1_ranking, "current_unit_material_basis", lambda *a, **k: basis)
-    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness", current)
-    docs = {sha: ("demo.pdf", 4)}
-    rows = t1_ranking.build_canonical_records(repo, docs, unit="unit-demo", scoped=True)
-    assert checked == ["unit-demo"]
-    assert [r.id for r in rows] == ["dossier:synthesis-demo"]
-    assert not t1_ranking.build_canonical_records(repo, docs, unit="unit-other", scoped=True)
-    assert not t1_ranking.build_canonical_records(repo, {}, source="source-demo", scoped=True)
-    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness",
-                        lambda *args, **kwargs: {"status": "stale"})
-    assert not t1_ranking.build_canonical_records(repo, docs)
-    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness",
-                        lambda *a, **k: {"status": "stale", "reasons": ["material_checksums"]})
-    repo.unit_material_syntheses["synthesis-demo"]["basis"] = basis
-    assert not t1_ranking.build_canonical_records(repo, docs)
-
-
-def test_composite_dossier_never_changes_the_population(world, monkeypatch):
-    from learning_os.derive.search import t1_ranking as r
-    from learning_os.store.loading import load_repo
-
-    repo = load_repo(world)
-    docs = {"a" * 64: ("alpha.pdf", 4), "b" * 64: ("beta.pdf", 4)}
-    repo.unit_material_syntheses = {"synthesis-demo": {
-        "unit_id": "unit-demo", "status": "approved",
-        "route_assessments": [
-            {"review_status": "deep-reviewed", "route_id": f"route-{i}",
-             "source_id": f"source-{i}", "evidence": [{"checksum": sha, "note": f"evidence-{i}"}]}
-            for i, sha in enumerate(docs)
-        ],
-    }}
-    monkeypatch.setattr(r, "current_unit_material_basis", lambda *a, **kw: {})
-    monkeypatch.setattr(r, "material_synthesis_freshness", lambda *a, **kw: {"status": "current"})
-    seen = []
-    original = r.build_unified_records
-
-    def capture(*args, **kwargs):
-        canonical, private = original(*args, **kwargs)
-        seen.append([(rec.id, rec.body, rec.sections) for rec in canonical])
-        return canonical, private
-
-    monkeypatch.setattr(r, "build_unified_records", capture)
-    for scope, filters in [(docs, {}), (docs, {"unit": "unit-demo"}), (docs, {"source": "source-0"}),
-                           ({"a" * 64: docs["a" * 64]}, {"source": "source-0"}), ({}, {})]:
-        outcome = r.rank_records(repo, scope, "evidence", library=docs, scoped=scope != docs or bool(filters),
-                                 hybrid=False, capture_pool=True, **filters)
-        if filters.get("source") or not scope:
-            assert not outcome.pool or "dossier:synthesis-demo" not in outcome.pool.by_id
-    assert len(seen) == 5 and all(records == seen[0] for records in seen)
-    assert "evidence-1" in dict((rid, body) for rid, body, _ in seen[0])["dossier:synthesis-demo"]
+    repo.unit_material_syntheses = {dossier["id"]: dossier}
+    material = "source-demo-book/lecture-01.pdf"
+    file = world.parent / "materials" / material
+    sha = hashlib.sha256(file.read_bytes()).hexdigest()
+    docs = {sha: (material, 1)}
+    rows = build_canonical_records(repo, docs, unit="unit-demo-l01", scoped=True)
+    assert [row.id for row in rows] == ["dossier:material-synthesis-demo-l01"]
+    assert not build_canonical_records(repo, docs, unit="unit-other", scoped=True)
+    assert not build_canonical_records(repo, {}, source="source-demo-book", scoped=True)
+    file.write_bytes(b"changed material")
+    assert not build_canonical_records(repo, docs)

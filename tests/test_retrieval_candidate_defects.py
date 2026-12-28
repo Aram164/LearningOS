@@ -1,14 +1,10 @@
-"""Known semantic divergences from the pinned candidate, using synthetic data.
-
-Run with --runxfail for failing-before evidence. Remove the strict xfail in the
-phase that repairs each defect. Other failures must surface in the normal run.
-"""
+"""Production conformance against the synthetic retrieval oracle."""
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+import yaml
 from repo_builders import write_minimal_pdf
 from retrieval_reference import (
     Approval,
@@ -31,14 +27,13 @@ from learning_os.derive.search import t1_ranking
 from learning_os.store.materials.search_index import open_index
 
 
-class CandidateDivergence(AssertionError):
-    """The candidate exhibited the exact documented defect."""
-
-
-@pytest.mark.xfail(strict=True, raises=CandidateDivergence, reason="D1 stale build and hit path after rename")
-def test_d1_warm_rename_matches_verified_location(tmp_path: Path):
+def test_d1_warm_rename_matches_verified_location(tmp_path: Path, monkeypatch):
+    import build_material_search_index
+    import material_text
     from test_memory_explore import _build_indexed_world
     from test_retrieval_lifecycle import _refresh_world
+
+    from learning_os.store.materials.retrieval_state import material_index_identity
 
     root, _, _, _ = _build_indexed_world(tmp_path)
     old = root.parent / "materials" / "before.pdf"
@@ -60,8 +55,19 @@ def test_d1_warm_rename_matches_verified_location(tmp_path: Path):
 
     _refresh_world(root)
     assert observed_paths() == (old.name, old.name)
+    before_identity = material_index_identity(root)
     old.rename(new)
-    _refresh_world(root)
+    with monkeypatch.context() as patch:
+        def unexpected_extraction(*args, **kwargs):
+            pytest.fail("A same-digest rename invoked page extraction")
+
+        patch.setattr(material_text, "_extract", unexpected_extraction)
+        patch.setattr(build_material_search_index, "pdf_layout_pages", unexpected_extraction)
+        _refresh_world(root)
+    after_identity = material_index_identity(root)
+    assert before_identity["index_name"] == after_identity["index_name"]
+    assert before_identity["index_fingerprint"] == after_identity["index_fingerprint"]
+    assert before_identity["index_files_digest"] != after_identity["index_files_digest"]
     assert not old.exists()
     assert sha256(new.read_bytes()).hexdigest() == content_sha
     authority = World("synthetic", locations=(File(f"materials/{new.name}", content_sha),),
@@ -69,78 +75,135 @@ def test_d1_warm_rename_matches_verified_location(tmp_path: Path):
                       docs=(Doc(content_sha, f"materials/{old.name}", pages=2),))
     expected = Path(select_locations(authority)[content_sha].path).name
     actual = observed_paths()
-    if actual == (old.name, old.name):
-        raise CandidateDivergence(f"D1 index and lexical hit {actual!r}, expected {(expected,) * 2!r}")
     assert actual == (expected, expected)
 
 
-@pytest.mark.parametrize("size", [4, 5])
-@pytest.mark.xfail(strict=True, raises=CandidateDivergence, reason="D2 ranker contracts a whole approval")
-def test_d2_missing_library_member_excludes_whole_dossier(tmp_path: Path, monkeypatch, size):
-    files = tuple(File(f"materials/{i}.pdf", sha256(str(i).encode()).hexdigest()) for i in range(size))
-    routes = tuple(Route(f"route-{i}", "unit-oracle", "module", f"source-{i}", (file,))
-                   for i, file in enumerate(files))
-    approval = Approval(
-        "synthetic", "v1", "unit-oracle", tuple((r.id, r.token) for r in routes),
-        tuple(Assessment(r.id, r.source, (Evidence(r.id, file),))
-              for r, file in zip(routes, files, strict=True)),
+@pytest.mark.parametrize("multifile", [False, True])
+def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, monkeypatch):
+    from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
+
+    from learning_os.derive.material_synthesis import (
+        material_synthesis_freshness,
+        synthesis_destination,
+        validate_unit_material_synthesis,
     )
-    authority = World(
-        "synthetic", files, tuple(Source(r.source, frozenset({r.members[0].path})) for r in routes),
-        routes, (approval,), generation=Generation("pages", "text", "files"),
-        docs=tuple(Doc(file.sha, file.path) for file in files),
-    )
-    repo = SimpleNamespace(root=tmp_path, notes={}, concepts={}, unit_material_syntheses={
-        approval.id: {
-            "unit_id": approval.owner, "status": "approved",
-            "route_assessments": [
-                {"route_id": r.id, "source_id": r.source, "review_status": "deep-reviewed",
-                 "evidence": [{"checksum": r.members[0].sha, "note": f"excerpt-{i}"}]}
-                for i, r in enumerate(routes)
-            ],
-        },
-    })
-    # Hold the approval owner's freshness verdict fixed to isolate loss at
-    # the ranker boundary. Source bytes and authorization are unchanged here.
-    monkeypatch.setattr(t1_ranking, "current_unit_material_basis", lambda *a, **k: {})
-    monkeypatch.setattr(t1_ranking, "material_synthesis_freshness", lambda *a, **k: {"status": "current"})
-    # Supply fixed positive-control IDF. The synthetic population has a
-    # single record and no FTS database to provide representative statistics.
+    from learning_os.store.loader import load_repo
+
+    left = "lecture-01.pdf; appendix.pdf" if multifile else "lecture-01.pdf"
+    right = "lecture-02.pdf"
+    owner = "unit-demo-l01"
+    source = "source-demo-book"
+    route_ids = ("route-demo-book", "route-demo-other")
+    _sliced_unit(mini_repo, [_sliced_route(route_ids[0], left), _sliced_route(route_ids[1], right)])
+    materials = mini_repo.parent / "materials" / source
+    write_minimal_pdf(materials / right, ["Synthetic comparison response"])
+    if multifile:
+        write_minimal_pdf(materials / "appendix.pdf", ["Synthetic comparison-only witness"])
+    dossier = _valid_dossier(mini_repo, route_ids[0], left)
+    first, = dossier["route_assessments"]
+    checksums = dossier["basis"]["material_checksums"]
+
+    def citation(filename, route):
+        return {"locator": f"{filename}, PDF p. 1 of 1", "checksum": checksums[route]}
+
+    second = dict(first, route_id=route_ids[1], locator=right,
+                  scope_of_absence=f"{right}, PDF p. 1 of 1",
+                  evidence=[citation(right, route_ids[1])])
+    dossier["route_assessments"].append(second)
+    compared = "appendix.pdf" if multifile else "lecture-01.pdf"
+    dossier["comparisons"] = [{
+        "left_route_id": route_ids[0], "right_route_id": route_ids[1],
+        "relation": "complements", "narrative": "The examples develop different aspects.",
+        "concept_ids": first["concept_ids"],
+        "evidence": {"left": [citation(compared, route_ids[0])],
+                     "right": [citation(right, route_ids[1])]},
+    }]
+
+    assert validate_unit_material_synthesis(mini_repo, owner, dossier) is dossier
+    destination = synthesis_destination(mini_repo, owner)
+    destination.write_text(yaml.safe_dump(dossier), encoding="utf-8")
+    repo = load_repo(mini_repo)
+    assert material_synthesis_freshness(mini_repo, owner, dossier, repo=repo)["status"] == "current"
+
+    files = {f.name: File(f"materials/{source}/{f.name}", sha256(f.read_bytes()).hexdigest())
+             for f in sorted(materials.glob("*.pdf"))}
+    first_files = ((files["lecture-01.pdf"], files["appendix.pdf"]) if multifile
+                   else (files["lecture-01.pdf"],))
+    routes = (Route(route_ids[0], owner, "module-demo", source, first_files),
+              Route(route_ids[1], owner, "module-demo", source, (files[right],)))
+    approval = Approval(dossier["id"], "v1", owner, tuple((r.id, r.token) for r in routes), (
+        Assessment(routes[0].id, source, (Evidence(routes[0].id, files["lecture-01.pdf"]),)),
+        Assessment(routes[1].id, source, (Evidence(routes[1].id, files[right]),)),
+    ), comparisons=((Evidence(routes[0].id, files[compared]), Evidence(routes[1].id, files[right])),))
+    all_files = tuple(files.values())
+    world = World("synthetic", all_files, (Source(source, frozenset(f.path for f in all_files)),),
+                  routes, (approval,), generation=Generation("pages", "text", "files"),
+                  docs=tuple(Doc(f.sha, f.path) for f in all_files))
+    docs = {f.sha: (f.path.removeprefix("materials/"), 1) for f in all_files}
+    expected = frozenset(e.file.sha for e in approval.obligations)
+
+    def dossier_records(library):
+        return [r for r in t1_ranking.build_canonical_records(repo, library)
+                if r.origin == "approved_dossier"]
+
+    assert dossier_status(world, approval) == "current"
+    assert select_locations(world, Scope(unit=owner)).keys() == docs.keys()
+    complete = dossier_records(docs)
+
+    missing_sha = files[compared].sha
+    partial = {sha: doc for sha, doc in docs.items() if sha != missing_sha}
+    reduced = replace(world, docs=tuple(d for d in world.docs if d.sha != missing_sha))
+    assert dossier_status(reduced, approval) == "unavailable"
+    assert not dossier_records(partial)
+    assert len(complete) == 1
+    assert complete[0].dossier_digests == expected
+
+    # Deterministic lexical evidence gives the complete control an admitted lead.
     monkeypatch.setattr(t1_ranking.CorpusDF, "idf", lambda self, term: 2.0)
     seen = []
-    original = t1_ranking.build_unified_records
+    build = t1_ranking.build_unified_records
 
-    def capture(*args, **kwargs):
-        canonical, private = original(*args, **kwargs)
+    def observe_population(*args, **kwargs):
+        canonical, private = build(*args, **kwargs)
         seen.append(canonical)
         return canonical, private
 
-    monkeypatch.setattr(t1_ranking, "build_unified_records", capture)
-    docs = {f.sha: (f.path, 1) for f in files}
-    lost = min(docs)
-    partial = {sha: doc for sha, doc in docs.items() if sha != lost}
-
-    def run(scope, library):
-        return t1_ranking.rank_records(repo, scope, "Approved Dossier synthetic", library=library,
-                                       unit=approval.owner, scoped=True, hybrid=False, capture_pool=True)
-
-    assert dossier_status(authority, approval) == "current"
-    assert select_locations(authority, Scope(unit=approval.owner)).keys() == docs.keys()
-    control = run(docs, docs)
-    assert [row.id for row in control.leads] == ["dossier:synthetic"]
-    scope_only = run(partial, docs)
-    assert not scope_only.leads
-    full, = seen[0]
-    assert full.dossier_digests == frozenset(e.file.sha for e in approval.obligations)
-    assert seen[1] == seen[0]
-
-    reduced = replace(authority, docs=tuple(doc for doc in authority.docs if doc.sha != lost))
-    assert dossier_status(reduced, approval) == "unavailable"
-    outcome = run(partial, partial)
-    if seen[2] and seen[2][0].dossier_digests == partial.keys():
-        assert [row.id for row in outcome.leads] == ["dossier:synthetic"]
-        assert seen[2][0].body != full.body
-        raise CandidateDivergence(
-            f"D2 approved {size}-member dossier ranked as {size - 1} members after library loss"
+    monkeypatch.setattr(t1_ranking, "build_unified_records", observe_population)
+    for scope, paths in ((docs, set(complete[0].dossier_paths)), (partial, None),
+                         (docs, {"unrelated/alias.pdf"})):
+        ranked = t1_ranking.rank_records(
+            repo, scope, "Approved Dossier", library=docs, unit=owner, scoped=True, hybrid=False,
+            scope_paths=paths, capture_pool=True,
         )
-    assert seen[2] == [] and not outcome.leads
+        eligible = scope == docs and paths == complete[0].dossier_paths
+        assert (complete[0].id in {r.id for r in ranked.leads}) == eligible
+        assert bool(ranked.pool and complete[0].id in ranked.pool.by_id) == eligible
+    assert all(rows == seen[0] for rows in seen)
+    assert destination.is_file()
+
+
+def test_d1_old_index_uses_verified_alias_after_replacement(tmp_path):
+    from test_memory_explore import _build_indexed_world
+    from test_retrieval_lifecycle import _refresh_world
+
+    root, _, _, _ = _build_indexed_world(tmp_path)
+    materials = root.parent / "materials"
+    original = materials / "a-original.pdf"
+    alias = materials / "z-surviving.pdf"
+    write_minimal_pdf(original, ["ZebraQuux distinctive synthetic text"])
+    contents = original.read_bytes()
+    alias.write_bytes(contents)
+    _refresh_world(root)
+    sha = sha256(contents).hexdigest()
+    write_minimal_pdf(original, ["Different bytes at the former preferred path"])
+    authority = World(
+        "synthetic", locations=(File(f"materials/{original.name}", sha256(original.read_bytes()).hexdigest()),
+                                File(f"materials/{alias.name}", sha)),
+        generation=Generation("pages", "text", "files"),
+        docs=(Doc(sha, f"materials/{original.name}"),),
+    )
+    ctx = OpContext(root=root, operation="material.search", channel="cli",
+                    invocation="phase-1", gateway="test")
+    hit, = material_search(ctx, {"query": "ZebraQuux", "json": True, "mode": "lexical"}).payload["hits"]
+    expected = Path(select_locations(authority)[sha].path).name
+    assert (hit["sha256"], hit["material"], hit["material_reference"]["material"]) == (sha, expected, expected)

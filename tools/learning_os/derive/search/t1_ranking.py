@@ -32,8 +32,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from learning_os.derive.material_synthesis import (
-    current_unit_material_basis,
-    material_synthesis_freshness,
+    approved_dossier_membership,
+    resolve_dossier_pdf_obligations,
 )
 from learning_os.derive.retention import STOPWORDS, comparable_notes, note_beliefs, note_pieces
 from learning_os.domain.failures import TransactionFailure
@@ -202,6 +202,7 @@ class UnifiedRecord:
     dossier_owner: str = ""
     dossier_sources: frozenset[str] = frozenset()
     dossier_digests: frozenset[str] = frozenset()
+    dossier_paths: frozenset[str] = frozenset()
     dense_best_sec: int = 0
     dense_best_cos: float = 0.0
     dense_z: float = 0.0
@@ -544,31 +545,16 @@ def build_canonical_records(
         if not isinstance(owner, str) or (unit and owner != unit):
             continue
         try:
-            basis = current_unit_material_basis(repo.root, owner, repo=repo)
+            membership = approved_dossier_membership(repo.root, dossier)
+            required = resolve_dossier_pdf_obligations(repo.root, repo, dossier, membership)
         except (OSError, ValueError, KeyError, TransactionFailure):
             continue
-        freshness = material_synthesis_freshness(
-            repo.root, owner, dossier, repo=repo, current_basis=basis,
-        )
-        # Never admit stale comparative dossiers: a dossier is an approved
-        # whole-unit synthesis and is eligible only when its live basis and
-        # analysis refs are strictly current.
-        if freshness["status"] != "current":
+        if not required or any(sha not in documents or page > documents[sha][1]
+                               for _, sha, page in required):
             continue
         chunks: list[str] = []
-        sources: set[str] = set()
-        digests: set[str] = set()
-        for row in dossier.get("route_assessments") or []:
-            if not isinstance(row, dict) or row.get("review_status") != "deep-reviewed":
-                continue
-            evidence_rows = [e for e in row.get("evidence") or [] if isinstance(e, dict)]
-            if not evidence_rows or any(
-                str(e.get("checksum")).removeprefix("sha256:") not in documents
-                for e in evidence_rows
-            ):
-                continue
-            sources.add(str(row.get("source_id") or ""))
-            digests.update(str(e.get("checksum")).removeprefix("sha256:") for e in evidence_rows)
+        sources = {row["source_id"] for row in membership.assessments}
+        for row in membership.assessments:
             parts = [
                 str(row.get(key) or "")
                 for key in ("best_for", "assumptions", "limitations", "contribution", "notation")
@@ -599,7 +585,8 @@ def build_canonical_records(
             label=synthesis_id,
             dossier_owner=owner,
             dossier_sources=frozenset(sources),
-            dossier_digests=frozenset(digests),
+            dossier_digests=frozenset(sha for _, sha, _ in required),
+            dossier_paths=frozenset(path for path, _, _ in required),
             record_kind="note",
         ))
     return canonical
@@ -953,6 +940,7 @@ def rank_records(
     unit: str | None = None,
     source: str | None = None,
     scoped: bool = False,
+    scope_paths: set[str] | None = None,
     hybrid: bool = True,
     limit: int = 4,
     batch: RankingBatch | None = None,
@@ -982,7 +970,8 @@ def rank_records(
 
     if batch is not None:
         key = (id(repo), study, cards_only, unit, source, scoped, hybrid,
-               tuple(documents.items()), tuple((library or {}).items()))
+               tuple(documents.items()), tuple((library or {}).items()),
+               None if scope_paths is None else frozenset(scope_paths))
         if query not in batch.queries or batch.key not in (None, key):
             raise ValueError("ranking batch crossed a request boundary")
         batch.key = key
@@ -1012,6 +1001,7 @@ def rank_records(
                 and (not source or record.dossier_sources == {source})
                 and bool(record.dossier_digests)
                 and record.dossier_digests.issubset(documents)
+                and (scope_paths is None or record.dossier_paths <= scope_paths)
             )
 
         returnable = [eligible(rec) for rec in records]

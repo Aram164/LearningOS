@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -864,6 +865,115 @@ def validate_synthesis_page_provenance(
                 _check_material_evidence(materials, item.get("locator"),
                                          where=f"comparison {side} of {route_id}")
 
+
+
+@dataclass(frozen=True)
+class DossierCitation:
+    route_id: str
+    locator: str
+    inspected_range: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True)
+class DossierMembership:
+    assessments: tuple[dict[str, Any], ...]
+    citations: tuple[DossierCitation, ...]
+    checksums: dict[str, str]
+
+
+def approved_dossier_membership(root: Path, dossier: dict[str, Any]) -> DossierMembership:
+    """Extract obligations from approval alone, preserving order and multiplicity."""
+    validate_contract(root, "unit-material-synthesis.schema.json", dossier)
+    checksums = dossier["basis"]["material_checksums"]
+    by_route = {row["route_id"]: row for row in dossier["route_assessments"]}
+    if len(by_route) != len(dossier["route_assessments"]) or by_route.keys() != checksums.keys():
+        raise MaterialSynthesisError("approval does not assess its exact route basis")
+    deep = {rid: row for rid, row in by_route.items() if row["review_status"] == "deep-reviewed"}
+    if not deep:
+        raise MaterialSynthesisError("approval has no deep-reviewed routes")
+    citations = []
+
+    def cite(route_id: str, items: list[dict[str, Any]]) -> None:
+        if route_id not in deep or any(item["checksum"] != checksums[route_id] for item in items):
+            raise MaterialSynthesisError(f"invalid approved evidence for {route_id}")
+        citations.extend(DossierCitation(route_id, item["locator"]) for item in items)
+
+    for rid, row in by_route.items():
+        if rid in deep:
+            cite(rid, row["evidence"])
+            citations.extend(DossierCitation(rid, locator.strip())
+                             for locator in row["scope_of_absence"].split(";"))
+        for ref in row.get("analysis_refs", []):
+            span = ref["inspected_range"]
+            citations.append(DossierCitation(rid, ref["material"], (span["start"], span["end"])))
+    comparisons = set()
+    for comparison in dossier["comparisons"]:
+        left, right = comparison["left_route_id"], comparison["right_route_id"]
+        key = (*sorted((left, right)), comparison["relation"])
+        if left == right or key in comparisons:
+            raise MaterialSynthesisError("invalid or duplicate approved comparison")
+        comparisons.add(key)
+        cite(left, comparison["evidence"]["left"])
+        cite(right, comparison["evidence"]["right"])
+    return DossierMembership(tuple(deep.values()), tuple(citations), checksums)
+
+
+def resolve_dossier_pdf_obligations(
+    root: Path, repo, dossier: dict[str, Any], membership: DossierMembership,
+) -> tuple[tuple[str, str, int], ...]:
+    """Resolve current approved PDF obligations independently of index and scope."""
+    owner = dossier["unit_id"]
+    cache: dict[Path, str] = {}
+    basis = current_unit_material_basis(root, owner, repo=repo, cache=cache)
+    if material_synthesis_freshness(root, owner, dossier, repo=repo, cache=cache,
+                                    current_basis=basis)["status"] != "current":
+        raise MaterialSynthesisError("dossier basis or analysis references are stale")
+    routes = {route["id"]: route for route in _rich_routes(repo, owner)}
+    for row in dossier["route_assessments"]:
+        route = routes[row["route_id"]]
+        if (row["source_id"] != route["source_id"] or row["locator"] != route.get("locator")
+                or (route.get("scope") in {"current", "prerequisite"}
+                    and row["review_status"] != "deep-reviewed")):
+            raise MaterialSynthesisError("approval differs from the current route")
+    location_cache: dict[str, Any] = {}
+    files_by_route = {}
+    for route_id in dict.fromkeys(cite.route_id for cite in membership.citations):
+        files = resolve_route_material_files(repo, routes[route_id], location_cache=location_cache)
+        if not files:
+            raise MaterialSynthesisError("approved citation has no verified local route files")
+        checksums = {file.material_uri: sha256_file(file.path, cache) for file in files}
+        token = (next(iter(checksums.values())) if len(files) == 1 else stable_checksum([
+            {"material_uri": uri, "sha256": checksum} for uri, checksum in sorted(checksums.items())
+        ]))
+        if token != membership.checksums[route_id]:
+            raise MaterialSynthesisError("resolved bytes do not prove the approved route token")
+        files_by_route[route_id] = {
+            file.material_uri: {
+                "kind": "pdf" if file.path.suffix.lower() == ".pdf" else "text",
+                "path": file.path.relative_to(repo.learningos_root / "materials").as_posix(),
+                "sha": checksums[file.material_uri].removeprefix("sha256:"),
+            }
+            for file in files
+        }
+
+    required = []
+    for cite in membership.citations:
+        materials = files_by_route[cite.route_id]
+        if not cite.locator:
+            raise MaterialSynthesisError("approved evidence locator is empty")
+        uri = _evidence_material(materials, cite.locator, where=cite.route_id)
+        file = materials[uri]
+        filename = _evidence_filename(cite.locator)
+        if filename is not None and filename not in {file["path"], Path(file["path"]).name}:
+            raise MaterialSynthesisError("approved evidence names a different file")
+        ranges = [cite.inspected_range] if cite.inspected_range else parse_locator_page_ranges(cite.locator)
+        if file["kind"] == "pdf":
+            if not ranges or any(not 1 <= start <= end for start, end in ranges):
+                raise MaterialSynthesisError("approved PDF evidence needs an exact page range")
+            required.append((file["path"], file["sha"], max(end for _, end in ranges)))
+        elif not cite.inspected_range and ranges:
+            raise MaterialSynthesisError("approved text evidence cannot cite PDF pages")
+    return tuple(required)
 
 def material_synthesis_freshness(
     root: Path,

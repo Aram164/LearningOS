@@ -1175,13 +1175,14 @@ def _resolve_page(repo_root: Path, reader: IndexReader, handle: str) -> Resolved
             "page-out-of-range",
             f"page {page} is outside the {doc.pages_total} pages of {sha[:12]}")
     materials_root = repo_root.parent / "materials"
-    pdf_path = _verified_pdf_path(materials_root, doc.material, sha)
-    if pdf_path is None:
-        raise NavigationError(
-            "source-stale",
-            f"live bytes of {doc.material!r} do not match digest {sha[:12]}; "
-            "no link or chapter is served from changed bytes")
-    return ResolvedPage(sha, doc.material, doc.pages_total, page, pdf_path)
+    aliases = sorted(path for path, row in reader.files.items() if row.sha256 == sha)
+    for material in dict.fromkeys((doc.material, *aliases)):
+        if material and (pdf_path := _verified_pdf_path(materials_root, material, sha)) is not None:
+            return ResolvedPage(sha, material, doc.pages_total, page, pdf_path)
+    raise NavigationError(
+        "source-stale",
+        f"no verified live path for digest {sha[:12]}; no link or chapter is served",
+    )
 
 
 def _card_version(card: Mapping[str, object]) -> int:

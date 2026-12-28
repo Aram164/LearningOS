@@ -29,6 +29,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -53,7 +54,11 @@ from learning_os.store.materials.document_blocks import (  # noqa: E402
     parse_document_blocks,
 )
 from learning_os.store.materials.evidence_verify import pdf_layout_pages  # noqa: E402
-from learning_os.store.materials.resolution import sha256_file  # noqa: E402
+from learning_os.store.materials.resolution import (  # noqa: E402
+    MaterialPathError,
+    open_material_relpath,
+    sha256_file,
+)
 from learning_os.store.materials.search_index import (  # noqa: E402
     INDEX_TOKENIZER,
     LAYOUT_PARSED,
@@ -87,6 +92,10 @@ def _read_raw_material_path(idx_file: Path) -> str:
     except (OSError, ValueError):
         pass
     return ""
+
+
+def _file_snapshot_fields(st: os.stat_result) -> tuple[int, ...]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 def _inventory_pdf_paths(repo_root: Path) -> list[tuple[str, Path]]:
@@ -153,6 +162,11 @@ def _is_already_current(
                 or st.st_ctime_ns != snap.ctime_ns
             ):
                 return False, {}
+        inventory = {(row.path, row.sha256) for row in reader.files.values()}
+        covered = {sha for _, sha in inventory}
+        if any((doc.material, sha) not in inventory if sha in covered else doc.material
+               for sha, doc in reader.docs.items()):
+            return False, {}
         return True, dict(reader.meta)
     finally:
         reader.close()
@@ -506,23 +520,34 @@ def build_index_generation(
                 return f16, target_path, dict(existing_meta)
 
         # Build file stat snapshot table for inventory PDFs on disk (D7, Step 4.3)
-        memo: dict[Path, str] = {}
         file_snapshots: list[FileStatSnapshot] = []
-        for rel_str, abs_path in pdf_paths:
+        materials_root = repo_root.parent / "materials"
+        for relative, _ in pdf_paths:
             try:
-                st = abs_path.stat()
-                sha = sha256_file(abs_path, memo).removeprefix("sha256:")
-                file_snapshots.append(
-                    FileStatSnapshot(
-                        path=rel_str,
-                        size=st.st_size,
-                        mtime_ns=st.st_mtime_ns,
-                        ctime_ns=st.st_ctime_ns,
-                        sha256=sha,
-                    )
-                )
-            except OSError:
+                physical, fd = open_material_relpath(materials_root, relative)
+                with os.fdopen(fd, "rb") as stream:
+                    before = os.fstat(stream.fileno())
+                    sha = hashlib.file_digest(stream, "sha256").hexdigest()
+                    after = os.fstat(stream.fileno())
+                if _file_snapshot_fields(before) != _file_snapshot_fields(after):
+                    continue
+                if _file_snapshot_fields(physical.lstat()) != _file_snapshot_fields(after):
+                    continue
+                file_snapshots.append(FileStatSnapshot(
+                    relative, before.st_size, before.st_mtime_ns, before.st_ctime_ns, sha,
+                ))
+            except (MaterialPathError, OSError):
                 continue
+
+        # Extraction metadata describes a historical origin. Publish locations
+        # only from the current inventory, while keeping the text fingerprint.
+        paths_by_digest: dict[str, list[str]] = {}
+        for snapshot in file_snapshots:
+            paths_by_digest.setdefault(snapshot.sha256, []).append(snapshot.path)
+        for index, doc in enumerate(doc_records):
+            paths = paths_by_digest.get(doc.sha256, [])
+            if doc.material not in paths:
+                doc_records[index] = replace(doc, material=min(paths, default=""))
 
         # R3.1 layout pass (D-R3-6: the evidence verifier's pdftotext -layout).
         t_layout = time.perf_counter()

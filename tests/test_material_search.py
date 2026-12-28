@@ -1076,12 +1076,13 @@ def test_a_hit_reference_refuses_a_file_replaced_after_the_search(world: Path) -
 
 
 @needs_pdftotext
-def test_no_material_reference_without_observed_bytes(world: Path) -> None:
+def test_no_live_hits_without_observed_bytes(world: Path) -> None:
     materials = world.parent / "materials"
     materials.rename(world.parent / "materials-away")
     res = execute_search(world, "Chebyshev", limit=5)
     _validate_response(res.to_dict())
-    assert res.hits and all(h["material_reference"] is None for h in res.hits)
+    assert res.hits == []
+    assert res.coverage["scope_complete"] is False
 
 
 @needs_pdftotext

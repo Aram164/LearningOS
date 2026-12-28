@@ -1485,6 +1485,7 @@ def _build_coverage_block(
     module_id: str | None,
     *,
     scope_complete: bool | None = None,
+    live_paths: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Build the response coverage block (D9, Step 5.4).
 
@@ -1500,7 +1501,7 @@ def _build_coverage_block(
             docs_without_text.append(
                 {
                     "sha256": doc.sha256,
-                    "material": doc.material,
+                    "material": (live_paths or {}).get(sha, ""),
                     "pages_total": doc.pages_total,
                     "pages_without_text": doc.pages_without_text,
                 }
@@ -1535,6 +1536,8 @@ def _build_coverage_block(
             )
         elif doc_rec is None:
             reason = "not-in-text-cache"
+        elif sha in dead_shas:
+            reason = "not-in-text-cache"
         elif doc_rec.pages_indexed == 0:
             reason = "no-text"
 
@@ -1568,7 +1571,7 @@ def _build_coverage_block(
                 scope_complete = False
                 break
     else:
-        scope_complete = len(unindexed_route_materials) == 0
+        scope_complete = not unindexed_route_materials and not dead_shas
 
     return {
         "documents_indexed": int(reader.meta["documents_indexed"]),
@@ -1599,20 +1602,16 @@ def _select_span_reference(
     bytes is a true statement about the digest and a false one about the
     request. Without a scope the historical choice is preserved.
     """
-    single_bindings = [b for b in bindings if b.single_file]
-    if scope_paths is not None:
-        single_bindings = [b for b in single_bindings if b.path in scope_paths]
+    single_bindings = [
+        b for b in bindings if b.single_file
+        and (unit_id is None or b.unit == unit_id)
+        and (module_id is None or b.module == module_id)
+        and (scope_paths is None or b.path in scope_paths)
+    ]
     if not single_bindings:
         return None
 
     chosen = single_bindings[0]
-    if unit_id is not None or module_id is not None:
-        for b in single_bindings:
-            if (unit_id is None or b.unit == unit_id) and (
-                module_id is None or b.module == module_id
-            ):
-                chosen = b
-                break
 
     return {
         "unit": chosen.unit,
@@ -1826,9 +1825,8 @@ def _resolve_live_state(
             verified[rel_path] = sha
 
     bindings_by_sha: dict[str, list[MaterialBinding]] = {}
-    route_sha_to_path: dict[str, str] = {}
     if loaded_repo is not None:
-        bindings_by_sha, route_sha_to_path = material_bindings_with_paths(
+        bindings_by_sha, _ = material_bindings_with_paths(
             loaded_repo, files=reader.files, memo=memo
         )
     elif prepared is not None:
@@ -1843,17 +1841,26 @@ def _resolve_live_state(
                 )
                 for row in rows
             ]
-        route_sha_to_path = dict(prepared.route_sha_to_path)
 
-    dead_shas: set[str] = set()
-    if materials_mounted and (reader.files or bindings_by_sha):
-        live_shas: set[str] = set(bindings_by_sha.keys()) | set(verified.values())
-        dead_shas = set(reader.docs.keys()) - live_shas
+    # An older index or a prepared route can name a location that was
+    # never in its file inventory. Check the exact path before using it.
+    candidates = {binding.path for rows in bindings_by_sha.values() for binding in rows}
+    candidates.update(doc.material for doc in reader.docs.values() if doc.material)
+    if materials_mounted:
+        for path in sorted(candidates - reader.files.keys()):
+            try:
+                verified[path] = _member_digest(materials_root, path, None)
+            except (MaterialPathError, OSError):
+                continue
+    bindings_by_sha = {
+        sha: valid for sha, rows in bindings_by_sha.items()
+        if (valid := [binding for binding in rows if verified.get(binding.path) == sha])
+    }
+    route_sha_to_path = {sha: rows[0].path for sha, rows in bindings_by_sha.items()}
+    dead_shas = reader.docs.keys() - set(verified.values())
     live_paths: dict[str, str] = {}
-    for rel_path, sha in verified.items():
+    for rel_path, sha in sorted(verified.items()):
         live_paths.setdefault(sha, rel_path)
-    for sha, path in route_sha_to_path.items():
-        live_paths.setdefault(sha, path)
     for sha, doc in reader.docs.items():
         if doc.material and verified.get(doc.material) == sha:
             live_paths[sha] = doc.material
@@ -2244,7 +2251,7 @@ def _resolve_requested_scope(
 
 
 def _scope_under_filter(
-    scope: RequestedScope, effective_shas: set[str]
+    scope: RequestedScope, effective_paths: Mapping[str, str]
 ) -> RequestedScope:
     """Mark scope members the unit/module filter removes from this answer.
 
@@ -2256,7 +2263,7 @@ def _scope_under_filter(
         ScopedMaterial(
             material=member.material, sha256=member.sha256, reason="outside-filter"
         )
-        if member.reason is None and member.sha256 not in effective_shas
+        if member.reason is None and effective_paths.get(member.material) != member.sha256
         else member
         for member in scope.members
     )
@@ -2653,13 +2660,10 @@ def _query_hits(
     unit_id: str | None,
     module_id: str | None,
     bindings_by_sha: Mapping[str, Sequence[MaterialBinding]],
-    route_sha_to_path: Mapping[str, str],
     dead_shas: set[str],
     allowed_shas: set[str] | None,
     vm_step_budget: int,
     live_paths: Mapping[str, str],
-    preferred_paths: Mapping[str, str] | None = None,
-    scope_paths: set[str] | None = None,
     *,
     retrieval_mode: RetrievalMode | Literal["lexical-fallback"],
     dense: list[DensePage],
@@ -2782,12 +2786,7 @@ def _query_hits(
                 members = groups[group_key]
                 best = members[0]
                 sha, page_no = best.key
-                doc_rec = reader.docs.get(sha)
-                material_rel = (
-                    (preferred_paths or {}).get(sha)
-                    or (doc_rec.material if doc_rec is not None and doc_rec.material else "")
-                    or route_sha_to_path.get(sha, "")
-                )
+                material_rel = live_paths[sha]
                 index, reason = located[group_key]
                 section_title = (
                     outlines[sha].sections[index].title
@@ -2825,23 +2824,15 @@ def _query_hits(
             best = members[0]
             sha, page_no = best.key
             snippet_text = snippet(best, plain=page_guide is not None)
-            doc_rec = reader.docs.get(sha)
-            material_rel = (
-                (preferred_paths or {}).get(sha)
-                or (doc_rec.material if doc_rec is not None and doc_rec.material else "")
-                or route_sha_to_path.get(sha, "")
-            )
+            material_rel = live_paths[sha]
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
             listed = sorted(member.page_no for member in members[:MAX_GROUP_PAGES])
             reference = _material_reference(sha, page_no, live_paths)
-            identity_path = str(reference["material"]) if reference else route_sha_to_path.get(sha)
             identity = None
-            if bibliography and identity_path:
-                # The index's display path can now hold different bytes. Use
-                # the copy verified for the hit digest to attribute its metadata.
-                identity = bibliography.get(identity_path) or bibliography.get(
-                    _canonical_material_key(repo_root, identity_path)
+            if bibliography:
+                identity = bibliography.get(material_rel) or bibliography.get(
+                    _canonical_material_key(repo_root, material_rel)
                 )
             hit = SearchHit(
                 rank=rank_idx,
@@ -2865,7 +2856,7 @@ def _query_hits(
                     bindings=sha_bindings,
                     unit_id=unit_id,
                     module_id=module_id,
-                    scope_paths=scope_paths,
+                    scope_paths={material_rel},
                 ),
                 material_reference=reference,
                 section=(
@@ -2938,69 +2929,67 @@ def observe_documents(
     unit_id: str | None, module_id: str | None, source_id: str | None, material: str | None,
 ) -> DocumentObservation:
     """Resolve scope and verified aliases once, independently of query and ranking."""
-    canonical_paths = dict(live.live_paths)
     scope = _resolve_requested_scope(loaded_repo, reader, live, source_id, material)
-    # A digest is dead only when no live file holds it. A scope that just
-    # verified one of its own members holds these bytes right now, so its
-    # digest stops being dead for this request.
-    effective_dead = set(live.dead_shas)
+    verified = dict(live.verified)
     if scope is not None:
-        effective_dead -= scope.shas
-    allowed_shas = _filter_allowed_shas(
-        live.bindings_by_sha, effective_dead, unit_id, module_id
-    )
+        verified.update({m.material: m.sha256 for m in scope.members if m.sha256 is not None})
+    effective_dead = reader.docs.keys() - set(verified.values())
+    physical_paths = verified
+    if unit_id is not None or module_id is not None:
+        physical_paths = {
+            binding.path: sha for sha, rows in live.bindings_by_sha.items() for binding in rows
+            if (unit_id is None or binding.unit == unit_id)
+            and (module_id is None or binding.module == module_id)
+            and verified.get(binding.path) == sha
+        }
     scope_block: dict[str, object] | None = None
     scope_complete: bool | None = None
     scope_paths: set[str] | None = None
-    preferred_paths: dict[str, str] | None = None
-    empty_intersection = False
+    scope_preferred: dict[str, str] = {}
     if scope is not None:
-        scope_allowed = (
-            set()
-            if scope.unavailable_reason is not None or scope.incompatible
-            else scope.searchable_shas
-        )
-        if allowed_shas is None:
-            allowed_shas = scope_allowed
-        else:
-            narrowed = allowed_shas & scope_allowed
-            # Only a filter that removed searchable bytes made the
-            # intersection empty; a scope that is unsearchable on its own
-            # is a different statement (state: not-indexed).
-            empty_intersection = bool(scope_allowed) and not narrowed
-            allowed_shas = narrowed
-        empty_intersection = empty_intersection or scope.incompatible
-        # Every member the effective set excludes is outside this
-        # request's search, so the scope's indexed count cannot claim
-        # documents this answer did not search.
-        scope = _scope_under_filter(scope, allowed_shas or set())
-        state = _scope_state(scope, empty_intersection=empty_intersection)
-        explanation = _scope_explanation(
-            scope, state, unit_id=unit_id, module_id=module_id
-        )
+        had_searchable = bool(scope.searchable_shas)
+        scope = _scope_under_filter(scope, {} if scope.incompatible else physical_paths)
+        physical_paths = {
+            m.material: m.sha256 for m in scope.members
+            if m.reason is None and m.sha256 is not None
+            and not scope.incompatible and scope.unavailable_reason is None
+        }
+        state = _scope_state(scope, empty_intersection=(
+            had_searchable and not scope.searchable_shas and not scope.unavailable_reason
+        ))
         scope_block = _build_scope_block(
-            scope, state=state, explanation=explanation
+            scope, state=state,
+            explanation=_scope_explanation(scope, state, unit_id=unit_id, module_id=module_id),
         )
         scope_complete = state == "indexed"
-        scope_paths = {member.material for member in scope.members}
-        if state != "unavailable" and not scope.incompatible:
-            preferred_paths = scope.preferred_paths()
-            for sha, rel in preferred_paths.items():
-                live.live_paths[sha] = rel
+        scope_preferred = scope.preferred_paths()
+        scope_paths = set(physical_paths)
+    elif unit_id is not None or module_id is not None:
+        scope_paths = set(physical_paths)
 
-    library = {
-        sha: (canonical_paths.get(sha, path), reader.docs[sha].pages_total)
-        for sha, path in live.live_paths.items()
-        if sha in reader.docs and sha not in effective_dead
-    }
-    documents = {
-        sha: (live.live_paths[sha], entry[1]) for sha, entry in library.items()
-        if (allowed_shas is None or sha in allowed_shas)
-        and (scope_paths is None or live.live_paths[sha] in scope_paths)
-    }
+    def preferred(paths: Mapping[str, str]) -> dict[str, str]:
+        chosen: dict[str, str] = {}
+        for path, sha in sorted(paths.items()):
+            if sha in reader.docs:
+                chosen.setdefault(sha, path)
+        for sha in chosen:
+            for candidate in (reader.docs[sha].material, scope_preferred.get(sha)):
+                if candidate is not None and paths.get(candidate) == sha:
+                    chosen[sha] = candidate
+        return chosen
+
+    canonical_paths = dict(live.live_paths)
+    for path, sha in sorted(verified.items()):
+        if sha in reader.docs:
+            canonical_paths.setdefault(sha, path)
+    library = {sha: (path, reader.docs[sha].pages_total) for sha, path in canonical_paths.items()
+               if sha in reader.docs and sha not in effective_dead}
+    chosen = preferred(physical_paths)
+    documents = {sha: (path, library[sha][1]) for sha, path in chosen.items() if sha in library}
     return DocumentObservation(
-        library, documents, scope, effective_dead, allowed_shas, scope_paths,
-        preferred_paths, scope_block, scope_complete,
+        library, documents, scope, effective_dead,
+        set(documents) if scope_paths is not None else None, scope_paths,
+        chosen, scope_block, scope_complete,
     )
 
 
@@ -3031,6 +3020,7 @@ class SearchBatch:
     freshness: dict[str, object] | None = None
     documents: dict[str, tuple[str, int]] = field(default_factory=dict)
     library: dict[str, tuple[str, int]] = field(default_factory=dict)
+    paths: set[str] | None = None
     alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
 
     def close(self) -> None:
@@ -3184,7 +3174,7 @@ def execute_search(
                            verified=dict(live.verified))
         observed = observe_documents(reader, live, loaded_repo, unit_id, module_id, source_id, material)
         scope, effective_dead, allowed_shas = observed.scope, observed.dead, observed.allowed
-        scope_paths, preferred_paths = observed.paths, observed.preferred
+        preferred_paths = observed.preferred
         scope_block, scope_complete = observed.block, observed.complete
 
         retrieval_mode: RetrievalMode | Literal["lexical-fallback"] = requested_mode
@@ -3200,6 +3190,7 @@ def execute_search(
             if semantic_status != "current" or "fallback_reason" in detail:
                 retrieval_mode = "lexical-fallback"
 
+        scope_preferences = scope.preferred_paths() if scope is not None else {}
         observations: dict[str, object] = {
             "requested_mode": requested_mode,
             "retrieval_mode": retrieval_mode,
@@ -3221,7 +3212,7 @@ def execute_search(
             "scope_incompatible": bool(scope.incompatible) if scope is not None else False,
             "allowed": sorted(allowed_shas) if allowed_shas is not None else "*",
             "dead": sorted(effective_dead),
-            "preferred": sorted((preferred_paths or {}).items()),
+            "preferred": sorted(scope_preferences.items()),
             # The alias expansion changes the FTS expression itself, so a
             # registry edit between pages would re-rank rows without any
             # material moving; the route map changes the ``material`` label a
@@ -3236,9 +3227,9 @@ def execute_search(
             ),
         }
         alternate_paths = {
-            sha: path for sha, path in live.live_paths.items()
-            if (doc := reader.docs.get(sha)) is not None
-            and path != doc.material and path != (preferred_paths or {}).get(sha)
+            sha: path for sha, path in (preferred_paths or {}).items()
+            if path != reader.docs[sha].material
+            and path != scope_preferences.get(sha)
         }
         if alternate_paths:
             observations["bibliographic_paths"] = sorted(alternate_paths.items())
@@ -3260,6 +3251,7 @@ def execute_search(
         if batch is not None:
             batch.library = observed.library
             batch.documents = observed.documents
+            batch.paths = observed.paths
         coverage = _build_coverage_block(
             reader=reader,
             bindings_by_sha=live.bindings_by_sha,
@@ -3268,6 +3260,7 @@ def execute_search(
             unit_id=unit_id,
             module_id=module_id,
             scope_complete=scope_complete,
+            live_paths=preferred_paths,
         )
 
         guide: list[PageGuide] = []
@@ -3297,13 +3290,10 @@ def execute_search(
                     unit_id=unit_id,
                     module_id=module_id,
                     bindings_by_sha=live.bindings_by_sha,
-                    route_sha_to_path=live.route_sha_to_path,
                     dead_shas=effective_dead,
                     allowed_shas=allowed_shas,
                     vm_step_budget=vm_step_budget,
-                    live_paths=live.live_paths,
-                    preferred_paths=preferred_paths,
-                    scope_paths=scope_paths,
+                    live_paths=preferred_paths or {},
                     retrieval_mode=retrieval_mode,
                     dense=dense,
                     fusion=fusion,
