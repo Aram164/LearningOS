@@ -17,7 +17,7 @@ from learning_os.store.materials.resolution import (
     resolve_route_material_files,
     route_checksum_from_files,
 )
-from learning_os.store.revisions import artifact_revision
+from learning_os.store.revisions import load_revisions, revision_ledger_path
 
 
 class MaterialObservations(Protocol):
@@ -78,6 +78,7 @@ class LiveMaterialObservations:
         self._byte_digests: dict[tuple[Path, FileInstance], str] = {}
         self._directories: dict[Path, FileInstance | None] = {}
         self._authored: dict[Path, FileInstance | None] = {}
+        self._revisions: dict[str, int] | None = None
         self._changed = False
         self.byte_hashes = 0
         self.bytes_hashed = 0
@@ -88,7 +89,18 @@ class LiveMaterialObservations:
         return self._root.parent / "materials"
 
     def revision(self, artifact_id: str) -> int:
-        return artifact_revision(self._root, artifact_id)
+        if self._revisions is None:
+            ledger = revision_ledger_path(self._root)
+            before = self._instance(ledger)
+            inputs = {ledger: before}
+            if before is not None and stat.S_ISLNK(before.mode):
+                target = ledger.resolve()
+                if target.is_relative_to(self._root):
+                    inputs[target] = self._instance(target)
+            self._revisions = load_revisions(self._root)
+            self._authored.update(inputs)
+            self._changed |= any(self._instance(path) != expected for path, expected in inputs.items())
+        return self._revisions.get(artifact_id, 0)
 
     def is_file(self, path: Path) -> bool:
         return path.is_file()

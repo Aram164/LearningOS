@@ -1334,12 +1334,12 @@ def _fallback_links(
 
 
 def _indexed_links(
-    repo_root: Path,
     link_reader: LinkReader,
     index_reader: IndexReader,
     resolved: ResolvedPage,
     outline: OutlineRecord,
     *,
+    observations: LiveMaterialObservations,
     timeout_s: int,
 ) -> tuple[list[dict[str, object]], str | None, bool, str]:
     status, rows = link_reader.links_for_page(resolved.sha256, resolved.page)
@@ -1362,20 +1362,15 @@ def _indexed_links(
                 refs[src].append((row_index, x0, y0, x1, y1, page_h))
     anchor_map: dict[int, tuple[str, str]] = {}
     if refs:
-        materials_root = repo_root.parent / "materials"
-        verified = _verified_pdf_path(materials_root, resolved.material, resolved.sha256)
-        if verified is None:
-            raise NavigationError(
-                "source-stale",
-                f"live bytes of {resolved.material!r} changed before sentence extraction",
-            )
-        anchor_map = extract_invoking_sentences_for_pages(
-            verified, refs, timeout_s=timeout_s)
-        if _verified_pdf_path(materials_root, resolved.material, resolved.sha256) is None:
-            raise NavigationError(
-                "source-stale",
-                f"live bytes of {resolved.material!r} changed during sentence extraction",
-            )
+        try:
+            verified = observations.observe_file(resolved.material)
+            if verified.sha256 != resolved.sha256:
+                raise MaterialPathError("changed", "material digest changed before sentence extraction")
+            anchor_map = extract_invoking_sentences_for_pages(verified.physical, refs, timeout_s=timeout_s)
+            if observations.observe_file(resolved.material) != verified:
+                raise MaterialPathError("changed", "material instance changed during sentence extraction")
+        except MaterialPathError as exc:
+            raise NavigationError("source-stale", exc.message) from exc
     links: list[dict[str, object]] = []
     for row_index, (src, dst, kind, dest_name, _x0, _y0, _x1, _y1, _page_h) in enumerate(rows):
         direction = "outgoing" if src == resolved.page else "incoming"
@@ -1428,8 +1423,8 @@ def _navigate_pinned(
         status, link_reader, diagnostic = link_observation
         if status == "current" and link_reader is not None:
             links, doc_status, doc_incomplete, doc_reason = _indexed_links(
-                repo_root, link_reader, reader, resolved, outline,
-                timeout_s=timeout_s,
+                link_reader, reader, resolved, outline,
+                timeout_s=timeout_s, observations=observations,
             )
             if doc_status == "unreadable":
                 status, diagnostic = "corrupt", "link index cannot be queried"

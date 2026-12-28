@@ -571,3 +571,19 @@ def test_search_retries_whole_answer_when_delivery_loses_selected_file(tmp_path,
     assert len(searched) == 2
     lost = searched[0][2][0]["sha256"]
     assert lost not in {hit["sha256"] for hit in reply["hits"]}
+
+
+def test_revision_ledger_is_captured_once_and_renewed_at_delivery(port_world):
+    from learning_os.store.revisions import dump_revisions, revision_ledger_path
+
+    root = port_world["root"]
+    ledger = revision_ledger_path(root)
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(dump_revisions({NOTE_ID: 1}), encoding="utf-8")
+    observations = LiveMaterialObservations(root)
+    assert observations.revision(NOTE_ID) == 1
+    assert observations.validate()
+    ledger.write_text(dump_revisions({NOTE_ID: 2}), encoding="utf-8")
+    assert observations.revision(NOTE_ID) == 1
+    assert not observations.validate()
+    assert LiveMaterialObservations(root).revision(NOTE_ID) == 2

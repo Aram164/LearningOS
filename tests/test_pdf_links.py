@@ -639,3 +639,15 @@ def test_large_annotation_stream_skips_unrelated_siblings_and_checks_xref():
     reader.xref_objStm[12] = (3, 1)
     with pytest.raises(ValueError, match="ambiguous"):
         pdf_links._annotation_object(reader, ref)
+
+
+@needs_pdftotext
+def test_navigation_reuses_one_verified_digest_across_handles(world, monkeypatch):
+    from learning_os.store.material_observations import LiveMaterialObservations
+
+    observations = LiveMaterialObservations(world)
+    monkeypatch.setattr(pdf_links, "LiveMaterialObservations", lambda root: observations)
+    sha = _linked_sha(world)
+    result = pdf_links.navigation_payload(world, [f"{sha[:12]}:1", f"{sha[:12]}:30"], "links")
+    assert len(result["results"]) == 2
+    assert observations.byte_hashes == 1
