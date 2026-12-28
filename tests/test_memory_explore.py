@@ -393,12 +393,12 @@ def _explore(repo_root: Path, **extra: object) -> dict[str, object]:
 
 
 def _synthetic_dense(cosines: dict[str, float]):
-    """Stand-in for the encoder: each card gets exactly the cosine it is given."""
+    """Stand-in for the encoder: each card gets exactly the cosine it is given, notes 0.80."""
 
     def fake(_repo, records, _query):
         return (
             [
-                [np.asarray([cosines[r.id], 0.0], dtype=np.float32) for _ in r.sections]
+                [np.asarray([cosines.get(r.id, 0.80), 0.0], dtype=np.float32) for _ in r.sections]
                 for r in records
             ],
             np.asarray([1.0, 0.0], dtype=np.float32),
@@ -455,39 +455,97 @@ def test_memory_explore_limit_slices_one_complete_ranking(
         assert part["completeness"]["exhaustive"] is False
 
 
+def _one_card_in_a_second_pdf(
+    repo_root: Path, handle: str,
+) -> tuple[dict[str, tuple[str, int]], list[dict[str, object]], str]:
+    """The indexed library plus a second PDF that holds only ``handle``."""
+    reader = open_index(repo_root)
+    try:
+        library = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
+    finally:
+        reader.close()
+    other = "f" * 64
+    library[other] = ("other.pdf", 9)
+    rows = [dict(row) for row in ReadingStore(repo_root).all_cards()]
+    next(row for row in rows if row["card"] == handle)["recorded_source_digest"] = other
+    return library, rows, other
+
+
 def test_memory_explore_scope_filters_without_changing_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=8)
-    store = ReadingStore(repo_root)
-    reader = open_index(repo_root)
-    try:
-        docs = {sha: (doc.material, doc.pages_total) for sha, doc in reader.docs.items()}
-    finally:
-        reader.close()
-    first = str(store.all_cards()[0]["recorded_source_digest"])
-    other = "f" * 64
-    docs[other] = ("other.pdf", 9)
-    rows = [dict(row) for row in store.all_cards()]
-    # Move one good card to a second PDF, so its scope holds a single card.
-    alone = next(row for row in rows if row["card"] == handles[0])
-    alone["recorded_source_digest"] = other
+    library, rows, other = _one_card_in_a_second_pdf(repo_root, handles[0])
+    first = next(str(row["recorded_source_digest"]) for row in rows if row["card"] == handles[1])
     _use_cosines(monkeypatch, handles, [0.99, 0.97, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80])
     repo = load_repo(repo_root)
 
-    def rank(sources: set[str] | None):
+    def rank(scope: set[str]):
         return t1_ranking.rank_records(
-            repo, docs, "chebyshev symmetry variance", study=True, cards_only=True,
-            card_rows=rows, card_sources=sources, limit=10,
+            repo, {sha: library[sha] for sha in scope}, "chebyshev symmetry variance",
+            study=True, cards_only=True, card_rows=rows, library=library, limit=10,
         )
 
-    everything = {lead.id: lead.score for lead in rank(None).leads}
+    everything = {lead.id: lead.score for lead in rank(set(library)).leads}
     assert handles[0] in everything
     scoped = rank({other})
     assert {lead.id: lead.score for lead in scoped.leads} == {handles[0]: everything[handles[0]]}
     assert scoped.total_above_floor == 1
     assert handles[0] not in {lead.id for lead in rank({first}).leads}
     assert rank(set()).leads == ()
+
+
+@pytest.mark.parametrize("hybrid", [True, False])
+def test_ordinary_search_scope_filters_without_changing_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hybrid: bool,
+) -> None:
+    repo_root, handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=8)
+    library, rows, other = _one_card_in_a_second_pdf(repo_root, handles[0])
+    _use_cosines(monkeypatch, handles, [0.99, 0.97, 0.80, 0.80, 0.80, 0.80, 0.80, 0.80])
+    repo = load_repo(repo_root)
+
+    def rank(documents: dict[str, tuple[str, int]], **extra: object):
+        return t1_ranking.rank_records(
+            repo, documents, "chebyshev symmetry variance", study=True, card_rows=rows,
+            library=library, hybrid=hybrid, capture_pool=True, **extra,
+        )
+
+    unscoped = rank(library)
+    scoped = rank({other: library[other]}, scoped=True)
+    assert unscoped.pool is not None and scoped.pool is not None
+    assert [(lead.id, lead.score) for lead in scoped.leads] == [
+        (handles[0], unscoped.pool.by_id[handles[0]].fused_score)
+    ]
+    # Associative and complementary passes read the pool, so it obeys the scope too.
+    assert set(scoped.pool.by_id) == {handles[0]}
+    assert scoped.pool.margin_suppressed == ()
+
+
+def test_every_scoped_search_path_scores_against_the_whole_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root, _handles, _sentinels = _seed_memory_repo(tmp_path, num_cards=2)
+    reader = open_index(repo_root)
+    try:
+        every = set(reader.docs)
+        sha, doc = next(iter(sorted(reader.docs.items())))
+    finally:
+        reader.close()
+    assert len(every) > 1
+    seen: list[tuple[set[str], set[str]]] = []
+    real = t1_ranking.rank_records
+
+    def spy(repo, documents, query, **kwargs):
+        seen.append((set(documents), set(kwargs["library"])))
+        return real(repo, documents, query, **kwargs)
+
+    monkeypatch.setattr(t1_ranking, "rank_records", spy)
+    for form in ({"json": True}, {"reply": "text"}, {"json": True, "explore": "memory"}):
+        material_search(_ctx(repo_root), {
+            "query": "chebyshev symmetry variance", "session": SESSION,
+            "material": doc.material, "mode": "lexical", **form,
+        })
+    assert seen == [({sha}, every)] * 3
 
 
 def test_memory_explore_ranks_and_projects_one_card_snapshot(

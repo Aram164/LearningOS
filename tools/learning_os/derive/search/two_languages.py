@@ -175,6 +175,7 @@ def merged(
         if mat is None:
             main_completeness.append(as_dict.get("completeness"))
             as_dict["_documents"] = batch.documents
+            as_dict["_library"] = batch.library
         for hit in hits:
             hit["_alternatives"] = batch.alternatives.get(
                 (str(hit["sha256"]), int(str(hit["page"]))), [],
@@ -378,5 +379,6 @@ def search_text_view(
         "rows": view_rows,
         "completeness": completeness,
         "_documents": info.get("_documents", {}),
+        "_library": info.get("_library", {}),
     }
     return view, digest

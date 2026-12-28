@@ -2890,6 +2890,7 @@ class SearchBatch:
     bibliography: dict[str, BibliographicIdentity] | None = None
     freshness: dict[str, object] | None = None
     documents: dict[str, tuple[str, int]] = field(default_factory=dict)
+    library: dict[str, tuple[str, int]] = field(default_factory=dict)
     alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
 
     def close(self) -> None:
@@ -3152,11 +3153,14 @@ def execute_search(
             if batch is not None:
                 batch.freshness = freshness
         if batch is not None:
-            batch.documents = {
+            batch.library = {
                 sha: (path, reader.docs[sha].pages_total) for sha, path in live.live_paths.items()
                 if sha in reader.docs and sha not in effective_dead
-                and (allowed_shas is None or sha in allowed_shas)
-                and (scope_paths is None or path in scope_paths)
+            }
+            batch.documents = {
+                sha: entry for sha, entry in batch.library.items()
+                if (allowed_shas is None or sha in allowed_shas)
+                and (scope_paths is None or entry[0] in scope_paths)
             }
         coverage = _build_coverage_block(
             reader=reader,

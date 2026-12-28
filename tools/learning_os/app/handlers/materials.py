@@ -3070,9 +3070,9 @@ def _material_memory_explore(
         # while the encoder runs.
         with timed_phase("ranking/primary_retrieval"):
             outcome = rank_records(
-                repo, indexed_documents, clean_query,
+                repo, documents, clean_query,
                 study=True, cards_only=True, card_rows=list(rows_by_handle.values()),
-                card_sources=documents.keys(),
+                library=indexed_documents,
                 hybrid=use_hybrid, limit=effective_limit,
             )
         dense_used = outcome.dense_used
@@ -3524,6 +3524,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         from learning_os.derive.search.t1_ranking import rank_records
 
         documents = view.pop("_documents", {})
+        library = view.pop("_library", {})
         want_associate = bool(req.get("associate"))
         want_alternatives = bool(req.get("alternatives"))
         if not offset and isinstance(documents, dict):
@@ -3532,7 +3533,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
                 with timed_phase("ranking/primary_retrieval"):
                     ranked_text = rank_records(
                         repo, documents, lead_query,
-                        study=session is not None,
+                        study=session is not None, library=library,
                         capture_pool=bool(want_associate or want_alternatives),
                         unit=unit_filter, source=source_filter,
                         scoped=bool(unit_filter or module_filter or source_filter or material_filter),
@@ -3620,6 +3621,7 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         with timed_phase("ranking/primary_retrieval"):
             ranked = rank_records(
                 repo, batch.documents, clean_query, study=session is not None,
+                library=batch.library,
                 capture_pool=bool(want_associate or want_alternatives),
                 unit=unit_filter, source=source_filter,
                 scoped=bool(unit_filter or module_filter or source_filter or material_filter),

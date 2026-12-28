@@ -26,7 +26,7 @@ import math
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -901,7 +901,7 @@ def rank_records(
     study: bool = False,
     cards_only: bool = False,
     card_rows: Sequence[Mapping[str, object]] | None = None,
-    card_sources: Collection[str] | None = None,
+    library: Mapping[str, tuple[str, int]] | None = None,
     capture_pool: bool = False,
     unit: str | None = None,
     source: str | None = None,
@@ -921,8 +921,11 @@ def rank_records(
 
     ``cards_only=True`` gates every eligible card before ``limit`` slices the
     stable order, so a smaller limit is always a prefix of a larger one.
-    ``card_sources`` narrows which cards may be returned without changing their
-    scores: normalising over a handful of scoped cards would hide good matches.
+
+    ``documents`` bounds what may be returned.  A narrowed search also passes
+    the whole indexed ``library``: records are then scored among all of it, so
+    a scope filters results without changing their scores.  Normalising over
+    the one or two records inside a scope would hide good matches.
     """
     default_floor = MEMORY_EXPLORE_FLOOR if cards_only else (_FLOOR_STUDY if study else _FLOOR_PUBLIC)
     if not query or not query.strip():
@@ -934,11 +937,24 @@ def rank_records(
             repo, documents, study=study, cards_only=cards_only,
             card_rows=card_rows, unit=unit, source=source, scoped=scoped,
         )
+        in_scope: set[str] | None = None
+        if library is not None and (canonical or private) and (
+            scoped or len(documents) < len(library)
+        ):
+            own = {rec.id: rec for rec in (*canonical, *private)}
+            in_scope = set(own)
+            canonical, private = (
+                [own.get(rec.id, rec) for rec in group]
+                for group in build_unified_records(
+                    repo, library, study=study, cards_only=cards_only, card_rows=card_rows,
+                )
+            )
         records = list(private) if cards_only else [*canonical, *private]
     if not records:
         return RankOutcome(
             (), False, None, default_floor, exhaustive_candidates=cards_only,
         )
+    returnable = [in_scope is None or rec.id in in_scope for rec in records]
     with timed_phase("lexical_index_prep"):
         note_token_sets = [
             set(tokenize(rec.title + " " + rec.body)) for rec in canonical
@@ -996,7 +1012,7 @@ def rank_records(
                         semantic_cos=round(float(records[row.idx].dense_best_cos), 4),
                         fused_score=round(float(all_fused[row.idx]), 4),
                     )
-                    for row in rows
+                    for row in rows if returnable[row.idx]
                 )
                 return RankedPool(
                     candidates=cands,
@@ -1007,17 +1023,18 @@ def rank_records(
             if cards_only:
                 scored = [
                     (all_fused[row.idx], row.idx, row) for row in rows
-                    if card_sources is None or records[row.idx].sha in card_sources
+                    if returnable[row.idx]
                 ]
             else:
                 lexical_top = sorted(
-                    [row for row in rows if row.score > 0],
+                    [row for row in rows if row.score > 0 and returnable[row.idx]],
                     key=lambda row: -row.score,
                 )[:_STAGE1_TOP]
                 semantic_top = [
                     records[int(index)].id
-                    for index in np.argsort(-z, kind="stable")[:_STAGE1_TOP]
-                ]
+                    for index in np.argsort(-z, kind="stable")
+                    if returnable[int(index)]
+                ][:_STAGE1_TOP]
                 candidate_ids = dict.fromkeys(
                     [row.id for row in lexical_top] + semantic_top
                 )
@@ -1100,7 +1117,7 @@ def rank_records(
                     semantic_cos=None,
                     fused_score=round(float(row.score), 4),
                 )
-                for row in rows
+                for row in rows if returnable[row.idx]
             )
             return RankedPool(
                 candidates=cands,
@@ -1117,7 +1134,7 @@ def rank_records(
         gated = [
             row for row in rows
             if row.score >= _LEX_FLOOR and (row.cov >= min_cov or row.max_idf >= _LEX_MAX_IDF)
-            and (not cards_only or card_sources is None or records[row.idx].sha in card_sources)
+            and returnable[row.idx]
         ]
         gated.sort(key=lambda row: (-row.score, records[row.idx].id))
         kept_lex = gated[:max_out]

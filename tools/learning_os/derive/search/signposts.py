@@ -60,7 +60,8 @@ def format_leads(documents: Documents, outcome: RankOutcome) -> list[str]:
 def discover(repo: Repo, documents: Documents, query: str, *, study: bool = False,
              unit: str | None = None, source: str | None = None, scoped: bool = False,
              hybrid: bool = True, limit: int = 3, cards_only: bool = False,
-             hit_pages: tuple[str, ...] = ()) -> list[str]:
+             hit_pages: tuple[str, ...] = (),
+             library: Documents | None = None) -> list[str]:
     """Owned T1 unified ranking (BM25F/bigram + field-split dense S2).
 
     Replaces the old tiny-pool lexical scorer and lexical-shortlist semantic
@@ -78,6 +79,7 @@ def discover(repo: Repo, documents: Documents, query: str, *, study: bool = Fals
             query,
             study=study,
             cards_only=cards_only,
+            library=library,
             unit=unit,
             source=source,
             scoped=scoped,

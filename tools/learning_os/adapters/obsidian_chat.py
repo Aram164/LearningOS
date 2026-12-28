@@ -896,9 +896,11 @@ def look_up(
         with operator_lock(root, shared=True):
             current = load_repo(root)
             _, _, info, _ = merged(root, current, question, unit_id=scope.unit_id, module_id=scope.module_id)
-            documents = info.get("_documents")
-            card_rows = discover(current, documents, question, study=True, cards_only=True, limit=2
-                                 ) if isinstance(documents, dict) else []
+            documents, library = info.get("_documents"), info.get("_library")
+            card_rows = (
+                discover(current, documents, question, study=True, cards_only=True, limit=2, library=library)
+                if isinstance(documents, dict) and isinstance(library, dict) else []
+            )
         extra = "\n".join(card_rows) or "No current matching cards in scope."
         text += "\nUnreviewed private card hints only. Verify against the PDF.\n" + extra
     raw_lec = view.get("lecture_id")
