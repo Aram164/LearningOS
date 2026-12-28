@@ -326,12 +326,12 @@ def test_passage_follow_up_opens_the_verified_copy_or_discloses_none(indexed_wor
     assert passages["coverage"]["documents_indexed"] >= 1
 
     materials.rename(world.parent / "materials-away")
-    unverified = _read(world)["primary_material_passages"]["items"]
-    assert unverified and all(
-        (item["verified_material"], item["navigation"], item["follow_up"]) == (None, "no-verified-path", None)
-        for item in unverified
-    )
-    assert not any(command.startswith("material-span") for command in _read(world)["next_commands"])
+    # D1 excludes live hits without any verified location.
+    unavailable = _read(world)
+    passages = unavailable["primary_material_passages"]
+    assert passages["items"] == []
+    assert passages["coverage"]["scope_complete"] is False
+    assert not any(command.startswith("material-span") for command in unavailable["next_commands"])
 
 
 def test_search_bibliography_follows_the_verified_copy_when_the_indexed_path_is_stale(indexed_world):
@@ -355,8 +355,8 @@ def test_search_bibliography_follows_the_verified_copy_when_the_indexed_path_is_
     (materials / BOOK).write_bytes((materials / MLE_PDF).read_bytes())
     after = search_index.execute_search(world, QUERY)
     hit = next(hit for hit in after.hits if hit["sha256"] == sha)
-    assert hit["material"] == original["material"] == BOOK
-    assert hit["material_reference"]["material"] == OTHER_BOOK
+    assert original["material"] == BOOK
+    assert hit["material"] == hit["material_reference"]["material"] == OTHER_BOOK
     assert hit["material_reference"]["file_sha256"] == f"sha256:{sha}"
     assert hit["bibliographic"]["source_ids"] == ["source-copy"]
     assert hit["title"] == "Registered Copy"

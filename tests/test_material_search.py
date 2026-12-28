@@ -2687,15 +2687,6 @@ def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
         for i in range(1, 5)
     ]
 
-    class _Result:
-        def __init__(self, payload: dict[str, object]) -> None:
-            self._payload = payload
-            self.hits = payload["hits"]
-            self.matches = [(4.6, True)] * len(self.hits)
-
-        def to_dict(self) -> dict[str, object]:
-            return self._payload
-
     def fake_execute(root, query, *, material=None, **kwargs):
         del root, kwargs
         if material == "lecture.pdf" and query == "alpha":
@@ -2704,7 +2695,10 @@ def test_two_language_merged_does_not_lose_hits_beyond_own_slide_quota(
             hits = [own_hits[3]]
         else:
             hits = []
-        return _Result({"hits": hits, "observations_sha256": f"obs-{query}-{material}"})
+        return search_index.SearchResult(
+            status="ok", hits=hits, matches=[(4.6, True)] * len(hits),
+            observations_sha256=f"obs-{query}-{material}",
+        )
 
     monkeypatch.setattr(two_languages, "execute_search", fake_execute)
     monkeypatch.setattr(two_languages, "_material_pdf_files", lambda repo: ["lecture.pdf"])
@@ -2964,3 +2958,170 @@ def test_text_missing_index_is_unavailable_not_empty(world: Path, lookup: bool) 
     assert "Next:" not in result.stdout
     if lookup:
         assert "Knowledge and reading memory were not searched." in result.stdout
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("view", ["full", "compact", "text"])
+@pytest.mark.parametrize("pages_only", [True, False])
+def test_search_order_survives_page_cache_loss(world, view, pages_only):
+    """The index still contains the original heading when a page file disappears."""
+    pdf = _lab_pdf(world, "books/priority.pdf", [
+        "Contents " + "foo " * 21 + "delta " * 10,
+        "Intro delta example", "Math delta approach", "More delta notes",
+    ])
+    # Fit the heading and a later match outside its 20-token snippet on one line.
+    pdf.write_bytes(pdf.read_bytes().replace(b"24 Tf", b"04 Tf"))
+    _publish(world)
+    sha, _ = _cached_pdf(world, pdf)
+    page_file = world / "generated/.text-cache" / sha / "pp-0001.txt"
+    text = view == "text"
+    field = "rows" if text else "hits"
+    guard = "digest16" if text else "observations_sha256"
+
+    def read(**opts):
+        ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
+        result = REGISTRY["material.search"].handler(ctx, {
+            "query": "delta", "mode": "lexical", "limit": 1, "pages_only": pages_only,
+            **({"reply": "text"} if text else {"json": True, "compact": view == "compact"}), **opts,
+        })
+        return result.text_view if text else result.payload
+
+    first = read()
+    continuation = dict(offset=1, expected_observations=first[guard])
+    second = read(**continuation)
+    assert [first[field][0]["page"], second[field][0]["page"]] == [2, 3]
+    page_file.unlink()
+    assert read(**continuation)[field] == second[field]
+    assert read()[guard] == first[guard]
+    page_file.write_text("Wrong heading", encoding="utf-8")
+    assert read()[field] == first[field]
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("text", [True, False])
+def test_search_guard_binds_final_order(world, monkeypatch, text):
+    from learning_os.derive.search import two_languages
+
+    ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
+    req = {"query": "Expected value", "mode": "lexical", "pages_only": True, "limit": 1,
+           **({"reply": "text"} if text else {"json": True})}
+    search = REGISTRY["material.search"].handler
+    result = search(ctx, req)
+    guard = result.text_view["digest16"] if text else result.payload["observations_sha256"]
+    owner = two_languages if text else search_index
+    original = owner.apply_hygiene
+
+    def flipped(*args, **kwargs):
+        ordered = original(*args, **kwargs)
+        assert len(ordered) > 1
+        return ordered[::-1]
+
+    monkeypatch.setattr(owner, "apply_hygiene", flipped)
+    with pytest.raises(StaleSnapshot):
+        search(ctx, dict(req, offset=1, expected_observations=guard))
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("pages_only", [True, False])
+def test_readable_search_unavailable_is_not_empty(world, pages_only):
+    from learning_os.app.study_replies import material_search_text
+
+    ctx = OpContext(root=world, operation="material.search", channel="cli", invocation="query", gateway=None)
+    search = REGISTRY["material.search"].handler
+    req = {"query": "Chebyshev", "reply": "text", "mode": "lexical", "pages_only": pages_only}
+    guard = search(ctx, req).text_view["digest16"]
+    for index in get_search_base_dir(world).glob("index-*.sqlite3"):
+        index.unlink()
+    with pytest.raises(StaleSnapshot):
+        search(ctx, dict(req, offset=1, expected_observations=guard))
+    view = search(ctx, req).text_view
+    rendered = material_search_text(view)
+    assert view["completeness"]["scope"] == "unavailable"
+    assert not view["completeness"]["continuation"]["available"]
+    assert "unavailable" in rendered.lower()
+    assert "None" not in rendered and "No page found" not in rendered and "Searched " not in rendered
+    assert ("Pages only." in rendered) == pages_only
+    batch = material_search_text(search(ctx, dict(req, hypotheses=["variance"])).text_view)
+    assert batch.lower().count("unavailable") == 2
+    assert "No page found" not in batch
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("persistent", [False, True])
+def test_shared_conflict_discards_batch(world, monkeypatch, persistent):
+    seen = []
+    original = search_index.execute_search
+
+    def conflict(*args, **kwargs):
+        seen.append(kwargs["query"])
+        if len(seen) == 2 or (persistent and len(seen) == 4):
+            raise search_index.ObservationsChanged("shared page pin lost")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(search_index, "execute_search", conflict)
+    queries = ["Chebyshev", "variance", "Chebyshev"]
+    req = dict(query=queries[0], hypotheses=queries[1:], pages_only=True, mode="lexical")
+    if persistent:
+        with pytest.raises(StaleSnapshot) as exc:
+            _search_payload(world, **req)
+        assert exc.value.site == "material.search.observations-changed"
+        assert seen == queries[:2] * 2
+    else:
+        batch = _search_payload(world, **req)
+        assert seen == queries[:2] + queries
+        assert [item["result"]["query"] for item in batch["items"]] == queries
+        assert batch["shared_pages"][0]["shared_with_hypothesis"] == [1, 3]
+
+
+@needs_pdftotext
+def test_scope_cannot_add_to_ranking_population(world, monkeypatch):
+    from learning_os.derive.search import t1_ranking
+
+    src = _lab_pdf(world, "material-lab/old.pdf", ["Bregman projection onto a convex set"])
+    _publish(world)
+    sha, _ = _cached_pdf(world, src)
+    _register_sources(world, {"source-lab": "material://material-lab/"})
+    moved = src.with_name("new.pdf")
+    src.rename(moved)
+    libraries = []
+    rank = t1_ranking.rank_records
+
+    def capture(*args, **kwargs):
+        libraries.append(dict(kwargs["library"]))
+        return rank(*args, **kwargs)
+
+    monkeypatch.setattr(t1_ranking, "rank_records", capture)
+    for scope in ({}, {"source": "source-lab"}, {"material": "material-lab/new.pdf"}):
+        _search_payload(world, query="Bregman", mode="lexical", **scope)
+    assert len(libraries) == 3
+    assert libraries[0] == libraries[1] == libraries[2]
+    assert libraries[0][sha] == ("material-lab/new.pdf", 1)
+
+
+@needs_pdftotext
+@pytest.mark.parametrize("missing", [False, True])
+def test_source_alias_changes_before_delivery(world, monkeypatch, missing):
+    from learning_os.store.material_observations import LiveMaterialObservations
+
+    _lab_pdf(world, "shelf/left/book.pdf", ["Bregman divergence"])
+    _lab_pdf(world, "shelf/right/other.pdf", ["Bregman projection"])
+    _publish(world)
+    alias = world.parent / "materials" / "aliases" / "current"
+    alias.parent.mkdir()
+    if not missing:
+        alias.symlink_to("../shelf/left")
+    _register_sources(world, {"source-lab": "material://aliases/current/"})
+    validate = LiveMaterialObservations.validate
+    checks = []
+
+    def change_at_delivery(self):
+        if not checks:
+            alias.unlink(missing_ok=True)
+            alias.symlink_to("../shelf/right")
+        checks.append(validate(self))
+        return checks[-1]
+
+    monkeypatch.setattr(LiveMaterialObservations, "validate", change_at_delivery)
+    result = _search_payload(world, query="Bregman", mode="lexical", source="source-lab", pages_only=True)
+    assert checks == [False, True]
+    assert [hit["material"] for hit in result["hits"]] == ["shelf/right/other.pdf"]

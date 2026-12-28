@@ -171,8 +171,19 @@ def test_prepared_search_context_parity_spy_and_cache_disabled(
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("bib")))
     monkeypatch.setattr("learning_os.app.handlers.materials._snapshot",
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("snapshot")))
+    from learning_os.store.materials import retrieval_state
+
+    walks = []
+    fingerprint = retrieval_state.canonical_fingerprint
+
+    def counted_walk(root, **kwargs):
+        walks.append(kwargs.get("visit"))
+        return fingerprint(root, **kwargs)
+
+    monkeypatch.setattr(retrieval_state, "canonical_fingerprint", counted_walk)
     warm = _search(world)
     assert warm == first
+    assert len(walks) == 1 and callable(walks[0])
     # Cache-disabled parity with the exact same result and observations digest.
     monkeypatch.undo()
     monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")

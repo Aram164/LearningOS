@@ -146,6 +146,7 @@ class LiveMaterialObservations:
             return None
 
     def observe_directory(self, path: Path) -> FileInstance | None:
+        """Pin a directory entry, including a link, absent target or size check."""
         if path not in self._directories:
             self._directories[path] = self._instance(path)
         return self._directories[path]
@@ -237,17 +238,19 @@ class LiveMaterialObservations:
         """Renew consumed filesystem facts once, without rehashing their bytes."""
         if self._changed:
             return False
-        for path, previous in (self._directories | self._authored).items():
-            self.final_stat_calls += 1
-            if self._instance(path) != previous:
+        # A source target may also be a checked file. Require agreement
+        # between all observations and renew each physical entry only once.
+        entries = self._directories.copy()
+        for path, observed in self._authored.items():
+            if entries.setdefault(path, observed) != observed:
                 return False
         for (root, relative), proof in self._paths.items():
+            observed = proof.instance if proof is not None else self._negative[(root, relative)]
+            if entries.setdefault(root / relative, observed) != observed:
+                return False
+        for path, previous in entries.items():
             self.final_stat_calls += 1
-            current = self._instance(root / relative)
-            if proof is None:
-                if current != self._negative[(root, relative)]:
-                    return False
-            elif current != proof.instance:
+            if self._instance(path) != previous:
                 return False
         return True
 

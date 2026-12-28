@@ -3408,8 +3408,8 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         and not (req.get("reply") and not req.get("json"))
     )
     from learning_os.app.read_session import current_session
-    from learning_os.store.fingerprint import canonical_fingerprint
     from learning_os.store.material_observations import LiveMaterialObservations
+    from learning_os.store.materials.retrieval_state import repo_fingerprint
 
     batch.observations = LiveMaterialObservations(root)
     read_session = current_session(root)
@@ -3417,8 +3417,8 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         snapshot_val = read_session.snapshot
     else:
         with timed_phase("material/observe_authority"):
-            snapshot_val = "sha256:" + canonical_fingerprint(
-                root.resolve(),
+            snapshot_val = "sha256:" + repo_fingerprint(
+                root,
                 visit=lambda path: batch.observations.observe_retrieval_input(path, discovery=not pages_only),
             )
 

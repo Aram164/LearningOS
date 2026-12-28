@@ -154,7 +154,7 @@ def merged(
     """
     queries = list(dict.fromkeys(search_words(q) for q in (words, also) if q))
     batch = shared_batch or SearchBatch()
-    batch.collect_page_texts = True
+    text_headings: dict[tuple[str, int], bool] = {}
     unavailable: list[dict[str, object]] = []
     seen: set[tuple[object, object]] = set()
     prints: set[str] = set()
@@ -172,7 +172,7 @@ def merged(
             source_id=source_id,
             material=mat if mat is not None else material,
             mode=mode,
-            batch=batch, pages_only=pages_only,
+            batch=batch, pages_only=pages_only, text_headings=text_headings,
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
@@ -276,7 +276,7 @@ def merged(
     hygienic = cast("list[dict[str, object]]", list(apply_hygiene(
         repo_root, " ".join(filter(None, (words, also))), rest,
         limit=len(rest), cap=2,
-        page_body=lambda sha, page: batch.page_texts.get((sha, page)),
+        index_headings=text_headings,
     )))
     rows = (
         own
@@ -286,7 +286,7 @@ def merged(
     # Lane guards alone do not describe the merged, deduplicated and
     # hygiene-ordered window. Bind its actual full-digest page identities.
     digest = hashlib.sha256(json.dumps(
-        [digests, len(own), [(row["sha256"], row["page"]) for row in rows]],
+        [queries, digests, uid, len(own), [(row["sha256"], row["page"]) for row in rows]],
         separators=(",", ":"), ensure_ascii=False,
     ).encode("utf-8")).hexdigest()
     return rows, len(own), info, digest

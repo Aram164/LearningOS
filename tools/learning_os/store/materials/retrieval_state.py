@@ -143,9 +143,11 @@ def _relative_files(base: Path) -> list[str]:
     return sorted(files)
 
 
-def repo_fingerprint(core_root: Path) -> str:
-    """Canonical content fingerprint over authored repository inputs."""
-    return canonical_fingerprint(Path(core_root).resolve())
+def repo_fingerprint(
+    core_root: Path, *, visit: Callable[[Path], object] | None = None,
+) -> str:
+    """Fingerprint authored inputs, pinning dependencies during the same walk."""
+    return canonical_fingerprint(Path(core_root).resolve(), visit=visit)
 
 
 def data_fingerprint(core_root: Path) -> str:

@@ -454,12 +454,6 @@
   reason: "Persists bounded owner-only content-addressed private embedding vectors under the reading-memory derived area; no canonical data or prose."
   witness: external
 
-"tools/learning_os/derive/search/t1_ranking.py":
-  effect: cache
-  destinations: ["../reading-memory/derived/**"]
-  reason: "Reads the live FTS5 page index for corpus document frequency and persists/reuses content-addressed canonical/private record vectors through the declared retrieval_state/embedding_cache private derived path; no canonical writes and no prose."
-  witness: external
-
 "tools/learning_os/store/materials/pdf_links.py":
   effect: cache
   destinations: ["generated/material-search/**"]

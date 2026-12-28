@@ -9,6 +9,7 @@ regressing.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -504,7 +505,14 @@ def test_dossier_projection_loads_the_repository_once_and_hashes_once(
     material_reads: list[Path] = []
     real_load = material_synthesis.load_repo
     real_open = Path.open
+    real_fdopen = os.fdopen
     shared_deck = (materials / "lecture-01.pdf").resolve()
+
+    def counted_fdopen(fd, mode="r", *args, **kwargs):
+        # The boundary-checked reader opens the deck by descriptor.
+        if "r" in mode and os.path.samestat(os.fstat(fd), shared_deck.stat()):
+            material_reads.append(shared_deck)
+        return real_fdopen(fd, mode, *args, **kwargs)
 
     def counted_load(root, *args, **kwargs):
         loads.append(str(root))
@@ -516,6 +524,7 @@ def test_dossier_projection_loads_the_repository_once_and_hashes_once(
             material_reads.append(shared_deck)
         return real_open(path, *args, **kwargs)
 
+    monkeypatch.setattr(os, "fdopen", counted_fdopen)
     monkeypatch.setattr(material_synthesis, "load_repo", counted_load)
     monkeypatch.setattr(Path, "open", counted_open)
 

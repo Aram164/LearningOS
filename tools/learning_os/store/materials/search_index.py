@@ -53,7 +53,7 @@ from learning_os.store.materials.document_blocks import (
     hit_blocks,
 )
 from learning_os.store.materials.embedding_cache import EmbeddingRequestError
-from learning_os.store.materials.record_sections import apply_hygiene
+from learning_os.store.materials.record_sections import apply_hygiene, is_index_or_catalog_page
 from learning_os.store.materials.registry import (
     material_source_index as material_source_index,
 )
@@ -1853,6 +1853,29 @@ def _resolve_live_state(
         if (valid := [binding for binding in rows if verified.get(binding.path) == sha])
     }
     route_sha_to_path = {sha: rows[0].path for sha, rows in bindings_by_sha.items()}
+    # A moved PDF may still have indexed text. Only look for new locations
+    # when an indexed digest has lost every known path. Do this before the
+    # request filter so every ranking sees the same library and alias.
+    missing = reader.docs.keys() - set(verified.values())
+    if missing and materials_mounted:
+        sizes = {snap.size for snap in reader.files.values() if snap.sha256 in missing}
+        unknown_size = missing - {snap.sha256 for snap in reader.files.values()}
+        base = materials_root.resolve()
+        for pdf in iter_non_symlink_files(base, visit_directory=observations.observe_directory):
+            path_in_tree = pdf.relative_to(base)
+            relative = path_in_tree.as_posix()
+            if pdf.suffix.lower() != ".pdf" or relative in verified or ".flat" in path_in_tree.parts:
+                continue
+            # A different size rules out a copy without reading the whole file.
+            instance = observations.observe_directory(pdf)
+            if instance is None or (not unknown_size and instance.size not in sizes):
+                continue
+            try:
+                digest = observations.observe_file(relative).sha256
+            except (MaterialPathError, OSError):
+                continue
+            if digest in missing:
+                verified[relative] = digest
     dead_shas = reader.docs.keys() - set(verified.values())
     live_paths: dict[str, str] = {}
     for rel_path, sha in sorted(verified.items()):
@@ -2647,7 +2670,7 @@ def _query_hits(
     ranked: dict[tuple[str, int], list[int]] | None = None,
     hygiene: bool = False,
     hygiene_query: str = "",
-    page_texts: dict[tuple[str, int], str] | None = None,
+    text_headings: dict[tuple[str, int], bool] | None = None,
 ) -> tuple[
     bool, bool, list[dict[str, object]], str, list[tuple[float, bool]], int | None
 ]:
@@ -2701,6 +2724,20 @@ def _query_hits(
         row = cur.fetchone()
         return str(row[0]) if row and row[0] is not None else ""
 
+    def index_heading(candidate: _PageCandidate) -> bool:
+        # Never reopen the disposable text cache during ordering. Lexical
+        # row IDs belong to this reader, dense-only pages carry verified text.
+        if candidate.rowid is not None:
+            cur.execute("SELECT body FROM material_fts WHERE rowid = ?", (candidate.rowid,))
+            row = cur.fetchone()
+            if row is None:
+                raise GenerationError("index_corrupt", "Missing indexed page body.")
+            body = str(row[0])
+        else:
+            assert candidate.dense is not None
+            body = candidate.dense.verified_text
+        return is_index_or_catalog_page("", body, "")[0]
+
     block_terms = content_words(normalize_query_terms(clean_query))
     try:
         if retrieval_mode == "semantic":
@@ -2714,19 +2751,6 @@ def _query_hits(
                 candidates = _fused_pages(candidates, dense, fusion)
                 scan_truncated = scan_truncated or len(candidates) > SCAN_PAGE_CAP
                 candidates = candidates[:SCAN_PAGE_CAP]
-
-        candidates_by_key = {candidate.key: candidate for candidate in candidates}
-
-        def indexed_body(sha: str, page: int) -> str | None:
-            # FTS contains the indexed page bytes. A disposable text-cache file
-            # must not change the classification of an indexed lexical hit.
-            candidate = candidates_by_key.get((sha, page))
-            if candidate is None or candidate.rowid is None:
-                return None
-            row = cur.execute(
-                "SELECT body FROM material_fts WHERE rowid = ?", (candidate.rowid,),
-            ).fetchone()
-            return str(row[0]) if row is not None and row[0] is not None else None
 
         groups: dict[tuple[str, int], list[_PageCandidate]] = {}
         located: dict[tuple[str, int], tuple[int | None, str | None]] = {}
@@ -2767,6 +2791,7 @@ def _query_hits(
             # Shared upstream hygiene (II-2A): reorder whole groups before
             # any window slice so paging stays stable and no bounded window
             # underfills after suppressing index/TOC/catalog pages.
+            index_headings = {}
             meta_by_id: dict[int, tuple[str, int]] = {}
             metadata: list[dict[str, object]] = []
             for group_key in ordered_keys:
@@ -2786,11 +2811,12 @@ def _query_hits(
                     "section": {"title": section_title},
                     "snippet": "",
                 }
+                index_headings[best.key] = index_heading(best)
                 meta_by_id[id(row)] = group_key
                 metadata.append(row)
             reordered = apply_hygiene(
                 repo_root, hygiene_query or clean_query, metadata,
-                limit=None, cap=2, page_body=indexed_body,
+                limit=None, cap=2, index_headings=index_headings,
             )
             ordered_keys = [
                 meta_by_id[id(row)] for row in reordered if id(row) in meta_by_id
@@ -2812,10 +2838,6 @@ def _query_hits(
             best = members[0]
             sha, page_no = best.key
             snippet_text = snippet(best, plain=page_guide is not None)
-            if page_texts is not None:
-                body = indexed_body(sha, page_no)
-                if body is not None:
-                    page_texts[(sha, page_no)] = body
             material_rel = live_paths[sha]
             sha_bindings = bindings_by_sha.get(sha, [])
             index, reason = located[group_key]
@@ -2863,6 +2885,8 @@ def _query_hits(
                 machine_read=page_no in reader.machine_read.get(sha, ()),
             )
             hits.append(hit.to_dict())
+            if text_headings is not None and best.key not in text_headings:
+                text_headings[best.key] = index_heading(best)
             if ranked is not None:
                 ranked[sha, page_no] = [row.page_no for row in members[1:4]]
             if page_guide is not None:
@@ -2925,7 +2949,8 @@ def observe_documents(
     verified = dict(live.verified)
     if scope is not None:
         verified.update({m.material: m.sha256 for m in scope.members if m.sha256 is not None})
-    effective_dead = reader.docs.keys() - set(verified.values())
+        if any(m.sha256 in live.dead_shas for m in scope.members):
+            raise ObservationsChanged("A previously missing document appeared during scope resolution.")
     physical_paths = verified
     if unit_id is not None or module_id is not None:
         physical_paths = {
@@ -2970,16 +2995,12 @@ def observe_documents(
                     chosen[sha] = candidate
         return chosen
 
-    canonical_paths = dict(live.live_paths)
-    for path, sha in sorted(verified.items()):
-        if sha in reader.docs:
-            canonical_paths.setdefault(sha, path)
-    library = {sha: (path, reader.docs[sha].pages_total) for sha, path in canonical_paths.items()
-               if sha in reader.docs and sha not in effective_dead}
+    library = {sha: (path, reader.docs[sha].pages_total) for sha, path in live.live_paths.items()
+               if sha in reader.docs and sha not in live.dead_shas}
     chosen = preferred(physical_paths)
     documents = {sha: (path, library[sha][1]) for sha, path in chosen.items() if sha in library}
     return DocumentObservation(
-        library, documents, scope, effective_dead,
+        library, documents, scope, live.dead_shas,
         set(documents) if scope_paths is not None else None, scope_paths,
         chosen, scope_block, scope_complete,
     )
@@ -3017,8 +3038,6 @@ class SearchBatch:
     observations: LiveMaterialObservations | None = None
     outlines: dict[str, OutlineRecord] = field(default_factory=dict)
     alternatives: dict[tuple[str, int], list[int]] = field(default_factory=dict)
-    collect_page_texts: bool = False
-    page_texts: dict[tuple[str, int], str] = field(default_factory=dict)
 
     def close(self) -> None:
         if self.reader is not None:
@@ -3050,6 +3069,7 @@ def execute_search(
     batch: SearchBatch | None = None,
     hygiene: bool = False,
     prepared_context: PreparedSearchContext | None = None,
+    text_headings: dict[tuple[str, int], bool] | None = None,
 ) -> SearchResult:
     """Execute a bounded search query over the self-describing FTS5 index.
 
@@ -3149,7 +3169,7 @@ def execute_search(
         if batch is not None:
             batch.reader_error = err
         if expected_observations is not None:
-            raise ObservationsChanged("The page generation is unavailable. Restart this search.") from err
+            raise ObservationsChanged("The page generation is unavailable. Restart this lookup.") from err
         return SearchResult(
             status="unavailable",
             reason=err.reason,
@@ -3303,12 +3323,11 @@ def execute_search(
                     page_guide=guide if page_guide else None,
                     ranked=batch.alternatives if batch is not None else None,
                     hygiene=hygiene,
-                    hygiene_query=clean_query,
-                    page_texts=batch.page_texts if batch is not None and batch.collect_page_texts else None,
+                    hygiene_query=clean_query, text_headings=text_headings,
                 )
             except GenerationError as err:
                 if expected_observations is not None:
-                    raise ObservationsChanged("The page generation is unavailable. Restart this search.") from err
+                    raise ObservationsChanged("The page generation is unavailable. Restart this lookup.") from err
                 return SearchResult(
                     status="unavailable",
                     reason=err.reason,
