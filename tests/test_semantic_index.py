@@ -910,3 +910,39 @@ def test_semantic_cursor_binds_order_and_chunks_not_float_padding(indexed_world,
     assert cursor() == before
     for mutation in ("order", "chunk"):
         assert cursor() != before, mutation
+
+
+@pytest.mark.parametrize("initially_present", [True, False])
+def test_hypotheses_never_switch_semantic_generation(indexed_world, monkeypatch, initially_present):
+    from contextlib import closing
+
+    root = indexed_world
+    encoder = HashEmbedder()
+    if initially_present:
+        builder.build_index(root, encoder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: encoder)
+    actual_open = search.open_semantic_index
+    observations = []
+
+    def observe(path):
+        status, index = actual_open(path)
+        observations.append(index.generation_stat if index else None)
+        return status, index
+
+    monkeypatch.setattr(search, "open_semantic_index", observe)
+    queries = ("expected value", "variance")
+    with closing(search.SearchBatch(queries=queries)) as batch:
+        first = search.execute_search(root, queries[0], mode="hybrid", batch=batch)
+        assert first.semantic_index_status == ("current" if initially_present else "missing")
+        # A forced rebuild publishes a new inode under the same identity.
+        path, _ = builder.build_index(root, encoder, force=True)
+        assert semantic.GenerationStat.read(path) != observations[0]
+        second = search.execute_search(root, queries[1], mode="hybrid", batch=batch)
+        assert second.semantic_index_status == ("stale" if initially_present else "missing")
+        assert second.retrieval_mode == "lexical-fallback"
+        assert all(hit["channels"] == ["lexical"] for hit in second.hits)
+        assert len(observations) == 1
+        _validate_response(second.to_dict())
+    fresh = search.execute_search(root, queries[1], mode="hybrid")
+    assert fresh.semantic_index_status == "current" and fresh.retrieval_mode == "hybrid"
+    assert len(observations) == 2

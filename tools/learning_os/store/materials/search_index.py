@@ -76,6 +76,7 @@ from learning_os.store.materials.retrieval_contract import (
 from learning_os.store.materials.semantic_index import (
     DensePage,
     GenerationStat,
+    SemanticIndex,
     SemanticStatus,
     offline_verification,
     open_semantic_index,
@@ -2557,12 +2558,23 @@ def _dense_candidates(
     lexical_docs: Mapping[str, DocRecord],
     batch: SearchBatch | None = None,
 ) -> tuple[SemanticStatus, list[DensePage], str | None, dict[str, object]]:
-    status, index = open_semantic_index(repo_root)
+    if batch is None:
+        status, index = open_semantic_index(repo_root)
+    else:
+        # Remember negative observations too. A publication in the middle of
+        # a request belongs to the next request, never just the later items.
+        if batch.semantic_generation is None:
+            batch.semantic_generation = open_semantic_index(repo_root)
+        status, index = batch.semantic_generation
     if index is None:
         return status, [], None, {}
     offline = offline_verification(index.path, index.identity, index.generation_stat)
     fallback_reason = "verification-failed" if offline == "failed" else None
     try:
+        # Check before encoding as well as around SQLite reads. Even a
+        # same-name replacement must not supply a matrix to this batch.
+        if batch is not None and GenerationStat.read(index.path) != index.generation_stat:
+            return "stale", [], None, {}
         eligible = allowed - dead
         candidates: list[DensePage] = []
         if fallback_reason is None:
@@ -3010,6 +3022,7 @@ class SearchBatch:
     loaded_repo: Repo | None = None
     query_vectors: dict[str, object] = field(default_factory=dict)
     vector_batch_attempted: bool = False
+    semantic_generation: tuple[SemanticStatus, SemanticIndex | None] | None = None
     reader: IndexReader | None = None
     key: tuple[object, ...] | None = None
     live: _LiveState | None = None
@@ -3024,6 +3037,8 @@ class SearchBatch:
         if self.reader is not None:
             self.reader.close()
         self.reader = None
+        self.semantic_generation = None
+        self.query_vectors.clear()
         self.key = ("closed",)
 
 
