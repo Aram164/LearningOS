@@ -974,6 +974,7 @@ def test_onx_e5_embed_bounds_internal_inference_microbatches(monkeypatch):
     vectors = embedder.embed(texts)
     assert vectors.shape == (len(texts), cache_mod.model.DIM)
     assert len(recorded) > 1
+    assert sum(tokens for _, _, tokens in recorded) <= 20 * 512 + 300 * 40
     assert all(rows <= runtime.MAX_INFERENCE_ROWS for rows, _l, _t in recorded)
     assert all(tokens <= runtime.MAX_INFERENCE_TOKENS for _r, _l, tokens in recorded)
     # Order and duplicate preservation: repeated input gives identical vector.
@@ -1024,3 +1025,23 @@ def test_io_failure_preserves_prior_cache_and_closes(tmp_path, monkeypatch, stag
             cache.get_many(["a" * 64], policy=policy)
     assert closed == [True]
     assert cache.get_many(["a" * 64], policy=policy)
+
+
+def test_persistent_mixed_order_survives_restart(tmp_path):
+    cache = _cache_for(_core_root(tmp_path), max_entries=2)
+    a, b, c = [_item(s) for s in ("first", "second", "third")]
+
+    def request(rows):
+        return cache_mod.embed_items(_CountingEmbedder(), rows, persistent_cache=cache)
+
+    request([a, b])
+    mixed = request([a, c, b, a])
+    assert mixed.persistent_hits == 2 and mixed.embedded_rows == 1
+    assert request([a, b]).embedded_rows == 0
+    assert request([c]).embedded_rows == 1
+    policy = cache_mod.default_identity().policy_digest()
+    keys = [ch * 64 for ch in "abc"]
+    cache.put_many([(k, _vector(k)) for k in keys[:2]], policy=policy)
+    cache.get_many([keys[1], keys[0], keys[1], keys[0]], policy=policy)
+    cache.put_many({keys[2]: _vector("last")}, policy=policy)
+    assert set(cache.get_many(keys, policy=policy)) == {keys[0], keys[2]}

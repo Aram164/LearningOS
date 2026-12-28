@@ -69,9 +69,9 @@ class E5TokenCounter:
 QUERY_THREADS = 2
 #: Bounded internal ONNX inference microbatches (transport caps are not bounds
 #: on one tensor allocation).  One hidden-state tensor stays bounded by
-#: MAX_INFERENCE_TOKENS * DIM * 4 bytes (~12 MiB at 512 tokens).
+#: MAX_INFERENCE_TOKENS * DIM * 4 bytes (3 MiB).
 MAX_INFERENCE_ROWS = 32
-MAX_INFERENCE_TOKENS = 8192
+MAX_INFERENCE_TOKENS = 2048
 ENCODE_CHUNK_ROWS = 256
 
 
@@ -102,6 +102,10 @@ class OnnxE5Embedder:
             )
             options = ort.SessionOptions()
             options.intra_op_num_threads = threads
+            # A different padded width on every call must not retain an arena
+            # or a memory plan for every shape in a long-lived session.
+            options.enable_cpu_mem_arena = False
+            options.enable_mem_pattern = False
             self.session = ort.InferenceSession(
                 str(directory / MODEL_NAME), sess_options=options,
                 providers=["CPUExecutionProvider"],
@@ -119,9 +123,11 @@ class OnnxE5Embedder:
 
     def _run_group(self, group: Sequence[_EncodedRow]) -> NDArray[np.float32]:
         numpy = self.numpy
+        # The pinned tokenizer pads on the right. Only cut trailing padding.
+        width = max(sum(row.attention_mask) for row in group)
         arrays = {
-            "input_ids": [item.ids for item in group],
-            "attention_mask": [item.attention_mask for item in group],
+            "input_ids": [item.ids[:width] for item in group],
+            "attention_mask": [item.attention_mask[:width] for item in group],
         }
         inputs = {
             name: numpy.asarray(
@@ -162,24 +168,19 @@ class OnnxE5Embedder:
                     encoded = self.tokenizer.encode_batch(
                         rows[start:start + ENCODE_CHUNK_ROWS]
                     )
-                    groups: list[list[_EncodedRow]] = []
-                    current: list[_EncodedRow] = []
-                    current_tokens = 0
-                    for item in encoded:
-                        tokens = len(item.ids)
-                        if current and (
-                            len(current) >= MAX_INFERENCE_ROWS
-                            or current_tokens + tokens > MAX_INFERENCE_TOKENS
-                        ):
-                            groups.append(current)
-                            current = []
-                            current_tokens = 0
-                        current.append(item)
-                        current_tokens += tokens
-                    if current:
-                        groups.append(current)
-                    for group in groups:
-                        outputs.append(self._run_group(group))
+                    # Bucket by real length, enforce the *padded* budget, and
+                    # scatter to the original positions, including duplicates.
+                    sizes = [sum(row.attention_mask) for row in encoded]
+                    order = sorted(range(len(encoded)), key=sizes.__getitem__, reverse=True)
+                    chunk = numpy.empty((len(encoded), DIM), dtype=numpy.float32)
+                    cursor = 0
+                    while cursor < len(order):
+                        longest = max(1, sizes[order[cursor]])
+                        count = min(MAX_INFERENCE_ROWS, MAX_INFERENCE_TOKENS // longest)
+                        indices = order[cursor:cursor + count]
+                        chunk[indices] = self._run_group([encoded[i] for i in indices])
+                        cursor += count
+                    outputs.append(chunk)
                 if len(outputs) == 1:
                     return outputs[0]
                 return cast("NDArray[np.float32]", numpy.concatenate(outputs, axis=0))

@@ -232,6 +232,9 @@ def authorization_scope() -> str:
     if request is not None:
         return f"gateway:{request.ingress or 'unknown'}:{request.channel}"
     if os.environ.get(SESSION_ID_ENV, "").strip():
+        profile = os.environ.get("LOS_BROKER_PROFILE")
+        if profile in ("keeper", "research"):
+            return f"{profile}-session"
         return "study-session"
     return "operator"
 
@@ -1023,6 +1026,9 @@ class PersistentEmbeddingCache:
                         invalid.append(key)
                         continue
                     found[key] = vector
+            # SQL IN does not promise request order.
+            for key in unique:
+                if key in found:
                     clock += 1
                     con.execute(
                         "UPDATE vectors SET last_used=? WHERE key=?", (clock, key)
@@ -1040,6 +1046,7 @@ class PersistentEmbeddingCache:
         *,
         policy: str,
         dimension: int | None = None,
+        access_order: Sequence[str] = (),
     ) -> None:
         import numpy as np
 
@@ -1071,6 +1078,10 @@ class PersistentEmbeddingCache:
             prepared.append((key, int(vector.size), vector.tobytes(), nbytes))
         if not prepared:
             return
+        by_key = {row[0]: row for row in prepared}
+        order = list(reversed(dict.fromkeys(reversed([*(r[0] for r in prepared), *access_order]))))
+        for key in order:
+            _check_digest(key, "embedding key")
 
         def operation(con: sqlite3.Connection) -> None:
             # Budget the live rows before inserting. VACUUM cannot reclaim
@@ -1082,49 +1093,44 @@ class PersistentEmbeddingCache:
                 "OR nbytes != length(vector) OR nbytes <= 0 "
                 "OR typeof(last_used) != 'integer' OR last_used < 0"
             )
-            keep = 0
+            # A miss at the start of a mixed request must not evict later
+            # hits just because misses finish after the lookup. Reserve space
+            # in last-use order before inserting any vector blobs.
+            clock = self._clock(con)
+            existing = dict(con.execute(
+                "SELECT key,nbytes FROM vectors ORDER BY last_used DESC,key DESC"
+            ))
             remaining = budget
-            for _, _, _, size in reversed(prepared):
-                if size + 256 > remaining or keep == self.max_entries:
+            logical = self.max_bytes
+            keep: set[str] = set()
+            for key in (*reversed(order), *existing):
+                if key in keep:
+                    continue
+                size = by_key[key][3] if key in by_key else existing.get(key)
+                if size is None:
+                    continue
+                if size + 256 > remaining or size > logical or len(keep) == self.max_entries:
                     break
                 remaining -= size + 256
-                keep += 1
-            if not keep:
-                return
-            used = con.execute(
-                "SELECT coalesce(sum(nbytes+256),0) FROM vectors"
-            ).fetchone()[0]
-            if used > remaining:
-                for key, size in con.execute(
-                    "SELECT key,nbytes FROM vectors ORDER BY last_used,key"
-                ).fetchall():
-                    con.execute("DELETE FROM vectors WHERE key=?", (key,))
-                    used -= size + 256
-                    if used <= remaining:
-                        break
-            clock = self._clock(con)
-            for key, dim, blob, nbytes in prepared[-keep:]:
+                logical -= size
+                keep.add(key)
+            con.executemany("DELETE FROM vectors WHERE key=?", (
+                (key,) for key in existing if key not in keep
+            ))
+            for key in order:
+                if key not in keep:
+                    continue
                 clock += 1
+                if key not in by_key:
+                    con.execute("UPDATE vectors SET last_used=? WHERE key=?", (clock, key))
+                    continue
+                _, dim, blob, nbytes = by_key[key]
                 con.execute(
                     "INSERT OR REPLACE INTO vectors"
                     "(key, policy, dim, dtype, vector, nbytes, last_used) "
                     "VALUES(?, ?, ?, 'float32', ?, ?, ?)",
                     (key, policy, dim, sqlite3.Binary(blob), nbytes, clock),
                 )
-            count_row = con.execute(
-                "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
-            ).fetchone()
-            count = int(count_row[0]) if count_row else 0
-            total_bytes = int(count_row[1]) if count_row else 0
-            while count > self.max_entries or total_bytes > self.max_bytes:
-                oldest = con.execute(
-                    "SELECT key, nbytes FROM vectors ORDER BY last_used ASC, key ASC LIMIT 1"
-                ).fetchone()
-                if oldest is None:
-                    break
-                con.execute("DELETE FROM vectors WHERE key=?", (oldest[0],))
-                count -= 1
-                total_bytes -= int(oldest[1])
             self._set_clock(con, clock)
 
         self._run_operation(operation)
@@ -1313,7 +1319,7 @@ def embed_items(
         try:
             with timed_phase("embedding_cache_lookup"):
                 persistent_snapshot = persistent_cache.get_many(
-                    list(dict.fromkeys(missing_for_persistent)),
+                    missing_for_persistent,
                     dimension=current.dimension,
                     policy=current.policy_digest(),
                 )
@@ -1360,6 +1366,7 @@ def embed_items(
         try:
             persistent_cache.put_many(
                 fresh,
+                access_order=keys,
                 policy=current.policy_digest(),
                 dimension=current.dimension,
             )
