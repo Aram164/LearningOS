@@ -854,3 +854,27 @@ def test_query_runtime_uses_bounded_threads_and_omits_token_counter(tmp_path, mo
         assert builder_rt.encode("hello") == ([1, 2], [(0, 5), (0, 0)])
     finally:
         runtime._runtime.cache_clear()
+
+
+def test_rejected_query_in_batch_does_not_downgrade_healthy_neighbors(indexed_world, monkeypatch):
+    from contextlib import closing
+
+    embedder = HashEmbedder()
+    builder.build_index(indexed_world, embedder)
+    monkeypatch.setattr(search, "query_embedder", lambda _: embedder)
+    real = search.embed_batch
+    sizes = []
+
+    def reject(encoder, texts, **kwargs):
+        sizes.append(len(texts))
+        if "query: rejected" in texts:
+            raise search.RuntimeUnavailable("one rejected query")
+        return real(encoder, texts, **kwargs)
+
+    monkeypatch.setattr(search, "embed_batch", reject)
+    queries = ("expected value", "rejected", "variance")
+    with closing(search.SearchBatch(queries=queries)) as batch:
+        modes = [search.execute_search(indexed_world, q, mode="hybrid", batch=batch).retrieval_mode
+                 for q in queries]
+    assert modes == ["hybrid", "lexical-fallback", "hybrid"]
+    assert sizes == [3, 1, 1, 1]

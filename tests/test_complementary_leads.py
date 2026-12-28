@@ -163,6 +163,28 @@ def test_complementary_leads_bounded_max_2_typed_basis_and_shared_projection(
     assert selected[1].label == "complementary"
     assert selected[1].basis.relation == "shared_registered_work"
 
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    from learning_os.app.handlers.materials import _optional_leads
+    from learning_os.store.materials import registry
+
+    unrelated = replace(cands[2], record=replace(recs[2], concepts=("different-topic",)))
+    different = replace(pool, by_id={**pool.by_id, c2.id: unrelated}, margin_suppressed=(c2,))
+    assert not select_complementary_leads(repo, docs, replace(outcome, pool=different))
+    with patch.object(registry, "build_material_identity_index",
+                      wraps=registry.build_material_identity_index) as index:
+        with patch("learning_os.derive.search.associative.build_associative_graph") as graph:
+            gated = {}
+            _optional_leads(gated, repo, docs, replace(outcome, top_score=4.9),
+                            {"associate": True}, [])
+            assert gated["associative"]["status"] == "gated-out"
+            assert index.call_count == graph.call_count == 0
+            graph.return_value.node_to_id = {}
+            _optional_leads({}, repo, docs, outcome, {"associate": True, "alternatives": True}, [])
+            assert index.call_count == graph.call_count == 1
+            assert graph.call_args.kwargs["identities"] is not None
+
     # Sitting in the same course folder is not structured linkage.
     lead_lec = _rr("note-lec", 8.0, sha=s_lec, start=1, end=2)
     c_ex = _rr("note-ex", 6.4, sha=s_ex, start=1, end=2)

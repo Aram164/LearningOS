@@ -2570,14 +2570,23 @@ def _dense_candidates(
                 import numpy as np
 
                 try:
-                    if batch is not None and batch.queries and not batch.query_vectors:
+                    if batch is not None and batch.queries and not batch.vector_batch_attempted:
+                        batch.vector_batch_attempted = True
                         queries = list(dict.fromkeys([query, *batch.queries]))
-                        vectors = embed_batch(
-                            query_embedder(model_dir()),
-                            [QUERY_PREFIX + q for q in queries], field="query",
-                        )
-                        if isinstance(vectors, np.ndarray) and vectors.shape == (len(queries), DIM):
-                            batch.query_vectors.update(zip(queries, vectors, strict=True))
+                        try:
+                            vectors = embed_batch(
+                                query_embedder(model_dir()),
+                                [QUERY_PREFIX + q for q in queries], field="query",
+                            )
+                        except (EmbeddingRequestError, RuntimeUnavailable, ValueError):
+                            # One rejected input must not downgrade its siblings.
+                            vectors = None
+                        if (isinstance(vectors, np.ndarray) and vectors.shape == (len(queries), DIM)
+                                and np.issubdtype(vectors.dtype, np.floating)):
+                            batch.query_vectors.update(
+                                (q, v) for q, v in zip(queries, vectors, strict=True)
+                                if np.isfinite(v).all()
+                            )
                     if batch is not None and query in batch.query_vectors:
                         encoded = np.asarray([batch.query_vectors[query]])
                     else:
@@ -2991,7 +3000,9 @@ class SearchBatch:
     """One immutable index and material observation for one merged request only."""
 
     queries: tuple[str, ...] = ()
+    loaded_repo: Repo | None = None
     query_vectors: dict[str, object] = field(default_factory=dict)
+    vector_batch_attempted: bool = False
     reader: IndexReader | None = None
     key: tuple[object, ...] | None = None
     live: _LiveState | None = None
@@ -3072,14 +3083,18 @@ def execute_search(
         if prepared_context is not None and source_id is None and material is None
         else None
     )
-    loaded_repo = _load_and_validate_repo(
-        repo_root, repo, unit_id, module_id, source_id=source_id, prepared=prepared
-    )
-    if batch is not None:
-        key = (repo_root, id(loaded_repo), index_path, unit_id, module_id, source_id)
-        if batch.key is not None and batch.key != key:
+    key = (repo_root, id(repo), id(prepared), index_path, unit_id, module_id, source_id)
+    if batch is not None and batch.key is not None:
+        if batch.key != key:
             raise ValueError("search batch crossed a request boundary")
-        batch.key = key
+        loaded_repo = batch.loaded_repo
+    else:
+        loaded_repo = _load_and_validate_repo(
+            repo_root, repo, unit_id, module_id, source_id=source_id, prepared=prepared
+        )
+        if batch is not None:
+            batch.key = key
+            batch.loaded_repo = loaded_repo
     if batch is not None and batch.claims is not None and batch.bibliography is not None:
         source_claims, bibliography = batch.claims, batch.bibliography
     elif prepared is not None and loaded_repo is None:

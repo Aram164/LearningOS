@@ -818,3 +818,50 @@ def test_batch_runtime_refusal_preserves_other_items(tmp_path, monkeypatch):
     }).payload
     assert batch["items"][0]["result"] == batch["items"][2]["result"]
     assert batch["items"][1] == {"id": 2, "error": {"code": "material.search.bad-form"}}
+
+
+@pytest.mark.parametrize("change", ["addition", "revision", "removal"])
+def test_scoped_search_observes_one_snapshot_through_concurrent_change(tmp_path, monkeypatch, change):
+    from concurrent.futures import ThreadPoolExecutor
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=3)
+    files = sorted((root.parent / "reading-memory/cards").rglob("*.json"))
+    saved = files[-1].read_bytes()
+    if change == "addition":
+        files[-1].unlink()
+    with open_index(root) as index:
+        doc = index.docs[min(index.docs)]
+    args = {"query": "chebyshev symmetry variance", "material": doc.material, "json": True,
+            "session": SESSION, "mode": "lexical", "associate": True, "alternatives": True}
+    before = material_search(_ctx(root), args).payload
+    real = t1_ranking.rank_records
+    reads = []
+    original = ReadingStore.all_cards
+
+    def snapshot(store):
+        reads.append(1)
+        return original(store)
+
+    def update():
+        with ReadingStore(root).locked(create=False):
+            if change == "addition":
+                files[-1].write_bytes(saved)
+                files[-1].chmod(0o600)
+            elif change == "revision":
+                row = json.loads(saved)
+                row["paraphrase"] = "Independent concurrent revision."
+                files[-1].write_text(json.dumps(row))
+            else:
+                files[-1].unlink()
+
+    def rank(*a, **kw):
+        assert len(kw["card_rows"]) == 3 - (change == "addition")
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(update).result(timeout=5)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(ReadingStore, "all_cards", snapshot)
+    monkeypatch.setattr(t1_ranking, "rank_records", rank)
+    during = material_search(_ctx(root), args).payload
+    assert reads == [1]
+    assert before == during

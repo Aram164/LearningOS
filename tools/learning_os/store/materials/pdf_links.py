@@ -40,7 +40,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from learning_os.store.fs import sync_directory, sync_fd
 from learning_os.store.materials.pdf_text import internal_references
@@ -53,6 +53,10 @@ from learning_os.store.materials.search_index import (
     open_index,
 )
 from learning_os.store.private_journal import canonical_json_bytes
+
+if TYPE_CHECKING:
+    from pypdf import PdfReader
+    from pypdf.generic import PdfObject
 
 LINK_SCHEMA_VERSION = 2
 LINK_DB_NAME = "references.sqlite3"
@@ -177,14 +181,14 @@ def _alarm_handler(_signum: int, _frame: object) -> None:
     raise _PDFTimeout("per-PDF timeout")
 
 
-def _annotation_object(reader, ref):
+def _annotation_object(reader: PdfReader, ref: PdfObject) -> PdfObject | None:
     """Read only the requested member of an unusually large object stream.
 
     pypdf eagerly parses every sibling, which can turn one link into millions
     of numeric objects. Keep its normal parser and xref authority, but bound
     the slice supplied to it. Refuse ambiguous offsets as incomplete evidence.
     """
-    from pypdf.generic import IndirectObject, read_object
+    from pypdf.generic import IndirectObject, StreamObject, read_object
 
     if not isinstance(ref, IndirectObject) or ref.generation != 0:
         return ref.get_object()
@@ -193,12 +197,14 @@ def _annotation_object(reader, ref):
         return ref.get_object()
     stream_id, index = location
     stream = reader.get_object(stream_id)
-    if stream.get("/Type") != "/ObjStm":
+    if not isinstance(stream, StreamObject) or stream.get("/Type") != "/ObjStm":
         raise ValueError("invalid annotation stream")
     data = stream.get_data()
     if len(data) <= 2 * 1024 * 1024:
         return ref.get_object()
     first, count = stream["/First"], stream["/N"]
+    if not isinstance(first, int) or not isinstance(count, int):
+        raise ValueError("non-integer annotation directory")
     if not 0 < first <= min(len(data), 256 * 1024) or not 0 <= index < count <= 16384:
         raise ValueError("invalid annotation directory")
     tokens = data[:first].split()
@@ -294,7 +300,7 @@ def extract_pdf_links_and_anchors(
             for ann_ref in ann_list[:MAX_ANNOTATIONS_PER_PAGE]:
                 try:
                     link = _annotation_object(reader, ann_ref)
-                    if link.get("/Subtype") != "/Link":
+                    if not isinstance(link, dict) or link.get("/Subtype") != "/Link":
                         continue
                     dest = link.get("/Dest")
                     if dest is None:
@@ -302,7 +308,7 @@ def extract_pdf_links_and_anchors(
                         if action is None:
                             continue
                         action_obj = _annotation_object(reader, action)
-                        if action_obj.get("/S") != "/GoTo":
+                        if not isinstance(action_obj, dict) or action_obj.get("/S") != "/GoTo":
                             continue
                         dest = action_obj.get("/D")
                     if hasattr(dest, "get_object"):
