@@ -592,6 +592,24 @@ def material_search_text(view: dict[str, object]) -> str:
     if isinstance(leads, list) and leads:
         lines.append("Navigation only · private cards unreviewed · verify claims against the cited pages")
         lines.extend(str(lead) for lead in leads)
+    assoc = view.get("associative")
+    if isinstance(assoc, Mapping):
+        assoc_nodes = _mapping_list(assoc.get("nodes"))
+        if assoc_nodes:
+            lines.append("Associative leads (graph-expanded, verify against cited pages):")
+            for node in assoc_nodes:
+                h_part = f" · {node.get('handle')}" if node.get("handle") else ""
+                fams = node.get("edge_families")
+                fam_part = (
+                    " · via " + ",".join(str(f) for f in fams)
+                    if isinstance(fams, list) and fams
+                    else ""
+                )
+                lines.append(
+                    f"  {node.get('origin')} {node.get('id')}{h_part}{fam_part}"
+                )
+        elif isinstance(assoc.get("notice"), str) and assoc.get("notice"):
+            lines.append(str(assoc["notice"]))
     rows = _mapping_list(view.get("rows"))
     if not rows:
         lines.append("No page found.")

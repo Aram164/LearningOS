@@ -3206,6 +3206,9 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         ):
             if req.get(key) not in (None, ""):
                 unsupported.append(f"--{key.replace('_', '-')}")
+        for flag in ("associate", "alternatives"):
+            if req.get(flag):
+                unsupported.append(f"--{flag}")
         if req.get("compact"):
             unsupported.append("--compact")
         limit_value = req.get("limit")
@@ -3477,19 +3480,32 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
         except ObservationsChanged as exc:
             exc.site = f"{ctx.operation}.observations-changed"
             raise
-        from learning_os.derive.search.signposts import discover
+        from learning_os.derive.search.signposts import format_leads
+        from learning_os.derive.search.t1_ranking import rank_records
 
         documents = view.pop("_documents", {})
+        want_associate = bool(req.get("associate"))
         if not offset and isinstance(documents, dict):
-            with timed_phase("ranking/primary_retrieval"):
-                view["leads"] = discover(
-                    repo, documents, " ".join(filter(None, (clean_query, clean_also))),
-                    study=session is not None, unit=unit_filter, source=source_filter,
-                    scoped=bool(unit_filter or module_filter or source_filter or material_filter),
-                    hybrid=req.get("mode") != "lexical", limit=limit,
-                    hit_pages=tuple(str(row.get("handle")) for row in view.get("rows", [])
-                                    if isinstance(row, dict)),
-                )
+            lead_query = " ".join(filter(None, (clean_query, clean_also)))
+            try:
+                with timed_phase("ranking/primary_retrieval"):
+                    ranked_text = rank_records(
+                        repo, documents, lead_query,
+                        study=session is not None,
+                        capture_pool=want_associate,
+                        unit=unit_filter, source=source_filter,
+                        scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                        hybrid=req.get("mode") != "lexical",
+                        limit=limit,
+                    )
+                view["leads"] = format_leads(documents, ranked_text)
+                if want_associate:
+                    from learning_os.derive.search.associative import expand_associative_leads
+
+                    assoc_res = expand_associative_leads(repo, documents, ranked_text)
+                    view["associative"] = assoc_res.to_dict()
+            except (OSError, ReadingStoreError):
+                view["leads"] = ["Private cards unavailable."] if session is not None else []
         snapshot_val = _snapshot(root)
         view["snapshot_id"] = snapshot_val
         return Result(text_reply_payload(snapshot_val), text_view=view)
@@ -3530,18 +3546,24 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     with timed_phase("response_serialization"):
         payload = search_res.to_dict()
         payload["snapshot_id"] = snapshot_val
+    want_associate = bool(req.get("associate"))
     if not offset and batch.documents and payload.get("status") == "ok":
         from learning_os.derive.search.signposts import structured_leads
         from learning_os.derive.search.t1_ranking import rank_records
 
         if repo is None:
-            from learning_os.store.loading import load_retrieval_records
+            if want_associate:
+                with timed_phase("repo/reading_store_load"):
+                    repo = ctx.repo()
+            else:
+                from learning_os.store.loading import load_retrieval_records
 
-            with timed_phase("repo/reading_store_load"):
-                repo = load_retrieval_records(root)
+                with timed_phase("repo/reading_store_load"):
+                    repo = load_retrieval_records(root)
         with timed_phase("ranking/primary_retrieval"):
             ranked = rank_records(
                 repo, batch.documents, clean_query, study=session is not None,
+                capture_pool=want_associate,
                 unit=unit_filter, source=source_filter,
                 scoped=bool(unit_filter or module_filter or source_filter or material_filter),
                 hybrid=req.get("mode") != "lexical",
@@ -3549,6 +3571,12 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
             )
         payload["leads"] = structured_leads(ranked)
         payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
+        if want_associate:
+            from learning_os.derive.search.associative import expand_associative_leads
+
+            payload["associative"] = expand_associative_leads(
+                repo, batch.documents, ranked,
+            ).to_dict()
     if session is not None:
         known_concepts = (
             set(prepared_context.concepts)

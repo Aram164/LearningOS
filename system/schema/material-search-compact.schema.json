@@ -682,6 +682,10 @@
         "hybrid",
         "lexical"
       ]
+    },
+    "associative": {
+      "description": "Opt-in lazy associative graph expansion (I-6); strictly prose-free pointers and edge-family diagnostics.",
+      "type": "object"
     }
   }
 }

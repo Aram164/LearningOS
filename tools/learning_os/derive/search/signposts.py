@@ -31,6 +31,32 @@ def structured_leads(outcome: RankOutcome) -> list[dict[str, object]]:
     ]
 
 
+def format_leads(documents: Documents, outcome: RankOutcome) -> list[str]:
+    """Render readable signpost lines from an already-computed ``RankOutcome``."""
+    lines: list[str] = []
+    for record in outcome.leads:
+        title_source = (
+            Path(documents[record.sha][0]).stem
+            if record.sha in documents else record.title
+        )
+        title = cut(title_source, 42)
+        if record.handle and record.end >= record.start >= 1:
+            lines.append(
+                f"{record.display_origin} {cut(record.label, 85)} · {title}"
+                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
+                f" · only pp. {record.start}–{record.end} of {record.total_pages or '?'}"
+                f" · {record.handle} · {cut(record.reasons, 75)}"
+                f" · {cut(record.excerpt, 190)}"
+            )
+        else:
+            lines.append(
+                f"{record.display_origin} {cut(record.label, 85)} · {title}"
+                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
+                f" · {cut(record.reasons, 75)} · {cut(record.excerpt, 190)}"
+            )
+    return lines
+
+
 def discover(repo: Repo, documents: Documents, query: str, *, study: bool = False,
              unit: str | None = None, source: str | None = None, scoped: bool = False,
              hybrid: bool = True, limit: int = 3, cards_only: bool = False,
@@ -60,25 +86,4 @@ def discover(repo: Repo, documents: Documents, query: str, *, study: bool = Fals
         )
     except (OSError, ReadingStoreError):
         return ["Private cards unavailable."] if study else []
-    lines: list[str] = []
-    for record in outcome.leads:
-        title_source = (
-            Path(documents[record.sha][0]).stem
-            if record.sha in documents else record.title
-        )
-        title = cut(title_source, 42)
-        if record.handle and record.end >= record.start >= 1:
-            lines.append(
-                f"{record.display_origin} {cut(record.label, 85)} · {title}"
-                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
-                f" · only pp. {record.start}–{record.end} of {record.total_pages or '?'}"
-                f" · {record.handle} · {cut(record.reasons, 75)}"
-                f" · {cut(record.excerpt, 190)}"
-            )
-        else:
-            lines.append(
-                f"{record.display_origin} {cut(record.label, 85)} · {title}"
-                f"{' › ' + cut(record.section_title, 60) if record.section_title else ''}"
-                f" · {cut(record.reasons, 75)} · {cut(record.excerpt, 190)}"
-            )
-    return lines
+    return format_leads(documents, outcome)

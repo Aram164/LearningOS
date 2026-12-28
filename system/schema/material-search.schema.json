@@ -1111,6 +1111,139 @@
         "hybrid",
         "lexical"
       ]
+    },
+    "associative": {
+      "description": "Opt-in lazy associative graph expansion (I-6); strictly prose-free pointers and edge-family diagnostics.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "link_index_status",
+        "seed_ids",
+        "edge_family_counts",
+        "nodes"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "gated-out"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link_index_status": {
+          "type": "string"
+        },
+        "seed_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "edge_family_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "notice": {
+          "type": "string"
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "origin",
+              "version",
+              "source_sha256",
+              "handle",
+              "start",
+              "end",
+              "ppr_score",
+              "edge_families",
+              "via_seed",
+              "review",
+              "coverage_evidence"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "origin": {
+                "enum": [
+                  "canonical_note",
+                  "private_card",
+                  "approved_dossier",
+                  "promoted_summary_note"
+                ]
+              },
+              "version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "source_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "end": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "ppr_score": {
+                "type": "number"
+              },
+              "edge_families": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "via_seed": {
+                "type": "string"
+              },
+              "review": {
+                "enum": [
+                  "lead",
+                  "unreviewed"
+                ]
+              },
+              "coverage_evidence": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "allOf": [

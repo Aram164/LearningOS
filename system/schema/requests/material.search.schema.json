@@ -135,6 +135,27 @@
         "envelope_owned": false
       }
     },
+    "associate": {
+      "type": "boolean",
+      "description": "opt-in lazy associative graph expansion from confident primary leads using indexed PDF links, authoritative work/collection identities and canonical relations (max 3 query-aligned neighbors; zero graph work when omitted or below confidence gate)",
+      "x-los-cli": {
+        "flags": [
+          "--associate"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,
