@@ -22,11 +22,11 @@ from typing import cast
 
 from learning_os.derive.claim_epistemics import ClaimEvidenceError, reverify_anchor
 from learning_os.derive.retention import (
-    _extract_note_anchors,
-    _pieces,
     comparable_notes,
     diversify_passages,
     evidence_overlap_bonus,
+    extract_note_anchors,
+    note_pieces,
 )
 from learning_os.derive.search.t1_ranking import CorpusDF, bigrams, tokenize
 from learning_os.domain.snapshot import Note, Repo
@@ -708,7 +708,7 @@ def compare_note_passages(
     comp = comparable_notes(repo)
     if not comp or not query or not query.strip():
         return []
-    anchors_by_id = {note.id: _extract_note_anchors(note) for note in comp}
+    anchors_by_id = {note.id: extract_note_anchors(note) for note in comp}
     holdout_anchors = anchors_by_id.get(exclude_note, []) if exclude_note else []
 
     note_tok_sets = [
@@ -722,7 +722,7 @@ def compare_note_passages(
             if exclude_note and note.id == exclude_note:
                 continue
             title = str(note.meta.get("title") or note.id)
-            for p_idx, piece in enumerate(_pieces(note)):
+            for p_idx, piece in enumerate(note_pieces(note)):
                 t_toks = tokenize(f"{title} {piece['heading']}")
                 b_toks = tokenize(piece["text"])
                 all_pieces.append({

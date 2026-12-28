@@ -118,6 +118,10 @@ class ReadingStoreError(Exception):
     """
 
 
+class AmbiguousReadingCardError(ReadingStoreError):
+    """A card handle matched multiple stored digests without a pinning sha256."""
+
+
 def store_root(core_root: Path) -> Path:
     """The private store for one Core checkout: ``<LearningOS>/reading-memory``."""
     return Path(core_root).resolve().parent / STORE_DIRNAME
@@ -783,7 +787,7 @@ class ReadingStore:
         if not matching:
             return None
         if len(matching) > 1:
-            raise ReadingStoreError(
+            raise AmbiguousReadingCardError(
                 f"card handle {name} matches {len(matching)} stored digests "
                 f"({', '.join(candidate[:16] for candidate in matching)}); "
                 "pass --file-sha256 to name the exact material")
@@ -852,7 +856,7 @@ class ReadingStore:
         if not matching:
             return None
         if len(matching) > 1:
-            raise ReadingStoreError(
+            raise AmbiguousReadingCardError(
                 f"card handle {name} matches {len(matching)} stored digests "
                 f"({', '.join(path.name[:16] for path in matching)}); "
                 "pass --file-sha256 to name the exact material")

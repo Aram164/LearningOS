@@ -713,7 +713,9 @@ def test_busy_locked_cache_fails_to_memory_only(tmp_path, monkeypatch):
 
     def locked_connect(*args, **kwargs):
         calls["count"] += 1
-        raise cache_mod.sqlite3.OperationalError("database is locked")
+        exc = cache_mod.sqlite3.OperationalError("database is locked")
+        exc.sqlite_errorcode = cache_mod.sqlite3.SQLITE_BUSY
+        raise exc
 
     monkeypatch.setattr(cache_mod.sqlite3, "connect", locked_connect)
     with pytest.raises(cache_mod.EmbeddingCacheError, match="busy"):

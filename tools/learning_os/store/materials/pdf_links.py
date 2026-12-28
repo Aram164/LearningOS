@@ -26,7 +26,6 @@ import datetime as _dt
 import fcntl
 import gc
 import hashlib
-import html
 import json
 import os
 import re
@@ -38,6 +37,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 
@@ -67,10 +67,51 @@ FALLBACK_SCOPE_NOTE = (
     "bounded 24-page internal_references fallback; long-distance links may be missing"
 )
 _HANDLE_RE = re.compile(r"^([0-9a-f]{12}):([1-9][0-9]*)$")
-_PAGE_TAG_RE = re.compile(r'<page width="([0-9.]+)" height="([0-9.0-9.]+)">(.*?)</page>', re.S)
-_WORD_TAG_RE = re.compile(
-    r'<word xMin="([0-9.]+)" yMin="([0-9.]+)" xMax="([0-9.]+)" yMax="([0-9.]+)">(.*?)</word>'
-)
+class _BboxHTMLParser(HTMLParser):
+    """Structured XHTML parser for ``pdftotext -bbox`` page and word coordinates."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pages: list[tuple[float, list[tuple[float, float, float, float, str]]]] = []
+        self._cur_words: list[tuple[float, float, float, float, str]] | None = None
+        self._cur_word_box: tuple[float, float, float, float] | None = None
+        self._cur_text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "page":
+            attr_map = dict(attrs)
+            try:
+                height = float(attr_map.get("height") or 0.0)
+            except ValueError:
+                height = 0.0
+            words: list[tuple[float, float, float, float, str]] = []
+            self.pages.append((height, words))
+            self._cur_words = words
+        elif tag == "word" and self._cur_words is not None:
+            attr_map = dict(attrs)
+            try:
+                self._cur_word_box = (
+                    float(attr_map.get("xmin") or 0.0),
+                    float(attr_map.get("ymin") or 0.0),
+                    float(attr_map.get("xmax") or 0.0),
+                    float(attr_map.get("ymax") or 0.0),
+                )
+            except ValueError:
+                self._cur_word_box = None
+            self._cur_text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._cur_word_box is not None:
+            self._cur_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "word" and self._cur_word_box is not None and self._cur_words is not None:
+            x0, y0, x1, y1 = self._cur_word_box
+            self._cur_words.append((x0, y0, x1, y1, "".join(self._cur_text)))
+            self._cur_word_box = None
+            self._cur_text = []
+        elif tag == "page":
+            self._cur_words = None
 _FALLBACK_LINK_RE = re.compile(
     r"^p\.(\d+)(?: at \(([^)]*)\))? → p\.(\d+) \[(.*?)\]$"
 )
@@ -969,17 +1010,14 @@ def extract_invoking_sentences_for_pages(
                 continue
         except (subprocess.TimeoutExpired, OSError):
             continue
-        page_matches = _PAGE_TAG_RE.findall(proc.stdout)
-        for offset, (_w_str, h_str, inner) in enumerate(page_matches):
+        bbox_parser = _BboxHTMLParser()
+        bbox_parser.feed(proc.stdout)
+        bbox_parser.close()
+        for offset, (page_h_pop, words) in enumerate(bbox_parser.pages):
             pno = p_from + offset
             rects = page_link_rects.get(pno)
             if not rects:
                 continue
-            page_h_pop = float(h_str)
-            words = [
-                (float(x0), float(y0), float(x1), float(y1), html.unescape(txt))
-                for x0, y0, x1, y1, txt in _WORD_TAG_RE.findall(inner)
-            ]
             if not words:
                 continue
             for link_idx, rx0, ry0, rx1, ry1, page_h_pdf in rects:

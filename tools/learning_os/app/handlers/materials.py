@@ -73,6 +73,7 @@ from learning_os.store.materials.presentation import (
 )
 from learning_os.store.materials.reading_cards import (
     MAX_OPEN_ENTRIES,
+    AmbiguousReadingCardError,
     Read,
     ReadingStore,
     ReadingStoreError,
@@ -1821,7 +1822,7 @@ def _refresh_prepared_reading_index(ctx: OpContext, store: ReadingStore) -> None
 
 
 def _is_ambiguity_error(exc: ReadingStoreError) -> bool:
-    return "stored digest" in str(exc)
+    return isinstance(exc, AmbiguousReadingCardError)
 
 
 def _prepared_card_settlement(

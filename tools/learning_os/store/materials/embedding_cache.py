@@ -914,12 +914,12 @@ class PersistentEmbeddingCache:
                 with self._transaction() as con:
                     return operation(con)
             except sqlite3.OperationalError as exc:
-                text = str(exc).lower()
-                if "locked" in text or "busy" in text:
+                errcode = getattr(exc, "sqlite_errorcode", None)
+                if errcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                     raise EmbeddingCacheError(
                         f"cache database is busy: {exc}"
                     ) from exc
-                if attempt == 0 and getattr(exc, "sqlite_errorcode", None) in (
+                if attempt == 0 and errcode in (
                     sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
                 ):
                     self._recover_corrupt()

@@ -79,7 +79,7 @@ def _words(text: str) -> list[str]:
     ]
 
 
-def _pieces(note: Note) -> list[_Piece]:
+def note_pieces(note: Note) -> list[_Piece]:
     """One note cut at its headings, in pieces of at most 1,800 characters."""
     body = _COMMENT_RE.sub("", note.body or "")
     fences = [match.span() for match in _FENCE_RE.finditer(body)]
@@ -131,7 +131,7 @@ class PassageIndex:
                 rows = [
                     [p["heading"], p["text"], dict(collections.Counter(
                         _words(f"{title} {p['heading']} {p['text']}")))]
-                    for p in _pieces(note)
+                    for p in note_pieces(note)
                 ]
                 if memory is not None:
                     memory.put(key, rows)
@@ -258,7 +258,7 @@ def diversify_passages(
     return picked[:limit]
 
 
-def _extract_note_anchors(note: Note) -> list[tuple[str, set[int]]]:
+def extract_note_anchors(note: Note) -> list[tuple[str, set[int]]]:
     """Exact digest-pinned ``(sha256, pages)`` anchors — never cross-edition page numbers."""
     out: list[tuple[str, set[int]]] = []
     binding = _binding(note)

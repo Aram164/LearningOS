@@ -35,7 +35,7 @@ from learning_os.derive.material_synthesis import (
     current_unit_material_basis,
     material_synthesis_freshness,
 )
-from learning_os.derive.retention import STOPWORDS, _pieces, comparable_notes, note_beliefs
+from learning_os.derive.retention import STOPWORDS, comparable_notes, note_beliefs, note_pieces
 from learning_os.domain.failures import TransactionFailure
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import names as concept_names
@@ -451,7 +451,7 @@ def build_canonical_records(
             continue
         title = str(note.meta.get("title") or note.id)
         shows, needs, _leaves_out = note_beliefs(note.body or "")
-        pieces = _pieces(note)
+        pieces = note_pieces(note)
         headings = " ".join(
             str(piece["heading"]) for piece in pieces if piece["heading"]
         )
