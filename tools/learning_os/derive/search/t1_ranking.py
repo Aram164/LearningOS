@@ -68,6 +68,9 @@ _TOKEN_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+(?:-[A-Za-zÄÖÜäöüß0-9]
 
 _FLOOR_STUDY = 4.8
 _FLOOR_PUBLIC = 4.4
+# Calibrated on frozen live_eval_suite.json calibration split (cards_only=True,
+# 205-card A∩B baseline): 7/8 Pos R@5 and 10/10 Neg abstention (0 FPs vs 3.52 max neg).
+MEMORY_EXPLORE_FLOOR = 4.0
 _ALPHA = 1.2
 _MARGIN = 0.8
 _LEX_FLOOR = 4.0
@@ -215,12 +218,34 @@ class RankedRecord:
 
 
 @dataclass(frozen=True)
+class CandidateScore:
+    """Request-local per-record scores exposed for associative/complementary passes."""
+
+    record: UnifiedRecord
+    lexical_score: float
+    semantic_z: float | None
+    semantic_cos: float | None
+    fused_score: float
+
+
+@dataclass(frozen=True)
+class RankedPool:
+    """Shared single-pass ranking pool consumed by I-6 and I-5 without rerunning retrieval."""
+
+    candidates: tuple[CandidateScore, ...]
+    by_id: Mapping[str, CandidateScore]
+    margin_suppressed: tuple[RankedRecord, ...] = ()
+
+
+@dataclass(frozen=True)
 class RankOutcome:
     leads: tuple[RankedRecord, ...]
     dense_used: bool
     top_score: float | None
     floor: float
     reasons: tuple[str, ...] = ()
+    pool: RankedPool | None = None
+    total_above_floor: int = 0
 
 
 @dataclass
@@ -559,6 +584,8 @@ def build_canonical_records(
 def _card_records(
     repo: Repo,
     documents: Mapping[str, tuple[str, int]],
+    *,
+    strict: bool = False,
 ) -> list[UnifiedRecord]:
     from learning_os.store.materials.reading_cards import ReadingStore, ReadingStoreError
 
@@ -567,6 +594,8 @@ def _card_records(
         with store.locked(create=False) as exists:
             rows = store.all_cards() if exists else []
     except (OSError, ReadingStoreError):
+        if strict:
+            raise
         return []
     records: list[UnifiedRecord] = []
     for row in rows:
@@ -649,14 +678,19 @@ def build_unified_records(
     *,
     study: bool = False,
     cards_only: bool = False,
+    strict_cards: bool = False,
     unit: str | None = None,
     source: str | None = None,
     scoped: bool = False,
 ) -> tuple[list[UnifiedRecord], list[UnifiedRecord]]:
-    canonical = build_canonical_records(
-        repo, documents, unit=unit, source=source, scoped=scoped,
+    canonical = (
+        []
+        if cards_only
+        else build_canonical_records(
+            repo, documents, unit=unit, source=source, scoped=scoped,
+        )
     )
-    private = _card_records(repo, documents) if study else []
+    private = _card_records(repo, documents, strict=strict_cards) if study else []
     # A short card selector must never resolve to two different digests.
     counts = Counter(rec.id for rec in private)
     return canonical, [rec for rec in private if counts[rec.id] == 1]
@@ -842,6 +876,8 @@ def rank_records(
     *,
     study: bool = False,
     cards_only: bool = False,
+    strict_cards: bool = False,
+    capture_pool: bool = False,
     unit: str | None = None,
     source: str | None = None,
     scoped: bool = False,
@@ -852,19 +888,25 @@ def rank_records(
 
     ``hybrid`` enables the dense channel (field-split S2).  When it is false
     or the encoder is unavailable, the calibrated lexical-only gate applies.
+    ``strict_cards=True`` propagates ``ReadingStoreError`` / ``OSError`` so
+    explicit memory exploration fails closed instead of masking an
+    inaccessible or corrupt store as empty.  ``capture_pool=True`` attaches a
+    request-local ``RankedPool`` for associative/complementary passes without
+    rerunning retrieval.
     """
+    default_floor = MEMORY_EXPLORE_FLOOR if cards_only else (_FLOOR_STUDY if study else _FLOOR_PUBLIC)
     if not query or not query.strip():
-        return RankOutcome((), False, None, _FLOOR_STUDY if study else _FLOOR_PUBLIC)
+        return RankOutcome((), False, None, default_floor)
     from learning_os.store.materials.retrieval_contract import timed_phase
 
     with timed_phase("record_construction/serialization"):
         canonical, private = build_unified_records(
             repo, documents, study=study, cards_only=cards_only,
-            unit=unit, source=source, scoped=scoped,
+            strict_cards=strict_cards, unit=unit, source=source, scoped=scoped,
         )
         records = list(private) if cards_only else [*canonical, *private]
     if not records:
-        return RankOutcome((), False, None, _FLOOR_STUDY if study else _FLOOR_PUBLIC)
+        return RankOutcome((), False, None, default_floor)
     with timed_phase("lexical_index_prep"):
         note_token_sets = [
             set(tokenize(rec.title + " " + rec.body)) for rec in canonical
@@ -882,8 +924,10 @@ def rank_records(
         dense_result = (
             _dense_vectors(repo, records, query) if hybrid else None
         )
-        floor = _FLOOR_STUDY if study else _FLOOR_PUBLIC
+        floor = default_floor
         query_terms = set(tokenize(query))
+        max_out = max(1, min(10 if cards_only else 4, limit))
+        cand_k = max(6, max_out) if cards_only else 6
         if dense_result is not None:
             import numpy as np
 
@@ -900,37 +944,73 @@ def rank_records(
             for index, rec in enumerate(records):
                 rec.dense_z = float(z[index])
             by_id = {row.id: row for row in rows}
+            all_fused: list[float] = []
+            for row in rows:
+                rec = records[row.idx]
+                lex_term = (
+                    math.log1p(row.score) * (0.5 + 0.5 * row.cov)
+                    if (row.max_idf >= 4.0 or row.bg_hits > 0)
+                    else 0.0
+                )
+                all_fused.append(rec.dense_z + _ALPHA * lex_term)
+
+            def _make_pool(suppressed: tuple[RankedRecord, ...] = ()) -> RankedPool | None:
+                if not capture_pool:
+                    return None
+                cands = tuple(
+                    CandidateScore(
+                        record=records[row.idx],
+                        lexical_score=round(float(row.score), 4),
+                        semantic_z=round(float(records[row.idx].dense_z), 4),
+                        semantic_cos=round(float(records[row.idx].dense_best_cos), 4),
+                        fused_score=round(float(all_fused[row.idx]), 4),
+                    )
+                    for row in rows
+                )
+                return RankedPool(
+                    candidates=cands,
+                    by_id={cand.record.id: cand for cand in cands},
+                    margin_suppressed=suppressed,
+                )
+
             lexical_top = sorted(
                 [row for row in rows if row.score > 0],
                 key=lambda row: -row.score,
-            )[:6]
+            )[:cand_k]
             semantic_top = [
                 records[int(index)].id
-                for index in np.argsort(-z)[:6]
+                for index in np.argsort(-z)[:cand_k]
             ]
             candidate_ids = list(dict.fromkeys(
                 [row.id for row in lexical_top] + semantic_top
-            ))[:12]
+            ))[: (cand_k * 2)]
             scored: list[tuple[float, int, LexRow]] = []
             for cid in candidate_ids:
                 lex_row = by_id.get(cid)
                 if lex_row is None:
                     continue
-                rec = records[lex_row.idx]
-                lex_term = (
-                    math.log1p(lex_row.score) * (0.5 + 0.5 * lex_row.cov)
-                    if (lex_row.max_idf >= 4.0 or lex_row.bg_hits > 0)
-                    else 0.0
-                )
-                scored.append((rec.dense_z + _ALPHA * lex_term, lex_row.idx, lex_row))
-            scored.sort(key=lambda item: -item[0])
+                scored.append((all_fused[lex_row.idx], lex_row.idx, lex_row))
+            scored.sort(key=lambda item: (-item[0], records[item[1]].id))
             if not scored or scored[0][0] < floor:
-                return RankOutcome((), True, scored[0][0] if scored else None, floor)
+                return RankOutcome(
+                    (), True, scored[0][0] if scored else None, floor,
+                    pool=_make_pool(), total_above_floor=0,
+                )
             top_score = scored[0][0]
-            kept = [
-                item for item in scored
-                if item[0] >= floor and item[0] >= top_score - _MARGIN
-            ][:max(1, min(4, limit))]
+            above_floor = [item for item in scored if item[0] >= floor]
+            if cards_only:
+                kept = above_floor[:max_out]
+                suppressed_items: list[tuple[float, int, LexRow]] = []
+            else:
+                kept = [
+                    item for item in above_floor
+                    if item[0] >= top_score - _MARGIN
+                ][:max_out]
+                kept_ids = {records[idx].id for _sc, idx, _lr in kept}
+                suppressed_items = [
+                    item for item in above_floor
+                    if records[item[1]].id not in kept_ids
+                ]
             leads = tuple(
                 _ranked_record(
                     records[idx], score=sc, lex=lex_row, dense_used=True,
@@ -938,40 +1018,98 @@ def rank_records(
                 )
                 for sc, idx, lex_row in kept
             )
+            suppressed_records = (
+                tuple(
+                    _ranked_record(
+                        records[idx], score=sc, lex=lex_row, dense_used=True,
+                        query_terms=query_terms, documents=documents,
+                    )
+                    for sc, idx, lex_row in suppressed_items
+                )
+                if capture_pool and suppressed_items
+                else ()
+            )
+            reasons_tag = (
+                ("lexical-bm25f-bigram", "dense-s2", "memory-explore-gate")
+                if cards_only
+                else ("lexical-bm25f-bigram", "dense-s2", "margin-gate")
+            )
             return RankOutcome(
                 leads, True, round(float(top_score), 4), floor,
-                ("lexical-bm25f-bigram", "dense-s2", "margin-gate"),
+                reasons_tag, pool=_make_pool(suppressed_records),
+                total_above_floor=len(above_floor),
             )
         # Calibrated lexical-only fallback (no dense model / hybrid disabled).
         min_cov = _LEX_MIN_COV_STUDY if study else _LEX_MIN_COV_PUBLIC
+
+        def _make_lex_pool(suppressed: tuple[RankedRecord, ...] = ()) -> RankedPool | None:
+            if not capture_pool:
+                return None
+            cands = tuple(
+                CandidateScore(
+                    record=records[row.idx],
+                    lexical_score=round(float(row.score), 4),
+                    semantic_z=None,
+                    semantic_cos=None,
+                    fused_score=round(float(row.score), 4),
+                )
+                for row in rows
+            )
+            return RankedPool(
+                candidates=cands,
+                by_id={cand.record.id: cand for cand in cands},
+                margin_suppressed=suppressed,
+            )
+
         if padded_zero:
-            return RankOutcome((), False, None, floor, ("lexical-only",))
+            return RankOutcome(
+                (), False, None, floor, ("lexical-only",),
+                pool=_make_lex_pool(), total_above_floor=0,
+            )
         gated = [
             row for row in rows
             if row.score >= _LEX_FLOOR and (row.cov >= min_cov or row.max_idf >= _LEX_MAX_IDF)
         ]
-        gated.sort(key=lambda row: -row.score)
+        gated.sort(key=lambda row: (-row.score, records[row.idx].id))
+        kept_lex = gated[:max_out]
+        suppressed_lex = gated[max_out:] if (capture_pool and not cards_only) else []
         leads = tuple(
             _ranked_record(
                 records[row.idx], score=row.score, lex=row,
                 dense_used=False, query_terms=query_terms, documents=documents,
             )
-            for row in gated[:max(1, min(4, limit))]
+            for row in kept_lex
+        )
+        suppressed_lex_records = (
+            tuple(
+                _ranked_record(
+                    records[row.idx], score=row.score, lex=row,
+                    dense_used=False, query_terms=query_terms, documents=documents,
+                )
+                for row in suppressed_lex
+            )
+            if suppressed_lex
+            else ()
         )
         return RankOutcome(
             leads, False,
             round(float(gated[0].score), 4) if gated else None,
             floor, ("lexical-bm25f-bigram", "calibrated-lexical-gate"),
+            pool=_make_lex_pool(suppressed_lex_records),
+            total_above_floor=len(gated),
         )
     finally:
         cdf.close()
 
 
 __all__ = [
+    "CandidateScore",
     "CorpusDF",
     "LexicalEngine",
     "LexRow",
+    "MEMORY_EXPLORE_FLOOR",
     "RankOutcome",
+    "RankedPool",
     "RankedRecord",
     "UnifiedRecord",
     "bigrams",

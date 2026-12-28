@@ -109,6 +109,32 @@
         "envelope_owned": false
       }
     },
+    "explore": {
+      "type": "string",
+      "enum": [
+        "memory"
+      ],
+      "description": "explicitly explore private reading-memory cards in compact prose-free form (study session required; returns handles, ranges, concepts, pointer labels and trigger field names only; read full prose via material-card or material-cards)",
+      "x-los-cli": {
+        "flags": [
+          "--explore"
+        ],
+        "position": null,
+        "action": "store",
+        "nargs": null,
+        "const": null,
+        "default": null,
+        "type": null,
+        "choices": [
+          "memory"
+        ],
+        "metavar": "TARGET",
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,

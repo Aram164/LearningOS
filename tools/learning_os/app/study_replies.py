@@ -525,6 +525,51 @@ def practice_text(view: dict[str, object]) -> str:
 
 def material_search_text(view: dict[str, object]) -> str:
     """Text renderer registered on ``material.search`` for merged two-language hits."""
+    memory_explore = view.get("memory_explore")
+    if isinstance(memory_explore, Mapping):
+        cards = _mapping_list(memory_explore.get("cards"))
+        total_scope = _as_int(memory_explore.get("cards_total_in_scope"))
+        store_status = str(memory_explore.get("store_status") or "ok")
+        lines = [
+            f"Memory explore ({memory_explore.get('mode')}, {total_scope} cards in scope, "
+            f"store={store_status}) for \"{memory_explore.get('query')}\"."
+        ]
+        lines.append(
+            "Compact metadata only · private cards unreviewed · open full prose via material-card"
+        )
+        if not cards:
+            lines.append("No matching reading cards.")
+        for idx, card in enumerate(cards, 1):
+            rng = card.get("inspected_range")
+            rng_map = rng if isinstance(rng, Mapping) else {}
+            start = _as_int(rng_map.get("start"))
+            end = _as_int(rng_map.get("end"))
+            total_p = _as_int(card.get("page_total"))
+            triggers = card.get("trigger_fields_present")
+            trig_txt = (
+                " · triggers: " + ", ".join(str(t) for t in triggers)
+                if isinstance(triggers, list) and triggers
+                else ""
+            )
+            ptrs = _mapping_list(card.get("pointers"))
+            ptr_txt = (
+                " · pointers: "
+                + "; ".join(
+                    f"p.{p.get('page')} {cut(str(p.get('label') or ''), 45)}"
+                    for p in ptrs[:3]
+                )
+                if ptrs
+                else ""
+            )
+            lines.append(
+                f"{idx} {card.get('card')} v{card.get('version')} · {card.get('handle')} "
+                f"(pp. {start}–{end} of {total_p or '?'}) · section={card.get('matched_section')}"
+                f"{trig_txt}{ptr_txt}"
+            )
+        next_cmds = memory_explore.get("next_commands")
+        if isinstance(next_cmds, list) and next_cmds:
+            lines.append("Next: " + " · ".join(f"`{cmd}`" for cmd in next_cmds[:2]))
+        return "\n".join(lines)
     also = view.get("also")
     said = f'"{view.get("query")}"' + (f' and "{also}"' if also else "")
     own_count = _as_int(view.get("own_count"))

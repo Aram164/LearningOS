@@ -2707,6 +2707,393 @@ def _study_hit_cards(
     payload["study"] = study
 
 
+_ENHANCED_SECTION_NAMES = frozenset({
+    "when_useful",
+    "logical_direction",
+    "mechanisms",
+    "assumptions",
+    "distinctions",
+    "common_traps",
+    "equation_sketches",
+    "claims",
+})
+
+
+def _memory_explore_section_label(section_title: str, section_index: int) -> str:
+    """Structural section name only (never book prose or paraphrase)."""
+    if section_title in _ENHANCED_SECTION_NAMES:
+        return section_title
+    if section_index == 0:
+        return "summary"
+    if section_title.endswith(" pointers"):
+        return "pointers"
+    return f"section-{section_index}"
+
+
+def _scoped_memory_documents(
+    ctx: OpContext,
+    repo: object,
+    *,
+    unit_filter: str | None,
+    module_filter: str | None,
+    source_filter: str | None,
+    material_filter: str | None,
+) -> dict[str, tuple[str, int]]:
+    """Live indexed PDF documents narrowed by optional unit/module/source/material filters."""
+    from learning_os.store.materials.registry import registered_pdf_claims
+    from learning_os.store.materials.search_index import GenerationError, open_index
+
+    root = ctx.root
+    try:
+        reader = open_index(root)
+    except (GenerationError, OSError):
+        return {}
+    try:
+        docs: dict[str, tuple[str, int]] = {
+            sha: (doc.material, doc.pages_total)
+            for sha, doc in reader.docs.items()
+        }
+    finally:
+        reader.close()
+    if not docs:
+        return {}
+    materials_root = (repo.learningos_root / "materials").resolve()  # type: ignore[attr-defined]
+    allowed: set[str] | None = None
+    if unit_filter or module_filter:
+        unit_shas: set[str] = set()
+        location_cache: dict[str, object] = {}
+        rel_to_shas: dict[str, set[str]] = {}
+        for sha, (rel, _pages) in docs.items():
+            rel_to_shas.setdefault(rel, set()).add(sha)
+        for uid, unit in sorted(repo.units.items()):  # type: ignore[attr-defined]
+            if unit_filter and uid != unit_filter:
+                continue
+            if module_filter and unit.module_id != module_filter:
+                continue
+            source_map = repo.module_source_maps.get(unit.module_id, {})  # type: ignore[attr-defined]
+            for route in unit_routes(source_map, unit.module_id, unit.id):
+                for resolved_file in resolve_route_material_files(
+                    repo, route, location_cache=location_cache,
+                ):
+                    try:
+                        rel = resolved_file.path.resolve().relative_to(materials_root).as_posix()
+                    except (OSError, ValueError):
+                        continue
+                    unit_shas.update(rel_to_shas.get(rel, ()))
+        allowed = unit_shas if allowed is None else (allowed & unit_shas)
+    if source_filter:
+        claims = registered_pdf_claims(repo)  # type: ignore[arg-type]
+        source_rels = {
+            rel for rel, owners in claims.items()
+            if any(sid == source_filter for sid, _kind in owners)
+        }
+        source_shas = {sha for sha, (rel, _pages) in docs.items() if rel in source_rels}
+        allowed = source_shas if allowed is None else (allowed & source_shas)
+    if material_filter:
+        _phys, content = _read_material_pdf(
+            ctx, repo.learningos_root / "materials", material_filter,  # type: ignore[attr-defined]
+        )
+        mat_sha = hashlib.sha256(content).hexdigest()
+        mat_shas = {mat_sha} if mat_sha in docs else set()
+        allowed = mat_shas if allowed is None else (allowed & mat_shas)
+    if allowed is not None:
+        docs = {sha: val for sha, val in docs.items() if sha in allowed}
+    return docs
+
+
+def _material_memory_explore(
+    ctx: OpContext,
+    req: dict,
+    *,
+    session: str | None,
+) -> Result:
+    """Explicit prose-free exploration over private reading-memory cards (II-2C)."""
+    from learning_os.derive.search.t1_ranking import rank_records
+    from learning_os.store.materials.record_sections import card_trigger_fields
+    from learning_os.store.materials.retrieval_contract import build_completeness
+    from learning_os.store.materials.search_index import (
+        MAX_QUERY_LENGTH,
+        MAX_QUERY_TERMS,
+        normalize_query_terms,
+    )
+
+    if req.get("explore") != "memory":
+        raise WriteRefused(
+            "--explore must be memory",
+            site=f"{ctx.operation}.bad-form",
+            prefixed=True,
+            exit_code=2,
+        )
+    incompatible: list[str] = []
+    for key in ("also", "lecture", "expected_observations"):
+        if req.get(key) not in (None, ""):
+            incompatible.append(f"--{key.replace('_', '-')}")
+    for flag in ("associate", "alternatives"):
+        if req.get(flag):
+            incompatible.append(f"--{flag}")
+    offset = req.get("offset") if req.get("offset") is not None else 0
+    if offset not in (None, 0):
+        incompatible.append("--offset")
+    if incompatible:
+        raise WriteRefused(
+            f"material-search --explore memory does not accept {' '.join(sorted(incompatible))}",
+            site=f"{ctx.operation}.bad-form",
+            prefixed=True,
+            exit_code=2,
+        )
+    if session is None:
+        raise WriteRefused(
+            "material-search --explore memory requires an authorized study --session",
+            site=f"{ctx.operation}.session-required",
+            prefixed=True,
+            exit_code=2,
+        )
+    raw_query = str(req.get("query") or "")
+    if len(raw_query) > MAX_QUERY_LENGTH:
+        raise WriteRefused(
+            f"query length {len(raw_query)} exceeds maximum of {MAX_QUERY_LENGTH} characters",
+            site=f"{ctx.operation}.query-too-long",
+            prefixed=True,
+            exit_code=2,
+        )
+    clean_query = raw_query.strip()
+    terms = normalize_query_terms(clean_query)
+    if not terms:
+        raise WriteRefused(
+            "material.search query contains no searchable terms after normalization",
+            site=f"{ctx.operation}.no-terms",
+            prefixed=True,
+            exit_code=2,
+        )
+    if len(terms) > MAX_QUERY_TERMS:
+        raise WriteRefused(
+            f"material.search query has {len(terms)} terms after normalization (maximum is {MAX_QUERY_TERMS})",
+            site=f"{ctx.operation}.too-many-terms",
+            prefixed=True,
+            exit_code=2,
+        )
+    raw_limit = req.get("limit") if req.get("limit") is not None else 10
+    if not isinstance(raw_limit, int) or isinstance(raw_limit, bool) or not (1 <= raw_limit <= 50):
+        raise WriteRefused(
+            "limit must be between 1 and 50",
+            site=f"{ctx.operation}.bad-form",
+            prefixed=True,
+            exit_code=2,
+        )
+    effective_limit = min(raw_limit, 10)
+    unit_filter = req.get("unit")
+    module_filter = req.get("module")
+    source_filter = req.get("source")
+    material_filter = req.get("material")
+
+    repo = ctx.repo()
+    if unit_filter and unit_filter not in repo.units:
+        complaint = with_suggestions(
+            f"unknown unit: {unit_filter!r}", unit_filter, repo.units,
+        )
+        raise NotFound(
+            "unit", unit_filter, tuple(repo.units),
+            message=complaint, site=f"{ctx.operation}.unknown-unit",
+            gateway_message=f"los: {complaint}", exit_code=2,
+        )
+    if module_filter and module_filter not in repo.modules:
+        complaint = with_suggestions(
+            f"unknown module: {module_filter!r}", module_filter, repo.modules,
+        )
+        raise NotFound(
+            "module", module_filter, tuple(repo.modules),
+            message=complaint, site=f"{ctx.operation}.unknown-module",
+            gateway_message=f"los: {complaint}", exit_code=2,
+        )
+    if source_filter and source_filter not in repo.sources:
+        complaint = with_suggestions(
+            f"unknown source: {source_filter!r}", source_filter, repo.sources,
+        )
+        raise NotFound(
+            "source", source_filter, tuple(repo.sources),
+            message=complaint, site=f"{ctx.operation}.unknown-source",
+            gateway_message=f"los: {complaint}", exit_code=2,
+        )
+
+    import stat
+
+    try:
+        store = ReadingStore(ctx.root)
+        rm_root = store.root
+        if rm_root.exists() or rm_root.is_symlink():
+            st_rm = os.lstat(rm_root)
+            if (
+                stat.S_ISLNK(st_rm.st_mode)
+                or not stat.S_ISDIR(st_rm.st_mode)
+                or (stat.S_IMODE(st_rm.st_mode) & 0o077)
+            ):
+                raise ReadingStoreError(
+                    "private reading store root must be an owner-only (0700) directory"
+                )
+        with store.locked(create=False) as exists:
+            all_rows = list(store.all_cards()) if exists else []
+    except (OSError, ReadingStoreError) as exc:
+        raise WriteRefused(
+            f"the reading store cannot be read: {exc}",
+            site=f"{ctx.operation}.store-unavailable",
+            prefixed=True,
+            exit_code=2,
+        ) from exc
+
+    documents = _scoped_memory_documents(
+        ctx, repo,
+        unit_filter=unit_filter,
+        module_filter=module_filter,
+        source_filter=source_filter,
+        material_filter=material_filter,
+    )
+    scoped_rows = [
+        row for row in all_rows
+        if isinstance(row.get("recorded_source_digest"), str)
+        and str(row["recorded_source_digest"]) in documents
+    ]
+    handle_counts: dict[str, int] = {}
+    for row in scoped_rows:
+        h = str(row.get("card") or "")
+        if h:
+            handle_counts[h] = handle_counts.get(h, 0) + 1
+    rows_by_handle = {
+        str(row["card"]): row
+        for row in scoped_rows
+        if isinstance(row.get("card"), str) and handle_counts.get(str(row["card"])) == 1
+    }
+
+    store_status = "ok" if exists else "empty"
+    mode_requested = req.get("mode")
+    use_hybrid = mode_requested != "lexical"
+    projected: list[dict[str, object]] = []
+    dense_used = False
+    total_above_floor = 0
+
+    if exists and rows_by_handle:
+        try:
+            with timed_phase("ranking/primary_retrieval"):
+                outcome = rank_records(
+                    repo, documents, clean_query,
+                    study=True, cards_only=True, strict_cards=True,
+                    unit=unit_filter, source=source_filter,
+                    scoped=bool(unit_filter or module_filter or source_filter or material_filter),
+                    hybrid=use_hybrid, limit=effective_limit,
+                )
+        except (OSError, ReadingStoreError) as exc:
+            raise WriteRefused(
+                f"the reading store cannot be read: {exc}",
+                site=f"{ctx.operation}.store-unavailable",
+                prefixed=True,
+                exit_code=2,
+            ) from exc
+        dense_used = outcome.dense_used
+        total_above_floor = outcome.total_above_floor
+        for lead in outcome.leads:
+            row = rows_by_handle.get(lead.id)
+            if row is None:
+                continue
+            rng = row.get("inspected_range")
+            rng_map = rng if isinstance(rng, Mapping) else {}
+            start = int(rng_map.get("start") or lead.start or 1)
+            end = int(rng_map.get("end") or lead.end or start)
+            raw_ptrs = row.get("pointers")
+            pointers = [
+                {
+                    "page": int(p["page"]),
+                    "kind": str(p["kind"]),
+                    "label": str(p["label"]),
+                }
+                for p in (raw_ptrs if isinstance(raw_ptrs, list) else [])
+                if isinstance(p, Mapping)
+                and isinstance(p.get("page"), int)
+                and isinstance(p.get("kind"), str)
+                and isinstance(p.get("label"), str)
+            ]
+            raw_claims = row.get("claims")
+            claims_count = len(raw_claims) if isinstance(raw_claims, list) else 0
+            raw_sup = row.get("supersedes")
+            supersedes = (
+                int(raw_sup)
+                if isinstance(raw_sup, int) and not isinstance(raw_sup, bool)
+                else None
+            )
+            projected.append({
+                "card": lead.id,
+                "version": lead.version,
+                "recorded_source_digest": str(row.get("recorded_source_digest") or lead.sha),
+                "material": str(row.get("material") or documents.get(lead.sha, ("", 0))[0]),
+                "handle": lead.handle,
+                "inspected_range": {"start": start, "end": end},
+                "page_total": lead.total_pages,
+                "kinds": [str(k) for k in (row.get("kinds") or []) if isinstance(k, str)],
+                "concepts": [str(c) for c in (row.get("concepts") or []) if isinstance(c, str)],
+                "pointers": pointers,
+                "trigger_fields_present": sorted(card_trigger_fields(row)),
+                "matched_section": _memory_explore_section_label(
+                    lead.section_title, lead.section_index,
+                ),
+                "claims_count": claims_count,
+                "supersedes": supersedes,
+                "review": "unreviewed",
+                "coverage_evidence": False,
+                "score": lead.score,
+                "reasons": lead.reasons,
+                "read_command": f"material-card {lead.id}",
+            })
+
+    has_more = total_above_floor > len(projected)
+    completeness = build_completeness(
+        status="ok",
+        offset=0,
+        limit=effective_limit,
+        returned=len(projected),
+        has_more=has_more,
+        total_hits=total_above_floor,
+        total_hits_known=True,
+        continuation_supported=False,
+        exhaustive=not has_more,
+        narrow_hint=(
+            "more matching cards exist above the memory floor; increase --limit (up to 10) "
+            "or narrow the query or scope filters"
+            if has_more
+            else None
+        ),
+    )
+    next_commands: list[str] = []
+    if len(projected) == 1:
+        next_commands.append(f"material-card {projected[0]['card']}")
+    elif len(projected) > 1:
+        handles = " ".join(str(item["card"]) for item in projected[:4])
+        next_commands.append(f"material-cards {handles}")
+    snapshot_val = _snapshot(ctx.root)
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "contract": "material-memory-explore-v1",
+        "snapshot_id": snapshot_val,
+        "query": clean_query,
+        "mode": "hybrid" if dense_used else "lexical",
+        "dense_used": dense_used,
+        "store_status": store_status,
+        "scope": {
+            "unit": unit_filter,
+            "module": module_filter,
+            "source": source_filter,
+            "material": material_filter,
+        },
+        "cards_total_in_scope": len(rows_by_handle),
+        "cards": projected,
+        "completeness": completeness,
+        "next_commands": next_commands,
+    }
+    if req.get("reply") and not req.get("json"):
+        return Result(
+            text_reply_payload(snapshot_val),
+            text_view={"snapshot_id": snapshot_val, "reply": req.get("reply"), "memory_explore": payload},
+        )
+    return Result(payload)
+
+
 def _material_search_impl(ctx: OpContext, req: dict) -> Result:
     """Search local learning materials and return bounded candidate references."""
     from learning_os.derive.search.two_languages import search_text_view
@@ -2741,6 +3128,16 @@ def _material_search_impl(ctx: OpContext, req: dict) -> Result:
             exit_code=2,
         )
     navigation = req.get("navigation")
+    if navigation is not None and req.get("explore") is not None:
+        raise WriteRefused(
+            "material-search --navigation and --explore cannot be combined",
+            site=f"{ctx.operation}.bad-form",
+            prefixed=True,
+            exit_code=2,
+        )
+    explore_target = req.get("explore")
+    if explore_target is not None:
+        return _material_memory_explore(ctx, req, session=session)
     if navigation is not None:
         from learning_os.store.materials.search_index import DEFAULT_SEARCH_LIMIT
 

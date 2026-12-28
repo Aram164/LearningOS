@@ -793,6 +793,8 @@ class StudyBroker:
             if (given_session is not None and self.profile != "study"
                     and target_cmd not in self._session_commands):
                 return _refuse("study broker: reading-memory sessions are only available in study mode")
+            if getattr(ns, "explore", None) is not None and self.profile != "study":
+                return _refuse("study broker: --explore memory is only available in study mode")
             if given_session is not None and given_session != self.session_id:
                 return _refuse(
                     f"study broker: --session cannot differ from active session {self.session_id}"

@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learningos.local/schema/material-memory-explore-v1",
+  "title": "Explicit private reading-memory exploration response (II-2C)",
+  "description": "Compact, strictly prose-free navigation projection over private reading-memory cards for an authorized study session. Never emits paraphrase, trigger-field prose, or inline claim prose; full card reading stays explicit via material-card or material-cards.",
+  "x-governs": "artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract",
+    "snapshot_id",
+    "query",
+    "mode",
+    "dense_used",
+    "store_status",
+    "scope",
+    "cards_total_in_scope",
+    "cards",
+    "completeness",
+    "next_commands"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "contract": {
+      "const": "material-memory-explore-v1"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "query": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "lexical",
+        "hybrid"
+      ]
+    },
+    "dense_used": {
+      "type": "boolean"
+    },
+    "store_status": {
+      "enum": [
+        "ok",
+        "empty"
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "module",
+        "source",
+        "material"
+      ],
+      "properties": {
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "module": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "material": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "cards_total_in_scope": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cards": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "card",
+          "version",
+          "recorded_source_digest",
+          "material",
+          "handle",
+          "inspected_range",
+          "page_total",
+          "kinds",
+          "concepts",
+          "pointers",
+          "trigger_fields_present",
+          "matched_section",
+          "claims_count",
+          "supersedes",
+          "review",
+          "coverage_evidence",
+          "score",
+          "reasons",
+          "read_command"
+        ],
+        "properties": {
+          "card": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "recorded_source_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "material": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "inspected_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end"
+            ],
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "page_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "concepts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pointers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "page",
+                "kind",
+                "label"
+              ],
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "trigger_fields_present": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "matched_section": {
+            "type": "string"
+          },
+          "claims_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supersedes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "review": {
+            "const": "unreviewed"
+          },
+          "coverage_evidence": {
+            "const": false
+          },
+          "score": {
+            "type": "number"
+          },
+          "reasons": {
+            "type": "string"
+          },
+          "read_command": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "window",
+        "has_more",
+        "truncated",
+        "scan_truncated",
+        "total_hits",
+        "total_hits_known",
+        "continuation_required",
+        "continuation_reason",
+        "continuation_reasons",
+        "continuation",
+        "coverage",
+        "coverage_complete",
+        "exhaustive",
+        "evidence_complete",
+        "notice"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "complete-matched-set",
+            "bounded-window",
+            "partial-scan",
+            "unavailable",
+            "incomplete-coverage"
+          ]
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offset",
+            "limit",
+            "returned"
+          ],
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "scan_truncated": {
+          "type": "boolean"
+        },
+        "total_hits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "total_hits_known": {
+          "type": "boolean"
+        },
+        "continuation_required": {
+          "type": "boolean"
+        },
+        "continuation_reason": {
+          "enum": [
+            "more-results",
+            "scan-truncated",
+            "bounded-window",
+            "incomplete-coverage",
+            "zero-progress",
+            null
+          ]
+        },
+        "continuation_reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "more-results",
+              "scan-truncated",
+              "bounded-window",
+              "incomplete-coverage",
+              "zero-progress"
+            ]
+          }
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "available",
+            "next_offset",
+            "expected_observations_required",
+            "hint"
+          ],
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "next_offset": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "expected_observations_required": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "coverage": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "coverage_complete": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "exhaustive": {
+          "type": "boolean"
+        },
+        "evidence_complete": {
+          "type": "boolean"
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "next_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
