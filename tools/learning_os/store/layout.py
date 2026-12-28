@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 #: Real path per absolute root. A relative one means something else after chdir.
@@ -101,7 +102,10 @@ def _authority_parts(path: Path, authority: Path) -> tuple[str, ...] | None:
     return None
 
 
-def resolve_symlinks_inside(root: Path, path: Path, *, strict: bool = True) -> Path:
+def resolve_symlinks_inside(
+    root: Path, path: Path, *, strict: bool = True,
+    observe_link: Callable[[Path], object] | None = None,
+) -> Path:
     """Resolve links only after proving each lexical target stays in *root*.
 
     ``Path.resolve`` discovers an escape only after walking the target. That is
@@ -142,6 +146,8 @@ def resolve_symlinks_inside(root: Path, path: Path, *, strict: bool = True) -> P
         hops += 1
         if hops > 64:
             raise PathBoundaryError(f"too many symlink hops under {authority}: {path}")
+        if observe_link is not None:
+            observe_link(cursor)
         try:
             link_value = Path(os.readlink(cursor))
         except OSError as exc:

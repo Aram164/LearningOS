@@ -22,7 +22,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -448,6 +448,7 @@ def material_location(
     ref,
     *,
     location_cache: dict[str, Any] | None = None,
+    observe_link: Callable[[Path], object] | None = None,
 ) -> dict:
     """Resolve a ``material://`` URI to a path relative to the LearningOS root
     (the vault's parent) plus an existence flag. Interfaces get a path they can
@@ -459,7 +460,7 @@ def material_location(
     locations: dict[str, dict[str, Any]] | None = None
     if location_cache is not None:
         locations = location_cache.setdefault("_locations", {})
-        if parsed.path in locations:
+        if parsed.path in locations and observe_link is None:
             return dict(locations[parsed.path])
         materials_root = location_cache.get("_materials_root")
         if materials_root is None:
@@ -475,7 +476,7 @@ def material_location(
     target = materials_root / parsed.path
     try:
         resolved = resolve_symlinks_inside(
-            repo.learningos_root / "materials", target, strict=False
+            repo.learningos_root / "materials", target, strict=False, observe_link=observe_link,
         )
         base_resolved = (
             learningos_resolved
@@ -499,6 +500,7 @@ def project_material_resource(
     resource: dict,
     *,
     location_cache: dict[str, Any] | None = None,
+    observe_link: Callable[[Path], object] | None = None,
 ) -> dict:
     """Add one core-resolved local target to a stage resource."""
     projected = dict(resource)
@@ -541,7 +543,8 @@ def project_material_resource(
     if not material_uri:
         return projected
 
-    location = material_location(repo, material_uri, location_cache=location_cache)
+    location = material_location(repo, material_uri, location_cache=location_cache,
+                                 observe_link=observe_link)
 
     # An authored `vault_path` is an assertion: if it names nothing, that is a
     # defect and the interface must say so. A locator-derived target is a
@@ -614,6 +617,7 @@ def resolve_route_material_files(
     route: dict[str, Any],
     *,
     location_cache: dict[str, Any] | None = None,
+    observe_link: Callable[[Path], object] | None = None,
 ) -> list[ResolvedMaterialFile]:
     """Resolve every exact local file named by one route, or none.
 
@@ -629,7 +633,7 @@ def resolve_route_material_files(
         "source_id": route.get("source_id"),
         "locator": route.get("locator"),
         "vault_path": route.get("vault_path"),
-    }, location_cache=location_cache)
+    }, location_cache=location_cache, observe_link=observe_link)
     material_uri = projected.get("material_uri")
     relative = projected.get("material_path")
     if isinstance(material_uri, str) and isinstance(relative, str) \
@@ -652,7 +656,8 @@ def resolve_route_material_files(
     files: list[ResolvedMaterialFile] = []
     for candidate in candidates:
         uri = f"material://{authority}/{candidate}"
-        location = material_location(repo, uri, location_cache=location_cache)
+        location = material_location(repo, uri, location_cache=location_cache,
+                                     observe_link=observe_link)
         relative = location.get("material_path")
         if not isinstance(relative, str) or not location.get("material_exists"):
             return []

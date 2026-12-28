@@ -78,8 +78,12 @@ def test_d1_warm_rename_matches_verified_location(tmp_path: Path, monkeypatch):
     assert actual == (expected, expected)
 
 
-@pytest.mark.parametrize("multifile", [False, True])
-def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, monkeypatch):
+@pytest.mark.parametrize(("multifile", "qualified_alias"), [
+    (False, False), (True, False), (False, True),
+], ids=["single-file", "multi-file", "registered-alias"])
+def test_d2_missing_library_member_excludes_whole_dossier(
+    mini_repo, multifile, qualified_alias, monkeypatch,
+):
     from repo_builders import _sliced_route, _sliced_unit, _valid_dossier
 
     from learning_os.derive.material_synthesis import (
@@ -88,14 +92,20 @@ def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, 
         validate_unit_material_synthesis,
     )
     from learning_os.store.loader import load_repo
+    from learning_os.store.material_observations import LiveMaterialObservations
 
-    left = "lecture-01.pdf; appendix.pdf" if multifile else "lecture-01.pdf"
+    first_name = "reviewed/lecture-01.pdf" if qualified_alias else "lecture-01.pdf"
+    left = f"{first_name}; appendix.pdf" if multifile else first_name
     right = "lecture-02.pdf"
     owner = "unit-demo-l01"
     source = "source-demo-book"
     route_ids = ("route-demo-book", "route-demo-other")
     _sliced_unit(mini_repo, [_sliced_route(route_ids[0], left), _sliced_route(route_ids[1], right)])
     materials = mini_repo.parent / "materials" / source
+    if qualified_alias:
+        alias = materials / first_name
+        alias.parent.mkdir()
+        alias.symlink_to("../lecture-01.pdf")
     write_minimal_pdf(materials / right, ["Synthetic comparison response"])
     if multifile:
         write_minimal_pdf(materials / "appendix.pdf", ["Synthetic comparison-only witness"])
@@ -106,6 +116,8 @@ def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, 
     def citation(filename, route):
         return {"locator": f"{filename}, PDF p. 1 of 1", "checksum": checksums[route]}
 
+    first["scope_of_absence"] = f"{first_name}, PDF p. 1 of 1"
+    first["evidence"] = [citation(first_name, route_ids[0])]
     second = dict(first, route_id=route_ids[1], locator=right,
                   scope_of_absence=f"{right}, PDF p. 1 of 1",
                   evidence=[citation(right, route_ids[1])])
@@ -115,7 +127,7 @@ def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, 
         "left_route_id": route_ids[0], "right_route_id": route_ids[1],
         "relation": "complements", "narrative": "The examples develop different aspects.",
         "concept_ids": first["concept_ids"],
-        "evidence": {"left": [citation(compared, route_ids[0])],
+        "evidence": {"left": [citation("appendix.pdf" if multifile else first_name, route_ids[0])],
                      "right": [citation(right, route_ids[1])]},
     }]
 
@@ -180,6 +192,14 @@ def test_d2_missing_library_member_excludes_whole_dossier(mini_repo, multifile, 
         assert bool(ranked.pool and complete[0].id in ranked.pool.by_id) == eligible
     assert all(rows == seen[0] for rows in seen)
     assert destination.is_file()
+    if qualified_alias:
+        observations = LiveMaterialObservations(mini_repo)
+        observed_records = t1_ranking.build_canonical_records(repo, docs, observations=observations)
+        assert any(row.origin == "approved_dossier" for row in observed_records)
+        assert observations.validate()
+        alias.unlink()
+        alias.symlink_to("../lecture-02.pdf")
+        assert not observations.validate()
 
 
 def test_d1_old_index_uses_verified_alias_after_replacement(tmp_path):

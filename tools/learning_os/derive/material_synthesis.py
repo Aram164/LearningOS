@@ -520,6 +520,14 @@ def _evidence_filename(locator: Any) -> str | None:
     return names[0]
 
 
+def _evidence_uri_matches_filename(uri: str, filename: str) -> bool:
+    parsed = parse_material_uri(uri)
+    if parsed is None:
+        return False
+    relative = parsed.path.removeprefix(parsed.authority + "/")
+    return filename == (relative if "/" in filename else relative.rsplit("/", 1)[-1])
+
+
 def _evidence_material(materials: dict[str, dict[str, Any]], locator: Any,
                        *, where: str) -> str:
     """The one bound material an evidence locator can own pages from.
@@ -532,14 +540,7 @@ def _evidence_material(materials: dict[str, dict[str, Any]], locator: Any,
         return next(iter(materials))
     filename = _evidence_filename(locator)
     if filename is not None:
-        hits = []
-        for uri in materials:
-            parsed = parse_material_uri(uri)
-            if parsed is None:
-                continue
-            relative = parsed.path.removeprefix(parsed.authority + "/")
-            if (relative == filename if "/" in filename else relative.rsplit("/", 1)[-1] == filename):
-                hits.append(uri)
+        hits = [uri for uri in materials if _evidence_uri_matches_filename(uri, filename)]
         if len(hits) == 1:
             return hits[0]
     refs = parse_locator_page_ranges(locator)
@@ -961,7 +962,8 @@ def resolve_dossier_pdf_obligations(
         uri = _evidence_material(materials, cite.locator, where=cite.route_id)
         file = materials[uri]
         filename = _evidence_filename(cite.locator)
-        if filename is not None and filename not in {file["path"], Path(file["path"]).name}:
+        if (filename is not None and not _evidence_uri_matches_filename(uri, filename)
+                and filename not in {file["path"], Path(file["path"]).name}):
             raise MaterialSynthesisError("approved evidence names a different file")
         ranges = [cite.inspected_range] if cite.inspected_range else parse_locator_page_ranges(cite.locator)
         if file["kind"] == "pdf":

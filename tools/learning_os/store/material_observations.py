@@ -10,6 +10,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Protocol
 
+from learning_os.store.layout import resolve_symlinks_inside
 from learning_os.store.materials.resolution import (
     MaterialPathError,
     open_material_relpath,
@@ -256,14 +257,11 @@ class LiveMaterialObservations:
             return {"status": "outside-boundary", "material": material}
         try:
             root = self.materials_root.resolve()
-            target = (root / logical).resolve()
+            target = resolve_symlinks_inside(root, root / logical, strict=False,
+                                             observe_link=self.observe_directory)
             relative = target.relative_to(root).as_posix()
         except (OSError, ValueError):
             return {"status": "outside-boundary", "material": material}
-        # Analysis accepts an internal link. Only its separately resolved target
-        # enters the no-link proof cache.
-        if relative != material:
-            self.observe_directory(root / logical)
         try:
             proof = self.observe_file(relative, pdf_only=False)
         except (MaterialPathError, OSError):
@@ -275,8 +273,10 @@ class LiveMaterialObservations:
 
     def route_files(self, repo, route: dict) -> dict[str, FileObservation]:
         root = repo.learningos_root / "materials"
+        self.observe_directory(root)
+        self.observe_directory(root / ".flat")
         output = {}
-        for file in resolve_route_material_files(repo, route):
+        for file in resolve_route_material_files(repo, route, observe_link=self.observe_directory):
             relative = file.path.relative_to(root).as_posix()
             try:
                 output[file.material_uri] = self.observe_file(relative, materials_root=root, pdf_only=False)
