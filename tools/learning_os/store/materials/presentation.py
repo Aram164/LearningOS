@@ -131,7 +131,7 @@ def compact_search_payload(payload: Mapping[str, object]) -> dict[str, object]:
     out["hits"] = [compact_hit(hit) for hit in hits]
     if "study" in payload:
         out["study"] = payload["study"]
-    for key in ("leads", "lead_mode", "associative", "complementary_leads"):
+    for key in ("pages_only", "leads", "lead_mode", "associative", "complementary_leads"):
         if key in payload:
             out[key] = payload[key]
     completeness = payload.get("completeness")

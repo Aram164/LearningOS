@@ -586,11 +586,12 @@ def answer(world, auth, request, *, postings=(), scores=None, semantic=MISSING_S
                    "completed" if leads else "completed-empty")
 
 
-def batch(world, auth, requests, *, semantic_steps, frequencies, shared_current=True, attempt=0,
+def batch(world, auth, requests, *, semantic_steps, frequencies=None, shared_current=True, attempt=0,
           **fixtures):
-    if compose_generation(world.generation, frequencies) != "current":
-        return "stale-snapshot", (), ()
     requests = tuple(requests)
+    if any(request.intent != "lookup" for request in requests):
+        if compose_generation(world.generation, frequencies) != "current":
+            return "stale-snapshot", (), ()
     steps = tuple(semantic_steps)
     pin = steps[0].pin if steps else None
     pin_lost = False

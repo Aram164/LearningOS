@@ -3019,6 +3019,7 @@ def execute_search(
     source_id: str | None = None,
     material: str | None = None,
     expected_observations_arg: str | None = None,
+    pages_only: bool = False,
     *,
     mode: RetrievalMode | None = None,
     fusion: Fusion | None = None,
@@ -3045,7 +3046,7 @@ def execute_search(
     semantic: dict[str, object] = {"requested_mode": requested_mode}
     fusion = FUSION if fusion is None else fusion
     expected_observations = None
-    if offset:
+    if offset or (pages_only and expected_observations_arg is not None):
         raw_expected = expected_observations_arg
         if raw_expected is None:
             raise WriteRefused(
@@ -3124,6 +3125,8 @@ def execute_search(
     except GenerationError as err:
         if batch is not None:
             batch.reader_error = err
+        if pages_only and expected_observations is not None:
+            raise ObservationsChanged("The page generation is unavailable. Restart this lookup.") from err
         return SearchResult(
             status="unavailable",
             reason=err.reason,
@@ -3293,6 +3296,10 @@ def execute_search(
                 )
 
         observations["grouping"] = grouping_digest
+        if preferred_paths:
+            observations["locations"] = sorted(preferred_paths.items())
+        if pages_only:
+            observations["intent"] = "material.search/pages-only/v1"
         observed_digest = _observations_digest(observations)
         if expected_observations is not None and expected_observations != observed_digest:
             raise ObservationsChanged(

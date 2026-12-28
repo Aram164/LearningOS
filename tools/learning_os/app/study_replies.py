@@ -600,6 +600,9 @@ def material_search_text(view: dict[str, object]) -> str:
         f"Searched {view.get('documents_indexed')} of {view.get('documents_total')} "
         f"documents for {said}.{own_flag}"
     ]
+    if view.get("pages_only") is True:
+        lines.append("Pages only. Knowledge and reading memory were not searched.")
+
     completeness = view.get("completeness")
     comp_map = completeness if isinstance(completeness, Mapping) else {}
     notice = comp_map.get("notice")

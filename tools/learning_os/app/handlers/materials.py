@@ -10,7 +10,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping
-from contextlib import closing
+from contextlib import closing, nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
@@ -3182,6 +3182,13 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     )
 
     root = ctx.root
+    pages_only = req.get("pages_only") is True
+    if pages_only and (req.get("navigation") is not None or req.get("explore") is not None
+                       or req.get("associate") or req.get("alternatives")):
+        raise WriteRefused(
+            "--pages-only cannot be combined with --explore, --navigation, --associate or --alternatives",
+            site=f"{ctx.operation}.bad-form", prefixed=True, exit_code=2,
+        )
     session = _study_session(ctx, req, required=False)
     also_raw = req.get("also")
     if (also_raw is not None and req.get("navigation") is None
@@ -3411,8 +3418,16 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     else:
         with timed_phase("material/observe_authority"):
             snapshot_val = "sha256:" + canonical_fingerprint(
-                root.resolve(), visit=batch.observations.observe_retrieval_input,
+                root.resolve(),
+                visit=lambda path: batch.observations.observe_retrieval_input(path, discovery=not pages_only),
             )
+
+    def load_page_repo():
+        if pages_only and read_session is None:
+            from learning_os.store.loading import load_retrieval_pages
+
+            return load_retrieval_pages(root)
+        return ctx.repo()
 
     repo = None
     prepared_context: PreparedSearchContext | None = None
@@ -3432,7 +3447,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             prepared_context = lookup.context
         else:
             with timed_phase("repo/reading_store_load"):
-                repo = ctx.repo()
+                repo = load_page_repo()
             if lookup is not None and lookup.expected_fingerprint is not None:
                 try:
                     with timed_phase("record_construction/serialization"):
@@ -3444,7 +3459,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                     prepared_context = None
     else:
         with timed_phase("repo/reading_store_load"):
-            repo = ctx.repo()
+            repo = load_page_repo()
 
     units_known = (
         tuple(repo.units) if repo is not None
@@ -3494,8 +3509,15 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             exit_code=2,
         )
 
-    card_rows = _search_cards(root) if session is not None else []
-    from learning_os.derive.search.t1_ranking import RankingBatch
+    card_rows = None
+    cards_observed = False
+
+    def capture_cards() -> None:
+        nonlocal cards_observed, card_rows
+        if session is not None and not cards_observed:
+            card_rows = _search_cards(root)
+            cards_observed = True
+
 
     queries = (clean_query, *(q.strip() for q in hypotheses or ()))
     page_repo = repo
@@ -3505,7 +3527,11 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
 
         page_queries = tuple(search_words(q) for q in queries)
     batch.queries = page_queries if hypotheses else ()
-    ranking = RankingBatch(queries) if hypotheses else None
+    ranking = None
+    if hypotheses and not pages_only:
+        from learning_os.derive.search.t1_ranking import RankingBatch
+
+        ranking = RankingBatch(queries)
 
     record_repo = repo
     optional = bool(req.get("associate") or req.get("alternatives"))
@@ -3515,6 +3541,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         from learning_os.store.loading import load_retrieval_records
 
         nonlocal record_repo
+        capture_cards()
         if record_repo is None:
             with timed_phase("repo/reading_store_load"):
                 if optional or prepared_context is None or read_session is not None:
@@ -3574,7 +3601,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                         module_id=module_filter,
                         source_id=source_filter,
                         material=material_filter,
-                        mode=req.get("mode"), shared_batch=batch,
+                        mode=req.get("mode"), shared_batch=batch, pages_only=pages_only,
                     )
             except ObservationsChanged as exc:
                 exc.site = f"{ctx.operation}.observations-changed"
@@ -3584,7 +3611,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             documents = view.pop("_documents", {})
             library = view.pop("_library", {})
             paths = view.pop("_scope_paths", None)
-            if not offset and isinstance(documents, dict):
+            if not pages_only and not offset and isinstance(documents, dict):
                 lead_query = " ".join(filter(None, (clean_query, clean_also)))
                 try:
                     ranked_text = rank_answer(lead_query, documents, library, paths)
@@ -3596,7 +3623,11 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                 for row in view.get("rows", []):
                     pages.add((str(row["sha256"]), int(row["page"])))
             view["snapshot_id"] = snapshot_val
-            return Result(text_reply_payload(snapshot_val), text_view=view)
+            payload = text_reply_payload(snapshot_val)
+            if pages_only:
+                payload["pages_only"] = True
+                view["pages_only"] = True
+            return Result(payload, text_view=view)
 
         try:
             with timed_phase("ranking/primary_retrieval"):
@@ -3612,6 +3643,7 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                     source_id=source_filter,
                     material=material_filter,
                     expected_observations_arg=expected_raw,
+                    pages_only=pages_only,
                     mode=req.get("mode"),
                     hygiene=not any(
                         (unit_filter, module_filter, source_filter, material_filter)
@@ -3627,13 +3659,16 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         with timed_phase("response_serialization"):
             payload = search_res.to_dict()
             payload["snapshot_id"] = snapshot_val
-        if not offset and batch.documents and payload.get("status") == "ok":
+            if pages_only:
+                payload["pages_only"] = True
+        if not pages_only and not offset and batch.documents and payload.get("status") == "ok":
             from learning_os.derive.search.signposts import structured_leads
             ranked = rank_answer(clean_query, batch.documents, batch.library, batch.paths)
             payload["leads"] = structured_leads(ranked)
             payload["lead_mode"] = "hybrid" if ranked.dense_used else "lexical"
             _optional_leads(payload, record_repo, batch.documents, ranked, req, card_rows)
-        if session is not None:
+        if session is not None and not pages_only:
+            capture_cards()
             known_concepts = (
                 set(prepared_context.concepts)
                 if record_repo is None and prepared_context is not None else None
@@ -3659,14 +3694,14 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
             save_prepared_search_context(root, expected_fingerprint=fingerprint, data=context_data)
             save_prepared_concepts(root, concepts)
 
-    if ranking is None:
+    if not hypotheses:
         result = one(clean_query)
         finalize_observations()
         return result
     items = []
     owners: dict[tuple[str, int], list[int]] = {}
     views = []
-    with closing(ranking):
+    with (closing(ranking) if ranking is not None else nullcontext()):
         for number, query in enumerate(queries, 1):
             keys: set[tuple[str, int]] = set()
             try:
@@ -3685,8 +3720,11 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         {"document": sha, "page": page, "shared_with_hypothesis": ids}
         for (sha, page), ids in sorted(owners.items()) if len(ids) > 1
     ]
+    payload = {"snapshot_id": snapshot_val, "items": items, "shared_pages": shared}
+    if pages_only:
+        payload["pages_only"] = True
     return Result(
-        {"snapshot_id": snapshot_val, "items": items, "shared_pages": shared},
+        payload,
         text_view={"hypotheses": views, "shared_pages": shared}
         if req.get("reply") and not req.get("json") else None,
     )

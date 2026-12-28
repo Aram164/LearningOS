@@ -145,6 +145,7 @@ def merged(
     material: str | None = None,
     mode: RetrievalMode | None = None,
     shared_batch: SearchBatch | None = None,
+    pages_only: bool = False,
 ) -> tuple[list[dict[str, object]], int, dict[str, object], str]:
     """Search one question in up to two languages and rank all hits together.
 
@@ -168,7 +169,7 @@ def merged(
             source_id=source_id,
             material=mat if mat is not None else material,
             mode=mode,
-            batch=batch,
+            batch=batch, pages_only=pages_only,
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
@@ -293,6 +294,7 @@ def search_text_view(
     material: str | None = None,
     mode: RetrievalMode | None = None,
     shared_batch: SearchBatch | None = None,
+    pages_only: bool = False,
 ) -> tuple[dict[str, object], str]:
     """Run two-language search and return ``(text_view, full_digest)``."""
     rows, own_count, info, digest = merged(
@@ -306,8 +308,10 @@ def search_text_view(
         source_id=source_id,
         material=material,
         mode=mode,
-        shared_batch=shared_batch,
+        shared_batch=shared_batch, pages_only=pages_only,
     )
+    if pages_only:
+        digest = hashlib.sha256(f"material.search/pages-only/text/v1\n{digest}".encode()).hexdigest()
     digest16 = digest[:16]
     if expected_observations is not None and expected_observations not in (digest, digest16):
         raise ObservationsChanged(

@@ -136,7 +136,9 @@ def _load_material_synthesis(repo: Repo, unit_file: Path, unit_id: str) -> None:
         repo.unit_material_synthesis_origins[synthesis_id] = synthesis_file
 
 
-def _load_unit(repo: Repo, unit_file: Path, module_id: str, *, study_maps: bool) -> None:
+def _load_unit(
+    repo: Repo, unit_file: Path, module_id: str, *, study_maps: bool, syntheses: bool = True,
+) -> None:
     try:
         unit_data = _load_yaml(unit_file, repo.root)
     except LoaderError as exc:
@@ -151,7 +153,8 @@ def _load_unit(repo: Repo, unit_file: Path, module_id: str, *, study_maps: bool)
     if _register(repo, repo.units, uid, unit, unit_file, "unit"):
         if study_maps:
             _load_study_map(repo, unit_file, module_id, uid)
-        _load_material_synthesis(repo, unit_file, uid)
+        if syntheses:
+            _load_material_synthesis(repo, unit_file, uid)
 
 
 def _load_module_source_map(repo: Repo, module_file: Path, module_id: str) -> None:
@@ -190,12 +193,14 @@ def _load_module(repo: Repo, path: Path) -> str | None:
     return mid
 
 
-def load_modules(repo: Repo, root: Path, *, study_maps: bool = True) -> None:
+def load_modules(
+    repo: Repo, root: Path, *, study_maps: bool = True, syntheses: bool = True,
+) -> None:
     """Load modules, routes, units and dossiers. Study maps are a separate demand."""
     for module_file in sorted((root / "curriculum" / "modules").glob("*/module.yaml")):
         if (module_id := _load_module(repo, module_file)) is not None:
             for unit_file in sorted((module_file.parent / "units").glob("*/unit.yaml")):
-                _load_unit(repo, unit_file, module_id, study_maps=study_maps)
+                _load_unit(repo, unit_file, module_id, study_maps=study_maps, syntheses=syntheses)
 
 
 def load_dossier_owners(repo: Repo, module_ids: tuple[str, ...], unit_ids: tuple[str, ...]) -> bool:

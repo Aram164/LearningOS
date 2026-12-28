@@ -465,12 +465,33 @@
         "transport_only": false,
         "envelope_owned": false
       }
+    },
+    "pages_only": {
+      "type": "boolean",
+      "description": "Locate pages without searching knowledge or private reading memory.",
+      "x-los-cli": {
+        "flags": [
+          "--pages-only"
+        ],
+        "position": null,
+        "action": "store_true",
+        "nargs": 0,
+        "const": true,
+        "default": false,
+        "type": null,
+        "choices": null,
+        "metavar": null,
+        "required": false,
+        "stdin": false,
+        "transport_only": false,
+        "envelope_owned": false
+      }
     }
   },
   "x-los-cli-command": {
     "name": "material-search",
     "help": "search local learning materials and return bounded candidate references",
-    "description": "search local learning materials and return bounded candidate references. Check continuation_required before treating a bounded window as complete. Use --explore memory in study sessions, --navigation for page guides, --associate or --alternatives for optional leads.",
+    "description": "search local learning materials and return bounded candidate references. Check continuation_required before treating a bounded window as complete. Use --explore memory in study sessions, --navigation for page guides, --associate or --alternatives for optional leads. Use --pages-only to locate a passage without searching knowledge or reading memory.",
     "epilog": null,
     "mutually_exclusive": [],
     "defaults": {},
@@ -481,10 +502,8 @@
     "category": "Sources and evidence",
     "example": [
       "material-search",
-      "variance",
-      "--hypotheses",
-      "[\"tail bound\",\"dispersion\"]",
-      "--compact"
+      "uniform convergence",
+      "--pages-only"
     ]
   }
 }

@@ -67,13 +67,14 @@ INPUT_SCHEMA: dict[str, object] = {
         "include": {"type": "string", "maxLength": 64},
         "offset": {"type": "integer", "minimum": 0, "maximum": 500000},
         "expected_observations": {"type": "string", "maxLength": 64},
+        "pages_only": {"type": "boolean", "description": "Locate passages without searching knowledge or reading memory."},
     },
     "required": ["operation"],
     "additionalProperties": False,
 }
 _ALLOWED_ARG_KEYS = frozenset({
     "operation", "argument", "also", "mode", "pages", "layout", "picture", "include", "offset",
-    "expected_observations",
+    "expected_observations", "pages_only",
 })
 _ALLOWED_INCLUDES = frozenset({"passages", "observations", "claims", "concepts"})
 _MAX_MESSAGE = 16_384
@@ -350,6 +351,11 @@ class ReadEndpoint:
         include = arguments.get("include")
         offset = arguments.get("offset", 0)
         expected_observations = arguments.get("expected_observations")
+        pages_only = arguments.get("pages_only", False)
+        if not isinstance(pages_only, bool):
+            raise ReadRefusal("pages_only must be a boolean.")
+        if pages_only and operation != "material-search":
+            raise ReadRefusal(f"{operation} does not accept pages_only.")
 
         if operation not in OPERATIONS or mode not in ("lexical", "hybrid"):
             raise ReadRefusal("Unknown read operation or retrieval mode.")
@@ -558,6 +564,8 @@ class ReadEndpoint:
                 "continuation requires expected_observations from the previous response."
             )
         cmd = ["material-search", "--text", "--compact", "--limit", "5", *query_args]
+        if pages_only:
+            cmd.append("--pages-only")
         if offset:
             cmd.extend(("--offset", str(offset)))
         if expected_observations is not None:

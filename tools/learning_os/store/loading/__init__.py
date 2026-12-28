@@ -82,6 +82,17 @@ def count_repo_loads() -> Iterator[list[int]]:
         _REPO_LOADS.reset(token)
 
 
+def load_retrieval_pages(root: Path) -> Repo:
+    """Supply complete source, concept and route inputs to the page channel."""
+    repo = Repo(root=root)
+    load_concepts(repo, root)
+    load_sources(repo, root)
+    load_modules(repo, root, study_maps=False, syntheses=False)
+    if repo.parse_failures or repo.duplicate_ids:
+        return load_repo(root)
+    return repo
+
+
 def load_retrieval_records(
     root: Path, *, owner_inventory: tuple[tuple[str, ...], tuple[str, ...]] | None = None,
 ) -> Repo:

@@ -1566,6 +1566,19 @@ documents:
     amends:
       - system/adr/ADR-016-focused-atlas-navigation-2026-09-04.md
 
+  - path: system/adr/ADR-033-explicit-page-lookup-2026-12-29.md
+    audience: both
+    applies_to: []
+    class: decision
+    status: current
+    authority: binding
+    owner: architecture
+    summary: >-
+      The existing material search operation offers explicit page lookup with
+      shared page selection, bounded continuation and no knowledge ranking
+      or private card reads. Integrated discovery remains the default.
+    amends: []
+
   - path: system/adr/external-review-2026-07-16.md
     audience: developer
     applies_to: []

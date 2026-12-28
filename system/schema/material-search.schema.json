@@ -1363,6 +1363,9 @@
           }
         }
       }
+    },
+    "pages_only": {
+      "const": true
     }
   },
   "allOf": [
@@ -1383,6 +1386,55 @@
     },
     {
       "$ref": "#/$defs/semanticAnswer"
+    },
+    {
+      "if": {
+        "required": [
+          "pages_only"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "study"
+              ]
+            },
+            {
+              "required": [
+                "leads"
+              ]
+            },
+            {
+              "required": [
+                "lead_mode"
+              ]
+            },
+            {
+              "required": [
+                "associative"
+              ]
+            },
+            {
+              "required": [
+                "complementary_leads"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "hits": {
+            "items": {
+              "not": {
+                "required": [
+                  "cards"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "$defs": {

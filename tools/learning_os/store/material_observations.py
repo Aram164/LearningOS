@@ -93,13 +93,16 @@ class LiveMaterialObservations:
     def is_file(self, path: Path) -> bool:
         return path.is_file()
 
-    def observe_retrieval_input(self, path: Path) -> None:
+    def observe_retrieval_input(self, path: Path, *, discovery: bool = True) -> None:
         relative = path.relative_to(self._root).as_posix()
-        if relative in {"knowledge", "curriculum"} or relative.startswith((
-            "knowledge/concepts", "knowledge/notes", "knowledge/summaries",
-            "knowledge/concept-relations", "curriculum/modules", "sources",
+        page_domain = relative in {"knowledge", "curriculum"} or relative.startswith((
+            "knowledge/concepts", "curriculum/modules", "sources",
+        ))
+        knowledge_domain = discovery and relative.startswith((
+            "knowledge/notes", "knowledge/summaries", "knowledge/concept-relations",
             "system/schema", "system/contracts",
-        )):
+        ))
+        if page_domain or knowledge_domain:
             if path not in self._authored:
                 proof = self._instance(path)
                 self._authored[path] = proof

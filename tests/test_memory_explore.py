@@ -897,3 +897,121 @@ def test_scoped_search_observes_one_snapshot_through_concurrent_change(tmp_path,
     during = material_search(_ctx(root), args).payload
     assert reads == [1]
     assert before == during
+
+
+@pytest.mark.parametrize("view", [{"json": True}, {"json": True, "compact": True}, {"reply": "text"}])
+def test_pages_only_matches_pages_and_bypasses_knowledge_and_private_reads(tmp_path, monkeypatch, view):
+    from dataclasses import replace
+
+    from retrieval_reference import SemanticStep
+    from retrieval_reference import batch as oracle_batch
+    from test_retrieval_reference import LEXICAL, POSTINGS, PUBLIC, READY
+
+    from learning_os.app.handlers import materials
+    from learning_os.store import loading
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=2)
+    args = {"query": "Chebyshev", "session": SESSION, "mode": "lexical", **view}
+    discovery = material_search(_ctx(root), args)
+    assert material_search(_ctx(root), dict(args, pages_only=False)) == discovery
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A page-only request performed discovery or private-memory work")
+
+    for name in ("_search_cards", "_study_hit_cards", "_optional_leads"):
+        monkeypatch.setattr(materials, name, unexpected)
+    for name in ("rank_records", "build_unified_records", "CorpusDF", "RankingBatch"):
+        monkeypatch.setattr(t1_ranking, name, unexpected)
+    monkeypatch.setattr(loading, "load_retrieval_records", unexpected)
+    monkeypatch.setattr(ReadingStore, "all_cards", unexpected)
+
+    lookup_args = dict(args, pages_only=True)
+    lookup = material_search(_ctx(root), lookup_args)
+    assert lookup.payload["pages_only"] is True
+    is_text = "reply" in view
+    marker = lookup.text_view if is_text else lookup.payload
+    prior = discovery.text_view if is_text else discovery.payload
+    page_field = "rows" if is_text else "hits"
+    assert marker[page_field]
+    assert marker[page_field] == [{k: v for k, v in hit.items() if k != "cards"}
+                                  for hit in prior[page_field]]
+    guard_field = "digest16" if is_text else "observations_sha256"
+    assert marker[guard_field] != prior[guard_field]
+    assert not set(marker) & {"leads", "study", "associative", "complementary_leads", "lead_mode"}
+    if is_text:
+        assert "Pages only. Knowledge and reading memory were not searched." in material_search_text(marker)
+    elif view.get("compact"):
+        jsonschema.validate(lookup.payload, json.loads(
+            (REPO_ROOT / "system/schema/material-search-compact.schema.json").read_text(),
+        ))
+
+    queries = ["Chebyshev", "variance", "Chebyshev"]
+    items = material_search(_ctx(root), dict(lookup_args, hypotheses=queries[1:])).payload
+    assert items["pages_only"] is True
+    assert [item["result"] for item in items["items"]] == [
+        material_search(_ctx(root), dict(lookup_args, query=query)).payload for query in queries
+    ]
+    error, expected, _ = oracle_batch(
+        READY, PUBLIC, (replace(LEXICAL, intent="lookup"),) * len(queries),
+        semantic_steps=(SemanticStep(None, None),) * len(queries), postings=POSTINGS,
+    )
+    assert error is None
+    assert [item["result"]["pages_only"] for item in items["items"]] == [row.pages_only for row in expected]
+    if not is_text:
+        jsonschema.validate(items, json.loads((REPO_ROOT / "system/schema/material-search-batch.schema.json").read_text()))
+    with pytest.raises(WriteRefused) as exc:
+        material_search(_ctx(root), dict(lookup_args, expected_observations=prior[guard_field]))
+    assert exc.value.gateway_code == "STALE_SNAPSHOT"
+    assert material_search(_ctx(root), dict(lookup_args, expected_observations=marker[guard_field])) == lookup
+    with pytest.raises(WriteRefused) as exc:
+        material_search(_ctx(root), dict(args, offset=1, expected_observations=marker[guard_field]))
+    assert exc.value.gateway_code == "STALE_SNAPSHOT"
+
+
+@pytest.mark.parametrize("extra", [{"associate": True}, {"alternatives": True},
+                                 {"navigation": "links"}, {"explore": "memory"}])
+def test_pages_only_rejects_incompatible_form_before_loading(tmp_path, monkeypatch, extra):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A bad lookup form loaded repository state")
+
+    monkeypatch.setattr(OpContext, "repo", unexpected)
+    with pytest.raises(WriteRefused) as exc:
+        material_search(_ctx(tmp_path), {"query": "Chebyshev", "pages_only": True, **extra})
+    assert exc.value.site == "material.search.bad-form"
+
+
+def test_pages_only_unavailable_is_marked(tmp_path, monkeypatch):
+    from learning_os.app.handlers import materials
+
+    root, _, _ = _seed_memory_repo(tmp_path, num_cards=1)
+    for path in (root / "generated/material-search").glob("index-*.sqlite3"):
+        path.unlink()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("An unavailable page-only request accessed private cards")
+
+    monkeypatch.setattr(materials, "_search_cards", unexpected)
+    result = material_search(_ctx(root), {"query": "Chebyshev", "pages_only": True, "compact": True,
+                                         "json": True, "session": SESSION})
+    assert result.payload["status"] == "unavailable"
+    assert result.payload["pages_only"] is True
+    assert "study" not in result.payload
+
+
+def test_cold_scoped_lookup_loads_no_note_or_dossier_population(tmp_path, monkeypatch):
+    from learning_os.store import loading
+    from learning_os.store.loading import curriculum
+
+    root, _, relative, _ = _build_indexed_world(tmp_path)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A cold lookup loaded an unrelated repository domain")
+
+    for name in ("load_notes", "load_programs", "load_repo"):
+        monkeypatch.setattr(loading, name, unexpected)
+    for name in ("_load_material_synthesis", "_load_study_map"):
+        monkeypatch.setattr(curriculum, name, unexpected)
+    payload = material_search(_ctx(root), {
+        "query": "Chebyshev", "pages_only": True, "json": True, "material": relative,
+    }).payload
+    assert payload["pages_only"] is True and payload["hits"]
