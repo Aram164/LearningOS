@@ -948,7 +948,7 @@ def test_hypotheses_never_switch_semantic_generation(indexed_world, monkeypatch,
     assert len(observations) == 2
 
 
-# --------------------------------------------------- pinned verification proof cache
+# --------------------------------------------------- process-local model verification
 
 
 def _verification_fixture(tmp_path: Path, monkeypatch):
@@ -958,151 +958,72 @@ def _verification_fixture(tmp_path: Path, monkeypatch):
     tokenizer_bytes = b"pinned-tokenizer-bytes"
     (directory / model.MODEL_NAME).write_bytes(model_bytes)
     (directory / model.TOKENIZER_NAME).write_bytes(tokenizer_bytes)
-    cache_dir = tmp_path / "verification-cache"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cache_dir = tmp_path / ".local/state/learningos/model-verification"
     monkeypatch.setattr(model, "MODEL_SIZE", len(model_bytes))
     monkeypatch.setattr(model, "MODEL_SHA256", hashlib.sha256(model_bytes).hexdigest())
     monkeypatch.setattr(model, "TOKENIZER_SIZE", len(tokenizer_bytes))
     monkeypatch.setattr(model, "TOKENIZER_SHA256", hashlib.sha256(tokenizer_bytes).hexdigest())
-    monkeypatch.setattr(model, "_verification_cache_dir", lambda: cache_dir)
     monkeypatch.delenv("LOS_NO_CACHE", raising=False)
     model._pinned_digest.cache_clear()
     calls: list[Path] = []
     original_digest = model._digest
 
-    def counted(path: Path) -> str:
+    def counted(path: Path, key) -> str:
         calls.append(path)
-        return original_digest(path)
+        return original_digest(path, key)
 
     monkeypatch.setattr(model, "_digest", counted)
     return directory, cache_dir, calls, model_bytes, tokenizer_bytes
 
 
-def test_model_verification_proof_cache_reuses_only_exact_verified_artifact(tmp_path, monkeypatch):
-    directory, cache_dir, calls, model_bytes, tokenizer_bytes = _verification_fixture(tmp_path, monkeypatch)
+def test_model_verification_is_process_local_and_bypass_skips_lru(tmp_path, monkeypatch):
+    directory, cache_dir, calls, _, _ = _verification_fixture(tmp_path, monkeypatch)
+    model.verify_model_dir(directory)
     model.verify_model_dir(directory)
     assert len(calls) == 2
-    cache_file = cache_dir / model._VERIFICATION_CACHE_FILENAME
-    assert cache_file.is_file() and not cache_file.is_symlink()
-    assert cache_dir.stat().st_mode & 0o077 == 0
-    assert cache_file.stat().st_mode & 0o077 == 0
-    payload = json.loads(cache_file.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == model._VERIFICATION_CACHE_SCHEMA_VERSION
-    assert payload["entries"]
-    for entry in payload["entries"].values():
-        assert set(entry) == {"path", "expected", "stat"}
-    # A fresh process (process-local lru cache cleared) reuses the exact proof.
+    model.verify_model_dir(directory, full=True)
+    assert len(calls) == 4
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    model.verify_model_dir(directory)
+    model.verify_model_dir(directory)
+    assert len(calls) == 8
+    monkeypatch.delenv("LOS_NO_CACHE")
     model._pinned_digest.cache_clear()
     model.verify_model_dir(directory)
-    assert len(calls) == 2
-    # Any artifact rewrite changes the stat identity and forces a full hash.
-    (directory / model.MODEL_NAME).write_bytes(b"X" * len(model_bytes))
-    model._pinned_digest.cache_clear()
+    assert len(calls) == 10
+    assert not cache_dir.exists()
+
+
+@pytest.mark.parametrize("name", [model.MODEL_NAME, model.TOKENIZER_NAME])
+def test_model_verification_rejects_rewrite_and_ignores_old_proof(tmp_path, monkeypatch, name):
+    directory, cache_dir, calls, _, _ = _verification_fixture(tmp_path, monkeypatch)
+    cache_dir.mkdir(mode=0o700, parents=True)
+    proof = cache_dir / "verified-artifacts-v1.json"
+    record = {"path": "bad\ud800", "expected": SHA_A, "stat": [1] * 5}
+    payload = json.dumps({"schema_version": 1, "entries": {SHA_A: record}})
+    proof.write_text(payload, encoding="utf-8")
+    proof.chmod(0o600)
+    model.verify_model_dir(directory)
+    artifact = directory / name
+    before = artifact.stat()
+    artifact.write_bytes(b"X" * before.st_size)
+    os.utime(artifact, ns=(before.st_atime_ns, before.st_mtime_ns))
     with pytest.raises(model.ModelUnavailable, match="SHA-256 does not match"):
         model.verify_model_dir(directory)
-    assert len(calls) >= 3
-    (directory / model.MODEL_NAME).write_bytes(model_bytes)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 1  # rewritten bytes have a new stat; hash once again
-    model._pinned_digest.cache_clear()
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 1
+    assert len(calls) == 3
+    assert proof.read_text(encoding="utf-8") == payload
 
 
-def test_model_verification_proof_cache_full_no_cache_and_invalid_cache_fail_closed(
-    tmp_path, monkeypatch,
-):
-    directory, cache_dir, calls, _model_bytes, _tokenizer_bytes = _verification_fixture(tmp_path, monkeypatch)
-    monkeypatch.setenv("LOS_NO_CACHE", "1")
-    model.verify_model_dir(directory)
-    model._pinned_digest.cache_clear()
-    model.verify_model_dir(directory)
-    assert len(calls) == 4  # bypassed both times, and nothing was written
-    assert not cache_dir.exists()
-    monkeypatch.delenv("LOS_NO_CACHE")
-    model._pinned_digest.cache_clear()
+def test_model_verification_rejects_change_during_digest(tmp_path, monkeypatch):
+    directory, _, _, model_bytes, _ = _verification_fixture(tmp_path, monkeypatch)
+    original = model._digest
 
-    model.verify_model_dir(directory)
-    assert len(calls) == 6
-    model._pinned_digest.cache_clear()
-    model.verify_model_dir(directory, full=True)
-    assert len(calls) == 8  # full=True always hashes
+    def change_after_read(path, key):
+        result = original(path, key)
+        path.write_bytes(b"X" * len(model_bytes))
+        return result
 
-    cache_file = cache_dir / model._VERIFICATION_CACHE_FILENAME
-    # Corrupt cache content is ignored and repaired only after a fresh hash.
-    cache_file.write_text("{broken", encoding="utf-8")
-    os.chmod(cache_file, 0o600)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    # Group-readable cache file is rejected; verification still hashes.
-    os.chmod(cache_file, 0o644)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    # A symlinked cache path is refused and never followed.
-    target = tmp_path / "outside.json"
-    target.write_text("{}", encoding="utf-8")
-    cache_file.unlink(missing_ok=True)
-    cache_file.symlink_to(target)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    assert target.read_text(encoding="utf-8") == "{}"
-
-
-def test_model_verification_proof_cache_rejects_tamper_and_unsafe_cache_dirs(
-    tmp_path, monkeypatch,
-):
-    directory, cache_dir, calls, _model_bytes, _tokenizer_bytes = _verification_fixture(tmp_path, monkeypatch)
-    model.verify_model_dir(directory)
-    assert len(calls) == 2
-    cache_file = cache_dir / model._VERIFICATION_CACHE_FILENAME
-    cached_bytes = cache_file.read_bytes()
-
-    # LOS_NO_CACHE bypasses reads of an already valid cache and does not write.
-    monkeypatch.setenv("LOS_NO_CACHE", "1")
-    model._pinned_digest.cache_clear()
-    model.verify_model_dir(directory)
-    assert len(calls) == 4
-    assert cache_file.read_bytes() == cached_bytes
-    monkeypatch.delenv("LOS_NO_CACHE")
-
-    # Editing a stored record without its derived key rejects the cache.
-    payload = json.loads(cache_file.read_text(encoding="utf-8"))
-    first_key = next(iter(payload["entries"]))
-    payload["entries"][first_key]["expected"] = "0" * 64
-    cache_file.write_text(json.dumps(payload), encoding="utf-8")
-    os.chmod(cache_file, 0o600)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    model._pinned_digest.cache_clear()
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2  # the repaired cache is reused
-
-    # A group-readable cache directory is refused and left unrepaired.
-    os.chmod(cache_dir, 0o755)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    assert cache_dir.stat().st_mode & 0o077
-    os.chmod(cache_dir, 0o700)
-
-    # A symlinked cache directory is refused and never followed.
-    cache_file.unlink(missing_ok=True)
-    cache_dir.rmdir()
-    outside = tmp_path / "outside-cache"
-    outside.mkdir(mode=0o700)
-    cache_dir.symlink_to(outside)
-    model._pinned_digest.cache_clear()
-    before = len(calls)
-    model.verify_model_dir(directory)
-    assert len(calls) == before + 2
-    assert not (outside / model._VERIFICATION_CACHE_FILENAME).exists()
+    monkeypatch.setattr(model, "_digest", change_after_read)
+    with pytest.raises(model.ModelUnavailable, match="changed"):
+        model.verify_model_dir(directory)
