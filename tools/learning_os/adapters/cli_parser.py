@@ -7,8 +7,11 @@ import copy
 import functools
 import importlib
 import json
+import os
 import shlex
 import sys
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 from learning_os.adapters.cli_types import CONVERTERS
@@ -287,17 +290,84 @@ def _add_property(target, dest: str, schema: dict) -> None:
     target.add_argument(*(flags or [dest]), **kwargs)
 
 
+_STAT_SCHEMAS_LOCK = threading.Lock()
+_STAT_SCHEMAS_CACHE: OrderedDict[
+    tuple[str, tuple[tuple[object, ...], ...]],
+    dict[str, tuple[str, dict]],
+] = OrderedDict()
+_STAT_SCHEMAS_MAXSIZE = 8
+
+
+def _requests_dir_stat_signature(
+    requests_dir: Path,
+) -> tuple[str, tuple[tuple[object, ...], ...]] | None:
+    """Return a complete stat key for ``*.schema.json`` in ``requests_dir``, or None on OSError."""
+    try:
+        resolved_dir = os.path.realpath(requests_dir)
+        rows: list[tuple[object, ...]] = []
+        with os.scandir(resolved_dir) as scan:
+            entries = sorted(
+                (e for e in scan if e.name.endswith(".schema.json")),
+                key=lambda e: e.name,
+            )
+            for entry in entries:
+                lst = entry.stat(follow_symlinks=False)
+                if entry.is_symlink():
+                    target = os.readlink(entry.path)
+                    tst = os.stat(entry.path)
+                    rows.append((
+                        entry.name,
+                        "symlink",
+                        lst.st_dev,
+                        lst.st_ino,
+                        lst.st_mtime_ns,
+                        lst.st_ctime_ns,
+                        target,
+                        tst.st_dev,
+                        tst.st_ino,
+                        tst.st_size,
+                        tst.st_mtime_ns,
+                        tst.st_ctime_ns,
+                    ))
+                else:
+                    rows.append((
+                        entry.name,
+                        "file",
+                        lst.st_dev,
+                        lst.st_ino,
+                        lst.st_size,
+                        lst.st_mtime_ns,
+                        lst.st_ctime_ns,
+                    ))
+    except OSError:
+        return None
+    return (resolved_dir, tuple(rows))
+
+
 def _load_request_schemas(requests_dir: Path) -> dict[str, tuple[str, dict]]:
-    # Read current bytes even on cache hits: contracts can change while a
-    # long-lived caller builds parsers, and audit windows must see the reads.
+    no_cache = os.environ.get("LOS_NO_CACHE") == "1"
+    stat_key = None if no_cache else _requests_dir_stat_signature(requests_dir)
+    if stat_key is not None:
+        with _STAT_SCHEMAS_LOCK:
+            cached = _STAT_SCHEMAS_CACHE.get(stat_key)
+            if cached is not None:
+                _STAT_SCHEMAS_CACHE.move_to_end(stat_key)
+                return cached
     sources = tuple((path.name, path.read_text(encoding="utf-8"))
                     for path in sorted(requests_dir.glob("*.schema.json")))
-    return _parsed_request_schemas(sources)
+    parsed = _parse_request_schemas_uncached(sources) if no_cache else _parsed_request_schemas(sources)
+    if stat_key is not None:
+        with _STAT_SCHEMAS_LOCK:
+            _STAT_SCHEMAS_CACHE[stat_key] = parsed
+            _STAT_SCHEMAS_CACHE.move_to_end(stat_key)
+            while len(_STAT_SCHEMAS_CACHE) > _STAT_SCHEMAS_MAXSIZE:
+                _STAT_SCHEMAS_CACHE.popitem(last=False)
+    return parsed
 
 
-@functools.lru_cache(maxsize=4)
-def _parsed_request_schemas(sources: tuple[tuple[str, str], ...]
-                            ) -> dict[str, tuple[str, dict]]:
+def _parse_request_schemas_uncached(
+    sources: tuple[tuple[str, str], ...],
+) -> dict[str, tuple[str, dict]]:
     by_name: dict[str, tuple[str, dict]] = {}
     for filename, raw in sources:
         data = json.loads(raw)
@@ -314,9 +384,17 @@ def _parsed_request_schemas(sources: tuple[tuple[str, str], ...]
     return by_name
 
 
+@functools.lru_cache(maxsize=4)
+def _parsed_request_schemas(sources: tuple[tuple[str, str], ...]
+                            ) -> dict[str, tuple[str, dict]]:
+    return _parse_request_schemas_uncached(sources)
+
+
 def clear_parser_caches() -> None:
-    """Clear cached parsed request schemas."""
+    """Clear cached parsed request schemas and stat-keyed schema snapshots."""
     _parsed_request_schemas.cache_clear()
+    with _STAT_SCHEMAS_LOCK:
+        _STAT_SCHEMAS_CACHE.clear()
 
 
 _register_cache_clear("cli_parser", clear_parser_caches)

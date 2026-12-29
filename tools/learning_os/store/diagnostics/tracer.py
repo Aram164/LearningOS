@@ -56,6 +56,13 @@ def operation() -> TraceContext:
     return _current
 
 
+def reset_operation() -> None:
+    """Clear the cached process-level trace operation identity between worker requests."""
+    global _current, _current_source
+    _current = None
+    _current_source = None
+
+
 def new_attempt_span_id() -> str:
     return secrets.token_hex(8)
 

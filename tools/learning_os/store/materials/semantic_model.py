@@ -56,6 +56,11 @@ def _pinned_digest(path: Path, stat_key: tuple[int, int, int, int, int]) -> str:
     return _digest(path, stat_key)
 
 
+def clear_pinned_digest_cache() -> None:
+    """Clear the stat-keyed verified model/tokenizer SHA-256 cache."""
+    _pinned_digest.cache_clear()
+
+
 def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[int, int, int, int, int]:
     try:
         st = path.stat()

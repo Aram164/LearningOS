@@ -21,8 +21,13 @@ the registry is importable.
 
 from __future__ import annotations
 
+import copy
 import json
-from collections.abc import Mapping
+import os
+import stat
+import threading
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -40,6 +45,9 @@ from learning_os.store.contracts.task_scope import (
     entry_read_expansions,
     entry_read_verbs,
     load_task_scope,
+)
+from learning_os.store.derived.cache_registry import (
+    register_cache_clear as _register_cache_clear,
 )
 
 REQUESTS_RELATIVE = "system/schema/requests"
@@ -226,8 +234,145 @@ def _catalog_capabilities(
     )
 
 
+_FIXED_CONTRACT_FILES: tuple[str, ...] = (
+    "system/contracts/capabilities.yaml",
+    "system/contracts/cli-operations.yaml",
+    "system/contracts/task-scope.yaml",
+    "system/contracts/normative-corpus.yaml",
+    "system/contracts/normative-corpus.schema.json",
+)
+_PROCEDURES_RELATIVE = "system/procedures"
+
+
+@dataclass(frozen=True)
+class _CachedVerbCatalogue:
+    catalogue: VerbCatalogue
+    extra_rel_files: tuple[str, ...]
+    fingerprint: tuple[object, ...]
+
+
+_VERB_CATALOGUE_LOCK = threading.Lock()
+_VERB_CATALOGUE_CACHE: OrderedDict[str, _CachedVerbCatalogue] = OrderedDict()
+_VERB_CATALOGUE_MAXSIZE = 8
+
+
+def clear_verb_catalogue_cache() -> None:
+    """Clear the stat-keyed in-memory verb catalogue cache."""
+    with _VERB_CATALOGUE_LOCK:
+        _VERB_CATALOGUE_CACHE.clear()
+
+
+_register_cache_clear("verb_catalogue", clear_verb_catalogue_cache)
+
+
+def _stat_file_token(path: Path) -> tuple[object, ...]:
+    try:
+        lst = os.lstat(path)
+    except FileNotFoundError:
+        return ("absent",)
+    except OSError:
+        return ("error",)
+    if stat.S_ISLNK(lst.st_mode):
+        try:
+            target = os.readlink(path)
+            tst = os.stat(path)
+        except OSError:
+            return ("symlink-broken", lst.st_dev, lst.st_ino, lst.st_mtime_ns, lst.st_ctime_ns)
+        return (
+            "symlink",
+            lst.st_dev,
+            lst.st_ino,
+            lst.st_mtime_ns,
+            lst.st_ctime_ns,
+            target,
+            tst.st_dev,
+            tst.st_ino,
+            tst.st_size,
+            tst.st_mtime_ns,
+            tst.st_ctime_ns,
+        )
+    if not stat.S_ISREG(lst.st_mode):
+        return ("nonreg", lst.st_mode, lst.st_dev, lst.st_ino)
+    return ("file", lst.st_dev, lst.st_ino, lst.st_size, lst.st_mtime_ns, lst.st_ctime_ns)
+
+
+def _stat_dir_token(directory: Path, suffix: str) -> tuple[object, ...]:
+    try:
+        dst = os.lstat(directory)
+    except FileNotFoundError:
+        return ("absent",)
+    except OSError:
+        return ("error",)
+    if stat.S_ISLNK(dst.st_mode):
+        try:
+            target = os.readlink(directory)
+            tst = os.stat(directory)
+        except OSError:
+            return ("symlink-broken", dst.st_dev, dst.st_ino)
+        if not stat.S_ISDIR(tst.st_mode):
+            return ("symlink-nondir", target)
+        header: tuple[object, ...] = ("symlink-dir", target, tst.st_dev, tst.st_ino)
+    elif not stat.S_ISDIR(dst.st_mode):
+        return ("nondir", dst.st_mode)
+    else:
+        header = ("dir", dst.st_dev, dst.st_ino)
+    entries: list[tuple[object, ...]] = []
+    try:
+        with os.scandir(directory) as scan:
+            matched = sorted(
+                (e for e in scan if e.name.endswith(suffix)),
+                key=lambda e: e.name,
+            )
+            for entry in matched:
+                entries.append((entry.name, _stat_file_token(Path(entry.path))))
+    except OSError:
+        return ("scan-error",)
+    return (header, tuple(entries))
+
+
+def _verb_catalogue_fingerprint(
+    resolved_root: Path,
+    extra_rel_files: Sequence[str],
+) -> tuple[object, ...]:
+    fixed = tuple(
+        (rel, _stat_file_token(resolved_root / rel))
+        for rel in _FIXED_CONTRACT_FILES
+    )
+    requests_tok = _stat_dir_token(resolved_root / REQUESTS_RELATIVE, ".schema.json")
+    procedures_tok = _stat_dir_token(resolved_root / _PROCEDURES_RELATIVE, ".md")
+    extras = tuple(
+        (rel, _stat_file_token(resolved_root / rel))
+        for rel in extra_rel_files
+    )
+    return (fixed, requests_tok, procedures_tok, extras)
+
+
+def _clone_catalogue(cat: VerbCatalogue) -> VerbCatalogue:
+    return VerbCatalogue(
+        verbs=cat.verbs,
+        tasks=cat.tasks,
+        warnings=cat.warnings,
+        expansions=cat.expansions,
+        invocations=copy.deepcopy(cat.invocations),
+    )
+
+
 def build_verb_catalogue(root: Path) -> VerbCatalogue:
     root = Path(root)
+    no_cache = os.environ.get("LOS_NO_CACHE") == "1"
+    resolved_root = root.resolve()
+    root_key = str(resolved_root)
+    if not no_cache:
+        with _VERB_CATALOGUE_LOCK:
+            cached = _VERB_CATALOGUE_CACHE.get(root_key)
+        if cached is not None:
+            current_fp = _verb_catalogue_fingerprint(resolved_root, cached.extra_rel_files)
+            if current_fp == cached.fingerprint:
+                with _VERB_CATALOGUE_LOCK:
+                    if _VERB_CATALOGUE_CACHE.get(root_key) is cached:
+                        _VERB_CATALOGUE_CACHE.move_to_end(root_key)
+                return _clone_catalogue(cached.catalogue)
+
     problems: list[str] = []
     try:
         catalogue = load_capability_catalog(root)
@@ -375,5 +520,29 @@ def build_verb_catalogue(root: Path) -> VerbCatalogue:
 
     if problems:
         raise VerbCatalogueError(problems)
-    return VerbCatalogue(verbs=tuple(rows), tasks=task_rows, invocations=invocations,
+    built = VerbCatalogue(verbs=tuple(rows), tasks=task_rows, invocations=invocations,
                           warnings=tuple(warnings), expansions=tuple(expansions))
+    if not no_cache:
+        extra_files: set[str] = set()
+        for qrow in queries.values():
+            schema_rel = qrow.get("schema")
+            if isinstance(schema_rel, str) and schema_rel.strip():
+                extra_files.add(schema_rel.strip())
+        for task in tasks.values():
+            for scope_entry in task.scope:
+                rel_doc = scope_entry.partition("#")[0]
+                if rel_doc:
+                    extra_files.add(rel_doc)
+        extra_tuple = tuple(sorted(extra_files))
+        fp = _verb_catalogue_fingerprint(resolved_root, extra_tuple)
+        entry = _CachedVerbCatalogue(
+            catalogue=_clone_catalogue(built),
+            extra_rel_files=extra_tuple,
+            fingerprint=fp,
+        )
+        with _VERB_CATALOGUE_LOCK:
+            _VERB_CATALOGUE_CACHE[root_key] = entry
+            _VERB_CATALOGUE_CACHE.move_to_end(root_key)
+            while len(_VERB_CATALOGUE_CACHE) > _VERB_CATALOGUE_MAXSIZE:
+                _VERB_CATALOGUE_CACHE.popitem(last=False)
+    return built

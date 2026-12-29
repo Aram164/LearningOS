@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     expected_pkg = _verify_learning_os_origin_pre_import()
     gate_sock = os.environ.get("LOS_GATE_SOCK")
     if gate_sock:
-        from learning_os.adapters.study_broker import dispatch_los_via_socket
+        from learning_os.adapters.broker_client import dispatch_los_via_socket
 
         _audit_loaded_learning_os_modules(expected_pkg)
         args_list = list(sys.argv[1:] if argv is None else argv)

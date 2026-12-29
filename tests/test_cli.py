@@ -701,3 +701,51 @@ def test_parser_cache_observes_schema_edits_and_isolates_defaults(tmp_path, monk
     path.write_text('{broken JSON')
     with pytest.raises(json.JSONDecodeError):
         cli_parser.build_parser()
+
+
+def test_phase3_parser_stat_cache_avoids_rereads_and_invalidates(tmp_path, monkeypatch):
+    """Phase 3: _load_request_schemas skips 114 read_text() calls on stat-cache hits."""
+    import shutil
+    from pathlib import Path
+
+    from learning_os.adapters import cli_parser
+
+    schemas = tmp_path / "system/schema/requests"
+    shutil.copytree(cli_parser._repository_root() / "system/schema/requests", schemas)
+    monkeypatch.setattr(cli_parser, "_repository_root", lambda: tmp_path)
+    cli_parser.clear_parser_caches()
+
+    reads = {"count": 0}
+    orig_read_text = Path.read_text
+
+    def counted_read_text(self, *args, **kwargs):
+        if self.parent == schemas and self.name.endswith(".schema.json"):
+            reads["count"] += 1
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted_read_text)
+    cli_parser.build_parser(selected="status")
+    assert reads["count"] > 50
+
+    reads["count"] = 0
+    cli_parser.build_parser(selected="capabilities")
+    assert reads["count"] == 0
+
+    # LOS_NO_CACHE=1 forces fresh reads.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    cli_parser.build_parser(selected="status")
+    assert reads["count"] > 50
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # Editing one schema invalidates stat cache immediately.
+    reads["count"] = 0
+    target = schemas / "inspect.schema.json"
+    doc = json.loads(orig_read_text(target, encoding="utf-8"))
+    doc["x-los-cli-command"]["description"] = "updated via phase3 test"
+    target.write_text(json.dumps(doc), encoding="utf-8")
+    p = cli_parser.build_parser(selected="inspect")
+    assert reads["count"] > 50
+    from learning_os.store.contracts.payloads import subparsers
+    assert subparsers(p)["inspect"].description == "updated via phase3 test"
+    cli_parser.clear_parser_caches()
+

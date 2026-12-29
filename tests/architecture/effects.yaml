@@ -296,6 +296,12 @@
   reason: "Writes the human-readable validation report cache under generated/reports/."
   witness: static-only
 
+"tools/learning_os/adapters/broker_client.py":
+  effect: operational
+  destinations: ["<EXPLICIT_REPORT_OUT>"]
+  reason: "Thin confined socket transport client; writes explicit --report-out files outside DATA_ROOTS via study_fence when returned by the host broker."
+  witness: external
+
 "tools/learning_os/adapters/study_broker.py":
   effect: operational
   destinations: ["$LOS_SCRATCH_DIR/**", "<TMPDIR>/**", "<EXPLICIT_REPORT_OUT>", "<DELEGATED_GATEWAY_LAUNCHER>"]

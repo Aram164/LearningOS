@@ -24,6 +24,12 @@ _override_cache: tuple[str | None, dict] | None = None
 _PINNED_NOW: contextvars.ContextVar[str | None] = contextvars.ContextVar("los_pinned_now", default=None)
 
 
+def reset_override_cache() -> None:
+    """Clear the cached LOS_OBSERVATIONS file payload between worker requests."""
+    global _override_cache
+    _override_cache = None
+
+
 @contextmanager
 def pin_now(iso_timestamp: str) -> Iterator[None]:
     """Pin ``now()`` and ``today()`` inside a read-only historical query."""

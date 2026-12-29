@@ -160,9 +160,8 @@ def _reset_module_globals(*, clear_caches: bool = False) -> None:
     from learning_os.store.diagnostics import tracer
 
     digests.clear()
-    tracer._current = None
-    tracer._current_source = None
-    observations._override_cache = None
+    tracer.reset_operation()
+    observations.reset_override_cache()
     if "learning_os.store.materials.semantic_runtime" in sys.modules:
         from learning_os.store.materials import semantic_runtime
 

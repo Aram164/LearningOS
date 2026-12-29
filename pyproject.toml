@@ -133,6 +133,8 @@ files = [
   "tools/learning_os/adapters/process_group.py",
   "tools/learning_os/store/strict_json.py",
   "tools/learning_os/adapters/seal_parser.py",
+  "tools/learning_os/adapters/broker_protocol.py",
+  "tools/learning_os/adapters/broker_client.py",
   "tools/learning_os/adapters/study_broker.py",
   "tools/learning_os/adapters/study_read_worker.py",
   "tools/learning_os/adapters/keeper_ingress.py",

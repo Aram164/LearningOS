@@ -214,7 +214,7 @@ def _runtime(
 def invalidate_runtime_caches() -> None:
     """Clear ONNX runtime session, pinned model digest cache, and embedder LRUs."""
     _runtime.cache_clear()
-    _semantic_model._pinned_digest.cache_clear()
+    _semantic_model.clear_pinned_digest_cache()
     clear_embedding_cache()
 
 

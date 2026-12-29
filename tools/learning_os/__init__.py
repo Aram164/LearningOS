@@ -4,9 +4,8 @@ Loader, validator and generator for the authored repository.
 See system/BUILD-SPEC.md Steps 3-5; rules in system/VALIDATION.md.
 """
 
+import os as _os
 import sys as _sys
-from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
-from importlib.metadata import version as _distribution_version
 from pathlib import Path as _Path
 
 if _sys.version_info < (3, 12):  # noqa: UP036 - the guard exists for older interpreters
@@ -40,6 +39,9 @@ def _declared_version() -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
         raise RuntimeError(f"{pyproject} has no non-empty project.version")
+    from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
+    from importlib.metadata import version as _distribution_version
+
     try:
         return _distribution_version("learningos-core")
     except _PackageNotFoundError as exc:
@@ -75,4 +77,5 @@ def _check_deps() -> None:
         raise SystemExit(2)
 
 
-_check_deps()
+if not _os.environ.get("LOS_GATE_SOCK"):
+    _check_deps()

@@ -3789,3 +3789,122 @@ def test_phase1_q5_semantic_index_full_cache_stats_include_inode_and_ctime(tmp_p
     assert rows[0][0] == sha
     st = idx.lstat()
     assert rows[0][1:] == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def test_phase3_thin_client_import_hygiene_over_real_socket(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    """Phase 3: confined los.py fast path never imports study_broker, argparse, yaml, or jsonschema."""
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    shutil.copytree(
+        ROOT / "tools",
+        mini_repo / "tools",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    link_hermetic_venv(mini_repo, ROOT / ".venv")
+    ReadingStore(mini_repo).touch(SESSION, start=True)
+    scratch = Path(os.path.realpath(tmp_path / "scratch"))
+    scratch.mkdir(parents=True, exist_ok=True)
+    sock_dir = Path(os.path.realpath(tmp_path / "sock"))
+    sock_dir.mkdir(mode=0o700)
+    sock_path = sock_dir / "gate.sock"
+    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+    server = BrokerServer(broker, sock_path)
+    server.start()
+    try:
+        probe_code = (
+            "import json, os, sys\n"
+            f"sys.path.insert(0, {str(mini_repo / 'tools')!r})\n"
+            "import los\n"
+            "rc = los.main(['capabilities', '--compact', '--json'])\n"
+            "forbidden = [\n"
+            "    'learning_os.adapters.study_broker',\n"
+            "    'learning_os.adapters.cli_parser',\n"
+            "    'learning_os.store.study_fence',\n"
+            "    'argparse',\n"
+            "    'subprocess',\n"
+            "    'yaml',\n"
+            "    'jsonschema',\n"
+            "]\n"
+            "loaded = [m for m in forbidden if m in sys.modules]\n"
+            "sys.stderr.write('HYGIENE:' + json.dumps({'rc': rc, 'loaded': loaded}) + '\\n')\n"
+            "raise SystemExit(rc)\n"
+        )
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "LOS_GATE_SOCK": str(sock_path),
+            "LOS_EXPECTED_CORE_ROOT": str(mini_repo),
+        }
+        proc = subprocess.run(
+            [str(mini_repo / ".venv/bin/python"), "-I", "-c", probe_code],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert json.loads(proc.stdout)["verbs"]
+        hygiene_line = [ln for ln in proc.stderr.splitlines() if ln.startswith("HYGIENE:")][-1]
+        info = json.loads(hygiene_line.removeprefix("HYGIENE:"))
+        assert info["rc"] == 0
+        assert info["loaded"] == [], f"heavy modules leaked into thin client: {info['loaded']}"
+    finally:
+        server.close()
+
+
+def test_phase3_verb_catalogue_stat_cache_invalidation_and_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Phase 3: build_verb_catalogue caches cleanly, isolates invocations, and invalidates on edits."""
+    from learning_os.store.contracts import task_scope, verb_catalogue
+
+    world = tmp_path / "world"
+    shutil.copytree(ROOT / "system", world / "system")
+    verb_catalogue.clear_verb_catalogue_cache()
+
+    calls = {"count": 0}
+    real_load_task_scope = verb_catalogue.load_task_scope
+
+    def counted_load_task_scope(r: Path):
+        calls["count"] += 1
+        return real_load_task_scope(r)
+
+    monkeypatch.setattr(verb_catalogue, "load_task_scope", counted_load_task_scope)
+    first = verb_catalogue.build_verb_catalogue(world)
+    assert calls["count"] == 1
+
+    # Mutate returned invocations to ensure cached catalogue is isolated.
+    any_verb = next(iter(first.invocations))
+    first.invocations[any_verb]["mutated"] = True
+
+    second = verb_catalogue.build_verb_catalogue(world)
+    assert calls["count"] == 1
+    assert "mutated" not in second.invocations[any_verb]
+    assert second.verbs == first.verbs and second.tasks == first.tasks
+
+    # LOS_NO_CACHE=1 bypasses the stat cache.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    third = verb_catalogue.build_verb_catalogue(world)
+    assert calls["count"] == 2
+    assert third.verbs == first.verbs
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # Editing task-scope.yaml invalidates immediately via stat key.
+    ts_path = world / task_scope.CONTRACT_RELATIVE
+    raw_ts = ts_path.read_text(encoding="utf-8")
+    ts_path.write_text(raw_ts + "\n# touch\n", encoding="utf-8")
+    fourth = verb_catalogue.build_verb_catalogue(world)
+    assert calls["count"] == 3
+    assert fourth.verbs == first.verbs
+
+    # Editing a request schema invalidates immediately via requests/ dir stat key.
+    req_path = sorted((world / verb_catalogue.REQUESTS_RELATIVE).glob("*.schema.json"))[0]
+    raw_req = req_path.read_text(encoding="utf-8")
+    req_path.write_text(raw_req + "\n", encoding="utf-8")
+    fifth = verb_catalogue.build_verb_catalogue(world)
+    assert calls["count"] == 4
+    assert fifth.verbs == first.verbs
+    verb_catalogue.clear_verb_catalogue_cache()
+

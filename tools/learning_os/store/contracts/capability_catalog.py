@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -17,6 +18,9 @@ from learning_os.store.contracts.write_scopes import (
     normalize_relative_path,
     normalize_scope_pattern,
     scope_matches,
+)
+from learning_os.store.derived.cache_registry import (
+    register_cache_clear as _register_cache_clear,
 )
 from learning_os.store.loading.yamlio import safe_load
 
@@ -157,12 +161,21 @@ _CATALOG_CACHE: OrderedDict[str, tuple[dict, tuple[tuple[str, str], ...]]] = Ord
 _CATALOG_CACHE_MAXSIZE = 8
 
 
+def clear_capability_catalog_cache() -> None:
+    """Clear cached parsed capability catalogue entries."""
+    _CATALOG_CACHE.clear()
+
+
+_register_cache_clear("capability_catalog", clear_capability_catalog_cache)
+
+
 def load_capability_catalog(root: Path) -> dict:
     path = root / "system" / "contracts" / "capabilities.yaml"
     if not path.is_file():
         raise CapabilityCatalogError(f"capability catalogue not found: {path}")
     raw = path.read_text(encoding="utf-8")
-    cached_entry = _CATALOG_CACHE.get(raw)
+    no_cache = os.environ.get("LOS_NO_CACHE") == "1"
+    cached_entry = None if no_cache else _CATALOG_CACHE.get(raw)
     if cached_entry is not None:
         _CATALOG_CACHE.move_to_end(raw)
         cached_data, query_schemas = cached_entry
@@ -364,10 +377,11 @@ def load_capability_catalog(root: Path) -> dict:
         for qname, qrow in (data.get("queries", {}) or {}).items()
         if isinstance(qrow, dict) and isinstance(qrow.get("schema"), str)
     )
-    _CATALOG_CACHE[raw] = (copy.deepcopy(data), query_schemas)
-    _CATALOG_CACHE.move_to_end(raw)
-    while len(_CATALOG_CACHE) > _CATALOG_CACHE_MAXSIZE:
-        _CATALOG_CACHE.popitem(last=False)
+    if not no_cache:
+        _CATALOG_CACHE[raw] = (copy.deepcopy(data), query_schemas)
+        _CATALOG_CACHE.move_to_end(raw)
+        while len(_CATALOG_CACHE) > _CATALOG_CACHE_MAXSIZE:
+            _CATALOG_CACHE.popitem(last=False)
     return data
 
 
