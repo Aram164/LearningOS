@@ -44,6 +44,15 @@ def _help_invocation(args_list: list[str]) -> bool:
     Anything outside this exact shape falls through to the real parser so error
     messages and exit codes stay unchanged.
     """
+    def valid_value(option: str, value: str) -> bool:
+        if option != "--lock-timeout":
+            return True
+        try:
+            float(value)
+        except ValueError:
+            return False
+        return True
+
     saw_help = False
     index = 0
     while index < len(args_list):
@@ -55,12 +64,20 @@ def _help_invocation(args_list: list[str]) -> bool:
             index += 1
             continue
         if token in _ROOT_VALUE_OPTIONS:
-            if index + 1 >= len(args_list) or args_list[index + 1] in ("--help", "-h"):
+            if index + 1 >= len(args_list):
+                return False
+            value = args_list[index + 1]
+            # argparse refuses an option-looking value after a separate
+            # option (even one it would accept after ``--name=``) and converts
+            # --lock-timeout before handling a later --help.  Leave those
+            # shapes to the real parser so its errors and exits are unchanged.
+            if value.startswith("-") or not valid_value(token, value):
                 return False
             index += 2
             continue
         if token.startswith(_ROOT_EQUALS_PREFIXES):
-            if token.endswith("="):
+            option, _, value = token.partition("=")
+            if not valid_value(option, value):
                 return False
             index += 1
             continue

@@ -123,6 +123,13 @@ def _instance_key(instance: FileInstance) -> list[int]:
     ]
 
 
+def _entries_digest(entries: dict[str, dict[str, object]]) -> str:
+    raw = json.dumps(
+        entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def _valid_proof_relative(relative: str) -> bool:
     path = Path(relative)
     return bool(relative) and not path.is_absolute() and ".." not in path.parts
@@ -178,16 +185,26 @@ def _read_proof_entries(core_root: Path) -> dict[str, dict[str, object]]:
     try:
         raw = path.read_bytes()
         data = json.loads(raw.decode("utf-8"))
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError, UnicodeError, RecursionError):
         return {}
     if (
         not isinstance(data, dict)
-        or set(data) != {"schema_version", "entries"}
+        or set(data) != {"schema_version", "entries", "entries_sha256"}
         or data.get("schema_version") != _PROOF_SCHEMA_VERSION
     ):
         return {}
     entries = _validate_proof_entries(data.get("entries"))
-    return entries if entries is not None else {}
+    if entries is None:
+        return {}
+    checksum = data.get("entries_sha256")
+    if (
+        not isinstance(checksum, str)
+        or len(checksum) != 64
+        or any(ch not in "0123456789abcdef" for ch in checksum)
+        or checksum != _entries_digest(entries)
+    ):
+        return {}
+    return entries
 
 
 def _write_proof_entries(core_root: Path, entries: dict[str, dict[str, object]]) -> None:
@@ -215,7 +232,11 @@ def _write_proof_entries(core_root: Path, entries: dict[str, dict[str, object]])
         if path.is_symlink():
             return
         payload = json.dumps(
-            {"schema_version": _PROOF_SCHEMA_VERSION, "entries": entries},
+            {
+                "schema_version": _PROOF_SCHEMA_VERSION,
+                "entries": entries,
+                "entries_sha256": _entries_digest(entries),
+            },
             sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8") + b"\n"
         if len(payload) > _PROOF_MAX_BYTES:

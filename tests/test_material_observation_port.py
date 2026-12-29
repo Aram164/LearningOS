@@ -623,7 +623,9 @@ def test_metadata_mismatch_proof_is_reused_only_for_the_exact_verified_instance(
     assert proof_path.parent.stat().st_mode & 0o077 == 0
     assert proof_path.stat().st_mode & 0o077 == 0
     payload = json.loads(proof_path.read_text(encoding="utf-8"))
+    assert set(payload) == {"schema_version", "entries", "entries_sha256"}
     assert payload["schema_version"] == 1
+    assert set(payload["entries"][MATERIAL]) == {"instance", "sha256"}
     assert payload["entries"][MATERIAL]["sha256"] == digest
 
     # A new process (new observations object) reuses the proof only because the
@@ -672,6 +674,28 @@ def test_metadata_mismatch_proof_respects_no_cache_and_fails_closed_on_tamper(
     fresh.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
     assert fresh.byte_hashes == 1 and fresh.validate()
     proof_path = root.parent / "reading-memory/derived/material-proofs/proofs-v1.json"
+    # LOS_NO_CACHE also bypasses reads of an existing proof.
+    cached_bytes = proof_path.read_bytes()
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    bypassed = LiveMaterialObservations(root)
+    assert bypassed.observe_file(
+        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
+    assert bypassed.byte_hashes == 1 and bypassed.validate()
+    assert proof_path.read_bytes() == cached_bytes
+    monkeypatch.delenv("LOS_NO_CACHE")
+    # A tampered digest with a stale checksum is rejected and re-hashed.
+    tampered = json.loads(proof_path.read_text(encoding="utf-8"))
+    tampered["entries"][MATERIAL]["sha256"] = "f" * 64
+    proof_path.write_text(json.dumps(tampered), encoding="utf-8")
+    os.chmod(proof_path, 0o600)
+    rejected = LiveMaterialObservations(root)
+    assert rejected.observe_file(
+        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
+    assert rejected.byte_hashes == 1 and rejected.validate()
+    repaired = LiveMaterialObservations(root)
+    assert repaired.observe_file(
+        MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot).sha256 == digest
+    assert repaired.byte_hashes == 0 and repaired.validate()
     # Corrupt cache content is ignored: verification hashes again.
     proof_path.write_text("{broken", encoding="utf-8")
     os.chmod(proof_path, 0o600)
@@ -683,6 +707,13 @@ def test_metadata_mismatch_proof_respects_no_cache_and_fails_closed_on_tamper(
     loose = LiveMaterialObservations(root)
     loose.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
     assert loose.byte_hashes == 1 and loose.validate()
+    # Group-readable proof directory is refused without being rewritten.
+    os.chmod(proof_path.parent, 0o755)
+    loose_dir = LiveMaterialObservations(root)
+    loose_dir.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
+    assert loose_dir.byte_hashes == 1 and loose_dir.validate()
+    assert proof_path.parent.stat().st_mode & 0o077
+    os.chmod(proof_path.parent, 0o700)
     # A symlinked proof path is refused and never followed.
     target = root.parent / "reading-memory/derived/outside-proof.json"
     target.write_text("{}", encoding="utf-8")
@@ -692,6 +723,16 @@ def test_metadata_mismatch_proof_respects_no_cache_and_fails_closed_on_tamper(
     symlinked.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
     assert symlinked.byte_hashes == 1 and symlinked.validate()
     assert target.read_text(encoding="utf-8") == "{}"
+    # A symlinked proof directory is refused and never followed.
+    proof_path.unlink(missing_ok=True)
+    proof_path.parent.rmdir()
+    outside = root.parent / "reading-memory/derived/outside-proofs"
+    outside.mkdir(mode=0o700)
+    proof_path.parent.symlink_to(outside)
+    symlinked_dir = LiveMaterialObservations(root)
+    symlinked_dir.observe_file(MATERIAL, minimum=ProofStrength.INDEX_MATCH, indexed=snapshot)
+    assert symlinked_dir.byte_hashes == 1 and symlinked_dir.validate()
+    assert not (outside / "proofs-v1.json").exists()
 
 
 def test_metadata_mismatch_proof_not_saved_when_observations_changed(port_world):

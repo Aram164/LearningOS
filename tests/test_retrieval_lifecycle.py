@@ -206,14 +206,33 @@ def test_material_only_scope_uses_prepared_context_with_parity(
     assert prepared_scoped["hits"]
     assert all(hit["material"] == material for hit in prepared_scoped["hits"])
     # Warm scoped request must not reload the full repository.
+    from learning_os.store.loading import count_repo_loads
+
     monkeypatch.setattr("learning_os.store.loading.load_repo",
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_repo")))
-    assert _search(world, material=material) == prepared_scoped
+    with count_repo_loads() as repo_loads:
+        assert _search(world, material=material) == prepared_scoped
+    assert repo_loads[0] == 0
     monkeypatch.undo()
     monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
     fresh_scoped = _search(world, material=material)
     assert fresh_scoped == prepared_scoped
     monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+    # Material scope intersects a unit filter identically in both paths.
+    units = sorted({
+        str(binding.get("unit"))
+        for hit in first["hits"] for binding in hit.get("bindings", [])
+        if binding.get("unit")
+    })
+    if units:
+        prepared_unit = _search(world, material=material, unit=units[0])
+        assert all(hit["material"] == material for hit in prepared_unit["hits"])
+        monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+        try:
+            fresh_unit = _search(world, material=material, unit=units[0])
+        finally:
+            monkeypatch.delenv("LOS_NO_PREPARED_STATE")
+        assert prepared_unit == fresh_unit
     # Source + material still combines the full source scope with the material.
     key = str(first["hits"][0].get("source_id") or "")
     if key:

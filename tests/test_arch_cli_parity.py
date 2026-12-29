@@ -1100,7 +1100,12 @@ def test_lazy_registration_imports_only_the_requested_handler():
         ["--help", "--root", "{root}"],
         ["--root={root}", "--help"],
         ["--lock-timeout", "2", "--help"],
+        ["--lock-timeout", "-1", "--help"],
+        ["--lock-timeout=-1", "--help"],
         ["--as-of", "2026-01-01", "--help"],
+        ["--as-of", "abc", "--help"],
+        ["--root=-x", "--help"],
+        ["--root", "{root}", "--root", "{root}", "--help"],
         ["--help", "--bogus"],
     ],
 )
@@ -1132,6 +1137,11 @@ def test_help_fast_path_leaves_parser_errors_unchanged(tmp_path: Path):
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     for argv in (
         ["--root", "--help"],
+        ["--root", "-x", "--help"],
+        ["--root", "--bogus", "--help"],
+        ["--lock-timeout", "abc", "--help"],
+        ["--lock-timeout=abc", "--help"],
+        ["--as-of", "-x", "--help"],
         ["--root", str(tmp_path), "--not-a-command"],
     ):
         done = subprocess.run(

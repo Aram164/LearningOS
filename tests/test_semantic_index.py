@@ -988,6 +988,8 @@ def test_model_verification_proof_cache_reuses_only_exact_verified_artifact(tmp_
     payload = json.loads(cache_file.read_text(encoding="utf-8"))
     assert payload["schema_version"] == model._VERIFICATION_CACHE_SCHEMA_VERSION
     assert payload["entries"]
+    for entry in payload["entries"].values():
+        assert set(entry) == {"path", "expected", "stat"}
     # A fresh process (process-local lru cache cleared) reuses the exact proof.
     model._pinned_digest.cache_clear()
     model.verify_model_dir(directory)
@@ -1051,3 +1053,56 @@ def test_model_verification_proof_cache_full_no_cache_and_invalid_cache_fail_clo
     model.verify_model_dir(directory)
     assert len(calls) == before + 2
     assert target.read_text(encoding="utf-8") == "{}"
+
+
+def test_model_verification_proof_cache_rejects_tamper_and_unsafe_cache_dirs(
+    tmp_path, monkeypatch,
+):
+    directory, cache_dir, calls, _model_bytes, _tokenizer_bytes = _verification_fixture(tmp_path, monkeypatch)
+    model.verify_model_dir(directory)
+    assert len(calls) == 2
+    cache_file = cache_dir / model._VERIFICATION_CACHE_FILENAME
+    cached_bytes = cache_file.read_bytes()
+
+    # LOS_NO_CACHE bypasses reads of an already valid cache and does not write.
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    model._pinned_digest.cache_clear()
+    model.verify_model_dir(directory)
+    assert len(calls) == 4
+    assert cache_file.read_bytes() == cached_bytes
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # Editing a stored record without its derived key rejects the cache.
+    payload = json.loads(cache_file.read_text(encoding="utf-8"))
+    first_key = next(iter(payload["entries"]))
+    payload["entries"][first_key]["expected"] = "0" * 64
+    cache_file.write_text(json.dumps(payload), encoding="utf-8")
+    os.chmod(cache_file, 0o600)
+    model._pinned_digest.cache_clear()
+    before = len(calls)
+    model.verify_model_dir(directory)
+    assert len(calls) == before + 2
+    model._pinned_digest.cache_clear()
+    model.verify_model_dir(directory)
+    assert len(calls) == before + 2  # the repaired cache is reused
+
+    # A group-readable cache directory is refused and left unrepaired.
+    os.chmod(cache_dir, 0o755)
+    model._pinned_digest.cache_clear()
+    before = len(calls)
+    model.verify_model_dir(directory)
+    assert len(calls) == before + 2
+    assert cache_dir.stat().st_mode & 0o077
+    os.chmod(cache_dir, 0o700)
+
+    # A symlinked cache directory is refused and never followed.
+    cache_file.unlink(missing_ok=True)
+    cache_dir.rmdir()
+    outside = tmp_path / "outside-cache"
+    outside.mkdir(mode=0o700)
+    cache_dir.symlink_to(outside)
+    model._pinned_digest.cache_clear()
+    before = len(calls)
+    model.verify_model_dir(directory)
+    assert len(calls) == before + 2
+    assert not (outside / model._VERIFICATION_CACHE_FILENAME).exists()

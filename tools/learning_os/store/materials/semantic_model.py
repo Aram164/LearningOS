@@ -126,7 +126,7 @@ def _cache_records() -> dict[str, dict[str, object]]:
     try:
         raw = path.read_bytes()
         data = json.loads(raw.decode("utf-8"))
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError, UnicodeError, RecursionError):
         return {}
     if (
         not isinstance(data, dict)
