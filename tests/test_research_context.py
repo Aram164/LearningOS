@@ -87,9 +87,9 @@ def test_context_uses_one_registry_walk_and_keeps_exact_and_folder_owners(indexe
     walk = search_index._registered_pdf_claims
     calls = []
 
-    def observe(repo):
+    def observe(repo, *, observe_path=None):
         calls.append(repo)
-        return walk(repo)
+        return walk(repo, observe_path=observe_path)
 
     monkeypatch.setattr(search_index, "_registered_pdf_claims", observe)
     ctx = OpContext(indexed_world, "research.context", "cli", "query", None)
