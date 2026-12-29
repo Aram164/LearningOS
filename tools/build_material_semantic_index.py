@@ -211,25 +211,17 @@ def _remove_readonly_tree(path: Path) -> None:
     if path.is_symlink() or path.is_file():
         path.unlink(missing_ok=True)
         return
-    for root, dirs, files in os.walk(path, topdown=True):
-        try:
-            os.chmod(root, 0o700)
-        except OSError:
-            pass
-        for d in dirs:
-            dp = Path(root) / d
-            if not dp.is_symlink():
-                try:
-                    os.chmod(dp, 0o700)
-                except OSError:
-                    pass
-        for f in files:
-            fp = Path(root) / f
-            if not fp.is_symlink():
-                try:
-                    os.chmod(fp, 0o600)
-                except OSError:
-                    pass
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    for name in ("vectors.npy", "positions.npy", "slices.json"):
+        child = path / name
+        if child.exists() and not child.is_symlink():
+            try:
+                os.chmod(child, 0o600)
+            except OSError:
+                pass
     shutil.rmtree(path, ignore_errors=True)
 
 

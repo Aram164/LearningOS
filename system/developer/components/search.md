@@ -15,7 +15,7 @@ Build bounded searchable views over already-loaded knowledge; full-text PDF mate
 ## Depends on and used by
 
 <!-- system-map:begin name=edges -->
-Depends on: `derived-store`, `domain`, `learner-derivations`, `materials`.
+Depends on: `derived-store`, `domain`, `learner-derivations`, `loading`, `materials`, `transactions`.
 
 Used by: `cli-adapter`, `learner-derivations`, `operation-handlers`.
 <!-- system-map:end -->

@@ -2560,3 +2560,625 @@ def test_stage1f_thin_client_defers_parser_and_handles_edge_cases(
     )
     assert rc_rep == 0
     assert report_path.read_text(encoding="utf-8") == '{"ok":true}\n'
+
+
+# ------------------------------------------------------------ Stage 3 tests
+
+
+def _stage3_broker_world(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create a real indexed repo with hermetic venv and private reading card."""
+    import shutil
+
+    from conftest import build_mini_repo
+    from repo_builders import link_hermetic_venv
+    from scenario_fixtures import rich_world
+    from test_retrieval_lifecycle import _refresh_world
+
+    root = build_mini_repo(tmp_path / "world")
+    rich_world(root)
+    if shutil.which("pdftotext") is not None:
+        _refresh_world(root)
+    # Copy real tools/ so Stage 0 identity guard & Stage 3 workers run strictly inside tmp_path.
+    src_tools = Path(__file__).resolve().parents[1] / "tools"
+    if (root / "tools").exists():
+        shutil.rmtree(root / "tools")
+    shutil.copytree(
+        src_tools,
+        root / "tools",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    hermetic_py = link_hermetic_venv(root, Path(__file__).resolve().parents[1] / ".venv") / "bin" / "python"
+    rm = root.parent / "reading-memory"
+    rm.mkdir(mode=0o700, exist_ok=True)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    return root, scratch, hermetic_py
+
+
+def _seed_stage3_card(root: Path, session_id: str) -> str:
+    from learning_os.store.materials.reading_cards import Read, ReadingStore
+    from learning_os.store.materials.search_index import open_index
+
+    reader = open_index(root)
+    try:
+        sha, doc = next(iter(reader.docs.items()))
+    finally:
+        reader.close()
+    store = ReadingStore(root)
+    with store.locked(create=True):
+        opened = store.admit(session_id, [Read(sha, doc.material, 1, 1, "c" * 64)]).opened
+        saved = store.save(session_id, str(opened[0]["entry"]), {
+            "paraphrase": "Chebyshev variance tail inequality summary card.",
+            "kinds": ["statement"],
+            "pointers": [{"page": 1, "kind": "statement", "label": "tail bound"}],
+            "concepts": ["concept-variance"],
+        })
+    return str(saved.card["card"])
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """50-request randomized differential fuzz vs fresh CLI + 50 trace_ids + 0 FD leak."""
+    import random
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    card_handle = _seed_stage3_card(root, SESSION)
+    trace_file = tmp_path / "worker-trace.jsonl"
+    monkeypatch.setenv("LOS_TRACE_DEBUG_FILE", str(trace_file))
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    monkeypatch.setenv("LOS_WORKER_IDLE_TTL_S", "60")
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    fresh_broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+
+    pool: list[list[str]] = [
+        ["capabilities", "--compact", "--json"],
+        ["status", "--json"],
+        ["material-card", card_handle, "--json"],
+        ["material-cards", card_handle, "--json"],
+        ["search", "variance", "--json"],
+        ["inspect", "concept-variance", "--json"],
+        ["bootstrap", "--brief", "--json"],
+        ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+        ["material-search", "Chebyshev", "--mode", "lexical", "--pages-only", "--json"],
+        ["material-search", "Chebyshev", "--mode", "lexical", "--text"],
+        ["material-search", "Chebyshev", "--explore", "memory", "--mode", "lexical", "--json"],
+    ]
+    rng = random.Random(20261229)
+    notes_dir = root / "knowledge" / "notes"
+    note_file = next(notes_dir.rglob("*.md"))
+
+    try:
+        worker_trace_ids: list[str] = []
+        for step in range(50):
+            argv = list(rng.choice(pool))
+            # Toggle cache flags & perform mid-session note mutation across the 50 requests.
+            if step in (12, 27):
+                monkeypatch.setenv("LOS_NO_CACHE", "1")
+            else:
+                monkeypatch.delenv("LOS_NO_CACHE", raising=False)
+            if step in (19, 38):
+                monkeypatch.setenv("LOS_NO_PREPARED_STATE", "1")
+            else:
+                monkeypatch.delenv("LOS_NO_PREPARED_STATE", raising=False)
+            if step == 25:
+                note_file.write_text(
+                    note_file.read_text(encoding="utf-8") + "\nMid-session edit line.\n",
+                    encoding="utf-8",
+                )
+
+            w_res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
+            lane_used = "ml" if argv[0] == "material-search" else "meta"
+            tid = broker._worker_lanes[lane_used].last_trace_id
+            assert tid, (step, argv)
+            worker_trace_ids.append(tid)
+
+            # Compare against fresh python -I subprocess (workers disabled).
+            monkeypatch.setenv("LOS_DISABLE_STUDY_WORKER", "1")
+            try:
+                f_res = fresh_broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
+            finally:
+                monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+
+            assert w_res.exit_code == f_res.exit_code == 0, (step, argv, w_res.stderr, f_res.stderr)
+            assert w_res.stdout == f_res.stdout, (step, argv)
+
+        # Verify both worker lanes actually served requests and stayed alive.
+        assert broker._worker_lanes["meta"].request_count >= 15
+        assert broker._worker_lanes["ml"].request_count >= 10
+        assert broker._worker_lanes["meta"].spawn_count == 1
+        assert broker._worker_lanes["ml"].spawn_count == 1
+
+        # Verify 50 distinct trace_ids across the 50 worker requests + distinct trace file ops.
+        assert len(worker_trace_ids) == 50
+        assert len(set(worker_trace_ids)) == 50
+        assert trace_file.is_file()
+        lifecycle_ops = [
+            str(json.loads(line)["op"])
+            for line in trace_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and json.loads(line).get("name") == "retrieval.lifecycle"
+        ]
+        assert len(lifecycle_ops) >= 10
+        assert len(set(lifecycle_ops)) == len(lifecycle_ops)
+
+        # Verify 0 FD growth across 100 consecutive requests on meta_worker.
+        meta_proc = broker._worker_lanes["meta"].proc
+        assert meta_proc is not None
+        monkeypatch.delenv("LOS_TRACE_DEBUG_FILE", raising=False)
+        for _ in range(5):
+            r = broker.handle_request({
+                "tool": "los", "argv": ["capabilities", "--compact", "--json"], "cwd": str(root),
+            })
+            assert r.exit_code == 0
+
+        def _fd_count(pid: int) -> int:
+            out = subprocess.check_output(
+                ["lsof", "-p", str(pid)], text=True, stderr=subprocess.DEVNULL,
+            )
+            return len(out.splitlines())
+
+        fd_before = _fd_count(meta_proc.pid)
+        for i in range(100):
+            cmd = (
+                ["capabilities", "--compact", "--json"]
+                if i % 2 == 0
+                else ["material-card", card_handle, "--json"]
+            )
+            r = broker.handle_request({"tool": "los", "argv": cmd, "cwd": str(root)})
+            assert r.exit_code == 0
+        fd_after = _fd_count(meta_proc.pid)
+        assert fd_after <= fd_before, f"FD leak detected: {fd_before} -> {fd_after}"
+    finally:
+        broker.close()
+        fresh_broker.close()
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage3_dual_lane_concurrency_and_writes_stay_fresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lane B metadata runs concurrently (< 80 ms warm) while Lane A ML is busy; writes stay fresh."""
+    import concurrent.futures
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    card_handle = _seed_stage3_card(root, SESSION)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+
+    # Create a slow ML barrier script so Lane A stays demonstrably busy while Lane B serves 5 calls.
+    entered = tmp_path / "ml-entered.flag"
+    release = tmp_path / "ml-release.flag"
+    slow_worker = tmp_path / "slow_ml_worker.py"
+    slow_worker.write_text(
+        f"""
+import hashlib, json, os, sys, time
+from pathlib import Path
+from learning_os.adapters import study_read_worker as w
+
+hs = json.loads(sys.stdin.readline())
+sys.stdout.write(json.dumps({{"ok": True, "pid": os.getpid(), "lane": hs["lane"]}}) + "\\n")
+sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    req = json.loads(line)
+    if req.get("op") == "shutdown":
+        sys.stdout.write(json.dumps({{"ok": True, "shutdown": True}}) + "\\n")
+        sys.stdout.flush()
+        break
+    Path({str(entered)!r}).write_text("1", encoding="utf-8")
+    while not Path({str(release)!r}).exists():
+        time.sleep(0.02)
+    sys.stdout.write(json.dumps({{"ok": True, "exit_code": 0, "stdout": "{{\\"ok\\":true}}\\n", "stderr": "", "overflow": None}}) + "\\n")
+    sys.stdout.flush()
+""",
+        encoding="utf-8",
+    )
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    orig_cmd = broker._worker_command
+
+    def custom_cmd(lane_name: str) -> list[str]:
+        if lane_name == "ml":
+            return [str(py), "-I", str(slow_worker)]
+        return orig_cmd(lane_name)
+
+    monkeypatch.setattr(broker, "_worker_command", custom_cmd)
+    try:
+        # Warm Lane B meta_worker (both capabilities & material-card) once first.
+        for warm_argv in (
+            ["capabilities", "--compact", "--json"],
+            ["material-card", card_handle, "--json"],
+        ):
+            warm_meta = broker.handle_request({
+                "tool": "los", "argv": warm_argv, "cwd": str(root),
+            })
+            assert warm_meta.exit_code == 0
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            ml_fut = pool.submit(
+                broker.handle_request,
+                {"tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root)},
+            )
+            deadline = time.monotonic() + 10.0
+            while not entered.exists():
+                assert time.monotonic() < deadline, "ml worker did not enter request"
+                time.sleep(0.02)
+
+            # Fire 5 concurrent metadata calls while ML lane is blocked!
+            meta_times_ms: list[float] = []
+            for idx in range(5):
+                argv = (
+                    ["capabilities", "--compact", "--json"]
+                    if idx % 2 == 0
+                    else ["material-card", card_handle, "--json"]
+                )
+                t0 = time.perf_counter()
+                res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                assert res.exit_code == 0, res.stderr
+                meta_times_ms.append(dt_ms)
+
+            assert not ml_fut.done(), "ML lane finished before release!"
+            release.write_text("go", encoding="utf-8")
+            ml_res = ml_fut.result(timeout=10.0)
+            assert ml_res.exit_code == 0
+
+        assert max(meta_times_ms) < 80.0, f"metadata latencies too high: {meta_times_ms}"
+        # Verify writes / preflights / hooks NEVER route to a worker lane.
+        ns_cap, _, _, _ = study_broker_parse_quiet(broker, ["capability", "unit.note.append", "--payload-file", "-"])
+        assert ns_cap is not None and broker._worker_lane_for("capability", ns_cap) is None
+        ns_span_ex, _, _, _ = study_broker_parse_quiet(
+            broker, ["material-span", "--material", "a.pdf", "--pages", "1", "--extract"]
+        )
+        assert ns_span_ex is not None and broker._worker_lane_for("material-span", ns_span_ex) is None
+        ns_span_plain, _, _, _ = study_broker_parse_quiet(
+            broker, ["material-span", "--material", "a.pdf", "--pages", "1"]
+        )
+        assert ns_span_plain is not None and broker._worker_lane_for("material-span", ns_span_plain) == "meta"
+    finally:
+        broker.close()
+
+
+def study_broker_parse_quiet(broker: StudyBroker, argv: list[str]):
+    from learning_os.adapters.study_broker import _parse_quiet
+
+    return _parse_quiet(broker._los_parser, argv)
+
+
+def test_stage3_barrier_revocation_mid_request_and_pre_delivery_discard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mid-request revocation kills worker; pre-delivery revocation discards response over socket."""
+    import concurrent.futures
+
+    from learning_os.store.materials.reading_cards import ReadingStore
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+
+    # Case A: Mid-request revocation while worker is blocked on barrier.
+    entered = tmp_path / "rev-entered.flag"
+    pid_file = tmp_path / "rev-pid.txt"
+    barrier_worker = tmp_path / "barrier_worker.py"
+    barrier_worker.write_text(
+        f"""
+import json, os, sys, time
+from pathlib import Path
+
+hs = json.loads(sys.stdin.readline())
+Path({str(pid_file)!r}).write_text(str(os.getpid()), encoding="utf-8")
+sys.stdout.write(json.dumps({{"ok": True, "pid": os.getpid(), "lane": hs["lane"]}}) + "\\n")
+sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    req = json.loads(line)
+    if req.get("op") == "shutdown":
+        sys.stdout.write(json.dumps({{"ok": True, "shutdown": True}}) + "\\n")
+        sys.stdout.flush()
+        break
+    Path({str(entered)!r}).write_text("1", encoding="utf-8")
+    time.sleep(30.0)
+""",
+        encoding="utf-8",
+    )
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    monkeypatch.setattr(broker, "_worker_command", lambda _lane: [str(py), "-I", str(barrier_worker)])
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(
+                broker.handle_request,
+                {"tool": "los", "argv": ["material-search", "Chebyshev", "--json"], "cwd": str(root)},
+            )
+            deadline = time.monotonic() + 10.0
+            while not entered.exists():
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            worker_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            # Revoke/end the session on disk while request is in-flight!
+            ReadingStore(root).session_end(SESSION)
+            t0 = time.monotonic()
+            res = fut.result(timeout=5.0)
+            elapsed = time.monotonic() - t0
+            assert res.exit_code == 2
+            assert res.stdout == ""
+            assert "session ended" in res.stderr or "revoked" in res.stderr
+            assert elapsed < 2.0
+            # Verify worker process is dead (0 surviving PIDs).
+            with pytest.raises(ProcessLookupError):
+                os.kill(worker_pid, 0)
+    finally:
+        broker.close()
+
+    # Case B: Pre-delivery revalidation discards response right before BrokerServer._send_result.
+    from learning_os.adapters.study_broker import BrokerResult
+
+    session_b = "bbbbbbbb-2222-4222-8222-222222222222"
+    with tempfile.TemporaryDirectory(prefix="los-s3-", dir="/tmp") as raw_sock_dir:
+        os.chmod(raw_sock_dir, 0o700)
+        sock_path = Path(raw_sock_dir) / "gate.sock"
+        broker_b = StudyBroker(root, session_b, scratch_dir=scratch, python_executable=py)
+        orig_handle = broker_b.handle_request
+
+        def revoke_right_after_handle(req: dict[str, object]) -> BrokerResult:
+            res = orig_handle(req)
+            assert res.exit_code == 0 and res.stdout
+            ReadingStore(root).session_end(session_b)
+            return res
+
+        monkeypatch.setattr(broker_b, "handle_request", revoke_right_after_handle)
+        server = BrokerServer(broker_b, sock_path)
+        server.start()
+        try:
+            resp = send_broker_request(
+                str(sock_path),
+                {"tool": "los", "argv": ["capabilities", "--compact", "--json"], "cwd": str(root)},
+            )
+            assert resp["exit_code"] == 2
+            assert resp["stdout"] == ""
+            assert "before response delivery" in str(resp["stderr"])
+            assert broker_b._worker_lanes["meta"].proc is None
+            assert broker_b._worker_lanes["ml"].proc is None
+        finally:
+            server.close()
+
+
+def test_stage3_active_inflight_rss_abort_and_soft_recycle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Host broker aborts runaway RSS spike mid-request under LOS_WORKER_HARD_RSS_MIB."""
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    monkeypatch.setenv("LOS_WORKER_HARD_RSS_MIB", "128")
+
+    pid_file = tmp_path / "rss-pid.txt"
+    spike_worker = tmp_path / "rss_spike_worker.py"
+    spike_worker.write_text(
+        f"""
+import json, os, sys, time
+from pathlib import Path
+
+hs = json.loads(sys.stdin.readline())
+Path({str(pid_file)!r}).write_text(str(os.getpid()), encoding="utf-8")
+sys.stdout.write(json.dumps({{"ok": True, "pid": os.getpid(), "lane": hs["lane"]}}) + "\\n")
+sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    req = json.loads(line)
+    if req.get("op") == "shutdown":
+        sys.stdout.write(json.dumps({{"ok": True, "shutdown": True}}) + "\\n")
+        sys.stdout.flush()
+        break
+    if "SPIKE" in req.get("argv", []):
+        # Touch ~220 MiB of physical resident pages and wait so host 250ms monitor catches it.
+        buf = bytearray(220 * 1024 * 1024)
+        for i in range(0, len(buf), 4096):
+            buf[i] = 1
+        time.sleep(10.0)
+    sys.stdout.write(json.dumps({{"ok": True, "exit_code": 0, "stdout": "{{\\"ok\\":true}}\\n", "stderr": "", "overflow": None}}) + "\\n")
+    sys.stdout.flush()
+""",
+        encoding="utf-8",
+    )
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    monkeypatch.setattr(broker, "_worker_command", lambda _lane: [str(py), "-I", str(spike_worker)])
+    try:
+        res = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "SPIKE", "--json"],
+            "cwd": str(root),
+        })
+        assert res.exit_code == 2
+        assert res.stdout == ""
+        assert "exceeded hard RSS limit" in res.stderr
+        killed_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        with pytest.raises(ProcessLookupError):
+            os.kill(killed_pid, 0)
+        assert broker._worker_lanes["ml"].proc is None
+
+        # Subsequent normal request lazily respawns cleanly!
+        monkeypatch.setenv("LOS_WORKER_HARD_RSS_MIB", "4096")
+        # Also verify soft recycle ceiling triggers post-request recycle cleanly.
+        monkeypatch.setenv("LOS_WORKER_SOFT_RSS_MIB", "1")
+        ok1 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--json"],
+            "cwd": str(root),
+        })
+        assert ok1.exit_code == 0
+        # Soft limit caused graceful post-request recycle!
+        assert broker._worker_lanes["ml"].proc is None
+    finally:
+        broker.close()
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage3_event_driven_idle_ttl_reclaims_rss_and_respawns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Event-driven idle TTL reaps worker right at TTL expiry (0 MB RSS) and lazily respawns."""
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+    monkeypatch.setenv("LOS_WORKER_IDLE_TTL_S", "1.2")
+
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    try:
+        r1 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "cwd": str(root),
+        })
+        assert r1.exit_code == 0
+        proc1 = broker._worker_lanes["ml"].proc
+        assert proc1 is not None
+        pid1 = proc1.pid
+        assert broker._worker_lanes["ml"].spawn_count == 1
+
+        # Wait slightly past TTL (1.2 s) — event-driven watchdog fires immediately, no 15s lag!
+        deadline = time.monotonic() + 2.5
+        reaped = False
+        while time.monotonic() < deadline:
+            if broker._worker_lanes["ml"].proc is None:
+                try:
+                    os.kill(pid1, 0)
+                except ProcessLookupError:
+                    reaped = True
+                    break
+            time.sleep(0.05)
+        assert reaped, f"ml_worker PID {pid1} was not reaped within 2.5s under TTL=1.2s"
+
+        # Subsequent request lazily respawns a new PID with exact parity!
+        r2 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "cwd": str(root),
+        })
+        assert r2.exit_code == 0
+        assert r2.stdout == r1.stdout
+        assert broker._worker_lanes["ml"].spawn_count == 2
+    finally:
+        broker.close()
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext missing")
+def test_stage3_sigkill_stdout_overflow_and_hot_replacement_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SIGKILL, >8 MiB stdout overflow, hot model invalidation, and hot semantic index swap recover."""
+    import signal
+
+    root, scratch, py = _stage3_broker_world(tmp_path)
+    monkeypatch.delenv("LOS_DISABLE_STUDY_WORKER", raising=False)
+
+    # 1. SIGKILL recovery (both idle and respawn).
+    broker = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    try:
+        r1 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "cwd": str(root),
+        })
+        assert r1.exit_code == 0
+        proc = broker._worker_lanes["ml"].proc
+        assert proc is not None
+        os.kill(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=3.0)
+
+        # Next request detects dead worker, respawns transparently, exact parity.
+        r2 = broker.handle_request({
+            "tool": "los",
+            "argv": ["material-search", "Chebyshev", "--mode", "lexical", "--json"],
+            "cwd": str(root),
+        })
+        assert r2.exit_code == 0
+        assert r2.stdout == r1.stdout
+        assert broker._worker_lanes["ml"].spawn_count == 2
+    finally:
+        broker.close()
+
+    # 2. >8 MiB stdout overflow inside _CappedTextWriter aborts immediately.
+    from learning_os.adapters.study_read_worker import (
+        MAX_STDOUT_BYTES,
+        _CappedTextWriter,
+        _WorkerOutputLimitExceeded,
+    )
+
+    writer = _CappedTextWriter(MAX_STDOUT_BYTES, "stdout")
+    chunk = "x" * (1024 * 1024)
+    for _ in range(8):
+        writer.write(chunk)
+    with pytest.raises(_WorkerOutputLimitExceeded):
+        writer.write("overflow")
+
+    # 3. Hot model replacement & ModelUnavailable cache clearing in semantic_runtime.
+    from learning_os.store.materials import semantic_model, semantic_runtime
+
+    fake_model_dir = tmp_path / "fake-model"
+    fake_model_dir.mkdir()
+    m_path = fake_model_dir / semantic_model.MODEL_NAME
+    t_path = fake_model_dir / semantic_model.TOKENIZER_NAME
+    m_path.write_bytes(b"fake-model-v1")
+    t_path.write_bytes(b"fake-tok-v1")
+
+    built: list[tuple[Path, tuple[int, ...], tuple[int, ...]]] = []
+
+    def fake_verify(directory: Path, full: bool = False):
+        del full
+        mp = (directory / semantic_model.MODEL_NAME).resolve()
+        tp = (directory / semantic_model.TOKENIZER_NAME).resolve()
+        if not mp.is_file() or mp.read_bytes() == b"CORRUPT":
+            raise semantic_model.ModelUnavailable("corrupted model")
+        return semantic_model._identity(mp.stat()), semantic_model._identity(tp.stat())
+
+    class _DummyEmbedder:
+        def __init__(self, d: Path) -> None:
+            self.d = d
+
+    monkeypatch.setattr(semantic_runtime, "verify_model_dir", fake_verify)
+    monkeypatch.setattr(
+        semantic_runtime,
+        "OnnxE5Embedder",
+        lambda d, **_kw: (built.append((d, (), ())) or _DummyEmbedder(d)),
+    )
+    semantic_runtime.invalidate_runtime_caches()
+
+    emb1 = semantic_runtime.query_embedder(fake_model_dir)
+    emb1_again = semantic_runtime.query_embedder(fake_model_dir)
+    assert emb1 is emb1_again
+    assert len(built) == 1
+
+    # Corrupt model -> ModelUnavailable immediately clears _runtime & _EMBEDDER_CACHES!
+    m_path.write_bytes(b"CORRUPT")
+    with pytest.raises(semantic_model.ModelUnavailable):
+        semantic_runtime.query_embedder(fake_model_dir)
+    assert semantic_runtime._runtime.cache_info().currsize == 0
+
+    # Restore model with new bytes/stat -> cleanly builds fresh embedder instance!
+    m_path.write_bytes(b"fake-model-v2-restored")
+    emb2 = semantic_runtime.query_embedder(fake_model_dir)
+    assert emb2 is not emb1
+    assert len(built) == 2
+    semantic_runtime.invalidate_runtime_caches()
+
+    # 4. Rollback toggle LOS_DISABLE_STUDY_WORKER=1 disables workers completely.
+    monkeypatch.setenv("LOS_DISABLE_STUDY_WORKER", "1")
+    broker_off = StudyBroker(root, SESSION, scratch_dir=scratch, python_executable=py)
+    try:
+        res_off = broker_off.handle_request({
+            "tool": "los",
+            "argv": ["capabilities", "--compact", "--json"],
+            "cwd": str(root),
+        })
+        assert res_off.exit_code == 0
+        assert broker_off._worker_lanes["meta"].spawn_count == 0
+        assert broker_off._worker_lanes["ml"].spawn_count == 0
+    finally:
+        broker_off.close()

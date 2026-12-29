@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -152,7 +153,8 @@ def _validate_write_scopes(writes: tuple[str, ...], *, label: str) -> None:
             raise CapabilityCatalogError(f"{label} has an invalid write scope: {exc}") from exc
 
 
-_CATALOG_CACHE: dict[str, tuple[dict, tuple[tuple[str, str], ...]]] = {}
+_CATALOG_CACHE: OrderedDict[str, tuple[dict, tuple[tuple[str, str], ...]]] = OrderedDict()
+_CATALOG_CACHE_MAXSIZE = 8
 
 
 def load_capability_catalog(root: Path) -> dict:
@@ -162,6 +164,7 @@ def load_capability_catalog(root: Path) -> dict:
     raw = path.read_text(encoding="utf-8")
     cached_entry = _CATALOG_CACHE.get(raw)
     if cached_entry is not None:
+        _CATALOG_CACHE.move_to_end(raw)
         cached_data, query_schemas = cached_entry
         resolved_root = root.resolve()
         for qname, schema in query_schemas:
@@ -361,8 +364,10 @@ def load_capability_catalog(root: Path) -> dict:
         for qname, qrow in (data.get("queries", {}) or {}).items()
         if isinstance(qrow, dict) and isinstance(qrow.get("schema"), str)
     )
-    if len(_CATALOG_CACHE) < 16:
-        _CATALOG_CACHE[raw] = (copy.deepcopy(data), query_schemas)
+    _CATALOG_CACHE[raw] = (copy.deepcopy(data), query_schemas)
+    _CATALOG_CACHE.move_to_end(raw)
+    while len(_CATALOG_CACHE) > _CATALOG_CACHE_MAXSIZE:
+        _CATALOG_CACHE.popitem(last=False)
     return data
 
 

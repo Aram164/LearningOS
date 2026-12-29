@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import errno
 import io
 import json
 import os
+import selectors
 import socket
 import stat
 import subprocess
@@ -23,11 +25,13 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Sequence
+import weakref
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from learning_os.adapters import study_read_worker
 from learning_os.adapters.process_group import (
     OutputLimitExceeded,
     communicate_bounded,
@@ -70,6 +74,27 @@ if TYPE_CHECKING:
 
 GATE_SOCK_ENV = "LOS_GATE_SOCK"
 EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
+DISABLE_STUDY_WORKER_ENV = "LOS_DISABLE_STUDY_WORKER"
+WORKER_IDLE_TTL_ENV = "LOS_WORKER_IDLE_TTL_S"
+WORKER_HARD_RSS_ENV = "LOS_WORKER_HARD_RSS_MIB"
+WORKER_SOFT_RSS_ENV = "LOS_WORKER_SOFT_RSS_MIB"
+
+DEFAULT_WORKER_IDLE_TTL_S = 180.0
+DEFAULT_ML_HARD_RSS_MIB = 4096.0
+DEFAULT_ML_SOFT_RSS_MIB = 3072.0
+DEFAULT_META_HARD_RSS_MIB = 512.0
+DEFAULT_META_SOFT_RSS_MIB = 256.0
+_WORKER_POLL_S = 0.1
+_WORKER_MONITOR_INTERVAL_S = 0.25
+_WORKER_HANDSHAKE_TIMEOUT_S = 15.0
+_MAX_WORKER_FRAME_BYTES = 10 * 1024 * 1024
+_TERMINAL_SESSION_STATUSES: frozenset[str] = frozenset({
+    "ended",
+    "revoked",
+    "closed",
+    "cancelled",
+    "terminated",
+})
 
 DEFAULT_READ_TIMEOUT_S = 5.0
 DEFAULT_WRITE_TIMEOUT_S = 5.0
@@ -468,6 +493,267 @@ def run_study_chat_tool(
     return subprocess.CompletedProcess(cmd, code, out, err)
 
 
+class _DarwinProcTaskInfo(ctypes.Structure):
+    _fields_ = [
+        ("pti_virtual_size", ctypes.c_uint64),
+        ("pti_resident_size", ctypes.c_uint64),
+        ("pti_total_user", ctypes.c_uint64),
+        ("pti_total_system", ctypes.c_uint64),
+        ("pti_threads_user", ctypes.c_uint64),
+        ("pti_threads_system", ctypes.c_uint64),
+        ("pti_policy", ctypes.c_int32),
+        ("pti_faults", ctypes.c_int32),
+        ("pti_pageins", ctypes.c_int32),
+        ("pti_cow_faults", ctypes.c_int32),
+        ("pti_messages_sent", ctypes.c_int32),
+        ("pti_messages_received", ctypes.c_int32),
+        ("pti_syscalls_mach", ctypes.c_int32),
+        ("pti_syscalls_unix", ctypes.c_int32),
+        ("pti_csw", ctypes.c_int32),
+        ("pti_threadnum", ctypes.c_int32),
+        ("pti_numrunning", ctypes.c_int32),
+        ("pti_priority", ctypes.c_int32),
+    ]
+
+
+_DARWIN_LIBPROC: ctypes.CDLL | None = None
+if sys.platform == "darwin":
+    with contextlib.suppress(OSError):
+        _DARWIN_LIBPROC = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+
+
+def _process_rss_mib(pid: int) -> float | None:
+    """Return live resident set size in MiB for *pid* without spawning a subprocess."""
+    if pid <= 0:
+        return None
+    if _DARWIN_LIBPROC is not None:
+        info = _DarwinProcTaskInfo()
+        size = ctypes.sizeof(info)
+        try:
+            ret = int(_DARWIN_LIBPROC.proc_pidinfo(pid, 4, 0, ctypes.byref(info), size))
+        except (OSError, ValueError, TypeError):
+            return None
+        if ret == size:
+            return float(info.pti_resident_size) / (1024.0 * 1024.0)
+        return None
+    statm = Path(f"/proc/{pid}/statm")
+    try:
+        parts = statm.read_text(encoding="ascii").split()
+        if len(parts) >= 2:
+            pages = int(parts[1])
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            return float(pages * page_size) / (1024.0 * 1024.0)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _parse_positive_float_env(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return default
+
+
+def _read_worker_line(
+    proc: subprocess.Popen[bytes],
+    *,
+    timeout_s: float,
+    max_bytes: int,
+    on_tick: Callable[[], str | None] | None = None,
+) -> tuple[bytes | None, str | None]:
+    """Read one newline-delimited frame from ``proc.stdout`` with active polling hooks."""
+    stdout = proc.stdout
+    if stdout is None:
+        return None, "worker stdout pipe closed"
+    fd = stdout.fileno()
+    deadline = time.monotonic() + timeout_s
+    last_monitor = time.monotonic()
+    chunks: list[bytes] = []
+    total = 0
+    sel = selectors.DefaultSelector()
+    sel.register(fd, selectors.EVENT_READ)
+    try:
+        while True:
+            now = time.monotonic()
+            remaining = deadline - now
+            if remaining <= 0:
+                return None, f"worker timed out after {timeout_s:g}s"
+            if on_tick is not None and (now - last_monitor) >= _WORKER_MONITOR_INTERVAL_S:
+                last_monitor = now
+                abort_reason = on_tick()
+                if abort_reason is not None:
+                    return None, abort_reason
+            wait_s = min(_WORKER_POLL_S, remaining)
+            events = sel.select(timeout=wait_s)
+            if not events:
+                if on_tick is not None:
+                    now_after = time.monotonic()
+                    if (now_after - last_monitor) >= _WORKER_MONITOR_INTERVAL_S:
+                        last_monitor = now_after
+                        abort_reason = on_tick()
+                        if abort_reason is not None:
+                            return None, abort_reason
+                if proc.poll() is not None:
+                    # Drain any trailing buffered bytes before declaring EOF.
+                    try:
+                        tail = os.read(fd, 65536)
+                    except OSError:
+                        tail = b""
+                    if tail:
+                        nl = tail.find(b"\n")
+                        if nl != -1:
+                            part = tail[:nl]
+                            if total + len(part) > max_bytes:
+                                return None, f"worker response exceeded {max_bytes} bytes"
+                            chunks.append(part)
+                            return b"".join(chunks), None
+                        chunks.append(tail)
+                    return None, "worker exited unexpectedly"
+                continue
+            try:
+                data = os.read(fd, 65536)
+            except OSError as exc:
+                return None, f"worker pipe read error: {exc}"
+            if not data:
+                return None, "worker exited unexpectedly"
+            nl = data.find(b"\n")
+            if nl != -1:
+                part = data[:nl]
+                if total + len(part) > max_bytes:
+                    return None, f"worker response exceeded {max_bytes} bytes"
+                chunks.append(part)
+                return b"".join(chunks), None
+            total += len(data)
+            if total > max_bytes:
+                return None, f"worker response exceeded {max_bytes} bytes"
+            chunks.append(data)
+    finally:
+        sel.close()
+
+
+class _StudyWorkerLane:
+    """One persistent single-threaded read worker lane (``meta`` or ``ml``)."""
+
+    def __init__(self, lane: str) -> None:
+        self.lane = lane
+        self.lock = threading.Lock()
+        self.state_lock = threading.Lock()
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.last_used: float = 0.0
+        self.busy: bool = False
+        self.spawn_count: int = 0
+        self.request_count: int = 0
+        self.last_trace_id: str = ""
+
+    def _spawn(
+        self,
+        cmd: list[str],
+        cwd: Path,
+        env: dict[str, str],
+    ) -> subprocess.Popen[bytes]:
+        return subprocess.Popen(
+            cmd,
+            cwd=str(cwd),
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+
+    def start(
+        self,
+        *,
+        cmd: list[str],
+        cwd: Path,
+        env: dict[str, str],
+        handshake_payload: Mapping[str, object],
+    ) -> subprocess.Popen[bytes]:
+        proc = self._spawn(cmd, cwd, env)
+        try:
+            assert proc.stdin is not None
+            wire = (json.dumps(dict(handshake_payload), ensure_ascii=False) + "\n").encode("utf-8")
+            proc.stdin.write(wire)
+            proc.stdin.flush()
+            raw_ack, err = _read_worker_line(
+                proc,
+                timeout_s=_WORKER_HANDSHAKE_TIMEOUT_S,
+                max_bytes=65536,
+            )
+            if err is not None or raw_ack is None:
+                raise RuntimeError(f"worker handshake failed: {err or 'empty ack'}")
+            ack = loads_strict(raw_ack.decode("utf-8", errors="replace"))
+            if (
+                not isinstance(ack, dict)
+                or ack.get("ok") is not True
+                or ack.get("lane") != self.lane
+            ):
+                raise RuntimeError(f"worker handshake rejected: {ack!r}")
+        except BaseException:
+            self._terminate_proc(proc)
+            raise
+        with self.state_lock:
+            self.proc = proc
+            self.last_used = time.monotonic()
+            self.spawn_count += 1
+        return proc
+
+    @staticmethod
+    def _close_pipes(proc: subprocess.Popen[bytes]) -> None:
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                with contextlib.suppress(OSError):
+                    stream.close()
+
+    @classmethod
+    def _terminate_proc(cls, proc: subprocess.Popen[bytes]) -> None:
+        _terminate_process_group(proc)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            proc.wait(timeout=2.0)
+        cls._close_pipes(proc)
+
+    def kill_now(self) -> None:
+        with self.state_lock:
+            proc = self.proc
+            self.proc = None
+            self.busy = False
+        if proc is not None:
+            self._terminate_proc(proc)
+
+    def shutdown_graceful(self, timeout_s: float = 1.0) -> None:
+        with self.state_lock:
+            proc = self.proc
+            self.proc = None
+            self.busy = False
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None and proc.stdin is not None:
+                proc.stdin.write(b'{"op":"shutdown"}\n')
+                proc.stdin.flush()
+                proc.wait(timeout=timeout_s)
+                self._close_pipes(proc)
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        self._terminate_proc(proc)
+
+
+def _cleanup_worker_lanes(
+    lanes: Mapping[str, _StudyWorkerLane],
+    watchdog_wake: threading.Event,
+    cancelled_event: threading.Event,
+) -> None:
+    cancelled_event.set()
+    watchdog_wake.set()
+    for lane in lanes.values():
+        lane.kill_now()
+
+
 def _verify_python_learning_os_origin(
     python_executable: Path,
     core_root: Path,
@@ -487,29 +773,36 @@ def _verify_python_learning_os_origin(
         "origin = str(pathlib.Path(spec.origin).resolve()) if (spec and spec.origin) else None; "
         "sys.stdout.write(json.dumps({'origin': origin}))"
     )
+    probe_env = {
+        key: os.environ[key]
+        for key in ("PATH", "HOME", "TMPDIR", "LANG")
+        if key in os.environ
+    }
     try:
-        proc = subprocess.run(
+        rc, out, err = _run_subprocess_bounded(
             [str(python_executable), "-I", "-c", probe_code],
-            cwd=str(core_root),
-            capture_output=True,
-            text=True,
-            timeout=15,
+            core_root,
+            probe_env,
+            None,
+            timeout_s=15.0,
+            max_stdout=65536,
+            max_stderr=65536,
         )
-    except (OSError, subprocess.SubprocessError) as exc:
+    except OSError as exc:
         raise RuntimeError(
             f"study broker: execution identity probe failed to run "
             f"{python_executable} -I: {exc}"
         ) from exc
-    if proc.returncode != 0:
+    if rc != 0:
         raise RuntimeError(
-            f"study broker: execution identity probe failed (rc={proc.returncode}): "
-            f"{proc.stderr.strip()}"
+            f"study broker: execution identity probe failed (rc={rc}): "
+            f"{err.strip()}"
         )
     try:
-        parsed = loads_strict(proc.stdout)
+        parsed = loads_strict(out)
     except ValueError as exc:
         raise RuntimeError(
-            f"study broker: execution identity probe returned invalid output: {proc.stdout!r}"
+            f"study broker: execution identity probe returned invalid output: {out!r}"
         ) from exc
     raw_origin = parsed.get("origin") if isinstance(parsed, dict) else None
     resolved_origin = (
@@ -606,18 +899,367 @@ class StudyBroker:
         self._proc_lock = threading.Lock()
         self._active_procs: set[subprocess.Popen[bytes]] = set()
         self._cancelled_event = threading.Event()
+        self._worker_lanes: dict[str, _StudyWorkerLane] = {
+            "meta": _StudyWorkerLane("meta"),
+            "ml": _StudyWorkerLane("ml"),
+        }
+        self._watchdog_wake = threading.Event()
+        self._watchdog_lock = threading.Lock()
+        self._watchdog_thread: threading.Thread | None = None
+        self._finalizer = weakref.finalize(
+            self,
+            _cleanup_worker_lanes,
+            self._worker_lanes,
+            self._watchdog_wake,
+            self._cancelled_event,
+        )
         if self._custom_runner is None:
             _verify_python_learning_os_origin(self.python_executable, self.core_root)
         self._los_parser = cli_parser.build_parser()
         self._seal_parser = build_seal_parser()
 
+    def _worker_idle_ttl_s(self) -> float:
+        return _parse_positive_float_env(WORKER_IDLE_TTL_ENV, DEFAULT_WORKER_IDLE_TTL_S)
+
+    def _worker_rss_limits_mib(self, lane_name: str) -> tuple[float, float]:
+        default_hard = DEFAULT_ML_HARD_RSS_MIB if lane_name == "ml" else DEFAULT_META_HARD_RSS_MIB
+        default_soft = DEFAULT_ML_SOFT_RSS_MIB if lane_name == "ml" else DEFAULT_META_SOFT_RSS_MIB
+        hard = _parse_positive_float_env(WORKER_HARD_RSS_ENV, default_hard)
+        soft = _parse_positive_float_env(WORKER_SOFT_RSS_ENV, default_soft)
+        return max(1.0, hard), max(1.0, soft)
+
+    def _ensure_watchdog_started(self) -> None:
+        with self._watchdog_lock:
+            if self._watchdog_thread is not None and self._watchdog_thread.is_alive():
+                return
+            thread = threading.Thread(
+                target=self._idle_watchdog_loop,
+                name=f"los-worker-watchdog-{self.session_id[:8]}",
+                daemon=True,
+            )
+            self._watchdog_thread = thread
+            thread.start()
+
+    def _idle_watchdog_loop(self) -> None:
+        """Event-driven idle TTL watchdog that reaps idle workers to 0 MB RSS."""
+        while not self._cancelled_event.is_set():
+            self._watchdog_wake.clear()
+            ttl_s = self._worker_idle_ttl_s()
+            now = time.monotonic()
+            min_remaining: float | None = None
+            for lane in self._worker_lanes.values():
+                with lane.state_lock:
+                    proc = lane.proc
+                    busy = lane.busy
+                    last_used = lane.last_used
+                if proc is None:
+                    continue
+                if proc.poll() is not None:
+                    if lane.lock.acquire(blocking=False):
+                        try:
+                            lane.kill_now()
+                        finally:
+                            lane.lock.release()
+                    continue
+                if busy:
+                    continue
+                remaining = (last_used + ttl_s) - now
+                if remaining <= 0.0:
+                    if lane.lock.acquire(blocking=False):
+                        try:
+                            with lane.state_lock:
+                                still_idle = (
+                                    lane.proc is not None
+                                    and not lane.busy
+                                    and (lane.last_used + self._worker_idle_ttl_s()) <= time.monotonic()
+                                )
+                            if still_idle:
+                                lane.shutdown_graceful(timeout_s=1.0)
+                        finally:
+                            lane.lock.release()
+                else:
+                    if min_remaining is None or remaining < min_remaining:
+                        min_remaining = remaining
+            if self._cancelled_event.is_set():
+                break
+            if min_remaining is None:
+                self._watchdog_wake.wait()
+            else:
+                self._watchdog_wake.wait(timeout=max(0.02, min_remaining))
+
+    def _terminate_all_workers(self) -> None:
+        self._watchdog_wake.set()
+        for lane in self._worker_lanes.values():
+            lane.kill_now()
+
+    def _session_revocation_reason(self) -> str | None:
+        """Check cancellation and live reading-memory session status on disk."""
+        if self._cancelled_event.is_set():
+            return "cancelled"
+        if self.profile != "study":
+            return None
+        session_file = (
+            self.core_root.parent / "reading-memory" / "sessions" / f"{self.session_id}.json"
+        )
+        try:
+            st = os.lstat(session_file)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return "session record unreadable"
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return "session record is not a regular file"
+        try:
+            fd = os.open(session_file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            return "session record cannot be opened"
+        try:
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = os.read(fd, 16384)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 1024 * 1024:
+                    return "session record oversized"
+                chunks.append(chunk)
+        finally:
+            os.close(fd)
+        try:
+            parsed = loads_strict(b"".join(chunks).decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return "session record corrupt"
+        if not isinstance(parsed, dict):
+            return "session record malformed"
+        ended_at = parsed.get("ended_at")
+        if isinstance(ended_at, str) and ended_at.strip():
+            return "session ended"
+        revoked_at = parsed.get("revoked_at")
+        if isinstance(revoked_at, str) and revoked_at.strip():
+            return "session revoked"
+        if parsed.get("revoked") is True:
+            return "session revoked"
+        status = parsed.get("status")
+        if isinstance(status, str) and status.strip().lower() in _TERMINAL_SESSION_STATUSES:
+            return f"session {status.strip().lower()}"
+        return None
+
+    def _worker_lane_for(self, target_cmd: str, ns: argparse.Namespace) -> str | None:
+        """Return ``'meta'``, ``'ml'``, or ``None`` (fresh isolated subprocess)."""
+        if self.profile != "study" or self._custom_runner is not None:
+            return None
+        if not (self.core_root / "tools" / "learning_os").is_dir():
+            return None
+        if os.environ.get(DISABLE_STUDY_WORKER_ENV) == "1":
+            return None
+        if self._worker_idle_ttl_s() <= 0.0:
+            return None
+        if getattr(ns, "as_of", None):
+            return None
+        if target_cmd in study_read_worker.ML_WORKER_COMMANDS:
+            return "ml"
+        if target_cmd in study_read_worker.META_WORKER_COMMANDS:
+            if target_cmd == "material-span" and (
+                getattr(ns, "extract", False) is True
+                or getattr(ns, "picture", False) is True
+            ):
+                return None
+            return "meta"
+        return None
+
+    def _worker_command(self, lane_name: str) -> list[str]:
+        del lane_name
+        return [str(self.python_executable), "-I", "-m", study_read_worker.MODULE]
+
+    def _per_request_worker_env(self) -> dict[str, str]:
+        full = self._child_env()
+        return {
+            key: value
+            for key, value in full.items()
+            if key in study_read_worker.PER_REQUEST_ENV_KEYS
+        }
+
+    def _run_in_worker(
+        self,
+        lane_name: str,
+        argv: list[str],
+        *,
+        cwd: Path,
+    ) -> BrokerResult:
+        """Execute one read-only command on the pinned study worker lane."""
+        # Point 1: Pre-dispatch revocation check.
+        revoked = self._session_revocation_reason()
+        if revoked is not None:
+            self._terminate_all_workers()
+            return _refuse(f"study broker: {revoked} before dispatch")
+
+        lane = self._worker_lanes[lane_name]
+        if not lane.lock.acquire(timeout=self.lock_wait_s):
+            return _refuse(
+                f"study broker: busy — {lane_name} worker did not start within "
+                f"{self.lock_wait_s:g}s; retry the request"
+            )
+        try:
+            revoked = self._session_revocation_reason()
+            if revoked is not None:
+                self._terminate_all_workers()
+                return _refuse(f"study broker: {revoked} before dispatch")
+
+            with lane.state_lock:
+                proc = lane.proc
+            if proc is not None and proc.poll() is not None:
+                lane.kill_now()
+                proc = None
+
+            if proc is None:
+                token, digest = study_read_worker.new_handshake()
+                spawn_env = self._child_env(
+                    extra={
+                        study_read_worker.HANDSHAKE_ENV: digest,
+                        study_read_worker.LANE_ENV: lane_name,
+                        study_read_worker.CORE_ROOT_ENV: str(self.core_root),
+                        study_read_worker.SESSION_ID_ENV: self.session_id,
+                        study_read_worker.PROFILE_ENV: self.profile,
+                    }
+                )
+                handshake = {
+                    "op": "handshake",
+                    "token": token,
+                    "lane": lane_name,
+                    "core_root": str(self.core_root),
+                    "session_id": self.session_id,
+                    "profile": self.profile,
+                }
+                try:
+                    proc = lane.start(
+                        cmd=self._worker_command(lane_name),
+                        cwd=self.core_root,
+                        env=spawn_env,
+                        handshake_payload=handshake,
+                    )
+                except Exception as exc:
+                    return _refuse(f"study broker: cannot start {lane_name} worker: {exc}")
+                self._ensure_watchdog_started()
+
+            hard_rss_mib, soft_rss_mib = self._worker_rss_limits_mib(lane_name)
+            with lane.state_lock:
+                lane.busy = True
+            try:
+                assert proc.stdin is not None
+                req_frame = {
+                    "op": "run",
+                    "argv": argv,
+                    "cwd": str(cwd),
+                    "env": self._per_request_worker_env(),
+                }
+                try:
+                    proc.stdin.write(
+                        (json.dumps(req_frame, ensure_ascii=False) + "\n").encode("utf-8")
+                    )
+                    proc.stdin.flush()
+                except OSError as exc:
+                    lane.kill_now()
+                    return _refuse(f"study broker: {lane_name} worker pipe broken: {exc}")
+
+                # Point 2: Active in-flight revocation, cancellation, and RSS monitoring.
+                revoke_hit: list[str] = []
+
+                def _monitor_inflight() -> str | None:
+                    reason = self._session_revocation_reason()
+                    if reason is not None:
+                        revoke_hit.append(reason)
+                        return f"{reason} during request"
+                    rss = _process_rss_mib(proc.pid)
+                    if rss is not None and rss > hard_rss_mib:
+                        return (
+                            f"{lane_name} worker exceeded hard RSS limit "
+                            f"({rss:.1f} MiB > {hard_rss_mib:g} MiB)"
+                        )
+                    return None
+
+                raw_reply, read_err = _read_worker_line(
+                    proc,
+                    timeout_s=self.core_timeout_s,
+                    max_bytes=_MAX_WORKER_FRAME_BYTES,
+                    on_tick=_monitor_inflight,
+                )
+                if read_err is not None or raw_reply is None:
+                    if revoke_hit:
+                        self._terminate_all_workers()
+                    else:
+                        lane.kill_now()
+                    return _refuse(f"study broker: {read_err or 'worker returned no reply'}")
+
+                try:
+                    reply = loads_strict(raw_reply.decode("utf-8", errors="replace"))
+                except ValueError as exc:
+                    lane.kill_now()
+                    return _refuse(f"study broker: malformed {lane_name} worker reply: {exc}")
+                if not isinstance(reply, dict) or reply.get("ok") is not True:
+                    lane.kill_now()
+                    err_msg = (
+                        str(reply.get("error"))
+                        if isinstance(reply, dict) and reply.get("error")
+                        else "invalid worker reply"
+                    )
+                    return _refuse(f"study broker: {lane_name} worker error: {err_msg}")
+
+                exit_code_obj = reply.get("exit_code")
+                out_obj = reply.get("stdout")
+                err_obj = reply.get("stderr")
+                overflow_obj = reply.get("overflow")
+                exit_code = int(exit_code_obj) if isinstance(exit_code_obj, int) else 2
+                out_text = out_obj if isinstance(out_obj, str) else ""
+                err_text = err_obj if isinstance(err_obj, str) else ""
+
+                with lane.state_lock:
+                    lane.last_used = time.monotonic()
+                    lane.request_count += 1
+                    trace_val = reply.get("trace_id")
+                    lane.last_trace_id = trace_val if isinstance(trace_val, str) else ""
+                    lane.busy = False
+                self._watchdog_wake.set()
+
+                if overflow_obj is not None:
+                    lane.kill_now()
+                else:
+                    post_rss = _process_rss_mib(proc.pid)
+                    if post_rss is not None and post_rss > soft_rss_mib:
+                        lane.shutdown_graceful(timeout_s=1.0)
+            finally:
+                with lane.state_lock:
+                    lane.busy = False
+                self._watchdog_wake.set()
+        finally:
+            lane.lock.release()
+
+        # Point 3: Pre-delivery revalidation gate before returning response.
+        revoked_after = self._session_revocation_reason()
+        if revoked_after is not None:
+            self._terminate_all_workers()
+            return _refuse(f"study broker: {revoked_after} before response delivery")
+
+        return BrokerResult(exit_code=exit_code, stdout=out_text, stderr=err_text)
+
     def cancel(self) -> None:
-        """Terminate any active Core child process groups without acquiring _lock."""
+        """Terminate any active Core child and worker process groups without acquiring _lock."""
         with self._proc_lock:
             self._cancelled_event.set()
             procs = list(self._active_procs)
+        self._watchdog_wake.set()
         for proc in procs:
             _terminate_process_group(proc)
+        for lane in self._worker_lanes.values():
+            lane.kill_now()
+
+    def close(self) -> None:
+        """Cancel active children/workers and join the idle watchdog thread cleanly."""
+        self.cancel()
+        with self._watchdog_lock:
+            thread = self._watchdog_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
     def _stage_base(self) -> str | None:
         if self.stage_root is not None:
@@ -1070,6 +1712,11 @@ class StudyBroker:
                 stdin_data=child_stdin,
             )
 
+        if child_stdin is None:
+            worker_lane = self._worker_lane_for(target_cmd, ns)
+            if worker_lane is not None:
+                return self._run_in_worker(worker_lane, rewritten, cwd=cwd)
+
         if target_cmd == "capabilities":
             return self._run_command(
                 [str(self.python_executable), "-I", str(self.core_root / "tools" / "los.py"),
@@ -1494,6 +2141,11 @@ class BrokerServer:
                     res = self.broker.handle_request(
                         {str(k): v for k, v in parsed.items()}
                     )
+        # Pre-delivery revalidation gate over LOS_GATE_SOCK.
+        revoked_before_send = self.broker._session_revocation_reason()
+        if revoked_before_send is not None:
+            self.broker._terminate_all_workers()
+            res = _refuse(f"study broker: {revoked_before_send} before response delivery")
         with contextlib.suppress(OSError):
             self._send_result(conn, res)
 
@@ -1501,7 +2153,7 @@ class BrokerServer:
         self._stop_event.set()
         with contextlib.suppress(OSError):
             self._sock.close()
-        self.broker.cancel()
+        self.broker.close()
         with self._workers_lock:
             conns = list(self._conns)
             workers = list(self._workers)

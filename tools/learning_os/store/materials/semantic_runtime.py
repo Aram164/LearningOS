@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
+from learning_os.store.materials import semantic_model as _semantic_model
 from learning_os.store.materials.embedding_cache import (
     CanonicalEmbeddingItem,
     Embedder,
@@ -35,6 +36,7 @@ from learning_os.store.materials.semantic_model import (
     MODEL_NAME,
     TOKENIZER_NAME,
     TRUNCATION,
+    ModelUnavailable,
     verify_model_dir,
     verify_tokenizer,
 )
@@ -197,16 +199,37 @@ class OnnxE5Embedder:
 
 
 @lru_cache(maxsize=1)
-def _runtime(directory: Path) -> OnnxE5Embedder:
+def _runtime(
+    directory: Path,
+    model_stat_key: tuple[int, int, int, int, int],
+    tokenizer_stat_key: tuple[int, int, int, int, int],
+) -> OnnxE5Embedder:
+    del model_stat_key, tokenizer_stat_key
     return OnnxE5Embedder(directory, threads=QUERY_THREADS, count_tokens=False)
+
+
+def invalidate_runtime_caches() -> None:
+    """Clear ONNX runtime session, pinned model digest cache, and embedder LRUs."""
+    _runtime.cache_clear()
+    _semantic_model._pinned_digest.cache_clear()
+    clear_embedding_cache()
 
 
 def query_embedder(directory: Path) -> OnnxE5Embedder:
     from learning_os.store.materials.retrieval_contract import timed_phase
 
     with timed_phase("model_load"):
-        verify_model_dir(directory)
-        return _runtime(directory.resolve())
+        try:
+            verified = verify_model_dir(directory)
+        except ModelUnavailable:
+            invalidate_runtime_caches()
+            raise
+        if isinstance(verified, tuple) and len(verified) == 2:
+            model_stat_key, tokenizer_stat_key = verified
+        else:
+            model_stat_key = (0, 0, 0, 0, 0)
+            tokenizer_stat_key = (0, 0, 0, 0, 0)
+        return _runtime(directory.resolve(), model_stat_key, tokenizer_stat_key)
 
 
 _EMBEDDER_CACHES: weakref.WeakKeyDictionary[

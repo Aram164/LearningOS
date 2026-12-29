@@ -158,7 +158,13 @@ def _file(root: Path, name: str) -> Path:
 
 #: One memory per kind of question and process. The key is the content, so a
 #: staged copy of the repository shares what the real one already answered.
-_OPEN: dict[str, Remembered] = {}
+_OPEN: OrderedDict[str, Remembered] = OrderedDict()
+_MAX_OPEN_MEMORIES = 64
+
+
+def clear_in_memory() -> None:
+    """Drop in-memory remembered tables (used on LOS_NO_CACHE=1 inside workers)."""
+    _OPEN.clear()
 
 
 #: The program file each kind of question is answered by. An answer outlives a
@@ -196,6 +202,10 @@ def remembered(name: str, root: Path | None = None) -> Remembered:
     memory = _OPEN.get(name)
     if memory is None:
         memory = _OPEN[name] = Remembered(name, None)
+        while len(_OPEN) > _MAX_OPEN_MEMORIES:
+            _OPEN.popitem(last=False)
+    else:
+        _OPEN.move_to_end(name)
     if root is not None:
         memory.read(root)
     return memory

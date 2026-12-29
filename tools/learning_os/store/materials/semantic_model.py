@@ -56,7 +56,7 @@ def _pinned_digest(path: Path, stat_key: tuple[int, int, int, int, int]) -> str:
     return _digest(path, stat_key)
 
 
-def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> None:
+def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> tuple[int, int, int, int, int]:
     try:
         st = path.stat()
         if not stat.S_ISREG(st.st_mode) or st.st_size != size:
@@ -70,13 +70,28 @@ def _verify_artifact(path: Path, size: int, expected: str, full: bool) -> None:
         raise ModelUnavailable(f"{path.name}: {exc}") from exc
     if actual != expected:
         raise ModelUnavailable(f"{path.name}: SHA-256 does not match the pinned artifact")
+    return key
 
 
 def verify_tokenizer(directory: Path, full: bool = False) -> None:
     _verify_artifact((directory / TOKENIZER_NAME).resolve(), TOKENIZER_SIZE, TOKENIZER_SHA256, full)
 
 
-def verify_model_dir(directory: Path, full: bool = False) -> None:
-    """Check sizes and verify SHA-256 on first use and after artifact changes."""
-    _verify_artifact((directory / MODEL_NAME).resolve(), MODEL_SIZE, MODEL_SHA256, full)
-    verify_tokenizer(directory, full)
+def verify_model_dir_with_stats(
+    directory: Path, full: bool = False,
+) -> tuple[tuple[int, int, int, int, int], tuple[int, int, int, int, int]]:
+    """Verify model & tokenizer SHA-256s and return their verified stat keys."""
+    model_key = _verify_artifact(
+        (directory / MODEL_NAME).resolve(), MODEL_SIZE, MODEL_SHA256, full
+    )
+    tok_key = _verify_artifact(
+        (directory / TOKENIZER_NAME).resolve(), TOKENIZER_SIZE, TOKENIZER_SHA256, full
+    )
+    return model_key, tok_key
+
+
+def verify_model_dir(
+    directory: Path, full: bool = False,
+) -> tuple[tuple[int, int, int, int, int], tuple[int, int, int, int, int]]:
+    """Check sizes, verify SHA-256 on first use/changes, and return verified stat keys."""
+    return verify_model_dir_with_stats(directory, full=full)

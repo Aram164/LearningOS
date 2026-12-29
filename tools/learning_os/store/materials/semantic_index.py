@@ -492,6 +492,9 @@ class _MmapBundleHandle:
             except OSError:
                 pass
 
+    def __del__(self) -> None:
+        self.close()
+
 
 def _open_verified_mmap_bundle(
     db_path: Path,
@@ -748,9 +751,46 @@ class _MatrixCache:
         self.mmap_rejected = reason
 
 
-@lru_cache(maxsize=1)
-def _matrix_cache(path: Path, generation_stat: GenerationStat) -> _MatrixCache:
-    return _MatrixCache()
+class _MatrixCacheSlot:
+    """Single-slot generation cache that closes evicted mmap handles immediately."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._key: tuple[Path, GenerationStat] | None = None
+        self._value: _MatrixCache | None = None
+
+    def __call__(self, path: Path, generation_stat: GenerationStat) -> _MatrixCache:
+        key = (path, generation_stat)
+        with self._lock:
+            if self._key == key and self._value is not None:
+                return self._value
+            old = self._value
+            fresh = _MatrixCache()
+            self._key = key
+            self._value = fresh
+        if old is not None:
+            with old.lock:
+                old.drop_mmap("evicted")
+        return fresh
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            old = self._value
+            self._key = None
+            self._value = None
+        if old is not None:
+            with old.lock:
+                old.drop_mmap("cleared")
+
+
+_matrix_cache = _MatrixCacheSlot()
+
+
+def clear_semantic_index_caches() -> None:
+    """Drop cached semantic index metadata and close any pinned mmap file descriptors."""
+    _matrix_cache.cache_clear()
+    _index_header.cache_clear()
+    _embedded_pages.cache_clear()
 
 
 def _emit_mmap_diagnostic(reason: str, detail: str) -> None:

@@ -3939,6 +3939,8 @@ class _ModuleWriteSites:
             ("tools/agent_run.py", "_run_subprocess_bounded", "argv"): _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/study_broker.py", "_run_subprocess_bounded._spawn", "cmd"):
                 _DELEGATED_LAUNCHER_TOKEN,
+            ("tools/learning_os/adapters/study_broker.py", "_StudyWorkerLane._spawn", "cmd"):
+                _DELEGATED_LAUNCHER_TOKEN,
             ("tools/study_launch.py", "launch_study", "[str(effective_sandbox), '-f', str(sb_path), *command]"):
                 _DELEGATED_LAUNCHER_TOKEN,
             ("tools/learning_os/adapters/obsidian_chat.py", "_legacy_child_run", "cmd"):
