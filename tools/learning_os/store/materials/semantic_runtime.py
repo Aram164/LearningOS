@@ -12,6 +12,7 @@ import threading
 import weakref
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, Protocol, cast
 
@@ -84,6 +85,14 @@ QUERY_THREADS = 2
 MAX_INFERENCE_ROWS = 32
 MAX_INFERENCE_TOKENS = 2048
 ENCODE_CHUNK_ROWS = 256
+#: Maximum concurrent ``session.run()`` callers during bulk embedding fills.
+#: Effective concurrency is further bounded by ``max(1, cpu_count // threads)``
+#: so query sessions never oversubscribe smaller hosts and multi-thread builders
+#: stay single-caller.
+MAX_BULK_WORKERS = 4
+#: Minimum inference groups in a chunk before parallelizing ``_run_group``.
+#: Keeps single queries, hypothesis batches, and small edits on the sequential path.
+MIN_PARALLEL_GROUPS = 4
 
 
 class _E5Tokenizer(Protocol):
@@ -124,6 +133,7 @@ class OnnxE5Embedder:
                 else _load_e5_tokenizer(directory)
             )
             self._truncation_lock = threading.Lock()
+            self._threads = max(1, int(threads))
             # Offset counting must see page tokens beyond the inference window.
             self.counter: E5TokenCounter | None = (
                 E5TokenCounter(directory) if count_tokens else None
@@ -176,6 +186,16 @@ class OnnxE5Embedder:
             (vectors / norm.clip(min=1e-12)).astype(numpy.float32, copy=False),
         )
 
+    def _bulk_worker_count(self, group_count: int) -> int:
+        if group_count < MIN_PARALLEL_GROUPS:
+            return 1
+        threads = max(1, int(getattr(self, "_threads", QUERY_THREADS)))
+        cap = int(getattr(self, "_max_bulk_workers", MAX_BULK_WORKERS))
+        if cap <= 1:
+            return 1
+        cpus = os.cpu_count() or threads
+        return min(cap, group_count, max(1, cpus // threads))
+
     def embed(
         self, texts: Sequence[str], *, max_len: int | None = None
     ) -> NDArray[np.float32]:
@@ -190,6 +210,8 @@ class OnnxE5Embedder:
             change = limit != MAX_TOKENS
             if change:
                 self.tokenizer.enable_truncation(limit, direction=TRUNCATION)
+            pool: ThreadPoolExecutor | None = None
+            pool_workers = 0
             try:
                 outputs: list[NDArray[np.float32]] = []
                 for start in range(0, len(rows), ENCODE_CHUNK_ROWS):
@@ -200,14 +222,55 @@ class OnnxE5Embedder:
                     # scatter to the original positions, including duplicates.
                     sizes = [sum(row.attention_mask) for row in encoded]
                     order = sorted(range(len(encoded)), key=sizes.__getitem__, reverse=True)
-                    chunk = numpy.empty((len(encoded), DIM), dtype=numpy.float32)
+                    groups: list[list[int]] = []
                     cursor = 0
                     while cursor < len(order):
                         longest = max(1, sizes[order[cursor]])
                         count = min(MAX_INFERENCE_ROWS, MAX_INFERENCE_TOKENS // longest)
-                        indices = order[cursor:cursor + count]
-                        chunk[indices] = self._run_group([encoded[i] for i in indices])
+                        groups.append(order[cursor:cursor + count])
                         cursor += count
+                    chunk = numpy.empty((len(encoded), DIM), dtype=numpy.float32)
+                    workers = self._bulk_worker_count(len(groups))
+                    if workers <= 1:
+                        for indices in groups:
+                            chunk[indices] = self._run_group([encoded[i] for i in indices])
+                    else:
+                        if pool is None or workers > pool_workers:
+                            if pool is not None:
+                                pool.shutdown(wait=True)
+                            pool = ThreadPoolExecutor(
+                                max_workers=workers, thread_name_prefix="los-e5-bulk"
+                            )
+                            pool_workers = workers
+                        stop_event = threading.Event()
+
+                        def _run_one(
+                            indices: list[int],
+                            _enc: Sequence[_EncodedRow] = encoded,
+                            _stop: threading.Event = stop_event,
+                        ) -> tuple[list[int], NDArray[np.float32] | None]:
+                            if _stop.is_set():
+                                return indices, None
+                            try:
+                                return indices, self._run_group([_enc[i] for i in indices])
+                            except BaseException:
+                                _stop.set()
+                                raise
+
+                        futures = [pool.submit(_run_one, indices) for indices in groups]
+                        first_error: BaseException | None = None
+                        for fut in futures:
+                            try:
+                                indices, mat = fut.result()
+                            except BaseException as exc:
+                                stop_event.set()
+                                if first_error is None:
+                                    first_error = exc
+                                continue
+                            if first_error is None and mat is not None:
+                                chunk[indices] = mat
+                        if first_error is not None:
+                            raise first_error
                     outputs.append(chunk)
                 if len(outputs) == 1:
                     return outputs[0]
@@ -215,6 +278,8 @@ class OnnxE5Embedder:
             except Exception as exc:
                 raise RuntimeUnavailable(f"cannot embed with E5: {exc}") from exc
             finally:
+                if pool is not None:
+                    pool.shutdown(wait=True)
                 if change:
                     self.tokenizer.enable_truncation(MAX_TOKENS, direction=TRUNCATION)
 

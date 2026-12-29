@@ -1397,3 +1397,145 @@ def test_checksum_does_not_replace_finite_check_or_retain_other_rows(tmp_path):
     assert set(got) == set(keys[1:])
     assert all(v.flags.owndata and np.array_equal(v, _vector(k)) for k, v in got.items())
     assert cache.stats()["entries"] == 904
+
+
+def test_onnx_e5_concurrent_bulk_embed_preserves_bytes_duplicates_partial_cache_and_errors(
+    tmp_path, monkeypatch,
+):
+    """Verify bounded concurrent bulk embedding matches sequential bytes, errors, and thresholds."""
+    import threading
+    import time
+
+    def _make_fake_embedder(*, threads: int = 2, max_bulk: int = 4, fail_groups: dict[int, tuple[float, str]] | None = None):
+        embedder = object.__new__(runtime.OnnxE5Embedder)
+        embedder.numpy = np
+        embedder._truncation_lock = threading.Lock()
+        embedder._threads = threads
+        embedder._max_bulk_workers = max_bulk
+        embedder.input_types = {"input_ids": "tensor(int64)", "attention_mask": "tensor(int64)"}
+        embedder.output = "last_hidden_state"
+        call_threads: set[int] = set()
+        group_calls: list[int] = []
+        call_lock = threading.Lock()
+        in_flight = 0
+        max_in_flight = 0
+        tok_active = 0
+
+        class _Item:
+            def __init__(self, ids: list[int], mask: list[int]) -> None:
+                self.ids = ids
+                self.attention_mask = mask
+
+        class _Tokenizer:
+            def enable_truncation(self, _limit: int, direction: str = "right") -> None:
+                assert tok_active == 0
+
+            def encode_batch(self, texts):
+                nonlocal tok_active
+                with call_lock:
+                    tok_active += 1
+                    assert tok_active == 1
+                try:
+                    raw = []
+                    for text in texts:
+                        # 300 tokens -> 6 rows per group (2048 // 300 = 6)
+                        length = 300 if "long-" in text else 24
+                        seed = sum(ord(ch) for ch in text) % 97 + 1
+                        raw.append([(seed + i) % 101 + 1 for i in range(length)])
+                    width = max(len(ids) for ids in raw)
+                    return [
+                        _Item(ids + [0] * (width - len(ids)), [1] * len(ids) + [0] * (width - len(ids)))
+                        for ids in raw
+                    ]
+                finally:
+                    with call_lock:
+                        tok_active -= 1
+
+        class _Session:
+            def run(self, _outputs, inputs):
+                nonlocal in_flight, max_in_flight
+                ids = inputs["input_ids"]
+                with call_lock:
+                    call_threads.add(threading.get_ident())
+                    group_calls.append(int(ids.shape[0]))
+                    in_flight += 1
+                    if in_flight > max_in_flight:
+                        max_in_flight = in_flight
+                try:
+                    if fail_groups is not None:
+                        # Identify group by deterministic first-row token pattern
+                        first_tok = int(ids[0, 0])
+                        for trigger_tok, (delay_s, msg) in fail_groups.items():
+                            if first_tok == trigger_tok:
+                                if delay_s:
+                                    time.sleep(delay_s)
+                                raise ValueError(msg)
+                    time.sleep(0.004)
+                    hidden = ids[:, :, None].astype(np.float32) * np.ones(
+                        (1, 1, cache_mod.model.DIM), dtype=np.float32
+                    )
+                    return [hidden]
+                finally:
+                    with call_lock:
+                        in_flight -= 1
+
+        embedder.tokenizer = _Tokenizer()
+        embedder.session = _Session()
+        return embedder, call_threads, group_calls, lambda: max_in_flight
+
+    # 1. CPU-aware capping & sequential threshold checks
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    e_par, threads_par, _, max_par = _make_fake_embedder(threads=2, max_bulk=4)
+    assert e_par._bulk_worker_count(1) == 1
+    assert e_par._bulk_worker_count(runtime.MIN_PARALLEL_GROUPS - 1) == 1
+    assert e_par._bulk_worker_count(runtime.MIN_PARALLEL_GROUPS) == 4
+    e_builder, _, _, _ = _make_fake_embedder(threads=8, max_bulk=4)
+    assert e_builder._bulk_worker_count(10) == 1  # 12 // 8 == 1 -> builder stays single-caller
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    assert e_par._bulk_worker_count(10) == 2  # 4-core host caps 2T session to 2 callers
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+
+    # 2. Small query stays strictly sequential on caller thread
+    main_tid = threading.get_ident()
+    e_small, threads_small, _, _ = _make_fake_embedder(threads=2, max_bulk=4)
+    small_out = e_small.embed(["short-a", "short-b", "short-c"], max_len=128)
+    assert small_out.shape == (3, cache_mod.model.DIM)
+    assert threads_small == {main_tid}
+
+    # 3. Bulk fill with duplicates + mixed lengths matches sequential byte-for-byte
+    texts = [f"long-{i:03d}" for i in range(42)] + ["long-005", "short-1", "short-1", "long-012"]
+    e_seq, _, _, _ = _make_fake_embedder(threads=2, max_bulk=1)
+    ref = e_seq.embed(texts, max_len=320)
+    got = e_par.embed(texts, max_len=320)
+    assert np.array_equal(got, ref)
+    assert np.array_equal(got[5], got[42])  # duplicate preserved identically
+    assert np.array_equal(got[43], got[44])
+    assert 1 < max_par() <= 4
+    assert len(threads_par) >= 2
+
+    # 4. Partial persistent cache fill (private & public authority partitions) matches byte-for-byte
+    core = _core_root(tmp_path)
+    items = [_item(t) for t in texts]
+    # Pre-seed 10 items in private persistent cache, then fill remaining misses via concurrent embedder
+    priv_cache = _cache_for(core, profile="t1-study")
+    pre = cache_mod.embed_items(e_seq, items[:10], persistent_cache=priv_cache)
+    assert pre.embedded_rows == 10
+    par_priv = cache_mod.embed_items(e_par, items, persistent_cache=priv_cache)
+    seq_priv = cache_mod.embed_items(e_seq, items, no_cache=True)
+    assert np.array_equal(par_priv.vectors, seq_priv.vectors)
+    assert par_priv.persistent_hits == 10
+
+    # 5. Deterministic lowest-index group error even when a later group fails sooner
+    # Construct 48 long rows (8 groups of 6) where group 1 fails slowly (0.04s) and group 3 fails immediately (0.0s).
+    err_texts = [f"long-{chr(65 + (i // 6))}-{i:02d}" for i in range(48)]
+    e_probe, _, _, _ = _make_fake_embedder(threads=2, max_bulk=1)
+    enc = e_probe.tokenizer.encode_batch(err_texts)
+    # All rows in err_texts have length 300 so order is [0..47]; group 1 starts at idx 6, group 3 at idx 18.
+    tok_g1 = enc[6].ids[0]
+    tok_g3 = enc[18].ids[0]
+    assert tok_g1 != tok_g3
+    e_err, _, _, _ = _make_fake_embedder(
+        threads=2, max_bulk=4, fail_groups={tok_g1: (0.04, "group-1-boom"), tok_g3: (0.0, "group-3-boom")}
+    )
+    with pytest.raises(runtime.RuntimeUnavailable, match="group-1-boom"):
+        e_err.embed(err_texts, max_len=320)
