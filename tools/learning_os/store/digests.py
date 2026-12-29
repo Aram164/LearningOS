@@ -35,13 +35,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat as _stat
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from learning_os.store.layout import plain_below
 
-__all__ = ["file_content", "file_content_plain_nofollow", "file_sha256", "clear"]
+__all__ = ["file_content", "file_content_at_dir_fd", "file_sha256", "clear"]
 
 #: Files larger than this are hashed without caching their bytes: one
 #: giant file must not flush the whole cache. The largest canonical file
@@ -159,30 +160,33 @@ def file_content(root: Path, path: Path, reader: Callable[[], bytes]) -> bytes:
     return data
 
 
-def file_content_plain_nofollow(authority: str, relative: str, path: Path) -> bytes:
-    """Read a regular non-symlink file whose parent directories are already proven plain.
+def file_content_at_dir_fd(
+    authority: str, relative: str, dir_fd: int, filename: str,
+) -> bytes:
+    """Read a regular non-symlink file relative to a pinned ancestor ``dir_fd``.
 
-    Opens directly with ``O_RDONLY | O_NOFOLLOW``, verifies ``S_ISREG`` via
-    ``fstat``, reads all bytes, and populates ``_CONTENT`` without repeating
-    per-ancestor ``lstat`` walks.  Raises ``OSError`` on symlink/non-regular/IO
-    errors so the caller can fall back to full boundary resolution.
+    Because ``dir_fd`` was opened step-by-step from ``authority`` with
+    ``O_DIRECTORY | O_NOFOLLOW``, opening ``filename`` with
+    ``O_RDONLY | O_NOFOLLOW`` relative to ``dir_fd`` closes both leaf-symlink
+    and ancestor-directory-swap TOCTOU races at the syscall level without
+    repeating per-ancestor ``lstat`` walks for every file.  Raises ``OSError``
+    on symlink/non-regular/IO errors so callers can fall back to full boundary
+    resolution.
     """
-    import stat as _stat
-
     key = (authority, relative)
     hit = _CONTENT.get(key)
     if hit is not None:
-        st = os.lstat(path)
+        st = os.stat(filename, dir_fd=dir_fd, follow_symlinks=False)
         if not _stat.S_ISLNK(st.st_mode) and _stat.S_ISREG(st.st_mode):
             fields = _fields(st)
             if hit[0] == fields:
                 _CONTENT.move_to_end(key)
                 return hit[1]
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fd = os.open(filename, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
     try:
         st = os.fstat(fd)
         if not _stat.S_ISREG(st.st_mode):
-            raise OSError(f"not a regular file: {path}")
+            raise OSError(f"not a regular file: {relative}")
         chunks: list[bytes] = []
         while True:
             chunk = os.read(fd, 65536)

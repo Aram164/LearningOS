@@ -466,12 +466,25 @@ def test_stage1b_corpus_df_uses_meta_pages_and_fails_closed_on_generation_change
         assert corrupt_exc.value.reason == "index_corrupt"
         reader.meta["pages_indexed"] = str(expected_pages)
 
-        # 3. Replace index file inode between open_index() and CorpusDF.__init__ -> index_changed.
+        # 3a. Atomic os.replace with a newer index generation preserves POSIX open-fd pin
+        # semantics (matching test_material_observation_port.test_index_and_corpus_df_keep_the_same_pin).
         replacement = tmp_path / "replacement.sqlite3"
         shutil.copy2(reader.db_path, replacement)
         os.replace(replacement, reader.db_path)
+        pinned_cdf = CorpusDF(mini_repo, [set()], reader=reader)
+        try:
+            assert pinned_cdf.n_pdf_pages == expected_pages
+        finally:
+            pinned_cdf.close()
+
+    # 3b. In-place mutation of the SAME pinned inode fails closed with index_changed.
+    with open_index(mini_repo) as reader2:
+        reader2.db_path.chmod(0o600)
+        with reader2.db_path.open("r+b") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.write(b"\x00" * 4096)
         with pytest.raises(GenerationError) as changed_exc:
-            CorpusDF(mini_repo, [set()], reader=reader)
+            CorpusDF(mini_repo, [set()], reader=reader2)
         assert changed_exc.value.reason == "index_changed"
 
 

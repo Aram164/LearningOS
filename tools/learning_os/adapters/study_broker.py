@@ -757,6 +757,34 @@ _WORKER_BOOTSTRAP_CODE = (
     "runpy.run_module('learning_os.adapters.study_read_worker', run_name='__main__')"
 )
 
+#: Stdlib-only subprocess bootstrap executed under ``python -I -S`` for fresh
+#: Core / Keeper / Research subprocess launches (Issue 3), preventing any
+#: automatic ``.pth`` startup execution while preserving exact ``sys.argv`` and
+#: verifying ``learning_os`` resolves inside ``LOS_EXPECTED_CORE_ROOT``.
+_SUBPROCESS_BOOTSTRAP_CODE = (
+    "import importlib.util, json, os, pathlib, runpy, sys; "
+    "mode, target = sys.argv[1], sys.argv[2]; "
+    "core = pathlib.Path(os.environ['LOS_EXPECTED_CORE_ROOT']).resolve(); "
+    "expected_pkg = (core / 'tools' / 'learning_os').resolve(); "
+    "raw_paths = os.environ.pop('LOS_WORKER_SITE_PATHS', '[]'); "
+    "paths = json.loads(raw_paths); "
+    "assert expected_pkg.is_dir(), f'missing expected package {expected_pkg}'; "
+    "assert isinstance(paths, list) and all(isinstance(p, str) for p in paths); "
+    "sys.path.extend(paths); "
+    "spec = importlib.util.find_spec('learning_os'); "
+    "origin = pathlib.Path(spec.origin).resolve() if (spec and spec.origin) else None; "
+    "assert origin is not None and origin.parent == expected_pkg, "
+    "f'subprocess pre-import identity mismatch: expected {expected_pkg}, got {origin}'; "
+    "sys.argv = [target, *sys.argv[3:]]; "
+    "runpy.run_path(target, run_name='__main__') if mode == 'script' "
+    "else runpy.run_module(target, run_name='__main__', alter_sys=True)"
+)
+
+_CODE_GEN_REFUSAL_MSG = (
+    "study broker: code generation changed since broker startup; "
+    "start a new broker session"
+)
+
 
 def _audit_site_packages_pth(
     root_site_dirs: Sequence[Path],
@@ -1232,6 +1260,8 @@ class StudyBroker:
             return None
         if os.environ.get(DISABLE_STUDY_WORKER_ENV) == "1":
             return None
+        if os.environ.get("LOS_NO_CACHE") == "1":
+            return None
         if self._worker_idle_ttl_s() <= 0.0:
             return None
         if getattr(ns, "as_of", None):
@@ -1265,16 +1295,11 @@ class StudyBroker:
         argv: list[str],
         *,
         cwd: Path,
-    ) -> BrokerResult | None:
-        """Execute one read-only command on the pinned study worker lane.
-
-        Returns ``None`` only when a coherent code-generation change invalidated
-        all workers and the caller should fall back cleanly to a fresh isolated
-        subprocess.
-        """
+    ) -> BrokerResult:
+        """Execute one read-only command on the pinned study worker lane."""
         # Point 0: Coherent code-generation check across broker and all workers.
         if not self._check_code_generation_coherent():
-            return None
+            return _refuse(_CODE_GEN_REFUSAL_MSG)
 
         # Point 1: Pre-dispatch revocation check.
         revoked = self._session_revocation_reason()
@@ -1290,7 +1315,7 @@ class StudyBroker:
             )
         try:
             if not self._check_code_generation_coherent():
-                return None
+                return _refuse(_CODE_GEN_REFUSAL_MSG)
 
             revoked = self._session_revocation_reason()
             if revoked is not None:
@@ -1406,7 +1431,7 @@ class StudyBroker:
                     if isinstance(reply, dict) and reply.get("code_generation_changed") is True:
                         self._code_generation_invalidated = True
                         self._terminate_all_workers()
-                        return None
+                        return _refuse(_CODE_GEN_REFUSAL_MSG)
                     lane.kill_now()
                     err_msg = (
                         str(reply.get("error"))
@@ -1542,6 +1567,43 @@ class StudyBroker:
             env.update(extra)
         return env
 
+    def _prepare_hardened_python_cmd(
+        self,
+        mode: str,
+        target: str,
+        argv: list[str],
+        extra_env: dict[str, str] | None,
+    ) -> tuple[list[str], dict[str, str] | None] | BrokerResult:
+        """Audit ``*.pth`` files and wrap real subprocesses under ``python -I -S``."""
+        if self._custom_runner is not None:
+            if mode == "script":
+                return [str(self.python_executable), "-I", target, *argv], extra_env
+            return [str(self.python_executable), "-I", "-m", target, *argv], extra_env
+        try:
+            audited = _audit_python_site_packages_and_origin(
+                self.python_executable, self.core_root
+            )
+        except RuntimeError as exc:
+            return _refuse(str(exc))
+        if audited is None:
+            if mode == "script":
+                return [str(self.python_executable), "-I", target, *argv], extra_env
+            return [str(self.python_executable), "-I", "-m", target, *argv], extra_env
+        _, verified_site_paths = audited
+        merged_env = dict(extra_env or {})
+        merged_env[study_read_worker.SITE_PATHS_ENV] = json.dumps(list(verified_site_paths))
+        cmd = [
+            str(self.python_executable),
+            "-I",
+            "-S",
+            "-c",
+            _SUBPROCESS_BOOTSTRAP_CODE,
+            mode,
+            target,
+            *argv,
+        ]
+        return cmd, merged_env
+
     def _run_core(
         self,
         script: Path,
@@ -1550,9 +1612,15 @@ class StudyBroker:
         cwd: Path,
         stdin_data: str | None = None,
         extra_env: dict[str, str] | None = None,
+        catalogue: bool = False,
     ) -> BrokerResult:
-        cmd = [str(self.python_executable), "-I", str(script), *argv]
-        return self._run_command(cmd, cwd=cwd, stdin_data=stdin_data, extra_env=extra_env)
+        prepared = self._prepare_hardened_python_cmd("script", str(script), argv, extra_env)
+        if isinstance(prepared, BrokerResult):
+            return prepared
+        cmd, merged_env = prepared
+        return self._run_command(
+            cmd, cwd=cwd, stdin_data=stdin_data, extra_env=merged_env, catalogue=catalogue
+        )
 
     def _run_keeper(
         self,
@@ -1567,12 +1635,20 @@ class StudyBroker:
         from learning_os.adapters import keeper_ingress
 
         token, digest = keeper_ingress.new_handshake()
-        cmd = [str(self.python_executable), "-I", "-m", keeper_ingress.MODULE]
+        prepared = self._prepare_hardened_python_cmd(
+            "module",
+            keeper_ingress.MODULE,
+            [],
+            {**(extra_env or {}), keeper_ingress.HANDSHAKE_ENV: digest},
+        )
+        if isinstance(prepared, BrokerResult):
+            return prepared
+        cmd, merged_env = prepared
         return self._run_command(
             cmd,
             cwd=cwd,
             stdin_data=keeper_ingress.request_text(token, tool, argv, stdin_data),
-            extra_env={**(extra_env or {}), keeper_ingress.HANDSHAKE_ENV: digest},
+            extra_env=merged_env,
         )
 
     def _run_research(
@@ -1587,14 +1663,22 @@ class StudyBroker:
         from learning_os.adapters import research_ingress
 
         token, digest = research_ingress.new_handshake()
-        cmd = [str(self.python_executable), "-I", "-m", research_ingress.MODULE]
+        prepared = self._prepare_hardened_python_cmd(
+            "module",
+            research_ingress.MODULE,
+            [],
+            {**(extra_env or {}), research_ingress.HANDSHAKE_ENV: digest},
+        )
+        if isinstance(prepared, BrokerResult):
+            return prepared
+        cmd, merged_env = prepared
         return self._run_command(
             cmd,
             cwd=cwd,
             stdin_data=research_ingress.request_text(
                 token, argv, stdin_data, session_id=self.session_id
             ),
-            extra_env={**(extra_env or {}), research_ingress.HANDSHAKE_ENV: digest},
+            extra_env=merged_env,
         )
 
     def _run_command(
@@ -1925,14 +2009,15 @@ class StudyBroker:
         if child_stdin is None:
             worker_lane = self._worker_lane_for(target_cmd, ns)
             if worker_lane is not None:
-                worker_res = self._run_in_worker(worker_lane, rewritten, cwd=cwd)
-                if worker_res is not None:
-                    return worker_res
+                return self._run_in_worker(worker_lane, rewritten, cwd=cwd)
 
         if target_cmd == "capabilities":
-            return self._run_command(
-                [str(self.python_executable), "-I", str(self.core_root / "tools" / "los.py"),
-                 *rewritten], cwd=cwd, stdin_data=None, extra_env=None, catalogue=True,
+            return self._run_core(
+                self.core_root / "tools" / "los.py",
+                rewritten,
+                cwd=cwd,
+                stdin_data=None,
+                catalogue=True,
             )
         return self._run_core(
             self.core_root / "tools" / "los.py",
@@ -2167,6 +2252,8 @@ class StudyBroker:
 
     def handle_request(self, req: dict[str, object]) -> BrokerResult:
         """Validate and execute one study broker request."""
+        if self._custom_runner is None and not self._check_code_generation_coherent():
+            return _refuse(_CODE_GEN_REFUSAL_MSG)
         tool = req.get("tool")
         if tool == "los":
             return self._handle_los(req)

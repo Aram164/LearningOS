@@ -2847,11 +2847,16 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
                     now=dt.datetime(2026, 12, 29, 12, 30, tzinfo=dt.UTC),
                 )
 
-            w_res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
             lane_used = "ml" if argv[0] == "material-search" else "meta"
-            tid = broker._worker_lanes[lane_used].last_trace_id
-            assert tid, (step, argv)
-            worker_trace_ids.append(tid)
+            count_before = broker._worker_lanes[lane_used].request_count
+            w_res = broker.handle_request({"tool": "los", "argv": argv, "cwd": str(root)})
+            if step in (12, 27):
+                # Issue 1: LOS_NO_CACHE=1 bypasses the persistent worker completely.
+                assert broker._worker_lanes[lane_used].request_count == count_before
+            else:
+                tid = broker._worker_lanes[lane_used].last_trace_id
+                assert tid, (step, argv)
+                worker_trace_ids.append(tid)
 
             # Compare against fresh python -I subprocess (workers disabled).
             monkeypatch.setenv("LOS_DISABLE_STUDY_WORKER", "1")
@@ -2877,9 +2882,9 @@ def test_stage3_50_request_differential_fuzz_traces_and_fd_hygiene(
         assert broker._worker_lanes["meta"].spawn_count == 1
         assert broker._worker_lanes["ml"].spawn_count == 1
 
-        # Verify 50 distinct trace_ids across the 50 worker requests + distinct trace file ops.
-        assert len(worker_trace_ids) == 50
-        assert len(set(worker_trace_ids)) == 50
+        # Verify 48 distinct trace_ids across the 48 worker-routed requests (2 LOS_NO_CACHE=1 bypassed).
+        assert len(worker_trace_ids) == 48
+        assert len(set(worker_trace_ids)) == 48
         assert trace_file.is_file()
         lifecycle_ops = [
             str(json.loads(line)["op"])
@@ -3656,8 +3661,9 @@ def test_phase1_q1_no_cache_clears_all_registered_caches_and_bypasses_worker(
             "cwd": str(mini_repo),
         })
         assert res_nocache.exit_code == 0, res_nocache.stderr
-        # Worker handles LOS_NO_CACHE=1 with full cache reset and exact parity.
-        assert broker._worker_lanes["meta"].request_count == 2
+        # Issue 1: LOS_NO_CACHE=1 bypasses the persistent worker (request_count unchanged)
+        # and executes in a fresh isolated subprocess with exact parity.
+        assert broker._worker_lanes["meta"].request_count == 1
         assert res_nocache.stdout == res_warm.stdout
     finally:
         broker.close()
@@ -3721,6 +3727,22 @@ def test_phase1_q2_pth_startup_hardening_executable_and_post_init_spawn(
         assert "adversarial executable .pth file rejected" in res.stderr
         assert not sentinel.exists(), "executable .pth ran before/during lazy worker spawn!"
         assert broker._worker_lanes["meta"].proc is None
+
+        # 4. Issue 3 negative controls: post-init executable .pth ALSO rejected on
+        # fresh subprocess fallback paths (LOS_DISABLE_STUDY_WORKER=1 and LOS_NO_CACHE=1).
+        for env_key in ("LOS_DISABLE_STUDY_WORKER", "LOS_NO_CACHE"):
+            os.environ[env_key] = "1"
+            try:
+                res_sub = broker.handle_request({
+                    "tool": "los",
+                    "argv": ["capabilities", "--compact", "--json"],
+                    "cwd": str(mini_repo),
+                })
+            finally:
+                os.environ.pop(env_key, None)
+            assert res_sub.exit_code == 2, (env_key, res_sub.stdout, res_sub.stderr)
+            assert "adversarial executable .pth file rejected" in res_sub.stderr
+            assert not sentinel.exists(), f"executable .pth ran on {env_key} subprocess fallback!"
     finally:
         evil_pth.unlink(missing_ok=True)
         broker.close()
@@ -3729,7 +3751,7 @@ def test_phase1_q2_pth_startup_hardening_executable_and_post_init_spawn(
 def test_phase1_q3_coherent_code_generation_invalidates_workers_without_mixing(
     mini_repo: Path, tmp_path: Path,
 ) -> None:
-    """Q3/Amendment 5: editing any package file terminates all workers and avoids mixed generations."""
+    """Q3/Amendment 5 + Issue 2: code-gen change terminates workers and refuses mixed-gen requests."""
     from learning_os.store.materials.reading_cards import ReadingStore
     shutil.copytree(
         ROOT / "tools",
@@ -3758,19 +3780,33 @@ def test_phase1_q3_coherent_code_generation_invalidates_workers_without_mixing(
         marker_mod = mini_repo / "tools" / "learning_os" / "_phase1_codegen_probe.py"
         marker_mod.write_text("VALUE = 1\n", encoding="utf-8")
 
+        # Issue 2: broker refuses fail-closed instead of mixing a G1 broker with G2 subprocesses.
         r2 = broker.handle_request({
             "tool": "los",
             "argv": ["capabilities", "--compact", "--json"],
             "cwd": str(mini_repo),
         })
-        assert r2.exit_code == 0, r2.stderr
-        assert r2.stdout == r1.stdout
+        assert r2.exit_code == 2
+        assert "code generation changed" in r2.stderr
         assert broker._code_generation_invalidated is True
         # Old worker terminated coherently; NO mixed-generation worker spawned!
         assert broker._worker_lanes["meta"].proc is None
         assert broker._worker_lanes["meta"].spawn_count == 1
         assert broker._worker_lanes["ml"].proc is None
         assert broker._worker_lanes["ml"].spawn_count == 0
+
+        # Subsequent worker-disabled request on the invalidated G1 broker ALSO refuses fail-closed.
+        os.environ["LOS_DISABLE_STUDY_WORKER"] = "1"
+        try:
+            r3 = broker.handle_request({
+                "tool": "los",
+                "argv": ["capabilities", "--compact", "--json"],
+                "cwd": str(mini_repo),
+            })
+        finally:
+            os.environ.pop("LOS_DISABLE_STUDY_WORKER", None)
+        assert r3.exit_code == 2
+        assert "code generation changed" in r3.stderr
     finally:
         broker.close()
 
@@ -3807,51 +3843,51 @@ def test_phase3_thin_client_import_hygiene_over_real_socket(
     ReadingStore(mini_repo).touch(SESSION, start=True)
     scratch = Path(os.path.realpath(tmp_path / "scratch"))
     scratch.mkdir(parents=True, exist_ok=True)
-    sock_dir = Path(os.path.realpath(tmp_path / "sock"))
-    sock_dir.mkdir(mode=0o700)
-    sock_path = sock_dir / "gate.sock"
-    broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
-    server = BrokerServer(broker, sock_path)
-    server.start()
-    try:
-        probe_code = (
-            "import json, os, sys\n"
-            f"sys.path.insert(0, {str(mini_repo / 'tools')!r})\n"
-            "import los\n"
-            "rc = los.main(['capabilities', '--compact', '--json'])\n"
-            "forbidden = [\n"
-            "    'learning_os.adapters.study_broker',\n"
-            "    'learning_os.adapters.cli_parser',\n"
-            "    'learning_os.store.study_fence',\n"
-            "    'argparse',\n"
-            "    'subprocess',\n"
-            "    'yaml',\n"
-            "    'jsonschema',\n"
-            "]\n"
-            "loaded = [m for m in forbidden if m in sys.modules]\n"
-            "sys.stderr.write('HYGIENE:' + json.dumps({'rc': rc, 'loaded': loaded}) + '\\n')\n"
-            "raise SystemExit(rc)\n"
-        )
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "LOS_GATE_SOCK": str(sock_path),
-            "LOS_EXPECTED_CORE_ROOT": str(mini_repo),
-        }
-        proc = subprocess.run(
-            [str(mini_repo / ".venv/bin/python"), "-I", "-c", probe_code],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert proc.returncode == 0, proc.stderr
-        assert json.loads(proc.stdout)["verbs"]
-        hygiene_line = [ln for ln in proc.stderr.splitlines() if ln.startswith("HYGIENE:")][-1]
-        info = json.loads(hygiene_line.removeprefix("HYGIENE:"))
-        assert info["rc"] == 0
-        assert info["loaded"] == [], f"heavy modules leaked into thin client: {info['loaded']}"
-    finally:
-        server.close()
+    with tempfile.TemporaryDirectory(prefix="los-p3-", dir="/tmp") as raw_sock_dir:
+        os.chmod(raw_sock_dir, 0o700)
+        sock_path = Path(os.path.realpath(raw_sock_dir)) / "gate.sock"
+        broker = StudyBroker(mini_repo, SESSION, scratch_dir=scratch)
+        server = BrokerServer(broker, sock_path)
+        server.start()
+        try:
+            probe_code = (
+                "import json, os, sys\n"
+                f"sys.path.insert(0, {str(mini_repo / 'tools')!r})\n"
+                "import los\n"
+                "rc = los.main(['capabilities', '--compact', '--json'])\n"
+                "forbidden = [\n"
+                "    'learning_os.adapters.study_broker',\n"
+                "    'learning_os.adapters.cli_parser',\n"
+                "    'learning_os.store.study_fence',\n"
+                "    'argparse',\n"
+                "    'subprocess',\n"
+                "    'yaml',\n"
+                "    'jsonschema',\n"
+                "]\n"
+                "loaded = [m for m in forbidden if m in sys.modules]\n"
+                "sys.stderr.write('HYGIENE:' + json.dumps({'rc': rc, 'loaded': loaded}) + '\\n')\n"
+                "raise SystemExit(rc)\n"
+            )
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "LOS_GATE_SOCK": str(sock_path),
+                "LOS_EXPECTED_CORE_ROOT": str(mini_repo),
+            }
+            proc = subprocess.run(
+                [str(mini_repo / ".venv/bin/python"), "-I", "-c", probe_code],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert proc.returncode == 0, proc.stderr
+            assert json.loads(proc.stdout)["verbs"]
+            hygiene_line = [ln for ln in proc.stderr.splitlines() if ln.startswith("HYGIENE:")][-1]
+            info = json.loads(hygiene_line.removeprefix("HYGIENE:"))
+            assert info["rc"] == 0
+            assert info["loaded"] == [], f"heavy modules leaked into thin client: {info['loaded']}"
+        finally:
+            server.close()
 
 
 def test_phase3_verb_catalogue_stat_cache_invalidation_and_isolation(

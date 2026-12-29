@@ -107,6 +107,13 @@ def build_parser():
     _audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
     return _build_parser()
 
+
+def invocation_parser(argv: list[str]):
+    from learning_os.adapters.cli_parser import invocation_parser as _invocation_parser
+
+    _audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
+    return _invocation_parser(argv)
+
 _ROOT_VALUE_OPTIONS = ("--root", "--lock-timeout", "--as-of")
 _ROOT_EQUALS_PREFIXES = tuple(f"{name}=" for name in _ROOT_VALUE_OPTIONS)
 
@@ -171,9 +178,9 @@ def main(argv: list[str] | None = None) -> int:
         return dispatch_los_via_socket(gate_sock, args_list)
 
     args_list = list(sys.argv[1:] if argv is None else argv)
-    from learning_os.adapters.cli_parser import agent_help, invocation_parser
-
     if _help_invocation(args_list):
+        from learning_os.adapters.cli_parser import agent_help
+
         _audit_loaded_learning_os_modules(expected_pkg)
         sys.stdout.write(agent_help())
         return 0

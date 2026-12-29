@@ -1733,6 +1733,14 @@ class PersistentEmbeddingCache:
         expected_nbytes = dimension * 4
         epoch_stride = max(1, self.max_entries // 16)
 
+        def _has_tables(con: sqlite3.Connection, *names: str) -> bool:
+            marks = ",".join("?" for _ in names)
+            present = con.execute(
+                f"SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ({marks})",
+                names,
+            ).fetchall()
+            return len(present) == len(names)
+
         def read_operation(
             con: sqlite3.Connection | None,
         ) -> tuple[
@@ -1744,17 +1752,14 @@ class PersistentEmbeddingCache:
         ]:
             if con is None:
                 return {}, [], [], False, None
-            try:
-                meta_rows = dict(
-                    con.execute(
-                        "SELECT key, value FROM meta "
-                        "WHERE key IN ('schema_version', 'clock', 'entry_count', 'total_bytes')"
-                    ).fetchall()
-                )
-            except sqlite3.OperationalError as exc:
-                if "no such table" in str(exc).lower():
-                    return {}, [], [], False, None
-                raise
+            if not _has_tables(con, "meta", "vectors"):
+                return {}, [], [], False, None
+            meta_rows = dict(
+                con.execute(
+                    "SELECT key, value FROM meta "
+                    "WHERE key IN ('schema_version', 'clock', 'entry_count', 'total_bytes')"
+                ).fetchall()
+            )
             if meta_rows.get("schema_version") != str(CACHE_SCHEMA_VERSION):
                 return {}, [], [], False, None
 
@@ -1799,16 +1804,11 @@ class PersistentEmbeddingCache:
             for start in range(0, len(unique), 900):
                 chunk = unique[start:start + 900]
                 marks = ",".join("?" for _ in chunk)
-                try:
-                    rows = con.execute(
-                        f"SELECT key, policy, dim, dtype, vector, nbytes, last_used FROM vectors "
-                        f"WHERE key IN ({marks})",
-                        tuple(chunk),
-                    ).fetchall()
-                except sqlite3.OperationalError as exc:
-                    if "no such table" in str(exc).lower():
-                        return {}, [], [], False, None
-                    raise
+                rows = con.execute(
+                    f"SELECT key, policy, dim, dtype, vector, nbytes, last_used FROM vectors "
+                    f"WHERE key IN ({marks})",
+                    tuple(chunk),
+                ).fetchall()
                 for raw_key, row_policy, dim_value, dtype, blob, nbytes, last_used in rows:
                     key = raw_key if isinstance(raw_key, str) else ""
                     valid = (
@@ -2086,14 +2086,14 @@ class PersistentEmbeddingCache:
         def operation(con: sqlite3.Connection | None) -> tuple[int, int]:
             if con is None:
                 return 0, 0
-            try:
-                row = con.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
-                ).fetchone()
-            except sqlite3.OperationalError as exc:
-                if "no such table" in str(exc).lower():
-                    return 0, 0
-                raise
+            has_vectors = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vectors' LIMIT 1"
+            ).fetchone()
+            if has_vectors is None:
+                return 0, 0
+            row = con.execute(
+                "SELECT COUNT(*), COALESCE(SUM(nbytes), 0) FROM vectors"
+            ).fetchone()
             entries = int(row[0]) if row else 0
             nbytes = int(row[1]) if row else 0
             return entries, nbytes

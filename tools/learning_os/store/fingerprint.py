@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import weakref
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -182,6 +183,44 @@ def _content(root: Path, path: Path) -> bytes:
         return b"<inadmissible-symlink>\0" + target
 
 
+def _supports_posix_feature(fn: object, support_set: set[object]) -> bool:
+    """True when ``fn`` (or its ``@wraps`` target) is in ``support_set``."""
+    cur: object = fn
+    while True:
+        if cur in support_set:
+            return True
+        wrapped = getattr(cur, "__wrapped__", None)
+        if wrapped is None or wrapped is cur:
+            return False
+        cur = wrapped
+
+
+def _open_rel_dir_nofollow(root_fd: int, rel_dir: str) -> int:
+    """Walk ``rel_dir`` segment-by-segment from ``root_fd`` with ``O_DIRECTORY | O_NOFOLLOW``.
+
+    Every intermediate directory is opened with ``O_NOFOLLOW`` relative to its
+    pinned parent descriptor, so replacing any ancestor directory with a
+    symlink raises ``OSError`` (``ELOOP``/``ENOTDIR``) instead of escaping
+    ``authority``.  Caller owns closing the returned descriptor (when it differs
+    from ``root_fd``).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    cur_fd = root_fd
+    try:
+        for segment in rel_dir.split("/"):
+            if not segment or segment in (".", ".."):
+                raise OSError(f"invalid relative directory segment in {rel_dir!r}")
+            nxt = os.open(segment, flags, dir_fd=cur_fd)
+            if cur_fd != root_fd:
+                os.close(cur_fd)
+            cur_fd = nxt
+        return cur_fd
+    except BaseException:
+        if cur_fd != root_fd:
+            os.close(cur_fd)
+        raise
+
+
 def _fingerprint_roots(
     root: Path, rel_roots, *, definition: int = FINGERPRINT_DEFINITION_VERSION,
     visit: Callable[[Path], object] | None = None,
@@ -193,15 +232,26 @@ def _fingerprint_roots(
     ``DATA_ROOTS``. Same bytes per root either way.
 
     Reads every canonical file's bytes (zero stat-only shortcuts). When
-    ``read_bytes_inside`` is unpatched and a root's ancestry is proven plain
-    (non-symlink), uses ``digests.file_content_plain_nofollow`` to avoid
-    repeating per-ancestor ``lstat`` walks for every leaf file.
+    ``read_bytes_inside`` is unpatched and ``O_DIRECTORY``/``O_NOFOLLOW`` +
+    ``os.scandir(dir_fd)`` are supported, walks each plain root in a single
+    depth-first ``scandir(dir_fd)`` pass with per-directory
+    ``O_DIRECTORY | O_NOFOLLOW`` opens and ``digests.file_content_at_dir_fd``
+    reads — preserving exact ``Path``-sorted digest order while eliminating
+    ancestor-symlink TOCTOU races at the kernel syscall level.
     """
     _check_definition(definition)
     excluded = _excluded_local_paths(root, definition)
     below = len(os.fspath(root / "x")) - 1
     authority = os.path.realpath(os.fspath(root))
-    fast_plain = read_bytes_inside is _DEFAULT_READ_BYTES_INSIDE
+    can_dir_fd = (
+        read_bytes_inside is _DEFAULT_READ_BYTES_INSIDE
+        and hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+        and _supports_posix_feature(os.scandir, os.supports_fd)
+        and _supports_posix_feature(os.open, os.supports_dir_fd)
+        and _supports_posix_feature(os.stat, os.supports_dir_fd)
+    )
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     digest = hashlib.sha256()
 
     def _visit_dir(d: Path) -> None:
@@ -212,63 +262,159 @@ def _fingerprint_roots(
             if rel_d:
                 observed_dirs.add(rel_d)
 
-    for rel_root in rel_roots:
-        base = root / rel_root
+    def _record_symlink_entry(relative: str, path: Path) -> None:
+        if relative.startswith(".") or "/." in relative or relative in excluded:
+            if observed_files is not None and relative not in excluded:
+                try:
+                    observed_files[relative] = ("symlink", os.readlink(path))
+                except OSError:
+                    observed_files[relative] = ("symlink", "<unreadable>")
+            return
         if visit is not None:
-            visit(base)
-        if not base.exists():
-            continue
-        root_is_plain = fast_plain and plain_below(authority, rel_root) is not None
-        if base.is_file() or base.is_symlink():
-            files: list[Path] = [base] if not base.is_symlink() else []
-            symlinks: list[Path] = [base] if base.is_symlink() else []
-            ordered = [(base, base.is_symlink())]
-        else:
-            files, symlinks = iter_files_and_top_symlinks(
-                base, visit_directory=_visit_dir if (visit is not None or observed_dirs is not None) else None,
+            visit(path)
+        data = _content(root, path)
+        digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), data))
+        if observed_files is not None:
+            try:
+                observed_files[relative] = ("symlink", os.readlink(path))
+            except OSError:
+                observed_files[relative] = ("symlink", "<unreadable>")
+
+    def _record_file_at_fd(dir_fd: int, filename: str, relative: str, path: Path) -> None:
+        if relative.startswith(".") or "/." in relative or relative in excluded:
+            if observed_files is not None and relative not in excluded:
+                try:
+                    raw_dot = digests.file_content_at_dir_fd(authority, relative, dir_fd, filename)
+                    observed_files[relative] = ("file", hashlib.sha256(raw_dot).hexdigest())
+                except (OSError, PathBoundaryError):
+                    try:
+                        raw_dot = _read(root, path)
+                        observed_files[relative] = ("file", hashlib.sha256(raw_dot).hexdigest())
+                    except (OSError, PathBoundaryError):
+                        observed_files[relative] = ("unreadable", "")
+            return
+        if visit is not None:
+            visit(path)
+        try:
+            data = digests.file_content_at_dir_fd(authority, relative, dir_fd, filename)
+        except OSError:
+            data = _content(root, path)
+        digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), data))
+        if observed_files is not None:
+            if data.startswith(b"<inadmissible-symlink>\0"):
+                observed_files[relative] = ("unreadable", "")
+            else:
+                observed_files[relative] = ("file", hashlib.sha256(data).hexdigest())
+
+    def _walk_dir_fd(dir_fd: int, dir_path: Path, rel_prefix: str) -> None:
+        if visit is not None or observed_dirs is not None:
+            _visit_dir(dir_path)
+        try:
+            with os.scandir(dir_fd) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            name = entry.name
+            rel = f"{rel_prefix}/{name}" if rel_prefix else name
+            entry_path = dir_path / name
+            if entry.is_symlink():
+                _record_symlink_entry(rel, entry_path)
+            elif entry.is_dir(follow_symlinks=False):
+                try:
+                    sub_fd = os.open(name, dir_flags, dir_fd=dir_fd)
+                except OSError:
+                    # If the directory was swapped for a symlink mid-walk, hash
+                    # it as a top-level symlink without ever following it.
+                    try:
+                        st_now = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+                    except OSError:
+                        st_now = None
+                    if st_now is not None and stat.S_ISLNK(st_now.st_mode):
+                        _record_symlink_entry(rel, entry_path)
+                    continue
+                try:
+                    _walk_dir_fd(sub_fd, entry_path, rel)
+                finally:
+                    os.close(sub_fd)
+            elif entry.is_file(follow_symlinks=False):
+                _record_file_at_fd(dir_fd, name, rel, entry_path)
+
+    root_fd: int | None = None
+    if can_dir_fd:
+        try:
+            root_fd = os.open(authority, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError:
+            root_fd = None
+
+    try:
+        for rel_root in rel_roots:
+            base = root / rel_root
+            if visit is not None:
+                visit(base)
+            if not base.exists():
+                continue
+            use_dir_fd = (
+                root_fd is not None
+                and not base.is_file()
+                and not base.is_symlink()
+                and plain_below(authority, rel_root) is not None
             )
-            symlink_set = set(symlinks)
-            ordered = [(p, p in symlink_set) for p in sorted([*files, *symlinks])]
-        for path, is_link in ordered:
-            relative = os.fspath(path)[below:]
-            if relative.startswith(".") or "/." in relative or relative in excluded:
-                if observed_files is not None and relative not in excluded:
+            if use_dir_fd:
+                assert root_fd is not None
+                try:
+                    base_fd = _open_rel_dir_nofollow(root_fd, rel_root)
+                except OSError:
+                    use_dir_fd = False
+                    base_fd = -1
+                if use_dir_fd:
+                    try:
+                        _walk_dir_fd(base_fd, base, rel_root)
+                    finally:
+                        if base_fd != root_fd:
+                            os.close(base_fd)
+                    continue
+            if base.is_file() or base.is_symlink():
+                ordered = [(base, base.is_symlink())]
+            else:
+                files, symlinks = iter_files_and_top_symlinks(
+                    base, visit_directory=_visit_dir if (visit is not None or observed_dirs is not None) else None,
+                )
+                symlink_set = set(symlinks)
+                ordered = [(p, p in symlink_set) for p in sorted([*files, *symlinks])]
+            for path, is_link in ordered:
+                relative = os.fspath(path)[below:]
+                if relative.startswith(".") or "/." in relative or relative in excluded:
+                    if observed_files is not None and relative not in excluded:
+                        if is_link:
+                            try:
+                                observed_files[relative] = ("symlink", os.readlink(path))
+                            except OSError:
+                                observed_files[relative] = ("symlink", "<unreadable>")
+                        else:
+                            try:
+                                raw_dot = _read(root, path)
+                                observed_files[relative] = ("file", hashlib.sha256(raw_dot).hexdigest())
+                            except (OSError, PathBoundaryError):
+                                observed_files[relative] = ("unreadable", "")
+                    continue
+                if visit is not None:
+                    visit(path)
+                data = _content(root, path)
+                digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), data))
+                if observed_files is not None:
                     if is_link:
                         try:
                             observed_files[relative] = ("symlink", os.readlink(path))
                         except OSError:
                             observed_files[relative] = ("symlink", "<unreadable>")
+                    elif data.startswith(b"<inadmissible-symlink>\0"):
+                        observed_files[relative] = ("unreadable", "")
                     else:
-                        try:
-                            raw_dot = (
-                                digests.file_content_plain_nofollow(authority, relative, path)
-                                if root_is_plain
-                                else _read(root, path)
-                            )
-                            observed_files[relative] = ("file", hashlib.sha256(raw_dot).hexdigest())
-                        except (OSError, PathBoundaryError):
-                            observed_files[relative] = ("unreadable", "")
-                continue
-            if visit is not None:
-                visit(path)
-            if root_is_plain and not is_link:
-                try:
-                    data = digests.file_content_plain_nofollow(authority, relative, path)
-                except OSError:
-                    data = _content(root, path)
-            else:
-                data = _content(root, path)
-            digest.update(b"%b\0%b\0" % (relative.encode("utf-8"), data))
-            if observed_files is not None:
-                if is_link:
-                    try:
-                        observed_files[relative] = ("symlink", os.readlink(path))
-                    except OSError:
-                        observed_files[relative] = ("symlink", "<unreadable>")
-                elif data.startswith(b"<inadmissible-symlink>\0"):
-                    observed_files[relative] = ("unreadable", "")
-                else:
-                    observed_files[relative] = ("file", hashlib.sha256(data).hexdigest())
+                        observed_files[relative] = ("file", hashlib.sha256(data).hexdigest())
+    finally:
+        if root_fd is not None:
+            os.close(root_fd)
     return digest.hexdigest()
 
 

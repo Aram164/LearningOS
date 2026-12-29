@@ -161,8 +161,18 @@ class CorpusDF:
             try:
                 opened_stat = getattr(reader, "_opened_stat", None)
                 if opened_stat is not None:
+                    # POSIX open-fd pin semantics: an already-opened IndexReader
+                    # stays pinned to its open SQLite fd + BEGIN transaction
+                    # across atomic path replacement (os.replace by a concurrent
+                    # publisher). Only an in-place mutation of the SAME pinned
+                    # inode (same dev+ino with changed size/mtime/ctime)
+                    # compromises the pinned generation and fails closed.
                     try:
                         st = os.stat(reader.db_path)
+                    except OSError:
+                        st = None
+                    if st is not None:
+                        opened_dev, opened_ino = opened_stat[0], opened_stat[1]
                         current_stat = (
                             st.st_dev,
                             st.st_ino,
@@ -170,16 +180,15 @@ class CorpusDF:
                             st.st_mtime_ns,
                             st.st_ctime_ns,
                         )
-                    except OSError as exc:
-                        raise GenerationError(
-                            "index_changed",
-                            f"Material search index became unavailable during observation: {exc}",
-                        ) from exc
-                    if current_stat != opened_stat:
-                        raise GenerationError(
-                            "index_changed",
-                            "Material search index generation changed during observation",
-                        )
+                        if (
+                            st.st_dev == opened_dev
+                            and st.st_ino == opened_ino
+                            and current_stat != opened_stat
+                        ):
+                            raise GenerationError(
+                                "index_changed",
+                                "Material search index generation mutated in place during observation",
+                            )
                 self.con = reader.connect()
                 if "pages_indexed" in reader.meta:
                     try:

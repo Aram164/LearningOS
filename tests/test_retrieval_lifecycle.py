@@ -2497,3 +2497,101 @@ def test_phase4_incremental_lexical_note_and_zero_ulp_dense_parity(
     cache_registry.clear_all_caches()
 
 
+def test_issue5_canonical_fingerprint_refuses_ancestor_symlink_swap_mid_walk(
+    tmp_path: Path,
+) -> None:
+    """Issue 5: single-pass scandir(dir_fd) O_DIRECTORY|O_NOFOLLOW defeats all swap timings."""
+    from learning_os.store import digests
+    from learning_os.store import fingerprint as fp_mod
+
+    core = tmp_path / "LearningOS" / "repository"
+    notes_dir = core / "knowledge" / "notes"
+    sub = notes_dir / "sub"
+    sub.mkdir(parents=True)
+    target_note = sub / "note-a.md"
+    legit_bytes = b"# Legit\ninside repo\n"
+    target_note.write_bytes(legit_bytes)
+
+    external_dir = tmp_path / "external_secret"
+    external_dir.mkdir()
+    secret_file = external_dir / "note-a.md"
+    secret_file.write_text("TOP_SECRET_EXTERNAL_CONTENT\n", encoding="utf-8")
+    secret_sha = hashlib.sha256(secret_file.read_bytes()).hexdigest()
+    legit_sha = hashlib.sha256(legit_bytes).hexdigest()
+
+    digests.clear()
+    legit_digest = fp_mod.canonical_fingerprint(core)
+
+    # Case A: ancestor ``sub`` swapped to external symlink right before entering ``sub``
+    # (when visiting parent directory ``knowledge/notes``).
+    swapped_a = {"done": False}
+    backup_a = tmp_path / "sub_backup_a"
+
+    def swap_before_entering_sub(visited: Path) -> None:
+        if not swapped_a["done"] and visited == notes_dir:
+            swapped_a["done"] = True
+            shutil.move(str(sub), str(backup_a))
+            sub.symlink_to(external_dir, target_is_directory=True)
+
+    digests.clear()
+    observed_a: dict[str, tuple[str, str]] = {}
+    raced_a = fp_mod.canonical_fingerprint(
+        core, visit=swap_before_entering_sub, observed_files=observed_a,
+    )
+    assert swapped_a["done"] is True
+    assert secret_sha not in str(observed_a)
+    assert "knowledge/notes/sub/note-a.md" not in observed_a
+    assert observed_a.get("knowledge/notes/sub") == ("symlink", str(external_dir))
+    assert raced_a != legit_digest
+
+    # Restore real ``sub`` for Case B.
+    sub.unlink()
+    shutil.move(str(backup_a), str(sub))
+
+    # Case B: ancestor ``sub`` swapped AFTER ``sub``'s dir_fd was pinned, right
+    # before opening ``note-a.md``. The pinned dir_fd stays bound to the original
+    # in-repo inode and never reads ``external_secret/note-a.md``.
+    swapped_b = {"done": False}
+    backup_b = tmp_path / "sub_backup_b"
+
+    def swap_after_pinning_sub(visited: Path) -> None:
+        if not swapped_b["done"] and visited == target_note:
+            swapped_b["done"] = True
+            shutil.move(str(sub), str(backup_b))
+            sub.symlink_to(external_dir, target_is_directory=True)
+
+    digests.clear()
+    observed_b: dict[str, tuple[str, str]] = {}
+    raced_b = fp_mod.canonical_fingerprint(
+        core, visit=swap_after_pinning_sub, observed_files=observed_b,
+    )
+    assert swapped_b["done"] is True
+    assert secret_sha not in str(observed_b)
+    assert observed_b.get("knowledge/notes/sub/note-a.md") == ("file", legit_sha)
+    assert raced_b == legit_digest
+
+    # Restore real ``sub`` for Case C.
+    sub.unlink()
+    shutil.move(str(backup_b), str(sub))
+
+    # Case C: leaf ``note-a.md`` itself swapped to an external symlink mid-walk.
+    swapped_c = {"done": False}
+
+    def swap_leaf_to_symlink(visited: Path) -> None:
+        if not swapped_c["done"] and visited == target_note:
+            swapped_c["done"] = True
+            target_note.unlink()
+            target_note.symlink_to(secret_file)
+
+    digests.clear()
+    observed_c: dict[str, tuple[str, str]] = {}
+    raced_c = fp_mod.canonical_fingerprint(
+        core, visit=swap_leaf_to_symlink, observed_files=observed_c,
+    )
+    assert swapped_c["done"] is True
+    assert secret_sha not in str(observed_c)
+    assert observed_c.get("knowledge/notes/sub/note-a.md") == ("unreadable", "")
+    assert raced_c != legit_digest
+
+
+
