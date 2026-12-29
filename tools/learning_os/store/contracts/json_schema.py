@@ -2,15 +2,40 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
 import json
+import os
 import re
-from collections.abc import Mapping
+import stat
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
+from referencing.exceptions import Unresolvable
+
+_StatEntry = tuple[str, int, int, int, int, int]
+_SchemaDirStatKey = tuple[_StatEntry, ...]
+_REQUEST_SCHEMA_STAT_MEMO: contextvars.ContextVar[dict[str, _SchemaDirStatKey] | None] = (
+    contextvars.ContextVar("json_schema_request_stat_memo", default=None)
+)
+
+
+@contextlib.contextmanager
+def request_schema_stat_cache() -> Iterator[None]:
+    """Memoize schema-directory scandir keys within one request/ReadSession boundary."""
+    existing = _REQUEST_SCHEMA_STAT_MEMO.get()
+    if existing is not None:
+        yield
+        return
+    token = _REQUEST_SCHEMA_STAT_MEMO.set({})
+    try:
+        yield
+    finally:
+        _REQUEST_SCHEMA_STAT_MEMO.reset(token)
 
 # --- formats ---------------------------------------------------------------
 # jsonschema's FormatChecker() checks "date-time" and "uri" only when the
@@ -99,41 +124,156 @@ def core_format_checker() -> FormatChecker:
     return checker
 
 
+def _schema_dir_stat_key(schema_dir: Path, *, strict: bool = True) -> _SchemaDirStatKey:
+    """Single-pass os.scandir fingerprint of every *.schema.json in ``schema_dir``."""
+    resolved = str(schema_dir.resolve())
+    memo = _REQUEST_SCHEMA_STAT_MEMO.get()
+    if memo is not None and resolved in memo:
+        return memo[resolved]
+    entries: list[_StatEntry] = []
+    try:
+        with os.scandir(schema_dir) as scan:
+            for entry in scan:
+                if not entry.name.endswith(".schema.json"):
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError as exc:
+                    if strict:
+                        raise ContractValidationError(
+                            f"cannot stat contract schema {entry.name}: {exc}"
+                        ) from exc
+                    continue
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    if strict:
+                        raise ContractValidationError(
+                            f"contract schema must be a regular non-symlink file: {entry.name}"
+                        )
+                    continue
+                entries.append(
+                    (
+                        entry.name,
+                        st.st_dev,
+                        st.st_ino,
+                        st.st_size,
+                        st.st_mtime_ns,
+                        st.st_ctime_ns,
+                    )
+                )
+    except FileNotFoundError:
+        key: _SchemaDirStatKey = ()
+    except OSError as exc:
+        if strict:
+            raise ContractValidationError(
+                f"cannot read contract schema directory {schema_dir}: {exc}"
+            ) from exc
+        key = ()
+    else:
+        entries.sort(key=lambda row: row[0])
+        key = tuple(entries)
+    if memo is not None:
+        memo[resolved] = key
+    return key
+
+
+def _file_stat_key(path: Path) -> _StatEntry:
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        raise ContractValidationError(
+            f"contract schema must be a regular non-symlink file: {path.name}"
+        )
+    return (
+        path.name,
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+    )
+
+
 @functools.lru_cache(maxsize=64)
-def _compiled_validator_for_dir(
-    schema_text: str,
-    registry_fingerprint: tuple[tuple[str, str], ...],
+def _cached_registry(
+    resolved_dir: str,
+    stat_key: _SchemaDirStatKey,
     *,
-    use_format: bool,
-) -> Draft202012Validator:
-    schema = json.loads(schema_text)
+    strict: bool,
+) -> Registry:
+    schema_dir = Path(resolved_dir)
     registry = Registry()
-    for name, text in registry_fingerprint:
-        ref_schema = json.loads(text)
-        resource = Resource.from_contents(ref_schema)
-        schema_id = ref_schema.get("$id")
+    for name, *_rest in stat_key:
+        candidate = schema_dir / name
+        try:
+            schema = json.loads(candidate.read_text(encoding="utf-8"))
+            resource = Resource.from_contents(schema)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            if strict:
+                raise ContractValidationError(
+                    f"cannot register contract schema {name}: {exc}"
+                ) from exc
+            continue
+        schema_id = schema.get("$id")
         if isinstance(schema_id, str) and schema_id:
             registry = registry.with_resource(schema_id, resource)
         alias = f"https://learningos.local/schema/{name}"
         if alias != schema_id:
             registry = registry.with_resource(alias, resource)
-    return Draft202012Validator(
+    return registry
+
+
+@functools.lru_cache(maxsize=64)
+def _cached_contract_validator(
+    resolved_dir: str,
+    schema_name: str,
+    stat_key: _SchemaDirStatKey,
+    use_format: bool,
+    *,
+    strict: bool,
+    file_stat: _StatEntry | None = None,
+) -> tuple[Draft202012Validator, str | None]:
+    path = Path(resolved_dir) / schema_name
+    try:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ContractValidationError(
+            f"cannot read contract schema {schema_name}: {exc}"
+        ) from exc
+    registry = _cached_registry(resolved_dir, stat_key, strict=strict) if stat_key else Registry()
+    validator = Draft202012Validator(
         schema,
         registry=registry,
         format_checker=core_format_checker() if use_format else None,
     )
+    title = schema.get("title")
+    return validator, title if isinstance(title, str) and title else None
 
 
-def _registry_snapshot(schema_dir: Path) -> tuple[tuple[str, str], ...]:
-    items: list[tuple[str, str]] = []
-    if not schema_dir.is_dir():
-        return ()
-    for candidate in sorted(schema_dir.glob("*.schema.json")):
-        try:
-            items.append((candidate.name, candidate.read_text(encoding="utf-8")))
-        except OSError:
-            continue
-    return tuple(items)
+@functools.lru_cache(maxsize=64)
+def _cached_definition_validator(
+    resolved_dir: str,
+    schema_name: str,
+    definition: str,
+    stat_key: _SchemaDirStatKey,
+    use_format: bool,
+    file_stat: _StatEntry,
+) -> Draft202012Validator:
+    path = Path(resolved_dir) / schema_name
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    definitions = schema.get("$defs")
+    if not isinstance(definitions, dict) or definition not in definitions:
+        raise KeyError(f"{schema_name} defines no $defs.{definition}")
+    document = {
+        "$schema": schema.get(
+            "$schema", "https://json-schema.org/draft/2020-12/schema"),
+        "$defs": definitions,
+        "$ref": f"#/$defs/{definition}",
+    }
+    registry = _cached_registry(resolved_dir, stat_key, strict=False) if stat_key else Registry()
+    return Draft202012Validator(
+        document,
+        registry=registry,
+        format_checker=core_format_checker() if use_format else None,
+    )
 
 
 def load_standalone_validator(
@@ -143,11 +283,18 @@ def load_standalone_validator(
     local_references: bool = True,
 ) -> Draft202012Validator:
     """Compile a schema, registering sibling schemas only when they can be referenced."""
-    return _compiled_validator_for_dir(
-        schema_path.read_text(encoding="utf-8"),
-        _registry_snapshot(schema_path.parent) if local_references else (),
-        use_format=format_checker,
+    resolved_dir = str(schema_path.parent.resolve())
+    file_stat = _file_stat_key(schema_path)
+    stat_key = _schema_dir_stat_key(schema_path.parent, strict=False) if local_references else ()
+    validator, _ = _cached_contract_validator(
+        resolved_dir,
+        schema_path.name,
+        stat_key,
+        format_checker,
+        strict=False,
+        file_stat=file_stat,
     )
+    return validator
 
 
 def load_definition_validator(
@@ -163,20 +310,16 @@ def load_definition_validator(
     directory snapshot is the same registry :func:`load_standalone_validator`
     uses. Raises :class:`KeyError` when the file does not define the entry.
     """
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    definitions = schema.get("$defs")
-    if not isinstance(definitions, dict) or definition not in definitions:
-        raise KeyError(f"{schema_path.name} defines no $defs.{definition}")
-    document = {
-        "$schema": schema.get(
-            "$schema", "https://json-schema.org/draft/2020-12/schema"),
-        "$defs": definitions,
-        "$ref": f"#/$defs/{definition}",
-    }
-    return _compiled_validator_for_dir(
-        json.dumps(document),
-        _registry_snapshot(schema_path.parent),
-        use_format=format_checker,
+    resolved_dir = str(schema_path.parent.resolve())
+    file_stat = _file_stat_key(schema_path)
+    stat_key = _schema_dir_stat_key(schema_path.parent, strict=False)
+    return _cached_definition_validator(
+        resolved_dir,
+        schema_path.name,
+        definition,
+        stat_key,
+        format_checker,
+        file_stat,
     )
 
 
@@ -205,27 +348,8 @@ class ContractValidationError(ValueError):
 
 def schema_registry(schema_dir: Path) -> Registry:
     """Register every producer-owned schema so cross-schema refs fail closed."""
-    registry = Registry()
-    for candidate in sorted(schema_dir.glob("*.schema.json")):
-        try:
-            schema = json.loads(candidate.read_text(encoding="utf-8"))
-            resource = Resource.from_contents(schema)
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            raise ContractValidationError(
-                f"cannot register contract schema {candidate.name}: {exc}"
-            ) from exc
-        schema_id = schema.get("$id")
-        if isinstance(schema_id, str) and schema_id:
-            registry = registry.with_resource(schema_id, resource)
-        # Older producer schemas use relative ``learning-os/...`` identifiers,
-        # while newer cross-contract schemas use the stable local HTTPS
-        # namespace.  Register a filename alias as well so an absolute public
-        # contract (for example Manifest v6) can reuse those exact nested
-        # definitions without URL-joining a relative id under its own path.
-        alias = f"https://learningos.local/schema/{candidate.name}"
-        if alias != schema_id:
-            registry = registry.with_resource(alias, resource)
-    return registry
+    stat_key = _schema_dir_stat_key(schema_dir, strict=True)
+    return _cached_registry(str(schema_dir.resolve()), stat_key, strict=True)
 
 
 def validate_contract(
@@ -245,24 +369,46 @@ def validate_contract(
     path = root / "system" / "schema" / schema_name
     if not path.is_file():
         raise ContractValidationError(f"missing contract schema: {schema_name}")
-    try:
-        schema = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ContractValidationError(f"cannot read contract schema {schema_name}: {exc}") from exc
-
-    errors = sorted(
-        Draft202012Validator(
+    if registry is None:
+        file_stat = _file_stat_key(path)
+        stat_key = _schema_dir_stat_key(path.parent, strict=True)
+        validator, title = _cached_contract_validator(
+            str(path.parent.resolve()),
+            schema_name,
+            stat_key,
+            True,
+            strict=True,
+            file_stat=file_stat,
+        )
+    else:
+        try:
+            schema = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ContractValidationError(
+                f"cannot read contract schema {schema_name}: {exc}"
+            ) from exc
+        validator = Draft202012Validator(
             schema,
-            registry=registry if registry is not None else schema_registry(path.parent),
+            registry=registry,
             format_checker=core_format_checker(),
-        ).iter_errors(value),
-        key=lambda error: [str(part) for part in error.absolute_path],
-    )
+        )
+        raw_title = schema.get("title")
+        title = raw_title if isinstance(raw_title, str) and raw_title else None
+
+    try:
+        errors = sorted(
+            validator.iter_errors(value),
+            key=lambda error: [str(part) for part in error.absolute_path],
+        )
+    except Unresolvable as exc:
+        raise ContractValidationError(
+            f"cannot resolve contract schema reference in {schema_name}: {exc}"
+        ) from exc
     if not errors:
         return
     details = []
     for error in errors[:8]:
         location = "/".join(str(part) for part in error.absolute_path) or "<root>"
         details.append(f"{location}: {error.message}")
-    name = label or schema.get("title") or schema_name
+    name = label or title or schema_name
     raise ContractValidationError(f"{name} contract violation: {'; '.join(details)}")

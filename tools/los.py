@@ -91,10 +91,12 @@ def _audit_loaded_learning_os_modules(expected_pkg: Path | None) -> None:
 
 _EXPECTED_LEARNING_OS_PKG = _verify_learning_os_origin_pre_import()
 
-from learning_os.adapters.cli_parser import agent_help, invocation_parser  # noqa: E402
-from learning_os.adapters.cli_parser import build_parser as build_parser  # noqa: E402
 
-_audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
+def build_parser():
+    from learning_os.adapters.cli_parser import build_parser as _build_parser
+
+    _audit_loaded_learning_os_modules(_EXPECTED_LEARNING_OS_PKG)
+    return _build_parser()
 
 _ROOT_VALUE_OPTIONS = ("--root", "--lock-timeout", "--as-of")
 _ROOT_EQUALS_PREFIXES = tuple(f"{name}=" for name in _ROOT_VALUE_OPTIONS)
@@ -160,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         return dispatch_los_via_socket(gate_sock, args_list)
 
     args_list = list(sys.argv[1:] if argv is None else argv)
+    from learning_os.adapters.cli_parser import agent_help, invocation_parser
+
     if _help_invocation(args_list):
         _audit_loaded_learning_os_modules(expected_pkg)
         sys.stdout.write(agent_help())

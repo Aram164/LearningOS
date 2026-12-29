@@ -13,6 +13,7 @@ from typing import cast
 from learning_os.domain.snapshot import Repo
 from learning_os.domain.topic_names import cut
 from learning_os.store.materials.record_sections import apply_hygiene
+from learning_os.store.materials.retrieval_contract import PreparedSearchContext
 from learning_os.store.materials.retrieval_state import build_completeness
 from learning_os.store.materials.search_index import (
     ObservationsChanged,
@@ -135,7 +136,7 @@ def search_words(query: str) -> str:
 
 def merged(
     repo_root: Path,
-    repo: Repo,
+    repo: Repo | None,
     words: str,
     also: str | None = None,
     uid: str | None = None,
@@ -147,6 +148,7 @@ def merged(
     mode: RetrievalMode | None = None,
     shared_batch: SearchBatch | None = None,
     pages_only: bool = False,
+    prepared_context: PreparedSearchContext | None = None,
 ) -> tuple[list[dict[str, object]], int, dict[str, object], str]:
     """Search one question in up to two languages and rank all hits together.
 
@@ -172,7 +174,10 @@ def merged(
             source_id=source_id,
             material=mat if mat is not None else material,
             mode=mode,
-            batch=batch, pages_only=pages_only, text_headings=text_headings,
+            batch=batch,
+            pages_only=pages_only,
+            prepared_context=prepared_context,
+            text_headings=text_headings,
         )
         as_dict = _as_dict(result.to_dict())
         digests.append(str(as_dict.get("observations_sha256") or ""))
@@ -259,6 +264,7 @@ def merged(
         )
         own: list[dict[str, object]] = []
         if uid and material is None:
+            assert repo is not None
             own = take(
                 [
                     [((held, whole), hit) for (held, whole), hit in run(q, mat=name)[1]
@@ -294,7 +300,7 @@ def merged(
 
 def search_text_view(
     repo_root: Path,
-    repo: Repo,
+    repo: Repo | None,
     *,
     query: str,
     also: str | None = None,
@@ -310,6 +316,7 @@ def search_text_view(
     mode: RetrievalMode | None = None,
     shared_batch: SearchBatch | None = None,
     pages_only: bool = False,
+    prepared_context: PreparedSearchContext | None = None,
 ) -> tuple[dict[str, object], str]:
     """Run two-language search and return ``(text_view, full_digest)``."""
     rows, own_count, info, digest = merged(
@@ -323,7 +330,9 @@ def search_text_view(
         source_id=source_id,
         material=material,
         mode=mode,
-        shared_batch=shared_batch, pages_only=pages_only,
+        shared_batch=shared_batch,
+        pages_only=pages_only,
+        prepared_context=prepared_context,
     )
     if info.get("status") != "ok":
         if expected_observations is not None or offset:
@@ -354,16 +363,23 @@ def search_text_view(
     cov_map = cov if isinstance(cov, Mapping) else {}
     page_rows = rows[offset : offset + limit]
     view_rows: list[dict[str, object]] = []
+    sources_map: Mapping[str, object] = (
+        repo.sources
+        if repo is not None
+        else (prepared_context.book_sources if prepared_context is not None else {})
+    )
     for rank, hit in enumerate(page_rows, offset + 1):
         sec = hit.get("section")
         sec_title = sec.get("title") if isinstance(sec, Mapping) else None
         sha = str(hit.get("sha256") or "")
         page_no = hit.get("page")
+        bib = hit.get("bibliographic")
+        sids = _str_list(bib.get("source_ids")) if isinstance(bib, Mapping) else []
         view_rows.append(
             {
                 "rank": rank,
                 "alternatives": hit.get("_alternatives", []),
-                "book": book(repo, hit),
+                "book": book_name(sources_map, str(hit.get("material") or ""), sids),
                 "page": page_no,
                 "section_title": str(sec_title)
                 if isinstance(sec_title, str) and sec_title

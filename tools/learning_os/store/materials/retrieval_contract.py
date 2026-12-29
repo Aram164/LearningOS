@@ -416,6 +416,7 @@ class PreparedSearchContext:
     bibliography: Mapping[str, Mapping[str, object]]
     bindings_by_sha: Mapping[str, tuple[Mapping[str, object], ...]]
     route_sha_to_path: Mapping[str, str]
+    book_sources: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -437,6 +438,9 @@ class PreparedSearchContext:
                 for sha, rows in sorted(self.bindings_by_sha.items())
             },
             "route_sha_to_path": dict(sorted(self.route_sha_to_path.items())),
+            "book_sources": {
+                sid: dict(data) for sid, data in sorted(self.book_sources.items())
+            },
         }
 
     @classmethod
@@ -498,6 +502,14 @@ class PreparedSearchContext:
         ):
             return None
         routes = {str(k): str(v) for k, v in routes_raw.items()}
+        book_sources_raw = value.get("book_sources")
+        if not isinstance(book_sources_raw, dict):
+            return None
+        book_sources: dict[str, Mapping[str, object]] = {}
+        for sid, data in book_sources_raw.items():
+            if not isinstance(sid, str) or not isinstance(data, Mapping):
+                return None
+            book_sources[sid] = dict(cast("Mapping[str, object]", data))
         return cls(
             concepts=concepts,
             units=units,
@@ -507,6 +519,7 @@ class PreparedSearchContext:
             bibliography=bibliography,
             bindings_by_sha=bindings,
             route_sha_to_path=routes,
+            book_sources=book_sources,
         )
 
 

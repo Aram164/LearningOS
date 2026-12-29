@@ -447,3 +447,93 @@ def test_a_damaged_repository_is_reported_the_same_with_and_without_memory(
         path.write_bytes(whole)
     assert changed > 15
     assert said() == start
+
+
+# ---------------------------------------------- Stage 1A lazy pinning & LRU cap
+
+
+def test_stage1a_absent_memory_skips_code_tree_and_metadata_scans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib.metadata
+
+    forget()
+    code_tree_calls = 0
+    metadata_calls = 0
+
+    def fail_code_tree(*_a, **_kw):
+        nonlocal code_tree_calls
+        code_tree_calls += 1
+        raise AssertionError("digest_executing_code_tree must not run when .memory is absent")
+
+    def fail_metadata(*_a, **_kw):
+        nonlocal metadata_calls
+        metadata_calls += 1
+        raise AssertionError("importlib.metadata.version must not run when .memory is absent")
+
+    monkeypatch.setattr(memory, "digest_executing_code_tree", fail_code_tree)
+    monkeypatch.setattr(code_files, "digest_executing_code_tree", fail_code_tree)
+    monkeypatch.setattr(importlib.metadata, "version", fail_metadata)
+
+    parsed = yamlio.parsed_yaml("alpha: 1\nbeta: [2, 3]\n", tmp_path)
+    assert parsed == {"alpha": 1, "beta": [2, 3]}
+    assert yamlio.parsed_yaml("alpha: 1\nbeta: [2, 3]\n", tmp_path) == parsed
+    assert code_tree_calls == 0
+    assert metadata_calls == 0
+
+
+def test_stage1a_symlink_no_cache_code_mutation_and_lru_bound(
+    tmp_path: Path, program: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Symlink .memory file is ignored without computing pin or loading poisoned data.
+    forget()
+    derived = tmp_path / "generated" / "derived-state"
+    derived.mkdir(parents=True)
+    outside = tmp_path / "outside.memory"
+    outside.write_text("bad-head\nk\t1\n", encoding="utf-8")
+    (derived / "parsed-yaml.memory").symlink_to(outside)
+    mem = memory.remembered("parsed-yaml", tmp_path)
+    assert not mem.knows("k")
+    (derived / "parsed-yaml.memory").unlink()
+
+    # 2. Existing .memory hits when code matches, invalidates on 1-byte yamlio.py mutation.
+    forget()
+    assert yamlio.parsed_yaml("x: 42\n", tmp_path) == {"x": 42}
+    memory.keep(tmp_path)
+    assert (derived / "parsed-yaml.memory").is_file()
+
+    forget()
+    warm = memory.remembered("parsed-yaml", tmp_path)
+    key = memory.content_key("x: 42\n")
+    assert warm.knows(key)
+
+    yamlio_copy = program / "store" / "loading" / "yamlio.py"
+    orig_text = yamlio_copy.read_text(encoding="utf-8")
+    yamlio_copy.write_text(orig_text + "\n# mutated\n", encoding="utf-8")
+    try:
+        forget()
+        code_files.digest_executing_code_tree.cache_clear()
+        stale = memory.remembered("parsed-yaml", tmp_path)
+        assert not stale.knows(key)
+    finally:
+        yamlio_copy.write_text(orig_text, encoding="utf-8")
+        code_files.digest_executing_code_tree.cache_clear()
+
+    # 3. LOS_NO_CACHE=1 bypasses both read and write.
+    forget()
+    monkeypatch.setenv("LOS_NO_CACHE", "1")
+    off = memory.remembered("parsed-yaml", tmp_path)
+    assert not off.knows(key)
+    off.put("new-key", {"v": 1})
+    before_bytes = (derived / "parsed-yaml.memory").read_bytes()
+    memory.keep(tmp_path)
+    assert (derived / "parsed-yaml.memory").read_bytes() == before_bytes
+    monkeypatch.delenv("LOS_NO_CACHE")
+
+    # 4. In-memory _answers LRU stays bounded to 4,096 entries.
+    bounded = Remembered("bounded", "pin")
+    for i in range(memory._MAX_IN_MEMORY_ANSWERS + 128):
+        bounded.put(f"k{i}", i)
+    assert len(bounded._answers) == memory._MAX_IN_MEMORY_ANSWERS
+    assert not bounded.knows("k0")
+    assert bounded.knows(f"k{memory._MAX_IN_MEMORY_ANSWERS + 127}")

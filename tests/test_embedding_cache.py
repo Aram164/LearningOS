@@ -1024,9 +1024,94 @@ def test_io_failure_preserves_prior_cache_and_closes(tmp_path, monkeypatch, stag
     with monkeypatch.context() as patch:
         patch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, **k, factory=Broken))
         with pytest.raises(cache_mod.EmbeddingCacheError):
-            cache.get_many(["a" * 64], policy=policy)
+            cache.put_many({"b" * 64: _vector("fail")}, policy=policy)
     assert closed == [True]
     assert cache.get_many(["a" * 64], policy=policy)
+    assert cache.get_many(["b" * 64], policy=policy) == {}
+
+
+def test_stage1d_read_only_get_many_below_watermark_and_io_failure(tmp_path, monkeypatch):
+    import sqlite3
+
+    cache = _cache_for(_core_root(tmp_path))
+    policy = cache_mod.default_identity().policy_digest()
+    assert cache.max_entries == 262_144
+    assert cache.max_bytes == 256 * 1024 * 1024
+
+    keys = [hashlib.sha256(f"k-{i}".encode()).hexdigest() for i in range(16)]
+    cache.put_many({k: _vector(k) for k in keys}, policy=policy)
+    before_stat = os.stat(cache.db_path)
+    with sqlite3.connect(cache.db_path) as check_con:
+        dv_before = check_con.execute("PRAGMA data_version").fetchone()[0]
+        got = cache.get_many(keys, policy=policy)
+        dv_after = check_con.execute("PRAGMA data_version").fetchone()[0]
+    after_stat = os.stat(cache.db_path)
+    assert len(got) == 16
+    assert after_stat.st_mtime_ns == before_stat.st_mtime_ns
+    assert after_stat.st_ctime_ns == before_stat.st_ctime_ns
+    assert dv_after == dv_before
+    assert cache.last_near_capacity_event is None
+
+    # BEGIN DEFERRED failure in read-only path closes connection and fails cleanly.
+    real = sqlite3.connect
+    closed: list[bool] = []
+
+    class BrokenRead(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "BEGIN DEFERRED":
+                raise sqlite3.OperationalError("disk I/O error")
+            return super().execute(sql, *args)
+
+        def close(self):
+            super().close()
+            closed.append(True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, **k, factory=BrokenRead))
+        with pytest.raises(cache_mod.EmbeddingCacheError):
+            cache.get_many([keys[0]], policy=policy)
+    assert closed == [True]
+    assert cache.get_many([keys[0]], policy=policy)
+
+
+def test_stage1d_watermarked_epoch_lru_near_capacity_churn_and_diagnostic(tmp_path):
+    """At >=75% capacity, emit embedding_cache.near_capacity and retain hot working set."""
+    max_entries = 128
+    hot_count = 64
+    cache = _cache_for(
+        _core_root(tmp_path),
+        max_entries=max_entries,
+        max_bytes=cache_mod.model.DIM * 4 * max_entries,
+        max_db_bytes=16 * 1024 * 1024,
+    )
+    policy = cache_mod.default_identity().policy_digest()
+    hot_keys = [hashlib.sha256(f"hot-{i}".encode()).hexdigest() for i in range(hot_count)]
+    cold_seed = [hashlib.sha256(f"cold-seed-{i}".encode()).hexdigest() for i in range(40)]
+    # Fill to 104 / 128 = 81.25% (>= 75% watermark) with hot inserted oldest.
+    cache.put_many({k: _vector(k) for k in hot_keys}, policy=policy)
+    cache.put_many({k: _vector(k) for k in cold_seed}, policy=policy)
+
+    # Touch hot keys while at 81.25% fill -> emits near_capacity and promotes stale hot keys.
+    hit_hot = cache.get_many(hot_keys, policy=policy)
+    assert len(hit_hot) == hot_count
+    assert cache.last_near_capacity_event is not None
+    assert cache.last_near_capacity_event["entries"] == hot_count + len(cold_seed)
+
+    # Now churn 120 brand-new cold entries across the 100% cap while periodically reading hot set.
+    hot_hits = 0
+    hot_queries = 0
+    for step in range(6):
+        batch_cold = [
+            hashlib.sha256(f"churn-{step}-{j}".encode()).hexdigest()
+            for j in range(20)
+        ]
+        cache.put_many({k: _vector(k) for k in batch_cold}, policy=policy)
+        got = cache.get_many(hot_keys, policy=policy)
+        hot_hits += len(got)
+        hot_queries += len(hot_keys)
+    # Hot working set should retain very high hit rate (>85%) despite 120 cold evictions.
+    assert hot_hits / hot_queries >= 0.85, f"hot hit rate too low: {hot_hits}/{hot_queries}"
+    assert cache.stats()["entries"] <= max_entries
 
 
 def test_persistent_mixed_order_survives_restart(tmp_path):

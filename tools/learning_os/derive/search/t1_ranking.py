@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -135,8 +136,52 @@ class CorpusDF:
                 pass
         if reader is not None:
             try:
+                opened_stat = getattr(reader, "_opened_stat", None)
+                if opened_stat is not None:
+                    try:
+                        st = os.stat(reader.db_path)
+                        current_stat = (
+                            st.st_dev,
+                            st.st_ino,
+                            st.st_size,
+                            st.st_mtime_ns,
+                            st.st_ctime_ns,
+                        )
+                    except OSError as exc:
+                        raise GenerationError(
+                            "index_changed",
+                            f"Material search index became unavailable during observation: {exc}",
+                        ) from exc
+                    if current_stat != opened_stat:
+                        raise GenerationError(
+                            "index_changed",
+                            "Material search index generation changed during observation",
+                        )
                 self.con = reader.connect()
-                self.n_pdf_pages = int(self.con.execute("SELECT COUNT(*) FROM material_fts").fetchone()[0])
+                if "pages_indexed" in reader.meta:
+                    try:
+                        meta_pages = int(reader.meta["pages_indexed"])
+                    except (TypeError, ValueError) as exc:
+                        raise GenerationError(
+                            "index_corrupt",
+                            "Index meta pages_indexed is not a valid integer",
+                        ) from exc
+                    docs_pages = sum(doc.pages_indexed for doc in reader.docs.values())
+                    if meta_pages < 0 or meta_pages != docs_pages:
+                        raise GenerationError(
+                            "index_corrupt",
+                            f"Index meta pages_indexed ({meta_pages}) disagrees with docs table ({docs_pages})",
+                        )
+                    self.n_pdf_pages = meta_pages
+                else:
+                    # Narrow unit-test mock fallback only when reader.meta omits
+                    # pages_indexed and the opened generation stat is unchanged.
+                    self.n_pdf_pages = int(
+                        self.con.execute("SELECT COUNT(*) FROM material_fts").fetchone()[0]
+                    )
+            except GenerationError:
+                self.close()
+                raise
             except sqlite3.Error:
                 borrowed = self._owned_reader is None
                 self.close()

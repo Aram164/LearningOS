@@ -3404,7 +3404,6 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
     prepared_eligible = (
         source_filter is None
         and not req.get("lecture")
-        and not (req.get("reply") and not req.get("json"))
     )
     from learning_os.app.read_session import current_session
     from learning_os.store.material_observations import LiveMaterialObservations
@@ -3565,10 +3564,10 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
         terms = normalize_query_terms(clean_query)
         batch.alternatives.clear()
         if req.get("reply") and not req.get("json"):
-            assert repo is not None
             lecture_raw = req.get("lecture")
             lecture_id: str | None = None
             if isinstance(lecture_raw, str) and lecture_raw.strip():
+                assert repo is not None
                 if lecture_raw in repo.units:
                     lecture_id = lecture_raw
                 else:
@@ -3602,7 +3601,10 @@ def _material_search_impl(ctx: OpContext, req: dict, batch) -> Result:
                     module_id=module_filter,
                     source_id=source_filter,
                     material=material_filter,
-                    mode=req.get("mode"), shared_batch=batch, pages_only=pages_only,
+                    mode=req.get("mode"),
+                    shared_batch=batch,
+                    pages_only=pages_only,
+                    prepared_context=prepared_context,
                 )
             from learning_os.derive.search.signposts import format_leads
 

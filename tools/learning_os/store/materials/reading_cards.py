@@ -458,7 +458,7 @@ class ReadingStore:
         return self._parse_stored(path, self._stored_bytes(path))
 
     def _validate_record(self, record: dict[str, object], *, reading: bool = False) -> None:
-        from learning_os.store.contracts.json_schema import schema_registry, validate_contract
+        from learning_os.store.contracts.json_schema import validate_contract
 
         schema = (
             SCHEMA_V2_NAME
@@ -466,14 +466,9 @@ class ReadingStore:
             else SCHEMA_NAME
         )
         try:
-            # Resolve the reference set once per locked read, never across
-            # transactions. Every record still passes the contract validator.
-            if reading and self._locked and self._read_registry is None:
-                self._read_registry = schema_registry(self.core_root / "system" / "schema")
-            validate_contract(
-                self.core_root, schema, record,
-                registry=self._read_registry if reading else None,
-            )
+            # Stat-fingerprinted compiled validator cache eliminates repeated
+            # schema directory reads and validator recompilation across cards.
+            validate_contract(self.core_root, schema, record)
         except ValueError as exc:
             # JSON Schema messages can contain the entire private instance.
             raise ReadingStoreError(f"invalid reading-store record ({schema})") from exc
@@ -485,10 +480,13 @@ class ReadingStore:
     # ----------------------------------------------------------------- reads
 
     def entries(self, *, session: str | None = None, settled: bool = False) -> list[dict[str, object]]:
+        from learning_os.store.contracts.json_schema import request_schema_stat_cache
+
         directory = self.root / ("settled" if settled else "pending")
         if not directory.is_dir():
             return []
-        rows = [self._load(path) for path in sorted(directory.glob("rd-*.json"))]
+        with request_schema_stat_cache():
+            rows = [self._load(path) for path in sorted(directory.glob("rd-*.json"))]
         if session is not None:
             rows = [row for row in rows if row.get("session") == session]
         return sorted(rows, key=lambda row: (cast(str, row.get("opened_at") or ""),
@@ -524,16 +522,19 @@ class ReadingStore:
         return found
 
     def all_cards(self) -> list[dict[str, object]]:
+        from learning_os.store.contracts.json_schema import request_schema_stat_cache
+
         directory = self.root / "cards"
         if directory.is_symlink():
             raise ReadingStoreError(f"reading-store cards root is a symlink: {directory}")
         if not directory.is_dir():
             return []
         rows: list[dict[str, object]] = []
-        for digest_dir in sorted(directory.iterdir()):
-            if digest_dir.is_symlink():
-                raise ReadingStoreError(f"reading-store digest directory is a symlink: {digest_dir}")
-            rows.extend(self.cards(digest_dir.name))
+        with request_schema_stat_cache():
+            for digest_dir in sorted(directory.iterdir()):
+                if digest_dir.is_symlink():
+                    raise ReadingStoreError(f"reading-store digest directory is a symlink: {digest_dir}")
+                rows.extend(self.cards(digest_dir.name))
         return rows
 
     def card(self, name: str) -> dict[str, object] | None:

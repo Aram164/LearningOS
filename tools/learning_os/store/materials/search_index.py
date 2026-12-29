@@ -1132,12 +1132,18 @@ def material_bindings(
     return bindings_by_sha
 
 
+def _index_stat_key(path: Path) -> tuple[int, int, int, int, int]:
+    st = os.stat(path)
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
 class IndexReader:
     """Pins a single immutable self-describing index file in read-only mode (D4, D6, D14)."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self._con: sqlite3.Connection | None = None
+        self._opened_stat: tuple[int, int, int, int, int] | None = None
         self.meta: dict[str, str] = {}
         self.docs: dict[str, DocRecord] = {}
         self.files: dict[str, FileStatSnapshot] = {}
@@ -1153,11 +1159,28 @@ class IndexReader:
         if not self.db_path.is_file():
             raise GenerationError("index_missing", f"Database file missing: {self.db_path}")
 
+        try:
+            opened_stat = _index_stat_key(self.db_path)
+        except OSError as exc:
+            raise GenerationError(
+                "index_missing", f"Database file missing: {self.db_path}"
+            ) from exc
         uri = self.db_path.resolve().as_uri() + "?mode=ro"
         con: sqlite3.Connection | None = None
         try:
             con = sqlite3.connect(uri, uri=True, timeout=5.0)
             con.execute("BEGIN")
+            try:
+                if _index_stat_key(self.db_path) != opened_stat:
+                    raise GenerationError(
+                        "index_changed",
+                        "Material search index generation changed while opening.",
+                    )
+            except OSError as exc:
+                raise GenerationError(
+                    "index_changed",
+                    f"Material search index became unavailable while opening: {exc}",
+                ) from exc
             cur = con.cursor()
             cur.execute("SELECT key, value FROM meta;")
             meta_rows = cur.fetchall()
@@ -1277,6 +1300,7 @@ class IndexReader:
             self.files = files
             self.cache_records = cache_records
             self.excluded = excluded
+            self._opened_stat = opened_stat
             self._con = con
             return con
         except GenerationError:

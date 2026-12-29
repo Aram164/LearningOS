@@ -2478,7 +2478,7 @@ def test_stage0_post_import_split_module_audit_fails_closed(mini_repo: Path, tmp
     code = (
         "import importlib.util, pathlib, sys, types; "
         f"sys.path.insert(0, {str((mini_repo / 'tools').resolve())!r}); "
-        "import los; "
+        "import los, learning_os; "
         "m = types.ModuleType('learning_os.rogue'); "
         f"m.__file__ = {str(rogue_file.resolve())!r}; "
         "sys.modules['learning_os.rogue'] = m; "
@@ -2493,3 +2493,70 @@ def test_stage0_post_import_split_module_audit_fails_closed(mini_repo: Path, tmp
     )
     assert proc.returncode == 2
     assert "split-module execution identity mismatch" in proc.stderr
+
+
+def test_stage1f_thin_client_defers_parser_and_handles_edge_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from learning_os.adapters import study_broker
+
+    # Fast-path commands and flags after `--` never trigger client parser.
+    assert not study_broker._client_needs_parser(["capabilities", "--compact", "--json"])
+    assert not study_broker._client_needs_parser(["material-search", "Chebyshev", "--text"])
+    assert not study_broker._client_needs_parser(["material-search", "--", "--report-out", "x.json"])
+    assert not study_broker._client_needs_parser(["material-search", "--", "capability"])
+    assert not study_broker._client_needs_parser(["status", "--json"])
+
+    # Parser-required commands and --report-out prefix abbreviations trigger client parser.
+    assert study_broker._client_needs_parser(["capability", "unit.note.append", "--payload-file", "-"])
+    assert study_broker._client_needs_parser(["research-capture", "--record-json", "-"])
+    assert study_broker._client_needs_parser(["unit-plan-revise", "u1", "--check", "--report-out", "r.json"])
+    assert study_broker._client_needs_parser(["unit-plan-revise", "u1", "--check", "--report-o", "r.json"])
+    assert study_broker._client_needs_parser(["unit-plan-revise", "u1", "--check", "--report=r.json"])
+
+    # Verify dispatch_los_via_socket does NOT build cli_parser on fast-path calls.
+    from learning_os.adapters import cli_parser
+
+    def fail_build_parser():
+        raise AssertionError("client shim must not build cli_parser on fast-path RPC")
+
+    sent: list[dict[str, object]] = []
+
+    def fake_send(_sock: str, payload: dict[str, object]) -> dict[str, object]:
+        sent.append(payload)
+        return {"exit_code": 0, "stdout": '{"ok": true}\n', "stderr": ""}
+
+    monkeypatch.setattr(cli_parser, "build_parser", fail_build_parser)
+    monkeypatch.setattr(study_broker, "send_broker_request", fake_send)
+    rc = dispatch_los_via_socket("/tmp/fake.sock", ["material-search", "--", "--report-out", "x.json"])
+    assert rc == 0
+    assert len(sent) == 1
+    assert sent[0]["stdin_text"] is None
+
+    # Verify stdin forwarding for `capability --payload-file -` still works when parser IS needed.
+    monkeypatch.undo()
+    sent.clear()
+    monkeypatch.setattr(study_broker, "send_broker_request", fake_send)
+    import io
+    monkeypatch.setattr(sys, "stdin", io.StringIO('{"capability":"unit.note.append"}'))
+    rc_cap = dispatch_los_via_socket(
+        "/tmp/fake.sock",
+        ["capability", "unit.note.append", "--payload-file", "-"],
+    )
+    assert rc_cap == 0
+    assert sent[-1]["stdin_text"] == '{"capability":"unit.note.append"}'
+
+    # Verify --report-o prefix writes report_out locally.
+    report_path = tmp_path / "prefixed-report.json"
+
+    def fake_send_report(_sock: str, payload: dict[str, object]) -> dict[str, object]:
+        sent.append(payload)
+        return {"exit_code": 0, "stdout": "{}\n", "stderr": "", "report_out_text": '{"ok":true}\n'}
+
+    monkeypatch.setattr(study_broker, "send_broker_request", fake_send_report)
+    rc_rep = dispatch_los_via_socket(
+        "/tmp/fake.sock",
+        ["unit-plan-revise", "unit-demo-l01", "--file", "draft.yaml", "--check", "--report-o", str(report_path)],
+    )
+    assert rc_rep == 0
+    assert report_path.read_text(encoding="utf-8") == '{"ok":true}\n'

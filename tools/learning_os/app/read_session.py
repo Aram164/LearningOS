@@ -11,6 +11,7 @@ from typing import Protocol, cast, runtime_checkable
 
 from learning_os.domain.snapshot import Repo
 from learning_os.store import observations
+from learning_os.store.contracts.json_schema import request_schema_stat_cache
 from learning_os.store.contracts.manifest_contract import declared_schema_sha256
 from learning_os.store.derived.identity import (
     digest_code_identity,
@@ -141,7 +142,8 @@ class ReadSession:
             self.active = True
             token = _CURRENT.set(self)
             try:
-                yield self
+                with request_schema_stat_cache():
+                    yield self
             finally:
                 self.active = False
                 _CURRENT.reset(token)
@@ -156,7 +158,8 @@ class ReadSession:
         self.active = True
         token = _CURRENT.set(self)
         try:
-            yield self
+            with request_schema_stat_cache():
+                yield self
         finally:
             self.active = False
             self.manifest = None

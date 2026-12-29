@@ -8,8 +8,11 @@ index/TOC/catalog pages suppressed unless explicitly requested.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+
+import pytest
 
 from learning_os.store.materials import record_sections
 from learning_os.store.materials.record_sections import (
@@ -387,3 +390,237 @@ def test_only_one_owned_hygiene_and_trigger_definition() -> None:
             trigger_definitions.append(path.relative_to(tools).as_posix())
     assert hygiene_definitions == ["learning_os/store/materials/record_sections.py"]
     assert trigger_definitions == ["learning_os/store/materials/record_sections.py"]
+
+
+# ------------------------------------ Stage 1B, 1C, 1E negative & parity tests
+
+
+def _build_test_search_index(root: Path, pdf_relpath: str, pages: list[str]) -> None:
+    import hashlib
+    import json
+
+    import build_material_search_index
+    import material_text
+    from repo_builders import write_minimal_pdf
+
+    pdf_path = root.parent / "materials" / pdf_relpath
+    write_minimal_pdf(pdf_path, pages)
+    sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+    cache_dir = root / "generated" / ".text-cache" / sha
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    hashes: list[str] = []
+    for idx, text in enumerate(pages, 1):
+        raw = text.encode("utf-8")
+        (cache_dir / f"pp-{idx:04d}.txt").write_bytes(raw)
+        hashes.append(hashlib.sha256(raw).hexdigest())
+    (cache_dir / "index.json").write_text(
+        json.dumps({
+            "sha256": sha,
+            "material": pdf_relpath,
+            "pages": len(pages),
+            "pages_sha256": hashes,
+            "extractor": material_text.EXTRACTOR,
+        }),
+        encoding="utf-8",
+    )
+    build_material_search_index.build_index_generation(root)
+
+
+def test_stage1b_corpus_df_uses_meta_pages_and_fails_closed_on_generation_change_or_corrupt(
+    mini_repo: Path, tmp_path: Path,
+) -> None:
+    import shutil
+
+    from repo_builders import add_curriculum
+
+    from learning_os.derive.search.t1_ranking import CorpusDF
+    from learning_os.store.materials.search_index import GenerationError, open_index
+
+    add_curriculum(mini_repo)
+    _build_test_search_index(
+        mini_repo,
+        "source-demo-book/book.pdf",
+        ["Chebyshev inequality on page one.", "Markov inequality on page two."],
+    )
+
+    # 1. Valid index: CorpusDF reads reader.meta["pages_indexed"] without scanning material_fts.
+    with open_index(mini_repo) as reader:
+        assert reader._opened_stat is not None
+        expected_pages = int(reader.meta["pages_indexed"])
+        assert expected_pages == sum(d.pages_indexed for d in reader.docs.values())
+        assert expected_pages == 2
+        cdf = CorpusDF(mini_repo, [set()], reader=reader)
+        try:
+            assert cdf.n_pdf_pages == expected_pages
+        finally:
+            cdf.close()
+
+        # 2. Tamper meta["pages_indexed"] to disagree with docs -> GenerationError("index_corrupt").
+        reader.meta["pages_indexed"] = str(expected_pages + 99)
+        with pytest.raises(GenerationError) as corrupt_exc:
+            CorpusDF(mini_repo, [set()], reader=reader)
+        assert corrupt_exc.value.reason == "index_corrupt"
+        reader.meta["pages_indexed"] = str(expected_pages)
+
+        # 3. Replace index file inode between open_index() and CorpusDF.__init__ -> index_changed.
+        replacement = tmp_path / "replacement.sqlite3"
+        shutil.copy2(reader.db_path, replacement)
+        os.replace(replacement, reader.db_path)
+        with pytest.raises(GenerationError) as changed_exc:
+            CorpusDF(mini_repo, [set()], reader=reader)
+        assert changed_exc.value.reason == "index_changed"
+
+
+def test_stage1c_schema_validator_cache_invalidates_on_target_sibling_symlink_and_recovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from learning_os.store.contracts import json_schema
+
+    schema_dir = tmp_path / "system" / "schema"
+    schema_dir.mkdir(parents=True)
+    sibling = schema_dir / "sibling.schema.json"
+    target = schema_dir / "target.schema.json"
+    sibling.write_text(
+        json.dumps({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://learningos.local/schema/sibling.schema.json",
+            "type": "integer",
+            "minimum": 1,
+        }),
+        encoding="utf-8",
+    )
+    target.write_text(
+        json.dumps({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://learningos.local/schema/target.schema.json",
+            "type": "object",
+            "properties": {"n": {"$ref": "https://learningos.local/schema/sibling.schema.json"}},
+            "required": ["n"],
+        }),
+        encoding="utf-8",
+    )
+
+    json_schema._cached_contract_validator.cache_clear()
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 5})
+    info1 = json_schema._cached_contract_validator.cache_info()
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 6})
+    info2 = json_schema._cached_contract_validator.cache_info()
+    assert info2.hits == info1.hits + 1
+
+    # Mutate $ref'd sibling schema -> immediate invalidation in same process.
+    sibling.write_text(
+        json.dumps({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://learningos.local/schema/sibling.schema.json",
+            "type": "integer",
+            "minimum": 10,
+        }),
+        encoding="utf-8",
+    )
+    with pytest.raises(json_schema.ContractValidationError):
+        json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 5})
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+
+    # Break target schema -> raises ContractValidationError and never poisons cache on repair.
+    broken_saved = target.read_text(encoding="utf-8")
+    target.write_text("{not-valid-json", encoding="utf-8")
+    with pytest.raises(json_schema.ContractValidationError):
+        json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+    target.write_text(broken_saved, encoding="utf-8")
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+
+    # Delete sibling schema -> raises ContractValidationError (unresolvable $ref).
+    sibling_saved = sibling.read_text(encoding="utf-8")
+    sibling.unlink()
+    with pytest.raises(json_schema.ContractValidationError):
+        json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+    sibling.write_text(sibling_saved, encoding="utf-8")
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+
+    # Symlink schema fails closed.
+    outside = tmp_path / "outside.schema.json"
+    outside.write_text(sibling_saved, encoding="utf-8")
+    sym = schema_dir / "sym.schema.json"
+    sym.symlink_to(outside)
+    with pytest.raises(json_schema.ContractValidationError):
+        json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+    sym.unlink()
+
+    # Inside request_schema_stat_cache(), scandir runs once across repeated calls.
+    scandir_calls = 0
+    real_scandir = os.scandir
+
+    def counted_scandir(path):
+        nonlocal scandir_calls
+        if Path(path).resolve() == schema_dir.resolve():
+            scandir_calls += 1
+        return real_scandir(path)
+
+    monkeypatch.setattr(json_schema.os, "scandir", counted_scandir)
+    with json_schema.request_schema_stat_cache():
+        for _ in range(10):
+            json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+    assert scandir_calls == 1
+    # Next request outside that context runs a fresh scandir.
+    json_schema.validate_contract(tmp_path, "target.schema.json", {"n": 12})
+    assert scandir_calls == 2
+
+
+def test_stage1e_prepared_text_parity_across_flags(
+    mini_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    import sys
+
+    from repo_builders import LOS, add_curriculum
+
+    add_curriculum(mini_repo)
+    _build_test_search_index(
+        mini_repo,
+        "source-demo-book/book.pdf",
+        [
+            "Expected value and linearity of expectation on page one.",
+            "Variance and Chebyshev inequality on page two.",
+            "Markov bound and tail probability on page three.",
+        ],
+    )
+    rm = mini_repo.parent / "reading-memory"
+    rm.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(rm, 0o700)
+
+    def run_cli(*extra: str, no_prepared: bool) -> tuple[int, str, str]:
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        if no_prepared:
+            env["LOS_NO_PREPARED_STATE"] = "1"
+        else:
+            env.pop("LOS_NO_PREPARED_STATE", None)
+        proc = subprocess.run(
+            [sys.executable, str(LOS), "--root", str(mini_repo), "material-search", *extra],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    # Warm prepared state once.
+    warm_rc, warm_out, warm_err = run_cli("expected value", "--text", "--mode", "lexical", no_prepared=False)
+    assert warm_rc == 0, warm_err
+
+    flag_cases = [
+        ("expected value", "--text", "--mode", "lexical"),
+        ("expected value", "--text", "--pages-only", "--mode", "lexical"),
+        ("expected value", "--text", "--also", "variance", "--mode", "lexical"),
+        ("expected value", "--text", "--unit", "unit-demo-l01", "--mode", "lexical"),
+        ("expected value", "--text", "--material", "source-demo-book/book.pdf", "--mode", "lexical"),
+        ("expected value", "--text", "--lecture", "unit-demo-l01", "--mode", "lexical"),
+        ("expected value", "--text", "--limit", "1", "--mode", "lexical"),
+        ("nonexistentxyzterm999", "--text", "--mode", "lexical"),
+    ]
+    for flags in flag_cases:
+        prepared_res = run_cli(*flags, no_prepared=False)
+        unprepared_res = run_cli(*flags, no_prepared=True)
+        assert prepared_res == unprepared_res, f"mismatch for {flags}"
+    assert warm_out == run_cli("expected value", "--text", "--mode", "lexical", no_prepared=True)[1]

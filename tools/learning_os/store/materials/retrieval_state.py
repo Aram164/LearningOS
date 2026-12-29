@@ -1088,6 +1088,21 @@ def build_search_context_data(
             for sha, bindings in sorted(bindings_by_sha.items())
         },
         "route_sha_to_path": dict(sorted(route_sha_to_path.items())),
+        "book_sources": {
+            sid: {
+                "type": "book",
+                "title": str(data.get("title") or ""),
+                "authors": [
+                    str(a) for a in (data.get("authors") or [])
+                    if isinstance(a, str)
+                ] if isinstance(data.get("authors"), list) else [],
+            }
+            for sid, src in sorted(repo_obj.sources.items())
+            if isinstance((data := getattr(src, "data", src)), Mapping)
+            and data.get("type") == "book"
+            and isinstance(data.get("title"), str)
+            and data.get("title")
+        },
     }
 
 

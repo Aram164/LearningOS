@@ -23,20 +23,15 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from learning_os.adapters import cli_parser, keeper_ingress, research_ingress, study_ingress
 from learning_os.adapters.process_group import (
     OutputLimitExceeded,
     communicate_bounded,
     terminate_process_group,
-)
-from learning_os.adapters.seal_parser import (
-    SEAL_GUARDS_STDIN_ENV,
-    build_seal_parser,
-    normalize_check_record,
 )
 from learning_os.adapters.study_policies import (
     KEEPER_ALLOWED_COMMANDS,
@@ -55,8 +50,6 @@ from learning_os.adapters.study_policies import (
 )
 from learning_os.domain.failures import WriteRefused
 from learning_os.store.contracts.gateway import KEEPER_CHANNEL
-from learning_os.store.contracts.write_scopes import guard_tool_output_path
-from learning_os.store.materials.reading_cards import valid_session
 from learning_os.store.strict_json import loads_strict
 from learning_os.store.study_fence import (
     MAX_STUDY_JSON_BYTES,
@@ -71,6 +64,9 @@ from learning_os.store.study_fence import (
     read_study_json_file,
     write_local_output_file,
 )
+
+if TYPE_CHECKING:
+    from learning_os.adapters import cli_parser as _cli_parser_mod  # noqa: F401
 
 GATE_SOCK_ENV = "LOS_GATE_SOCK"
 EXPECTED_CORE_ROOT_ENV = "LOS_EXPECTED_CORE_ROOT"
@@ -448,6 +444,8 @@ def run_study_chat_tool(
     one-time handshake digest in ``LOS_STUDY_INGRESS_SHA256``; the root is
     passed explicitly so the tool acts on the caller's repository.
     """
+    from learning_os.adapters import study_ingress
+
     python = Path(root) / ".venv" / "bin" / "python"
     executable = str(python) if python.is_file() else sys.executable
     token, digest = study_ingress.new_handshake()
@@ -542,6 +540,11 @@ class StudyBroker:
         lock_wait_s: float = DEFAULT_LOCK_WAIT_S,
         profile: str = "study",
     ) -> None:
+        from learning_os.adapters import cli_parser
+        from learning_os.adapters.seal_parser import build_seal_parser
+        from learning_os.store.contracts.write_scopes import guard_tool_output_path
+        from learning_os.store.materials.reading_cards import valid_session
+
         if not valid_session(session_id):
             raise ValueError(f"invalid study session UUID: {session_id!r}")
         if profile not in PROFILES:
@@ -623,6 +626,8 @@ class StudyBroker:
         default_tmp = Path(os.path.realpath(tempfile.gettempdir()))
         for base in (self.core_root, self.scratch_dir):
             if base is not None and is_within(default_tmp, base):
+                from learning_os.store.contracts.write_scopes import guard_tool_output_path
+
                 return str(guard_tool_output_path("/tmp", allow_existing_dir=True).resolve())
         return None
 
@@ -654,6 +659,8 @@ class StudyBroker:
     _CHILD_ENV_PREFIXES: tuple[str, ...] = ("LC_", "LOS_")
 
     def _child_env(self, *, extra: dict[str, str] | None = None) -> dict[str, str]:
+        from learning_os.adapters import keeper_ingress, research_ingress, study_ingress
+
         env = {
             key: value
             for key, value in os.environ.items()
@@ -705,6 +712,8 @@ class StudyBroker:
         extra_env: dict[str, str] | None = None,
     ) -> BrokerResult:
         """Run one Keeper write through the broker-internal ingress (2B)."""
+        from learning_os.adapters import keeper_ingress
+
         token, digest = keeper_ingress.new_handshake()
         cmd = [str(self.python_executable), "-I", "-m", keeper_ingress.MODULE]
         return self._run_command(
@@ -723,6 +732,8 @@ class StudyBroker:
         extra_env: dict[str, str] | None = None,
     ) -> BrokerResult:
         """Run one research operation through the confined research ingress (R1-F01)."""
+        from learning_os.adapters import research_ingress
+
         token, digest = research_ingress.new_handshake()
         cmd = [str(self.python_executable), "-I", "-m", research_ingress.MODULE]
         return self._run_command(
@@ -798,6 +809,8 @@ class StudyBroker:
             cwd = self._validate_cwd(req.get("cwd"))
             idx, subcmd = _find_subcommand(argv, self._los_parser)
             if subcmd is None:
+                from learning_os.adapters import cli_parser
+
                 ns, code, out, err = _parse_quiet(self._los_parser, argv)
                 if code == 0:
                     return BrokerResult(exit_code=0, stdout=cli_parser.agent_help(self._allowed_commands), stderr=err)
@@ -1163,6 +1176,11 @@ class StudyBroker:
                 child_stdin: str | None = None
                 extra_env: dict[str, str] = {}
                 if ns.guards_from is not None:
+                    from learning_os.adapters.seal_parser import (
+                        SEAL_GUARDS_STDIN_ENV,
+                        normalize_check_record,
+                    )
+
                     raw_guards = (
                         guards_from_text
                         if guards_from_text is not None
@@ -1338,6 +1356,8 @@ class BrokerServer:
             raise ValueError(f"max_request_bytes must be positive, got {max_request_bytes!r}")
         if max_workers < 1:
             raise ValueError(f"max_workers must be >= 1, got {max_workers!r}")
+        from learning_os.store.contracts.write_scopes import guard_tool_output_path
+
         self.broker = broker
         self.sock_path = guard_tool_output_path(sock_path)
         _require_private_socket_dir(self.sock_path)
@@ -1567,21 +1587,44 @@ def send_broker_request(
     return {str(k): v for k, v in decoded.items()}
 
 
+def _client_needs_parser(argv: Sequence[str]) -> bool:
+    """Return True iff the confined client shim needs argparse before socket RPC.
+
+    Only ``capability`` / ``research-capture`` (for ``-`` stdin forwarding) and
+    ``--report-out`` (and any unambiguous prefix abbreviation thereof) require
+    client-side argument extraction; host ``StudyBroker`` performs authoritative
+    parsing for every request. Scanning stops at the literal ``--`` terminator.
+    """
+    for token in argv:
+        if token == "--":
+            return False
+        if token in ("capability", "research-capture"):
+            return True
+        head = token.partition("=")[0]
+        if head.startswith("--repo") and "--report-out".startswith(head):
+            return True
+    return False
+
+
 def dispatch_los_via_socket(sock_path: str, argv: list[str]) -> int:
     """Client shim for ``tools/los.py`` when ``LOS_GATE_SOCK`` is set."""
     stdin_text: str | None = None
-    parser = cli_parser.build_parser()
-    idx, subcmd = _find_subcommand(argv, parser)
-    ns, _code, _, _ = _parse_quiet(parser, argv)
-    report_out_target = (
-        getattr(ns, "report_out", None) if ns is not None else None
-    )
-    if subcmd == "capability" and ns is not None:
-        if getattr(ns, "payload_file", None) == "-":
-            stdin_text = sys.stdin.read()
-    elif subcmd == "research-capture" and ns is not None:
-        if getattr(ns, "record_json", None) == "-":
-            stdin_text = sys.stdin.read()
+    report_out_target: object = None
+    if _client_needs_parser(argv):
+        from learning_os.adapters import cli_parser
+
+        parser = cli_parser.build_parser()
+        _idx, subcmd = _find_subcommand(argv, parser)
+        ns, _code, _, _ = _parse_quiet(parser, argv)
+        report_out_target = (
+            getattr(ns, "report_out", None) if ns is not None else None
+        )
+        if subcmd == "capability" and ns is not None:
+            if getattr(ns, "payload_file", None) == "-":
+                stdin_text = sys.stdin.read()
+        elif subcmd == "research-capture" and ns is not None:
+            if getattr(ns, "record_json", None) == "-":
+                stdin_text = sys.stdin.read()
     try:
         resp = send_broker_request(
             sock_path,
